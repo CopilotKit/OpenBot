@@ -25,12 +25,23 @@ import { test } from "./renderer-crash";
  * typed, and Send goes under the keyboard's bar. Now the frame is the visible part of the screen while
  * the keyboard is up (lib/visible-screen.ts).
  *
- * No browser here raises a phone's keyboard. What a keyboard does to a page is what Safari tells it, in
- * `window.visualViewport`: the part of the screen left visible, and where it is. So the visual
- * viewport says exactly what Safari's said in the Simulator on a 402 by 812 page: 416px left visible,
- * at the top (the page not panned, as in the report), and 416px from 306px down (panned, then dropped
- * as it is once typing starts), with the visual viewport's own `resize` and `scroll` events, as Safari
- * sends them. The rest is the app: the real conversation, the app's stylesheet, a real tap and real
+ * No browser here raises a phone's keyboard. What a keyboard does to a page is what Safari tells it: the
+ * size of the page itself (the layout viewport), and in `window.visualViewport` the part of the screen
+ * left visible, and where it is. So each case below replays what Safari said in the Simulator, in the
+ * order it said it, with the visual viewport's own `resize` and `scroll` events:
+ *
+ * - iOS 27.2 and older leave the page its full height (402 by 812 in the web app on the Home Screen)
+ *   and say only that 416px of it is visible: at the top (the page not panned, as in the report), 416px
+ *   from 306px down (panned, then dropped as it is once typing starts), or from 396px down (panned to
+ *   the field, measured again on 31 Dec 2026).
+ * - iOS 27.3 acts on the page's `interactive-widget=resizes-content` (index.html): it makes the page
+ *   itself 416px tall, says once that the visible part is 416px from 396px down, then 416px at the top.
+ *   Nothing is left covered, and a detection that only compared the page with the visible part never
+ *   knew the keyboard was up (measured 31 Dec 2026). In a Safari tab (a 714px page) it makes the page
+ *   384px tall, then says 286px from 98px down.
+ *
+ * The page is made that size for real (`setViewportSize`), so the browser lays the app out in it as
+ * Safari does. The rest is the app: the real conversation, the app's stylesheet, a real tap and real
  * typing. What it can't prove is Safari's own part: that it sends those numbers at all after an app
  * switch (if it says nothing, nothing in a page can know the keyboard is there).
  *
@@ -44,12 +55,68 @@ const engines = (process.env.OPENBOT_APP_ENGINES ?? "chromium")
   .split(",")
   .map((engine) => engine.trim());
 
-/** An iPhone 17's page in the web app on the Home Screen, as the Simulator measured it. */
+type Seen = { top: number; height: number };
+
+/**
+ * One keyboard as Safari reported it in the iOS Simulator on an iPhone 17: the page's size at rest
+ * (`page`) and with the keyboard up (`layout`), what the visual viewport said in turn (`reads`), and
+ * the part of the screen the message box and Send must then be whole inside (`visible`).
+ */
+type Keyboard = {
+  name: string;
+  page: { width: number; height: number };
+  layout: number;
+  reads: Seen[];
+  visible: Seen;
+};
+
+/** An iPhone 17's page in the web app on the Home Screen. */
 const PHONE = { width: 402, height: 812 };
-/** What Safari left visible with the keyboard and its bar up, measured in the same Simulator. */
-const KEYBOARD = [
-  { name: "the page not panned", top: 0, height: 416 },
-  { name: "the page panned and dropped", top: 306, height: 416 },
+/** The same iPhone's page in a Safari tab, its toolbar shown. */
+const TAB = { width: 402, height: 714 };
+
+const KEYBOARD: Keyboard[] = [
+  {
+    name: "the page not panned, iOS 27.2",
+    page: PHONE,
+    layout: PHONE.height,
+    reads: [{ top: 0, height: 416 }],
+    visible: { top: 0, height: 416 },
+  },
+  {
+    name: "the page panned and dropped, iOS 27.2",
+    page: PHONE,
+    layout: PHONE.height,
+    reads: [{ top: 306, height: 416 }],
+    visible: { top: 306, height: 416 },
+  },
+  {
+    name: "the page panned to the field, iOS 27.2",
+    page: PHONE,
+    layout: PHONE.height,
+    reads: [{ top: 396, height: 416 }],
+    visible: { top: 396, height: 416 },
+  },
+  {
+    name: "the page made shorter, iOS 27.3",
+    page: PHONE,
+    layout: 416,
+    reads: [
+      { top: 396, height: 416 },
+      { top: 0, height: 416 },
+    ],
+    visible: { top: 0, height: 416 },
+  },
+  {
+    name: "the page made shorter in a Safari tab, iOS 27.3",
+    page: TAB,
+    layout: 384,
+    reads: [
+      { top: 330, height: 384 },
+      { top: 98, height: 286 },
+    ],
+    visible: { top: 98, height: 286 },
+  },
 ];
 
 let server: ConversationServer;
@@ -93,6 +160,10 @@ function safarisVisualViewport() {
   for (const [name, get] of Object.entries(read))
     Object.defineProperty(view, name, { get });
   Object.defineProperty(window, "visualViewport", { value: view });
+  // Safari's window keeps its size with the keyboard up or down (`outerHeight` 874px on the iPhone
+  // 17, measured): only the page in it is made shorter.
+  const outer = window.outerHeight;
+  Object.defineProperty(window, "outerHeight", { get: () => outer });
   Object.assign(window, {
     keyboard(next: { top: number; height: number } | null) {
       up = next;
@@ -102,18 +173,22 @@ function safarisVisualViewport() {
   });
 }
 
-async function open(engine: string): Promise<Page> {
+async function open(
+  engine: string,
+  viewport: { width: number; height: number } = PHONE,
+  { safari = true }: { safari?: boolean } = {},
+): Promise<Page> {
   const browser = browsers.find(([name]) => name === engine)?.[1];
   if (!browser) throw new Error(`no ${engine}`);
   const page = await browser.newPage({
-    viewport: PHONE,
+    viewport,
     hasTouch: true,
     isMobile: engine === "chromium",
     reducedMotion: "reduce",
   });
   atTestEnd(() => page.close());
   page.on("pageerror", (error) => console.error(error));
-  await page.addInitScript(safarisVisualViewport);
+  if (safari) await page.addInitScript(safarisVisualViewport);
   await page.goto(`${server.origin}/channel/${CONVERSATION}`);
   await box(page).waitFor();
   await styleConversation(page);
@@ -152,25 +227,43 @@ async function inside(page: Page, visible: { top: number; height: number }) {
 
 describe.skipIf(!asked)("with the phone's keyboard up", () => {
   for (const engine of engines) {
-    for (const visible of KEYBOARD) {
-      test(`the message box and Send are above it, with ${visible.name}, in ${engine}`, async () => {
-        const page = await open(engine);
+    for (const keyboard of KEYBOARD) {
+      test(`the message box and Send are above it, with ${keyboard.name}, in ${engine}`, async () => {
+        const page = await open(engine, keyboard.page);
         await box(page).click();
-        await page.evaluate(
-          (next) =>
-            (
-              window as unknown as {
-                keyboard: (to: typeof next) => void;
-              }
-            ).keyboard(next),
-          { top: visible.top, height: visible.height },
+        // The keyboard comes up: the page made shorter where Safari does that, then each read.
+        if (keyboard.layout !== keyboard.page.height)
+          await page.setViewportSize({
+            width: keyboard.page.width,
+            height: keyboard.layout,
+          });
+        for (const read of keyboard.reads)
+          await page.evaluate(
+            (next) =>
+              (
+                window as unknown as {
+                  keyboard: (to: typeof next) => void;
+                }
+              ).keyboard(next),
+            read,
+          );
+        await expectSettled(() => inside(page, keyboard.visible)).toBe(
+          "inside",
         );
-        await expectSettled(() => inside(page, visible)).toBe("inside");
+        // And the app knows the keyboard is up, whichever way Safari made room for it.
+        await expectSettled(() => keyboardOpen(page)).toBe(true);
 
         // Typing keeps them there.
         await page.keyboard.insertText("Book the Lisbon trip");
-        await expectSettled(() => inside(page, visible)).toBe("inside");
-        await shoot(page, shots, `keyboard-${visible.top}-${engine}`);
+        await expectSettled(() => inside(page, keyboard.visible)).toBe(
+          "inside",
+        );
+        await expectSettled(() => keyboardOpen(page)).toBe(true);
+        await shoot(
+          page,
+          shots,
+          `keyboard-${keyboard.layout}-${keyboard.visible.top}-${engine}`,
+        );
 
         // The keyboard goes down: the page is as it was, the box back at its foot.
         await page.evaluate(() => {
@@ -179,9 +272,10 @@ describe.skipIf(!asked)("with the phone's keyboard up", () => {
             null,
           );
         });
+        await page.setViewportSize(keyboard.page);
         await expectSettled(
           async () => (await drawn(page))?.bottom,
-        ).toBeGreaterThan(PHONE.height - 80);
+        ).toBeGreaterThan(keyboard.page.height - 80);
         await expectSettled(() => keyboardOpen(page)).toBe(false);
         // Longer than a settled read's minute, so a box under the keyboard fails as just that.
       }, 90_000);
@@ -195,6 +289,19 @@ describe.skipIf(!asked)("with the phone's keyboard up", () => {
       await expectSettled(
         async () => (await drawn(page))?.bottom,
       ).toBeGreaterThan(PHONE.height - 80);
+      await expectSettled(() => keyboardOpen(page)).toBe(false);
+    }, 60_000);
+
+    test(`a computer's window made shorter while typing is no keyboard, in ${engine}`, async () => {
+      // The page gets shorter here too, but with its window: the box keeps the focus and the page
+      // is laid out as ever.
+      const page = await open(engine, PHONE, { safari: false });
+      await box(page).click();
+      await page.keyboard.insertText("Book the Lisbon trip");
+      await page.setViewportSize({ width: PHONE.width, height: 416 });
+      await expectSettled(
+        async () => (await drawn(page))?.bottom,
+      ).toBeGreaterThan(416 - 80);
       await expectSettled(() => keyboardOpen(page)).toBe(false);
     }, 60_000);
   }

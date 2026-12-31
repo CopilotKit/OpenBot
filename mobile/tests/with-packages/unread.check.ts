@@ -27,6 +27,7 @@ type Row = {
   opening: string | null;
   lastMessage: string | null;
   lastMessageBotId: string | null;
+  lastMessagePersonId?: string | null;
   createdAt: string;
   pinned: boolean;
   lastReadAt: string | null;
@@ -207,8 +208,12 @@ async function lists(search: string) {
   };
 }
 
-/** The socket's message for a conversation's new last message, as the server sends it, read as the phone reads it. */
-function said(id: string, by: string | null) {
+/**
+ * The socket's message for a conversation's new last message, as the server sends it, read as the phone reads it: by
+ * a Bot, by the signed-in person (`by` null), or by another person in a shared conversation (`person`), whom the
+ * server names to everybody but them.
+ */
+function said(id: string, by: string | null, person: string | null = null) {
   const row = rows.find((each) => each.id === id);
   if (!row) throw new Error(`no conversation ${id}`);
   const now = at(30);
@@ -219,6 +224,7 @@ function said(id: string, by: string | null) {
           lastMessageAt: now,
           lastMessage: by ? "Here is what changed." : "Thanks, on it.",
           lastMessageBotId: by,
+          lastMessagePersonId: person,
         }
       : each,
   );
@@ -229,6 +235,7 @@ function said(id: string, by: string | null) {
       lastMessage: by ? "Here is what changed." : "Thanks, on it.",
       lastMessageAt: now,
       lastMessageAgentId: by,
+      lastMessagePersonId: person,
     }),
   );
   if (read?.kind !== "activity") throw new Error("not read as activity");
@@ -280,5 +287,18 @@ test("the person's own message, written from another device, is never unread on 
   await new Promise((resolve) => setTimeout(resolve, 400));
   await until(() => unread("notes").chats !== undefined);
   expect(unread("notes")).toEqual({ chats: false, bot: false, search: false });
+  close();
+});
+
+test("another person's message in a shared conversation makes it unread in every list, as a Bot's does", async () => {
+  const { unread, close } = await lists("budget");
+  heardActivity(said("notes", null, "user-ben"));
+  await until(() => unread("notes").chats === true);
+  await until(() => unread("notes").bot === true);
+  expect(unread("notes")).toEqual({ chats: true, bot: true, search: true });
+
+  const reading = readConversation("notes");
+  expect(unread("notes")).toEqual({ chats: false, bot: false, search: false });
+  await reading;
   close();
 });

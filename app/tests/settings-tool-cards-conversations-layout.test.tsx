@@ -147,6 +147,11 @@ const SCREENS: Screen[] = [
     path: "/conversation/conversations-archive",
     ready: "Your pins now",
   },
+  {
+    name: "conversations-driver",
+    path: "/conversation/conversations-driver",
+    ready: "Who drives it now",
+  },
 ];
 
 const css = new Map<string, string>();

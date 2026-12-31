@@ -1,0 +1,310 @@
+import { choiceWords } from "@openbot/shared/approval-choices";
+import { useMutation } from "@tanstack/react-query";
+import { useState } from "react";
+import { ApprovalBody } from "@/components/approvals/approval-body";
+import { QuestionParts } from "@/components/approvals/question-notice";
+import {
+  IconDots,
+  IconMessage,
+  IconPlayerPause,
+  IconShieldCheck,
+} from "@/components/icons";
+import { Button } from "@/components/ui/button";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import { noteAnswered } from "@/lib/computers/activity";
+import { stopIfReadOnly } from "@/lib/licence/read-only";
+import { failureSaid } from "@/lib/load-failure";
+import {
+  answerRequestMutationOptions,
+  conflictOf,
+  lostOnTheWay,
+  type RequestAnswer,
+} from "@/lib/requests/mutations";
+import { type BotRequest, requestQueryOptions } from "@/lib/requests/queries";
+import { queryClient } from "@/query-client";
+
+/** The mark a request carries in the dock: what kind of thing waits. */
+export function RequestMark({ request }: { request: BotRequest }) {
+  if (request.kind === "approval") return <IconShieldCheck aria-hidden />;
+  if (request.kind === "run_limit") return <IconPlayerPause aria-hidden />;
+  return <IconMessage aria-hidden />;
+}
+
+/** The answers an approval's card offers: the first is the one a person most often gives. */
+function approvalChoices(request: BotRequest) {
+  const policy = request.approval?.action.policy as
+    | { behaviour?: string; site?: string }
+    | undefined;
+  const handOff = policy?.behaviour === "hand_off";
+  return (request.allowedDecisions ?? []).map((decision) => ({
+    decision,
+    label:
+      handOff && decision === "deny"
+        ? "Don't do it"
+        : choiceWords(
+            decision as Parameters<typeof choiceWords>[0],
+            policy?.site,
+          ).label,
+  }));
+}
+
+/** A decision as the server takes it: one the request offered (`allowedDecisions`). */
+type Decision = RequestAnswer["decision"];
+
+const RUN_CHOICES: Record<string, string> = {
+  keep_going: "Keep going",
+  stop: "Stop",
+};
+
+/**
+ * One request, as the dock shows it: where it comes from, what it asks, and the answers it takes.
+ * Every answer goes by the request's id, at the version shown; nothing typed in the message box
+ * answers it.
+ *
+ * ITS HEADING TAKES THE FOCUS when the person opens it, never its first answer: a screen reader hears
+ * what is asked before what it would allow, and a stray Enter allows nothing.
+ *
+ * Its answers wait, disabled, while one is on its way. A dropped connection never counts as an answer
+ * or a refusal: the card says it couldn't tell, and Check again reads the request before another
+ * answer can go.
+ */
+export function RequestCard({
+  request,
+  source,
+  onReply,
+  onShowInConversation,
+  replyBegun,
+  finish,
+}: {
+  request: BotRequest;
+  /** The finish of the Bot that asks (`finishAttributes`), so its answers are in that Bot's colour. */
+  finish: { "data-finish": string };
+  /** Where it comes from, said above it: its work's title, or the Bot's name. */
+  source: string;
+  onReply: () => void;
+  onShowInConversation?: (request: BotRequest) => void;
+  /** Whether a reply to it was begun and not sent, so the way back to it says Resume. */
+  replyBegun: boolean;
+}) {
+  const answer = useMutation(answerRequestMutationOptions(queryClient));
+  const [checking, setChecking] = useState(false);
+  const [unsure, setUnsure] = useState(false);
+  const titleId = `request-title-${request.id}`;
+  const busy = answer.isPending || checking;
+  const conflict = conflictOf(answer.error);
+  const send = (given: RequestAnswer) => {
+    if (busy) return;
+    // Anything but no sends the Bot on with its work.
+    if (
+      given.decision !== "deny" &&
+      given.choice !== "stop" &&
+      stopIfReadOnly()
+    )
+      return;
+    setUnsure(false);
+    answer.mutate(
+      { request, answer: given },
+      {
+        onSuccess: () => {
+          if (request.toolCallId) noteAnswered(request.toolCallId);
+        },
+        onError: (error) => setUnsure(lostOnTheWay(error)),
+      },
+    );
+  };
+  const checkAgain = async () => {
+    setChecking(true);
+    try {
+      const now = await queryClient.fetchQuery(requestQueryOptions(request.id));
+      if (now.state !== "open" || now.version !== request.version) {
+        // It arrived, or it moved on: the list says so; this card leaves or changes with it.
+        await queryClient.invalidateQueries({ queryKey: ["requests", "open"] });
+      }
+      setUnsure(false);
+      answer.reset();
+    } catch {
+      // Still no word: the card keeps saying so, and nothing is sent again.
+    } finally {
+      setChecking(false);
+    }
+  };
+
+  const answerHere =
+    request.answeredIn !== "conversation" && request.canAnswer && !unsure;
+  const decisions = request.kind === "approval" ? approvalChoices(request) : [];
+  const primary = decisions.find((one) => one.decision !== "deny");
+  const deny = decisions.find((one) => one.decision === "deny");
+  const more = decisions.filter((one) => one !== primary && one !== deny);
+  const options = request.kind === "question" ? (request.options ?? []) : [];
+  const parts = request.question?.parts;
+  const severalParts = request.kind === "question" && (parts?.length ?? 0) > 1;
+  /** What the Bot says about it: its own words, not an error's. */
+  const asked = request.message;
+
+  return (
+    <article
+      aria-label={request.subject}
+      className="rd-card"
+      data-request-id={request.id}
+      id={`pending-${request.id}`}
+      {...finish}
+    >
+      <div className="rd-source">
+        <RequestMark request={request} />
+        <span>{source}</span>
+      </div>
+      <div
+        className="rd-decision"
+        data-kind={request.kind === "approval" ? "approval" : "question"}
+      >
+        <h3 id={titleId} tabIndex={-1}>
+          {request.subject}
+        </h3>
+        {asked ? <p>{asked}</p> : null}
+        {/* The tool's own body, as the conversation's card draws it: a change's before and after, a
+            share, a command. One component for both, so no tool's is left out here. */}
+        {request.kind === "approval" && request.approval ? (
+          <div className="rd-body" data-approval-body>
+            <ApprovalBody action={request.approval.action} />
+          </div>
+        ) : null}
+        {request.answeredIn === "conversation" ? (
+          <div className="rd-choices">
+            <button
+              onClick={() => onShowInConversation?.(request)}
+              type="button"
+            >
+              Answer in the conversation
+            </button>
+          </div>
+        ) : answerHere && severalParts && parts ? (
+          <QuestionParts
+            disabled={busy}
+            onAnswered={(text) =>
+              answer
+                .mutateAsync({ request, answer: { response: text } })
+                .then(() => undefined)
+            }
+            parts={parts}
+          />
+        ) : answerHere ? (
+          <fieldset aria-labelledby={titleId} className="rd-choices">
+            {request.kind === "approval" ? (
+              <>
+                {primary ? (
+                  <Button
+                    aria-busy={answer.isPending || undefined}
+                    className="rd-primary"
+                    disabled={busy}
+                    onClick={() =>
+                      send({ decision: primary.decision as Decision })
+                    }
+                    variant="bot"
+                  >
+                    {primary.label}
+                  </Button>
+                ) : null}
+                {/* The no stays one press away; the remembered allowances wait behind More. */}
+                {deny ? (
+                  <button
+                    disabled={busy}
+                    onClick={() =>
+                      send({ decision: deny.decision as Decision })
+                    }
+                    type="button"
+                  >
+                    {deny.label}
+                  </button>
+                ) : null}
+                {more.length > 0 ? (
+                  <DropdownMenu>
+                    <DropdownMenuTrigger
+                      aria-label="More approval options"
+                      className="rd-more"
+                      disabled={busy}
+                      title="More approval options"
+                    >
+                      <IconDots aria-hidden />
+                    </DropdownMenuTrigger>
+                    <DropdownMenuContent align="end" className="w-auto">
+                      {more.map((one) => (
+                        <DropdownMenuItem
+                          key={one.decision}
+                          onClick={() =>
+                            send({ decision: one.decision as Decision })
+                          }
+                        >
+                          {one.label}
+                        </DropdownMenuItem>
+                      ))}
+                    </DropdownMenuContent>
+                  </DropdownMenu>
+                ) : null}
+              </>
+            ) : request.kind === "run_limit" ? (
+              (request.allowedChoices ?? []).map((choice) => (
+                <Button
+                  disabled={busy}
+                  key={choice}
+                  onClick={() =>
+                    send({ choice: choice as RequestAnswer["choice"] })
+                  }
+                  variant="choice"
+                >
+                  {RUN_CHOICES[choice] ?? choice}
+                </Button>
+              ))
+            ) : (
+              <>
+                {options.map((option) => (
+                  <Button
+                    disabled={busy}
+                    key={option}
+                    onClick={() => send({ response: option })}
+                    variant="choice"
+                  >
+                    {option}
+                  </Button>
+                ))}
+                <button
+                  aria-label={replyBegun ? "Resume reply" : "Write a reply"}
+                  className="rd-ask-other"
+                  disabled={busy}
+                  onClick={onReply}
+                  type="button"
+                >
+                  <span>{replyBegun ? "Resume reply" : "Write a reply"}</span>
+                </button>
+              </>
+            )}
+          </fieldset>
+        ) : null}
+        {unsure ? (
+          <div className="rd-alert" role="alert">
+            <p>
+              Your answer may not have arrived. Check before you answer again.
+            </p>
+            <div className="rd-choices">
+              <button disabled={checking} onClick={checkAgain} type="button">
+                {checking ? "Checking…" : "Check again"}
+              </button>
+            </div>
+          </div>
+        ) : conflict?.code === "REQUEST_CHANGED" ? (
+          <p className="rd-alert" role="alert">
+            This request changed. Review it again.
+          </p>
+        ) : answer.error && !conflict ? (
+          <p className="rd-alert" role="alert">
+            {failureSaid(answer.error)}
+          </p>
+        ) : null}
+      </div>
+    </article>
+  );
+}

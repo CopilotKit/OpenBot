@@ -16,11 +16,13 @@ import type {
   CarryOnConversationRequest,
   ConversationActivity,
   ConversationBusy,
+  ConversationDriverChange,
   ConversationFilePage,
   ConversationJoinToken,
   ConversationMemberPage,
   ConversationMessage,
   ConversationMessagePage,
+  ConversationOwner,
   ConversationPage,
   ConversationPresencePage,
   ConversationResponse,
@@ -30,9 +32,11 @@ import type {
   ConversationWaitPage,
   CreateConversationJoinTokenRequest,
   CreateConversationRequest,
+  CreateSubthreadRequest,
   CreatedConversation,
   DecideConversationApprovalRequest,
   DeleteConversationParams,
+  HandBackConversationRequest,
   ListConversationFilesParams,
   ListConversationMembersParams,
   ListConversationMessagesParams,
@@ -40,6 +44,7 @@ import type {
   ListConversationWaitsParams,
   ListConversationsParams,
   ListRefusedTurnsParams,
+  MainConversation,
   MarkConversationReadRequest,
   MidTurnMessageResponse,
   QuestionAnswer,
@@ -50,7 +55,9 @@ import type {
   SendConversationMessageRequest,
   SendMidTurnMessageRequest,
   SentConversationMessage,
+  SetConversationOwnerRequest,
   SharePrivateAnswerRequest,
+  TakeOverConversationRequest,
   Transcription,
   TranscriptionUpload,
   UpdateConversationRequest,
@@ -157,7 +164,7 @@ export const getListConversationsUrl = (
 };
 
 /**
- * Return one page of the caller's conversations: pinned ones first, then the most recently used. Each says what was last said in it, whether the caller has read it, and what a Bot is still working on there. With q the page holds only the conversations whose name or words match, for a search of the whole list; a search page holds at most 50. With botId it holds only the conversations that Bot takes part in, in the same order. A shared conversation is listed marked shared for a request that names the shared-conversations capability. For any other request one with two or more Bots is listed as the group conversation it would be, unmarked, so a member on an older app keeps it, and one with a single Bot is not listed. archived and driver narrow the page in the same order, with q, botId or neither; left out, every conversation is listed as before, archived ones included. Pins keep this order too: pinRank says the order the caller put their pins in. A missing cursor starts at the first page and nextCursor null ends the list.
+ * Return one page of the caller's conversations: pinned ones first, then the most recently used. Each says what was last said in it, whether the caller has read it, and what a Bot is still working on there. With q the page holds only the conversations whose name or words match, for a search of the whole list; a search page holds at most 50. With botId it holds only the conversations that Bot takes part in, in the same order; where getDeployment says listFilters, q and botId go together, for a search of one Bot's conversations. unread, needsInput, pinned and shared narrow the page the same way, with q, botId or neither, where getDeployment says listFilters; order title-first puts the conversations whose own name holds q first. A shared conversation is listed marked shared for a request that names the shared-conversations capability. For any other request one with two or more Bots is listed as the group conversation it would be, unmarked, so a member on an older app keeps it, and one with a single Bot is not listed. archived and driver narrow the page in the same order, with q, botId or neither; left out, every conversation is listed as before, archived ones included. Pins keep this order too: pinRank says the order the caller put their pins in. A missing cursor starts at the first page and nextCursor null ends the list.
  * @summary List conversations
  */
 export const listConversations = async (
@@ -298,7 +305,7 @@ export const getDeleteConversationUrl = (
 };
 
 /**
- * Remove the conversation from the caller's list. Deleting one that is already gone answers the same way. A conversation that comes with OpenBot cannot be deleted. discardFailedStart removes a conversation whose first message never reached its Bot, and only that.
+ * Remove the conversation from the caller's list. Deleting one that is already gone answers the same way. A conversation that comes with OpenBot cannot be deleted. In a conversation other people are in too, deleting takes only the caller out, as leaving does: everybody else keeps it, with everything said in it, and is told the caller left. Only a conversation nobody else is in is deleted. discardFailedStart removes a conversation whose first message never reached its Bot, and only that: once a message is in it, or a Bot has started on it, the request is refused with 409 CONVERSATION_HAS_MESSAGES and nothing changes. A client whose first message's outcome is unknown (the connection dropped) reads the conversation's messages for its own message id before it discards anything, and sends discardFailedStart when it does.
  * @summary Delete a conversation
  */
 export const deleteConversation = async (
@@ -340,6 +347,117 @@ export const markConversationRead = async (
       ...jsonRequestOptions(
         "POST",
         markConversationReadRequest,
+        options?.headers,
+      ),
+    },
+  );
+};
+
+export const getOpenMainConversationUrl = (
+  organizationId: string,
+  botId: string,
+) => {
+  return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/bots/${encodeURIComponent(String(botId))}/main-conversation`;
+};
+
+/**
+ * Return the caller's one main chat with this Bot, starting it on first use. Each person has one main chat per Bot: private to them, with that Bot alone, and never a task's or a shared conversation. Opening it again, from any app or tab or at the same moment, returns the same conversation, with created false. The first time, it is the conversation the caller already talks to this Bot alone in, when they have one, so what was said there stays; otherwise a new one. Work the Bot hands out from it, and subthreads the caller starts from it (createSubthread), name it as their originConversationId. A main chat the caller deletes is no longer their main chat: the next call starts another. A client opens it only where getDeployment says mainConversations.
+ * @summary Open the caller's main chat with a Bot
+ */
+export const openMainConversation = async (
+  organizationId: string,
+  botId: string,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<MainConversation> => {
+  return apiRequest<MainConversation>(
+    getOpenMainConversationUrl(organizationId, botId),
+    {
+      ...options,
+      method: "POST",
+    },
+  );
+};
+
+export const getCreateSubthreadUrl = (
+  organizationId: string,
+  conversationId: string,
+) => {
+  return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/conversations/${encodeURIComponent(String(conversationId))}/subthreads`;
+};
+
+/**
+ * Start a subthread from the caller's main chat with a Bot: a conversation of its own with that Bot, and any other Bots named in botIds, that the caller drives (driver person). Its originConversationId is the main chat. A subthread is listed with listConversations and subthreadsOf. Work the Bot hands out from the main chat is a subthread too, which the Bot drives (driver bot). A conversation that is not the caller's main chat is refused with 409 NOT_A_MAIN_CONVERSATION. A retry with the same Idempotency-Key returns the first subthread.
+ * @summary Start a subthread from a main chat
+ */
+export const createSubthread = async (
+  organizationId: string,
+  conversationId: string,
+  createSubthreadRequest?: CreateSubthreadRequest,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<ConversationResponse> => {
+  return apiRequest<ConversationResponse>(
+    getCreateSubthreadUrl(organizationId, conversationId),
+    {
+      ...options,
+      ...jsonRequestOptions("POST", createSubthreadRequest, options?.headers),
+    },
+  );
+};
+
+export const getTakeOverConversationUrl = (
+  organizationId: string,
+  conversationId: string,
+) => {
+  return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/conversations/${encodeURIComponent(String(conversationId))}/take-over`;
+};
+
+/**
+ * Make the caller the driver of a subthread the Bot drives. Give the run the caller last read on it as expectedRun: when it has moved on since (another tab or person took it over, the Bot was handed it back), the change is refused with 409 DRIVER_CHANGED and nothing changes, so two takeovers never both win. On success the run goes up by one and tookOver is true; the Bot's turn under way there is stopped, keeping what it already did, and anything it reports from that turn afterwards is not said. Taking over never answers anything: an approval or a question the Bot asked stays open, as it was, and is answered only on its own card. The Bot's computer is neither taken nor given back. A subthread the caller already drives is answered as it stands. A conversation that is not a subthread (a main chat, or one with no originConversationId) is refused with 409 NOT_A_SUBTHREAD.
+ * @summary Take over a subthread from its Bot
+ */
+export const takeOverConversation = async (
+  organizationId: string,
+  conversationId: string,
+  takeOverConversationRequest: TakeOverConversationRequest,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<ConversationDriverChange> => {
+  return apiRequest<ConversationDriverChange>(
+    getTakeOverConversationUrl(organizationId, conversationId),
+    {
+      ...options,
+      ...jsonRequestOptions(
+        "POST",
+        takeOverConversationRequest,
+        options?.headers,
+      ),
+    },
+  );
+};
+
+export const getHandBackConversationUrl = (
+  organizationId: string,
+  conversationId: string,
+) => {
+  return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/conversations/${encodeURIComponent(String(conversationId))}/hand-back`;
+};
+
+/**
+ * Give a subthread the caller took over back to its Bot. Give the run the caller last read on it as expectedRun: one that has moved on since is refused with 409 DRIVER_CHANGED. Only a subthread that was taken over can be handed back (409 NOT_TAKEN_OVER otherwise). It is refused with 409 HAND_BACK_BLOCKED while a message the caller sent there is still waiting for the Bot's next step (sendMidTurnMessage): send or take it back first. A call with the Bot runs in the caller's app, which keeps it from handing back during one. On success the Bot drives, the run goes up by one, and the Bot reports back in the main chat. note, when given, is said in the subthread as the caller's message, and the Bot carries on from it; without one it carries on with what is there. Nothing the Bot is waiting on the caller for (an approval, a question) is answered by handing back: the Bot carries on once it is. The Bot's computer is neither taken nor given back.
+ * @summary Hand a subthread back to its Bot
+ */
+export const handBackConversation = async (
+  organizationId: string,
+  conversationId: string,
+  handBackConversationRequest: HandBackConversationRequest,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<ConversationDriverChange> => {
+  return apiRequest<ConversationDriverChange>(
+    getHandBackConversationUrl(organizationId, conversationId),
+    {
+      ...options,
+      ...jsonRequestOptions(
+        "POST",
+        handBackConversationRequest,
         options?.headers,
       ),
     },
@@ -445,7 +563,7 @@ export const getAddConversationMemberUrl = (
 };
 
 /**
- * Add somebody who has signed in to this OpenBot to a group conversation the caller is in, by their email address. They see the whole transcript. Adding somebody already in it changes nothing. A shared conversation takes people whatever its number of Bots, and only from a caller shared conversations are offered to (sharedConversations in getDeployment): anyone else is refused with 403 SHARED_CONVERSATIONS_OFF. A person they aren't offered to can't be added to one: 409 SHARED_CONVERSATION_PERSON_UNAVAILABLE, and nobody is added. Adding somebody to a group conversation adds them to the group, exactly as before: a group is never made shared in place. To bring a group's people and Bots into a shared conversation, start a new one with createConversation, naming them, with startedFrom naming the group; the group stays as it was.
+ * Add somebody who has signed in to this OpenBot to a group conversation the caller is in, by their email address. They see the whole transcript. Adding somebody already in it changes nothing. A shared conversation takes people whatever its number of Bots, and only from a caller shared conversations are offered to (sharedConversations in getDeployment): anyone else is refused with 403 SHARED_CONVERSATIONS_OFF. A person they aren't offered to can't be added to one: 409 SHARED_CONVERSATION_PERSON_UNAVAILABLE, and nobody is added. In a shared conversation, somebody the organization lets in who hasn't signed in to it yet (a pending invitation to the organization) is added as pending: they are listed with status pending, count toward the conversation's people, see nothing of it, and join it when they first sign in to the organization. An address that isn't a member of the organization, or invited to it, is answered exactly as an address nobody has: 400 VALIDATION_ERROR. A shared conversation holds at most 50 people, pending ones included: one more is refused with 409 CONVERSATION_PEOPLE_LIMIT, and nobody is added. Adding somebody to a group conversation adds them to the group, exactly as before: a group is never made shared in place. To bring a group's people and Bots into a shared conversation, start a new one with createConversation, naming them, with startedFrom naming the group; the group stays as it was.
  * @summary Add a person to a group conversation
  */
 export const addConversationMember = async (
@@ -476,7 +594,7 @@ export const getRemoveConversationMemberUrl = (
 };
 
 /**
- * Take a person out of a group conversation. Anybody may take themselves out; only the person who started the group may take out somebody else, and they cannot leave while others are still in it. The same holds in a shared conversation, whatever its number of Bots.
+ * Take a person out of a group conversation. Anybody may take themselves out; only the person who started the group may take out somebody else, and they cannot leave while others are still in it. The same holds in a shared conversation, whatever its number of Bots, where its owner (creator in listConversationMembers) is who takes others out and stays while others are in it, until they make somebody else the owner (setConversationOwner). A pending person is taken out by their id in the list, as anyone else is.
  * @summary Leave a group conversation, or take somebody out
  */
 export const removeConversationMember = async (
@@ -490,6 +608,36 @@ export const removeConversationMember = async (
     {
       ...options,
       method: "DELETE",
+    },
+  );
+};
+
+export const getSetConversationOwnerUrl = (
+  organizationId: string,
+  conversationId: string,
+) => {
+  return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/conversations/${encodeURIComponent(String(conversationId))}/owner`;
+};
+
+/**
+ * Hand a shared conversation over to another person in it. Only its owner may (creator in listConversationMembers): until they first hand it over, that is the person who started it. The new owner takes others out and stays while others are in it; the old one stays in it as anyone else, and may leave. Everyone in it sees a line saying who made whom the owner (ConversationMembershipEvent owner_changed). Naming the owner already changes nothing. Somebody not in it, or still pending, is refused with 400 VALIDATION_ERROR; a caller who isn't the owner with 403 PERMISSION_DENIED. Answers only a request that names the shared-conversations capability; a conversation the caller is not in, or that isn't shared, is not found.
+ * @summary Make somebody else the owner of a shared conversation
+ */
+export const setConversationOwner = async (
+  organizationId: string,
+  conversationId: string,
+  setConversationOwnerRequest: SetConversationOwnerRequest,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<ConversationOwner> => {
+  return apiRequest<ConversationOwner>(
+    getSetConversationOwnerUrl(organizationId, conversationId),
+    {
+      ...options,
+      ...jsonRequestOptions(
+        "PUT",
+        setConversationOwnerRequest,
+        options?.headers,
+      ),
     },
   );
 };
@@ -882,7 +1030,7 @@ export const getSendConversationMessageUrl = (
 };
 
 /**
- * Send the caller's message and have the server run the Bots that answer it, with no window left open. In a group conversation every Bot answers in turn, or only the ones the message names, or the one given as botId. A group conversation keeps this whether or not shared conversations are offered. In a shared conversation only the Bots the message names answer, in botIds or with @ in its text, each when it is free, side by side; a message that names none is for the people in it, and no Bot answers it. In any other conversation botId says which of its Bots answers. The message's id is the caller's own, so the same id sent again is the same message, not a second one. Where getDeployment says attachmentsSentWithMessage, the files the caller holds for their next message in the conversation (uploadConversationAttachment, or an upload in parts, sent with no uploadGroup) go with this message to every Bot that answers it, up to 8, in the order they were uploaded. A file sent with an uploadGroup belongs to the message that group names and stays held.
+ * Send the caller's message and have the server run the Bots that answer it, with no window left open. In a group conversation every Bot answers in turn, or only the ones the message names, or the one given as botId. A group conversation keeps this whether or not shared conversations are offered. In a shared conversation only the Bots the message names answer, in botIds or with @ in its text, each when it is free, side by side. A message that names none is for the people in it, and no Bot answers it, unless the caller is the only person in the conversation and it has one Bot: then that Bot answers. In any other conversation botId says which of its Bots answers. The message's id is the caller's own, so the same id sent again is the same message, not a second one. Where getDeployment says attachmentsSentWithMessage, the files the caller holds for their next message in the conversation (uploadConversationAttachment, or an upload in parts, sent with no uploadGroup) go with this message to every Bot that answers it, up to 8, in the order they were uploaded. A file sent with an uploadGroup belongs to the message that group names and stays held. Where getDeployment says sharedConversationAttachments, a message in a shared conversation carries files too, the ones attachmentIds names, or without it the files held for the next message as above. They are kept on the message for everyone in the conversation to read (its files, and listConversationFiles), and go to every Bot the message names as the sender's files. Whoever is no longer in the conversation can't read them, at any address.
  * @summary Send a message for the server to answer
  */
 export const sendConversationMessage = async (

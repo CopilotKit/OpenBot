@@ -63,7 +63,9 @@ test("the driver filter applies to all three sections, and asks the server for t
   expect(driverParam("bot")).toBe("bot");
   expect(driverParam("all")).toBeUndefined();
   // A driver the app doesn't know yet is the person's, as absent is.
-  expect(subthreadSections([row("x", 1, { driver: "team" })], "you").rest).toHaveLength(1);
+  expect(
+    subthreadSections([row("x", 1, { driver: "team" })], "you").rest,
+  ).toHaveLength(1);
 });
 
 test("a pin with no place yet goes after the placed ones, newest first", () => {

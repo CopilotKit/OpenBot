@@ -39,6 +39,7 @@ import {
   type AppGrantTranslation,
   translateAppGrants,
 } from "@/lib/app-grants/translate";
+import { NARROWEST_SHARED_APPROVAL, sendWhenLoaded } from "@/lib/audience";
 import { failureSaid } from "@/lib/load-failure";
 import {
   approvalNamesNobody,
@@ -203,6 +204,7 @@ export function DescribeGrants({
   appTitle,
   botName,
   sharedNeeded,
+  sharedLoading = false,
 }: {
   agentId: string;
   appKey: string;
@@ -214,15 +216,18 @@ export function DescribeGrants({
    * switches do.
    */
   sharedNeeded: SharedUseApproval | null;
+  /**
+   * Whether the Bot's approval for a Shared app, and so `sharedNeeded`, is still being read: Save
+   * waits for it, as the switches do (lib/audience.ts).
+   */
+  sharedLoading?: boolean;
 }) {
   const [written, setWritten] = useState<WrittenGrants | null>(null);
   const [saved, setSaved] = useState<string | null>(null);
   const [asking, setAsking] = useState(false);
-  const [approval, setApproval] = useState<SharedUseApproval>({
-    audience: "team",
-    outsideInput: false,
-    members: [],
-  });
+  const [approval, setApproval] = useState<SharedUseApproval>(
+    NARROWEST_SHARED_APPROVAL,
+  );
   const save = useMutation(saveAppGrantsMutationOptions(queryClient));
   const checked = written?.check.ok === true;
   const preview = useQuery({
@@ -261,7 +266,7 @@ export function DescribeGrants({
   };
 
   const onSave = () => {
-    if (!ready || !changes) return;
+    if (!ready || !changes || sharedLoading) return;
     // A Shared app's account is consented to once, before the first action on it, as a switch asks.
     if (sharedNeeded && changes.added.length > 0) {
       setApproval(sharedNeeded);
@@ -288,7 +293,7 @@ export function DescribeGrants({
               Discard
             </Button>
             <Button
-              disabled={!ready || save.isPending}
+              {...sendWhenLoaded(sharedLoading, !ready || save.isPending)}
               onClick={onSave}
               size="sm"
               type="button"
