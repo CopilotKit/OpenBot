@@ -199,13 +199,14 @@ work: the chat keeps its history and takes on the project's instructions and fil
 ## Working with other people
 
 A shared conversation holds people from your organization and the Bots they bring. Its Bots work for
-the conversation, not for any one person in it, so they can't use anyone's own accounts, memory or
-saved sign-ins. Ask one for something that is only yours ("check my inbox") and it says so and
-suggests a conversation of your own, unless your organization has Bot admin (your own connectors, below). Shared conversations are offered in some organizations only, as the
-person who runs your OpenBot chooses (the same organizations that get Bot admin), to everyone in
-them, and an admin can turn them off for the whole organization (below). If you don't see them,
-your organization doesn't have them yet, or it turned them off. Only people in your organization
-can be in one.
+the conversation, not for any one person in it, so they don't use anyone's memory or saved sign-ins.
+When you ask a Bot for something that is only yours ("check my inbox"), it uses your own connectors
+and shows the answer to you first (your own connectors, below). Everyone in your organization can
+start and join shared conversations. Your admin can turn them off for the whole organization
+(below), and the person who runs your OpenBot can turn them off for everyone on it. If you don't see
+them, one of the two turned them off. Only people in your organization can be in one: somebody from
+another organization can't be added, even if they use the same OpenBot. The personal edition has
+none.
 
 - **Starting one.** Press **New conversation** at the top of the conversation list and add people to
   **To:** as well as Bots, then send your first message. From a group, press the number of people at
@@ -219,6 +220,20 @@ can be in one.
   alone in it with one Bot: then that Bot answers.
 - **Mentioning a person.** The same @ list has the people in the conversation. Naming someone tells
   them about the message.
+- **Attaching files.** Attach files to your message as in a conversation of your own, up to 8 at a
+  time, with the same size limits and checks. They go with your message for everyone in the
+  conversation to open, and are listed in its **Files and links**. Each Bot your message names reads
+  them as your files; a message that names no Bot shares them with the people only. As in Slack and
+  Microsoft Teams, someone who leaves or is taken out can't open them any more, nor any link to them
+  they kept.
+- **Unread.** When someone else writes in a shared conversation, a person or a Bot, its name turns
+  bold in everyone else's conversation list until they open it, as a channel does in Slack. Your own
+  message never makes it bold, whichever device you write from. A message from a person only turns
+  it bold: it adds to no count and sends no notification. Only a mention notifies you, and only a
+  mention gets a count: the number beside the conversation's name is how many messages mentioned
+  you since you last opened it, as Slack shows a count only for a mention. Opening the conversation
+  on any of your devices clears the count and the bold name everywhere. Your own messages never
+  count.
 - **Watching.** Everyone sees a Bot's answer arrive as it is written, with the tools it uses. What a
   Bot draws (a chart, a card, a picture, a file it sends) shows for everyone, as it does in a
   conversation of your own, while it is drawn and after you come back to the conversation. The same
@@ -232,8 +247,7 @@ can be in one.
   What it asks to do waits above the box too, on a card: choose **Allow once** or **Don't allow**,
   then press the button that says the same. A shared conversation offers no standing answer, so it
   asks each time.
-- **Your own connectors, where your organization has Bot admin.** There, a Bot in a shared conversation
-  can use your own connectors for you, such as your own inbox: ask "@Atlas check my inbox". It uses only
+- **Your own connectors.** A Bot in a shared conversation can use your own connectors for you, such as your own inbox: ask "@Atlas check my inbox". It uses only
   your own account, never the account of whoever started the conversation or owns the Bot, and
   whoever asks next gets their own. The answer shows to you first, with a lock and **only you can see
   this**; everyone else sees only that the Bot is checking your own connectors. Press **Share with the
@@ -246,12 +260,22 @@ can be in one.
   them under **People**, or one of your Bots under **Bots**, and press **Invite**. They see
   everything said so far. Choosing a Bot first says that everyone here will be able to ask it. You can
   bring in your own Bots and your organization's public ones; somebody else's private Bot only its
-  owner can bring in. The person who started it presses **Remove** beside someone to take them out,
-  and anyone presses **Leave** beside their own name to leave. The person who started it can't leave
-  while others are in it. The person who started it, or a Bot's owner, presses **Remove** beside a
-  Bot to take it out, while another remains: a conversation always keeps at least one Bot. A person
-  taken out loses the conversation at once. The conversation says who added or took out whom, and
-  who left, in a short line between the messages.
+  owner can bring in. The conversation's owner presses **Remove** beside someone to take them out,
+  and anyone presses **Leave** beside their own name to leave. The owner can't leave while others are
+  in it. The owner, or a Bot's owner, presses **Remove** beside a Bot to take it out, while another
+  remains: a conversation always keeps at least one Bot. A person taken out loses the conversation at
+  once. The conversation says who added or took out whom, and who left, in a short line between the
+  messages. A conversation holds up to 50 people.
+- **The owner.** The person who started a conversation owns it until they make someone else the
+  owner. To hand it over, ask a Bot in it to make that person the owner (they must be in it, and able
+  to post there). The card shows the owner before and after and asks you every time; then everyone
+  sees a line such as **Ana made Raj the owner.** The new owner takes people out, and you can leave.
+- **Someone who hasn't joined yet.** You can add somebody your organization has invited but who
+  hasn't signed in yet, by asking a Bot to add their email address. They're listed as pending, see
+  nothing of the conversation yet, and count toward its 50 people. When they first sign in, they join
+  it, see everything said so far, and everyone sees the line saying who added them. The owner can
+  take a pending person out like anyone else. Somebody with no invitation to your organization can't
+  be added: the answer is the same as for an address nobody has.
 - **If you lose access.** When someone takes you out, or the conversation is deleted, it says you no
   longer have access. To get back in, ask someone in it to add you again.
 - **On OpenBot Mobile.** The phone has shared conversations too, for the same people. They're in
@@ -269,17 +293,19 @@ can be in one.
     conversation**: type in **Add a person or a Bot** and tap someone, or one of your Bots, to add
     them at once. **Remove** and **Leave** ask you first, and leaving takes you back to Chats.
   - **Mentions.** When someone mentions you, your phone gets a notification (if you allow
-    notifications); tap it to open the conversation.
+    notifications); tap it to open the conversation. The conversation shows how many messages
+    mentioned you since you last opened it. Any other message from someone else turns the
+    conversation bold in **Chats**, with no notification and no count.
 - **Asking a Bot to do it.** Any Bot, built in or connected over AG-UI, can start a shared
-  conversation for you, add or take out a person or a Bot, stop a reply you asked for, answer its
-  question with what you say, and allow or deny what a Bot is waiting on for you. Each shows a card,
-  and nothing changes until you approve it there. Starting one, adding someone, and allowing or
-  denying ask you every time, and a routine or a goal can't do them. A Bot can never allow something
-  it is waiting on itself.
+  conversation for you, add or take out a person or a Bot, make someone else the owner, stop a reply
+  you asked for, answer its question with what you say, and allow or deny what a Bot is waiting on for
+  you. Each shows a card, and nothing changes until you approve it there. Starting one, adding
+  someone, handing it over, and allowing or denying ask you every time, and a routine or a goal can't
+  do them. A Bot can never allow something it is waiting on itself.
 - **Turning it off.** Admins only. Press your picture at the bottom of the sidebar, choose
   **Settings**, switch to **Admin** at the top of the Settings sidebar, open **People**, and under
   **Working together** turn **Shared conversations** off or on. Off, nobody in your organization can
-  start or open one. On, everyone in your organization can, where your OpenBot offers them. You can also ask any Bot to turn
+  start or open one. On, everyone in your organization can. You can also ask any Bot to turn
   it off or on; it shows a card, and asks you every time.
 
 ### What a Bot shows only to you
@@ -311,7 +337,8 @@ You can also see all of these yourself, on their own pages in OpenBot.
 
 ### Sharing a Bot's conversations and what it learns
 
-Where your OpenBot offers Bot admin, a Bot you manage (yours, one you're a Bot admin of, or any Bot
+Where your OpenBot offers Bot admin (with the new design, every organization; not the personal
+edition), a Bot you manage (yours, one you're a Bot admin of, or any Bot
 if you're an admin) has a **Sharing** section on its page, with two cards. Both start off.
 
 - **Share conversations.** Turn it on and the shared conversations people start with this Bot from
@@ -490,7 +517,8 @@ to return to your last conversation in this organization in the current tab,
 or use the OpenBot icon to go home. In a narrow window, open the sidebar drawer
 first.
 
-Where Bot admin is available, an organization admin can open **Admin settings**,
+Where Bot admin is available (with the new design, every organization; not the
+personal edition), an organization admin can open **Admin settings**,
 then **Bots**, at the top of the menu, to manage the organization's Bots. The Admin
 settings sidebar stays in place. The Bot admin page has a **Folders** section
 for organizing Bots. If you manage an individual Bot, you can still open its

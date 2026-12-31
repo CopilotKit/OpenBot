@@ -22,6 +22,12 @@ export type ListConversationsParams = {
    * @maxLength 200
    */
   botId?: string;
+  /**
+   * Only the subthreads of this main chat (openMainConversation): the ones the caller started from it and the work its Bot handed out from it, most recently used first, including those the list leaves out otherwise. A conversation that is not the caller's main chat answers an empty page. Cannot be combined with q or botId. A client sends it only where getDeployment says mainConversations.
+   * @minLength 1
+   * @maxLength 200
+   */
+  subthreadsOf?: string;
   /** false for only the conversations the caller hasn't archived, as a sidebar lists them; true for only the ones they archived, to find one again. Absent, both, as a server older than it lists them. A client sends it only where getDeployment says personalOrder. */
   archived?: boolean;
   /** Only the conversations a person drives (person) or a Bot drives (bot), as each one's driver says. Absent, both. A client sends it only where getDeployment says personalOrder. */

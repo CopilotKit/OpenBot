@@ -3756,6 +3756,8 @@ components:
         avatarSeed:
           type: string
           description: What the Bot's picture is drawn from.
+        finish:
+          $ref: './bots.yaml#/components/schemas/BotFinish'
         peopleOn:
           type: integer
           minimum: 0

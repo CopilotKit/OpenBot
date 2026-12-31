@@ -3,6 +3,8 @@
  */
 
 export interface AddedConversationMember {
-  /** The person who is now in the conversation. */
+  /** The person who is now in the conversation, or their pending id when they join it at their first sign-in. */
   personId: string;
+  /** member, in the conversation now; or pending, joins it when they first sign in to the organization. Absent from servers before pending people. A value the app doesn't know reads as member. */
+  status?: string;
 }

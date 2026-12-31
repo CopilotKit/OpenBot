@@ -121,11 +121,10 @@ pub struct Deleted {
     pub old_versions: u64,
 }
 
-/// A Skill learned before 0.18 and in use, by the project and the container it is in. Its name and
-/// its container's can say who someone is: never logged.
+/// A Skill learned before 0.18 and in use, by the container it is in. Its name and its container's
+/// can say who someone is: never logged.
 #[derive(Clone)]
 struct Learned {
-    project: String,
     container: String,
     name: String,
 }
@@ -367,24 +366,30 @@ impl Found {
     }
 
     /**
-    The Skills in use in containers other than `read`, the ones a move reads: by name those in a
+    The Skills in use, of every project, that aren't among those the move `read` (each by its
+    container and name; one read accounts for one in use): by name those everyone shares or in a
     space of `person`, and the number of those in someone else's (`spaces`: each container and
     whose it is; None when that can't be read). None: not known, as when a Skill's container is
-    nobody's, or when more than one project has Skills, as a move reads only one.
+    nobody's.
     */
     pub fn skills_not_read(
         &self,
-        read: &[String],
+        read: &[(String, String)],
         spaces: Option<&[(String, String)]>,
         person: &str,
     ) -> Option<SkillsLeftOut> {
-        let learned = self.learned.as_ref()?;
-        let projects: BTreeSet<&str> = learned.iter().map(|skill| &*skill.project).collect();
-        if projects.len() > 1 {
-            return None;
-        }
+        let mut read: Vec<(&str, &str)> = read.iter().map(|(at, name)| (&**at, &**name)).collect();
         let mut left = SkillsLeftOut::default();
-        for skill in learned.iter().filter(|one| !read.contains(&one.container)) {
+        for skill in self.learned.as_ref()? {
+            let this = (&*skill.container, &*skill.name);
+            if let Some(came) = read.iter().position(|one| *one == this) {
+                read.swap_remove(came);
+                continue;
+            }
+            if skill.container == SHARED_CONTAINER {
+                left.own.push(skill.name.clone());
+                continue;
+            }
             let whose: Vec<&str> = spaces?
                 .iter()
                 .filter(|(container, _)| *container == skill.container)
@@ -571,11 +576,10 @@ fn learned(found: &Found, ask: Ask) -> Result<Vec<Learned>, String> {
     )?;
     lines(&answer)
         .map(|line| {
-            let (project, container, name): (String, String, Option<String>) =
-                serde_json::from_str(line)
-                    .map_err(|_| "a learned Skill can't be read".to_owned())?;
+            // The project only keeps two of the same name in two projects apart in the answer.
+            let (_, container, name): (String, String, Option<String>) = serde_json::from_str(line)
+                .map_err(|_| "a learned Skill can't be read".to_owned())?;
             Ok(Learned {
-                project,
                 container,
                 name: name.unwrap_or_default(),
             })
@@ -790,13 +794,13 @@ mod tests {
     }
 
     /**
-    A Skill in use in a container the move doesn't read is left out: by name when it is in the
-    person's own space, as a number when it is in someone else's. Whose it is unknown, a second
-    project, or Skills that can't be read: not known. Those the move reads aren't left out.
+    A Skill in use that the move didn't read is left out: by name when everyone shares it or it is
+    in the person's own space, as a number when it is in someone else's. Whose it is unknown, or
+    Skills that can't be read: not known. Those the move read aren't left out.
     */
     #[test]
-    fn a_skill_in_a_container_the_move_doesnt_read_is_left_out() {
-        let read = ["openbot".to_owned()];
+    fn a_skill_the_move_didnt_read_is_left_out() {
+        let read = [("openbot".to_owned(), "Weekly report".to_owned())];
         let left = |learned: Option<&[(&str, &str, &str)]>, spaces: Option<&[(String, String)]>| {
             platform(EARLY, Some(""), learned).skills_not_read(&read, spaces, "ada")
         };
@@ -824,11 +828,6 @@ mod tests {
                 Some(&*spaces),
             ),
             ("whose can't be read", Some(vec![own]), None),
-            (
-                "two projects",
-                Some(vec![carried, ("o1:8", "openbot", "y")]),
-                Some(&*spaces),
-            ),
             ("not read", None, Some(&*spaces)),
         ] {
             assert!(left(learned.as_deref(), spaces).is_none(), "{case}");
@@ -1026,7 +1025,7 @@ mod tests {
              learning_container_id text, name text, status text)",
             "insert into cpki.learning_skills values ('o1', 7, 'openbot', 'Read', 'published'), \
              ('o1', 7, 'space-ada', E'Trip \"plans\"\\n = b', 'published'), ('o1', 7, 'space-ada', \
-             'Old', 'retired')",
+             'Old', 'retired'), ('o1', 8, 'openbot', 'Elsewhere', 'published')",
             "create table cpki.learning_skill_candidates (status text)",
             "insert into cpki.learning_skill_candidates values ('pending_review'), \
              ('pending_review'), ('rejected'), ('approved')",
@@ -1068,10 +1067,11 @@ mod tests {
                 old_versions: 2
             })
         );
-        let left = now.skills_not_read(&["openbot".to_owned()], Some(&spaces()), "ada");
+        let read = [("openbot".to_owned(), "Read".to_owned())];
+        let left = now.skills_not_read(&read, Some(&spaces()), "ada");
         assert!(
             left == Some(SkillsLeftOut {
-                own: vec!["Trip \"plans\"\n = b".to_owned()],
+                own: vec!["Elsewhere".to_owned(), "Trip \"plans\"\n = b".to_owned()],
                 others: 1
             })
         );

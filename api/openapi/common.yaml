@@ -191,6 +191,7 @@ tags:
   - { name: Capabilities, description: "The permission switches that decide what people may do, set for the organization, a role or a directory group, and each person's answer." }
   - { name: Network policies, description: "Where Bot computers may connect, for the organization and for a directory group." }
   - { name: Conversations, description: "A person's conversations with Bots. What a Bot is doing in one streams over a WebSocket, described in api/asyncapi.yaml; the operations here hand out what that socket needs." }
+  - { name: Requests, description: "What a person's Bots are waiting on them for: each question, approval and run paused at its limit as one record with its own id and version, listed per Bot and per person, answered by id and version, put off with Later, and closed with a receipt the server writes." }
   - { name: Tasks, description: "The work a Bot does for a person in a conversation of its own: started from something a check-in found, or handed to the Bot by another. Where a task stands is read from its conversation, never stored." }
   - { name: Voice, description: "Voice calls with a conversation's Bot: how a call connects, and the calls a person saved in a conversation with their transcripts." }
   - { name: Credentials, description: "The organization's vault: the model keys, app keys and app tokens OpenBot keeps encrypted for its Bots. A secret goes in and is never read back out. Only an administrator manages them." }
@@ -326,10 +327,15 @@ paths:
   /api/v2/organizations/{organizationId}/conversations/route: { $ref: './conversations.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1conversations~1route' }
   /api/v2/organizations/{organizationId}/conversations/{conversationId}: { $ref: './conversations.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1conversations~1{conversationId}' }
   /api/v2/organizations/{organizationId}/conversations/{conversationId}/mark-read: { $ref: './conversations.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1conversations~1{conversationId}~1mark-read' }
+  /api/v2/organizations/{organizationId}/bots/{botId}/main-conversation: { $ref: './conversations.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1bots~1{botId}~1main-conversation' }
+  /api/v2/organizations/{organizationId}/conversations/{conversationId}/subthreads: { $ref: './conversations.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1conversations~1{conversationId}~1subthreads' }
+  /api/v2/organizations/{organizationId}/conversations/{conversationId}/take-over: { $ref: './conversations.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1conversations~1{conversationId}~1take-over' }
+  /api/v2/organizations/{organizationId}/conversations/{conversationId}/hand-back: { $ref: './conversations.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1conversations~1{conversationId}~1hand-back' }
   /api/v2/organizations/{organizationId}/conversations/{conversationId}/activity: { $ref: './conversations.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1conversations~1{conversationId}~1activity' }
   /api/v2/organizations/{organizationId}/conversations/{conversationId}/signal-busy: { $ref: './conversations.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1conversations~1{conversationId}~1signal-busy' }
   /api/v2/organizations/{organizationId}/conversations/{conversationId}/members: { $ref: './conversations.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1conversations~1{conversationId}~1members' }
   /api/v2/organizations/{organizationId}/conversations/{conversationId}/members/{memberId}: { $ref: './conversations.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1conversations~1{conversationId}~1members~1{memberId}' }
+  /api/v2/organizations/{organizationId}/conversations/{conversationId}/owner: { $ref: './conversations.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1conversations~1{conversationId}~1owner' }
   /api/v2/organizations/{organizationId}/conversations/{conversationId}/approvals/{approvalId}/decide: { $ref: './conversations.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1conversations~1{conversationId}~1approvals~1{approvalId}~1decide' }
   /api/v2/organizations/{organizationId}/conversations/{conversationId}/questions/{questionId}/respond: { $ref: './conversations.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1conversations~1{conversationId}~1questions~1{questionId}~1respond' }
   /api/v2/organizations/{organizationId}/conversations/{conversationId}/presence: { $ref: './conversations.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1conversations~1{conversationId}~1presence' }
@@ -526,6 +532,10 @@ paths:
   /api/v2/organizations/{organizationId}/people/{personId}/questions: { $ref: './approvals.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1people~1{personId}~1questions' }
   /api/v2/organizations/{organizationId}/people/{personId}/questions/{questionId}/respond: { $ref: './approvals.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1people~1{personId}~1questions~1{questionId}~1respond' }
   /api/v2/organizations/{organizationId}/people/{personId}/questions/{questionId}/dismiss: { $ref: './approvals.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1people~1{personId}~1questions~1{questionId}~1dismiss' }
+  /api/v2/organizations/{organizationId}/people/{personId}/requests: { $ref: './requests.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1people~1{personId}~1requests' }
+  /api/v2/organizations/{organizationId}/people/{personId}/requests/{requestId}: { $ref: './requests.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1people~1{personId}~1requests~1{requestId}' }
+  /api/v2/organizations/{organizationId}/people/{personId}/requests/{requestId}/answer: { $ref: './requests.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1people~1{personId}~1requests~1{requestId}~1answer' }
+  /api/v2/organizations/{organizationId}/people/{personId}/requests/{requestId}/later: { $ref: './requests.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1people~1{personId}~1requests~1{requestId}~1later' }
   /api/v2/organizations/{organizationId}/people/{personId}/approval-preferences: { $ref: './approvals.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1people~1{personId}~1approval-preferences' }
   /api/v2/organizations/{organizationId}/people/{personId}/approval-rules: { $ref: './approvals.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1people~1{personId}~1approval-rules' }
   /api/v2/organizations/{organizationId}/people/{personId}/approval-rules/{approvalRuleId}: { $ref: './approvals.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1people~1{personId}~1approval-rules~1{approvalRuleId}' }
@@ -883,6 +893,8 @@ paths:
   /api/v2/organizations/{organizationId}/bot-groups/{botGroupId}: { $ref: './personal-order.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1bot-groups~1{botGroupId}' }
   /api/v2/organizations/{organizationId}/conversations/{conversationId}/pin-position: { $ref: './personal-order.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1conversations~1{conversationId}~1pin-position' }
   /api/v2/organizations/{organizationId}/people/{personId}/task-list/{taskListEntryId}/restore: { $ref: './tasks.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1people~1{personId}~1task-list~1{taskListEntryId}~1restore' }
+  /api/v2/organizations/{organizationId}/people/{personId}/task-list/history: { $ref: './tasks.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1people~1{personId}~1task-list~1history' }
+  /api/v2/organizations/{organizationId}/people/{personId}/task-list/{taskListEntryId}/dismiss: { $ref: './tasks.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1people~1{personId}~1task-list~1{taskListEntryId}~1dismiss' }
 components:
   securitySchemes:
     agentCallback:
