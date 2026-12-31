@@ -108,6 +108,25 @@ are, never what they say. The API is `getOrganizationInstructions` and
 `updateOrganizationInstructions`; `organizationInstructions` in `getDeployment` says whether an
 OpenBot keeps them. The personal edition doesn't: its one person's own instructions do the job.
 
+## A Bot's finish
+
+A Bot's finish is the colour or metal its orb, and the conversation with it, are drawn in: Ruby,
+Coral, Tangerine, Sun, Citron, Jade, Lagoon, Azure, Cobalt, Violet, Orchid, Marble, Silver, Gold,
+Bronze or Onyx. It is saved on the Bot, so everybody who sees the Bot sees the same finish, on every
+device. A Bot nobody chose a finish for is drawn in the colour its picture seed gives it, as before.
+
+Whoever may change the Bot's name may choose its finish: its owner, or an administrator for a Bot
+everyone can use. Any Bot can do it for them through `update_my_bot` ("draw yourself in Cobalt"),
+which shows the Bot's orb before and after on an approval card first. Choosing a finish changes only
+that Bot; a duplicate keeps the finish it was copied with, and later changes to either don't reach
+the other. The activity log records the change with the Bot's other edits.
+
+The API is `finish` on a Bot, beside `avatarSeed`: `updateBot` and `createBot` take one of the names
+above (`ruby`, `red`, `orange`, `yellow`, `citron`, `mint`, `teal`, `sky`, `cobalt`, `lilac`,
+`pink`, `white`, `silver`, `gold`, `bronze`, `black`; the stored name, never the label), and every
+read of a Bot returns it when one is chosen. A later release may add names: an app that doesn't know
+a name draws the Bot as if none was chosen and never writes it back.
+
 ## Visibility
 
 | Visibility | Who can see and run it      |
@@ -141,8 +160,8 @@ a connector an administrator gave the Bot that its owner had connected; the scre
 
 ### Roles on a Bot (Bot Admin)
 
-Where the server offers Bot Admin (`botAdmin` on getDeployment: only to organizations it names for
-testing, off everywhere else), every Bot has one **owner**, a person, and can be shared with people
+Where the server offers Bot Admin (`botAdmin` on getDeployment: every organization where the new design
+is on, and the organizations it names for testing; never the personal edition), every Bot has one **owner**, a person, and can be shared with people
 and teams in one of two roles:
 
 | Who           | Chats with it | Changes it (instructions, connectors, routines, model, sharing) | Deletes it | Gives it to a new owner |

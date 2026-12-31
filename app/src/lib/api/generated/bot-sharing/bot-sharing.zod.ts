@@ -469,7 +469,7 @@ export const ListBotSharedConversationsResponse = zod.object({
 });
 
 /**
- * Join a shared conversation that one of its Bots shares with the caller (listBotSharedConversations), at the caller's level: Read joins it read only, so they read every message live but can't post, reply, add anyone or answer a Bot; Read and reply joins it as any member. Everyone in it sees them join. Joining one already joined changes nothing. A conversation the caller may not open this way is not found. Answers 403 BOT_ADMIN_OFF where getDeployment doesn't say botAdmin.
+ * Join a shared conversation that one of its Bots shares with the caller (listBotSharedConversations), at the caller's level: Read joins it read only, so they read every message live but can't post, reply, add anyone or answer a Bot; Read and reply joins it as any member. Everyone in it sees them join. Joining one already joined changes nothing. A conversation that already holds 50 people, pending ones included, is refused with 409 CONVERSATION_PEOPLE_LIMIT. A conversation the caller may not open this way is not found. Answers 403 BOT_ADMIN_OFF where getDeployment doesn't say botAdmin.
  * @summary Join a conversation a Bot shares with the caller
  */
 export const joinSharedConversationPathOrganizationIdMin = 1;

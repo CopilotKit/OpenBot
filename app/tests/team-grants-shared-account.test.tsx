@@ -143,9 +143,12 @@ const REQUEST = {
 
 /** Every write, as the server received it. */
 let writes: { method: string; path: string; body: unknown }[];
+/** Where a test holds back the Bot's shared-account picture, the answer that goes once it lets go. */
+let exposureHeld: Promise<void> | null = null;
 const originalFetch = global.fetch;
 beforeEach(() => {
   writes = [];
+  exposureHeld = null;
   global.fetch = Object.assign(
     async (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
       const path = String(input).split("?")[0] ?? "";
@@ -169,7 +172,8 @@ beforeEach(() => {
         });
       const teams = answerTeamsApi(input, init, [SUPPORT, FIELD_SALES]);
       if (teams) return teams;
-      if (path === `${ORGANIZATION}/bots/bot-1/shared-use`)
+      if (path === `${ORGANIZATION}/bots/bot-1/shared-use`) {
+        if (exposureHeld) await exposureHeld;
         return Response.json({
           apps: [
             {
@@ -182,6 +186,7 @@ beforeEach(() => {
           ],
           pending: [],
         });
+      }
       if (path === SHARED_USE_REQUESTS)
         return Response.json({
           sharedUseRequests: [REQUEST],
@@ -225,14 +230,58 @@ function drawBotAndApp() {
   );
 }
 
+/**
+ * The action's switch, once it can be flipped: it waits for the Bot's approval for the shared
+ * account to be read, so a flip never asks with a guess at who it's for.
+ */
+async function readySwitch(view: ReturnType<typeof drawBotAndApp>) {
+  const toggle = await view.findByRole("switch", {
+    name: "Let Helpdesk call Create issue",
+  });
+  await waitFor(() => expect(toggle.hasAttribute("aria-busy")).toBe(false));
+  return toggle;
+}
+
+test("a switch flipped before the Bot's approval is read does nothing, and once read asks with the audience the Bot needs, never everyone", async () => {
+  let release = () => {};
+  exposureHeld = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const view = drawBotAndApp();
+  const user = userEvent.setup({ document });
+  const toggle = await view.findByRole("switch", {
+    name: "Let Helpdesk call Create issue",
+  });
+  await settleReactWork();
+  await user.click(toggle);
+  await settleReactWork();
+  expect(view.queryByRole("dialog")).toBeNull();
+  expect(toggle.getAttribute("aria-busy")).toBe("true");
+  expect(writes).toEqual([]);
+
+  release();
+  await user.click(await readySwitch(view));
+  const dialog = await view.findByRole("dialog");
+  const named = within(dialog).getByRole("radio", {
+    name: "Named teams and people",
+  }) as HTMLInputElement;
+  expect(named.checked).toBe(true);
+  expect(
+    (
+      within(dialog).getByRole("radio", {
+        name: "Everyone",
+      }) as HTMLInputElement
+    ).checked,
+  ).toBe(false);
+  expect(writes).toEqual([]);
+});
+
 test("a shared account's audience names a team by its name and sends its id, and a directory group is still shown and can be removed", async () => {
   const view = drawBotAndApp();
   const user = userEvent.setup({ document });
 
   // Turning on an action of a shared app asks who may use the shared account first.
-  await user.click(
-    await view.findByRole("switch", { name: "Let Helpdesk call Create issue" }),
-  );
+  await user.click(await readySwitch(view));
   const dialog = await view.findByRole("dialog");
   await within(dialog).findByText(
     "Let Helpdesk use the shared GitHub account?",
@@ -286,9 +335,7 @@ test("a directory group that is left alone is sent back as it was, beside the te
   const view = drawBotAndApp();
   const user = userEvent.setup({ document });
 
-  await user.click(
-    await view.findByRole("switch", { name: "Let Helpdesk call Create issue" }),
-  );
+  await user.click(await readySwitch(view));
   const dialog = await view.findByRole("dialog");
   await user.click(
     await within(dialog).findByRole("checkbox", { name: "Field Sales" }),
@@ -311,9 +358,7 @@ test("naming nobody can't be allowed", async () => {
   const view = drawBotAndApp();
   const user = userEvent.setup({ document });
 
-  await user.click(
-    await view.findByRole("switch", { name: "Let Helpdesk call Create issue" }),
-  );
+  await user.click(await readySwitch(view));
   const dialog = await view.findByRole("dialog");
   await user.click(
     await within(dialog).findByRole("button", {
