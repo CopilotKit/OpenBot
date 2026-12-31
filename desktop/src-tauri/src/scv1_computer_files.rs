@@ -32,6 +32,7 @@ use std::io::Write;
 use std::sync::{Arc, Mutex};
 
 use serde_json::Value;
+use sha2::{Digest as _, Sha256};
 
 use crate::move_to_cloud::{Estimate, Export, Local};
 
@@ -39,10 +40,10 @@ use crate::move_to_cloud::{Estimate, Export, Local};
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub struct Carried {
     pub workspace: HashSet<(String, String)>,
-    /// The bytes each workspace file's records carried, by (Bot, path), its pieces added up: held
-    /// to the size the shared computer lists for it (`came_whole`). None: a record's data wasn't
-    /// base64, so the file is not whole whatever its size.
-    pub workspace_bytes: HashMap<(String, String), Option<u64>>,
+    /// The SHA-256 (hex) of what each workspace file's records carried, by (Bot, path), its pieces
+    /// one after another: held to the one the shared computer lists for it once it is stopped
+    /// (`came_whole`). None: a record's data couldn't be read, so nothing says what was carried.
+    pub workspace_sha256: HashMap<(String, String), Option<String>>,
     pub profiles: HashSet<(String, String)>,
     /// The person the export is for: their seats are `<person>~<bot>`.
     pub person: Option<String>,
@@ -65,6 +66,8 @@ pub struct LeftFile {
 struct Lines {
     pending: Vec<u8>,
     carried: Carried,
+    /// The SHA-256 so far of each workspace file (`Carried::workspace_sha256`).
+    hashing: HashMap<(String, String), Option<Sha256>>,
 }
 
 impl Lines {
@@ -115,23 +118,19 @@ impl Lines {
         let key = (bot.to_owned(), path.to_owned());
         match record["t"].as_str() {
             Some("workspace-file") => {
-                // Data that isn't base64 carried nothing whole: no listed size matches it.
-                let bytes = record["data"].as_str().map_or(Some(0), |data| {
+                // Data that is missing or isn't base64: no listed content matches the file.
+                let bytes = record["data"].as_str().and_then(|data| {
                     use base64::Engine as _;
-                    base64::engine::general_purpose::STANDARD
-                        .decode(data)
-                        .ok()
-                        .map(|decoded| decoded.len() as u64)
+                    base64::engine::general_purpose::STANDARD.decode(data).ok()
                 });
-                let carried = self
-                    .carried
-                    .workspace_bytes
+                let hashing = self
+                    .hashing
                     .entry(key.clone())
-                    .or_insert(Some(0));
-                *carried = match (*carried, bytes) {
-                    (Some(went), Some(bytes)) => Some(went.saturating_add(bytes)),
-                    _ => None,
-                };
+                    .or_insert_with(|| Some(Sha256::new()));
+                match (hashing.as_mut(), bytes) {
+                    (Some(sha256), Some(bytes)) => sha256.update(&bytes),
+                    _ => *hashing = None,
+                }
                 self.carried.workspace.insert(key);
             }
             Some("browser-profile-file") => {
@@ -154,6 +153,14 @@ impl Write for Lines {
     fn flush(&mut self) -> std::io::Result<()> {
         Ok(())
     }
+}
+
+fn hex(sha256: Sha256) -> String {
+    sha256
+        .finalize()
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect()
 }
 
 fn contains(haystack: &[u8], needle: &[u8]) -> bool {
@@ -210,7 +217,13 @@ impl Reading {
         self.decoder
             .try_finish()
             .map_err(|error| format!("the export's data isn't readable: {error}"))?;
-        let mut carried = self.decoder.get_ref().carried.clone();
+        let lines = self.decoder.get_ref();
+        let mut carried = lines.carried.clone();
+        carried.workspace_sha256 = lines
+            .hashing
+            .iter()
+            .map(|(key, sha256)| (key.clone(), sha256.clone().map(hex)))
+            .collect();
         carried.person = serde_json::from_slice::<Value>(&self.manifest)
             .ok()
             .and_then(|manifest| manifest["sourcePersonId"].as_str().map(str::to_owned));
@@ -264,8 +277,8 @@ impl<L: Local> Local for Tap<L> {
 pub struct Outside {
     pub workspace: usize,
     pub profiles: usize,
-    /// The files carried short, or carried with no size to say they came whole, by their path on
-    /// the Bot's computer (`came_whole`).
+    /// The files carried with other content than they have, or with nothing to say they came whole,
+    /// by their path on the Bot's computer (`came_whole`).
     pub short: Vec<String>,
 }
 
@@ -292,37 +305,62 @@ pub fn left_at(file: &LeftFile, separate: bool, person: Option<&str>) -> Vec<Str
         .collect()
 }
 
-/// A line of the shared computer's listing: its size in bytes, when the line gives one, and its
-/// path. None when the line is neither `<bytes> <path>` nor a path alone.
-fn listed(line: &str) -> Option<(Option<u64>, &str)> {
-    if line.starts_with('/') {
-        return Some((None, line));
+/// A file in the shared computer's listing.
+struct Listed<'a> {
+    /// The listing left its size empty, as when `stat` failed inside it.
+    size_unread: bool,
+    /// The SHA-256 of its content, when the listing gives one.
+    sha256: Option<&'a str>,
+    path: &'a str,
+}
+
+/// A record of the shared computer's listing: `<bytes> <sha256> <path>`, as
+/// `stack::StoppedComputer::listing` gives it, with either of the first two missing, or a path
+/// alone. None when it is none of these. What comes before the path holds no slash, so the path
+/// starts at the first one, whatever its name holds.
+fn listed(record: &str) -> Option<Listed<'_>> {
+    let (about, path) = record.split_at(record.find('/')?);
+    if about.is_empty() {
+        return Some(Listed {
+            size_unread: false,
+            sha256: None,
+            path,
+        });
     }
-    let (bytes, path) = line.split_once(' ')?;
-    let bytes = bytes.parse().ok()?;
-    path.starts_with('/').then_some((Some(bytes), path))
+    let mut about = about.strip_suffix(' ')?.split(' ');
+    let size = about.next().unwrap_or_default();
+    let sha256 = about
+        .next()
+        .filter(|sha256| sha256.len() == 64 && sha256.bytes().all(|byte| byte.is_ascii_hexdigit()));
+    if about.next().is_some() || !(size.is_empty() || size.parse::<u64>().is_ok()) {
+        return None;
+    }
+    Some(Listed {
+        size_unread: size.is_empty(),
+        sha256,
+        path,
+    })
 }
 
 /**
-Whether the workspace file `key` came over complete: its records carried at least the size listed
-for it (`listed`). Fewer bytes is a file read short; more is one that changed size since, which
-went whole. One carried by no record of its own (a file kept on this computer, held to its own
-check) and a listing that gives no size are not held to this.
+Whether the workspace file `key` came over as it is now: the SHA-256 listed for it (`listed`), taken
+after the computer stopped, is that of what its records carried. A file that changed after it was
+copied, at any size, didn't; neither did one with no SHA-256 on either side. One carried by no record
+of its own (a file kept on this computer) is held to its own check, not to this.
 */
-pub fn came_whole(carried: &Carried, key: &(String, String), listed: Option<u64>) -> bool {
-    match (listed, carried.workspace_bytes.get(key)) {
-        // Data that wasn't base64: nothing says it all came.
-        (_, Some(None)) => false,
-        (Some(listed), Some(Some(went))) => *went >= listed,
-        _ => true,
+pub fn came_whole(carried: &Carried, key: &(String, String), listed: Option<&str>) -> bool {
+    match carried.workspace_sha256.get(key) {
+        Some(went) => went.is_some() && went.as_deref() == listed,
+        None => true,
     }
 }
 
 /**
-Each regular file on the shared computer (`find /workspace /profiles -type f`, its size and path a
-line), against what was carried; a workspace file carried short counts as not carried
-(`came_whole`). `separate` is the computer's `COMPUTER_SEPARATE_WORKSPACES`: each Bot's
-files under `/workspace/computers/<seat>/`, else all of them at `/workspace` itself.
+Each regular file on the shared computer (`stack::StoppedComputer::listing`), against what was
+carried; a workspace file carried with other content than it has counts as not carried
+(`came_whole`). `separate` is the computer's `COMPUTER_SEPARATE_WORKSPACES`: each Bot's files under
+`/workspace/computers/<seat>/`, else all of them at `/workspace` itself, where every Bot that
+carried a file must have carried it as it is now.
 */
 pub fn outside(listing: &str, separate: bool, carried: &Carried) -> Outside {
     let mut out = Outside::default();
@@ -335,15 +373,13 @@ pub fn outside(listing: &str, separate: bool, carried: &Carried) -> Outside {
     }
     // One file a record, each ended by a NUL, which no name holds: a name ending in a space or
     // holding a line break is read whole.
-    for line in listing.split('\0').filter(|line| !line.is_empty()) {
-        // A size left empty, as when `stat` failed inside the listing: the file is there, and
-        // nothing says how much of it came.
-        let (size_unread, line) = match line.strip_prefix(' ') {
-            Some(path) if path.starts_with('/') => (true, path),
-            _ => (false, line),
-        };
-        // `<bytes> <path>`, as `stack::StoppedComputer::listing` gives it, or a path alone.
-        let Some((bytes, path)) = listed(line) else {
+    for record in listing.split('\0').filter(|record| !record.is_empty()) {
+        let Some(Listed {
+            size_unread,
+            sha256,
+            path,
+        }) = listed(record)
+        else {
             // A record that isn't one file: what is there isn't known.
             out.workspace += 1;
             continue;
@@ -370,7 +406,7 @@ pub fn outside(listing: &str, separate: bool, carried: &Carried) -> Outside {
             };
             if keys.is_empty() {
                 out.workspace += 1;
-            } else if size_unread || !keys.iter().any(|key| came_whole(carried, key, bytes)) {
+            } else if size_unread || !keys.iter().all(|key| came_whole(carried, key, sha256)) {
                 out.short.push(path.to_owned());
             }
         } else if let Some(inside) = path.strip_prefix("/profiles/") {
@@ -563,10 +599,10 @@ mod tests {
     }
 
     /**
-    A workspace file read short at export time is not carried: the size the shared computer lists
-    for it must be the bytes that went, through the export as it is read (`Tap`). One listed at
-    68 B and carried as 0 B, or as 30 B, keeps the earlier OpenBot; an empty file carried empty,
-    and one carried in two pieces whose bytes add up, went.
+    A workspace file read short at export time is not carried: what the shared computer lists for
+    it must be what went, through the export as it is read (`Tap`). One of 68 B carried as 0 B, or
+    as 30 B, keeps the earlier OpenBot; an empty file carried empty, and one carried in two pieces,
+    went.
     */
     #[test]
     fn a_workspace_file_carried_short_is_not_carried() {
@@ -596,15 +632,15 @@ mod tests {
             let left = outside(listing, true, &carried);
             (left.workspace, left.short.len())
         };
-        let cut = count(&format!("68 {seat}/cut.md\0"));
-        let short = count(&format!("68 {seat}/short.md\0"));
-        let whole = count(&format!(
-            "0 {seat}/empty.md\x0030 {seat}/short.md\x005 {seat}/pieces.md\0"
-        ));
-        // More bytes carried than listed went whole.
-        let more = count(&format!("20 {seat}/short.md\0"));
-        // Data that isn't base64 carried nothing that can be held to a size.
-        let unread = count(&format!("5 {seat}/unread.md\0"));
+        let x = |bytes: usize| "x".repeat(bytes).into_bytes();
+        let at = |file: &str, bytes: usize| listed_file(&format!("{seat}/{file}"), &x(bytes));
+        let cut = count(&at("cut.md", 68));
+        let short = count(&at("short.md", 68));
+        let whole = count(&[at("empty.md", 0), at("short.md", 30), at("pieces.md", 5)].concat());
+        // More bytes carried than it has now: it changed since.
+        let more = count(&at("short.md", 20));
+        // Data that isn't base64 carried nothing that can be held to a content.
+        let unread = count(&at("unread.md", 5));
         println!("cut {cut:?}, short {short:?}, whole {whole:?}, more {more:?}, unread {unread:?}");
         assert_eq!(
             unread,
@@ -619,15 +655,87 @@ mod tests {
         assert_eq!(whole, (0, 0), "a whole file counts as not carried");
         assert_eq!(
             more,
-            (0, 0),
-            "a file carried with more bytes counts as not carried"
+            (0, 1),
+            "a file that got smaller since counts as carried"
         );
-        let names = outside(&format!("68 {seat}/cut.md\0"), true, &carried).short;
+        let names = outside(&at("cut.md", 68), true, &carried).short;
         assert_eq!(
             names,
             [format!("{seat}/cut.md")],
             "the short file isn't named"
         );
+    }
+
+    fn sha256_of(content: &[u8]) -> String {
+        hex(Sha256::new_with_prefix(content))
+    }
+
+    /// A file at `path` holding `content`, as the shared computer's listing gives it.
+    fn listed_file(path: &str, content: &[u8]) -> String {
+        format!("{} {} {path}\0", content.len(), sha256_of(content))
+    }
+
+    /**
+    A workspace file whose content changed after it was copied is not carried, at the same size or
+    a smaller one: it keeps the earlier OpenBot. One that didn't change is, in one piece, in two, or
+    empty, whatever its name holds.
+    */
+    #[test]
+    fn a_workspace_file_changed_after_it_was_copied_is_not_carried() {
+        let file = |path: &str, offset: u64, data: &str, last: bool| json!({"t": "workspace-file", "botId": "agent_1", "path": path, "offset": offset, "data": data, "last": last});
+        let odd = "a b\\c\nd /workspace/x ";
+        let data = gzip(&[
+            file("one.md", 0, "aGkh", true),
+            file("two.md", 0, "aGkh", false),
+            file("two.md", 3, "aGk=", true),
+            file("empty.md", 0, "", true),
+            file(odd, 0, "aGkh", true),
+            json!({"t": "end", "counts": []}),
+        ]);
+        let mut tap = Tap::new(Served(HashMap::from([
+            (1, br#"{"sourcePersonId":"user_1"}"#.to_vec()),
+            (2, data),
+        ])));
+        for part in 1..=2 {
+            sent(&mut tap, part);
+        }
+        let carried = tap.reading().lock().unwrap().carried().unwrap();
+        let seat = "/workspace/computers/user_1~agent_1";
+        let short = |path: &str, content: &[u8]| {
+            let path = format!("{seat}/{path}");
+            let left = outside(&listed_file(&path, content), true, &carried);
+            assert_eq!((left.workspace, left.profiles), (0, 0), "{path:?}");
+            left.short == [path]
+        };
+        let unchanged = [
+            short("one.md", b"hi!"),
+            short("two.md", b"hi!hi"),
+            short("empty.md", b""),
+            short(odd, b"hi!"),
+        ];
+        let same_size = [
+            short("one.md", b"ho!"),
+            short("two.md", b"ho!hi"),
+            short(odd, b"ho!"),
+        ];
+        let smaller = [
+            short("one.md", b"hi"),
+            short("two.md", b"hi!"),
+            short("one.md", b""),
+        ];
+        println!("kept for: unchanged {unchanged:?}, same size {same_size:?}, smaller {smaller:?}");
+        assert_eq!(unchanged, [false; 4], "an unchanged file isn't carried");
+        assert_eq!(
+            (same_size, smaller),
+            ([true; 3], [true; 3]),
+            "a file changed after it was copied counts as carried"
+        );
+        // No checksum, or one that can't be read: nothing says it came as it is now.
+        for unread in ["3 - ", "3  ", "3 ", "3 0123 ", ""] {
+            let path = format!("{seat}/one.md");
+            let left = outside(&format!("{unread}{path}\0"), true, &carried);
+            assert_eq!(left.short, [path], "{unread:?}");
+        }
     }
 
     /**
@@ -642,9 +750,13 @@ mod tests {
         };
         let key = ("agent_1".to_owned(), "plan.md".to_owned());
         carried.workspace.insert(key.clone());
-        carried.workspace_bytes.insert(key, Some(2));
+        carried.workspace_sha256.insert(key, Some(sha256_of(b"hi")));
         let seat = "/workspace/computers/user_1~agent_1";
-        let left = outside(&format!(" {seat}/plan.md\0"), true, &carried);
+        let left = outside(
+            &format!(" {} {seat}/plan.md\0", sha256_of(b"hi")),
+            true,
+            &carried,
+        );
         println!("{left:?}");
         assert_eq!(left.workspace, 0, "counted as a file outside its folder");
         assert_eq!(left.short.len(), 1, "not counted as not whole");
@@ -678,13 +790,19 @@ mod tests {
             person: Some("user_1".to_owned()),
             ..Carried::default()
         };
-        for (path, bytes) in [("plan.md ", 2), ("two\nlines.md", 3)] {
+        for (path, content) in [("plan.md ", b"hi"), ("two\nlines.md", b"ho")] {
             let key = ("agent_1".to_owned(), path.to_owned());
             carried.workspace.insert(key.clone());
-            carried.workspace_bytes.insert(key, Some(bytes));
+            carried
+                .workspace_sha256
+                .insert(key, Some(sha256_of(content)));
         }
         let seat = "/workspace/computers/user_1~agent_1";
-        let listing = format!("2 {seat}/plan.md \x003 {seat}/two\nlines.md\0");
+        let listing = [
+            listed_file(&format!("{seat}/plan.md "), b"hi"),
+            listed_file(&format!("{seat}/two\nlines.md"), b"ho"),
+        ]
+        .concat();
         let left = outside(&listing, true, &carried);
         println!("{left:?}");
         assert_eq!(left, Outside::default());
@@ -722,12 +840,14 @@ mod tests {
         let carried = tap.reading().lock().unwrap().carried().unwrap();
         assert_eq!(carried.person.as_deref(), Some("user_1"));
 
-        let only_workspace = "/workspace/computers/user_1~agent_1/notes/plan.md\0\
-                              /profiles/user_1~agent_1/Default/Cookies\0\
-                              /profiles/user_1~agent_1/Default/Cache/data_0\0\
-                              /profiles/user_1~agent_1/SingletonLock\0";
-        assert_eq!(outside(only_workspace, true, &carried), Outside::default());
-        assert!(!outside(only_workspace, true, &carried).any());
+        let plan = listed_file("/workspace/computers/user_1~agent_1/notes/plan.md", b"hi");
+        let only_workspace = format!(
+            "{plan}1 - /profiles/user_1~agent_1/Default/Cookies\0\
+             /profiles/user_1~agent_1/Default/Cache/data_0\0\
+             /profiles/user_1~agent_1/SingletonLock\0"
+        );
+        assert_eq!(outside(&only_workspace, true, &carried), Outside::default());
+        assert!(!outside(&only_workspace, true, &carried).any());
 
         let cases = [
             (
@@ -768,15 +888,13 @@ mod tests {
             assert_eq!(outside(&listing, true, &carried), expected, "{extra}");
         }
         // One folder for every Bot: the workspace root is each Bot's, and what went is matched there.
-        assert!(!outside("/workspace/notes/plan.md\0", false, &carried).any());
+        let at_root = listed_file("/workspace/notes/plan.md", b"hi");
+        assert!(!outside(&at_root, false, &carried).any());
         assert!(outside("/workspace/other.txt\0", false, &carried).any());
         // What went is the person's seat for the Bot: a folder for the Bot alone, or another
         // person's seat for it, holds other files, even at the same path.
         for other in ["agent_1", "user_2~agent_1"] {
-            let listing = format!(
-                "/workspace/computers/{other}/notes/plan.md\0\
-                 /workspace/computers/user_1~agent_1/notes/plan.md\0"
-            );
+            let listing = format!("/workspace/computers/{other}/notes/plan.md\0{plan}");
             assert_eq!(
                 outside(&listing, true, &carried),
                 Outside {

@@ -11719,7 +11719,7 @@ mod tests {
         for n in 1..=12 {
             let key = ("agent_1".to_owned(), format!("f{n:02}.md"));
             carried.workspace.insert(key.clone());
-            carried.workspace_bytes.insert(key, Some(1));
+            carried.workspace_sha256.insert(key, None);
             listing.push_str(&format!("5 {seat}/f{n:02}.md\0"));
         }
         let left = scv1_computer_files::outside(&listing, true, &carried);

@@ -6867,6 +6867,9 @@ const COMPUTER_FILE_COPY: &str = r#"p=$1
 [ -f "$p" ] && [ ! -L "$p" ] && [ "$(realpath -e -- "$p")" = "$p" ] || exit 3
 exec cat -- "$p""#;
 
+/// Every regular file in its two volumes, as `StoppedComputer::listing` says.
+const COMPUTER_LISTING: &str = r#"exec find /workspace /profiles -type f -exec sh -c 'for f do h=; case "$f" in /workspace/*) h=$(sha256sum < "$f"); h=${h%% *} ;; esac; printf "%s %s %s\0" "$(stat -c %s -- "$f")" "${h:--}" "$f"; done' sh {} +"#;
+
 /// Each file link in its two volumes: its path, a tab, and where it leads (`realpath -e`), or
 /// nothing when it leads nowhere; a line each (`scv1_computer_files::links`).
 const COMPUTER_LINKS: &str = r#"exec find /workspace /profiles -type l -exec sh -c 'for p do printf "%s\t%s\n" "$p" "$(realpath -e -- "$p" 2>/dev/null)"; done' sh {} +"#;
@@ -6886,13 +6889,16 @@ impl StoppedComputer {
         Ok(String::from_utf8_lossy(&output.stdout).into_owned())
     }
 
-    /// Every regular file in its two volumes, its size in bytes, a space and its path, each ended
-    /// by a NUL, which no name holds (`scv1_computer_files::outside`). `stat -c %s` and the shell's
-    /// `printf`, whose `\0` writes a NUL, as GNU and BusyBox both have them: not GNU find's
-    /// `-printf` or `stat --printf`, which BusyBox lacks.
+    /// Every regular file in its two volumes: its size in bytes, the SHA-256 of its content and its
+    /// path, a space between them, each file ended by a NUL, which no name holds
+    /// (`scv1_computer_files::outside`). The SHA-256 is `-` for a file under `/profiles`, which isn't
+    /// compared by content, and for one that couldn't be read. `sha256sum` reads each file as its
+    /// input, so it never sees a name, which it would escape. `stat -c %s` and the shell's `printf`,
+    /// whose `\0` writes a NUL, as GNU and BusyBox both have them: not GNU find's `-printf` or
+    /// `stat --printf`, which BusyBox lacks.
     pub fn listing(&self) -> Result<String, String> {
         let output = self.read(
-            r#"exec find /workspace /profiles -type f -exec sh -c 'for f do printf "%s %s\0" "$(stat -c %s -- "$f")" "$f"; done' sh {} +"#,
+            COMPUTER_LISTING,
             &[],
             None,
             "could not list the shared computer's files",
@@ -7150,6 +7156,63 @@ mod tests {
                 "openbot_agent-profiles:/profiles:ro,nocopy",
             ]
         );
+    }
+
+    /**
+    The listing's own script, run by a real shell over two folders in place of the computer's
+    volumes, gives every workspace file's own content and its name as it is: names with spaces,
+    backslashes and line breaks, and an empty file. Links and folders aren't listed, and browser
+    files come with no checksum. Linux, for the tools the computer has.
+    */
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn the_listing_gives_each_workspace_files_content() {
+        use sha2::Digest as _;
+        let root = temp_root("computer-listing");
+        let workspace = root.join("workspace");
+        let profiles = root.join("profiles");
+        std::fs::create_dir_all(workspace.join("folder")).unwrap();
+        std::fs::create_dir_all(&profiles).unwrap();
+        std::fs::write(profiles.join("Cookies"), "cookies").unwrap();
+        std::os::unix::fs::symlink("plain.md", workspace.join("link.md")).unwrap();
+        std::os::unix::fs::symlink("folder", workspace.join("folder-link")).unwrap();
+        let mut expected = vec![format!("7 - {}/Cookies", profiles.display())];
+        for (name, content) in [
+            ("plain.md", "plain"),
+            ("a b  c.md", "spaces"),
+            ("back\\slash\\n.md", "backslashes"),
+            ("two\nlines -", "a line break"),
+            (" - ends in a space ", "ends"),
+            ("$(echo x) 'q' \"q\" %s", "quotes"),
+            ("folder/empty.md", ""),
+        ] {
+            std::fs::write(workspace.join(name), content).unwrap();
+            let sha256: String = sha2::Sha256::digest(content)
+                .iter()
+                .map(|byte| format!("{byte:02x}"))
+                .collect();
+            expected.push(format!(
+                "{} {sha256} {}/{name}",
+                content.len(),
+                workspace.display()
+            ));
+        }
+        let script = COMPUTER_LISTING
+            .replace("/workspace", &workspace.display().to_string())
+            .replace("/profiles", &profiles.display().to_string());
+        let output = Command::new("sh").args(["-c", &script]).output().unwrap();
+        std::fs::remove_dir_all(&root).unwrap();
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        let listing = String::from_utf8(output.stdout).unwrap();
+        let mut listed: Vec<&str> = listing.split_terminator('\0').collect();
+        println!("{listed:#?}");
+        listed.sort_unstable();
+        expected.sort();
+        assert_eq!(listed, expected);
     }
 
     /// A release whose server and computer are one image: its image list names the same reference
