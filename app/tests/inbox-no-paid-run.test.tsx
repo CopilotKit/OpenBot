@@ -32,6 +32,7 @@ import {
   answerServer,
   FINDING_ENTRY,
   FINDING_ID,
+  inboxReadsUnanswered,
   type World,
   writesIn,
 } from "./inbox-scene";
@@ -214,7 +215,7 @@ test("opening Inbox, every tab, a finding, a row by its address, a review and Ba
 
   expect(asked.some((one) => one.path.endsWith("/task-list"))).toBe(true);
   expect(writesIn(asked)).toEqual([]);
-  expect(unanswered).toEqual([]);
+  expect(inboxReadsUnanswered(unanswered)).toEqual([]);
 }, 60_000);
 
 // Held until the old addresses' redirects are fused in (they come with the screen guide's branch):

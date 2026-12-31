@@ -13,6 +13,7 @@ import {
   type Asked,
   FINDING_ENTRY,
   FINDING_ID,
+  inboxReadsUnanswered,
   NOON,
   RESULT_ENTRY,
   type Scene,
@@ -431,7 +432,12 @@ function differences(
 ): string[] {
   const work = handoff["#work"];
   if (!work) throw new Error(`${scene} ${key}: the design has no #work`);
+  // The page centres its column in the region, and the region's width is the frame's: the rail
+  // beside it is another part's. So across the region x is read from its middle, and a region of
+  // another width (said below, as its own line) moves nothing of the page's.
+  const region = Number(got["#work"]?.w ?? work.w);
   const out: string[] = [];
+  const round = (value: number) => Math.round(value * 10) / 10;
   for (const [selector, want] of Object.entries(handoff)) {
     const have = got[selector];
     const at = `${scene} ${key} ${selector}`;
@@ -439,16 +445,23 @@ function differences(
       out.push(`${at}: missing`);
       continue;
     }
+    const inside = selector !== "#work";
     const box = {
-      x: want.x - work.x,
+      x: want.x - work.x - (inside ? work.w / 2 : 0),
       y: want.y - work.y,
       w: want.w,
       h: want.h,
     };
+    const measured = {
+      x: Number(have.x) - (inside ? region / 2 : 0),
+      y: Number(have.y),
+      w: Number(have.w),
+      h: Number(have.h),
+    };
     for (const field of ["x", "y", "w", "h"] as const)
-      if (Math.abs(box[field] - Number(have[field])) > 1)
+      if (Math.abs(box[field] - measured[field]) > 1)
         out.push(
-          `${at} ${field}: expected ${box[field]}, got ${Math.round(Number(have[field]) * 10) / 10}`,
+          `${at} ${field}${field === "x" && inside ? " (from the region's middle)" : ""}: expected ${round(box[field])}, got ${round(measured[field])}`,
         );
     for (const field of ["size", "line"] as const)
       if (!(Math.abs(px(want[field]) - px(String(have[field]))) <= 0.01))
@@ -637,9 +650,11 @@ describe.skipIf(!asked)("the Inbox", () => {
       expect(all.length).toBeGreaterThan(0);
       expect(writesIn(all)).toEqual([]);
       expect(
-        await page.evaluate(
-          () =>
-            (window as unknown as { unanswered?: string[] }).unanswered ?? [],
+        inboxReadsUnanswered(
+          await page.evaluate(
+            () =>
+              (window as unknown as { unanswered?: string[] }).unanswered ?? [],
+          ),
         ),
       ).toEqual([]);
     }, 120_000);
@@ -658,6 +673,9 @@ describe.skipIf(!asked)("the Inbox", () => {
       await still(page);
       // The app says the trial is used up as it opens; the person puts that away first.
       const told = page.getByRole("dialog");
+      await told.waitFor();
+      // Drawn after the page was styled: style what it draws, so it settles where it sits.
+      await restyle(page);
       await told.getByRole("button", { name: "Not now" }).click();
       await told.waitFor({ state: "detached" });
       await page.getByRole("button", { name: "Work on it" }).click();

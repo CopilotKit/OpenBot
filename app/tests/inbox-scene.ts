@@ -83,7 +83,7 @@ export const FINDING: CheckInItem = {
   conversationId: null,
   nextSteps: ["Show me the replacement", "Draft a note to Marketing"],
   replyBotId: BOT.campaign.id,
-  foundBy: "Watching Launch readiness",
+  foundBy: "Launch readiness",
 };
 
 /** The task Work on it made of the finding, ready for review: the `result` scene's first row. */
@@ -395,7 +395,9 @@ const PAID = [
 function chatRuntimeInfo(one: Asked): boolean {
   if (one.path !== "/api/copilotkit") return false;
   try {
-    return (JSON.parse(one.body ?? "") as { method?: unknown }).method === "info";
+    return (
+      (JSON.parse(one.body ?? "") as { method?: unknown }).method === "info"
+    );
   } catch {
     return false;
   }
@@ -416,6 +418,18 @@ export function writesIn(asked: Asked[]): string[] {
       const paid = PAID.find(([pattern]) => pattern.test(one.path));
       return `${one.method} ${one.path}${paid ? ` (${paid[1]}: starts a paid run)` : ""}`;
     });
+}
+
+/**
+ * Of what nobody answered, what the Inbox itself reads: its list, Later, a finding, the plan, the
+ * deployment. The frame's other reads (settings, billing, imports) are left to the frame's own tests.
+ */
+export function inboxReadsUnanswered(unanswered: string[]): string[] {
+  return unanswered.filter((one) =>
+    /\/(task-list|requests|check-in-items|plan|deployment|bots)(\/|$)/.test(
+      one,
+    ),
+  );
 }
 
 /** The server's state for one page load. */
