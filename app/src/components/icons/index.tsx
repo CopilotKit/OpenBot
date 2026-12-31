@@ -13,9 +13,11 @@
  * an exclamation in a triangle), filling would hide the mark, so those are the outline.
  */
 import {
+  Activity01Icon,
   AiBrain01Icon,
   AiGenerativeIcon,
   AiImageIcon,
+  AiMagicIcon,
   Alert02Icon,
   AlertDiamondIcon,
   AppWindowIcon,
@@ -38,6 +40,7 @@ import {
   BankIcon,
   BookOpen01Icon,
   BotIcon,
+  BrainIcon,
   BrowserIcon,
   BubbleChatIcon,
   Bug01Icon,
@@ -208,6 +211,7 @@ import {
   Settings01Icon,
   ShapesIcon,
   Share08Icon,
+  ShieldKeyIcon,
   SidebarLeftIcon,
   SlackIcon,
   SlidersHorizontalIcon,
@@ -215,9 +219,11 @@ import {
   Sorting05Icon,
   SourceCodeIcon,
   SparklesIcon,
+  SquareLock01Icon,
   SquareLock02Icon,
   SquareUnlock02Icon,
   StarIcon,
+  StickyNote01Icon,
   StopCircleIcon,
   StopIcon,
   Sun03Icon,
@@ -734,6 +740,17 @@ export const IconWorld = defineIcon("world", Globe02Icon);
 export const IconWorldOff = defineIcon("world-off", GlobeOffIcon);
 export const IconX = defineIcon("x", Cancel01Icon);
 export const IconZoomQuestion = defineIcon("zoom-question", SearchList02Icon);
+
+/*
+ * The glyphs the new design's Settings rows draw where today's set has none of the same shape:
+ * AI providers, Memory, Skills, Vault, API keys and Activity on Every Bot and Account access.
+ */
+export const IconActivity = defineIcon("activity", Activity01Icon);
+export const IconAiMagic = defineIcon("ai-magic", AiMagicIcon);
+export const IconModels = defineIcon("models", BrainIcon);
+export const IconShieldKey = defineIcon("shield-key", ShieldKeyIcon);
+export const IconSquareLock = defineIcon("square-lock", SquareLock01Icon);
+export const IconStickyNote = defineIcon("sticky-note", StickyNote01Icon);
 
 /* The icons only an artifact's cards draw (artifacts/kinds/artifact-icons.tsx). */
 export const IconAnalytics = defineIcon("analytics", Analytics01Icon);
