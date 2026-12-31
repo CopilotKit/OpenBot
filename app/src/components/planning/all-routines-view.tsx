@@ -60,7 +60,10 @@ export function AllRoutinesView({ chat }: { chat: string | null }) {
                 onClick={() => plan.openRoutines({ id: botId, name }, { chat })}
               >
                 <span aria-hidden className="plan-group-orb">
+                  {/* The finish the person picked for the Bot; null only for a Bot not in the list
+                      read (one they can no longer see), which has no saved record here. */}
                   <BotOrb
+                    finish={bot ? (bot.finish ?? null) : null}
                     name={name}
                     seed={bot?.avatarSeed ?? botId}
                     size={20}

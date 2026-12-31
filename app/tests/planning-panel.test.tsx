@@ -375,6 +375,30 @@ describe.skipIf(!asked)("a Bot's plan in the side panel", () => {
         );
         await save(page, `routines-tab-desktop-light-${engine}`);
 
+        // New routine above the list goes to New routine for this Bot. Drawn as the app's Button,
+        // whose router link reads as a button (components/ui/button.tsx).
+        await expectSettled(() =>
+          panel
+            .getByRole("button", { name: "New routine" })
+            .getAttribute("href"),
+        ).toMatch(/\/routines\/new\?agentId=growth$/);
+        // The head's About follows the tab, and points at the docs' passage and New routine.
+        await panel.getByRole("button", { name: "About routines" }).click();
+        const about = page.getByRole("dialog", { name: "Routines" });
+        await about.waitFor();
+        await expectSettled(() =>
+          about
+            .getByRole("link", { name: /tasks, routines and goals/ })
+            .getAttribute("href"),
+        ).toMatch(/docs\/using-openbot\.md#a-bots-tasks-routines-and-goals$/);
+        await expectSettled(() =>
+          about
+            .getByRole("button", { name: "New routine" })
+            .getAttribute("href"),
+        ).toMatch(/\/routines\/new\?agentId=growth$/);
+        await page.keyboard.press("Escape");
+        await about.waitFor({ state: "hidden" });
+
         await row.click();
         const view = page.getByRole("complementary", { name: "Routine" });
         await view.waitFor();

@@ -8,6 +8,11 @@ import { LicenceBanner } from "@/components/layout/licence-banner";
 import { PageArrival } from "@/components/layout/page-arrival";
 import { PlanBanner } from "@/components/layout/plan-banner";
 import { SelfHostBanner } from "@/components/layout/self-host-banner";
+import {
+  PhoneShell,
+  pinSwipeAction,
+  SwipeRow,
+} from "@/components/redesign-phone";
 import { SupportSessionBanner } from "@/components/layout/support-session-banner";
 import { UpdateBanner } from "@/components/layout/update-banner";
 import { BillingBanner } from "@/components/licence/billing-bar";
@@ -19,7 +24,13 @@ import { KeptStateProvider } from "@/lib/kept-state";
 import { BotRail } from "./bot-rail/bot-rail";
 import { RailsToggle, useShellHotkeys } from "./rails-toggle";
 import { LIST_ID, RAILS_ID, ShellProvider, useShell } from "./shell-state";
-import { SidePanelHost, SidePanelProvider } from "./side-panel/side-panel";
+import { useOpenPhoneList } from "./side-panel/phone-list";
+import {
+  SidePanelHost,
+  SidePanelProvider,
+  useSidePanel,
+} from "./side-panel/side-panel";
+import type { WrapRow } from "./subthread-list/row";
 import { SubthreadList } from "./subthread-list/subthread-list";
 
 /**
@@ -35,6 +46,7 @@ export function RedesignFrame() {
       delete root.dataset.redesign;
     };
   }, []);
+  // TODO(A6): wrap in DuplicateBotProvider open={(botId) => …} (duplicate-bot.tsx) once A6 is fused.
   return (
     <KeptStateProvider>
       <ShellProvider>
@@ -46,8 +58,22 @@ export function RedesignFrame() {
   );
 }
 
+/** A phone's subthread row: swipe left to pin or unpin it (redesign-phone's SwipeRow). */
+const swipeToPin: WrapRow = (row, { id, title, pinned, togglePin }) => (
+  <SwipeRow
+    enabled
+    end={pinSwipeAction({ title, pinned, onToggle: togglePin })}
+    kind="pin"
+    rowKey={id}
+  >
+    {row}
+  </SwipeRow>
+);
+
 function Shell() {
   const shell = useShell();
+  const panel = useSidePanel();
+  const openPhoneList = useOpenPhoneList();
   useShellHotkeys();
   const overlay = shell.small && shell.railsOpen;
   // A desktop keeps the Bot rail when the list is hidden; focus mode, and a small screen's closed
@@ -114,6 +140,19 @@ function Shell() {
         </div>
       </div>
       <SidePanelHost />
+      {shell.small ? (
+        <PhoneShell
+          closeList={() => panel.close()}
+          listShown={
+            panel.current?.name === "chats" || panel.current?.name === "bots"
+              ? panel.current.name
+              : null
+          }
+          openList={(kind, options) =>
+            openPhoneList(kind, { ...options, wrapRow: swipeToPin })
+          }
+        />
+      ) : null}
     </div>
   );
 }

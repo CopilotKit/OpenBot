@@ -92,7 +92,8 @@ export function PlanHeadActions({
   giveTask,
 }: {
   bot: PlanBot;
-  giveTask: (words: string) => Promise<void>;
+  /** Absent until the main chat can send on open: no Give a task then. */
+  giveTask?: (words: string) => Promise<void>;
 }) {
   const { tab } = usePlanTab(bot.id);
   const [about, setAbout] = useState(false);
@@ -105,7 +106,7 @@ export function PlanHeadActions({
         label={`About ${label.toLowerCase()}`}
         onClick={() => setAbout(true)}
       />
-      {tab === "tasks" ? (
+      {tab === "tasks" && giveTask ? (
         <HeadButton
           icon={<IconPlus aria-hidden />}
           label={`Give a task to ${bot.name}`}
@@ -114,20 +115,26 @@ export function PlanHeadActions({
       ) : null}
       <AboutDialog
         bot={bot}
-        onGive={() => {
-          setAbout(false);
-          setGiving(true);
-        }}
+        onGive={
+          giveTask
+            ? () => {
+                setAbout(false);
+                setGiving(true);
+              }
+            : undefined
+        }
         onOpenChange={setAbout}
         open={about}
         tab={tab}
       />
-      <GiveTaskDialog
-        bot={bot}
-        giveTask={giveTask}
-        onOpenChange={setGiving}
-        open={giving}
-      />
+      {giveTask ? (
+        <GiveTaskDialog
+          bot={bot}
+          giveTask={giveTask}
+          onOpenChange={setGiving}
+          open={giving}
+        />
+      ) : null}
     </span>
   );
 }
@@ -144,8 +151,8 @@ export function AboutDialog({
   tab: PlanTab;
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  /** Give a task, from About tasks. */
-  onGive: () => void;
+  /** Give a task, from About tasks; absent, About tasks offers no button. */
+  onGive?: () => void;
 }) {
   const label = PLAN_TABS.find((one) => one.tab === tab)?.label ?? "";
   const { says, example } = aboutTab(tab, bot.name);
@@ -168,10 +175,12 @@ export function AboutDialog({
             <IconExternalLink aria-hidden />
           </a>
           {tab === "tasks" ? (
-            <Button className="plan-add" onClick={onGive} variant="ghost">
-              <IconPlus aria-hidden />
-              Give a task
-            </Button>
+            onGive ? (
+              <Button className="plan-add" onClick={onGive} variant="ghost">
+                <IconPlus aria-hidden />
+                Give a task
+              </Button>
+            ) : null
           ) : (
             <Button
               className="plan-add"

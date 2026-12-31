@@ -311,3 +311,21 @@ test("archiving shows the conversation where it went, unarchiving shows it back,
   expect(within(refused).getByText(NOT_PINNED)).toBeTruthy();
   expect(within(refused).getByText("Not changed")).toBeTruthy();
 });
+
+test("a Bot taking over a subthread, and handing it back, shows who drives it now with the subthread's row", async () => {
+  const view = draw("conversations-driver");
+  await view.findByText('Took over "Pricing page draft" from Ledger');
+  const [takenOver, handedBack] = cardsOf(view.container);
+  if (!takenOver || !handedBack) throw new Error("no cards");
+  const driver = (card: HTMLElement) =>
+    card.querySelector<HTMLElement>("[data-driver]")?.dataset.driver;
+  expect(driver(takenOver)).toBe("person");
+  expect(driver(handedBack)).toBe("bot");
+  // The subthread's row opens it.
+  expect(
+    takenOver.querySelector("[data-conversation]")?.getAttribute("href"),
+  ).toBe("/channel/conv-pricing");
+  expect(
+    within(handedBack).getByText('Handed "Pricing page draft" back to Ledger'),
+  ).toBeTruthy();
+});

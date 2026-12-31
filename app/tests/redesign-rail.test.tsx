@@ -1,0 +1,469 @@
+import { afterAll, beforeAll, describe, expect } from "bun:test";
+import { existsSync, mkdirSync, readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import type { Browser, Page } from "playwright-core";
+import { compile } from "tailwindcss";
+import { expectSettled } from "../../tests/support/settled-read";
+import { steadyBox } from "../../tests/support/steady-box";
+import { stepRequest } from "../src/lib/sidebar-layout/rail-order";
+import { browserBuild } from "./browser-bundle";
+import { ownBrowsersAsked } from "./browser-engines";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
+import { still } from "./page-still";
+import { test } from "./renderer-crash";
+
+/**
+ * The new design's Bot rail, in the whole app against a stand-in server (redesign-rail.fixture.tsx)
+ * that offers the new design and keeps the person's own order, in a real Chromium and WebKit:
+ *
+ * - it sits at the design's measured places, with names hidden and shown (the design's rail and wide
+ *   scenes: six Bots, a 1440 by 900 window);
+ * - the open destination is said with aria-current, and choosing a Bot opens it;
+ * - Alt+Down moves a Bot with the request the order's rules make, keeps focus on it and says so;
+ * - a Bot dragged with the mouse lands where it was dropped, and a drag cancelled with Escape changes
+ *   nothing.
+ *
+ *   OPENBOT_APP_BROWSER=1 bun test app/tests/redesign-rail.test.tsx
+ *
+ * With OPENBOT_APP_SHOTS=<dir> it also saves the rail, light and dark, on a desktop and a phone.
+ */
+const asked = ownBrowsersAsked();
+const shots = process.env.OPENBOT_APP_SHOTS;
+const APP = join(import.meta.dir, "..");
+const ORIGIN = "http://openbot.test";
+const IDS = ["atlas", "juniper", "ledger", "scout", "harbor", "quill"];
+
+async function bundle(): Promise<string> {
+  const built = await browserBuild({
+    entrypoints: [join(import.meta.dir, "redesign-rail.fixture.tsx")],
+    target: "browser",
+    external: ["maplibre-gl"],
+    plugins: [
+      {
+        name: "no-marks",
+        setup(build) {
+          build.onResolve({ filter: /^@\/lib\/marks$/ }, () => ({
+            path: "marks",
+            namespace: "no-marks",
+          }));
+          build.onLoad({ filter: /.*/, namespace: "no-marks" }, () => ({
+            contents: "export const markFor = () => null;",
+            loader: "js",
+          }));
+        },
+      },
+    ],
+    define: {
+      "process.env.NODE_ENV": JSON.stringify("production"),
+      "import.meta.env.DEV": "false",
+      "import.meta.env.PROD": "true",
+      "import.meta.env.MODE": JSON.stringify("production"),
+    },
+  });
+  if (!built.success) throw new AggregateError(built.logs, "bundle failed");
+  const script = built.outputs.find((output) => output.kind === "entry-point");
+  if (!script) throw new Error("bundle has no entry point");
+  return script.text();
+}
+
+function packageStylesheet(id: string): string {
+  const parts = id.split("/");
+  const name = id.startsWith("@")
+    ? parts.slice(0, 2).join("/")
+    : (parts[0] ?? id);
+  const dir = [
+    join(APP, "node_modules", name),
+    join(APP, "..", "node_modules", name),
+  ].find(existsSync);
+  if (!dir) throw new Error(`no package ${name}`);
+  const pkg = JSON.parse(readFileSync(join(dir, "package.json"), "utf8"));
+  const entry = pkg.exports?.[`.${id.slice(name.length)}`];
+  const file =
+    typeof entry === "string"
+      ? entry
+      : (entry?.style ?? entry?.default ?? pkg.main ?? "index.css");
+  return join(dir, file);
+}
+
+async function stylesheet(classes: string[]): Promise<string> {
+  const tailwind = dirname(Bun.resolveSync("tailwindcss/package.json", APP));
+  const entry = join(APP, "src", "styles.css");
+  const compiler = await compile(readFileSync(entry, "utf8"), {
+    base: dirname(entry),
+    loadStylesheet: async (id, base) => {
+      const path =
+        id === "tailwindcss"
+          ? join(tailwind, "index.css")
+          : id.startsWith(".")
+            ? join(base, id)
+            : packageStylesheet(id);
+      return { path, base: dirname(path), content: readFileSync(path, "utf8") };
+    },
+  });
+  return compiler.build(classes);
+}
+
+let script: string;
+const browsers: Browser[] = [];
+const launched = new Map<string, Promise<Browser>>();
+
+beforeAll(async () => {
+  if (asked) script = await bundle();
+});
+
+afterAll(async () => {
+  await Promise.all(browsers.map((browser) => browser.close()));
+}, BROWSER_TEARDOWN_MS);
+
+type Engine = "chromium" | "webkit";
+type Theme = "light" | "dark";
+
+async function open(
+  engine: Engine,
+  theme: Theme,
+  width = 1440,
+  path = "/",
+): Promise<Page> {
+  const playwright = await import("playwright-core");
+  let browser = launched.get(engine);
+  if (!browser) {
+    browser = (
+      engine === "chromium"
+        ? playwright.chromium.launch({ channel: "chromium" })
+        : playwright.webkit.launch()
+    ).then((one) => {
+      browsers.push(one);
+      return one;
+    });
+    launched.set(engine, browser);
+  }
+  const page = await (await browser).newPage({
+    viewport: { width, height: width < 768 ? 844 : 900 },
+    colorScheme: theme,
+  });
+  page.on("pageerror", (error) => console.error(error));
+  await page.route(`${ORIGIN}/**`, (route) => {
+    const url = new URL(route.request().url());
+    if (url.pathname === "/app.js")
+      return route.fulfill({ contentType: "text/javascript", body: script });
+    if (url.pathname.includes("."))
+      return route.fulfill({ status: 404, body: "" });
+    return route.fulfill({
+      contentType: "text/html",
+      body: `<!doctype html><html lang="en" class="${theme}" style="color-scheme: ${theme}"><head><meta charset="utf-8"></head><body><div id="root"></div><script type="module" src="/app.js"></script></body></html>`,
+    });
+  });
+  await page.goto(`${ORIGIN}${path}`, { waitUntil: "domcontentloaded" });
+  return page;
+}
+
+/** Style the page for every class drawn so far, then wait for the rail's six Bots to settle. */
+async function ready(page: Page, rows = 6) {
+  await page.waitForFunction(
+    (n) => document.querySelectorAll("[data-bot-row]").length === n,
+    rows,
+  );
+  const classes = await page.evaluate(() =>
+    [...document.querySelectorAll("[class]")].flatMap((element) => [
+      ...element.classList,
+    ]),
+  );
+  await page.addStyleTag({ content: await stylesheet([...new Set(classes)]) });
+  await still(page);
+}
+
+const order = (page: Page) =>
+  page.evaluate(() =>
+    [...document.querySelectorAll<HTMLElement>("[data-bot-row]")].map(
+      (row) => row.dataset.botRow,
+    ),
+  );
+const sent = (page: Page) =>
+  page.evaluate(
+    () =>
+      (
+        window as unknown as {
+          sent: { method: string; path: string; body: unknown }[];
+        }
+      ).sent,
+  );
+
+type Box = { x: number; y: number; w: number; h: number };
+async function boxes(
+  page: Page,
+  selectors: string[],
+): Promise<Record<string, Box | null>> {
+  return page.evaluate((all) => {
+    const out: Record<string, Box | null> = {};
+    for (const selector of all) {
+      const element = document.querySelector(selector);
+      const r = element?.getBoundingClientRect();
+      out[selector] = r
+        ? {
+            x: Math.round(r.x),
+            y: Math.round(r.y),
+            w: Math.round(r.width),
+            h: Math.round(r.height),
+          }
+        : null;
+    }
+    return out;
+  }, selectors);
+}
+
+/** The design's measurements, at 1440 by 900 with six Bots (its rail and wide scenes). */
+const MEASURED: Record<"rail" | "wide", Record<string, Box>> = {
+  rail: {
+    ".bot-rail": { x: 0, y: 0, w: 66, h: 900 },
+    "#hub": { x: 8, y: 6, w: 50, h: 44 },
+    "#railInbox": { x: 8, y: 58, w: 50, h: 44 },
+    "[data-bot-row]": { x: 8, y: 107, w: 50, h: 50 },
+    "[data-bot-row] .bot-orb": { x: 19, y: 118, w: 28, h: 28 },
+    "#botNamesButton": { x: 8, y: 419, w: 50, h: 50 },
+    "#addBot": { x: 8, y: 471, w: 50, h: 50 },
+    ".rail-bottom": { x: 0, y: 738, w: 66, h: 162 },
+    ".rail-usage": { x: 8, y: 743, w: 50, h: 44 },
+    ".rail-gear": { x: 8, y: 795, w: 50, h: 44 },
+    "#railAccount": { x: 8, y: 847, w: 50, h: 44 },
+  },
+  wide: {
+    ".bot-rail": { x: 0, y: 0, w: 248, h: 900 },
+    "#hub": { x: 8, y: 6, w: 232, h: 44 },
+    "#railInbox": { x: 8, y: 58, w: 232, h: 44 },
+    "[data-bot-row]": { x: 8, y: 110, w: 232, h: 44 },
+    "[data-bot-row] .bot-orb": { x: 19, y: 118, w: 28, h: 28 },
+    ".rail-actions-bar": { x: 8, y: 422, w: 232, h: 44 },
+    "#botNamesButton": { x: 8, y: 419, w: 50, h: 50 },
+    "#addBot": { x: 8, y: 474, w: 232, h: 44 },
+    ".rail-bottom": { x: 0, y: 738, w: 248, h: 162 },
+    ".rail-usage": { x: 8, y: 743, w: 232, h: 44 },
+    ".rail-gear": { x: 8, y: 795, w: 232, h: 44 },
+    "#railAccount": { x: 8, y: 847, w: 232, h: 44 },
+  },
+};
+
+function near(got: Record<string, Box | null>, want: Record<string, Box>) {
+  const off: string[] = [];
+  for (const [selector, box] of Object.entries(want)) {
+    const at = got[selector];
+    if (!at) off.push(`${selector}: missing`);
+    else if (
+      (["x", "y", "w", "h"] as const).some((k) => Math.abs(at[k] - box[k]) > 1)
+    )
+      off.push(`${selector}: ${JSON.stringify(at)} not ${JSON.stringify(box)}`);
+  }
+  return off;
+}
+
+async function shoot(page: Page, name: string) {
+  if (!shots) return;
+  mkdirSync(shots, { recursive: true });
+  await page.screenshot({ path: join(shots, `rail-${name}.png`) });
+}
+
+const atlas = '[data-bot-row="atlas"]';
+
+describe.skipIf(!asked)("the Bot rail", () => {
+  for (const engine of ["chromium", "webkit"] as const) {
+    test(`sits at the design's places with names hidden and shown, in ${engine}`, async () => {
+      const page = await open(engine, "light");
+      try {
+        await ready(page);
+        expect(
+          near(await boxes(page, Object.keys(MEASURED.rail)), MEASURED.rail),
+        ).toEqual([]);
+        await page.getByRole("button", { name: "Show bot names" }).click();
+        await page.waitForSelector(".redesign-shell[data-names-open]");
+        await page.waitForTimeout(300);
+        await still(page);
+        expect(
+          near(await boxes(page, Object.keys(MEASURED.wide)), MEASURED.wide),
+        ).toEqual([]);
+        await expectSettled(() =>
+          page
+            .getByRole("button", { name: "Collapse bot rail" })
+            .getAttribute("aria-expanded"),
+        ).toBe("true");
+      } finally {
+        await page.close();
+      }
+    }, 120_000);
+
+    test(`says the open destination with aria-current, and a Bot opens its chat, in ${engine}`, async () => {
+      const page = await open(engine, "light");
+      try {
+        await ready(page);
+        const rail = page.getByRole("navigation", { name: "Bots" });
+        await expectSettled(() =>
+          rail.getByRole("link", { name: "Home" }).getAttribute("aria-current"),
+        ).toBe("page");
+        await expectSettled(() => rail.locator("[aria-pressed]").count()).toBe(
+          0,
+        );
+        // Signals: Juniper asks something, Ledger has unread.
+        await expectSettled(() =>
+          page
+            .locator('[data-bot-row="juniper"]')
+            .getAttribute("aria-description"),
+        ).toBeTruthy();
+        await expectSettled(() =>
+          page
+            .locator('[data-bot-row="ledger"]')
+            .getAttribute("aria-description"),
+        ).toBeTruthy();
+        await rail.getByRole("button", { name: "Scout" }).click();
+        await page.waitForURL(`${ORIGIN}/bot?agent=scout`);
+        await page.waitForFunction(
+          () =>
+            document
+              .querySelector('[data-bot-row="scout"]')
+              ?.getAttribute("aria-current") === "page",
+        );
+        await expectSettled(() =>
+          rail.getByRole("link", { name: "Home" }).getAttribute("aria-current"),
+        ).toBeNull();
+        await expectSettled(() =>
+          rail.locator('[aria-current="page"]').count(),
+        ).toBe(1);
+      } finally {
+        await page.close();
+      }
+    }, 120_000);
+
+    test(`Alt+Down moves a Bot, keeps focus on it and says so, in ${engine}`, async () => {
+      const page = await open(engine, "light");
+      try {
+        await ready(page);
+        const before = {
+          entries: IDS.map((botId) => ({
+            kind: "bot" as const,
+            bot: { botId, pinned: false, placed: true },
+          })),
+        };
+        await page.locator(atlas).focus();
+        await page.keyboard.press("Alt+ArrowDown");
+        await page.waitForFunction(
+          () => (window as unknown as { sent: unknown[] }).sent.length > 0,
+        );
+        const [put] = await sent(page);
+        expect(put?.method).toBe("PUT");
+        expect(put?.path).toEndWith("/bot-order/bots/atlas");
+        expect(put?.body).toEqual(
+          stepRequest(before, "atlas", 1, false) as unknown,
+        );
+        await page.waitForFunction(
+          () =>
+            document
+              .querySelectorAll("[data-bot-row]")[1]
+              ?.getAttribute("data-bot-row") === "atlas",
+        );
+        expect(await order(page)).toEqual([
+          "juniper",
+          "atlas",
+          "ledger",
+          "scout",
+          "harbor",
+          "quill",
+        ]);
+        expect(
+          await page.evaluate(
+            () =>
+              (document.activeElement as HTMLElement | null)?.dataset.botRow,
+          ),
+        ).toBe("atlas");
+        await expectSettled(() =>
+          page.locator("[data-shell-announcer]").textContent(),
+        ).toContain("Atlas");
+      } finally {
+        await page.close();
+      }
+    }, 120_000);
+
+    test(`a mouse drag reorders, and Escape cancels a drag with nothing changed, in ${engine}`, async () => {
+      const page = await open(engine, "light");
+      try {
+        await ready(page);
+        const orb = await steadyBox(page.locator(`${atlas} .rail-orb`));
+        if (!orb) throw new Error("no orb");
+        const x = orb.x + orb.width / 2;
+        const y = orb.y + orb.height / 2;
+
+        // Lifted and carried two rows down, then Escape: no request, the same order.
+        await page.mouse.move(x, y);
+        await page.mouse.down();
+        await page.mouse.move(x, y + 60, { steps: 12 });
+        await page.mouse.move(x, y + 112, { steps: 12 });
+        await page.waitForTimeout(300);
+        await page.keyboard.press("Escape");
+        await page.mouse.up();
+        await page.waitForTimeout(600);
+        expect(await sent(page)).toEqual([]);
+        expect(await order(page)).toEqual(IDS);
+        await expectSettled(() =>
+          page.locator("[data-reordering]").count(),
+        ).toBe(0);
+
+        // Carried past Ledger's middle and dropped: Atlas lands after Ledger.
+        await page.mouse.move(x, y);
+        await page.mouse.down();
+        await page.mouse.move(x, y + 60, { steps: 12 });
+        await page.mouse.move(x, y + 120, { steps: 12 });
+        await page.waitForTimeout(300);
+        await page.mouse.up();
+        await page.waitForFunction(
+          () => (window as unknown as { sent: unknown[] }).sent.length > 0,
+        );
+        const [put] = await sent(page);
+        expect(put?.method).toBe("PUT");
+        expect(put?.path).toEndWith("/bot-order/bots/atlas");
+        await page.waitForFunction(
+          () =>
+            document
+              .querySelectorAll("[data-bot-row]")[2]
+              ?.getAttribute("data-bot-row") === "atlas",
+        );
+        expect(await order(page)).toEqual([
+          "juniper",
+          "ledger",
+          "atlas",
+          "scout",
+          "harbor",
+          "quill",
+        ]);
+      } finally {
+        await page.close();
+      }
+    }, 120_000);
+  }
+
+  test.skipIf(!shots)(
+    "saves the rail, light and dark, desktop and phone",
+    async () => {
+      for (const theme of ["light", "dark"] as const)
+        for (const width of [1440, 390]) {
+          const page = await open("chromium", theme, width);
+          try {
+            // On a phone the rails wait behind the page's own button, which isn't built yet.
+            if (width < 768) {
+              await page.waitForSelector(".redesign-shell");
+              await page.waitForTimeout(800);
+              await shoot(page, `${theme}-phone`);
+              continue;
+            }
+            await ready(page);
+            await shoot(page, `${theme}-desktop`);
+            await page.getByRole("button", { name: "Show bot names" }).click();
+            await page.waitForTimeout(400);
+            await still(page);
+            await shoot(page, `${theme}-desktop-names`);
+            await page
+              .getByRole("button", { name: "Collapse bot rail" })
+              .click();
+          } finally {
+            await page.close();
+          }
+        }
+    },
+    240_000,
+  );
+});

@@ -2,6 +2,7 @@ import { useMemo } from "react";
 import { useSidePanel } from "@/components/redesign-shell/side-panel/side-panel";
 import { type PlanTab, setPlanTab } from "@/lib/planning/plan-tab";
 import { AllRoutinesView } from "./all-routines-view";
+import { PlanHeadActions } from "./plan-head";
 import { PlanPanel } from "./plan-panel";
 import { ProactivityView } from "./proactivity-view";
 import { RecordDetail } from "./record-detail";
@@ -58,6 +59,8 @@ export function usePlanPanel(): PlanPanelOpeners {
         { name: PLAN_PANEL, view: null, chat, bot: bot.id },
         bot.name,
         <PlanPanel bot={bot} chat={chat} key={bot.id} />,
+        // TODO(A3): pass giveTask once the main chat can send on open.
+        { actions: <PlanHeadActions bot={bot} key={bot.id} /> },
       );
     };
     return {

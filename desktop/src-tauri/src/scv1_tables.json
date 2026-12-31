@@ -260,6 +260,10 @@
       "class": "history",
       "why": "Retired: folded into agent_preferences by migrations 0096 and 0145, which keep every id and stop the release unless every row arrived. The server no longer writes it, and agent_preferences is carried."
     },
+    "bot_requests": {
+      "class": "history",
+      "why": "Made from approval_requests and the waits on a person, which aren't carried either: a request still waiting is raised again, as its approval or question is, when its run goes on. A Later set on one is lost with it."
+    },
     "bot_runs": {
       "class": "history",
       "why": "History of what already happened (runs, usage, deliveries). Nothing in it is set by a person, and nothing reads it to decide what happens next."
@@ -580,6 +584,10 @@
     "licence_renewals": {
       "class": "history",
       "why": "Licence renewal bookkeeping. OpenBot Desktop moves the licence itself, before the move."
+    },
+    "main_conversations": {
+      "class": "history",
+      "why": "Which conversation is a person's main chat with a Bot. The first open where it lands finds it again: the conversation they have with that Bot alone."
     },
     "management_enrollment": {
       "class": "history",
@@ -938,6 +946,10 @@
       "class": "history",
       "why": "Runtime state of the running server: locks, presence, queues or caches, made again as this OpenBot runs."
     },
+    "shared_conversation_invitees": {
+      "class": "history",
+      "why": "A team feature: people invited by address to a shared conversation before they joined that organization. The move runs only when the earlier OpenBot has one person, and the personal edition has no team."
+    },
     "shared_conversation_threads": {
       "class": "history",
       "why": "A team feature for sharing with other people or publishing to them. The move runs only when the earlier OpenBot has one person, and the personal edition has no team."
@@ -982,6 +994,10 @@
       "class": "history",
       "why": "A company identity provider set up for a team OpenBot. The personal edition signs in on its own."
     },
+    "subthread_drivers": {
+      "class": "history",
+      "why": "Who drives each subthread and its run, a moment's state. Where it lands, a task's conversation is its Bot's again and a subthread the person started is one of their conversations; everything said in either moves with it."
+    },
     "support_entries": {
       "class": "history",
       "why": "Support access given to CopilotKit staff, for a limited time: the deployment's own."
@@ -997,6 +1013,10 @@
     "suspended_members": {
       "class": "history",
       "why": "Other people and how the organization is run: invitations, membership and roles. The move runs only when the earlier OpenBot has one person (scv1_tables::others), and this OpenBot has its own organization."
+    },
+    "task_list_dismissals": {
+      "class": "history",
+      "why": "A hide on approvals, questions and waits that aren't carried either: an entry still waiting is raised again when its run goes on, and comes back on review there. A dismissal set on one is lost with it."
     },
     "team_bot_assignments": {
       "class": "history",
@@ -1121,6 +1141,10 @@
     "work_items": {
       "class": "exported",
       "said": "your tasks"
+    },
+    "bot_groups": {
+      "class": "exported",
+      "said": "your Bot groups"
     }
   }
 }

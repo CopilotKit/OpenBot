@@ -135,21 +135,49 @@ and nothing changes until you allow it. Deleting a conversation and adding someo
 you every time, and a routine or another Bot's hand-off can't do either. Moving a conversation to
 another Bot is its own card ("move this conversation to Scout").
 
+### Order your pinned conversations
+
+Your pinned conversations are one list across all your Bots, in the order you choose. A conversation
+you pin goes to the end of it, and new messages never move a pin. Drag a pin to where you want it.
+You can keep up to 50 pinned conversations in an organization; unpin one to pin another. You can
+ask a Bot too: "move the Northwind invoices conversation to the top of my pins".
+
+### Archive a conversation
+
+Archiving takes a conversation out of your list, for you alone, and its unread messages stop
+counting. Nothing stops: a routine that posts there keeps posting, a task keeps running, and a
+question in it still waits for you. New messages don't bring it back. A pinned conversation keeps its
+pin and its place. Find it again in search, under **Archived**, and unarchive it there. You can also
+ask a Bot: "archive this conversation" or "unarchive the launch plan".
+
+## Arrange your Bots
+
+Your Bots are in the order you choose, on every device you use: the web app, OpenBot Desktop and
+OpenBot Mobile. Drag a Bot to move it. Pinned Bots stay at the top. A Bot you haven't placed yet,
+such as one you just made or one someone just shared with you, shows above the ones you placed,
+newest first, until you move it.
+
+Put Bots that belong together in a group: drag one Bot onto another, then name the group. A group
+name is up to 48 characters, and each of your groups has its own name. You can have up to 50 groups.
+Rename, fold or move a group from its menu. Removing a group deletes no Bot: its Bots go back where
+the group was. A group with no Bots left in it goes away on its own.
+
+Groups and the order are yours alone. Nobody else's list changes, and nobody gains or loses access to
+a Bot. You can also ask a Bot: "move Ledger to the top", "put Scout and Atlas in a group called
+Research", "fold Research" or "remove the Research group". It shows each change on a card first.
+
 ## Your Bots and their subthreads (the new design)
 
 Where your OpenBot has the new design, the sidebar is two columns. The **Bot rail** on the left lists
 your Bots, and the column beside it lists the subthreads of the Bot you chose, or of every Bot on
 Home.
 
-### Arrange your Bots
+### The Bot rail
 
 - The Bot rail shows each Bot's orb. Press the names button at the bottom of the rail to show their
   names too. OpenBot remembers the choice on this computer.
-- Drag a Bot to move it, or focus it and press Alt+↑ or Alt+↓. Pinned Bots stay at the top. A Bot
-  you never moved sits by when you last used it.
-- Drop one Bot on another to make a **group**. A group has a name you can change, folds and unfolds,
-  and moves like a Bot. Removing a group keeps its Bots: they go back where the group stood.
-- The order is yours alone. Nobody else's sidebar changes.
+- Drag a Bot to move it, or focus it and press Alt+↑ or Alt+↓. Drop one Bot on another to make a
+  group. The order and groups work as in [Arrange your Bots](#arrange-your-bots).
 
 ### Pin, archive and filter subthreads
 
@@ -185,7 +213,10 @@ with the order as it is afterwards.
 ### A Bot's tasks, routines and goals
 
 In the new design, a conversation's heading has **Tasks**, **Routines** and **Goals**. Each opens the
-same panel for that conversation's Bot, on that tab; switching tabs keeps you in the one panel.
+same panel for that conversation's Bot, on that tab; switching tabs keeps you in the one panel. The
+panel's head has **About**, which says what the tab is for with an example, and on Tasks, **Give a
+task**: write what to ask the Bot and press **Start task**, and it goes to the Bot in your chat with
+it, as if you had sent it there.
 
 - **Tasks** lists what the Bot holds on your Tasks list. **For review** is what waits on you, with its
   answer on the row: **Mark done** or **Keep open** for a task the Bot says looks finished, **Try
@@ -196,14 +227,45 @@ same panel for that conversation's Bot, on that tab; switching tabs keeps you in
 - **Routines** lists the Bot's routines and goals, each with the one thing worth knowing first:
   waiting for your decision, running now, its conversation deleted, its last run that couldn't
   finish, completed, paused, or when it runs. **New routine** opens New routine for this Bot.
-- **Goals** lists the Bot's goals and how many are active. **Set a goal** opens New routine for this
-  Bot, where what you write makes a goal.
+- **Goals** lists the Bot's goals and how many are active. An active goal whose Bot has recorded its
+  progress as numbers shows them with a bar, such as "4,400 of 5,000 signups"; otherwise it shows the
+  Bot's own words for it. **Set a goal** opens New routine for this Bot, where what you write makes a
+  goal.
 
 Press a routine or a goal to open it in the panel: **Run now**, **Edit**, its switch (**Routine on**
 or **Goal on**), **Complete** for a goal, its conversation, a routine's runs, and **Delete**, which
 asks first. **Back** returns to the list where you left it. Under the Routines and Goals lists,
 **Proactivity** opens the Bot's Proactivity, and **Routines for all Bots** lists every Bot's routines
 and goals, under the box that writes a routine from a sentence.
+
+## Your chat with a Bot, and its subthreads
+
+Where your organization has the new design, each Bot has one chat with you: **Chat with** the Bot.
+It's the same chat on every device, and what you and the Bot said there stays. Open a Bot and you're
+in it.
+
+- **Start a subthread.** Tag another Bot with `@` in your chat with a Bot, and the line above the
+  message box says **New Subthread with** that Bot. Send, and the message starts a subthread of its
+  own, so your chat stays between you and the Bot. In a subthread, tagging a Bot that isn't there yet
+  says **Add to this subthread**, and Send adds it.
+- **Work the Bot does for you.** When a Bot works on something you asked, it says so in your chat and
+  links to the work. Only its latest word on a piece of work is a live link: an older progress line
+  is left out once a newer one arrives, and a question it moved past without your answer is left out
+  too. A question you answered stays, as what was asked. When one message of yours started several
+  pieces of work, the Bot reports once, when all of them are done.
+- **What's new.** Come back to the chat and a line marks **New since you left**. Something that arrives
+  while you read further up is marked **New messages**. The line stays until you send. A Bot saying
+  it has started, or how far it has got, doesn't count as new.
+- **Take over.** A subthread a Bot started for its work is the Bot's: the message box says the Bot
+  **is driving**. Press **Take over** to write in it yourself. Every message, file and Bot stays, and
+  anything the Bot asked you stays open until you answer it on its card.
+- **Hand back.** In a subthread you took over, the message box's **+** menu has **Hand back to** the
+  Bot. Say what it should do next if you want to (up to 2,000 characters), and the Bot carries on and
+  reports back in your chat. You can't hand back during a call, or while a message of yours is still
+  queued.
+
+You can also ask a Bot: "take over the pricing subthread" or "hand it back to Ledger and tell it to
+send the draft". The Bot shows who drives the subthread now on a card.
 
 ## Write to a Bot while it works
 
@@ -1645,6 +1707,17 @@ You can also ask your Bot, for example "How many tokens have I used this month?"
 card in the conversation with its own Export CSV. Only an admin's Bot can read the organization's
 usage, and a Bot shows usage only in a conversation of your own, never one other people read.
 
+## Choose the colour a Bot is drawn in
+
+Each Bot has a finish: the colour or metal its orb and its conversation are drawn in. Ask any of
+your Bots, for example "Draw yourself in Cobalt" or "Make Scout gold". You see the Bot's orb before
+and after on a card and approve it; then everybody who sees the Bot sees the new finish. There are
+sixteen: Ruby, Coral, Tangerine, Sun, Citron, Jade, Lagoon, Azure, Cobalt, Violet, Orchid, Marble,
+Silver, Gold, Bronze and Onyx. A Bot nobody chose one for keeps its own colour.
+
+You need to be the Bot's owner, or an admin for a Bot everyone can use, as for renaming it.
+[More about finishes](coworkers.md#a-bots-finish).
+
 ## Give every Bot in the organization the same instructions
 
 In the team edition an admin can write instructions every Bot in the organization follows, in every
@@ -1662,7 +1735,8 @@ Bot can say what they are. [How the layers fit together](coworkers.md#instructio
 
 ## Look after your organization's Bots (Bot admin)
 
-Where your organization has Bot admin (it is being tried out with a few organizations first), **Bot
+Bot admin comes with OpenBot's new design, for every organization (the personal edition doesn't have
+it). Where your organization has it, **Bot
 admin** in the sidebar lists every Bot you look after: as an admin, every Bot in the organization;
 otherwise, the Bots you can change. Over the last 30 days, it shows how many Bots there are and how
 many are active, how many conversations they ran in against the 30 days before, and how many people
@@ -1853,21 +1927,23 @@ I added last week". The Bot shows the change on a card, before and after.
 
 ## Let support into your organization
 
-Where your organization has Bot admin, an admin can let OpenBot by CopilotKit support into it for a
-set time, to help set up Bots. Open Admin → **Support access**, choose **4 hours**, **24 hours** or
-**7 days**, and press **Turn on**. Support access turns off by itself when that time is up, and
-**Turn off** ends it at once, along with any support session under way.
+Where your organization has Bot admin, an admin can let OpenBot by CopilotKit support into it until a
+date and time they pick, to help set up Bots. Open Admin → **Support access**, pick when it ends under
+**Ends** (24 hours from now is filled in; it can be from 5 minutes up to 90 days ahead), and press
+**Turn on**. Support access turns off by itself at that time, and **Turn off** ends it sooner, at
+once, along with any support session under way.
 
 While it's on, support can set up Bots, their models and who can use them. Support can never read
 conversations, credentials or traces, nor turn support access on or off. Everything support does is
 on the audit trail, under Admin → Activity, marked as support, and so is each time support access is
 turned on or off.
 
-Support access lists each time it was on: who turned it on, for how long, how it ended, and which
-support staff came in under it and when.
+Support access lists each time it was on: who turned it on, when it was set to end, how it ended, and
+which support staff came in under it and when.
 
-You can also ask your Bot, for example "Is support access on?", "Turn on support access for 4 hours"
-or "Turn off support access". It shows a card in the conversation, before and after. Turning it on
+You can also ask your Bot, for example "Is support access on?", "Turn on support access until Friday at
+5 pm" or "Turn off support access". Named no time, it offers 24 hours from now. It shows a card in the
+conversation, before and after. Turning it on
 asks you on the approval card every time, and never happens in a routine; turning it off and reading
 it don't ask. Only an admin's Bot can do either.
 
