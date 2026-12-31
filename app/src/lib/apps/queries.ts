@@ -12,6 +12,7 @@ import type {
   AppTool,
   CatalogueAppEntry,
   DirectoryAppEntry,
+  ListAppDirectoryParams,
 } from "@/lib/api/generated/model";
 import { organizationId } from "@/lib/api/request";
 
@@ -206,7 +207,7 @@ export function directoryAppsQueryOptions(search: string) {
  * shows the app's summary.
  */
 export type DirectoryAppPage = {
-  apps: (DirectoryApp & { matchedAction?: string | null })[];
+  apps: DirectoryApp[];
   nextCursor: string | null;
   /** How many apps the whole list holds for this search, or null where the server doesn't say. */
   total: number | null;
@@ -231,8 +232,8 @@ async function directoryPage(
   narrowing: DirectoryNarrowing = {},
   limit = DIRECTORY_PAGE,
 ): Promise<DirectoryAppPage> {
-  // `category` and `matchActions` are the server's newer parameters, read where it lists them.
-  const params = {
+  // `category` and `matchActions` are the server's newer parameters, asked only where it lists them.
+  const params: ListAppDirectoryParams = {
     source: "directory",
     limit,
     /*
@@ -245,20 +246,19 @@ async function directoryPage(
     ...(cursor ? { cursor } : {}),
     ...(narrowing.category ? { category: narrowing.category } : {}),
     ...(narrowing.matchActions ? { matchActions: true } : {}),
-  } as Parameters<typeof listAppDirectory>[1];
+  };
   const page = await listAppDirectory(organizationId(), params, {
     signal,
     fallback:
       "Couldn't load the connectors you can connect. Try again in a moment.",
   });
-  const categories = (page as { categories?: string[] }).categories;
   return {
     apps: page.entries.filter(
       (entry): entry is DirectoryAppEntry => entry.source === "directory",
     ),
     nextCursor: page.nextCursor,
     total: page.total ?? null,
-    categories: Array.isArray(categories) ? categories : null,
+    categories: page.categories ?? null,
   };
 }
 
