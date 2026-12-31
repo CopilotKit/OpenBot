@@ -2,8 +2,8 @@
  * The new design's frame: the Bot rail, the subthread list, the page and the side panel. Drawn only
  * while <html data-redesign> is set (the server offers the new design), so today's app is untouched.
  *
- * Sizes are the design's measured ones. Colors come from the shadcn tokens the design system
- * defines; the new design's own tokens replace the `--shell-*` stand-ins below when they land.
+ * Colours, corners, shadows and type come only from the new design's tokens (redesign.css) and
+ * shadcn's; the `--shell-*` values below are the frame's measured widths, not colours.
  */
 
 @import "./bot-rail/rail.css";
@@ -52,13 +52,5 @@
   position: fixed;
   inset: 0 auto 0 0;
   z-index: 40;
-  box-shadow: var(--shadow-lg);
-}
-
-.redesign-shell .shell-scrim {
-  position: fixed;
-  inset: 0;
-  z-index: 39;
-  background: color-mix(in srgb, var(--foreground) 24%, transparent);
-  border: 0;
+  box-shadow: var(--shadow-desk);
 }
