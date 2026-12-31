@@ -29,12 +29,12 @@ const ahead = (ms: number) => new Date(Date.now() + ms).toISOString();
 const MAYA = { id: "user_maya", name: "Maya Chen" };
 const OMAR = { id: "user_omar", name: "Omar Haddad" };
 
-/** On for 24 hours, since two hours ago, with one support staff member in now. */
+/** On until a time Maya picked, since two hours ago, with one support staff member in now. */
 export const CURRENT_GRANT = {
   id: "grant_now",
   turnedOnBy: MAYA,
   turnedOnAt: ago(2 * HOUR),
-  duration: "24h",
+  duration: "until",
   expiresAt: ahead(22 * HOUR),
   entries: [
     {
@@ -46,7 +46,10 @@ export const CURRENT_GRANT = {
   ],
 };
 
-/** Earlier grants: one that ran out after a support visit, one turned off early with nobody in. */
+/**
+ * Earlier grants, from before an admin picked the end: one that ran out after a support visit, one
+ * turned off early with nobody in. Each still says its length.
+ */
 export const RECENT_GRANTS = [
   {
     id: "grant_last_week",
@@ -80,17 +83,25 @@ export const RECENT_GRANTS = [
   },
 ];
 
+/** The window an end may be picked in, as the server says it with every answer. */
+const WINDOW = {
+  earliestExpiresAt: ahead(5 * 60_000),
+  latestExpiresAt: ahead(90 * DAY),
+};
+
 export const ACCESS_ON = {
   state: "on",
   current: CURRENT_GRANT,
+  ...WINDOW,
   recent: RECENT_GRANTS,
 };
 
-export const ACCESS_OFF = { state: "off", recent: RECENT_GRANTS };
+export const ACCESS_OFF = { state: "off", ...WINDOW, recent: RECENT_GRANTS };
 
 /** Off again, with the grant just turned off at the head of the history. */
 const ACCESS_TURNED_OFF = {
   state: "off",
+  ...WINDOW,
   recent: [
     {
       ...CURRENT_GRANT,
@@ -114,9 +125,8 @@ export const SUPPORT_REFUSAL =
   "A support session can't open conversations, credentials or traces, or change support access.";
 
 /**
- * When the server says a 24-hour grant asked for now would end. Its own clock, not this browser's:
- * seven minutes past what now plus 24 hours reads here, so a card that worked the end out itself
- * would show a different time.
+ * When the server says the grant asked for would end: the time the person named. Seven minutes past
+ * what now plus 24 hours reads here, so a card that worked an end out itself would show another time.
  */
 export const PREVIEW_END = ahead(24 * HOUR + 7 * 60_000);
 
@@ -126,11 +136,12 @@ export const PREVIEW_END = ahead(24 * HOUR + 7 * 60_000);
  * only what it would be, its length and its end.
  */
 export const TURN_ON_CHANGE = {
-  summary: "Turn on support access for 24 hours",
+  // The server's own sentence, its end in UTC (manage_support_access).
+  summary: `Turn on support access until ${PREVIEW_END.replace("T", " ").slice(0, 16)} UTC`,
   before: ACCESS_OFF,
   after: {
     state: "on",
-    current: { duration: "24h", expiresAt: PREVIEW_END },
+    current: { duration: "until", expiresAt: PREVIEW_END },
     recent: RECENT_GRANTS,
   },
 };
@@ -153,9 +164,9 @@ export const SUPPORT_CALLS: SupportCall[] = [
   {
     id: "call-support-on-waiting",
     scene: "support-on",
-    ask: "Let support in for a day so they can set up our Bots.",
+    ask: "Let support in until tomorrow so they can set up our Bots.",
     tool: "manage_support_access",
-    args: { action: "turn_on", duration: "24h" },
+    args: { action: "turn_on", expiresAt: PREVIEW_END },
     change: TURN_ON_CHANGE,
     state: "waiting",
   },
@@ -164,7 +175,7 @@ export const SUPPORT_CALLS: SupportCall[] = [
     scene: "support-on",
     ask: "Approved.",
     tool: "manage_support_access",
-    args: { action: "turn_on", duration: "24h" },
+    args: { action: "turn_on", expiresAt: PREVIEW_END },
     output: { action: "turn_on", supportAccess: ACCESS_ON, before: ACCESS_OFF },
   }),
   ran({

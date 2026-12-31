@@ -327,7 +327,8 @@ You can also see all of these yourself, on their own pages in OpenBot.
 
 ### Sharing a Bot's conversations and what it learns
 
-Where your OpenBot offers Bot admin, a Bot you manage (yours, one you're a Bot admin of, or any Bot
+Where your OpenBot offers Bot admin (with the new design, every organization; not the personal
+edition), a Bot you manage (yours, one you're a Bot admin of, or any Bot
 if you're an admin) has a **Sharing** section on its page, with two cards. Both start off.
 
 - **Share conversations.** Turn it on and the shared conversations people start with this Bot from
@@ -506,7 +507,8 @@ to return to your last conversation in this organization in the current tab,
 or use the OpenBot icon to go home. In a narrow window, open the sidebar drawer
 first.
 
-Where Bot admin is available, an organization admin can open **Admin settings**,
+Where Bot admin is available (with the new design, every organization; not the
+personal edition), an organization admin can open **Admin settings**,
 then **Bots**, at the top of the menu, to manage the organization's Bots. The Admin
 settings sidebar stays in place. The Bot admin page has a **Folders** section
 for organizing Bots. If you manage an individual Bot, you can still open its
