@@ -87,6 +87,7 @@ import {
   noteSupportEntry,
   supportSessionMemory,
 } from "../lib/support-access/session-memory";
+import { RedesignRoot } from "@/lib/deployment/redesign-root";
 import { SkinAccountSync } from "../skins/account-sync";
 import { useActiveSkin } from "../skins/registry";
 
@@ -495,6 +496,8 @@ function AuthedApp() {
           <AccessRequestWatch />
           {/* The skin saved on the account, drawn over the browser's cached one once it loads. */}
           <SkinAccountSync />
+          {/* The new design, marked on the page only where the server offers it to this person. */}
+          <RedesignRoot />
           {/* How the model picker offers models, kept on the account and drawn over this browser's copy. */}
           <PickerModeAccountSync />
           {/* Opened by the "OpenBot for Business" entry (personal edition and OpenBot Cloud), from whichever skin draws it. */}

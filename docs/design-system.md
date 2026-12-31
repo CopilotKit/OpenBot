@@ -172,6 +172,19 @@ changed in `tokens/src/scheme.ts` and written out with `bun run tokens:generate`
   pixel values of your own. The spacing grid is Tailwind's own. The type scale is Tailwind's times
   15/16, set once in `theme.css` (`text-sm` is 13.125px), because Inter at Tailwind's own sizes read
   a size too big.
+- **The phone layout is one variant.** `phone:` applies in a window at most 820px wide, or at most
+  950px wide and 500px tall (a phone on its side), as the design lays a phone out. Write
+  `phone:rounded-composer-phone`, never the two media conditions by hand. `touch:` applies on a
+  touch screen at any width (a coarse pointer), and `tap:` wherever a finger is the pointer or the
+  window is a phone's: the design's 44px targets are `tap:`, so a touch tablet wider than a phone
+  gets them too.
+- **Text sizes are the design's.** A named step carries its size, line height and tracking:
+  `text-body`, `text-conversation`, `text-bubble`, `text-input`, `text-heading` (and
+  `text-heading-phone`), `text-bot-name-phone`, `text-driver` (`-narrow`, `-name`), `text-action`,
+  `text-divider`, `text-scope`. Every other size the design sets in pixels is a plain step named
+  by its size, `text-13` or `text-12.5` (`SIZES` in `tokens/src/redesign.ts`), with the line
+  height and tracking written beside it (`leading-[1.25] tracking-[-0.012em]`). Never
+  `text-[13px]`.
 - **The curved corners are named.** The message box is `rounded-composer` (28px; 26px on a phone,
   `rounded-composer-phone`), at Home `rounded-composer-home` (25px; 24px on a phone), a bubble
   `rounded-bubble` (24px; 22px), the request dock's top `rounded-dock` (24px; 21px when narrow), a
@@ -276,6 +289,7 @@ A Bot's finish is the one color beyond the scheme, and it marks only what belong
 | Quick replies | `bot-choice`, `bot-choice-ink`, `bot-choice-edge` | A question's answers in the message box |
 | Allow once | `bot-action`, `bot-action-ink`, `bot-stroke` | The approving action of its requests |
 | Outline | `bot-edge` | Keeps Marble and Onyx visible on a selected row or a bubble |
+| As text | `bot-signal` | Small type in the Bot's colour, such as a row's flag or the driver bar's Review: the badge with its OKLCH lightness held at most 0.455 in light and at least 0.79 in dark |
 
 - **The finish is set by the element it belongs to,** with `data-finish="<name>"`: the conversation
   for its Bot, each row and each request for the Bot that owns it. A row or approval belonging to
@@ -367,6 +381,7 @@ A change to a token or a primitive changes every screen, so it lands differently
 | --- | --- |
 | [`tokens/tests/generated.test.ts`](../tokens/tests/generated.test.ts) | Every app's copy of the scheme, the new design's stylesheet and the phone's finishes are what the tokens write. |
 | [`app/tests/finishes.test.ts`](../app/tests/finishes.test.ts) | All 16 finishes read in both themes (unrounded), each Bot keeps its seed's family, an unknown saved name is kept, and the stylesheet paints every finish only under the new design. |
+| [`app/tests/redesign-paint.test.ts`](../app/tests/redesign-paint.test.ts) | In Chromium and WebKit, the new design's canvas, corners, finish fills and Bot-coloured text under the switch, the `phone:` variant at its edges, and today's look without the switch or under a skin. |
 | [`app/tests/redesign-weights.test.ts`](../app/tests/redesign-weights.test.ts) | Every weight written by number is one of the design's. |
 | [`app/tests/design-tokens.test.ts`](../app/tests/design-tokens.test.ts) | The surface levels keep their order, and `theme.css` declares only shadcn's tokens and ours. |
 | [`app/tests/color-scheme.test.ts`](../app/tests/color-scheme.test.ts) | No class from Tailwind's palette in a screen. |

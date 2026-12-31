@@ -5374,7 +5374,7 @@ paths:
         - Conversations
       operationId: sendConversationMessage
       summary: Send a message for the server to answer
-      description: Send the caller's message and have the server run the Bots that answer it, with no window left open. In a group conversation every Bot answers in turn, or only the ones the message names, or the one given as botId. A group conversation keeps this whether or not shared conversations are offered. In a shared conversation only the Bots the message names answer, in botIds or with @ in its text, each when it is free, side by side; a message that names none is for the people in it, and no Bot answers it. In any other conversation botId says which of its Bots answers. The message's id is the caller's own, so the same id sent again is the same message, not a second one. Where getDeployment says attachmentsSentWithMessage, the files the caller holds for their next message in the conversation (uploadConversationAttachment, or an upload in parts, sent with no uploadGroup) go with this message to every Bot that answers it, up to 8, in the order they were uploaded. A file sent with an uploadGroup belongs to the message that group names and stays held.
+      description: 'Send the caller''s message and have the server run the Bots that answer it, with no window left open. In a group conversation every Bot answers in turn, or only the ones the message names, or the one given as botId. A group conversation keeps this whether or not shared conversations are offered. In a shared conversation only the Bots the message names answer, in botIds or with @ in its text, each when it is free, side by side. A message that names none is for the people in it, and no Bot answers it, unless the caller is the only person in the conversation and it has one Bot: then that Bot answers. In any other conversation botId says which of its Bots answers. The message''s id is the caller''s own, so the same id sent again is the same message, not a second one. Where getDeployment says attachmentsSentWithMessage, the files the caller holds for their next message in the conversation (uploadConversationAttachment, or an upload in parts, sent with no uploadGroup) go with this message to every Bot that answers it, up to 8, in the order they were uploaded. A file sent with an uploadGroup belongs to the message that group names and stays held.'
       security:
         - webSession: []
         - appOAuth:
@@ -21377,7 +21377,7 @@ paths:
         - Bots
       operationId: duplicateBot
       summary: Duplicate a Bot
-      description: Make a private copy of a Bot the caller can see, owned by the caller, with its address and its key. The copy keeps a computer of its own only when the caller may give it one. Needs the caller's Bots switch.
+      description: 'Make a private copy of a Bot the caller can see, owned by the caller, with its address. The copy never carries the original''s key or its credential for calling OpenBot back: on the copy, hasAuth and hasCallbackToken are false. Its runs send no key until the caller sets one with updateBot''s auth. The copy keeps a computer of its own only when the caller may give it one. Needs the caller''s Bots switch.'
       security:
         - webSession: []
         - appOAuth:
@@ -44288,6 +44288,9 @@ components:
         botAdmin:
           type: boolean
           description: 'Whether Bot Admin is offered to the caller: the place to create, share, configure and govern Bots, with roles on each Bot (owner, Bot admin, User). It is answered for the signed-in caller, in the organization the request names: the server offers it to the organizations its configuration names, and to nobody else. Read without signing in, it is absent. Absent or false, an app shows nothing of Bot Admin and keeps every Bot screen as it was, and the operations that serve only Bot Admin answer 403 with the code BOT_ADMIN_OFF. An app shows it only when this is exactly true. Read it again after signing in as someone else or switching organization.'
+        redesign:
+          type: boolean
+          description: 'Whether the new design of the apps is offered to the caller: Bot finishes, the glass message box and the screens built on them. It is answered for the signed-in caller, in the organization the request names: the server offers it to the organizations its configuration names, and to nobody else. Read without signing in, it is absent. Absent or false, an app keeps the design it has today. An app shows the new design only when this is exactly true. Read it again after signing in as someone else or switching organization.'
         attachmentLimits:
           $ref: '#/components/schemas/AttachmentLimits'
         attachmentUploadsInParts:
@@ -48046,7 +48049,7 @@ components:
           description: The one Bot to answer. Needed in a conversation that is not a group; in a group, leave it out for every Bot or the ones the message names. In a shared conversation, send botIds instead.
         botIds:
           type: array
-          description: In a shared conversation, the Bots the message names. They answer, together with any Bot its text names with @. A message that names no Bot either way is for the people in it, and no Bot answers it. Not read in any other conversation.
+          description: 'In a shared conversation, the Bots the message names. They answer, together with any Bot its text names with @. A message that names no Bot either way is for the people in it, and no Bot answers it, unless its sender is the only person in the conversation and it has one Bot: then that Bot answers. Not read in any other conversation.'
           minItems: 1
           maxItems: 20
           uniqueItems: true
@@ -48075,7 +48078,7 @@ components:
           description: The message's id.
         queued:
           type: boolean
-          description: True when the message is waiting for its answer. False when the same message was already accepted, and in a shared conversation when the message named no Bot, so no Bot answers it.
+          description: 'True when the message is waiting for its answer. False when the same message was already accepted, and in a shared conversation when no Bot answers it: it named no Bot, and the conversation is not one person''s alone with one Bot.'
     RefusedTurnMessage:
       type: object
       description: The message a refused turn was for.
@@ -66724,9 +66727,27 @@ components:
         to:
           type: string
           description: Its name here.
+    ImportSkillLeftOut:
+      type: object
+      required:
+        - reason
+      properties:
+        name:
+          type: string
+          minLength: 1
+          description: Its name. Absent when it is someone else's.
+        reason:
+          type: string
+          x-extensible-enum:
+            - shared-space-not-allowed
+            - name-taken
+            - too-large
+            - not-valid
+            - not-confirmed
+          description: 'Why. shared-space-not-allowed: this account can''t have a space shared with everyone. name-taken: there is a skill with this name here already. too-large: it is larger than a skill can be here, or there is no room left for it. not-valid: it can''t be read as a skill here. not-confirmed: anything else, so it isn''t known whether it can come. While any skill is not-confirmed, matches is false. A client reads a reason it doesn''t know as not-confirmed.'
     ImportLearnedSkills:
       type: object
-      description: What became of the learned skills in the bundle. Only the caller's own are named. Present whenever accounted is; absent from a server that doesn't know this field.
+      description: What became of the learned skills in the bundle. Only the caller's own and those shared with everyone are named. Present whenever accounted is; absent from a server that doesn't know this field.
       required:
         - renamed
         - leftOutNames
@@ -66746,6 +66767,11 @@ components:
           type: integer
           minimum: 0
           description: 'How many others were not brought: someone else''s, or shared with everyone.'
+        leftOut:
+          type: array
+          description: One entry for each learned skill that was not brought, with why. Those with any reason but not-confirmed are counted in leftOutNames or leftOutOthers too. Absent from a server that doesn't know this field; then no reason is known.
+          items:
+            $ref: '#/components/schemas/ImportSkillLeftOut'
     ImportVerification:
       type: object
       required:

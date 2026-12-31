@@ -128,6 +128,22 @@ export const RADII = {
 } as const;
 
 /**
+ * The phone layout: a narrow window, or a short wide one (a phone on its side). Tailwind's `phone:`
+ * variant (app/src/redesign.css), so every screen writes one name for both conditions.
+ */
+export const PHONE =
+  "(max-width: 820px), (max-width: 950px) and (max-height: 500px)";
+
+/** A touch screen, at any width: Tailwind's `touch:` variant. */
+export const TOUCH = "(pointer: coarse)";
+
+/**
+ * Where a finger is the pointer or the window is a phone's: Tailwind's `tap:` variant. The design
+ * gives its 44px targets here, so a touch tablet wider than a phone gets them too.
+ */
+export const TAP = "(max-width: 820px), (pointer: coarse)";
+
+/**
  * Type. The design sets body text at 14px/1.42 with a slight negative tracking, chat at 15.5px
  * (15px when the conversation is narrow, 16px on a phone) and every input at 16px, on every device.
  */
@@ -144,7 +160,47 @@ export const TYPE = {
   "bubble--line-height": "1.58",
   input: "1rem",
   "input--line-height": "1.5",
+  // A page's heading (15px; 16px on a phone), and a Bot's name heading a phone's page.
+  heading: "15px",
+  "heading--line-height": "1.5",
+  "heading--letter-spacing": "-0.028em",
+  "heading-phone": "16px",
+  "heading-phone--line-height": "1.3",
+  "heading-phone--letter-spacing": "-0.02em",
+  "bot-name-phone": "16px",
+  "bot-name-phone--letter-spacing": "-0.022em",
+  // The driver bar's label (13px when narrow; the Bot's name in it 12.5px).
+  driver: "14px",
+  "driver--line-height": "1.36",
+  "driver--letter-spacing": "-0.013em",
+  "driver-narrow": "13px",
+  "driver-narrow--line-height": "1.36",
+  "driver-narrow--letter-spacing": "-0.013em",
+  "driver-name": "12.5px",
+  "driver-name--line-height": "1.36",
+  "driver-name--letter-spacing": "-0.013em",
+  // A small action set as text: Take over, Review.
+  action: "13px",
+  "action--line-height": "1.25",
+  "action--letter-spacing": "-0.012em",
+  // The unread divider in a conversation, and a reply's scope line.
+  divider: "12px",
+  "divider--line-height": "17px",
+  "divider--letter-spacing": "0.005em",
+  scope: "12px",
+  "scope--line-height": "21px",
 } as const;
+
+/**
+ * Every text size the design sets in pixels, as a plain step named by its size: `text-13` is 13px,
+ * `text-12.5` 12.5px. A step sets the size only; the line height and tracking come from where it
+ * sits, or from `leading-*` and `tracking-*` beside it, as the design writes each one. Use a named
+ * step above where one fits.
+ */
+export const SIZES = [
+  6.25, 8, 9, 9.5, 10, 10.5, 11, 11.5, 12, 12.3, 12.5, 12.7, 12.8, 13, 13.5, 14,
+  14.5, 15, 15.5, 16, 17, 18, 19, 20, 21, 22, 23, 24, 26, 28, 30, 32, 35, 40,
+] as const;
 
 /**
  * Every font weight the design uses. Inter is a variable face, so each is drawn exactly. A component

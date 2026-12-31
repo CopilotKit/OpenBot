@@ -1,9 +1,14 @@
+import { hexToRgb, rgbToOklch } from "./color";
 import { FINISHES, type FinishPaint } from "./finishes";
 import {
   ADDED,
   FINISH_ROLES,
+  PHONE,
   RADII,
+  TAP,
+  TOUCH,
   SHADOWS,
+  SIZES,
   SURFACES,
   TYPE,
 } from "./redesign";
@@ -43,12 +48,26 @@ function roleValue(paint: FinishPaint, field: string): string {
  */
 const CHOICE_HOVER: Record<Mode, string> = { light: "25%", dark: "30%" };
 
+/**
+ * The Bot's colour as small text (a row's flag, the driver bar's Review): its badge with the OKLCH
+ * lightness held at most 0.455 in light and at least 0.79 in dark, hue and chroma kept, as the design
+ * clamps it. Worked out here rather than with `oklch(from …)` in the page, so every browser draws it.
+ */
+export function signalText(badge: string, mode: Mode): string {
+  const { l, c, h } = rgbToOklch(hexToRgb(badge));
+  const clamped = mode === "light" ? Math.min(l, 0.455) : Math.max(l, 0.79);
+  const round = (value: number, places: number) =>
+    Number(value.toFixed(places)).toString();
+  return `oklch(${round(clamped, 4)} ${round(c, 4)} ${round(h, 2)})`;
+}
+
 function finishLines(paint: FinishPaint, mode: Mode, indent: string) {
   return [
     ...Object.entries(FINISH_ROLES).map(
       ([role, field]) => `${indent}--${role}: ${roleValue(paint, field)};`,
     ),
     `${indent}--bot-choice-hover: color-mix(in srgb, ${paint.badge} ${CHOICE_HOVER[mode]}, ${ADDED["composer-face"]?.[mode]});`,
+    `${indent}--bot-signal: ${signalText(paint.badge, mode)};`,
   ];
 }
 
@@ -99,6 +118,7 @@ export function redesignStylesheet() {
   --bot-choice-ink: var(--secondary-foreground);
   --bot-choice-edge: var(--border);
   --bot-choice-hover: var(--muted);
+  --bot-signal: var(--ring);
   --soft: var(--muted-foreground);
   --rail: var(--sidebar);
   --enabled: var(--primary);
@@ -151,6 +171,25 @@ ${ON} body {
   -webkit-font-smoothing: antialiased;
 }
 
+/* The phone layout, one name for both of its conditions: \`phone:rounded-composer-phone\`. */
+@custom-variant phone {
+  @media ${PHONE} {
+    @slot;
+  }
+}
+
+/* A touch screen at any width: \`touch:\`. A finger or a phone's window, where targets are 44px: \`tap:\`. */
+@custom-variant touch {
+  @media ${TOUCH} {
+    @slot;
+  }
+}
+@custom-variant tap {
+  @media ${TAP} {
+    @slot;
+  }
+}
+
 /* Selected text is the Bot's colour at 25% over the canvas, in its finish (the focus indigo outside one). */
 ${ON} ::selection {
   background: color-mix(in srgb, var(--bot) 25%, var(--background));
@@ -161,7 +200,7 @@ ${ON} ::selection {
 ${finishes.join("\n")}
 
 @theme inline {
-${[...Object.keys(FINISH_ROLES), "bot-choice-hover"]
+${[...Object.keys(FINISH_ROLES), "bot-choice-hover", "bot-signal"]
   .map((role) => `  --color-${role}: var(--${role});`)
   .join("\n")}
 ${Object.keys(ADDED)
@@ -181,6 +220,7 @@ ${Object.entries(RADII)
 ${Object.entries(TYPE)
   .map(([name, value]) => `  --text-${name}: ${value};`)
   .join("\n")}
+${SIZES.map((size) => `  --text-${String(size).replace(".", "\\.")}: ${size}px;`).join("\n")}
 }
 `;
 }
