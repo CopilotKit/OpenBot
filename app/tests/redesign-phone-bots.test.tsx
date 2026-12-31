@@ -4,6 +4,7 @@ import { dirname, join } from "node:path";
 import type { Browser, Page } from "playwright-core";
 import { compile } from "tailwindcss";
 import { expectSettled } from "../../tests/support/settled-read";
+import { steadyBox } from "../../tests/support/steady-box";
 import { stepRequest } from "../src/lib/sidebar-layout/rail-order";
 import { browserBuild } from "./browser-bundle";
 import { ownBrowsersAsked } from "./browser-engines";
@@ -20,6 +21,8 @@ import { test } from "./renderer-crash";
  * - Alt+Down on a Bot's grip moves it with the request the order's rules make, keeps focus on its
  *   grip and says so;
  * - a Bot dragged by its grip lands where it was dropped, as on the rail;
+ * - a Bot carried out of its group onto Ungroup in the tab bar leaves the group;
+ * - the rows draw the design's glyphs: the grip, the pin and New group;
  * - pressing a Bot opens its chat;
  * - "Subthreads for" a Bot opens its subthreads in the panel, with the way back to Bots.
  *
@@ -137,7 +140,7 @@ type Engine = "chromium" | "webkit";
 type Theme = "light" | "dark";
 
 /** The app at a phone's size (the design's 390 by 844), with the Bots tab's panel open. */
-async function open(engine: Engine, theme: Theme): Promise<Page> {
+async function open(engine: Engine, theme: Theme, path = "/"): Promise<Page> {
   const playwright = await import("playwright-core");
   let browser = launched.get(engine);
   if (!browser) {
@@ -167,7 +170,7 @@ async function open(engine: Engine, theme: Theme): Promise<Page> {
       body: `<!doctype html><html lang="en" class="${theme}" style="color-scheme: ${theme}"><head><meta charset="utf-8"></head><body><div id="root"></div><script type="module" src="/app.js"></script></body></html>`,
     });
   });
-  await page.goto(`${ORIGIN}/`, { waitUntil: "domcontentloaded" });
+  await page.goto(`${ORIGIN}${path}`, { waitUntil: "domcontentloaded" });
   return page;
 }
 
@@ -236,6 +239,77 @@ describe.skipIf(!asked)("the phone's Bots list", () => {
               .locator(`.phone-bots [data-bot-row="${id}"] [data-bot-press]`)
               .getAttribute("aria-description"),
           ).toBeTruthy();
+      } finally {
+        await page.close();
+      }
+    }, 120_000);
+
+    test(`draws the design's glyphs: the grip, the pin and New group, in ${engine}`, async () => {
+      const page = await open(engine, "light");
+      try {
+        await ready(page);
+        // The six-dot grip on every row, the design's pin on the pinned Bot only (Harbor).
+        await expectSettled(() =>
+          list(page).locator("[data-grip] .icon-grip-vertical").count(),
+        ).toBe(IDS.length);
+        await expectSettled(() =>
+          list(page)
+            .locator("[data-bot-row] .icon-pin-02")
+            .evaluateAll((pins) =>
+              pins.map((pin) =>
+                pin
+                  .closest<HTMLElement>("[data-bot-row]")
+                  ?.getAttribute("data-bot-row"),
+              ),
+            ),
+        ).toEqual(["harbor"]);
+        // The head's New group is the folder with a plus.
+        await expectSettled(() =>
+          page
+            .locator(".side-panel-head")
+            .getByRole("button", { name: "New group" })
+            .locator(".icon-folder-add")
+            .count(),
+        ).toBe(1);
+      } finally {
+        await page.close();
+      }
+    }, 120_000);
+
+    test(`a Bot carried out of its group onto Ungroup in the tab bar leaves the group, in ${engine}`, async () => {
+      const page = await open(engine, "light", "/?grouped");
+      try {
+        await ready(page);
+        const ungroup = page.locator(".side-panel [data-phone-ungroup]");
+        // At rest the tabs show and Ungroup doesn't.
+        await expectSettled(() => ungroup.isVisible()).toBe(false);
+        const box = await steadyBox(grip(page, "atlas"));
+        if (!box) throw new Error("no grip");
+        const x = box.x + box.width / 2;
+        await page.mouse.move(x, box.y + box.height / 2);
+        await page.mouse.down();
+        await page.mouse.move(x, box.y + box.height / 2 + 40, { steps: 8 });
+        // Lifted out of a group: the tab bar offers Ungroup in place of its tabs.
+        await ungroup.and(page.locator("[data-offered]")).waitFor();
+        const target = await steadyBox(ungroup);
+        if (!target) throw new Error("no Ungroup");
+        await page.mouse.move(x, target.y + target.height / 2, { steps: 16 });
+        await ungroup.and(page.locator("[data-over]")).waitFor();
+        if (shots && engine === "chromium") {
+          mkdirSync(shots, { recursive: true });
+          await page.screenshot({ path: join(shots, "phone-bots-ungroup.png") });
+        }
+        await page.mouse.up();
+        await expectSettled(() => sent(page)).toContainEqual({
+          method: "PUT",
+          path: "/api/v2/organizations/org_acme/bot-order/bots/atlas",
+          body: { groupId: null, before: null },
+        });
+        // The tabs come back.
+        await ungroup.and(page.locator("[data-offered]")).waitFor({
+          state: "detached",
+        });
+        await expectSettled(() => ungroup.isVisible()).toBe(false);
       } finally {
         await page.close();
       }
