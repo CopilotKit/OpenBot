@@ -78,10 +78,13 @@ export function nextBrief(
 export function MorningBriefRow({
   disabled = false,
   device = deviceTimeZone(),
+  offSaid = "Off. Your Chief of Staff doesn't brief you in the morning.",
 }: {
   disabled?: boolean;
   /** This device's time zone: the browser's own unless a test gives one. */
   device?: string | undefined;
+  /** What the row says while the brief is off. */
+  offSaid?: string;
 }) {
   const id = useId();
   const readOnly = useReadOnly();
@@ -127,7 +130,7 @@ export function MorningBriefRow({
                       ? ` Next: ${nextBrief(saved.nextAt, saved.timeZone, device)}.`
                       : ""
                 }`
-              : "Off. Your Chief of Staff doesn't brief you in the morning."}
+              : offSaid}
           </ItemDescription>
         </ItemContent>
         <ItemActions>

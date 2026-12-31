@@ -348,16 +348,16 @@ task carries on with it.
 In the new design your Tasks list is **Inbox**: one list of everything your Bots bring you, from
 every Bot, in three tabs.
 
-- **For review**: what waits on you, **Now** first, then **Today**. Under it, **Later** holds what
+- **For review**: what waits on you, **Now** first, then **Today**. Under it, **Later** keeps what
   you put off.
 - **In progress**: what a Bot is working on.
 - **Done today**: what was finished today, counted in your own time zone.
 
 **Opening Inbox never starts anything.** Reading it, switching tabs, opening a row and closing it
-again run no Bot and cost nothing. Your Chief of Staff's old pages, its page, **All tasks** and
-**Made**, open Inbox, and a link to one row of **All tasks** opens that row in Inbox.
+again run no Bot and cost nothing. The old **All tasks** and **Made** pages open Inbox, and a link to
+one row of **All tasks** opens that row in Inbox.
 
-**Open Inbox** from the rail. Pressing it while you're in Inbox takes you back to the top.
+**Open Inbox** from the rail. Pressing it while you're in Inbox returns you to the top.
 
 **Review or answer a row.** Press **Review** (an approval or something to look at) or **Answer** (a
 question). The row opens in place, with everything you need to decide: **Allow** and **Deny** on an
@@ -393,9 +393,38 @@ again.
 "put the region question off until later", "bring it back", "what did I dismiss this week?". A change
 shows you a card first, as your approval settings say, and then the row as Inbox now reads it.
 
-**Your Chief of Staff's checks.** What your Chief of Staff watched across your Bots is now **Checks
-across Bots**, in its settings: which Bots it checks, how often, its instructions and the connectors
-it reads. Nothing about them changes, and your morning brief still arrives as before.
+## Checks across Bots
+
+In the new design, what your Chief of Staff's settings held is under **Settings → Notifications**.
+The first group there has three rows:
+
+- **Proactivity**: the switch for all your Bots, the same as above.
+- **Morning brief**: opens the brief's own page (below).
+- **Checks across Bots**: one regular check of what all your Bots found, on one schedule. It opens
+  a page of its own.
+
+**Opening these pages never starts anything.** They make nothing and run nothing, and cost nothing.
+If you have never used checks across Bots, the page says **Not set up yet** with a **Set up** button.
+Set up includes every Bot you use, on the default schedule, and its first check runs at once.
+
+On **Checks across Bots**:
+
+- **Pause checks across Bots**: a switch. Your Bots still check on their own schedules.
+- **Schedule**: **Frequency** (every hour, every 4 hours, twice a day or once a day), **Morning
+  brief**, and **Wakes when** (what starts a check between the scheduled ones, on the checking Bot's
+  Proactivity tab).
+- **What to check**: **Bots** (a switch for each Bot whose updates are included; turning one off
+  leaves its own checks in place), **Connectors** (a switch for each account these checks read; they
+  only read, never change anything, and never give a Bot access), and **What matters to you** (the
+  private instructions these checks follow, with **Reset to default** and **Previous versions**).
+- **Recent checks**: every check from the last 30 days, what started it, what it read, how it ended
+  and what it cost, for every Bot or one. **Held back** lists what was weighed and didn't need you,
+  each with **Raise anyway**. **Check now** runs one at once. Under them, what was raised or held
+  back of what your Bots reported, and how many checks were used.
+- **Who checks**: **Checked by**, which Bot runs these checks (OpenBot's own, or one of your own
+  Bots; its schedule and instructions carry over), and **What it has learned**.
+
+Each change saves at once. The old addresses of your Chief of Staff's settings open these pages.
 
 ## Your morning brief
 
@@ -432,7 +461,9 @@ itself after the next thing you do, with nothing to switch back on, and its next
 usual schedule.
 
 To change it, open your Chief of Staff's page. Under **Schedule**, the **Morning brief** row has a
-switch to turn it off or on, and the time it's set for. Or ask any of your Bots:
+switch to turn it off or on, and the time it's set for. In the new design, open **Settings →
+Notifications → Morning brief**: the same switch and time, the time zone it uses, and when the last
+one came. Or ask any of your Bots:
 
 - "Turn off my morning brief" or "brief me at 7:30 instead".
 - "What's on my Tasks list?" lists what needs you, what is being handled and what is done.

@@ -1,4 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
+import { ChecksAcrossBotsSlot } from "@/components/checks-across-bots/notifications-rows";
 import { ChiefOfStaffSection } from "@/components/chief-of-staff/settings-row";
 import { PageShell } from "@/components/layout/page-shell";
 import { BrowserNotifications } from "@/components/settings/browser-notifications";
@@ -25,7 +26,11 @@ function NotificationsPage() {
       learnMore="Set each Bot’s update frequency on its page."
       title="Notifications"
     >
-      <ChiefOfStaffSection />
+      {/*
+       * Redesign (A5, Checks across Bots): with the switch on, Proactivity, Morning brief and Checks
+       * across Bots take this place; off, today's Chief of Staff row (ChecksAcrossBotsSlot).
+       */}
+      <ChecksAcrossBotsSlot today={<ChiefOfStaffSection />} />
       <UpdateRoutingSection />
       <AppRequestRoutingSection />
       <BrowserNotifications />
