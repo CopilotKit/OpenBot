@@ -34,6 +34,7 @@ import {
   ArrowUp02Icon,
   ArrowUpDownIcon,
   ArrowUpRight01Icon,
+  AtIcon,
   AudioWave01Icon,
   BankIcon,
   BookOpen01Icon,
@@ -93,6 +94,7 @@ import {
   FileBracesIcon,
   FileRemoveIcon,
   FileScriptIcon,
+  FileSpreadsheetIcon,
   Files01Icon,
   FileValidationIcon,
   FilterIcon,
@@ -403,7 +405,8 @@ export const IconArrowUpRight = defineIcon(
   "arrow-up-right",
   ArrowUpRight01Icon,
 );
-export const IconBan = defineIcon("ban", UnavailableIcon);
+export const IconAt = defineIcon("at", AtIcon);
+export const IconBan =defineIcon("ban", UnavailableIcon);
 export const IconBell = defineIcon("bell", Notification01Icon);
 export const IconBellRinging = defineIcon("bell-ringing", Notification03Icon);
 export const IconBolt = defineIcon("bolt", FlashIcon);
@@ -524,6 +527,10 @@ export const IconFileCheck = defineIcon("file-check", FileValidationIcon);
 export const IconFileOff = defineIcon("file-off", FileRemoveIcon);
 export const IconFilePlus = defineIcon("file-plus", FileAddIcon);
 export const IconFiles = defineIcon("files", Files01Icon);
+export const IconFileSpreadsheet = defineIcon(
+  "file-spreadsheet",
+  FileSpreadsheetIcon,
+);
 export const IconFileText = defineIcon("file-text", File02Icon);
 export const IconFileTypeCsv = defineIcon("file-type-csv", Csv01Icon);
 export const IconFileTypeDocx = defineIcon("file-type-docx", Doc01Icon);

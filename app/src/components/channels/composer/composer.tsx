@@ -29,6 +29,7 @@ import {
 import { attachmentModality } from "@/components/channels/chat-messages";
 import {
   IconArrowUp,
+  IconAt,
   IconLoader2,
   IconPlayerStopFilled,
 } from "@/components/icons";
@@ -313,6 +314,18 @@ export type ComposerProps = {
    * With any, the + is "Message options" and opens a menu; without, it opens the file picker.
    */
   menuRows?: readonly ComposerMenuRow[];
+  /**
+   * "Mention someone": an @ button beside the +, and the same row in its menu, each writing `@` at
+   * the caret so the mention menu opens on the people and Bots `agents` lists (a shared
+   * conversation, as the design's message box draws it). Compact box only.
+   */
+  mentionButton?: boolean;
+  /**
+   * Why this box takes no files, where the screen would otherwise offer them: said in the + menu in
+   * place of Attach a file, and for each file dropped or pasted on it. Absent, a box with no files
+   * says nothing in the menu and refuses a dropped file in its usual words.
+   */
+  noFilesReason?: string;
   /** Told every Bot tagged with `@` in the box, in the order tagged, as that changes. */
   onTaggedChange?: (agentIds: readonly string[]) => void;
   /** Agents that `@` can address. Empty means the mention menu reports an empty channel. */
@@ -687,6 +700,8 @@ function MessageBox({
   header,
   modelPicker,
   menuRows = NO_MENU_ROWS,
+  mentionButton = false,
+  noFilesReason,
   onTaggedChange,
   agents = [],
   lockedAgent: givenLockedAgent,
@@ -1421,14 +1436,17 @@ function MessageBox({
        * `setRejected` directly, not `recordRejection`, which would mean fabricating an upload
        * failure for a file no upload was tried for. One line per file, as every other refusal here.
        */
-      const reason =
-        UNACCEPTED_FILE_REASON[disabled ? "cannot-send" : "no-conversation"];
+      const reason = disabled
+        ? UNACCEPTED_FILE_REASON["cannot-send"]
+        : noFilesReason
+          ? `not attached. ${noFilesReason}`
+          : UNACCEPTED_FILE_REASON["no-conversation"];
       setRejected((current) => [
         ...current,
         ...files.map((file) => ({ id: newId(), name: file.name, reason })),
       ]);
     },
-    [canAttach, disabled, stageFiles],
+    [canAttach, disabled, noFilesReason, stageFiles],
   );
 
   /** `initialFiles` has been put back once, and is not owed again for the life of this composer. */
@@ -2693,6 +2711,26 @@ function MessageBox({
       return true;
     },
   );
+  /*
+   * MENTION SOMEONE writes `@` at the caret, as typing it does, so the mention menu opens on the
+   * people and Bots in the conversation: one mention list, however it is reached.
+   */
+  const writeMention = () => {
+    const editor = takeCaret();
+    if (!editor) return;
+    if (!writeAtCaret("@")) editor.appendText("@");
+  };
+  const optionRows = mentionButton
+    ? [
+        ...menuRows,
+        {
+          id: "mention",
+          label: "Mention someone",
+          icon: <IconAt />,
+          onSelect: writeMention,
+        },
+      ]
+    : menuRows;
   // Not while a recording is drawn in the box's place.
   useUnansweredPress(containerRef, !dictation.busy);
   const placeholder =
@@ -2996,12 +3034,27 @@ function MessageBox({
                   attachments={attachmentsEnabled}
                   disabled={disabled}
                   iconClassName="size-5"
+                  noFilesReason={noFilesReason}
                   onAttach={() => fileInputRef.current?.click()}
-                  rows={menuRows}
+                  rows={optionRows}
                   size="icon"
                 />
                 {/* No attachments and nothing else behind a plus, so no plus: a disabled one that
                     explained nothing read as broken. */}
+                {mentionButton ? (
+                  <Button
+                    aria-label="Mention someone"
+                    data-slot="composer-mention"
+                    disabled={disabled}
+                    onClick={writeMention}
+                    size="icon"
+                    title="Mention someone"
+                    type="button"
+                    variant="ghost"
+                  >
+                    <IconAt className="size-5" />
+                  </Button>
+                ) : null}
                 {modelPicker}
               </div>
               <div className="flex shrink-0 items-center gap-1">
