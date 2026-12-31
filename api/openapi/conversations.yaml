@@ -2557,6 +2557,91 @@ paths:
           $ref: './common.yaml#/components/responses/ServerError'
         default:
           $ref: './common.yaml#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/conversation-files:
+    parameters:
+      - $ref: './common.yaml#/components/parameters/OrganizationId'
+    get:
+      tags: [Conversations]
+      operationId: searchConversationFiles
+      summary: Find files and artifacts across the caller's conversations
+      description: >-
+        Return one page of the files and artifacts, in every conversation the
+        caller is in, whose name holds q, newest first, each with the
+        conversation it is in. A file matches by its name and an artifact by
+        its title, in any case. Each is listed only where
+        listConversationFiles lists it for the caller: in a group
+        conversation everything said there, in any other conversation the
+        caller's own exchanges with its Bots; an artifact only when the caller
+        may open it; never a file still held for a message not yet sent, nor
+        one of another member's private session. A deleted conversation's are
+        not listed. botId narrows the page to the conversations that Bot takes
+        part in, and kind to those kinds. A missing cursor starts at the
+        newest page and nextCursor null ends the list. A cursor belongs to the
+        q, botId and kinds that made it. A client calls it only where
+        getDeployment says fileSearch.
+      security:
+        - webSession: []
+        - appOAuth: [conversations:read]
+        - apiKey: []
+      parameters:
+        - name: q
+          in: query
+          required: true
+          description: >-
+            The words to find in a file's name or an artifact's title, as
+            typed: at least two characters.
+          schema:
+            type: string
+            minLength: 2
+            maxLength: 200
+        - name: botId
+          in: query
+          description: >-
+            Only the files and artifacts of the conversations this Bot takes
+            part in, one-Bot and group alike.
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 200
+        - name: kind
+          in: query
+          description: Only items of these kinds. Both when absent.
+          style: form
+          explode: true
+          schema:
+            type: array
+            maxItems: 2
+            items:
+              $ref: '#/components/schemas/ConversationFileSearchKind'
+        - $ref: './common.yaml#/components/parameters/Limit'
+        - $ref: './common.yaml#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: One page of the files and artifacts found.
+          headers:
+            Cache-Control:
+              $ref: './common.yaml#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FoundConversationFilePage'
+              examples:
+                lastPage:
+                  $ref: '#/components/examples/FoundConversationFilePageLast'
+        '400':
+          $ref: './common.yaml#/components/responses/InvalidRequest'
+        '401':
+          $ref: './common.yaml#/components/responses/Unauthenticated'
+        '403':
+          $ref: './common.yaml#/components/responses/Forbidden'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
+        '500':
+          $ref: './common.yaml#/components/responses/ServerError'
+        default:
+          $ref: './common.yaml#/components/responses/UnexpectedError'
   /api/v2/organizations/{organizationId}/conversations/{conversationId}/attachments:
     parameters:
       - $ref: './common.yaml#/components/parameters/OrganizationId'
@@ -6902,6 +6987,46 @@ components:
           description: >-
             The Bot's message the search or fetch belonged to, when known, so a
             client can show it in the transcript.
+    ConversationFileSearchKind:
+      type: string
+      description: >-
+        What searchConversationFiles finds. file: a file a person attached or a
+        Bot sent. artifact: an artifact a Bot made in a conversation.
+      enum: [file, artifact]
+    FoundConversationFile:
+      description: >-
+        One file or artifact searchConversationFiles found, as
+        listConversationFiles lists it in its conversation, with that
+        conversation.
+      allOf:
+        - $ref: '#/components/schemas/ConversationFileItem'
+        - type: object
+          required: [conversationId, conversationTitle]
+          properties:
+            conversationId:
+              type: string
+              description: The conversation it is in (getConversation).
+            conversationTitle:
+              type: string
+              description: >-
+                What the conversation is called in the caller's list, as
+                listConversations names it.
+    FoundConversationFilePage:
+      type: object
+      required: [items, nextCursor]
+      properties:
+        items:
+          type: array
+          description: Newest first.
+          items:
+            $ref: '#/components/schemas/FoundConversationFile'
+        nextCursor:
+          type: [string, 'null']
+          maxLength: 4096
+          pattern: ^[A-Za-z0-9_-]+$
+          description: >-
+            Pass as cursor for the next page. Null ends the list. Written in
+            URL-safe base64, the only form the cursor parameter accepts.
     ConversationFilePage:
       type: object
       required: [items, nextCursor]
@@ -8837,6 +8962,38 @@ components:
             detail: This Bot uses GPT-4.1, which your team's models don't include. Ask an admin to change your team's models.
             model: openai/gpt-4.1
             createdAt: '2026-11-23T16:20:05.000Z'
+        nextCursor: null
+    FoundConversationFilePageLast:
+      summary: A file and an artifact whose names hold "budget", in two conversations.
+      value:
+        items:
+          - id: 0d6c4a8e-5f21-4b7a-9c3e-2a1f8b6d4e90
+            kind: file
+            title: Q3 budget.xlsx
+            createdAt: '2026-12-30T15:02:11.000Z'
+            messageId: null
+            botId: research-assistant
+            file:
+              attachmentId: 0d6c4a8e-5f21-4b7a-9c3e-2a1f8b6d4e90
+              name: Q3 budget.xlsx
+              mimeType: application/vnd.openxmlformats-officedocument.spreadsheetml.sheet
+              sizeBytes: 48211
+              producer: person
+              url: /api/v2/organizations/default/attachments/0d6c4a8e-5f21-4b7a-9c3e-2a1f8b6d4e90
+            conversationId: channel_3b8e
+            conversationTitle: Planning the quarter
+          - id: art_7f2c9d1e
+            kind: artifact
+            title: Budget summary
+            createdAt: '2026-12-28T10:44:02.000Z'
+            messageId: msg_5e2a
+            botId: research-assistant
+            artifact:
+              artifactId: art_7f2c9d1e
+              kind: document
+              title: Budget summary
+            conversationId: channel_9a41
+            conversationTitle: Finance questions
         nextCursor: null
     ConversationFilePageLast:
       summary: A conversation with a site read, a link, an artifact and an attached file.

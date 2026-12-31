@@ -36,6 +36,7 @@ import type {
   CreatedConversation,
   DecideConversationApprovalRequest,
   DeleteConversationParams,
+  FoundConversationFilePage,
   HandBackConversationRequest,
   ListConversationFilesParams,
   ListConversationMembersParams,
@@ -52,6 +53,7 @@ import type {
   RespondToConversationQuestionRequest,
   RouteMessageRequest,
   RoutedMessage,
+  SearchConversationFilesParams,
   SendConversationMessageRequest,
   SendMidTurnMessageRequest,
   SentConversationMessage,
@@ -1132,6 +1134,52 @@ export const listConversationFiles = async (
 ): Promise<ConversationFilePage> => {
   return apiRequest<ConversationFilePage>(
     getListConversationFilesUrl(organizationId, conversationId, params),
+    {
+      ...options,
+      method: "GET",
+    },
+  );
+};
+
+export const getSearchConversationFilesUrl = (
+  organizationId: string,
+  params: SearchConversationFilesParams,
+) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    const explodeParameters = ["kind"];
+
+    if (Array.isArray(value) && explodeParameters.includes(key)) {
+      value.forEach((v) => {
+        normalizedParams.append(key, v === null ? "null" : String(v));
+      });
+      return;
+    }
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? "null" : String(value));
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0
+    ? `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/conversation-files?${stringifiedParams}`
+    : `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/conversation-files`;
+};
+
+/**
+ * Return one page of the files and artifacts, in every conversation the caller is in, whose name holds q, newest first, each with the conversation it is in. A file matches by its name and an artifact by its title, in any case. Each is listed only where listConversationFiles lists it for the caller: in a group conversation everything said there, in any other conversation the caller's own exchanges with its Bots; an artifact only when the caller may open it; never a file still held for a message not yet sent, nor one of another member's private session. A deleted conversation's are not listed. botId narrows the page to the conversations that Bot takes part in, and kind to those kinds. A missing cursor starts at the newest page and nextCursor null ends the list. A cursor belongs to the q, botId and kinds that made it. A client calls it only where getDeployment says fileSearch.
+ * @summary Find files and artifacts across the caller's conversations
+ */
+export const searchConversationFiles = async (
+  organizationId: string,
+  params: SearchConversationFilesParams,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<FoundConversationFilePage> => {
+  return apiRequest<FoundConversationFilePage>(
+    getSearchConversationFilesUrl(organizationId, params),
     {
       ...options,
       method: "GET",

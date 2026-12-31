@@ -5865,6 +5865,75 @@ paths:
           $ref: '#/components/responses/ServerError'
         default:
           $ref: '#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/conversation-files:
+    parameters:
+      - $ref: '#/components/parameters/OrganizationId'
+    get:
+      tags:
+        - Conversations
+      operationId: searchConversationFiles
+      summary: Find files and artifacts across the caller's conversations
+      description: 'Return one page of the files and artifacts, in every conversation the caller is in, whose name holds q, newest first, each with the conversation it is in. A file matches by its name and an artifact by its title, in any case. Each is listed only where listConversationFiles lists it for the caller: in a group conversation everything said there, in any other conversation the caller''s own exchanges with its Bots; an artifact only when the caller may open it; never a file still held for a message not yet sent, nor one of another member''s private session. A deleted conversation''s are not listed. botId narrows the page to the conversations that Bot takes part in, and kind to those kinds. A missing cursor starts at the newest page and nextCursor null ends the list. A cursor belongs to the q, botId and kinds that made it. A client calls it only where getDeployment says fileSearch.'
+      security:
+        - webSession: []
+        - appOAuth:
+            - conversations:read
+        - apiKey: []
+      parameters:
+        - name: q
+          in: query
+          required: true
+          description: 'The words to find in a file''s name or an artifact''s title, as typed: at least two characters.'
+          schema:
+            type: string
+            minLength: 2
+            maxLength: 200
+        - name: botId
+          in: query
+          description: Only the files and artifacts of the conversations this Bot takes part in, one-Bot and group alike.
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 200
+        - name: kind
+          in: query
+          description: Only items of these kinds. Both when absent.
+          style: form
+          explode: true
+          schema:
+            type: array
+            maxItems: 2
+            items:
+              $ref: '#/components/schemas/ConversationFileSearchKind'
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: One page of the files and artifacts found.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FoundConversationFilePage'
+              examples:
+                lastPage:
+                  $ref: '#/components/examples/FoundConversationFilePageLast'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
   /api/v2/organizations/{organizationId}/conversations/{conversationId}/attachments:
     parameters:
       - $ref: '#/components/parameters/OrganizationId'
@@ -45351,6 +45420,9 @@ components:
         listFilters:
           type: boolean
           description: 'Whether search and lists can be narrowed on the server: listConversations takes q and botId together, the unread, needsInput, pinned and shared filters and order title-first, and listArtifacts takes botId, a Bot''s own artifacts, with each artifact''s source naming the message that made it. Absent from a server older than it, which refuses q with botId and lists every artifact for botId.'
+        fileSearch:
+          type: boolean
+          description: 'Whether searchConversationFiles answers: the files and artifacts of every conversation the caller is in, found by their names. Absent from a server older than it, which doesn''t serve it.'
         listEntryChanges:
           type: boolean
           description: 'Whether a list can be changed an entry at a time, every entry not named kept as it is stored: updateTeamModels, updateAppTeamGrants, updateSkillTeamGrants, updateModelAllowlist, updateMcpAllowlist, and routingChanges on updateNotificationSettings. Absent from a server older than it, where an app sends the whole list as it last read it.'
@@ -49867,6 +49939,45 @@ components:
           description: Newest first.
           items:
             $ref: '#/components/schemas/ConversationFileItem'
+        nextCursor:
+          type:
+            - string
+            - 'null'
+          maxLength: 4096
+          pattern: ^[A-Za-z0-9_-]+$
+          description: Pass as cursor for the next page. Null ends the list. Written in URL-safe base64, the only form the cursor parameter accepts.
+    ConversationFileSearchKind:
+      type: string
+      description: 'What searchConversationFiles finds. file: a file a person attached or a Bot sent. artifact: an artifact a Bot made in a conversation.'
+      enum:
+        - file
+        - artifact
+    FoundConversationFile:
+      description: One file or artifact searchConversationFiles found, as listConversationFiles lists it in its conversation, with that conversation.
+      allOf:
+        - $ref: '#/components/schemas/ConversationFileItem'
+        - type: object
+          required:
+            - conversationId
+            - conversationTitle
+          properties:
+            conversationId:
+              type: string
+              description: The conversation it is in (getConversation).
+            conversationTitle:
+              type: string
+              description: What the conversation is called in the caller's list, as listConversations names it.
+    FoundConversationFilePage:
+      type: object
+      required:
+        - items
+        - nextCursor
+      properties:
+        items:
+          type: array
+          description: Newest first.
+          items:
+            $ref: '#/components/schemas/FoundConversationFile'
         nextCursor:
           type:
             - string
@@ -89481,6 +89592,38 @@ components:
               sizeBytes: 48213
               producer: person
               url: /api/v2/organizations/org_example/attachments/8e1a3c5d-7b2f-4a90-8c6e-0d4f2b1a9e37
+        nextCursor: null
+    FoundConversationFilePageLast:
+      summary: A file and an artifact whose names hold "budget", in two conversations.
+      value:
+        items:
+          - id: 0d6c4a8e-5f21-4b7a-9c3e-2a1f8b6d4e90
+            kind: file
+            title: Q3 budget.xlsx
+            createdAt: '2026-12-30T15:02:11.000Z'
+            messageId: null
+            botId: research-assistant
+            file:
+              attachmentId: 0d6c4a8e-5f21-4b7a-9c3e-2a1f8b6d4e90
+              name: Q3 budget.xlsx
+              mimeType: application/vnd.openxmlformats-officedocument.spreadsheetml.sheet
+              sizeBytes: 48211
+              producer: person
+              url: /api/v2/organizations/default/attachments/0d6c4a8e-5f21-4b7a-9c3e-2a1f8b6d4e90
+            conversationId: channel_3b8e
+            conversationTitle: Planning the quarter
+          - id: art_7f2c9d1e
+            kind: artifact
+            title: Budget summary
+            createdAt: '2026-12-28T10:44:02.000Z'
+            messageId: msg_5e2a
+            botId: research-assistant
+            artifact:
+              artifactId: art_7f2c9d1e
+              kind: document
+              title: Budget summary
+            conversationId: channel_9a41
+            conversationTitle: Finance questions
         nextCursor: null
     AttachmentExample:
       summary: A spreadsheet held for the next message.
