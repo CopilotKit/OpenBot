@@ -555,6 +555,8 @@ export * from "./botEndpoint";
 export * from "./botFilesConflictResponse";
 export * from "./botFilesRefusedResponse";
 export * from "./botFilterParameter";
+export * from "./botFinish";
+export * from "./botFinishName";
 export * from "./botFolder";
 export * from "./botFolderForbiddenResponse";
 export * from "./botFolderName";
