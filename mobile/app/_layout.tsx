@@ -17,6 +17,7 @@ import { authClient } from "../src/auth";
 import { AwayCover, useAwayCover } from "../src/away-cover";
 import { useCriticalUpdate } from "../src/critical-update-gate";
 import { DeletionGate, useDeletionGate } from "../src/deletion-gate";
+import { useDevLaunchRoute } from "../src/dev-launch-route";
 import { withSecurityFloor } from "../src/floor-gate";
 import { announceGallery } from "../src/gallery/announce";
 import { NO_HEADER_LEFT, useHeaderOptions } from "../src/header";
@@ -197,6 +198,8 @@ function Layout() {
     forgetKeptAnswers();
   }, [signedOut]);
   const header = useHeaderOptions();
+  // A development build launched at a screen opens it (src/dev-launch-route.ts): the simulator checks' way in.
+  useDevLaunchRoute(answered.current);
   // The status bar's clock and icons in the text color: dark on the light scheme, light on the dark. Android draws
   // them light on its own, which on OpenBot's light background could hardly be read.
   const scheme = useColorScheme();
