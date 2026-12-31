@@ -23,7 +23,7 @@ require "optparse"
 require "rubygems/package"
 require_relative "native_input_sources"
 
-VERIFIER_PIN = "a52a20fcccad2ae508f3c9ce909087c64854b559"
+VERIFIER_PIN = "b58cfc866865b4a4f4675fd016b7a4cb15f8a086"
 VERIFIER_INPUTS = %w[packages/license-verifier libs/license-catalog].freeze
 EXCLUDE = %w[
     **/.env* **/target*/** **/node_modules/** **/*.map **/*.pem **/*.key **/*.log **/plans/**
