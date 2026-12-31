@@ -389,10 +389,14 @@ function UseThisComputerRow({ host }: { host: string }) {
  * yes for them. While the desktop app stops it, the section says
  * so; one that didn't stop is said, with Try again. Nothing is drawn with none kept, or by a
  * desktop app from before the section.
+ *
+ * `here`: OpenBot runs on this computer. The one kept after its move into this OpenBot is shown, with
+ * Remove alone. One that opens is this OpenBot itself, open for a look, and isn't.
  */
-function EarlierOpenBotSection() {
+export function EarlierOpenBotSection({ here = false }: { here?: boolean }) {
   const queryClient = useQueryClient();
-  const { data: earlier } = useQuery(earlierOpenBotQueryOptions());
+  const { data: kept } = useQuery(earlierOpenBotQueryOptions());
+  const earlier = here && kept?.openable !== false ? null : kept;
   const open = useMutation(openEarlierOpenBotMutationOptions());
   const remove = useMutation(removeEarlierOpenBotMutationOptions(queryClient));
   const stop = useMutation(stopEarlierOpenBotMutationOptions(queryClient));
@@ -491,8 +495,9 @@ function EarlierOpenBotSection() {
               <ItemContent>
                 <ItemTitle>Remove earlier OpenBot</ItemTitle>
                 <ItemDescription className="line-clamp-none">
-                  Free up space on this computer once your files are in OpenBot
-                  Cloud.
+                  {here
+                    ? "Free up space on this computer once you've checked that your files are in this OpenBot."
+                    : "Free up space on this computer once your files are in OpenBot Cloud."}
                 </ItemDescription>
               </ItemContent>
               <ItemActions>
