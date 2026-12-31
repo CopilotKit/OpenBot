@@ -345,9 +345,15 @@ back by itself when it changes, and **Undo** or your Bot brings it back at any t
 found is dismissed as its own **Dismiss** does it, so its check-in doesn't raise it again for 30 days.
 Ask any of your Bots to dismiss something for you; it asks you on a card first.
 
-**Nothing done or dismissed is ever deleted.** What was done, and what you dismissed, can be read
-back however long ago, a page at a time: ask any of your Bots what was done last week, or what you
-dismissed. **Done today** is today in your own time zone, the same on every device.
+**Bring back something you took off the list.** Nothing you dismiss or mark done is deleted. Bring it
+back and it is where it was: something a Bot found, or a question you put down, waits under **Needs
+you** again, and a task you marked done opens again. What can't be undone stays as it is: a question
+you answered, an approval you decided, something a Bot already started on or a newer find replaced,
+and a hand-off that's over. You can also ask a Bot: "bring back the venue question I dismissed".
+
+**Read back what was done or dismissed.** However long ago, a page at a time: ask any of your Bots
+what was done last week, or what you dismissed. **Done today** is today in your own time zone, the
+same on every device.
 
 **An approval you haven't answered doesn't hold up a task.** The task finishes every step that
 doesn't need it, then brings the approval back to the top of your list. When you allow it, the

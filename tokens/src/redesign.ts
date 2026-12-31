@@ -78,6 +78,30 @@ export const ADDED: Record<string, Pair> = {
     dark: "color-mix(in srgb, white 3.1%, #171719)",
   },
   "float-rim": { light: "#FFFFFFD9", dark: "#FFFFFF08" },
+  /** A settings page's chosen row: the text colour at 7.2%, seen through. */
+  "page-active": {
+    light: "color-mix(in srgb, #101116 7.2%, transparent)",
+    dark: "color-mix(in srgb, #F2F2F4 7.2%, transparent)",
+  },
+  /** A settings page's pale fill (search field, tabs, soft buttons): the text colour at 4.1%. */
+  "page-pale": {
+    light: "color-mix(in srgb, #101116 4.1%, #FFFFFF)",
+    dark: "color-mix(in srgb, #F2F2F4 4.1%, #171719)",
+  },
+  /** A settings page's line between rows: the text colour at 8.5%, seen through. */
+  "page-line": {
+    light: "color-mix(in srgb, #101116 8.5%, transparent)",
+    dark: "color-mix(in srgb, #F2F2F4 8.5%, transparent)",
+  },
+  /** A field's edge on a settings page: the text colour at 18%, seen through. */
+  "page-field": {
+    light: "color-mix(in srgb, #101116 18%, transparent)",
+    dark: "color-mix(in srgb, #F2F2F4 18%, transparent)",
+  },
+  /** A switch's thumb: the canvas, so in dark it is dark on the light track that is on. */
+  "switch-thumb": { light: "#FFFFFF", dark: "#171719" },
+  /** What dims the page behind the side panel and the search menu. */
+  backdrop: { light: "#0B0C132B", dark: "#0B0C132B" },
   /** How much raised glass saturates what is behind it. */
   saturation: { light: "130%", dark: "128%" },
 };
@@ -103,6 +127,8 @@ export const SHADOWS: Record<string, Pair> = {
   },
   /** The request dock, above the message box. */
   dock: { light: "0 -3px 14px -9px #0002", dark: "0 -3px 14px -9px #0002" },
+  /** A switch's thumb. A settings row's switch draws its thumb flat, with `shadow-none`. */
+  thumb: { light: "0 1px 2px #0001", dark: "0 1px 2px #0001" },
 };
 
 /**

@@ -187,6 +187,55 @@ test("a try again waits, then the task reads Working with its running dot", asyn
   expect(row?.querySelector(".animate-pulse")).not.toBeNull();
 });
 
+test("the requests read as the dock lists them, waiting then Later, each opening its conversation", async () => {
+  const view = draw("requests-read");
+  await view.findByRole("region", { name: "Waiting" });
+  const [card] = cardsOf(view.container);
+  if (!card) throw new Error("no card");
+  expect(
+    [...card.querySelectorAll("[data-request]")].map((row) => [
+      row.getAttribute("data-request"),
+      row.getAttribute("data-request-state"),
+    ]),
+  ).toEqual([
+    ["r-send", "waiting"],
+    ["r-drafts", "later"],
+  ]);
+  expect(within(card).getByRole("region", { name: "Later" })).toBeTruthy();
+  const open = within(card).getAllByRole("button", { name: "Open" });
+  expect(open.map((link) => link.getAttribute("href"))).toEqual([
+    "/channel/channel-r-send",
+    "/channel/channel-r-drafts",
+  ]);
+  // Answering is never a Bot's: the card offers no answer of its own.
+  expect(within(card).queryByRole("button", { name: /Allow|Deny/ })).toBeNull();
+});
+
+test("a put off waits with Waiting before and Later after, then the request reads Later", async () => {
+  const view = draw("requests-later");
+  const waiting = await waitingCard(view);
+  expect(waiting.getAllByTestId("before-after").length).toBe(1);
+  await view.findByText("Where it stands");
+  const [done] = cardsOf(view.container);
+  expect(done?.getAttribute("data-state")).toBe("done");
+  expect(
+    done
+      ?.querySelector("[data-request-now] [data-request]")
+      ?.getAttribute("data-request-state"),
+  ).toBe("later");
+});
+
+test("a bring back reads the request as waiting again", async () => {
+  const view = draw("requests-back");
+  await view.findByText("Where it stands");
+  const [done] = cardsOf(view.container);
+  expect(
+    done
+      ?.querySelector("[data-request-now] [data-request]")
+      ?.getAttribute("data-request-state"),
+  ).toBe("waiting");
+});
+
 test("a reopen waits, then the task is back on the list as open", async () => {
   const view = draw("tasks-reopen");
   const waiting = await waitingCard(view);

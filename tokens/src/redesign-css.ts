@@ -131,6 +131,12 @@ export function redesignStylesheet() {
   --draft-edge: var(--border);
   --float-tint: var(--card);
   --float-rim: transparent;
+  --page-active: var(--accent);
+  --page-pale: var(--muted);
+  --page-line: var(--border);
+  --page-field: var(--input);
+  --switch-thumb: var(--background);
+  --backdrop: color-mix(in srgb, black 50%, transparent);
   --saturation: 100%;
 ${pairs(SHADOWS, "light")
   .map((line) => line.replace("  --", "  --elevation-"))
