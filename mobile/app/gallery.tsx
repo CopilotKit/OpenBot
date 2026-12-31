@@ -65,6 +65,7 @@ import {
   TeamBotConsentCard,
 } from "../src/components/app-access-card";
 import { KeyFields, ProviderList } from "../src/connect-ai";
+import { ShellGallery } from "../src/home/shell-gallery";
 import {
   type Answer,
   DrawnCard,
@@ -1024,6 +1025,8 @@ export default function Gallery() {
             size={56}
           />
         </Part>
+        {/* The new design's shell: Home and Account (src/home/shell-gallery.tsx). */}
+        <ShellGallery only={params.only} Part={Part} />
       </ScrollScreen>
       <SearchBar
         value={query}

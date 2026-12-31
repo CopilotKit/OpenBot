@@ -220,6 +220,8 @@ function Layout() {
           <Stack.Protected guard={signedIn} redirectTo="/sign-in">
             {/* The tabs, in the platform's tab bar: everything below opens over them. */}
             <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
+            {/* Home, in the new design: opened from the Home button at the start of each tab's header. */}
+            <Stack.Screen name="home" options={{ title: "" }} />
             <Stack.Screen name="conversation" options={{ title: "" }} />
             <Stack.Screen name="bot" options={{ title: "" }} />
             <Stack.Screen

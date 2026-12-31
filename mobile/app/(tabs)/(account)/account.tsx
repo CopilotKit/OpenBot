@@ -1,6 +1,11 @@
 import { type Href, router } from "expo-router";
 import { useState } from "react";
 import { View } from "react-native";
+import {
+  AccountHeading,
+  AccountPerson,
+  AccountRow,
+} from "../../../src/account/account-list";
 import { getAccountDeletion } from "../../../src/api/generated/people/people";
 import { authClient, serverUrl } from "../../../src/auth";
 import { offersBugReports } from "../../../src/bug-reports";
@@ -33,6 +38,7 @@ import { queries } from "../../../src/queries";
 import { useShareDetails, VERSION_LINE } from "../../../src/share-details";
 import { useFocusRefresh } from "../../../src/use-focus-refresh";
 import { useLoad } from "../../../src/use-load";
+import { useRedesign } from "../../../src/use-redesign";
 
 /** A part of Account's list: its glyph, its name, and the screen it opens over the tabs. */
 type Part = { icon: TablerIcon; title: string; href: Href };
@@ -81,6 +87,8 @@ export default function Account() {
   );
   // The person's Chief of Staff, or null on an OpenBot from before it: its row is left off there.
   const chiefOfStaff = useLoad(queries.chiefOfStaff(), Boolean(session));
+  // The new design's list, where this OpenBot offers it; today's otherwise.
+  const redesign = useRedesign(Boolean(session));
   // Read again each time the tab comes back: the organization may have changed on the screen over it.
   useFocusRefresh(organizations.refresh);
   async function signOut() {
@@ -114,6 +122,99 @@ export default function Account() {
   );
   // The OpenBot this phone is signed in to, as its address reads without the scheme.
   const server = serverUrl.replace(/^https?:\/\//, "").replace(/\/$/, "");
+  if (redesign.on) {
+    /*
+     * The new design: the same rows, every one of them, drawn as the design's phone settings. Who is signed in is a
+     * row that opens General, where their name is set; the rest sit under Preferences, Your Bots and the
+     * organization's own name.
+     */
+    const redesignRow = (part: Part) => (
+      <AccountRow
+        key={part.title}
+        icon={part.icon}
+        title={part.title}
+        onPress={() => router.push(part.href)}
+      />
+    );
+    return (
+      <ScrollScreen className="gap-0 px-0 pt-2">
+        <AccountPerson
+          name={person}
+          {...(session?.user.name && session.user.email
+            ? { email: session.user.email }
+            : {})}
+          onPress={() => router.push("/general")}
+        />
+        {error ? (
+          <View className="px-[21px] pt-4">
+            <Notice message={error} />
+          </View>
+        ) : null}
+        <AccountHeading>Preferences</AccountHeading>
+        {YOU.map(redesignRow)}
+        {chiefOfStaff.data ? (
+          <AccountRow
+            icon={IconHierarchy2}
+            title="Chief of Staff"
+            {...(chiefOfStaff.data.chiefOfStaff ? {} : { value: "Set up" })}
+            onPress={() => router.push("/chief-of-staff")}
+          />
+        ) : null}
+        <AccountHeading>Your Bots</AccountHeading>
+        {EVERY_BOT.map(redesignRow)}
+        {listed.length > 0 ? (
+          <>
+            <AccountHeading>{current?.name || "Organization"}</AccountHeading>
+            <AccountRow
+              icon={IconBuilding}
+              title={listed.length > 1 ? "Organizations" : "Organization"}
+              {...(current?.name ? { value: current.name } : {})}
+              onPress={() => router.push("/organizations")}
+            />
+          </>
+        ) : null}
+        <View className="pt-[22px]">
+          {reportable ? (
+            <AccountRow
+              icon={IconBug}
+              title="Report a problem"
+              value="Share this app's details with your report"
+              chevron={false}
+              onPress={() => shareDetails()}
+            />
+          ) : null}
+          <AccountRow
+            icon={IconLogout}
+            title={busy ? "Signing out…" : "Sign out"}
+            tone="danger"
+            chevron={false}
+            disabled={busy}
+            onPress={() => void signOut()}
+          />
+          {deletion.data ? (
+            <AccountRow
+              icon={IconTrash}
+              title="Delete account"
+              tone="danger"
+              disabled={busy}
+              onPress={() => router.push("/delete-account")}
+            />
+          ) : null}
+        </View>
+        <Text variant="caption" tone="muted" className="pt-6 text-center">
+          {`Signed in to ${server}`}
+        </Text>
+        <Text
+          variant="caption"
+          tone="muted"
+          selectable
+          className="pt-1 text-center tabular-nums"
+        >
+          {VERSION_LINE}
+        </Text>
+      </ScrollScreen>
+    );
+  }
   return (
     <ScrollScreen className="gap-0 px-0 pt-5">
       <View className="flex-row items-center gap-4 px-4 pb-2">
