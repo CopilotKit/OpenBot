@@ -20,11 +20,13 @@ import type {
 import type {
   AnswerPausedRunBody,
   AnswerPausedRunHeaders,
+  DismissTaskListEntryHeaders,
   ForbiddenResponse,
   IdempotencyConflictResponse,
   InvalidRequestResponse,
   KeepTaskOpenHeaders,
   ListTaskListEntriesParams,
+  ListTaskListHistoryParams,
   ListTaskTurnsParams,
   ListTasksParams,
   MorningBrief,
@@ -46,8 +48,10 @@ import type {
   StopTaskHeaders,
   TaskConflictResponse,
   TaskListEntry,
+  TaskListEntryNotDismissibleResponse,
   TaskListEntryNotFoundResponse,
   TaskListEntryNotRestorableResponse,
+  TaskListHistoryPage,
   TaskListPage,
   TaskListTaskNotFoundResponse,
   TaskNotFoundResponse,
@@ -1452,7 +1456,7 @@ export const getListTaskListEntriesUrl = (
 };
 
 /**
- * Return one page of the person's Tasks list: every item, approval, question, task and stalled hand-off their Bots and Chief of Staff have for them, ranked as one list. Needs you comes first, its `now` entries before its `today` ones, then Being handled, then what was done today in the person's time zone. Counts are of the whole list, whatever the page and the filters. With state, only entries that stand at one of those; with botId, only entries that Bot holds or that came from it. A missing cursor starts at the first page and nextCursor null ends the list.
+ * Return one page of the person's Tasks list: every item, approval, question, task and stalled hand-off their Bots and Chief of Staff have for them, ranked as one list. Needs you comes first, its `now` entries before its `today` ones, then Being handled, then what was done today in the person's time zone. Counts are of the whole list, whatever the page and the filters. With state, only entries that stand at one of those; with botId, only entries that Bot holds or that came from it. A missing cursor starts at the first page and nextCursor null ends the list. An entry the person dismissed from review (dismissTaskListEntry) is left off, and out of the counts, until it changes or is brought back; listTaskListHistory lists it. One they saved for Later stays in Needs you with `later` set. "Today" is the person's business day, which the page states (`day`). Reading the list changes nothing and starts nothing.
  * @summary List a person's Tasks list
  */
 export const listTaskListEntries = async (
@@ -1566,7 +1570,7 @@ export type ListTaskListEntriesQueryError =
   | UnexpectedErrorResponse;
 
 /**
- * Return one page of the person's Tasks list: every item, approval, question, task and stalled hand-off their Bots and Chief of Staff have for them, ranked as one list. Needs you comes first, its `now` entries before its `today` ones, then Being handled, then what was done today in the person's time zone. Counts are of the whole list, whatever the page and the filters. With state, only entries that stand at one of those; with botId, only entries that Bot holds or that came from it. A missing cursor starts at the first page and nextCursor null ends the list.
+ * Return one page of the person's Tasks list: every item, approval, question, task and stalled hand-off their Bots and Chief of Staff have for them, ranked as one list. Needs you comes first, its `now` entries before its `today` ones, then Being handled, then what was done today in the person's time zone. Counts are of the whole list, whatever the page and the filters. With state, only entries that stand at one of those; with botId, only entries that Bot holds or that came from it. A missing cursor starts at the first page and nextCursor null ends the list. An entry the person dismissed from review (dismissTaskListEntry) is left off, and out of the counts, until it changes or is brought back; listTaskListHistory lists it. One they saved for Later stays in Needs you with `later` set. "Today" is the person's business day, which the page states (`day`). Reading the list changes nothing and starts nothing.
  * @summary List a person's Tasks list
  */
 export function useListTaskListEntries<
@@ -1610,7 +1614,7 @@ export function useListTaskListEntries<
   >;
 };
 /**
- * Return one page of the person's Tasks list: every item, approval, question, task and stalled hand-off their Bots and Chief of Staff have for them, ranked as one list. Needs you comes first, its `now` entries before its `today` ones, then Being handled, then what was done today in the person's time zone. Counts are of the whole list, whatever the page and the filters. With state, only entries that stand at one of those; with botId, only entries that Bot holds or that came from it. A missing cursor starts at the first page and nextCursor null ends the list.
+ * Return one page of the person's Tasks list: every item, approval, question, task and stalled hand-off their Bots and Chief of Staff have for them, ranked as one list. Needs you comes first, its `now` entries before its `today` ones, then Being handled, then what was done today in the person's time zone. Counts are of the whole list, whatever the page and the filters. With state, only entries that stand at one of those; with botId, only entries that Bot holds or that came from it. A missing cursor starts at the first page and nextCursor null ends the list. An entry the person dismissed from review (dismissTaskListEntry) is left off, and out of the counts, until it changes or is brought back; listTaskListHistory lists it. One they saved for Later stays in Needs you with `later` set. "Today" is the person's business day, which the page states (`day`). Reading the list changes nothing and starts nothing.
  * @summary List a person's Tasks list
  */
 export function useListTaskListEntries<
@@ -1654,7 +1658,7 @@ export function useListTaskListEntries<
   >;
 };
 /**
- * Return one page of the person's Tasks list: every item, approval, question, task and stalled hand-off their Bots and Chief of Staff have for them, ranked as one list. Needs you comes first, its `now` entries before its `today` ones, then Being handled, then what was done today in the person's time zone. Counts are of the whole list, whatever the page and the filters. With state, only entries that stand at one of those; with botId, only entries that Bot holds or that came from it. A missing cursor starts at the first page and nextCursor null ends the list.
+ * Return one page of the person's Tasks list: every item, approval, question, task and stalled hand-off their Bots and Chief of Staff have for them, ranked as one list. Needs you comes first, its `now` entries before its `today` ones, then Being handled, then what was done today in the person's time zone. Counts are of the whole list, whatever the page and the filters. With state, only entries that stand at one of those; with botId, only entries that Bot holds or that came from it. A missing cursor starts at the first page and nextCursor null ends the list. An entry the person dismissed from review (dismissTaskListEntry) is left off, and out of the counts, until it changes or is brought back; listTaskListHistory lists it. One they saved for Later stays in Needs you with `later` set. "Today" is the person's business day, which the page states (`day`). Reading the list changes nothing and starts nothing.
  * @summary List a person's Tasks list
  */
 export function useListTaskListEntries<
@@ -1690,7 +1694,7 @@ export function useListTaskListEntries<
   >;
 };
 /**
- * Return one page of the person's Tasks list: every item, approval, question, task and stalled hand-off their Bots and Chief of Staff have for them, ranked as one list. Needs you comes first, its `now` entries before its `today` ones, then Being handled, then what was done today in the person's time zone. Counts are of the whole list, whatever the page and the filters. With state, only entries that stand at one of those; with botId, only entries that Bot holds or that came from it. A missing cursor starts at the first page and nextCursor null ends the list.
+ * Return one page of the person's Tasks list: every item, approval, question, task and stalled hand-off their Bots and Chief of Staff have for them, ranked as one list. Needs you comes first, its `now` entries before its `today` ones, then Being handled, then what was done today in the person's time zone. Counts are of the whole list, whatever the page and the filters. With state, only entries that stand at one of those; with botId, only entries that Bot holds or that came from it. A missing cursor starts at the first page and nextCursor null ends the list. An entry the person dismissed from review (dismissTaskListEntry) is left off, and out of the counts, until it changes or is brought back; listTaskListHistory lists it. One they saved for Later stays in Needs you with `later` set. "Today" is the person's business day, which the page states (`day`). Reading the list changes nothing and starts nothing.
  * @summary List a person's Tasks list
  */
 export function useListTaskListEntries<
@@ -2893,6 +2897,462 @@ export const useRestoreTaskListEntry = <
 > => {
   return useMutation(
     getRestoreTaskListEntryMutationOptions(options),
+    queryClient,
+  );
+};
+export const getListTaskListHistoryUrl = (
+  organizationId: string,
+  personId: string,
+  params: ListTaskListHistoryParams,
+) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? "null" : String(value));
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0
+    ? `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/people/${encodeURIComponent(String(personId))}/task-list/history?${stringifiedParams}`
+    : `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/people/${encodeURIComponent(String(personId))}/task-list/history`;
+};
+
+/**
+ * Return one page of what has left the person's Tasks list: with view done, every task they marked done, on any day; with view dismissed, everything they dismissed from review that is still dismissed (dismissTaskListEntry, and a check-in item dismissed with dismissCheckInItem). Nothing here is ever deleted for age, so a person can page back as far as they like. Newest first, by when it was done or dismissed, then by id. Each entry says the day it was done or dismissed on, in the person's time zone (`day`), so a client groups by the server's day, never its own clock. Reading it changes nothing and starts nothing. With botId, only entries that Bot holds or that came from it. A missing cursor starts at the newest, and nextCursor null ends the list. Offered only where getDeployment says inbox.
+ * @summary List what a person finished or dismissed, a page at a time
+ */
+export const listTaskListHistory = async (
+  organizationId: string,
+  personId: string,
+  params: ListTaskListHistoryParams,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<TaskListHistoryPage> => {
+  return apiRequest<TaskListHistoryPage>(
+    getListTaskListHistoryUrl(organizationId, personId, params),
+    {
+      ...options,
+      method: "GET",
+    },
+  );
+};
+
+export const getListTaskListHistoryQueryKey = (
+  organizationId: string,
+  personId: string,
+  params?: ListTaskListHistoryParams,
+) => {
+  const queryKey = [
+    `/api/v2/organizations/${organizationId}/people/${personId}/task-list/history`,
+    ...(params ? [params] : []),
+  ] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof listTaskListHistory>>,
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | OwnOnlyResponse
+    | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse
+  >;
+};
+
+export const getListTaskListHistoryQueryOptions = <
+  TData = Awaited<ReturnType<typeof listTaskListHistory>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | OwnOnlyResponse
+    | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  personId: string,
+  params: ListTaskListHistoryParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof listTaskListHistory>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey =
+    queryOptions?.queryKey ??
+    getListTaskListHistoryQueryKey(organizationId, personId, params);
+
+  const queryFn: QueryFunction<
+    Awaited<ReturnType<typeof listTaskListHistory>>
+  > = ({ signal }) =>
+    listTaskListHistory(organizationId, personId, params, {
+      signal,
+      ...requestOptions,
+    });
+
+  return {
+    queryKey,
+    queryFn,
+    enabled:
+      organizationId !== null &&
+      organizationId !== undefined &&
+      personId !== null &&
+      personId !== undefined,
+    ...queryOptions,
+  } as UseQueryOptions<
+    Awaited<ReturnType<typeof listTaskListHistory>>,
+    TError,
+    TData
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof listTaskListHistory>>,
+      TError
+    >;
+  };
+};
+
+export type ListTaskListHistoryQueryResult = NonNullable<
+  Awaited<ReturnType<typeof listTaskListHistory>>
+>;
+export type ListTaskListHistoryQueryError =
+  | InvalidRequestResponse
+  | UnauthenticatedResponse
+  | OwnOnlyResponse
+  | OrganizationNotFoundResponse
+  | TooManyRequestsResponse
+  | ServerErrorResponse
+  | UnexpectedErrorResponse;
+
+/**
+ * Return one page of what has left the person's Tasks list: with view done, every task they marked done, on any day; with view dismissed, everything they dismissed from review that is still dismissed (dismissTaskListEntry, and a check-in item dismissed with dismissCheckInItem). Nothing here is ever deleted for age, so a person can page back as far as they like. Newest first, by when it was done or dismissed, then by id. Each entry says the day it was done or dismissed on, in the person's time zone (`day`), so a client groups by the server's day, never its own clock. Reading it changes nothing and starts nothing. With botId, only entries that Bot holds or that came from it. A missing cursor starts at the newest, and nextCursor null ends the list. Offered only where getDeployment says inbox.
+ * @summary List what a person finished or dismissed, a page at a time
+ */
+export function useListTaskListHistory<
+  TData = Awaited<ReturnType<typeof listTaskListHistory>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | OwnOnlyResponse
+    | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  personId: string,
+  params: ListTaskListHistoryParams,
+  options: {
+    query: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof listTaskListHistory>>,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listTaskListHistory>>,
+          TError,
+          Awaited<ReturnType<typeof listTaskListHistory>>
+        >,
+        "initialData"
+      >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): DefinedUseQueryResult<TData, TError> & {
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listTaskListHistory>>,
+    TError
+  >;
+};
+/**
+ * Return one page of what has left the person's Tasks list: with view done, every task they marked done, on any day; with view dismissed, everything they dismissed from review that is still dismissed (dismissTaskListEntry, and a check-in item dismissed with dismissCheckInItem). Nothing here is ever deleted for age, so a person can page back as far as they like. Newest first, by when it was done or dismissed, then by id. Each entry says the day it was done or dismissed on, in the person's time zone (`day`), so a client groups by the server's day, never its own clock. Reading it changes nothing and starts nothing. With botId, only entries that Bot holds or that came from it. A missing cursor starts at the newest, and nextCursor null ends the list. Offered only where getDeployment says inbox.
+ * @summary List what a person finished or dismissed, a page at a time
+ */
+export function useListTaskListHistory<
+  TData = Awaited<ReturnType<typeof listTaskListHistory>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | OwnOnlyResponse
+    | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  personId: string,
+  params: ListTaskListHistoryParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof listTaskListHistory>>,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listTaskListHistory>>,
+          TError,
+          Awaited<ReturnType<typeof listTaskListHistory>>
+        >,
+        "initialData"
+      >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listTaskListHistory>>,
+    TError
+  >;
+};
+/**
+ * Return one page of what has left the person's Tasks list: with view done, every task they marked done, on any day; with view dismissed, everything they dismissed from review that is still dismissed (dismissTaskListEntry, and a check-in item dismissed with dismissCheckInItem). Nothing here is ever deleted for age, so a person can page back as far as they like. Newest first, by when it was done or dismissed, then by id. Each entry says the day it was done or dismissed on, in the person's time zone (`day`), so a client groups by the server's day, never its own clock. Reading it changes nothing and starts nothing. With botId, only entries that Bot holds or that came from it. A missing cursor starts at the newest, and nextCursor null ends the list. Offered only where getDeployment says inbox.
+ * @summary List what a person finished or dismissed, a page at a time
+ */
+export function useListTaskListHistory<
+  TData = Awaited<ReturnType<typeof listTaskListHistory>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | OwnOnlyResponse
+    | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  personId: string,
+  params: ListTaskListHistoryParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof listTaskListHistory>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listTaskListHistory>>,
+    TError
+  >;
+};
+/**
+ * Return one page of what has left the person's Tasks list: with view done, every task they marked done, on any day; with view dismissed, everything they dismissed from review that is still dismissed (dismissTaskListEntry, and a check-in item dismissed with dismissCheckInItem). Nothing here is ever deleted for age, so a person can page back as far as they like. Newest first, by when it was done or dismissed, then by id. Each entry says the day it was done or dismissed on, in the person's time zone (`day`), so a client groups by the server's day, never its own clock. Reading it changes nothing and starts nothing. With botId, only entries that Bot holds or that came from it. A missing cursor starts at the newest, and nextCursor null ends the list. Offered only where getDeployment says inbox.
+ * @summary List what a person finished or dismissed, a page at a time
+ */
+export function useListTaskListHistory<
+  TData = Awaited<ReturnType<typeof listTaskListHistory>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | OwnOnlyResponse
+    | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  personId: string,
+  params: ListTaskListHistoryParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof listTaskListHistory>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listTaskListHistory>>,
+    TError
+  >;
+} {
+  const queryOptions = getListTaskListHistoryQueryOptions(
+    organizationId,
+    personId,
+    params,
+    options,
+  );
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<
+    TData,
+    TError
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof listTaskListHistory>>,
+      TError
+    >;
+  };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+export const getDismissTaskListEntryUrl = (
+  organizationId: string,
+  personId: string,
+  taskListEntryId: string,
+) => {
+  return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/people/${encodeURIComponent(String(personId))}/task-list/${encodeURIComponent(String(taskListEntryId))}/dismiss`;
+};
+
+/**
+ * Take an entry that needs the person off their review, for them alone. It answers nothing, declines nothing and stops nothing: an approval or a question still waits in its conversation and in the person's requests (listRequests), and a task carries on as it was. A check-in item is dismissed as dismissCheckInItem does it, so its check-in doesn't raise the same thing again for 30 days. Anything else is left off the list until it changes (its updatedAt moves on), when it comes back by itself, or until restoreTaskListEntry brings it back. Either way listTaskListHistory lists it with view dismissed. Only an entry in Needs you can be dismissed; one being handled or done is refused 409 with TASK_LIST_ENTRY_NOT_DISMISSIBLE. One already dismissed is answered as it stands. Only the person themselves may, by me or by their own id; another person's entry is not found. Offered only where getDeployment says inbox.
+ * @summary Dismiss an entry from review
+ */
+export const dismissTaskListEntry = async (
+  organizationId: string,
+  personId: string,
+  taskListEntryId: string,
+  headers: DismissTaskListEntryHeaders,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<TaskListEntry> => {
+  return apiRequest<TaskListEntry>(
+    getDismissTaskListEntryUrl(organizationId, personId, taskListEntryId),
+    {
+      ...options,
+      method: "POST",
+      headers: getHeaders(headers, options?.headers),
+    },
+  );
+};
+
+export const getDismissTaskListEntryMutationKey = () =>
+  ["dismissTaskListEntry"] as const;
+
+export const getDismissTaskListEntryMutationOptions = <
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | OwnOnlyResponse
+    | TaskListEntryNotFoundResponse
+    | TaskListEntryNotDismissibleResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof dismissTaskListEntry>>,
+    TError,
+    DismissTaskListEntryMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiRequest>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof dismissTaskListEntry>>,
+  TError,
+  DismissTaskListEntryMutationVariables,
+  TContext
+> => {
+  const mutationKey = getDismissTaskListEntryMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof dismissTaskListEntry>>,
+    DismissTaskListEntryMutationVariables
+  > = (props) => {
+    const { organizationId, personId, taskListEntryId, headers } = props ?? {};
+
+    return dismissTaskListEntry(
+      organizationId,
+      personId,
+      taskListEntryId,
+      headers,
+      requestOptions,
+    );
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type DismissTaskListEntryMutationResult = NonNullable<
+  Awaited<ReturnType<typeof dismissTaskListEntry>>
+>;
+
+export type DismissTaskListEntryMutationError =
+  | InvalidRequestResponse
+  | UnauthenticatedResponse
+  | OwnOnlyResponse
+  | TaskListEntryNotFoundResponse
+  | TaskListEntryNotDismissibleResponse
+  | TooManyRequestsResponse
+  | ServerErrorResponse
+  | UnexpectedErrorResponse;
+export type DismissTaskListEntryMutationVariables = {
+  organizationId: string;
+  personId: string;
+  taskListEntryId: string;
+  headers: DismissTaskListEntryHeaders;
+};
+
+/**
+ * Take an entry that needs the person off their review, for them alone. It answers nothing, declines nothing and stops nothing: an approval or a question still waits in its conversation and in the person's requests (listRequests), and a task carries on as it was. A check-in item is dismissed as dismissCheckInItem does it, so its check-in doesn't raise the same thing again for 30 days. Anything else is left off the list until it changes (its updatedAt moves on), when it comes back by itself, or until restoreTaskListEntry brings it back. Either way listTaskListHistory lists it with view dismissed. Only an entry in Needs you can be dismissed; one being handled or done is refused 409 with TASK_LIST_ENTRY_NOT_DISMISSIBLE. One already dismissed is answered as it stands. Only the person themselves may, by me or by their own id; another person's entry is not found. Offered only where getDeployment says inbox.
+ * @summary Dismiss an entry from review
+ */
+export const useDismissTaskListEntry = <
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | OwnOnlyResponse
+    | TaskListEntryNotFoundResponse
+    | TaskListEntryNotDismissibleResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof dismissTaskListEntry>>,
+      TError,
+      DismissTaskListEntryMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof dismissTaskListEntry>>,
+  TError,
+  DismissTaskListEntryMutationVariables,
+  TContext
+> => {
+  return useMutation(
+    getDismissTaskListEntryMutationOptions(options),
     queryClient,
   );
 };

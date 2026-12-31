@@ -10,6 +10,7 @@ import type {
   MorningBriefSettings,
   PausedRunAnswer,
   TaskListEntry,
+  TaskListHistoryPage,
   TaskListPage,
   TaskPage,
   TaskResponse,
@@ -298,8 +299,14 @@ export const getListTaskListEntriesResponseMock = (): TaskListPage => ({
       },
     },
   ],
-  counts: { needsYou: 3, beingHandled: 0, done: 0, now: 3 },
+  counts: { needsYou: 3, beingHandled: 0, done: 0, now: 3, later: 0 },
   nextCursor: null,
+  day: {
+    date: "2026-12-09",
+    timeZone: "Europe/London",
+    startsAt: "2026-12-09T00:00:00Z",
+    endsAt: "2026-12-10T00:00:00Z",
+  },
 });
 
 export const getKeepTaskOpenResponseMock = (): TaskListEntry => ({
@@ -427,6 +434,87 @@ export const getRestoreTaskListEntryResponseMock = (): TaskListEntry => ({
   raisedAt: "2026-12-09T09:40:00Z",
   updatedAt: "2026-12-09T10:12:00Z",
   doneAt: null,
+});
+
+export const getListTaskListHistoryResponseMock = (): TaskListHistoryPage => ({
+  entries: [
+    {
+      id: "task:7c2d6b1f-6f10-4a53-9d51-5f0d6c0e2f1a",
+      kind: "task",
+      sourceId: "7c2d6b1f-6f10-4a53-9d51-5f0d6c0e2f1a",
+      state: "done",
+      speed: "today",
+      rank: 1,
+      title: "Draft the Q1 renewal reply to Acme",
+      detail: "The draft is in the conversation, ready to send.",
+      ask: "review",
+      bots: [
+        {
+          id: "agent_9b1c6f0e-7f0e-4c1e-9d55-2f4a8c1b6e21",
+          name: "Sales Bot",
+          avatarSeed: null,
+          role: "holder",
+        },
+      ],
+      taskId: "7c2d6b1f-6f10-4a53-9d51-5f0d6c0e2f1a",
+      conversationId: "2e6a1c9d-4b3f-4e7a-8d15-0c9b7f2a6e31",
+      link: null,
+      sourceApp: null,
+      waitingOn: null,
+      looksDone: null,
+      returnedAt: null,
+      raisedAt: "2026-12-08T09:40:00Z",
+      updatedAt: "2026-12-08T16:02:00Z",
+      doneAt: "2026-12-08T16:02:00Z",
+      pausedRun: null,
+      feedback: null,
+      later: null,
+      dismissedAt: null,
+      day: "2026-12-08",
+    },
+  ],
+  nextCursor: "eyJhdCI6IjIwMjYtMTItMDhUMTY6MDI6MDBaIn0",
+  day: {
+    date: "2026-12-09",
+    timeZone: "Europe/London",
+    startsAt: "2026-12-09T00:00:00Z",
+    endsAt: "2026-12-10T00:00:00Z",
+  },
+});
+
+export const getDismissTaskListEntryResponseMock = (): TaskListEntry => ({
+  id: "question:q_4e2a9c1b",
+  kind: "question",
+  sourceId: "q_4e2a9c1b",
+  state: "dismissed",
+  speed: "now",
+  rank: 1,
+  title: "Which region should the new workspace live in?",
+  detail: "The admin console asks before it creates it.",
+  ask: "question",
+  bots: [
+    {
+      id: "agent_9b1c6f0e-7f0e-4c1e-9d55-2f4a8c1b6e21",
+      name: "Sales Bot",
+      avatarSeed: null,
+      role: "holder",
+    },
+  ],
+  taskId: null,
+  conversationId: "2e6a1c9d-4b3f-4e7a-8d15-0c9b7f2a6e31",
+  link: null,
+  sourceApp: null,
+  waitingOn: null,
+  looksDone: null,
+  returnedAt: null,
+  raisedAt: "2026-12-09T09:20:00Z",
+  updatedAt: "2026-12-09T09:20:00Z",
+  doneAt: null,
+  pausedRun: null,
+  feedback: null,
+  later: null,
+  dismissedAt: "2026-12-09T09:45:00Z",
+  day: "2026-12-09",
 });
 
 export const getListTasksMockHandler = (
@@ -886,6 +974,78 @@ export const getRestoreTaskListEntryMockHandler = (
     options,
   );
 };
+
+export const getListTaskListHistoryMockHandler = (
+  overrideResponse?:
+    | TaskListHistoryPage
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ organizationId: string; personId: string }>
+        >[0],
+      ) => Promise<TaskListHistoryPage> | TaskListHistoryPage),
+  options?: RequestHandlerOptions,
+) => {
+  return http.get<{ organizationId: string; personId: string }>(
+    "*/api/v2/organizations/:organizationId/people/:personId/task-list/history",
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ organizationId: string; personId: string }>
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === "function"
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getListTaskListHistoryResponseMock(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getDismissTaskListEntryMockHandler = (
+  overrideResponse?:
+    | TaskListEntry
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{
+            organizationId: string;
+            personId: string;
+            taskListEntryId: string;
+          }>
+        >[0],
+      ) => Promise<TaskListEntry> | TaskListEntry),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<{
+    organizationId: string;
+    personId: string;
+    taskListEntryId: string;
+  }>(
+    "*/api/v2/organizations/:organizationId/people/:personId/task-list/:taskListEntryId/dismiss",
+    async (
+      info: Parameters<
+        HttpResponseResolver<{
+          organizationId: string;
+          personId: string;
+          taskListEntryId: string;
+        }>
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === "function"
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getDismissTaskListEntryResponseMock(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
 export const getTasksMock = () => [
   getListTasksMockHandler(),
   getGetTaskMockHandler(),
@@ -901,4 +1061,6 @@ export const getTasksMock = () => [
   getUpdateMorningBriefSettingsMockHandler(),
   getGetMorningBriefMockHandler(),
   getRestoreTaskListEntryMockHandler(),
+  getListTaskListHistoryMockHandler(),
+  getDismissTaskListEntryMockHandler(),
 ];
