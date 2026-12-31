@@ -34,7 +34,11 @@ import {
 import type { RailModel } from "./rail-model";
 
 /** Which row's menu is open, and the row it opened from. */
-export type RailMenuFor = { kind: "bot" | "group"; id: string; row: HTMLElement };
+export type RailMenuFor = {
+  kind: "bot" | "group";
+  id: string;
+  row: HTMLElement;
+};
 
 export type RailMenuActions = {
   stepBot: (botId: string, direction: -1 | 1) => void;
@@ -72,7 +76,11 @@ export function RailMenu({
   const shown = menu ?? kept.current;
   const top = shown ? offsetIn(shown.row) : 0;
   return (
-    <DropdownMenu modal={false} onOpenChange={(open) => !open && onClose()} open={menu !== null}>
+    <DropdownMenu
+      modal={false}
+      onOpenChange={(open) => !open && onClose()}
+      open={menu !== null}
+    >
       <DropdownMenuTrigger
         aria-hidden="true"
         className="rail-menu-anchor"
@@ -89,7 +97,13 @@ export function RailMenu({
         sideOffset={4}
       >
         {shown?.kind === "bot" ? (
-          <BotItems actions={actions} botId={shown.id} model={model} namesOpen={namesOpen} phone={phone} />
+          <BotItems
+            actions={actions}
+            botId={shown.id}
+            model={model}
+            namesOpen={namesOpen}
+            phone={phone}
+          />
         ) : shown ? (
           <GroupItems actions={actions} groupId={shown.id} model={model} />
         ) : null}
@@ -127,7 +141,8 @@ function BotItems({
   actions: RailMenuActions;
 }) {
   const { order, arrangeable, profiles } = model;
-  const pinned = botEntry(order, botId)?.pinned ?? profiles.get(botId)?.pinned === true;
+  const pinned =
+    botEntry(order, botId)?.pinned ?? profiles.get(botId)?.pinned === true;
   const up = arrangeable && stepRequest(order, botId, -1, namesOpen) !== null;
   const down = arrangeable && stepRequest(order, botId, 1, namesOpen) !== null;
   const alt = formatHotkey({ key: "", alt: true })[0];
@@ -139,14 +154,18 @@ function BotItems({
         <DropdownMenuItem onClick={() => actions.stepBot(botId, -1)}>
           <IconArrowUp />
           Move up
-          {phone ? null : <DropdownMenuShortcut>{`${alt} ↑`}</DropdownMenuShortcut>}
+          {phone ? null : (
+            <DropdownMenuShortcut>{`${alt} ↑`}</DropdownMenuShortcut>
+          )}
         </DropdownMenuItem>
       ) : null}
       {down ? (
         <DropdownMenuItem onClick={() => actions.stepBot(botId, 1)}>
           <IconArrowDown />
           Move down
-          {phone ? null : <DropdownMenuShortcut>{`${alt} ↓`}</DropdownMenuShortcut>}
+          {phone ? null : (
+            <DropdownMenuShortcut>{`${alt} ↓`}</DropdownMenuShortcut>
+          )}
         </DropdownMenuItem>
       ) : null}
       <DropdownMenuItem onClick={() => actions.pin(botId, !pinned)}>
@@ -159,7 +178,9 @@ function BotItems({
           <DropdownMenuSubTrigger>
             <IconFolder />
             Move to group
-            {current ? <DropdownMenuShortcut>{current.name}</DropdownMenuShortcut> : null}
+            {current ? (
+              <DropdownMenuShortcut>{current.name}</DropdownMenuShortcut>
+            ) : null}
           </DropdownMenuSubTrigger>
           <DropdownMenuSubContent className="rail-menu">
             {all.map((group) => (
@@ -208,7 +229,12 @@ function GroupItems({
   const { order } = model;
   const up = groupStepRequest(order, groupId, -1) !== null;
   const down = groupStepRequest(order, groupId, 1) !== null;
-  if (!topUnits(order).some((unit) => unit.kind === "group" && unit.id === groupId)) return null;
+  if (
+    !topUnits(order).some(
+      (unit) => unit.kind === "group" && unit.id === groupId,
+    )
+  )
+    return null;
   return (
     <>
       <DropdownMenuItem onClick={() => actions.editGroup(groupId)}>
@@ -228,7 +254,10 @@ function GroupItems({
         </DropdownMenuItem>
       ) : null}
       <DropdownMenuSeparator />
-      <DropdownMenuItem onClick={() => actions.removeGroup(groupId)} variant="destructive">
+      <DropdownMenuItem
+        onClick={() => actions.removeGroup(groupId)}
+        variant="destructive"
+      >
         <IconTrash />
         Remove group
       </DropdownMenuItem>

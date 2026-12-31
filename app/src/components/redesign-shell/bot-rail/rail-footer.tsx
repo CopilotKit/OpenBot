@@ -3,7 +3,12 @@ import { Link, useRouterState } from "@tanstack/react-router";
 import { useState } from "react";
 import { AccountRow } from "@/components/app-sidebar/account-label";
 import { useSignOut } from "@/components/app-sidebar/use-sign-out";
-import { IconCreditCard, IconLogout, IconSettings, IconShieldLock } from "@/components/icons";
+import {
+  IconCreditCard,
+  IconLogout,
+  IconSettings,
+  IconShieldLock,
+} from "@/components/icons";
 import { openNewOrganization } from "@/components/organizations/new-organization-dialog";
 import {
   OrganizationMenuItems,
@@ -32,7 +37,9 @@ import { RailHint } from "./rail-hint";
  * out). Each keeps its place when names are shown, the words appearing beside the same icons.
  */
 export function RailFooter() {
-  const pathname = useRouterState({ select: (state) => state.location.pathname });
+  const pathname = useRouterState({
+    select: (state) => state.location.pathname,
+  });
   const settingsKeys = formatHotkey({ key: ",", mod: true }).join("");
   return (
     <div className="rail-bottom">
@@ -81,7 +88,9 @@ function RailAccount() {
   const signOut = useSignOut();
   const signOutOffered = useSignOutOffered();
   const [open, setOpen] = useState(false);
-  const organization = choices?.organizations.find((one) => one.id === choices.currentId);
+  const organization = choices?.organizations.find(
+    (one) => one.id === choices.currentId,
+  );
   const who = person?.name || person?.email || "";
   const where = organization ? organizationLabel(organization) : undefined;
   return (
@@ -101,7 +110,12 @@ function RailAccount() {
           </span>
         </DropdownMenuTrigger>
       </RailHint>
-      <DropdownMenuContent align="end" className="rail-account-menu" side="right" sideOffset={14}>
+      <DropdownMenuContent
+        align="end"
+        className="rail-account-menu"
+        side="right"
+        sideOffset={14}
+      >
         <DropdownMenuItem className="p-0" render={<Link to="/settings" />}>
           <span className="sr-only">Edit profile </span>
           <AccountRow />

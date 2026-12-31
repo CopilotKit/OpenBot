@@ -59,7 +59,11 @@ export function useRailModel(): RailModel {
           : {
               entries: orderBots(agents ?? [], roster ?? []).map((bot) => ({
                 kind: "bot",
-                bot: { botId: bot.id, pinned: bot.pinned === true, placed: false },
+                bot: {
+                  botId: bot.id,
+                  pinned: bot.pinned === true,
+                  placed: false,
+                },
               })),
             };
     const signals = new Map<string, RailSignal>();

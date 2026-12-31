@@ -4,6 +4,7 @@
  * shadcn's, so light and dark follow them; a Bot's colours come from its finish (`data-finish`).
  * The sizes here are the design's geometry.
  */
+/* biome-ignore-all lint/style/noDescendingSpecificity: states (names shown, dragging) are written after the base they change, as in app/src/styles.css, where this rule is off */
 
 .redesign-shell .bot-rail {
   --rail-radius: var(--radius);
@@ -214,7 +215,9 @@
     visibility 0s linear 0.09s;
 }
 
-.redesign-shell[data-names-open] .bot-rail :is(.rail-bot .rail-label, .rail-bottom .rail-label, .rail-who) {
+.redesign-shell[data-names-open]
+  .bot-rail
+  :is(.rail-bot .rail-label, .rail-bottom .rail-label, .rail-who) {
   opacity: 1;
   visibility: visible;
   transition: opacity 0.14s ease-out 45ms;
@@ -237,14 +240,22 @@
   --orb-depth: color-mix(in srgb, var(--bot) 50%, var(--sidebar));
 }
 
-.bot-rail :is(.rail-bot[aria-current="page"] .rail-orb, .rail-destination[aria-current="page"] .rail-icon) {
+.bot-rail
+  :is(
+    .rail-bot[aria-current="page"] .rail-orb,
+    .rail-destination[aria-current="page"] .rail-icon
+  ) {
   --cast: 32%;
   --shine: color-mix(in srgb, var(--rail-glass-light) 54%, transparent);
   --glint: var(--rail-glass-light);
   --refract: color-mix(in srgb, var(--bot) 42%, var(--rail-paper));
 }
 
-.bot-rail :is(.rail-bot[aria-current="page"] .rail-orb, .rail-destination[aria-current="page"] .rail-icon)::before {
+.bot-rail
+  :is(
+    .rail-bot[aria-current="page"] .rail-orb,
+    .rail-destination[aria-current="page"] .rail-icon
+  )::before {
   content: "";
   background:
     radial-gradient(
@@ -257,21 +268,44 @@
       color-mix(in srgb, var(--orb-depth) var(--cast), transparent),
       transparent
     ),
-    linear-gradient(128deg, var(--shine), transparent 46%, transparent 65%, var(--rail-glass-edge))
-      var(--chosen);
+    linear-gradient(
+      128deg,
+      var(--shine),
+      transparent 46%,
+      transparent 65%,
+      var(--rail-glass-edge)
+    )
+    var(--chosen);
   box-shadow: inset 0 0 0 1px var(--bot-edge);
 }
 
-.bot-rail :is(.rail-bot[aria-current="page"] .rail-orb, .rail-destination[aria-current="page"] .rail-icon)::after {
+.bot-rail
+  :is(
+    .rail-bot[aria-current="page"] .rail-orb,
+    .rail-destination[aria-current="page"] .rail-icon
+  )::after {
   content: "";
   background:
     linear-gradient(110deg, var(--glint), transparent 85%) top / 100% 1px,
     linear-gradient(var(--glint), transparent 80%) left / 1px 100%,
-    linear-gradient(115deg, transparent 35%, color-mix(in srgb, var(--refract) 55%, transparent))
-      bottom / 100% 1px,
-    linear-gradient(transparent 45%, color-mix(in srgb, var(--refract) 50%, transparent)) right / 1px
-      100%,
-    linear-gradient(145deg, var(--shine), transparent 34%, transparent 75%, var(--shine));
+    linear-gradient(
+      115deg,
+      transparent 35%,
+      color-mix(in srgb, var(--refract) 55%, transparent)
+    )
+    bottom / 100% 1px,
+    linear-gradient(
+      transparent 45%,
+      color-mix(in srgb, var(--refract) 50%, transparent)
+    )
+    right / 1px 100%,
+    linear-gradient(
+      145deg,
+      var(--shine),
+      transparent 34%,
+      transparent 75%,
+      var(--shine)
+    );
   background-repeat: no-repeat;
   box-shadow: inset 0 0 0 1px var(--rail-glass-edge);
   -webkit-backdrop-filter: blur(4px) saturate(118%);
@@ -279,23 +313,41 @@
 }
 
 @media (hover: hover) and (pointer: fine) {
-  .redesign-shell:not([data-names-open]) .bot-rail .rail-destination:not([aria-current]):hover {
+  .redesign-shell:not([data-names-open])
+    .bot-rail
+    .rail-destination:not([aria-current]):hover {
     color: var(--rail-ink);
   }
-  .redesign-shell:not([data-names-open]) .bot-rail .rail-destination:not([aria-current]):hover .rail-icon::before,
-  .redesign-shell:not([data-names-open]) .bot-rail .rail-bot:not([aria-current="page"]):hover .rail-orb::before {
+  .redesign-shell:not([data-names-open])
+    .bot-rail
+    .rail-destination:not([aria-current]):hover
+    .rail-icon::before,
+  .redesign-shell:not([data-names-open])
+    .bot-rail
+    .rail-list:not([data-reordering])
+    .rail-bot:not([aria-current="page"]):hover
+    .rail-orb::before {
     content: "";
     background: var(--rail-hover);
   }
 }
 
-@media (prefers-reduced-transparency: reduce), (prefers-contrast: more), (forced-colors: active) {
-  .bot-rail :is(.rail-bot[aria-current="page"] .rail-orb, .rail-destination[aria-current="page"] .rail-icon)::before {
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more),
+  (forced-colors: active) {
+  .bot-rail
+    :is(
+      .rail-bot[aria-current="page"] .rail-orb,
+      .rail-destination[aria-current="page"] .rail-icon
+    )::before {
     background: var(--chosen);
     box-shadow: none;
     border: 1px solid var(--rail-muted);
   }
-  .bot-rail :is(.rail-bot[aria-current="page"] .rail-orb, .rail-destination[aria-current="page"] .rail-icon)::after {
+  .bot-rail
+    :is(
+      .rail-bot[aria-current="page"] .rail-orb,
+      .rail-destination[aria-current="page"] .rail-icon
+    )::after {
     content: none;
   }
 }
@@ -416,7 +468,10 @@
 .bot-rail .rail-group .rail-group-grip,
 .bot-rail .rail-group .rail-group-caption,
 .redesign-shell[data-names-open] .bot-rail .rail-list > [data-folded],
-.redesign-shell:not([data-names-open]) .bot-rail .rail-group :is(.rail-group-toggle, .rail-group-options) {
+.redesign-shell:not([data-names-open])
+  .bot-rail
+  .rail-group
+  :is(.rail-group-toggle, .rail-group-options) {
   display: none;
 }
 
@@ -429,7 +484,10 @@
   margin-top: 4px;
 }
 
-.redesign-shell:not([data-names-open]) .bot-rail .rail-group .rail-group-caption {
+.redesign-shell:not([data-names-open])
+  .bot-rail
+  .rail-group
+  .rail-group-caption {
   display: flex;
   align-items: center;
   justify-content: center;
@@ -476,7 +534,10 @@
     color: var(--rail-ink);
     background: var(--rail-hover);
   }
-  .redesign-shell:not([data-names-open]) .bot-rail .rail-group .rail-group-caption:hover {
+  .redesign-shell:not([data-names-open])
+    .bot-rail
+    .rail-group
+    .rail-group-caption:hover {
     background: none;
   }
 }
@@ -496,7 +557,10 @@
   pointer-events: none;
 }
 
-.redesign-shell:not([data-names-open]) .bot-rail .rail-list > [data-after-group]::before {
+.redesign-shell:not([data-names-open])
+  .bot-rail
+  .rail-list
+  > [data-after-group]::before {
   inset-inline: 14px;
 }
 
@@ -555,7 +619,11 @@
   border-radius: 50%;
   color: var(--rail-muted);
   background:
-    linear-gradient(145deg, color-mix(in srgb, var(--rail-glass-light) 40%, transparent), transparent 66%),
+    linear-gradient(
+      145deg,
+      color-mix(in srgb, var(--rail-glass-light) 40%, transparent),
+      transparent 66%
+    ),
     color-mix(in srgb, var(--rail-paper) 46%, transparent);
   box-shadow:
     inset 0 0 0 1px var(--border),
@@ -575,7 +643,8 @@
 .bot-rail .rail-actions :is(button, a):is(:hover, :focus-visible) .rail-disc {
   color: var(--rail-ink);
   background: color-mix(in srgb, var(--rail-ink) 9%, var(--rail-paper));
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--rail-ink) 16%, transparent);
+  box-shadow: inset 0 0 0 1px
+    color-mix(in srgb, var(--rail-ink) 16%, transparent);
 }
 
 .bot-rail .rail-actions .rail-add:is(:hover, :focus-visible) {
@@ -636,7 +705,11 @@
 
 .bot-rail .rail-ungroup[data-over] {
   color: var(--rail-ink);
-  background: color-mix(in srgb, var(--carryColor, var(--rail-ink)) 15%, transparent);
+  background: color-mix(
+    in srgb,
+    var(--carryColor, var(--rail-ink)) 15%,
+    transparent
+  );
 }
 
 /* The foot: usage, Settings and the account, on the same centres when the list scrolls. */
@@ -709,7 +782,8 @@
   height: 28px;
   border-radius: 50%;
   background: color-mix(in srgb, var(--rail-focus) 20%, var(--rail-paper));
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--rail-focus) 14%, transparent);
+  box-shadow: inset 0 0 0 1px
+    color-mix(in srgb, var(--rail-focus) 14%, transparent);
   color: var(--rail-ink);
   font-size: 11px;
   font-style: normal;
@@ -732,18 +806,35 @@
 
 @media (hover: hover) and (pointer: fine) {
   .bot-rail .rail-bottom > :is(a, button):hover,
-  .redesign-shell[data-names-open] .bot-rail :is(.rail-bot:not([aria-current="page"]), .rail-destination:not([aria-current]), .rail-add):hover {
+  .redesign-shell[data-names-open]
+    .bot-rail
+    :is(
+      .rail-bot:not([aria-current="page"]),
+      .rail-destination:not([aria-current]),
+      .rail-add
+    ):hover {
     color: var(--rail-ink);
     background-color: var(--rail-hover);
   }
-  .redesign-shell[data-names-open] .bot-rail .rail-list[data-reordering] .rail-bot:not([aria-current="page"]):hover {
+  .redesign-shell[data-names-open]
+    .bot-rail
+    .rail-list[data-reordering]
+    .rail-bot:not([aria-current="page"]):hover {
     background-color: transparent;
   }
 }
 
 /* With names: each row is the destination, its icon on the same axis as without. */
-.redesign-shell[data-names-open] .bot-rail
-  :is(.rail-destination, .rail-bot, .rail-gear, .rail-usage, .rail-account, .rail-add) {
+.redesign-shell[data-names-open]
+  .bot-rail
+  :is(
+    .rail-destination,
+    .rail-bot,
+    .rail-gear,
+    .rail-usage,
+    .rail-account,
+    .rail-add
+  ) {
   justify-content: flex-start;
   height: var(--rail-row);
   min-width: 0;
@@ -792,7 +883,9 @@
   font-weight: 590;
 }
 
-.redesign-shell[data-names-open] .bot-rail :is(.rail-destination .rail-icon, .rail-gear > svg) {
+.redesign-shell[data-names-open]
+  .bot-rail
+  :is(.rail-destination .rail-icon, .rail-gear > svg) {
   color: var(--rail-muted);
 }
 
@@ -815,11 +908,17 @@
 }
 
 /* The signal sits in one trailing column with names shown. */
-.redesign-shell[data-names-open] .bot-rail .rail-bot:not([data-lifting], [data-pair-target]) .rail-orb {
+.redesign-shell[data-names-open]
+  .bot-rail
+  .rail-bot:not([data-lifting], [data-pair-target])
+  .rail-orb {
   position: static;
 }
 
-.redesign-shell[data-names-open] .bot-rail .rail-bot :is(.rail-notice, .rail-unread) {
+.redesign-shell[data-names-open]
+  .bot-rail
+  .rail-bot
+  :is(.rail-notice, .rail-unread) {
   position: absolute;
   top: 50%;
   right: 21px;
@@ -870,7 +969,10 @@
   content: none;
 }
 
-.redesign-shell[data-names-open] .bot-rail [data-pair-target] .rail-orb::before {
+.redesign-shell[data-names-open]
+  .bot-rail
+  [data-pair-target]
+  .rail-orb::before {
   content: "";
 }
 
@@ -878,10 +980,19 @@
   --chosen: color-mix(in srgb, var(--rail-focus) 16%, var(--sidebar));
 }
 
-.redesign-shell[data-names-open] .bot-rail
-  :is(.rail-destination[aria-current="page"], .rail-bot[aria-current="page"]:not([data-lifting]), .rail-gear[aria-current="page"]) {
+.redesign-shell[data-names-open]
+  .bot-rail
+  :is(
+    .rail-destination[aria-current="page"],
+    .rail-bot[aria-current="page"]:not([data-lifting]),
+    .rail-gear[aria-current="page"]
+  ) {
   background:
-    linear-gradient(120deg, color-mix(in srgb, var(--rail-glass-light) 50%, transparent), transparent 50%),
+    linear-gradient(
+      120deg,
+      color-mix(in srgb, var(--rail-glass-light) 50%, transparent),
+      transparent 50%
+    ),
     var(--chosen);
   box-shadow:
     inset 0 1px color-mix(in srgb, var(--rail-glass-light) 10%, transparent),
@@ -890,22 +1001,33 @@
   font-weight: 570;
 }
 
-.redesign-shell[data-names-open] .bot-rail .rail-bot[aria-current="page"]:not([data-lifting]) {
+.redesign-shell[data-names-open]
+  .bot-rail
+  .rail-bot[aria-current="page"]:not([data-lifting]) {
   box-shadow:
     inset 0 1px color-mix(in srgb, var(--rail-glass-light) 10%, transparent),
     inset 0 0 0 1px var(--bot-edge),
     inset 0 0 0 1px var(--rail-glass-edge);
 }
 
-.redesign-shell[data-names-open] .bot-rail .rail-bot[aria-current="page"] .rail-notice {
+.redesign-shell[data-names-open]
+  .bot-rail
+  .rail-bot[aria-current="page"]
+  .rail-notice {
   color: var(--bot-marker);
 }
 
-.redesign-shell[data-names-open] .bot-rail .rail-bot[aria-current="page"] .rail-unread {
+.redesign-shell[data-names-open]
+  .bot-rail
+  .rail-bot[aria-current="page"]
+  .rail-unread {
   background: var(--bot-marker);
 }
 
-.redesign-shell[data-names-open] .bot-rail .rail-destination[aria-current="page"] .rail-icon {
+.redesign-shell[data-names-open]
+  .bot-rail
+  .rail-destination[aria-current="page"]
+  .rail-icon {
   color: inherit;
 }
 
@@ -919,7 +1041,9 @@
   height: var(--rail-row);
 }
 
-.redesign-shell[data-names-open] .bot-rail .rail-actions-bar:not(:has(.rail-ungroup[data-offered]))::after {
+.redesign-shell[data-names-open]
+  .bot-rail
+  .rail-actions-bar:not(:has(.rail-ungroup[data-offered]))::after {
   content: "";
   flex: 1;
   height: 1px;
@@ -1000,7 +1124,9 @@
 /* ------------------------------------------------------------------ */
 /* Dragging. The lifted Bot stays on the orb axis; the list never reflows during a drag. */
 
-.bot-rail [data-sortable] :is(.rail-group-toggle, .rail-group-caption, .rail-group-grip) {
+.bot-rail
+  [data-sortable]
+  :is(.rail-group-toggle, .rail-group-caption, .rail-group-grip) {
   cursor: grab;
   -webkit-touch-callout: none;
   user-select: none;
@@ -1034,9 +1160,9 @@
   }
 }
 
-.bot-rail [data-reordering],
-.bot-rail [data-reordering] * {
-  cursor: grabbing !important;
+.redesign-shell .bot-rail .rail-list[data-reordering],
+.redesign-shell .bot-rail .rail-list[data-reordering] * {
+  cursor: grabbing;
   user-select: none;
   -webkit-user-select: none;
 }
@@ -1058,7 +1184,7 @@
   z-index: 15;
   isolation: isolate;
   overflow: visible;
-  background: transparent !important;
+  background: transparent;
   box-shadow: none;
   outline: none;
   transition: none;
@@ -1066,7 +1192,10 @@
 }
 
 .bot-rail .rail-list [data-lifting] .rail-label,
-.bot-rail .rail-list :is([data-lifting], [data-pair-target]) :is(.rail-notice, .rail-unread) {
+.bot-rail
+  .rail-list
+  :is([data-lifting], [data-pair-target])
+  :is(.rail-notice, .rail-unread) {
   opacity: 0;
   transition: none;
 }
@@ -1080,9 +1209,15 @@
 }
 
 .bot-rail .rail-list[data-reordering] [data-lifting] .rail-orb::before,
-.bot-rail .rail-list[data-reordering] .rail-bot:not([aria-current="page"]):not([data-pair-target]) .rail-orb::before,
-.bot-rail .rail-list[data-reordering] :is([data-pair-target], [data-lifting]) .rail-orb::after {
-  content: none !important;
+.bot-rail
+  .rail-list[data-reordering]
+  .rail-bot:not([aria-current="page"]):not([data-pair-target])
+  .rail-orb::before,
+.bot-rail
+  .rail-list[data-reordering]
+  :is([data-pair-target], [data-lifting])
+  .rail-orb::after {
+  content: none;
 }
 
 .bot-rail .rail-list [data-pair-target] .rail-orb::before {
@@ -1096,7 +1231,8 @@
     color-mix(in srgb, var(--bot, var(--rail-ink)) 14%, transparent),
     color-mix(in srgb, var(--carryColor) 13%, transparent)
   );
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--carryColor) 25%, var(--rail-rule));
+  box-shadow: inset 0 0 0 1px
+    color-mix(in srgb, var(--carryColor) 25%, var(--rail-rule));
   pointer-events: none;
 }
 
@@ -1110,11 +1246,18 @@
   box-shadow: 0 0 0 1.5px var(--rail-paper);
 }
 
-.redesign-shell[data-names-open] .bot-rail .rail-list [data-pair-target] .rail-label {
+.redesign-shell[data-names-open]
+  .bot-rail
+  .rail-list
+  [data-pair-target]
+  .rail-label {
   transform: translateY(-8px);
 }
 
-.redesign-shell[data-names-open] .bot-rail .rail-list [data-pair-target]::after {
+.redesign-shell[data-names-open]
+  .bot-rail
+  .rail-list
+  [data-pair-target]::after {
   content: "New group";
   position: absolute;
   top: calc(50% + 1px);
@@ -1167,7 +1310,10 @@
   pointer-events: none;
 }
 
-.redesign-shell:not([data-names-open]) .bot-rail .rail-list[data-reordering] .rail-insertion {
+.redesign-shell:not([data-names-open])
+  .bot-rail
+  .rail-list[data-reordering]
+  .rail-insertion {
   inset-inline: 10px;
   box-shadow: none;
   background: linear-gradient(
@@ -1214,7 +1360,8 @@
   aspect-ratio: 1;
   border-radius: 50%;
   background: color-mix(in srgb, var(--carryColor) 5%, transparent);
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--carryColor) 20%, transparent);
+  box-shadow: inset 0 0 0 1px
+    color-mix(in srgb, var(--carryColor) 20%, transparent);
   translate: -50% -50%;
   pointer-events: none;
 }
@@ -1291,7 +1438,10 @@
   }
 }
 
-.bot-rail [data-sorting-groups] > :is([data-carrying], .rail-group) button:hover {
+.bot-rail
+  [data-sorting-groups]
+  > :is([data-carrying], .rail-group)
+  button:hover {
   background-color: transparent;
 }
 
@@ -1315,7 +1465,10 @@
     transition: opacity 78ms ease-out;
   }
   .bot-rail [data-pair-target] .rail-orb::before,
-  .redesign-shell[data-names-open] .bot-rail .rail-list [data-pair-target]::after {
+  .redesign-shell[data-names-open]
+    .bot-rail
+    .rail-list
+    [data-pair-target]::after {
     animation: rail-pair-in 115ms ease-out both;
   }
   .rail-pair-hint {
@@ -1330,7 +1483,9 @@
   .bot-rail .rail-list[data-reordering] > [data-lifting] {
     transition: opacity 100ms ease-out;
   }
-  .bot-rail .rail-list[data-reordering]:not([data-sorting-groups]) > :is(.rail-bot, .rail-group):not([data-lifting]) {
+  .bot-rail
+    .rail-list[data-reordering]:not([data-sorting-groups])
+    > :is(.rail-bot, .rail-group):not([data-lifting]) {
     transition: translate 184ms var(--rail-ease);
   }
   .bot-rail .rail-list[data-reordering][data-naming] > [data-lifting] {
@@ -1343,7 +1498,10 @@
     animation: rail-pair-in 115ms ease-out backwards;
     transition: opacity 113ms ease-out;
   }
-  .bot-rail .rail-list [data-settling=""] :is(.rail-label, .rail-notice, .rail-unread) {
+  .bot-rail
+    .rail-list
+    [data-settling=""]
+    :is(.rail-label, .rail-notice, .rail-unread) {
     animation: rail-details-back 190ms ease-out backwards;
   }
 }
@@ -1364,13 +1522,6 @@
   }
   100% {
     opacity: 1;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .bot-rail,
-  .bot-rail * {
-    transition: none !important;
   }
 }
 
@@ -1437,9 +1588,11 @@
 }
 
 .rail-group-members {
+  min-width: 0;
   max-height: clamp(132px, 39dvh, 284px);
   margin: 0 -9px;
   padding: 2px;
+  border: 0;
   overflow: auto;
   overscroll-behavior: contain;
   scrollbar-width: thin;
@@ -1547,4 +1700,3 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-

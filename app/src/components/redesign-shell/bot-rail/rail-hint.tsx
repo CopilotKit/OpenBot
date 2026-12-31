@@ -1,4 +1,9 @@
-import { createContext, type ReactElement, type ReactNode, useContext } from "react";
+import {
+  createContext,
+  type ReactElement,
+  type ReactNode,
+  useContext,
+} from "react";
 import {
   Tooltip,
   TooltipContent,
@@ -17,7 +22,13 @@ const HintsOn = createContext(true);
 /** The rail's edge sits 8px past a row; the hint opens 3px past the edge. */
 const PAST_THE_EDGE = 11;
 
-export function RailHints({ on, children }: { on: boolean; children: ReactNode }) {
+export function RailHints({
+  on,
+  children,
+}: {
+  on: boolean;
+  children: ReactNode;
+}) {
   return (
     <HintsOn.Provider value={on}>
       <TooltipProvider closeDelay={85} delay={260}>

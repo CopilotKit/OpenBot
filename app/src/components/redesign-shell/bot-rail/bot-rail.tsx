@@ -25,7 +25,10 @@ import {
 } from "@/components/icons";
 import { toast } from "@/components/ui/toast";
 import { setAgentPinnedMutationOptions } from "@/lib/agents/mutations";
-import type { BotGroup, PlaceBotInOrderRequest } from "@/lib/sidebar-layout/types";
+import type {
+  BotGroup,
+  PlaceBotInOrderRequest,
+} from "@/lib/sidebar-layout/types";
 import { finishAttributes } from "@/lib/finish";
 import { useOpenMainChat } from "@/lib/main-chat/mutations";
 import {
@@ -70,7 +73,9 @@ import { type RailModel, useRailModel } from "./rail-model";
 export function BotRail() {
   const shell = useShell();
   const model = useRailModel();
-  const pathname = useRouterState({ select: (state) => state.location.pathname });
+  const pathname = useRouterState({
+    select: (state) => state.location.pathname,
+  });
   const openMainChat = useOpenMainChat();
   const place = useMutation(placeBotMutationOptions(queryClient));
   const update = useMutation(updateBotGroupMutationOptions(queryClient));
@@ -117,7 +122,9 @@ export function BotRail() {
 
   const moveGroup = useCallback(
     (groupId: string, request: Parameters<typeof applyGroupMove>[2]) => {
-      shell.announce(groupMoveMessage(applyGroupMove(order, groupId, request), groupId));
+      shell.announce(
+        groupMoveMessage(applyGroupMove(order, groupId, request), groupId),
+      );
       update.mutate({ groupId, request }, { onError: refused });
     },
     [order, refused, shell, update],
@@ -137,7 +144,9 @@ export function BotRail() {
           { agentId: botId, pinned },
           {
             onSuccess: () => {
-              void queryClient.invalidateQueries({ queryKey: botOrderKeys.all });
+              void queryClient.invalidateQueries({
+                queryKey: botOrderKeys.all,
+              });
             },
             onError: refused,
           },
@@ -176,24 +185,39 @@ export function BotRail() {
   );
 
   const fold = (group: BotGroup) =>
-    update.mutate({ groupId: group.id, request: { folded: !group.folded } }, { onError: refused });
+    update.mutate(
+      { groupId: group.id, request: { folded: !group.folded } },
+      { onError: refused },
+    );
 
   const unfoldAndShow = (group: BotGroup) => {
     if (group.folded)
-      update.mutate({ groupId: group.id, request: { folded: false } }, { onError: refused });
+      update.mutate(
+        { groupId: group.id, request: { folded: false } },
+        { onError: refused },
+      );
     focusAfter.current = { kind: "group", id: group.id };
     shell.setNamesOpen(true);
   };
 
   // The drag, on the list itself, reading the rail as it is at each press.
-  const latest = useRef({ model, namesOpen, editing, menu, placeBot, moveGroup });
+  const latest = useRef({
+    model,
+    namesOpen,
+    editing,
+    menu,
+    placeBot,
+    moveGroup,
+  });
   latest.current = { model, namesOpen, editing, menu, placeBot, moveGroup };
   useEffect(() => {
     const list = listRef.current;
     if (!list || !arrangeable) return;
     const drag = createRailDrag(list, {
       compact: () => !latest.current.namesOpen,
-      busy: () => latest.current.editing !== null || document.querySelector("[role=dialog]") !== null,
+      busy: () =>
+        latest.current.editing !== null ||
+        document.querySelector("[role=dialog]") !== null,
       ungroupTarget: () => ungroupRef.current,
       nameOf: (id) => latest.current.model.nameOf(id),
       colorOf: (id) => colorOf(list, id),
@@ -217,7 +241,9 @@ export function BotRail() {
         );
       },
       onPair: (target: string, botId: string, held: Held) => {
-        const anchor = list.querySelector<HTMLElement>(`[data-bot-row="${CSS.escape(target)}"]`);
+        const anchor = list.querySelector<HTMLElement>(
+          `[data-bot-row="${CSS.escape(target)}"]`,
+        );
         setEditing({ kind: "pair", bots: [target, botId], held, anchor });
       },
       onGroupDrop: (groupId: string, over: TopUnit, before: boolean) => {
@@ -241,7 +267,9 @@ export function BotRail() {
     if (!moved || !listRef.current) return;
     const target =
       moved.kind === "bot"
-        ? listRef.current.querySelector<HTMLElement>(`[data-bot-row="${CSS.escape(moved.id)}"]`)
+        ? listRef.current.querySelector<HTMLElement>(
+            `[data-bot-row="${CSS.escape(moved.id)}"]`,
+          )
         : listRef.current.querySelector<HTMLElement>(
             `[data-group="${CSS.escape(moved.id)}"] ${namesOpen ? ".rail-group-toggle" : ".rail-group-caption"}`,
           );
@@ -263,8 +291,11 @@ export function BotRail() {
   const onListKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     if (!(event.target instanceof Element) || dragRef.current?.active()) return;
     if (event.ctrlKey || event.metaKey) return;
-    const arrow = event.key === "ArrowUp" ? -1 : event.key === "ArrowDown" ? 1 : 0;
-    const heading = event.target.closest<HTMLElement>("[data-sortable][data-group]");
+    const arrow =
+      event.key === "ArrowUp" ? -1 : event.key === "ArrowDown" ? 1 : 0;
+    const heading = event.target.closest<HTMLElement>(
+      "[data-sortable][data-group]",
+    );
     if (heading && event.altKey && arrow && arrangeable) {
       event.preventDefault();
       event.stopPropagation();
@@ -274,7 +305,10 @@ export function BotRail() {
     const row = event.target.closest<HTMLElement>("[data-bot-row]");
     if (!row) return;
     const botId = row.dataset.botRow ?? "";
-    if (event.key === "ContextMenu" || (event.shiftKey && event.key === "F10")) {
+    if (
+      event.key === "ContextMenu" ||
+      (event.shiftKey && event.key === "F10")
+    ) {
       event.preventDefault();
       event.stopPropagation();
       openMenu("bot", botId, row);
@@ -300,10 +334,16 @@ export function BotRail() {
   const units = topUnits(order);
   const sortableGroups = arrangeable && units.length > 1;
   const hintsOn = !namesOpen && !shell.small && !carrying && !quiet;
-  const inboxTitle = model.forReview ? `Inbox · ${model.forReview} for review` : "Inbox";
+  const inboxTitle = model.forReview
+    ? `Inbox · ${model.forReview} for review`
+    : "Inbox";
 
   return (
-    <nav aria-label="Bots" className="bot-rail" data-names={namesOpen ? "" : undefined}>
+    <nav
+      aria-label="Bots"
+      className="bot-rail"
+      data-names={namesOpen ? "" : undefined}
+    >
       <RailHints on={hintsOn}>
         <RailHint label="Home">
           <Link
@@ -331,7 +371,9 @@ export function BotRail() {
               <IconInbox />
             </span>
             <span className="rail-label">Inbox</span>
-            {model.forReview ? <b aria-hidden="true">{model.forReview}</b> : null}
+            {model.forReview ? (
+              <b aria-hidden="true">{model.forReview}</b>
+            ) : null}
           </Link>
         </RailHint>
         {/* biome-ignore lint/a11y/noStaticElementInteractions: keys and the context menu reach the rows inside */}
@@ -343,7 +385,8 @@ export function BotRail() {
           ref={listRef}
         >
           {order.entries.map((entry, index) => {
-            const afterGroup = index > 0 && order.entries[index - 1]?.group !== undefined;
+            const afterGroup =
+              index > 0 && order.entries[index - 1]?.group !== undefined;
             if (entry.bot)
               return (
                 <BotRow
@@ -385,7 +428,10 @@ export function BotRail() {
         </div>
         <div className="rail-actions" data-rail-actions="">
           <div className="rail-actions-bar">
-            <RailHint always label={namesOpen ? "Collapse bot rail" : "Show bot names"}>
+            <RailHint
+              always
+              label={namesOpen ? "Collapse bot rail" : "Show bot names"}
+            >
               <button
                 aria-controls={listId}
                 aria-expanded={namesOpen}
@@ -406,7 +452,13 @@ export function BotRail() {
             </div>
           </div>
           <RailHint label="New Bot">
-            <Link aria-label="New Bot" className="rail-add" id="addBot" search={{ new: true }} to="/bots">
+            <Link
+              aria-label="New Bot"
+              className="rail-add"
+              id="addBot"
+              search={{ new: true }}
+              to="/bots"
+            >
               <span aria-hidden="true" className="rail-disc">
                 <IconPlus />
               </span>
@@ -452,7 +504,9 @@ export function BotRail() {
 
 /** A Bot's colour as its row draws it, in its finish and the current theme. */
 function colorOf(list: HTMLElement, botId: string): string {
-  const row = list.querySelector<HTMLElement>(`[data-bot-row="${CSS.escape(botId)}"]`);
+  const row = list.querySelector<HTMLElement>(
+    `[data-bot-row="${CSS.escape(botId)}"]`,
+  );
   return row ? getComputedStyle(row).getPropertyValue("--bot").trim() : "";
 }
 
@@ -484,7 +538,9 @@ function BotRow({
       <button
         aria-current={selected ? "page" : undefined}
         aria-description={description}
-        aria-keyshortcuts={arrangeable ? "Alt+ArrowUp Alt+ArrowDown" : undefined}
+        aria-keyshortcuts={
+          arrangeable ? "Alt+ArrowUp Alt+ArrowDown" : undefined
+        }
         aria-label={name}
         className="rail-bot"
         data-after-group={afterGroup ? "" : undefined}
@@ -531,9 +587,15 @@ function GroupHeading({
   const count = group.bots.length;
   const keys = sortable ? "Alt+ArrowUp Alt+ArrowDown" : undefined;
   return (
-    <div className="rail-group" data-group={group.id} data-sortable={sortable ? "" : undefined}>
+    <div
+      className="rail-group"
+      data-group={group.id}
+      data-sortable={sortable ? "" : undefined}
+    >
       <button
-        aria-controls={group.bots.map((bot) => `rail-bot-${bot.botId}`).join(" ")}
+        aria-controls={group.bots
+          .map((bot) => `rail-bot-${bot.botId}`)
+          .join(" ")}
         aria-description={`${count} ${count === 1 ? "bot" : "bots"}`}
         aria-expanded={!group.folded}
         aria-keyshortcuts={keys}
@@ -564,7 +626,12 @@ function GroupHeading({
           {group.name}
         </bdi>
       </button>
-      <button aria-label={`Reorder ${group.name}`} className="rail-group-grip" tabIndex={-1} type="button">
+      <button
+        aria-label={`Reorder ${group.name}`}
+        className="rail-group-grip"
+        tabIndex={-1}
+        type="button"
+      >
         <IconSelector aria-hidden="true" />
       </button>
       <button
@@ -617,12 +684,15 @@ function useKeepSelectedInView(
   selected: string | null,
   namesOpen: boolean,
 ) {
+  // biome-ignore lint/correctness/useExhaustiveDependencies: names opening or closing moves every row, so the fit is run again
   useEffect(() => {
     const fit = () => {
       const list = listRef.current;
       if (!list || !selected || list.scrollHeight <= list.clientHeight) return;
       if (list.hasAttribute("data-reordering")) return;
-      const active = list.querySelector<HTMLElement>(`[data-bot-row="${CSS.escape(selected)}"]`);
+      const active = list.querySelector<HTMLElement>(
+        `[data-bot-row="${CSS.escape(selected)}"]`,
+      );
       const row = active?.offsetHeight
         ? active
         : list.querySelector<HTMLElement>(
@@ -631,8 +701,10 @@ function useKeepSelectedInView(
       if (!row?.offsetHeight) return;
       const view = list.getBoundingClientRect();
       const box = row.getBoundingClientRect();
-      if (box.bottom > view.bottom - 21) list.scrollTop += box.bottom - view.bottom + 21;
-      else if (box.top < view.top + 16) list.scrollTop -= view.top - box.top + 16;
+      if (box.bottom > view.bottom - 21)
+        list.scrollTop += box.bottom - view.bottom + 21;
+      else if (box.top < view.top + 16)
+        list.scrollTop -= view.top - box.top + 16;
     };
     fit();
     window.addEventListener("resize", fit);

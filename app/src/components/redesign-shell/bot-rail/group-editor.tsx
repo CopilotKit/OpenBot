@@ -44,7 +44,12 @@ import type { RailModel } from "./rail-model";
 export type GroupEditing =
   | { kind: "new"; seed?: string }
   | { kind: "edit"; groupId: string }
-  | { kind: "pair"; bots: [string, string]; held: Held; anchor: HTMLElement | null };
+  | {
+      kind: "pair";
+      bots: [string, string];
+      held: Held;
+      anchor: HTMLElement | null;
+    };
 
 const NAME_TAKEN = "You already have a group with this name.";
 
@@ -63,7 +68,9 @@ export function GroupEditor({
   const { order, profiles, nameOf } = model;
   const { small } = useShell();
   const group =
-    editing.kind === "edit" ? groups(order).find((g) => g.id === editing.groupId) : undefined;
+    editing.kind === "edit"
+      ? groups(order).find((g) => g.id === editing.groupId)
+      : undefined;
   const pair = editing.kind === "pair" ? editing.bots : null;
   const everyone = arranged(order);
   const [name, setName] = useState(group?.name ?? "");
@@ -82,17 +89,23 @@ export function GroupEditor({
   const update = useMutation(updateBotGroupMutationOptions(queryClient));
   const place = useMutation(placeBotMutationOptions(queryClient));
   const errorId = useId();
+  const nameId = useId();
   const membersId = useId();
 
   const taken = name.trim() !== "" && groupNameTaken(order, name, group?.id);
   const members = pair ?? [...chosen];
   const pending = create.isPending || update.isPending;
-  const ready = groupNameKey(name) !== "" && !taken && (group !== undefined || members.length > 0);
+  const ready =
+    groupNameKey(name) !== "" &&
+    !taken &&
+    (group !== undefined || members.length > 0);
   const problem = taken ? NAME_TAKEN : refused;
 
   function refuse(error: Error) {
-    if (error instanceof ClientError && error.code === "BOT_GROUP_NAME_TAKEN") setRefused(NAME_TAKEN);
-    else if (error instanceof ClientError && error.code === "BOT_GROUP_LIMIT") setRefused(error.message);
+    if (error instanceof ClientError && error.code === "BOT_GROUP_NAME_TAKEN")
+      setRefused(NAME_TAKEN);
+    else if (error instanceof ClientError && error.code === "BOT_GROUP_LIMIT")
+      setRefused(error.message);
     else toast.add({ title: error.message, type: "error" });
   }
 
@@ -103,7 +116,10 @@ export function GroupEditor({
     try {
       if (!group) {
         if (editing.kind === "pair") editing.held.commit();
-        const made = await create.mutateAsync({ name: trimmed, botIds: members });
+        const made = await create.mutateAsync({
+          name: trimmed,
+          botIds: members,
+        });
         onSaved(made.group, true);
         onClose();
         return;
@@ -111,7 +127,10 @@ export function GroupEditor({
       const was = new Set(group.bots.map((bot) => bot.botId));
       const { group: saved } =
         trimmed !== group.name
-          ? await update.mutateAsync({ groupId: group.id, request: { name: trimmed } })
+          ? await update.mutateAsync({
+              groupId: group.id,
+              request: { name: trimmed },
+            })
           : { group };
       // Who joins comes in at the group's end; who leaves goes right after it.
       for (const botId of everyone) {
@@ -145,7 +164,11 @@ export function GroupEditor({
   return (
     <Dialog onOpenChange={(open) => !open && close()} open>
       <DialogContent
-        className={pair ? "rail-pair-editor shadow-dialog" : "rail-group-editor shadow-dialog"}
+        className={
+          pair
+            ? "rail-pair-editor shadow-dialog"
+            : "rail-group-editor shadow-dialog"
+        }
         showCloseButton={false}
         style={beside}
       >
@@ -153,28 +176,34 @@ export function GroupEditor({
           <DialogHeader>
             <DialogTitle>{group ? "Edit group" : "New group"}</DialogTitle>
             {pair ? null : (
-              <DialogDescription className="sr-only">Only visible to you</DialogDescription>
+              <DialogDescription className="sr-only">
+                Only visible to you
+              </DialogDescription>
             )}
           </DialogHeader>
           {pair ? (
             <div className="rail-pair-names">
               {pair.map((botId) => (
                 <span key={botId}>
-                  <Orb name={nameOf(botId)} seed={profiles.get(botId)?.avatarSeed} size={21} />
+                  <Orb
+                    name={nameOf(botId)}
+                    seed={profiles.get(botId)?.avatarSeed}
+                    size={21}
+                  />
                   <bdi>{nameOf(botId)}</bdi>
                 </span>
               ))}
             </div>
           ) : null}
-          <label className="rail-group-field">
-            {pair ? null : <span>Group name</span>}
+          <div className="rail-group-field">
+            {pair ? null : <label htmlFor={nameId}>Group name</label>}
             <Input
               aria-describedby={problem ? errorId : undefined}
               aria-invalid={problem ? true : undefined}
               aria-label="Group name"
               autoComplete="off"
-              // biome-ignore lint/a11y/noAutofocus: the form is opened to name the group
               autoFocus
+              id={nameId}
               maxLength={GROUP_NAME_MAX}
               onChange={(event) => {
                 setName(event.target.value);
@@ -184,7 +213,7 @@ export function GroupEditor({
               required
               value={name}
             />
-          </label>
+          </div>
           {problem ? (
             <p className="rail-group-error" id={errorId} role="status">
               {problem}
@@ -196,7 +225,10 @@ export function GroupEditor({
                 <span id={membersId}>Bots</span>
                 <span>{`${chosen.size} selected`}</span>
               </div>
-              <div aria-labelledby={membersId} className="rail-group-members" role="group">
+              <fieldset
+                aria-labelledby={membersId}
+                className="rail-group-members"
+              >
                 {everyone.map((botId) => (
                   <Choice
                     checked={chosen.has(botId)}
@@ -213,16 +245,24 @@ export function GroupEditor({
                       })
                     }
                     orb={
-                      <Orb name={nameOf(botId)} seed={profiles.get(botId)?.avatarSeed} size={23} />
+                      <Orb
+                        name={nameOf(botId)}
+                        seed={profiles.get(botId)?.avatarSeed}
+                        size={23}
+                      />
                     }
                   />
                 ))}
-              </div>
+              </fieldset>
             </>
           )}
           <DialogFooter className="rail-group-actions">
-            {pair ? null : <small aria-hidden="true">Only visible to you</small>}
-            <DialogClose render={<Button type="button" variant="ghost" />}>Cancel</DialogClose>
+            {pair ? null : (
+              <small aria-hidden="true">Only visible to you</small>
+            )}
+            <DialogClose render={<Button type="button" variant="ghost" />}>
+              Cancel
+            </DialogClose>
             <Button disabled={!ready || pending} type="submit">
               {group ? "Save changes" : "Create group"}
             </Button>
@@ -234,7 +274,15 @@ export function GroupEditor({
 }
 
 /** A Bot's orb beside its name, which already says who it is. */
-function Orb({ name, seed, size }: { name: string; seed: string | undefined; size: number }) {
+function Orb({
+  name,
+  seed,
+  size,
+}: {
+  name: string;
+  seed: string | undefined;
+  size: number;
+}) {
   return (
     <span aria-hidden="true" className="rail-orb-mark">
       <BotOrb name={name} seed={seed ?? name} size={size} />
@@ -264,9 +312,15 @@ function Choice({
       {orb}
       <bdi>{name}</bdi>
       {elsewhere ? (
-        <small title={elsewhere}>{checked ? `Moves from ${elsewhere}` : elsewhere}</small>
+        <small title={elsewhere}>
+          {checked ? `Moves from ${elsewhere}` : elsewhere}
+        </small>
       ) : null}
-      <Checkbox aria-label={name} checked={checked} onCheckedChange={onChange} />
+      <Checkbox
+        aria-label={name}
+        checked={checked}
+        onCheckedChange={onChange}
+      />
     </label>
   );
 }
@@ -299,12 +353,14 @@ export function RemoveGroup({
         <DialogHeader>
           <DialogTitle>Remove group?</DialogTitle>
           <DialogDescription>
-            Remove <bdi className="font-semibold">{group.name}</bdi> from your sidebar? All bots
-            and their chats will stay available.
+            Remove <bdi className="font-semibold">{group.name}</bdi> from your
+            sidebar? All bots and their chats will stay available.
           </DialogDescription>
         </DialogHeader>
         <DialogFooter>
-          <DialogClose render={<Button type="button" variant="ghost" />}>Cancel</DialogClose>
+          <DialogClose render={<Button type="button" variant="ghost" />}>
+            Cancel
+          </DialogClose>
           <Button
             disabled={remove.isPending}
             onClick={() =>
@@ -313,7 +369,8 @@ export function RemoveGroup({
                   onRemoved(group);
                   onClose();
                 },
-                onError: (error) => toast.add({ title: error.message, type: "error" }),
+                onError: (error) =>
+                  toast.add({ title: error.message, type: "error" }),
               })
             }
             type="button"

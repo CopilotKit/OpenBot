@@ -81,9 +81,13 @@ export function createRailDrag(root: HTMLElement, hooks: RailDragHooks) {
   let pending: Pending | null = null;
 
   const visible = () =>
-    [...root.querySelectorAll<HTMLElement>(ROWS)].filter((el) => el.offsetHeight > 0);
+    [...root.querySelectorAll<HTMLElement>(ROWS)].filter(
+      (el) => el.offsetHeight > 0,
+    );
   const elements = (): HTMLElement[] => {
-    const actions = root.parentElement?.querySelector<HTMLElement>("[data-rail-actions]");
+    const actions = root.parentElement?.querySelector<HTMLElement>(
+      "[data-rail-actions]",
+    );
     return actions ? [...visible(), actions] : visible();
   };
 
@@ -106,7 +110,12 @@ export function createRailDrag(root: HTMLElement, hooks: RailDragHooks) {
     frame.lifted = root.querySelector(":scope > [data-lifting]");
     return frame;
   }
-  function play(el: HTMLElement, frames: Keyframe[], duration: number, easing = "linear") {
+  function play(
+    el: HTMLElement,
+    frames: Keyframe[],
+    duration: number,
+    easing = "linear",
+  ) {
     const animation = el.animate(frames, { duration, easing });
     effects.set(el, animation);
     animation.onfinish = () => {
@@ -122,13 +131,18 @@ export function createRailDrag(root: HTMLElement, hooks: RailDragHooks) {
     const els = elements();
     for (const el of els) stop(el);
     if (quietMotion()) return;
-    const after = els.map((el) => [el, el.getBoundingClientRect().top] as const);
+    const after = els.map(
+      (el) => [el, el.getBoundingClientRect().top] as const,
+    );
     // One surface stays over a dropped group until the rows passing behind it have cleared.
-    const block = (moving[0] as HTMLElement | undefined)?.hasAttribute("data-group");
+    const block = (moving[0] as HTMLElement | undefined)?.hasAttribute(
+      "data-group",
+    );
     if (block) {
       const first = moving[0] as HTMLElement;
       const last = moving.at(-1) as HTMLElement;
-      const size = last.getBoundingClientRect().bottom - first.getBoundingClientRect().top;
+      const size =
+        last.getBoundingClientRect().bottom - first.getBoundingClientRect().top;
       first.style.setProperty("--blockSize", `${size}px`);
     }
     for (const [el, y] of after) {
@@ -149,7 +163,8 @@ export function createRailDrag(root: HTMLElement, hooks: RailDragHooks) {
       const carried = block === true && moving.includes(el);
       if (!carried && Math.abs(distance) < 0.5) continue;
       if (carried) el.dataset.settling = "group";
-      const speed = moving.includes(el) && Math.abs(distance) > 1 ? velocity : 0;
+      const speed =
+        moving.includes(el) && Math.abs(distance) > 1 ? velocity : 0;
       const { duration, frames } = railSettleFrames(distance, speed, carried);
       if (el === before.lifted) el.setAttribute("data-settling", "");
       play(
@@ -175,7 +190,12 @@ export function createRailDrag(root: HTMLElement, hooks: RailDragHooks) {
     if (pending && order !== pending.orderAtDrop) flush();
   }
 
-  function hold(clear: () => void, moving: Element[], velocity: number, wait: number) {
+  function hold(
+    clear: () => void,
+    moving: Element[],
+    velocity: number,
+    wait: number,
+  ) {
     flush();
     pending = {
       frame: capture(),
@@ -223,7 +243,9 @@ export function createRailDrag(root: HTMLElement, hooks: RailDragHooks) {
     const handle =
       groupHandle ??
       e.target.closest<HTMLElement>(".rail-orb") ??
-      (e.pointerType !== "touch" ? e.target.closest<HTMLElement>("[data-bot-row]") : null);
+      (e.pointerType !== "touch"
+        ? e.target.closest<HTMLElement>("[data-bot-row]")
+        : null);
     const found = handle?.closest<HTMLElement>(
       groupHandle ? "[data-sortable][data-group]" : "[data-bot-row]",
     );
@@ -245,7 +267,11 @@ export function createRailDrag(root: HTMLElement, hooks: RailDragHooks) {
     let box: DOMRect;
     let startScroll = 0;
     let slots: (RailSlot & { el: HTMLElement })[] = [];
-    let units: (RailSlot & { el: HTMLElement; block: HTMLElement[]; size: number })[] = [];
+    let units: (RailSlot & {
+      el: HTMLElement;
+      block: HTMLElement[];
+      size: number;
+    })[] = [];
     let start: (RailSlot & { el: HTMLElement; size?: number }) | undefined;
     let moving: HTMLElement[] = [];
     let endY = 0;
@@ -262,7 +288,10 @@ export function createRailDrag(root: HTMLElement, hooks: RailDragHooks) {
     let lastT = e.timeStamp;
     let speed = 0;
     let lastTime = 0;
-    type Hit = RailHit | { kind: "exit" } | { kind: "block"; item: (typeof units)[number]; before: boolean };
+    type Hit =
+      | RailHit
+      | { kind: "exit" }
+      | { kind: "block"; item: (typeof units)[number]; before: boolean };
     let drop: Hit | null = null;
     let proposed: Hit | null = null;
     let waiting = 0;
@@ -299,10 +328,18 @@ export function createRailDrag(root: HTMLElement, hooks: RailDragHooks) {
         .filter((s) => s.group || s.section === "other")
         .map((head) => {
           const block = head.group
-            ? [head, ...slots.filter((s) => !s.group && s.section === head.group)]
+            ? [
+                head,
+                ...slots.filter((s) => !s.group && s.section === head.group),
+              ]
             : [head];
           const last = block.at(-1) ?? head;
-          return { ...head, block: block.map((s) => s.el), bottom: last.bottom, size: last.bottom - head.y };
+          return {
+            ...head,
+            block: block.map((s) => s.el),
+            bottom: last.bottom,
+            size: last.bottom - head.y,
+          };
         });
       endY = slots.at(-1)?.bottom ?? 0;
       if (isGroup) {
@@ -314,10 +351,13 @@ export function createRailDrag(root: HTMLElement, hooks: RailDragHooks) {
         for (const el of moving) el.setAttribute("data-carrying", "");
       } else {
         moving = [source];
-        const orb = (source.querySelector(".rail-orb") ?? source).getBoundingClientRect();
+        const orb = (
+          source.querySelector(".rail-orb") ?? source
+        ).getBoundingClientRect();
         source.setAttribute("data-lifting", "");
         root.style.setProperty("--carryColor", hooks.colorOf(key));
-        const offered = start.section !== "other" ? hooks.ungroupTarget() : null;
+        const offered =
+          start.section !== "other" ? hooks.ungroupTarget() : null;
         if (offered) {
           exit = offered;
           exit.setAttribute("data-offered", "");
@@ -356,7 +396,12 @@ export function createRailDrag(root: HTMLElement, hooks: RailDragHooks) {
         for (const s of slots) {
           const dy = (before.get(s.el) ?? s.y) - s.y;
           if (!moving.includes(s.el) && Math.abs(dy) > 1)
-            play(s.el, [{ translate: `0 ${dy}px` }, { translate: "0 0" }], 145, "ease-out");
+            play(
+              s.el,
+              [{ translate: `0 ${dy}px` }, { translate: "0 0" }],
+              145,
+              "ease-out",
+            );
         }
       try {
         handle?.setPointerCapture(pointer);
@@ -366,12 +411,17 @@ export function createRailDrag(root: HTMLElement, hooks: RailDragHooks) {
       return true;
     }
 
-    const seamFor = (hit: { item: RailSlot; before: boolean }) => hit.item.i + (hit.before ? 0 : 1);
+    const seamFor = (hit: { item: RailSlot; before: boolean }) =>
+      hit.item.i + (hit.before ? 0 : 1);
     function same(a: Hit | null, b: Hit | null): boolean {
       if (a?.kind !== b?.kind) return false;
       if (!a || !b) return a === b;
       if (a.kind === "sort" && b.kind === "sort")
-        return seamFor(a) === seamFor(b) && a.item.section === b.item.section && a.outside === b.outside;
+        return (
+          seamFor(a) === seamFor(b) &&
+          a.item.section === b.item.section &&
+          a.outside === b.outside
+        );
       if (a.kind === "exit") return true;
       return "item" in a && "item" in b && a.item === b.item;
     }
@@ -380,7 +430,12 @@ export function createRailDrag(root: HTMLElement, hooks: RailDragHooks) {
       const unchanged = same(next, proposed);
       proposed = next;
       // Small changes of aim, across the same seam included, don't restart the preview.
-      if (unchanged && (isGroup || same(drop, next) || Math.abs(y - anchorY) < AIM_STICKINESS.desktop))
+      if (
+        unchanged &&
+        (isGroup ||
+          same(drop, next) ||
+          Math.abs(y - anchorY) < AIM_STICKINESS.desktop)
+      )
         return;
       window.clearTimeout(waiting);
       anchorY = y;
@@ -389,7 +444,8 @@ export function createRailDrag(root: HTMLElement, hooks: RailDragHooks) {
       if (!next || !delay) return mark(next);
       if (!isGroup && drop) mark(null);
       waiting = window.setTimeout(() => {
-        if (gesture === drag && root.isConnected && source?.isConnected) mark(proposed);
+        if (gesture === drag && root.isConnected && source?.isConnected)
+          mark(proposed);
       }, delay);
     }
 
@@ -400,15 +456,31 @@ export function createRailDrag(root: HTMLElement, hooks: RailDragHooks) {
       for (const row of slots) {
         if (moving.includes(row.el)) continue;
         let delta = 0;
-        if (target && next?.kind === "block" && next.before && row.i >= target.i && row.i < start.i)
+        if (
+          target &&
+          next?.kind === "block" &&
+          next.before &&
+          row.i >= target.i &&
+          row.i < start.i
+        )
           delta = size;
-        else if (target && next?.kind === "block" && !next.before && row.i > start.i && row.y < target.bottom)
+        else if (
+          target &&
+          next?.kind === "block" &&
+          !next.before &&
+          row.i > start.i &&
+          row.y < target.bottom
+        )
           delta = -size;
         shift(row.el, delta);
       }
     }
 
-    function gapCenter(hit: { item: RailSlot; before: boolean; outside?: boolean }): number {
+    function gapCenter(hit: {
+      item: RailSlot;
+      before: boolean;
+      outside?: boolean;
+    }): number {
       const seam = seamFor(hit);
       const above = slots[seam - 1];
       const below = slots[seam];
@@ -417,7 +489,11 @@ export function createRailDrag(root: HTMLElement, hooks: RailDragHooks) {
       return (below ?? above)?.mid ?? 0;
     }
 
-    function openGap(hit: { item: RailSlot; before: boolean; outside?: boolean }) {
+    function openGap(hit: {
+      item: RailSlot;
+      before: boolean;
+      outside?: boolean;
+    }) {
       if (!start || !guide || !vacancy) return;
       const seam = seamFor(hit);
       const end = !seam || seam === slots.length;
@@ -438,7 +514,8 @@ export function createRailDrag(root: HTMLElement, hooks: RailDragHooks) {
           const neighbour = slots[dir === 1 ? seam + k : seam - k - 1];
           if (!neighbour || neighbour === start) break;
           const distance = end ? spread : spread * (GAP.falloff[k] ?? 0);
-          if (!k && !neighbour.group) neighbour.el.dataset.nudge = dir === 1 ? "down" : "up";
+          if (!k && !neighbour.group)
+            neighbour.el.dataset.nudge = dir === 1 ? "down" : "up";
           shift(neighbour.el, dir * distance);
           nudged.push(neighbour.el);
         }
@@ -477,7 +554,9 @@ export function createRailDrag(root: HTMLElement, hooks: RailDragHooks) {
         el.setAttribute("data-pair-target", "");
         if (compact && prompt)
           prompt.style.transform = `translate3d(${Math.round(rect.right + 6)}px,${Math.round(next.item.mid - (root.scrollTop - startScroll))}px,0) translateY(-50%)`;
-        hooks.announce(`Group ${hooks.nameOf(key)} with ${hooks.nameOf(next.item.bot ?? "")}`);
+        hooks.announce(
+          `Group ${hooks.nameOf(key)} with ${hooks.nameOf(next.item.bot ?? "")}`,
+        );
       } else if (next.kind === "join") el.setAttribute("data-drop-group", "");
       else openGap(next);
     }
@@ -492,8 +571,15 @@ export function createRailDrag(root: HTMLElement, hooks: RailDragHooks) {
       const target =
         travel < 0
           ? units.find((u) => u.i < s.i && s.y + travel <= u.bottom - near(u))
-          : units.findLast((u) => u.i > s.i && s.bottom + travel >= u.y + near(u));
-      consider(valid && target ? { kind: "block", item: target, before: target.i < s.i } : null, travel);
+          : units.findLast(
+              (u) => u.i > s.i && s.bottom + travel >= u.y + near(u),
+            );
+      consider(
+        valid && target
+          ? { kind: "block", item: target, before: target.i < s.i }
+          : null,
+        travel,
+      );
       for (const el of moving) shift(el, travel);
     }
 
@@ -504,7 +590,10 @@ export function createRailDrag(root: HTMLElement, hooks: RailDragHooks) {
       const screenY = event.clientY;
       if (!drag.lifted) {
         const travel = Math.hypot(x - e.clientX, screenY - e.clientY);
-        if (travel < (e.pointerType === "touch" ? LIFT.railTouch : LIFT.railMouse)) return;
+        if (
+          travel < (e.pointerType === "touch" ? LIFT.railTouch : LIFT.railMouse)
+        )
+          return;
         if (!lift()) return finish(null);
       }
       if (!start) return;
@@ -518,10 +607,17 @@ export function createRailDrag(root: HTMLElement, hooks: RailDragHooks) {
       const y = screenY + scroll;
       const inside = x >= rect.left - 8 && x <= rect.right + 8;
       const onExit =
-        exitY !== undefined && inside && screenY >= exitY.top - 3 && screenY <= exitY.bottom + 6;
+        exitY !== undefined &&
+        inside &&
+        screenY >= exitY.top - 3 &&
+        screenY <= exitY.bottom + 6;
       const first = slots[0] as RailSlot;
       const valid =
-        inside && screenY >= box.top - 6 && screenY <= box.bottom + 6 && y >= first.y - 7 && y <= limit;
+        inside &&
+        screenY >= box.top - 6 &&
+        screenY <= box.bottom + 6 &&
+        y >= first.y - 7 &&
+        y <= limit;
       if (isGroup) dragGroup(y, valid);
       else {
         const next: Hit | null = onExit
@@ -537,7 +633,11 @@ export function createRailDrag(root: HTMLElement, hooks: RailDragHooks) {
         consider(next, y);
         // Follow the hand; only a settled orb is eased onto the other orb.
         const align = clamp(0, 1, Math.abs(y - e.clientY) / 24);
-        const center = clamp(first.mid, endY - start.h / 2, y + (start.h / 2 - offset) * (1 - align));
+        const center = clamp(
+          first.mid,
+          endY - start.h / 2,
+          y + (start.h / 2 - offset) * (1 - align),
+        );
         shift(source, center - start.mid);
         if (next?.kind === "pair" || next?.kind === "sort") {
           const seat = next.kind === "pair" ? next.item.mid : gapCenter(next);
@@ -551,12 +651,16 @@ export function createRailDrag(root: HTMLElement, hooks: RailDragHooks) {
       const step = railEdgeScroll(screenY, box, dt, false);
       if (!step) return;
       const amount =
-        step > 0 ? Math.min(step, endY - scroll - box.bottom) : Math.max(step, first.y - scroll - box.top);
+        step > 0
+          ? Math.min(step, endY - scroll - box.bottom)
+          : Math.max(step, first.y - scroll - box.top);
       if (Math.sign(amount) === Math.sign(step) && Math.abs(amount) > 0.4) {
         // One frame with the pointer: WebKit can round a fractional step to a stop.
         const old = root.scrollTop;
-        root.scrollTop += Math.sign(amount) * Math.max(1, Math.round(Math.abs(amount)));
-        if (old !== root.scrollTop) raf = requestAnimationFrame(() => track(event));
+        root.scrollTop +=
+          Math.sign(amount) * Math.max(1, Math.round(Math.abs(amount)));
+        if (old !== root.scrollTop)
+          raf = requestAnimationFrame(() => track(event));
       }
     }
 
@@ -596,7 +700,8 @@ export function createRailDrag(root: HTMLElement, hooks: RailDragHooks) {
         }
       if (!drag.lifted) return;
       swallowClick();
-      const hit = event?.type === "pointerup" && root.isConnected ? proposed : null;
+      const hit =
+        event?.type === "pointerup" && root.isConnected ? proposed : null;
       const velocity = hit ? speed : 0;
       if (hit?.kind === "pair" && source && start) {
         // The two orbs stay together while the group is named.
@@ -636,7 +741,12 @@ export function createRailDrag(root: HTMLElement, hooks: RailDragHooks) {
               : hit.kind === "join"
                 ? { kind: "join", group: hit.group }
                 : hit.kind === "sort"
-                  ? { kind: "sort", target: hit.item.bot ?? "", before: hit.before, outside: hit.outside }
+                  ? {
+                      kind: "sort",
+                      target: hit.item.bot ?? "",
+                      before: hit.before,
+                      outside: hit.outside,
+                    }
                   : { kind: "exit" };
           hold(clear, moving, velocity, 1000);
           hooks.onDrop(key, railDrop);
@@ -655,12 +765,19 @@ export function createRailDrag(root: HTMLElement, hooks: RailDragHooks) {
       raf = requestAnimationFrame(() => track(ev));
     }
     function end(ev: PointerEvent) {
-      if (ev.pointerId === pointer && (ev.type !== "lostpointercapture" || ev.target === handle))
+      if (
+        ev.pointerId === pointer &&
+        (ev.type !== "lostpointercapture" || ev.target === handle)
+      )
         finish(ev);
     }
     const cancel = () => finish(null);
     window.addEventListener("pointermove", move, opt);
-    for (const type of ["pointerup", "pointercancel", "lostpointercapture"] as const)
+    for (const type of [
+      "pointerup",
+      "pointercancel",
+      "lostpointercapture",
+    ] as const)
       window.addEventListener(type, end, opt);
     for (const type of ["blur", "resize", "pagehide"] as const)
       window.addEventListener(type, cancel, { signal: controller.signal });
