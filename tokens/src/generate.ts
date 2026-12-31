@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { cssColorToRgb, oklchToHex, oklchToRgb, toHex } from "./color";
-import { ADDED, SURFACES } from "./redesign";
+import { ADDED, RADII, SHADOWS, SIZES, SURFACES, TYPE } from "./redesign";
 import { redesignStylesheet } from "./redesign-css";
 import { MEANING, type Mode, scheme, TOKENS, type Token } from "./scheme";
 import { REGIONS, WHOLE_FILES } from "./targets";
@@ -181,7 +181,38 @@ ${block(".dark", "dark", [])}
 `;
 }
 
+/**
+ * The new design's names for text sizes, corners and shadows, without their values: what `cn()`
+ * (app/src/lib/utils.ts) needs to tell the theme's classes apart. Every page a Bot builds carries
+ * `cn()` through the artifacts kit, so it reads these and never the values beside them.
+ */
+function redesignNames() {
+  const list = (names: readonly string[]) =>
+    `[\n${names.map((name) => `  ${JSON.stringify(name)},`).join("\n")}\n]`;
+  return `// Written by \`bun run tokens:generate\` from tokens/src/redesign.ts. Don't edit it: change the tokens there.
+
+/**
+ * The new design's names, without their values (tokens/src/redesign.ts): for code that tells the
+ * theme's classes apart and draws nothing, such as \`cn()\`, which every page a Bot builds carries
+ * through the artifacts kit.
+ */
+
+/** The keys of \`TYPE\`: the type styles, each also a text size. */
+export const TYPE_NAMES = ${list(Object.keys(TYPE))} as const;
+
+/** \`SIZES\`, as the class writes them: the text sizes written by number (\`text-13\`). */
+export const SIZE_NAMES = ${list(SIZES.map(String))} as const;
+
+/** The keys of \`RADII\`: the corners. */
+export const RADIUS_NAMES = ${list(Object.keys(RADII))} as const;
+
+/** The keys of \`SHADOWS\`: the shadows. */
+export const SHADOW_NAMES = ${list(Object.keys(SHADOWS))} as const;
+`;
+}
+
 const WHOLE: Record<(typeof WHOLE_FILES)[number], (root: string) => string> = {
+  "tokens/src/redesign-names.ts": () => redesignNames(),
   "mobile/src/scheme.ts": mobileScheme,
   "app/public/manifest.webmanifest": () => webManifest(),
   // OpenBot Cloud's staging copy: the same app, its icons in grey (app/scripts/web-icons.ts).

@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect } from "bun:test";
 import type { Browser, Page } from "playwright-core";
 import { getGetBotResponseMock } from "@/lib/api/generated/bots/bots.msw";
+import { steadyBox } from "../../tests/support/steady-box";
 import { atTestEnd } from "../../tests/support/wait-until";
 import { approvalInboxResponse, SkipApprovalsServer } from "./approvals-api";
 import { answerBotsList } from "./bots-api";
@@ -231,7 +232,8 @@ function frame(page: Page) {
 /** The transcript scrolled by the wheel, as a person scrolls: to its top, or back from its end. */
 async function scroll(page: Page, by: number) {
   const viewport = page.locator("[data-slot=message-scroller-viewport]");
-  const area = await viewport.boundingBox();
+  // Where it is once it holds still: a point read while it is still being placed misses it.
+  const area = await steadyBox(viewport);
   if (!area) throw new Error("no transcript");
   await page.mouse.move(area.x + area.width / 2, area.y + area.height / 2);
   await page.mouse.wheel(0, by);

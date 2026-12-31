@@ -18,13 +18,15 @@ import {
   ItemTitle,
 } from "@/components/ui/item";
 import { GONE_BOT, useBotNames } from "@/lib/agents/bot-names";
-import { requestOpen } from "@/lib/computers/browser-wait";
+import { currentRequestId, requestOpen } from "@/lib/computers/browser-wait";
 import { waitingReason } from "@/lib/computers/control";
 import { useComputerControl } from "@/lib/computers/use-control";
 import { isWaitingForPerson } from "@/lib/copilot/approval-context";
 import { useConversation } from "@/lib/copilot/conversation";
 import { useToolPlace } from "@/lib/copilot/tool-place";
+import { useRedesign } from "@/lib/deployment/queries";
 import { ComputerView } from "./computer-view";
+import { ComputerRequestCard } from "./redesign-computer";
 
 /**
  * A BOT ASKING THE PERSON TO TAKE OVER ITS BROWSER, drawn where it happened in the conversation: asked by the Bot
@@ -113,10 +115,21 @@ export function BrowserWaitCard({
   const { control, busy, change, someoneElse, problem } =
     useComputerControl(botId);
   const botName = useBotNames();
+  const redesign = useRedesign();
   const named = botName(botId);
   const who = named && named !== GONE_BOT ? named : "The Bot";
   const holding = control?.holder === "human" && !someoneElse;
   const asked = waitingReason(control) ?? reason?.trim();
+  // The request this card was drawn for, if it is still the open one: Cancel answers that one and no other.
+  const requestId = currentRequestId(control?.request, toolCallId);
+  if (redesign)
+    return (
+      <ComputerRequestCard
+        botId={botId}
+        reason={reason}
+        toolCallId={toolCallId}
+      />
+    );
   return (
     <Card
       {...CHAT_CARD}
@@ -158,8 +171,8 @@ export function BrowserWaitCard({
             </span>
           ) : null}
           <Button
-            disabled={busy || control.transitioning}
-            onClick={() => void change?.("cancel")}
+            disabled={busy || control.transitioning || !requestId}
+            onClick={() => void change?.("cancel", requestId)}
             size="sm"
             variant="outline"
           >

@@ -1,5 +1,3 @@
-import { getGetDeploymentResponseMock } from "@/lib/api/generated/organization-settings/organization-settings.msw";
-import { answerBotAttention, answerBotsList } from "./bots-api";
 import type {
   CheckInItem,
   CheckInItemWork,
@@ -7,6 +5,8 @@ import type {
   TaskListEntry,
   TaskListPage,
 } from "@/lib/api/generated/model";
+import { getGetDeploymentResponseMock } from "@/lib/api/generated/organization-settings/organization-settings.msw";
+import { answerBotAttention, answerBotsList } from "./bots-api";
 
 /**
  * THE INBOX'S WORLD, as the server answers it, shared by the Inbox's browser test
@@ -90,6 +90,9 @@ export const FINDING: CheckInItem = {
 export const RESULT_ENTRY = "task:fix_link";
 export const RESULT_NOTE =
   "The new link works. The 2 PM email is unchanged. Replace /pricing-preview with /pricing, keep the campaign tags and send a test to Marketing.";
+/** What Copy puts on the clipboard for it: the words its last finished turn ended with. */
+export const RESULT_TEXT =
+  "Replace /pricing-preview with /pricing, keep the campaign tags and send a test to Marketing.";
 
 function entry(
   given: Partial<TaskListEntry> & { id: string; title: string },
@@ -235,6 +238,8 @@ export function needsYou(scene: Scene): TaskListEntry[] {
               note: RESULT_NOTE,
               at: at("10:58"),
             },
+            // What its last finished turn came to, for Copy: a document it made.
+            result: { text: RESULT_TEXT, label: "document" },
           },
           "campaign",
           "10:58",
@@ -439,6 +444,8 @@ export type World = {
   usedUp: boolean;
   /** Redesign offered to this person (getDeployment's `redesign`). */
   redesign: boolean;
+  /** The checks across Bots: on (the default), proactivity off for the person, or paused. */
+  checks?: "on" | "off" | "paused";
 };
 
 const problem = (status: number, code: string) =>
@@ -483,25 +490,31 @@ export function answerInbox(
   // A Chief of Staff made by a read, that has never looked: opening its old page would start a look.
   if (path === CHIEF && method === "GET")
     return Response.json({
-      chiefOfStaff: {
-        botId: "cos",
-        name: "Chief of Staff",
-        conversationId: "conv_cos",
-        checkInId: "chk_cos",
-        createdAt: at("08:00"),
-        lastRun: null,
-        nextSweepAt: at("16:00"),
-        intervalMinutes: 240,
-        covered: 5,
-        apps: 2,
-        paused: false,
-        hasLooked: false,
-        builtIn: true,
-      },
-      off: null,
+      chiefOfStaff:
+        world.checks === "off"
+          ? null
+          : {
+              botId: "cos",
+              name: "Chief of Staff",
+              conversationId: "conv_cos",
+              checkInId: "chk_cos",
+              createdAt: at("08:00"),
+              lastRun: null,
+              nextSweepAt: at("16:00"),
+              intervalMinutes: 240,
+              covered: 5,
+              apps: 2,
+              paused: world.checks === "paused",
+              hasLooked: false,
+              builtIn: true,
+            },
+      off: world.checks === "off" ? "person" : null,
     });
   if (path === `${CHIEF}/set-up` && method === "POST")
     return problem(409, "TEST_REFUSES_A_PAID_RUN");
+  // Check now's one press: the check across Bots, queued.
+  if (path === `${ORGANIZATION}/check-ins/chk_cos/run` && method === "POST")
+    return Response.json({ queued: true });
   return undefined;
 }
 
