@@ -10,8 +10,9 @@
       content="require-trusted-types-for 'script'; trusted-types openbot default dompurify lit-html"
     />
     <!-- The on-screen keyboard makes the page shorter rather than lying over it (interactive-widget),
-         as ChatGPT's and Gemini's pages ask too. Where a browser doesn't act on it yet (Safari on iOS),
-         src/lib/visible-screen.ts does the same. -->
+         as Gemini's and Grok's pages ask too. Chrome on Android and Safari on iOS 27.3 and later act
+         on it; where a browser doesn't (Safari on iOS 27.2 and older), src/lib/visible-screen.ts does
+         the same, and it knows the keyboard is up either way. -->
     <meta
       name="viewport"
       content="width=device-width, initial-scale=1.0, interactive-widget=resizes-content"
