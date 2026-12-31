@@ -32,6 +32,7 @@ import {
   IconX,
 } from "@/components/icons";
 import { showInChat } from "@/lib/channels/show-in-chat";
+import { finishAttributes } from "@/lib/finish";
 import { useRedesign } from "@/lib/deployment/queries";
 import {
   rememberedSelection,
@@ -79,6 +80,8 @@ export type RequestDockOptions = {
   botId: string;
   /** Who asks, said above a request with no work of its own. */
   botName: string;
+  /** A Bot's avatar seed, which picks its finish until it has one of its own; else its id. */
+  seedOf?: (botId: string) => string | undefined;
   /** Whether the conversation can take answers: a deleted Bot's can't. */
   active: boolean;
   /**
@@ -573,6 +576,12 @@ export function useRequestDock(options: RequestDockOptions): RequestDock {
     );
   }
 
+  /** The finish of the Bot that asks (else the conversation's Bot): its colour on what it asks. */
+  const finishOf = (request: BotRequest | null | undefined) => {
+    const asker = request?.askingBotId ?? request?.botId ?? botId;
+    return finishAttributes(options.seedOf?.(asker) ?? asker);
+  };
+
   const row = (id: string) => {
     const request = byId.get(id);
     if (!request) return null;
@@ -582,6 +591,7 @@ export function useRequestDock(options: RequestDockOptions): RequestDock {
         className="rd-row"
         data-select-request={id}
         key={id}
+        {...finishOf(request)}
         onClick={() => go({ type: "select", id })}
         type="button"
       >
@@ -690,7 +700,10 @@ export function useRequestDock(options: RequestDockOptions): RequestDock {
     <div className="rd-slot">
       <section
         aria-label="Pending requests"
-        className="request-dock"
+        // The design's dock corners and shadow, drawn by its glass (`::before`), in the finish of
+        // the Bot whose request is shown.
+        className="request-dock before:rounded-t-dock before:shadow-dock @max-[570px]:before:rounded-t-dock-narrow"
+        {...finishOf(selected ?? replyTarget)}
         data-count={state.order.length}
         data-editing={writing || undefined}
         data-folded={(!writing && state.view === "folded") || undefined}
@@ -731,6 +744,7 @@ export function useRequestDock(options: RequestDockOptions): RequestDock {
                       : {}),
                   }))
               }
+              finish={finishOf(selected)}
               replyBegun={draftBegun(selected)}
               request={selected}
               source={sourceOf(selected)}

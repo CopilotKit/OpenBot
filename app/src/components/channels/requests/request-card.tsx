@@ -8,6 +8,7 @@ import {
   IconPlayerPause,
   IconShieldCheck,
 } from "@/components/icons";
+import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -77,8 +78,11 @@ export function RequestCard({
   onReply,
   onShowInConversation,
   replyBegun,
+  finish,
 }: {
   request: BotRequest;
+  /** The finish of the Bot that asks (`finishAttributes`), so its answers are in that Bot's colour. */
+  finish: { "data-finish": string };
   /** Where it comes from, said above it: its work's title, or the Bot's name. */
   source: string;
   onReply: () => void;
@@ -145,6 +149,7 @@ export function RequestCard({
       className="rd-card"
       data-request-id={request.id}
       id={`pending-${request.id}`}
+      {...finish}
     >
       <div className="rd-source">
         <RequestMark request={request} />
@@ -182,17 +187,17 @@ export function RequestCard({
             {request.kind === "approval" ? (
               <>
                 {primary ? (
-                  <button
+                  <Button
                     aria-busy={answer.isPending || undefined}
                     className="rd-primary"
                     disabled={busy}
                     onClick={() =>
                       send({ decision: primary.decision as Decision })
                     }
-                    type="button"
+                    variant="bot"
                   >
                     {primary.label}
-                  </button>
+                  </Button>
                 ) : null}
                 {/* The no stays one press away; the remembered allowances wait behind More. */}
                 {deny ? (
@@ -233,28 +238,28 @@ export function RequestCard({
               </>
             ) : request.kind === "run_limit" ? (
               (request.allowedChoices ?? []).map((choice) => (
-                <button
+                <Button
                   disabled={busy}
                   key={choice}
                   onClick={() =>
                     send({ choice: choice as RequestAnswer["choice"] })
                   }
-                  type="button"
+                  variant="choice"
                 >
                   {RUN_CHOICES[choice] ?? choice}
-                </button>
+                </Button>
               ))
             ) : (
               <>
                 {options.map((option) => (
-                  <button
+                  <Button
                     disabled={busy}
                     key={option}
                     onClick={() => send({ response: option })}
-                    type="button"
+                    variant="choice"
                   >
                     {option}
-                  </button>
+                  </Button>
                 ))}
                 <button
                   aria-label={replyBegun ? "Resume reply" : "Write a reply"}

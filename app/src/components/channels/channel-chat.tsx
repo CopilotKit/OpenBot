@@ -4705,6 +4705,9 @@ export function ChannelChat({
     conversationId: channel.id,
     botId: runtimeAgentId,
     botName,
+    seedOf: (id) =>
+      agentProfiles?.find((profile) => profile.id === id)?.avatarSeed ||
+      undefined,
     active: channel.active && !copyShown,
     // A reply to an approval is a message to the conversation, which decides nothing.
     onReplyMessage: async (_request, text) => {

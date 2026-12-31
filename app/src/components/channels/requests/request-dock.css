@@ -1,8 +1,10 @@
 /*
  * The decision dock: one glass surface above the message box, holding what the conversation's Bots
  * wait on the person for. Its measures are the design's own, exactly (the redesign's dock: card,
- * list, folded line and reply band), not the nearest of the app's steps. Its colors are the app's
- * tokens and the finish's (`--finish-*`), so it follows light and dark and the person's finish.
+ * list, folded line and reply band), not the nearest of the app's steps. Its colors, corners and
+ * shadow are the new design's tokens (app/src/redesign.css): the scheme's, and the finish (`--bot*`)
+ * of the Bot that owns each request, set by `finishAttributes` on it. Allow once and a question's
+ * quick replies are the Button primitive's `bot` and `choice` variants; this file only sizes them.
  *
  * A container of its own (`rd-slot`), so it lays itself out by the column it is drawn in: the
  * phone's column and a narrow window's are the same to it.
@@ -20,18 +22,10 @@
   --rd-ink: var(--foreground);
   --rd-muted: var(--muted-foreground);
   --rd-paper: var(--background);
-  --rd-hero: var(--finish-accent, var(--primary));
+  --rd-hero: var(--bot);
   --rd-hover: var(--accent);
   --rd-focus: var(--ring);
-  --rd-radius: 3px;
-  --rd-allow: var(--finish-ready, var(--primary));
-  --rd-allow-ink: var(--finish-ready-ink, var(--primary-foreground));
-  --rd-allow-edge: var(--finish-ready-edge, transparent);
-  --rd-choice: var(--finish-choice, var(--secondary));
-  --rd-choice-ink: var(--finish-choice-ink, var(--secondary-foreground));
-  --rd-choice-edge: var(--finish-choice-edge, var(--border));
-  --rd-choice-hover: var(--finish-choice-hover, var(--accent));
-  --rd-glass-light: var(--finish-glass-light, transparent);
+  --rd-radius: var(--radius-md);
   --rd-fill: color-mix(in srgb, var(--rd-paper) 97%, var(--rd-ink) 3%);
   --rd-edge: color-mix(in srgb, var(--rd-ink) 11%, transparent);
   position: relative;
@@ -54,7 +48,7 @@
   position: absolute;
   z-index: -1;
   inset: 0 0 -27px;
-  border-radius: 24px 24px 0 0;
+  /* Its corners and shadow are the `rounded-dock` and `shadow-dock` tokens, as classes on the dock. */
   border: 1px solid var(--rd-edge);
   border-bottom: none;
   background:
@@ -64,13 +58,11 @@
       transparent 50%
     ),
     var(--rd-fill);
-  box-shadow:
-    inset 0 1px 0 var(--rd-glass-light),
-    0 -3px 14px -9px #0002;
   pointer-events: none;
 }
 
-.request-dock button {
+/* Every plain button of the dock, at the weight of a plain one: the Button primitive's keep their own. */
+.request-dock button:where(:not([data-slot="button"])) {
   font: inherit;
   letter-spacing: inherit;
   color: inherit;
@@ -275,7 +267,13 @@
   padding: 0;
 }
 
+/* The Button primitive's edge is its inset ring; the design's answers have no border besides. */
+.request-dock .rd-choices [data-slot="button"] {
+  border: 0;
+}
+
 .request-dock [data-kind="approval"] .rd-choices button {
+  height: auto;
   min-height: 36px;
   padding: 8px 15px;
   font-size: 13.44px;
@@ -283,10 +281,8 @@
   line-height: 1.35;
 }
 
+/* Allow once: the Button's `bot` variant, in the finish of the Bot that asks. */
 .request-dock [data-kind="approval"] .rd-choices .rd-primary {
-  background: var(--rd-allow);
-  color: var(--rd-allow-ink);
-  box-shadow: inset 0 0 0 1px var(--rd-allow-edge);
   font-weight: 570;
 }
 
@@ -304,26 +300,22 @@
   margin-top: 12px;
 }
 
+/* A quick reply: the Button's `choice` variant, sized as the design's. */
 .request-dock [data-kind="question"] .rd-choices button {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 6px;
-  border-radius: var(--rd-radius);
-  color: var(--rd-choice-ink);
+  height: auto;
   font-size: 13px;
   line-height: 1.3;
   font-weight: 550;
-  background: var(--rd-choice);
   padding: 7px 13px;
   min-height: 34px;
-  box-shadow: inset 0 0 0 1px var(--rd-choice-edge);
 }
 
 .request-dock [data-kind="question"] .rd-choices .rd-ask-other {
   color: var(--rd-muted);
-  background: transparent;
-  box-shadow: none;
   padding-inline: 10px;
 }
 
@@ -553,25 +545,11 @@
     background: var(--rd-hover);
   }
   .request-dock
-    [data-kind="question"]
-    .rd-choices
-    button:not(.rd-ask-other):hover {
-    background: var(--rd-choice-hover);
-    color: var(--rd-ink);
-  }
-  .request-dock
     [data-kind="approval"]
     .rd-choices
-    button:not(.rd-primary):hover {
+    button:where(:not([data-slot="button"])):hover {
     background: var(--rd-hover);
   }
-  .request-dock [data-kind="approval"] .rd-choices .rd-primary:hover {
-    background: color-mix(in srgb, var(--rd-allow) 93%, var(--rd-ink));
-  }
-}
-
-.request-dock [data-kind="approval"] .rd-choices .rd-primary:active {
-  background: color-mix(in srgb, var(--rd-allow) 87%, var(--rd-ink));
 }
 
 /* A phone, or a window a phone's width: every target 44px. */
@@ -610,9 +588,6 @@
 @container (max-width: 570px) {
   .request-dock {
     --rd-pad: 16px;
-  }
-  .request-dock::before {
-    border-radius: 21px 21px 0 0;
   }
   .request-dock .rd-top {
     gap: 3px;

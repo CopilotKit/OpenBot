@@ -229,6 +229,10 @@ async function open(
   atTestEnd(() => page.close());
   page.on("pageerror", (error) => console.error(error));
   await page.goto(`${server.origin}/channel/${CONVERSATION}?theme=${theme}`);
+  // The new design's mark on the page, as the app sets it while the switch is on.
+  await page.evaluate(() =>
+    document.documentElement.setAttribute("data-redesign", ""),
+  );
   await box(page).waitFor();
   return page;
 }
@@ -505,6 +509,23 @@ describe.skipIf(!asked)("the decision dock", () => {
           font: "13.44px/570",
           radius: "3px",
         });
+        // Allow once is in the finish of the Bot that asks: its card names one, and the fill is it.
+        expect(
+          await laptop.locator(".request-dock .rd-primary").evaluate((button) => {
+            const card = button.closest("[data-finish]");
+            const probe = document.createElement("i");
+            probe.style.background = "var(--bot-action)";
+            card?.append(probe);
+            const finish = getComputedStyle(probe).backgroundColor;
+            probe.remove();
+            const scheme = getComputedStyle(document.body).color;
+            return {
+              finish: card?.getAttribute("data-finish") ?? null,
+              fill: getComputedStyle(button).backgroundColor === finish,
+              ownColour: finish !== scheme,
+            };
+          }),
+        ).toMatchObject({ fill: true, ownColour: true });
         // requestList: rows 32 tall at 13.5px/455.
         await dock(laptop)
           .getByRole("button", { name: /show all requests/ })
