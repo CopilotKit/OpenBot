@@ -18,6 +18,7 @@ require "fileutils"
 require "find"
 require "json"
 require "open3"
+require_relative "mount_image"
 require_relative "share_agent_version"
 
 HERE = __dir__
@@ -38,18 +39,8 @@ check = lambda do |name, failures|
 end
 
 mount = Dir.mktmpdir("openbot-check-") rescue (require "tmpdir"; Dir.mktmpdir("openbot-check-"))
-# The root partition is mounted from a raw copy through a loop device: not every runner's kernel has
-# nbd. The copy is sparse, sits beside the image and is deleted at the end; the image is only read.
-copy = Dir.mktmpdir("openbot-check-raw-", File.dirname(File.expand_path(image)))
+copy = mount_image(image, mount)
 begin
-    raw = File.join(copy, "disk.raw")
-    system("qemu-img", "convert", "-O", "raw", image, raw, exception: true)
-    listing, listed = Open3.capture2("sfdisk", "--json", raw)
-    abort "sfdisk can't read the image's partitions." unless listed.success?
-    table = JSON.parse(listing).fetch("partitiontable")
-    root_partition = table.fetch("partitions").max_by { |partition| partition.fetch("size") }
-    offset, size = root_partition.values_at("start", "size").map { |sectors| sectors * table.fetch("sectorsize", 512) }
-    system("mount", "-o", "ro,noload,loop,offset=#{offset},sizelimit=#{size}", raw, mount, exception: true)
     stock = File.join(mount, "opt/openbot-managed-stock")
     roots = { "guest" => mount, "stock Computer" => stock }
     rel = ->(path) { path.delete_prefix(mount) }
@@ -196,8 +187,7 @@ begin
     end
     check.("openbot-apt is v1.3.3's wrapper, byte for byte", wrapper)
 ensure
-    system("umount", mount)
-    FileUtils.rm_rf(copy)
+    unmount_image(mount, copy)
     Dir.rmdir(mount) rescue nil
 end
 ok = results.all?
