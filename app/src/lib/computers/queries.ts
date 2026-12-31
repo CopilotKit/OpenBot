@@ -12,6 +12,7 @@ import {
 import type {
   Boundaries,
   BoundariesDraft,
+  ComputerActivity,
   ComputerRestore,
   ComputerRetention,
   WorkspaceSnapshot,
@@ -112,17 +113,10 @@ export type ComputerStatus = {
 };
 
 /**
- * Whether a computer is in use now (`ComputerStatus.activity`). `state` is `idle`, `working` (a Bot's run is taking
- * steps on it), `waiting` (a Bot asked the person to take over) or `held` (a person holds control); one this app
- * doesn't know reads as `working`. `conversation` only where the reader may read it.
+ * A computer's activity (`ComputerStatus.activity`) as one of the four states this app knows: `idle`, `working` (a
+ * Bot's run is taking steps on it), `waiting` (a Bot asked the person to take over) or `held` (a person holds
+ * control). One this app doesn't know reads as `working`, as the API says.
  */
-export type ComputerActivity = {
-  state: string;
-  since: string | null;
-  conversation: { id: string; threadId: string; title: string } | null;
-};
-
-/** A computer's activity as one of the four states this app knows, an unknown one read as `working`. */
 export function activityState(
   activity: ComputerActivity,
 ): "idle" | "working" | "waiting" | "held" {
