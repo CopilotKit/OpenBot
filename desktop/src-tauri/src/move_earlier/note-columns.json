@@ -782,6 +782,17 @@
       "ownerUserId",
       "updatedAt"
     ],
+    "proactive_pauses": [
+      "agentId",
+      "createdAt",
+      "organizationId",
+      "ownerUserId",
+      "pausedAt",
+      "resumedAt",
+      "toldAt",
+      "toldPingId",
+      "updatedAt"
+    ],
     "push_devices": [
       "createdAt",
       "enabled",
