@@ -127,7 +127,8 @@ export function scopeBots(
       {
         id: profile.id,
         name: profile.name,
-        seed: profile.avatarSeed ?? profile.id,
+        // No seed: a Bot with no record here, the neutral orb, never a colour from its id.
+        seed: profile.avatarSeed ?? null,
         finish: profile.finish ?? null,
       },
     ]),

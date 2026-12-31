@@ -235,7 +235,7 @@ function InviteOption({
         <BotOrb
           finish={choice.bot.finish}
           name={choice.bot.name}
-          seed={choice.bot.avatarSeed ?? choice.bot.id}
+          seed={choice.bot.avatarSeed ?? null}
           size={24}
         />
       )}

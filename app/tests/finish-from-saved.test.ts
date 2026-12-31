@@ -17,8 +17,15 @@ setDefaultTimeout(15_000);
  *   from one of those);
  * - every call to botFinish or finishAttributes passes the saved finish, `null` where there is no
  *   Bot record (a Bot not yet saved, a sample);
- * - every BotOrb and AbstractAvatar is handed a `finish`;
- * - and those stay required, so a seed-only call does not compile either.
+ * - every BotOrb and AbstractAvatar is handed a `finish`, and so is anything else handed a seed;
+ * - and those stay required, so a seed-only call does not compile either;
+ * - no Bot is coloured from its id or name: no seed falls back to one, none is handed on as a seed,
+ *   and no finish or palette is picked by a hash or an index. A Bot with no record here is the
+ *   neutral orb (`seed={null}`).
+ *
+ * FOUND AGAIN: the needs-you board, approvals waiting, the Bot rail, the subthread list, the tasks
+ * list and more drew a Bot whose record hadn't loaded from its id (`avatarSeed || botId`), so it
+ * showed a colour it doesn't have, then changed.
  *
  * FOUND IN THE REDESIGN: the decision dock drew Allow once in the seed's colour for a Bot somebody
  * had made gold, and so did the main chat, the routines list and every orb that had only a seed.
@@ -42,9 +49,23 @@ const RESOLVERS: Record<string, string> = {
     "the phone's orb drawing, the same two ways as the web app's",
 };
 
-/** A call that turns a seed into a colour. */
+/** A call that turns a seed into a colour, or a palette or finish picked by a worked-out index. */
 const SEED_TO_COLOUR =
-  /\b(?:orbLook|orbPalette|orbIndex|paletteIndex|seedHash)\s*\(|\bORB_PALETTES\s*\[\s*(?!\d+\s*\])/g;
+  /\b(?:orbLook|orbPalette|orbIndex|paletteIndex|seedHash)\s*\(|\b(?:ORB_PALETTES|FINISHES|FINISH_NAMES)\s*(?:\[\s*(?!\d+\s*\])|\.at\s*\()/g;
+
+/**
+ * A seed that falls back to something. A Bot's record always carries its seed, so what a seed falls
+ * back to is the Bot's id or name, which seeds a colour the Bot doesn't have (and changes once the
+ * record arrives). With no record, a Bot is the neutral orb: the seed is null.
+ */
+const SEED_FALLBACK =
+  /\b\w*[sS]eed(?:Of\s*\??\.?\s*\([^()]*\))?\s*(?:\?\?|\|\|)\s*(?!null\b|undefined\b|["'`])([\w$.?]+)/g;
+
+/** A value that is an id, a key or a name: never a seed. */
+const ID_OR_NAME = /^[\w$.?!]*?(?:\bid|Id|\bkey|Key|\bname|Name)$/;
+
+/** Where a Bot's seed is handed on: a seed prop or key, and a boring-avatars face's name. */
+const SEED_PLACE = /\b(?:seed|avatarSeed)\s*(=\s*\{|:\s*)/g;
 
 /**
  * A finish named from what a seed gives. `finishNamed(picked)` names one somebody chose, which is
@@ -135,11 +156,52 @@ function seedOnly(source: string, file = ""): string[] {
   if (/\b(?:botFinish|finishAttributes)\s*\(/.test(text))
     for (const match of text.matchAll(/\b(saved\w*)\s*\?\s*:/g))
       found.push(`takes the saved finish as optional: ${match[1]}?`);
-  for (const match of text.matchAll(/<(BotOrb|AbstractAvatar)(?=[\s/>])/g)) {
+  // Any element handed a Bot's seed is handed its finish too: an orb, or a row that draws one.
+  for (const match of text.matchAll(/<([A-Z]\w*)(?=[\s/>])/g)) {
     const props = balanced(text, match.index + match[0].length, ">") ?? "";
-    if (!/(?:^|\s)finish\s*=/.test(props) && !/\{\s*\.\.\./.test(props))
+    if (/\{\s*\.\.\./.test(props)) continue;
+    const orb = match[1] === "BotOrb" || match[1] === "AbstractAvatar";
+    if (
+      (orb || /(?:^|\s)seed\s*=/.test(props)) &&
+      !/(?:^|\s)finish\s*=/.test(props)
+    )
       found.push(`<${match[1]}> without a finish`);
+    if (/(?:^|\s)seedOf\s*=/.test(props) && !/(?:^|\s)finishOf\s*=/.test(props))
+      found.push(`<${match[1]}> given seedOf without finishOf`);
   }
+  for (const each of fromAnIdOrName(source, text)) found.push(each);
+  return found;
+}
+
+/** Every Bot coloured from its id or name: a seed falling back to one, or one handed on as a seed. */
+function fromAnIdOrName(source: string, text: string): string[] {
+  const found: string[] = [];
+  for (const match of text.matchAll(SEED_FALLBACK))
+    found.push(`a seed that falls back to ${match[1]}`);
+  const handed = (value: string | null, where: string) => {
+    const shown = (value ?? "").trim();
+    if (ID_OR_NAME.test(shown)) found.push(`${where} is ${shown}`);
+  };
+  for (const match of text.matchAll(SEED_PLACE)) {
+    const at = match.index + match[0].length;
+    const value = match[1].startsWith("=")
+      ? balanced(text, at, "}")
+      : // A key's value runs to the next comma, brace or line at its own depth.
+        (/^[^,;}\n]*/.exec(text.slice(at))?.[0] ?? null);
+    handed(value, "a seed");
+  }
+  for (const match of text.matchAll(/\b(botFinish|finishAttributes)\s*\(/g)) {
+    const args = balanced(text, match.index + match[0].length, ")") ?? "";
+    const first = /^[^,]*/.exec(args)?.[0] ?? "";
+    if (!/^\s*\w+\s*:/.test(first)) handed(first, `${match[1]}'s seed`);
+  }
+  // A boring-avatars face draws from its name: a Bot's is its seed, never its id.
+  if (/from\s+["']boring-avatars["']/.test(source))
+    for (const match of text.matchAll(/<Avatar(?=[\s/>])/g)) {
+      const props = balanced(text, match.index + match[0].length, ">") ?? "";
+      const name = /(?:^|\s)name\s*=\s*\{([^{}]*)\}/.exec(props)?.[1] ?? "";
+      handed(name, "a face's name");
+    }
   return found;
 }
 
@@ -178,6 +240,21 @@ describe("the rule", () => {
       "return finishAttributes(options.seedOf?.(asker) ?? asker);",
       "const a = <BotOrb name={bot.name} seed={bot.avatarSeed} size={20} />;",
       "const a = <AbstractAvatar\n  name={bot.name}\n  seed={bot.avatarSeed}\n/>;",
+      // Coloured from its id or name: a seed that falls back to one, or one handed on as a seed.
+      "const a = <BotOrb finish={bot?.finish} name={n} seed={bot?.avatarSeed || botId} />;",
+      "const seed = bots.find((one) => one.id === id)?.avatarSeed ?? id;",
+      "const a = <Orb finish={finish} name={name} seed={seed ?? name} />;",
+      "const a = <Row seed={seedOf?.(bot.id) || bot.id} finish={f} />;",
+      "const a = <BotOrb finish={f} name={n} seed={bot.id} />;",
+      "const look = { seed: row.botId, finish: null };",
+      "return finishAttributes(scope.botId, saved);",
+      'import Avatar from "boring-avatars";\nconst a = <Avatar name={id} size={20} />;',
+      // A finish or palette picked by a hash or an index of an id.
+      "const finish = FINISHES[hash(bot.id) % FINISHES.length];",
+      "const finish = FINISH_NAMES.at(index);",
+      // A seed handed on with its finish left behind.
+      "const a = <BotRow name={n} seed={bot.avatarSeed} />;",
+      "const a = <ItemCard item={item} seedOf={seedOf} />;",
     ])
       expect({ each, found: seedOnly(each).length > 0 }).toEqual({
         each,
@@ -197,6 +274,13 @@ describe("the rule", () => {
       "const drawn = finishNamed(picked ?? value);",
       "export function botFinish(seed: string, saved: string | null | undefined) {}",
       "const a = <BotOrbs bots={bots} />;",
+      // No record of the Bot: the neutral orb, never a colour from its id.
+      "const a = <BotOrb finish={bot?.finish} name={n} seed={bot?.avatarSeed ?? null} />;",
+      "const seed = bots.find((one) => one.id === id)?.avatarSeed || undefined;",
+      "const look = { seed: bot.avatarSeed, finish: bot.finish ?? null };",
+      "const a = <ItemCard item={item} seedOf={seedOf} finishOf={finishOf} />;",
+      'import Avatar from "boring-avatars";\nconst a = <Avatar name={seed} size={20} />;',
+      "export function rowFinish(seed: string | null, saved: string | null) {}",
     ])
       expect({ each, found: seedOnly(each) }).toEqual({ each, found: [] });
   });

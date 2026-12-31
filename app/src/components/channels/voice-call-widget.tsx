@@ -37,7 +37,8 @@ export function VoiceCallWidget({
 }: {
   call: ReturnType<typeof useVoiceCall>;
   name: string;
-  avatarSeed: string;
+  /** The Bot's own seed; null with no record of it, drawn as the neutral orb. */
+  avatarSeed: string | null;
   /** The finish somebody chose for the Bot, drawn with its seed. */
   finish: string | null | undefined;
   taskRunning: boolean;

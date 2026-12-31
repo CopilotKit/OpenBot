@@ -10,12 +10,13 @@ export function AbstractAvatar({
   size = 40,
 }: {
   name: string;
-  seed: string;
+  /** The Bot's own seed; null where the app holds no record of it: the neutral orb, never its id's. */
+  seed: string | null;
   /** The finish somebody chose for the Bot; null where there is no Bot record. Always passed. */
   finish: string | null | undefined;
   size?: number;
 }) {
-  if (useBotLook() === "orb") {
+  if (useBotLook() === "orb" || seed === null) {
     return <BotOrb finish={finish} name={name} seed={seed} size={size} />;
   }
 

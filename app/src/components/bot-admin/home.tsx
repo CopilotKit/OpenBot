@@ -253,7 +253,7 @@ function BotRow({
       <AbstractAvatar
         finish={profile?.finish}
         name={name || bot.botId}
-        seed={profile?.avatarSeed ?? bot.botId}
+        seed={profile?.avatarSeed ?? null}
         size={28}
       />
       <span className="flex min-w-0 flex-col">

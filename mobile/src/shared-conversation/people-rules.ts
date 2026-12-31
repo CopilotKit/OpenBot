@@ -175,7 +175,7 @@ export function peopleSearchText(typed: string): string {
 export type ToBot = {
   id: string;
   name: string;
-  seed: string;
+  seed: string | null;
   finish: string | null | undefined;
 };
 /** A person in New chat's To:, by the address the server adds them by. */
@@ -302,7 +302,7 @@ export function startedFromOf(
   const bots = source.botIds.flatMap((id) => {
     const bot = usable.find((one) => one.id === id);
     return bot
-      ? [{ id, name: bot.name, seed: bot.avatarSeed || id, finish: bot.finish }]
+      ? [{ id, name: bot.name, seed: bot.avatarSeed ?? null, finish: bot.finish }]
       : [];
   });
   return {

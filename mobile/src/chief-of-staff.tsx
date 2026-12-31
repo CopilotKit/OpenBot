@@ -200,7 +200,7 @@ function CoverageRow({
 }: {
   bot: ChiefOfStaffCoveredBot;
   enabled: boolean;
-  seed: string;
+  seed: string | null;
   finish: string | null | undefined;
   disabled: boolean;
   onEnabled: (enabled: boolean) => void;
@@ -249,7 +249,7 @@ export function CoverageRows({
       {bots.flatMap((bot) => {
         const shown = pick(bot);
         const seed =
-          seeds?.find((one) => one.id === bot.botId)?.avatarSeed || bot.botId;
+          seeds?.find((one) => one.id === bot.botId)?.avatarSeed ?? null;
         return [
           <View key={bot.botId}>
             <CoverageRow

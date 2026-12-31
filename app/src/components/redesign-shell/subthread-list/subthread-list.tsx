@@ -349,7 +349,7 @@ export function ScopedList({
   const botOf = (row: ListRow) => bots?.find((one) => one.id === row.botId);
   const botName = (row: ListRow) =>
     home ? (botOf(row)?.name ?? row.channel.name) : undefined;
-  const seedOf = (row: ListRow) => botOf(row)?.avatarSeed || row.botId;
+  const seedOf = (row: ListRow) => botOf(row)?.avatarSeed;
   const finishOf = (row: ListRow) => botOf(row)?.finish;
 
   const rowFor = (row: ListRow, group: Group, index: number) => {
@@ -396,7 +396,7 @@ export function ScopedList({
       ? {
           botId: scope.botId,
           name: bot?.name ?? "",
-          seed: bot?.avatarSeed || scope.botId,
+          seed: bot?.avatarSeed ?? null,
           finish: bot?.finish,
           openDetails: () => {
             void navigate({
@@ -581,7 +581,7 @@ function BotHeader({
 }: {
   botId: string;
   name: string;
-  seed: string;
+  seed: string | null;
   /** The Bot's saved finish, which wins over its seed's. */
   finish: string | null | undefined;
   openMain: () => void;
@@ -636,7 +636,7 @@ function PhoneBotTools({
 }: {
   botId: string;
   name: string;
-  seed: string;
+  seed: string | null;
   /** The Bot's saved finish, which wins over its seed's. */
   finish: string | null | undefined;
   openMain: () => void;

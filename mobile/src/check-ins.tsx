@@ -128,7 +128,7 @@ export function OriginBots({
   finishOf,
 }: {
   item: Pick<CheckInItem, "originBots">;
-  seedOf?: (botId: string) => string | undefined;
+  seedOf?: (botId: string) => string | null | undefined;
   /** The finish each Bot saved, by id, drawn with its seed. */
   finishOf?: (botId: string) => string | null | undefined;
 }) {
@@ -146,7 +146,7 @@ export function OriginBots({
             )}
           >
             <BotOrb
-              seed={seedOf?.(bot.id) || bot.id}
+              seed={seedOf?.(bot.id) ?? null}
               finish={finishOf?.(bot.id)}
               name={bot.name}
               size={16}
@@ -175,7 +175,7 @@ function ItemBody({
   item: CheckInItem;
   /** Which Bot raised it, on a list of every Bot's. */
   caption?: string;
-  seedOf?: (botId: string) => string | undefined;
+  seedOf?: (botId: string) => string | null | undefined;
   /** The finish each Bot saved, by id, drawn with its seed. */
   finishOf?: (botId: string) => string | null | undefined;
   /** It can't wait for the morning brief: marked Now, as the Tasks list puts it first. */
@@ -363,10 +363,10 @@ export function ItemRow({
   item: CheckInItem;
   botName: string;
   /** The Bot's orb seed: drawn where the list mixes Bots, left out on the Bot's own page. */
-  seed?: string;
+  seed?: string | null;
   /** The finish the Bot saved, drawn with `seed`. */
   finish?: string | null;
-  seedOf?: (botId: string) => string | undefined;
+  seedOf?: (botId: string) => string | null | undefined;
   /** The finish each Bot saved, by id, drawn with its seed. */
   finishOf?: (botId: string) => string | null | undefined;
   className?: string;
@@ -451,7 +451,7 @@ export function ItemCard({
   /** The conversation the card is in, so Work on it there sends in place. */
   here?: string;
   highlighted?: boolean;
-  seedOf?: (botId: string) => string | undefined;
+  seedOf?: (botId: string) => string | null | undefined;
   /** The finish each Bot saved, by id, drawn with its seed. */
   finishOf?: (botId: string) => string | null | undefined;
 }) {
@@ -539,7 +539,7 @@ export function TaskRow({
 }: {
   task: Task;
   botName: string;
-  seed: string;
+  seed: string | null;
   /** The finish the Bot saved, drawn with `seed`. */
   finish: string | null | undefined;
 }) {

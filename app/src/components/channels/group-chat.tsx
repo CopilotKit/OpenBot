@@ -142,7 +142,14 @@ export function GroupChat({
   const send = useMutation(
     sendGroupMessageMutationOptions(queryClient, channelId),
   );
-  const bots = group.data?.bots ?? [];
+  const listed = useQuery(agentListQueryOptions()).data;
+  // The roster names each Bot by id alone: its seed and finish come from the person's Bots list.
+  const bots = (group.data?.bots ?? []).map((bot) => {
+    const own = listed?.find((one) => one.id === bot.id);
+    return own
+      ? { ...bot, avatarSeed: own.avatarSeed, finish: own.finish }
+      : bot;
+  });
   /*
    * READ ONLY, from its Bot's sharing (Bot Admin): this person reads along live but may not post,
    * reply, add anyone or answer a Bot, so a plain line takes the box's place.
@@ -272,9 +279,7 @@ export function GroupChat({
   const askerId = shared
     ? myQuestionWait?.botId
     : (question?.conversationBotId ?? question?.botId);
-  const asker = useQuery(agentListQueryOptions()).data?.find(
-    (bot) => bot.id === askerId,
-  );
+  const asker = listed?.find((bot) => bot.id === askerId);
   const answer = useMutation(answerPersonQuestionMutationOptions(queryClient));
   const answerShared = useMutation(
     respondSharedQuestionMutationOptions(queryClient, channelId),
@@ -507,7 +512,7 @@ export function GroupChat({
     question && !readOnly ? (
       <QuestionNotice
         key={question.id}
-        avatarSeed={asker?.avatarSeed || (askerId ?? question.id)}
+        avatarSeed={asker?.avatarSeed ?? null}
         botName={(askerId && names.get(askerId)) || asker?.name || "A Bot"}
         finish={asker?.finish}
         onAnswered={(text) => answerTo(text, question)}

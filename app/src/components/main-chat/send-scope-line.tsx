@@ -5,7 +5,8 @@ import { SCOPE_TYPE } from "./type";
 export type ScopeBot = {
   id: string;
   name: string;
-  seed: string;
+  /** Its own seed; null with no record of the Bot, drawn as the neutral orb. */
+  seed: string | null;
   /** The finish somebody chose for the Bot, which wins over its seed's (`botFinish`). */
   finish: string | null | undefined;
 };

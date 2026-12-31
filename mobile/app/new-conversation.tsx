@@ -127,7 +127,7 @@ export default function NewConversation() {
     return {
       id,
       name: bot?.name ?? "Bot",
-      seed: bot?.avatarSeed || id,
+      seed: bot?.avatarSeed ?? null,
       finish: bot?.finish,
     };
   });
@@ -343,7 +343,7 @@ export default function NewConversation() {
               className="flex-row items-center gap-3 px-4 py-3 active:bg-fill"
             >
               <BotOrb
-                seed={bot.avatarSeed || bot.id}
+                seed={bot.avatarSeed ?? null}
                 finish={bot.finish}
                 name={bot.name}
                 size={36}

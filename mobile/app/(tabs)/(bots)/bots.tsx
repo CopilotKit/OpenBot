@@ -65,7 +65,7 @@ export default function Bots() {
         renderItem={({ item: bot }) => (
           <BotTile
             name={bot.name}
-            seed={bot.avatarSeed || bot.id}
+            seed={bot.avatarSeed ?? null}
             finish={bot.finish}
             title={bot.title}
             onPress={() =>

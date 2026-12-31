@@ -934,7 +934,7 @@ function PlainConversation({
         return {
           id,
           name: bot?.name ?? "Bot",
-          seed: bot?.avatarSeed || id,
+          seed: bot?.avatarSeed ?? null,
           finish: bot?.finish,
           // What the Bot does, as the web app's introduction says it.
           about:
@@ -1961,7 +1961,7 @@ function StoppedNote({ message }: { message: ConversationMessage }) {
 
 /** The Bot a line of the conversation is from, for its orb while it works. */
 type Speaker = {
-  seed: string;
+  seed: string | null;
   finish: string | null | undefined;
   name: string;
 };
@@ -2368,7 +2368,7 @@ function ConversationHeading({
   bots: {
     id: string;
     name: string;
-    seed: string;
+    seed: string | null;
     finish: string | null | undefined;
   }[];
   current: string;

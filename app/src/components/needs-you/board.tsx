@@ -396,7 +396,7 @@ function BotGroup({
         <BotOrb
           finish={bot?.finish}
           name={name}
-          seed={bot?.avatarSeed || botId}
+          seed={bot?.avatarSeed || null}
           size={22}
         />
         <span className="min-w-0 font-semibold text-sm [overflow-wrap:anywhere]">

@@ -141,7 +141,7 @@ const SOMEONE_WHO_LEFT = "Someone who left";
 type Bot = {
   id: string;
   name: string;
-  seed: string;
+  seed: string | null;
   finish: string | null | undefined;
 };
 type Pick = { kind: "bot" | "person"; id: string; name: string };
@@ -262,7 +262,7 @@ export function SharedConversation({
       return {
         id,
         name: member?.name?.trim() || held?.name || "Bot",
-        seed: held?.avatarSeed || id,
+        seed: held?.avatarSeed ?? null,
         finish: held?.finish,
       };
     });
@@ -897,7 +897,7 @@ export const BotLine = memo(function BotLine({
     <View className="gap-1.5 self-stretch">
       <View className="flex-row items-center gap-2">
         <BotOrb
-          seed={bot?.seed ?? line.botId ?? ""}
+          seed={bot?.seed ?? null}
           finish={bot?.finish}
           name={name}
           size={20}
@@ -1081,7 +1081,7 @@ export function MentionList({
           >
             {one.kind === "bot" ? (
               <BotOrb
-                seed={bot?.seed ?? one.id}
+                seed={bot?.seed ?? null}
                 finish={bot?.finish}
                 name={one.name}
                 size={24}

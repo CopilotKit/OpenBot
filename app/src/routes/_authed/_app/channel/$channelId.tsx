@@ -176,7 +176,7 @@ function RouteComponent() {
         bot={{
           id: leadBot.id,
           name: leadBot.name,
-          seed: leadBot.avatarSeed ?? leadBot.id,
+          seed: leadBot.avatarSeed,
           finish: leadBot.finish,
         }}
         channel={channel.data}

@@ -432,7 +432,11 @@ export function BotOrb({
   state = "idle",
   startedBy,
 }: {
-  seed: string;
+  /**
+   * The Bot's own seed, or null where the app holds no record of the Bot (not loaded yet, or not
+   * the person's to see): then it is the neutral orb, never a colour worked out from its id.
+   */
+  seed: string | null;
   /**
    * The finish the Bot saved (null: none, or no Bot record yet): a name the table may not know, drawn
    * as its seed's then. Always passed, so no place draws a Bot from its seed alone.
@@ -449,6 +453,15 @@ export function BotOrb({
   startedBy?: BotOrbStartedBy;
 }) {
   const { dark, redesign } = usePageMarks();
+  if (seed === null)
+    return (
+      <NeutralBotOrb
+        name={name}
+        size={size}
+        startedBy={startedBy}
+        state={state}
+      />
+    );
   const look = orbLook(seed);
   const drawn = redesign ? botFinish(seed, finish) : undefined;
   // One drawing either way, so a change of theme or design repaints its elements in place.
@@ -486,5 +499,42 @@ export function BotOrb({
        */}
       <OrbDrawing className="size-full" paint={paint} />
     </span>
+  );
+}
+
+/**
+ * A Bot the app holds no record of: a plain disc in the muted tone, named for who it is, with its
+ * state drawn around it as any orb's. Never a colour from its id: an id seeds a colour the Bot
+ * doesn't have, which then changes once its record arrives.
+ */
+function NeutralBotOrb({
+  name,
+  size,
+  state,
+  startedBy,
+}: {
+  name: string;
+  size: number;
+  state: BotOrbState;
+  startedBy: BotOrbStartedBy | undefined;
+}) {
+  return (
+    <span
+      aria-label={name}
+      className="bot-orb inline-block shrink-0 rounded-full bg-muted ring-1 ring-border ring-inset"
+      data-palette="none"
+      data-started-by={startedBy}
+      data-state={state}
+      data-variant={state === "working" ? "live" : "static"}
+      role="img"
+      style={
+        {
+          height: size,
+          width: size,
+          "--bot-orb-size": `${size}px`,
+          "--bot-orb-color": "var(--muted-foreground)",
+        } as CSSProperties
+      }
+    />
   );
 }
