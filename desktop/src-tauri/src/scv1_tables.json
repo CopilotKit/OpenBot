@@ -120,6 +120,10 @@
       "said": "your approval rules",
       "person": "revoked_at is null"
     },
+    "approval_team_connector_policies": {
+      "class": "read-here",
+      "said": "the connectors you made read-only for everyone"
+    },
     "approval_team_rules": {
       "class": "blocks",
       "said": "your team's approval rules",
