@@ -17,7 +17,9 @@ import {
   styleConversation,
   typed,
 } from "./conversation-browser-scene";
-import { test } from "./renderer-crash";
+import { setDefaultTimeout, test } from "./renderer-crash";
+
+setDefaultTimeout(30_000);
 
 /**
  * THE DECISION DOCK, IN A REAL BROWSER, ON THE REAL CONVERSATION.
@@ -99,6 +101,105 @@ const approval = (id: string, subject: string) =>
     allowedDecisions: ["allow_once", "allow_conversation", "deny"],
     source: { kind: "approval", id },
   });
+
+/** An approval of an OpenBot settings tool, with its preview as the server writes it in the target. */
+function settingsApproval(
+  id: string,
+  subject: string,
+  tool: string,
+  args: Record<string, unknown>,
+  change: Record<string, unknown>,
+): Request {
+  const action = {
+    botId: BOT_ID,
+    toolRef: `openbot-settings/${tool}`,
+    effect: "write",
+    scope: "openbot-settings",
+    threadId: `thread-${id}`,
+    toolCallId: `call-${id}`,
+    args,
+    target: {
+      serverId: "openbot-settings",
+      toolName: tool,
+      effect: "write",
+      change,
+    },
+    policy: {
+      behaviour: "ask",
+      source: "safety",
+      reason: "You asked to approve changes before they're made.",
+      closed: false,
+    },
+  };
+  return request({
+    id,
+    kind: "approval",
+    subject,
+    message: null,
+    allowedDecisions: ["allow_once", "deny"],
+    source: { kind: "approval", id },
+    approval: {
+      id,
+      status: "pending",
+      decision: null,
+      result: null,
+      createdAt: "2026-12-31T10:00:00.000Z",
+      decidedAt: null,
+      consumedAt: null,
+      completedAt: null,
+      action,
+      allowedDecisions: ["allow_once", "deny"],
+    },
+  });
+}
+
+/** Two settings tools that draw their own approval body, and the mark each body carries. */
+const SETTINGS_APPROVALS = [
+  {
+    name: "finish",
+    mark: '[data-slot="finish-change"]',
+    count: 1,
+    request: () =>
+      settingsApproval(
+        "finish",
+        "Draw Scout in Gold",
+        "update_my_bot",
+        { finish: "gold" },
+        {
+          bot: { id: "bot-scout", name: "Scout" },
+          before: { finish: null, avatarSeed: "scout" },
+          after: { finish: "gold", avatarSeed: "scout" },
+          summary: 'Draw "Scout" in Gold.',
+          changes: [{ label: "Finish", before: null, after: "Gold" }],
+        },
+      ),
+  },
+  {
+    name: "task-stop",
+    mark: '[data-testid="before-after"]',
+    count: 1,
+    request: () =>
+      settingsApproval(
+        "task-stop",
+        "Stop the board report",
+        "manage_tasks_list",
+        { action: "stop", taskId: "t-report" },
+        {
+          before: { standing: "working" },
+          after: { standing: "stopped" },
+          summary:
+            'Stop "Draft the Q4 board report". What it finished stays done',
+          changes: [
+            {
+              label: "Draft the Q4 board report",
+              before: "Working",
+              after: "Stopped",
+            },
+          ],
+        },
+      ),
+  },
+];
 
 /** What the requests API holds, and every write it was sent. */
 const api = {
@@ -512,6 +613,31 @@ describe.skipIf(!asked)("the decision dock", () => {
       );
     }, 120_000);
 
+    test(`an approval shows its tool's own body, as the conversation's card does, light and dark, in ${engine}`, async () => {
+      // A settings change asked of the person carries its preview in the approval's target, as the
+      // server writes it; the dock draws the same body the conversation's card draws for that tool.
+      for (const theme of ["light", "dark"] as const) {
+        for (const asked of SETTINGS_APPROVALS) {
+          api.requests = [asked.request()];
+          const page = await open(engine, LAPTOP, theme);
+          await docked(page);
+          const body = dock(page).locator("[data-approval-body]");
+          await body.locator(asked.mark).first().waitFor();
+          await styleConversation(page);
+          await expectSettled(() => body.locator(asked.mark).count()).toBe(
+            asked.count,
+          );
+          await shoot(
+            page,
+            shots,
+            `dock-body-${asked.name}-${engine}-${theme}-${LAPTOP.width}`,
+          );
+          await page.close();
+        }
+      }
+      expect(api.answers).toEqual([]);
+    }, 120_000);
+
     test(`folds itself in a short landscape window, in ${engine}`, async () => {
       api.requests = [approval("invite", "Send the invite to Sam")];
       const page = await open(engine, SHORT_LANDSCAPE, "light", true);
@@ -632,6 +758,12 @@ describe.skipIf(!asked)("the decision dock", () => {
         );
         // separate: a question's choices 34 tall at 13px/550, 7px 13px.
         await dock(laptop).locator('[data-select-request="drafts"]').click();
+        // Its choices are new on the page: style them as the app's build would, from their classes.
+        await dock(laptop)
+          .locator('[data-kind="question"] .rd-choices [data-slot="button"]')
+          .first()
+          .waitFor();
+        await styleConversation(laptop);
         const choice = await measured(
           laptop,
           '.request-dock [data-kind="question"] .rd-choices button',

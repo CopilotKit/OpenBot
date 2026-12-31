@@ -64,7 +64,7 @@
 }
 
 /* Every plain button of the dock, at the weight of a plain one: the Button primitive's keep their own. */
-.request-dock button:where(:not([data-slot="button"])) {
+.request-dock button:where(:not([data-slot="button"], .rd-body *)) {
   font: inherit;
   letter-spacing: inherit;
   color: inherit;
@@ -75,17 +75,18 @@
   scroll-margin-block: 4px;
 }
 
-.request-dock button:disabled {
+.request-dock button:disabled:where(:not(.rd-body *)) {
   cursor: default;
   opacity: 0.6;
 }
 
-.request-dock button:focus-visible {
+.request-dock button:focus-visible:where(:not(.rd-body *)) {
   outline: 2px solid var(--rd-focus);
   outline-offset: 1px;
 }
 
-.request-dock svg {
+/* A tool's own approval body (.rd-body) is drawn as the conversation's card draws it: none of the dock's own. */
+.request-dock svg:where(:not(.rd-body *)) {
   width: 17px;
   height: 17px;
   flex: none;
@@ -245,7 +246,15 @@
   border-radius: var(--rd-radius);
 }
 
-.request-dock .rd-decision p {
+.request-dock .rd-body:empty {
+  display: none;
+}
+
+.request-dock .rd-body {
+  margin-top: 4px;
+}
+
+.request-dock .rd-decision p:where(:not(.rd-body *)) {
   margin: 0;
   font-size: 14px;
   line-height: 1.43;
@@ -302,21 +311,22 @@
   margin-top: 12px;
 }
 
-/* A quick reply: the Button's `choice` variant, sized as the design's. */
+/* A quick reply: the Button's `choice` variant (its type too), sized as the design's. */
 .request-dock [data-kind="question"] .rd-choices button {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 6px;
   height: auto;
-  font-size: 13px;
   line-height: 1.3;
-  font-weight: 550;
   padding: 7px 13px;
   min-height: 34px;
 }
 
+/* Write a reply is a plain button, so it takes the quick replies' type by hand. */
 .request-dock [data-kind="question"] .rd-choices .rd-ask-other {
+  font-size: 13px;
+  font-weight: 550;
   color: var(--rd-muted);
   padding-inline: 10px;
 }
@@ -554,14 +564,10 @@
   }
 }
 
-/* The phone layout (the design's `phone` variant, app/src/redesign.css): every target 44px. */
+/* A finger or a phone's window (the design's `tap` variant, app/src/redesign.css): every target 44px. */
 .request-dock {
-  @variant phone {
+  @variant tap {
     --rd-hit: 44px;
-    padding-block: 10px 4px;
-    &[data-folded] {
-      padding-block: 2px;
-    }
     & [data-kind] .rd-choices button,
     & .rd-alert .rd-choices button {
       min-width: 44px;
@@ -571,11 +577,21 @@
       min-width: 44px;
       min-height: 44px;
     }
-    & .rd-manage button {
-      padding-inline: 6px;
-    }
     & .rd-top .rd-pages button {
       min-width: 44px;
+    }
+  }
+}
+
+/* The phone layout (the design's `phone` variant): tighter bands around those targets. */
+.request-dock {
+  @variant phone {
+    padding-block: 10px 4px;
+    &[data-folded] {
+      padding-block: 2px;
+    }
+    & .rd-manage button {
+      padding-inline: 6px;
     }
     &[data-editing] {
       padding-block: 9px 11px;

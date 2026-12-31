@@ -7,7 +7,10 @@ import { useQuery } from "@tanstack/react-query";
 import { type ReactNode, useMemo } from "react";
 import { useBotAdmin } from "@/lib/bot-admin/use-bot-admin";
 import { withClientName } from "@/lib/client";
-import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
+import {
+  deploymentCapabilitiesQueryOptions,
+  useRedesign,
+} from "@/lib/deployment/queries";
 import { apiUrl } from "@/lib/embed/config";
 import {
   organizationHeaders,
@@ -67,9 +70,10 @@ export function CopilotProvider({ children }: { children: ReactNode }) {
    */
   const botAdmin = useBotAdmin();
   const licence = capabilities?.licenceStatus === true;
+  const redesign = useRedesign();
   const properties = useMemo(
-    () => runProperties(deviceTimeZone(), { botAdmin, licence }),
-    [botAdmin, licence],
+    () => runProperties(deviceTimeZone(), { botAdmin, licence, redesign }),
+    [botAdmin, licence, redesign],
   );
   /*
    * Every runtime request names the organization this tab is working in. The session works in one

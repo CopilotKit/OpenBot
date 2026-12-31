@@ -148,8 +148,11 @@ changed in `tokens/src/scheme.ts` and written out with `bun run tokens:generate`
   value, and one meaning.
 - **The new design adds its own, in `tokens/src/redesign.ts`:** `soft`, `rail`, `enabled` (a switch
   that is on), the glass (`glass-base`, `glass-light`, `glass-edge`, `draft-edge`,
-  `composer-face`, `float-tint`, `float-rim`, `saturation`), the shadows `shadow-glaze`,
-  `shadow-draft`, `shadow-dialog`, `shadow-desk` and `shadow-dock`, the type steps `text-body`,
+  `composer-face`, `float-tint`, `float-rim`, `saturation`), a settings page's fills (`page-active`
+  for the chosen row, `page-pale`, `page-line` between rows, `page-field` for a field's edge), a
+  switch's thumb (`switch-thumb`), the dimming behind the side panel and the search menu
+  (`backdrop`), the shadows `shadow-glaze`, `shadow-draft`, `shadow-dialog`, `shadow-desk`,
+  `shadow-dock` and `shadow-thumb`, the type steps `text-body`,
   `text-conversation`, `text-bubble` and `text-input`, the curved corners (below) and a finish's
   roles ([Bot finishes](#bot-finishes)). Each has a light and a dark value where it is a color, and
   outside the new design each reads the scheme's token that means the same, so a stock shadcn theme

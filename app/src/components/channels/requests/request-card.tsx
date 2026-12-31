@@ -1,6 +1,7 @@
 import { choiceWords } from "@openbot/shared/approval-choices";
 import { useMutation } from "@tanstack/react-query";
 import { useState } from "react";
+import { ApprovalBody } from "@/components/approvals/approval-body";
 import { QuestionParts } from "@/components/approvals/question-notice";
 import {
   IconDots,
@@ -165,6 +166,13 @@ export function RequestCard({
           {request.subject}
         </h3>
         {asked ? <p>{asked}</p> : null}
+        {/* The tool's own body, as the conversation's card draws it: a change's before and after, a
+            share, a command. One component for both, so no tool's is left out here. */}
+        {request.kind === "approval" && request.approval ? (
+          <div className="rd-body" data-approval-body>
+            <ApprovalBody action={request.approval.action} />
+          </div>
+        ) : null}
         {request.answeredIn === "conversation" ? (
           <div className="rd-choices">
             <button
