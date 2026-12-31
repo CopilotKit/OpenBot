@@ -70,6 +70,7 @@ copy, and the copies are written, never edited:
 | `app/src/lib/artifacts/tokens.css` (the page a Bot builds as an artifact, which has none of the app's stylesheets) | CSS custom properties, light in `:root` and dark in `.dark`, with the app's `--radius` |
 | `app/src/redesign.css` (the new design, from `tokens/src/redesign.ts` and `tokens/src/finishes.ts`) | CSS custom properties under `[data-redesign]`, and each finish's roles under `[data-finish]`, light and dark |
 | `mobile/src/finishes.ts` (OpenBot Mobile's copy of the 16 finishes) | The same table, word for word |
+| `mobile/src/redesign-palette.ts` (OpenBot Mobile's new-design surfaces) | `tokens/src/redesign.ts`'s surfaces and added colors, each worked out to a hex; a browser test holds each to the color the web draws |
 
 To change a color: change it in `tokens/src/scheme.ts`, run `bun run tokens:generate`, and commit
 the scheme with every copy it rewrites. A copy inside a hand-written file sits between two marker
