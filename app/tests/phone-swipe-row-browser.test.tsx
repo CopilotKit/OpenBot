@@ -10,6 +10,7 @@ import type {
 } from "playwright-core";
 import { compile } from "tailwindcss";
 import { expectSettled } from "../../tests/support/settled-read";
+import { steadyBox } from "../../tests/support/steady-box";
 import { atTestEnd } from "../../tests/support/wait-until";
 import { browserBuild } from "./browser-bundle";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
@@ -271,7 +272,7 @@ function line(from: Point, dx: number, dy: number, steps = 10): Point[] {
 }
 
 async function middleOf(row: Locator, x?: number): Promise<Point> {
-  const box = await row.boundingBox();
+  const box = await steadyBox(row);
   if (!box) throw new Error("row not drawn");
   return { x: x ?? box.x + box.width / 2, y: box.y + box.height / 2 };
 }

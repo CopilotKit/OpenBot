@@ -51,7 +51,7 @@ const ROW_LISTS = [
  * screen a write leaves on shows it at once. The refetch that follows (`inBackground`) corrects
  * whatever else the server decided.
  */
-function patchRows(
+export function patchRows(
   queryClient: QueryClient,
   channelId: string,
   change: Partial<ChannelSummary> | null,
@@ -222,6 +222,41 @@ export function setChannelPinnedMutationOptions(queryClient: QueryClient) {
     onSuccess: (_done, { channelId, pinned }) => {
       patchRows(queryClient, channelId, { pinned });
       // A pin moves it to the first page, which is read again; the pages under it lose it then.
+      inBackground(refreshConversations(queryClient));
+    },
+  });
+}
+
+/**
+ * Archive a conversation, or bring it back (the new design's Archive, and its Undo). The person's
+ * own: it leaves their sidebar and nobody else's, stops no work and answers nothing. Sent only where
+ * getDeployment says `personalOrder`. The row shows its new state at once and goes back if refused.
+ */
+export function setChannelArchivedMutationOptions(queryClient: QueryClient) {
+  return mutationOptions({
+    mutationFn: async (variables: { channelId: string; archived: boolean }) =>
+      updateConversation(
+        organizationId(),
+        variables.channelId,
+        { archived: variables.archived },
+        once(),
+        {
+          fallback: variables.archived
+            ? "Couldn't archive this subthread."
+            : "Couldn't bring this subthread back.",
+        },
+      ),
+    onMutate: ({ channelId, archived }) => {
+      patchRows(queryClient, channelId, {
+        archivedAt: archived ? new Date().toISOString() : null,
+      });
+    },
+    onError: (_error, { channelId, archived }) => {
+      patchRows(queryClient, channelId, {
+        archivedAt: archived ? null : new Date().toISOString(),
+      });
+    },
+    onSuccess: () => {
       inBackground(refreshConversations(queryClient));
     },
   });

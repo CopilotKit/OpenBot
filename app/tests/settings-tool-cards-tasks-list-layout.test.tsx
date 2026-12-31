@@ -155,6 +155,9 @@ const SCREENS: Screen[] = [
   scene("tasks-stop", "Where it stands"),
   scene("tasks-retry", "Where it stands"),
   scene("tasks-reopen", "Where it stands"),
+  scene("requests-read", "Open"),
+  scene("requests-later", "Where it stands"),
+  scene("requests-back", "Where it stands"),
   {
     name: "task-rows",
     path: "/task-rows",
@@ -413,13 +416,16 @@ describe.skipIf(!asked)(
                       capped: true,
                       monospace: true,
                     });
-                  // Each change made draws the task as its row reads it, with Open to its conversation.
+                  // Each change made draws the task, or the request, as its row reads it, with Open to
+                  // its conversation.
                   const made = calls.filter(
                     (call) =>
-                      call.state === "done" && call.args.action !== "read",
+                      call.state === "done" &&
+                      call.args.action !== "read" &&
+                      call.args.action !== "read_requests",
                   ).length;
                   await expectSettled(() =>
-                    page.locator("[data-task-now]").count(),
+                    page.locator("[data-task-now], [data-request-now]").count(),
                   ).toBe(made);
                   // A refusal says why, in the server's words.
                   for (const call of calls.filter(
