@@ -31,7 +31,7 @@ import {
   searchable,
   searchText,
 } from "../../../src/conversation-search";
-import { TabHeading, tabRoot } from "../../../src/header";
+import { TabHeading, useTabRoot } from "../../../src/header";
 import { useTopRoom } from "../../../src/hiding-header";
 import { homeView } from "../../../src/home-view";
 import {
@@ -125,6 +125,15 @@ export default function Conversations() {
   const working = Boolean(session) && view === "working";
   // The new design's Subthreads list (src/subthreads), where the server offers it; else the Chats list as it was.
   const redesign = useRedesign(Boolean(session));
+  // The tab's bar: its title, New chat, and in the new design Home at its start (src/header.tsx).
+  const bar = useTabRoot("(conversations)", [
+    {
+      label: redesign.on ? "New subthread" : "New chat",
+      sf: "square.and.pencil",
+      icon: IconEdit,
+      onPress: () => router.push("/new-conversation"),
+    },
+  ]);
   const [searchOpen, setSearchOpen] = useState(false);
   const [firstSubthread, setFirstSubthread] = useState<string | null>(null);
   // The newest 100, and 100 more with each Older chats. A chat's activity reads the newest 100 again, never the rest.
@@ -574,15 +583,7 @@ export default function Conversations() {
               setSearchOpen(false);
             },
           },
-          // M4-HOME: the new design's Home button goes at the start of this bar, from M1's helper in src/header.tsx.
-          ...tabRoot(redesign.on ? "Subthreads" : "Chats", [
-            {
-              label: redesign.on ? "New subthread" : "New chat",
-              sf: "square.and.pencil",
-              icon: IconEdit,
-              onPress: () => router.push("/new-conversation"),
-            },
-          ]),
+          ...bar,
         }}
       />
       {list}
