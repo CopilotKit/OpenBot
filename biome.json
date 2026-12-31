@@ -19,6 +19,7 @@
       "!app/tests/fixtures/arcade-catalogue.json",
       "!shared/fixtures/context-room-cases.json",
       "!app/src/typeset.css",
+      "!app/src/redesign.css",
       "!.claude/skills/impeccable/scripts",
       "!.claude/skills/viewport-audit/measure.js",
       "!.claude/skills/viewport-audit/sweep.mjs",

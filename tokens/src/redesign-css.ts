@@ -1,0 +1,210 @@
+import { hexToRgb, rgbToOklch } from "./color";
+import { FINISHES, type FinishPaint } from "./finishes";
+import {
+  ADDED,
+  FINISH_ROLES,
+  PHONE,
+  RADII,
+  SHADOWS,
+  SURFACES,
+  TYPE,
+} from "./redesign";
+import type { Mode } from "./scheme";
+
+/*
+ * app/src/redesign.css, written whole from redesign.ts and finishes.ts.
+ *
+ * WHERE IT APPLIES. Only under `data-redesign` on <html> (the server's `redesign` switch) and only in
+ * the default skin: another skin keeps its identity. The selectors are `:root:where(...)` and
+ * `.dark:where(...)`, the same weight as theme.css's `:root` and `.dark`, so this file wins over
+ * theme.css by coming after it, and a customer's theme and the skins, which come after this file,
+ * still win over it.
+ *
+ * FINISH ROLES. `--bot` and the rest are set on any element marked `data-finish="<name>"`, light and
+ * dark. Outside a finish (Home, Inbox, another skin) they fall back to the scheme's own tokens, so a
+ * component that reads them draws something sensible anywhere.
+ */
+
+const ON = ":root:where([data-redesign]:not([data-skin]))";
+const ON_DARK = ".dark:where([data-redesign]:not([data-skin]))";
+
+/** A finish's value for a role: a dotted path into its paint, with the design's own fallbacks. */
+function roleValue(paint: FinishPaint, field: string): string {
+  if (field === "onSelected") return paint.onSelected ?? paint.badge;
+  if (field === "stroke") return paint.stroke ?? "transparent";
+  if (field === "edge") return paint.edge ?? "transparent";
+  const [head, tail] = field.split(".") as [keyof FinishPaint, string?];
+  const value = paint[head];
+  if (tail) return (value as unknown as Record<string, string>)[tail] as string;
+  return value as string;
+}
+
+/**
+ * A quick reply under the pointer: the badge at 25% over the message box's face in light, 30% in
+ * dark, as the design mixes it.
+ */
+const CHOICE_HOVER: Record<Mode, string> = { light: "25%", dark: "30%" };
+
+/**
+ * The Bot's colour as small text (a row's flag, the driver bar's Review): its badge with the OKLCH
+ * lightness held at most 0.455 in light and at least 0.79 in dark, hue and chroma kept, as the design
+ * clamps it. Worked out here rather than with `oklch(from …)` in the page, so every browser draws it.
+ */
+export function signalText(badge: string, mode: Mode): string {
+  const { l, c, h } = rgbToOklch(hexToRgb(badge));
+  const clamped = mode === "light" ? Math.min(l, 0.455) : Math.max(l, 0.79);
+  const round = (value: number, places: number) =>
+    Number(value.toFixed(places)).toString();
+  return `oklch(${round(clamped, 4)} ${round(c, 4)} ${round(h, 2)})`;
+}
+
+function finishLines(paint: FinishPaint, mode: Mode, indent: string) {
+  return [
+    ...Object.entries(FINISH_ROLES).map(
+      ([role, field]) => `${indent}--${role}: ${roleValue(paint, field)};`,
+    ),
+    `${indent}--bot-choice-hover: color-mix(in srgb, ${paint.badge} ${CHOICE_HOVER[mode]}, ${ADDED["composer-face"]?.[mode]});`,
+    `${indent}--bot-signal: ${signalText(paint.badge, mode)};`,
+  ];
+}
+
+function pairs(source: Record<string, Record<Mode, string>>, mode: Mode) {
+  return Object.entries(source).map(
+    ([name, value]) => `  --${name}: ${value[mode]};`,
+  );
+}
+
+export function redesignStylesheet() {
+  const dark = (selector: string) =>
+    `${selector}:is(.dark *, [data-color-scheme="dark"], [data-color-scheme="dark"] *):not([data-color-scheme="light"], [data-color-scheme="light"] *)`;
+  const finishes = FINISHES.flatMap((finish) => {
+    const selector = `${ON} [data-finish="${finish.name}"], ${ON}[data-finish="${finish.name}"]`;
+    const darkSelector = `${dark(`${ON} [data-finish="${finish.name}"]`)}, ${ON_DARK}[data-finish="${finish.name}"]`;
+    return [
+      `${selector} {`,
+      ...finishLines(finish.light, "light", "  "),
+      "}",
+      `${darkSelector} {`,
+      ...finishLines(finish.dark, "dark", "  "),
+      "}",
+    ];
+  });
+
+  return `/* Written by \`bun run tokens:generate\` from tokens/src/redesign.ts and tokens/src/finishes.ts. Don't edit it: change those. */
+
+/*
+ * First, and so beneath what follows at the same weight: outside a finish, and outside the new
+ * design, a finish's roles are the scheme's own tokens (the focus indigo for the Bot's colour, which
+ * Home and Inbox are drawn in, today's selected row, the main action's fill), and the glass is solid.
+ */
+:root {
+  --bot: var(--ring);
+  --bot-accent: var(--ring);
+  --bot-selected: var(--sidebar-accent);
+  --bot-marker: var(--ring);
+  --bot-message: var(--muted);
+  --bot-action: var(--primary);
+  --bot-action-ink: var(--primary-foreground);
+  --bot-stroke: transparent;
+  --bot-edge: transparent;
+  --bot-idle: var(--muted);
+  --bot-idle-ink: var(--muted-foreground);
+  --bot-ready: var(--primary);
+  --bot-ready-ink: var(--primary-foreground);
+  --bot-choice: var(--secondary);
+  --bot-choice-ink: var(--secondary-foreground);
+  --bot-choice-edge: var(--border);
+  --bot-choice-hover: var(--muted);
+  --bot-signal: var(--ring);
+  --soft: var(--muted-foreground);
+  --rail: var(--sidebar);
+  --enabled: var(--primary);
+  --composer-face: var(--card);
+  --glass-base: var(--popover);
+  --glass-light: transparent;
+  --glass-edge: var(--border);
+  --draft-edge: var(--border);
+  --float-tint: var(--card);
+  --float-rim: transparent;
+  --saturation: 100%;
+${pairs(SHADOWS, "light")
+  .map((line) => line.replace("  --", "  --elevation-"))
+  .join("\n")}
+}
+
+/*
+ * The new design's surfaces, glass and shadows, under \`data-redesign\` in the default skin only
+ * (tokens/src/redesign-css.ts says why the selectors are written this way).
+ */
+${ON} {
+${pairs(SURFACES, "light").join("\n")}
+${pairs(ADDED, "light").join("\n")}
+${pairs(SHADOWS, "light")
+  .map((line) => line.replace("  --", "  --elevation-"))
+  .join("\n")}
+  /* Every rectilinear corner is 3px: rows, action fills, menus, panels (theme.css's scales). */
+  --radius: ${RADII.base};
+  --radius-sm-scale: 1;
+  --radius-md-scale: 1;
+  --radius-xl-scale: 1;
+  --radius-2xl-scale: 1;
+  --radius-3xl-scale: 1;
+  --radius-4xl-scale: 1;
+}
+
+${ON_DARK} {
+${pairs(SURFACES, "dark").join("\n")}
+${pairs(ADDED, "dark").join("\n")}
+${pairs(SHADOWS, "dark")
+  .map((line) => line.replace("  --", "  --elevation-"))
+  .join("\n")}
+}
+
+/* The body's type: 14px/1.42, tracked in slightly, as the design sets it. */
+${ON} body {
+  font-size: var(--text-body);
+  line-height: var(--text-body--line-height);
+  letter-spacing: var(--text-body--letter-spacing);
+  -webkit-font-smoothing: antialiased;
+}
+
+/* The phone layout, one name for both of its conditions: \`phone:rounded-composer-phone\`. */
+@custom-variant phone {
+  @media ${PHONE} {
+    @slot;
+  }
+}
+
+/* Selected text is the Bot's colour at 25% over the canvas, in its finish (the focus indigo outside one). */
+${ON} ::selection {
+  background: color-mix(in srgb, var(--bot) 25%, var(--background));
+  color: var(--foreground);
+}
+
+/* The 16 finishes. */
+${finishes.join("\n")}
+
+@theme inline {
+${[...Object.keys(FINISH_ROLES), "bot-choice-hover", "bot-signal"]
+  .map((role) => `  --color-${role}: var(--${role});`)
+  .join("\n")}
+${Object.keys(ADDED)
+  .filter((name) => name !== "saturation")
+  .map((name) => `  --color-${name}: var(--${name});`)
+  .join("\n")}
+${Object.keys(SHADOWS)
+  .map((name) => `  --shadow-${name}: var(--elevation-${name});`)
+  .join("\n")}
+}
+
+@theme {
+${Object.entries(RADII)
+  .filter(([name]) => name !== "base")
+  .map(([name, value]) => `  --radius-${name}: ${value};`)
+  .join("\n")}
+${Object.entries(TYPE)
+  .map(([name, value]) => `  --text-${name}: ${value};`)
+  .join("\n")}
+}
+`;
+}
