@@ -113,7 +113,12 @@ function Rows({ names }: { names: string[] }) {
   return (
     <div>
       {names.map((name) => (
-        <button className="side-panel-row" id={`row-${name}`} key={name} type="button">
+        <button
+          className="side-panel-row"
+          id={`row-${name}`}
+          key={name}
+          type="button"
+        >
           {name}
         </button>
       ))}
@@ -125,12 +130,18 @@ function Settings() {
   const panel = useSidePanel();
   return (
     <div>
-      <Rows names={["Setup", "Memory", "Connectors", "Computer", "Approvals"]} />
+      <Rows
+        names={["Setup", "Memory", "Connectors", "Computer", "Approvals"]}
+      />
       <button
         className="side-panel-row"
         id="row-skills"
         onClick={() =>
-          panel.open(place("skills"), "Skills", <Rows names={["Summarize", "Draft update"]} />)
+          panel.open(
+            place("skills"),
+            "Skills",
+            <Rows names={["Summarize", "Draft update"]} />,
+          )
         }
         type="button"
       >
@@ -146,7 +157,9 @@ function Page() {
     <main className="p-16">
       <button
         id="open-panel"
-        onClick={() => panel.open(place("settings"), "Bot settings", <Settings />)}
+        onClick={() =>
+          panel.open(place("settings"), "Bot settings", <Settings />)
+        }
         type="button"
       >
         Open settings
@@ -158,7 +171,11 @@ function Page() {
 const frameRoot = createRootRoute({ component: RedesignFrame });
 const frameRouter = createRouter({
   routeTree: frameRoot.addChildren([
-    createRoute({ getParentRoute: () => frameRoot, path: "/", component: Page }),
+    createRoute({
+      getParentRoute: () => frameRoot,
+      path: "/",
+      component: Page,
+    }),
   ]),
 });
 

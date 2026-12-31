@@ -175,26 +175,42 @@ const PHONE = { width: 390, height: 844 };
 
 /** An element's box and the computed values the design measures. */
 async function measure(page: Page, selector: string) {
-  return page.locator(selector).first().evaluate((element) => {
-    const box = element.getBoundingClientRect();
-    const css = getComputedStyle(element);
-    return {
-      x: box.x,
-      y: box.y,
-      w: box.width,
-      h: box.height,
-      size: Number.parseFloat(css.fontSize),
-      weight: Number(css.fontWeight),
-      padTop: Number.parseFloat(css.paddingTop),
-      padLeft: Number.parseFloat(css.paddingLeft),
-      padRight: Number.parseFloat(css.paddingRight),
-      gap: Number.parseFloat(css.columnGap),
-    };
-  });
+  return page
+    .locator(selector)
+    .first()
+    .evaluate((element) => {
+      const box = element.getBoundingClientRect();
+      const css = getComputedStyle(element);
+      return {
+        x: box.x,
+        y: box.y,
+        w: box.width,
+        h: box.height,
+        size: Number.parseFloat(css.fontSize),
+        weight: Number(css.fontWeight),
+        padTop: Number.parseFloat(css.paddingTop),
+        padLeft: Number.parseFloat(css.paddingLeft),
+        padRight: Number.parseFloat(css.paddingRight),
+        gap: Number.parseFloat(css.columnGap),
+      };
+    });
 }
 
 const near = (actual: number, expected: number) =>
   expect(Math.abs(actual - expected)).toBeLessThan(1);
+
+/**
+ * Whether the panel is what a person sees at its title, and not something over it (the sheet's
+ * blurred backdrop once drew over the panel, and every box still measured right).
+ */
+async function panelOnTop(page: Page) {
+  const top = await page.locator("#side-panel-title").evaluate((title) => {
+    const box = title.getBoundingClientRect();
+    const hit = document.elementFromPoint(box.x + 4, box.y + box.height / 2);
+    return !!hit && !!document.getElementById("side-panel")?.contains(hit);
+  });
+  expect(top).toBe(true);
+}
 
 async function save(page: Page, name: string) {
   if (!shots) return;
@@ -203,7 +219,8 @@ async function save(page: Page, name: string) {
 }
 
 const toggle = (page: Page) => page.locator("#shell-rails-toggle");
-const isMac = (page: Page) => page.evaluate(() => /Mac|iPhone|iPad/.test(navigator.platform));
+const isMac = (page: Page) =>
+  page.evaluate(() => /Mac|iPhone|iPad/.test(navigator.platform));
 async function press(page: Page, keys: string) {
   const mod = (await isMac(page)) ? "Meta" : "Control";
   await page.keyboard.press(keys.replace("Mod", mod));
@@ -227,26 +244,42 @@ describe.skipIf(!asked)("the new design's frame", () => {
           near(button.w, want.toggle.w);
           near(button.h, want.toggle.h);
           expect(await toggle(page).getAttribute("aria-expanded")).toBe("true");
-          expect(await toggle(page).getAttribute("aria-label")).toBe("Hide subthreads");
+          expect(await toggle(page).getAttribute("aria-label")).toBe(
+            "Hide subthreads",
+          );
 
           // Mod+B hides the list and keeps the Bot rail.
           // The list's wrapper draws no box of its own, so it is its `hidden` that says.
           const listHidden = () =>
-            page.locator("#shell-subthreads").evaluate((el) => (el as HTMLElement).hidden);
+            page
+              .locator("#shell-subthreads")
+              .evaluate((el) => (el as HTMLElement).hidden);
           await press(page, "Mod+b");
           expect(await listHidden()).toBe(true);
-          expect(await page.locator("#shell-rails").evaluate((el) => getComputedStyle(el).display)).toBe("flex");
-          expect(await toggle(page).getAttribute("aria-expanded")).toBe("false");
-          expect(await toggle(page).getAttribute("aria-label")).toBe("Show subthreads");
+          expect(
+            await page
+              .locator("#shell-rails")
+              .evaluate((el) => getComputedStyle(el).display),
+          ).toBe("flex");
+          expect(await toggle(page).getAttribute("aria-expanded")).toBe(
+            "false",
+          );
+          expect(await toggle(page).getAttribute("aria-label")).toBe(
+            "Show subthreads",
+          );
           await press(page, "Mod+b");
           expect(await listHidden()).toBe(false);
 
           // Shift+Mod+B: focus mode hides both; again brings them back.
           const railsDisplay = () =>
-            page.locator("#shell-rails").evaluate((el) => getComputedStyle(el).display);
+            page
+              .locator("#shell-rails")
+              .evaluate((el) => getComputedStyle(el).display);
           await press(page, "Shift+Mod+b");
           expect(await railsDisplay()).toBe("none");
-          expect(await toggle(page).getAttribute("aria-label")).toBe("Exit focus mode");
+          expect(await toggle(page).getAttribute("aria-label")).toBe(
+            "Exit focus mode",
+          );
           await press(page, "Shift+Mod+b");
           expect(await railsDisplay()).toBe("flex");
           expect(await toggle(page).getAttribute("aria-expanded")).toBe("true");
@@ -274,8 +307,13 @@ describe.skipIf(!asked)("the new design's frame", () => {
           near(row.padLeft, want.row.padLeft);
           near(row.gap, want.row.gap);
           // The title has focus, so a screen reader starts at the panel's name.
-          expect(await page.evaluate(() => document.activeElement?.id)).toBe("side-panel-title");
-          expect(await panel.getByRole("button", { name: "Back" }).count()).toBe(0);
+          expect(await page.evaluate(() => document.activeElement?.id)).toBe(
+            "side-panel-title",
+          );
+          expect(
+            await panel.getByRole("button", { name: "Back" }).count(),
+          ).toBe(0);
+          await panelOnTop(page);
           await save(page, `panel-desktop-${theme}-${engine}`);
 
           // A panel opened from inside it has Back, which returns to it with focus where it was.
@@ -284,13 +322,20 @@ describe.skipIf(!asked)("the new design's frame", () => {
           const back = page.getByRole("button", { name: "Back" });
           expect(await back.getAttribute("data-panel-back")).toBe("");
           await back.click();
-          await page.getByRole("complementary", { name: "Bot settings" }).waitFor();
-          expect(await page.evaluate(() => document.activeElement?.id)).toBe("row-skills");
+          await page
+            .getByRole("complementary", { name: "Bot settings" })
+            .waitFor();
+          expect(await page.evaluate(() => document.activeElement?.id)).toBe(
+            "row-skills",
+          );
 
           // The grip: a click makes it 48% of the window, ← and → move 32px, a click again goes back.
           const grip = page.getByRole("button", { name: "Toggle wider panel" });
           await grip.click();
-          near((await measure(page, "#side-panel")).w, DESKTOP.width * geometry.grip.wide);
+          near(
+            (await measure(page, "#side-panel")).w,
+            DESKTOP.width * geometry.grip.wide,
+          );
           await grip.press("ArrowRight");
           near(
             (await measure(page, "#side-panel")).w,
@@ -303,7 +348,9 @@ describe.skipIf(!asked)("the new design's frame", () => {
           await page.locator("#side-panel-title").focus();
           await page.keyboard.press("Escape");
           await panel.waitFor({ state: "detached" });
-          await page.waitForFunction(() => document.activeElement?.id === "open-panel");
+          await page.waitForFunction(
+            () => document.activeElement?.id === "open-panel",
+          );
         } finally {
           await page.close();
         }
@@ -322,6 +369,7 @@ describe.skipIf(!asked)("the new design's frame", () => {
           const box = await measure(page, "#side-panel");
           near(box.w, geometry.compactPanel.w);
           near(box.x, NARROW.width - geometry.compactPanel.w);
+          await panelOnTop(page);
           await save(page, `panel-narrow-${theme}-${engine}`);
           await page.keyboard.press("Escape");
           await panel.waitFor({ state: "detached" });
@@ -346,13 +394,23 @@ describe.skipIf(!asked)("the new design's frame", () => {
 
           await toggle(page).click();
           await page.locator("#shell-rails[data-overlay]").waitFor();
-          expect(await page.locator(".shell-main").evaluate((el) => (el as HTMLElement).inert)).toBe(true);
+          expect(
+            await page
+              .locator(".shell-main")
+              .evaluate((el) => (el as HTMLElement).inert),
+          ).toBe(true);
           await page.keyboard.press("Escape");
           await page.locator("#shell-rails").waitFor({ state: "hidden" });
-          expect(await page.locator(".shell-main").evaluate((el) => (el as HTMLElement).inert)).toBe(false);
+          expect(
+            await page
+              .locator(".shell-main")
+              .evaluate((el) => (el as HTMLElement).inert),
+          ).toBe(false);
 
           await page.locator("#open-panel").click();
-          const panel = page.getByRole(want.panel.role as "dialog", { name: "Bot settings" });
+          const panel = page.getByRole(want.panel.role as "dialog", {
+            name: "Bot settings",
+          });
           await panel.waitFor();
           await style(page);
           const box = await measure(page, "#side-panel");
@@ -366,6 +424,7 @@ describe.skipIf(!asked)("the new design's frame", () => {
           near(title.size, want.title.size);
           const row = await measure(page, "#row-Setup");
           near(row.size, want.row.size);
+          await panelOnTop(page);
           await save(page, `panel-phone-${theme}-${engine}`);
         } finally {
           await page.close();
@@ -375,13 +434,20 @@ describe.skipIf(!asked)("the new design's frame", () => {
 
   for (const engine of ["chromium", "webkit"] as const)
     test(`the switch: without the new design the app draws today's frame and lists no focus mode; with it, the new frame, in ${engine}`, async () => {
-      const off = await open(engine, "/settings?frame=app&redesign=0", "light", DESKTOP);
+      const off = await open(
+        engine,
+        "/settings?frame=app&redesign=0",
+        "light",
+        DESKTOP,
+      );
       try {
         await off.locator('[data-hotkey="command-menu"]').waitFor();
         expect(await off.locator('[data-hotkey="focus-mode"]').count()).toBe(0);
-        expect(await off.evaluate(() => "redesign" in document.documentElement.dataset)).toBe(
-          false,
-        );
+        expect(
+          await off.evaluate(
+            () => "redesign" in document.documentElement.dataset,
+          ),
+        ).toBe(false);
         await off.goto(`${ORIGIN}/bots?frame=app&redesign=0`);
         await off.locator("[data-slot=strip-item]").first().waitFor();
         expect(await off.locator(".redesign-shell").count()).toBe(0);
@@ -393,7 +459,11 @@ describe.skipIf(!asked)("the new design's frame", () => {
         await on.locator('[data-hotkey="focus-mode"]').waitFor();
         await on.goto(`${ORIGIN}/bots?frame=app`);
         await on.locator(".redesign-shell").waitFor();
-        expect(await on.evaluate(() => "redesign" in document.documentElement.dataset)).toBe(true);
+        expect(
+          await on.evaluate(
+            () => "redesign" in document.documentElement.dataset,
+          ),
+        ).toBe(true);
         expect(await on.locator("[data-slot=strip-item]").count()).toBe(0);
       } finally {
         await on.close();

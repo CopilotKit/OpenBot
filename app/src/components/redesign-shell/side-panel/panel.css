@@ -56,8 +56,6 @@
 
 :root[data-redesign] .side-panel {
   --side-panel-bar: var(--shell-bar, 56px);
-  position: relative;
-  z-index: 4;
   display: flex;
   flex: none;
   flex-direction: column;
@@ -70,6 +68,16 @@
   border-left: 1px solid var(--border);
   font-size: var(--text-body);
   line-height: var(--text-body--line-height);
+}
+
+/*
+ * Beside the page, it sits above the page's own layers. Over the page, the sheet keeps the
+ * primitive's stacking, above its backdrop: a lower layer here put the panel under the backdrop's
+ * blur.
+ */
+:root[data-redesign] .side-panel:not([data-compact]) {
+  position: relative;
+  z-index: 4;
 }
 
 /* Below 1,120px: over the page, from the right edge, on the sheet's own backdrop. */
@@ -212,7 +220,10 @@
   color: var(--foreground);
 }
 
-:root[data-redesign] .side-panel[data-phone] .side-panel-head > button:first-child {
+:root[data-redesign]
+  .side-panel[data-phone]
+  .side-panel-head
+  > button:first-child {
   margin-left: 0;
 }
 
