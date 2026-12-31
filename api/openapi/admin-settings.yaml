@@ -2020,6 +2020,12 @@ components:
             artifact's source naming the message that made it. Absent from a
             server older than it, which refuses q with botId and lists every
             artifact for botId.
+        fileSearch:
+          type: boolean
+          description: >-
+            Whether searchConversationFiles answers: the files and artifacts
+            of every conversation the caller is in, found by their names.
+            Absent from a server older than it, which doesn't serve it.
         listEntryChanges:
           type: boolean
           description: >-
