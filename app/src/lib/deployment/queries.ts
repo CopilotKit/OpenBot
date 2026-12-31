@@ -315,6 +315,13 @@ export type DeploymentCapabilities = {
    */
   conversationFiles?: boolean;
   /**
+   * Whether this OpenBot says, before an admin locks the organization's apps down, how many Bots
+   * would lose which apps (`appsLockDownPreview`, previewAppsLockDown), and takes them off those
+   * Bots when it locks down. False from a server that doesn't say: there the dialog asks for no
+   * count, because none is taken back there either.
+   */
+  appsLockDownPreview?: boolean;
+  /**
    * The event sources whose events this OpenBot matches to a goal's subscriptions
    * (`goalEventSources`): all New routine offers under "When something happens", and the ones a
    * goal's Events say start it. A server that doesn't say matches GitHub's alone, as every server
@@ -826,6 +833,7 @@ export function deploymentCapabilitiesQueryOptions() {
           body.partialComponentDraftChanges === true,
         conversationSearchWords: body.conversationSearchWords === true,
         conversationFiles: body.conversationFiles === true,
+        appsLockDownPreview: body.appsLockDownPreview === true,
         goalEventSources: Array.isArray(body.goalEventSources)
           ? body.goalEventSources.filter(
               (source): source is string => typeof source === "string",
@@ -992,6 +1000,17 @@ export function useChangesConversationBots(): boolean {
 export function useOffersConversationFiles(): boolean {
   const capabilities = useQuery(deploymentCapabilitiesQueryOptions());
   return capabilities.data?.conversationFiles === true;
+}
+
+/**
+ * Whether locking apps down here says first how many Bots lose which apps (`appsLockDownPreview`):
+ * true once the server has said so, false from a server that doesn't, and `undefined` while the
+ * answer is on its way, so the dialog never confirms before it knows whether a count is owed.
+ */
+export function useOffersAppsLockDownPreview(): boolean | undefined {
+  const capabilities = useQuery(deploymentCapabilitiesQueryOptions());
+  if (capabilities.isPending) return undefined;
+  return capabilities.data?.appsLockDownPreview === true;
 }
 
 export function useConversationSearchWords(): boolean {

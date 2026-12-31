@@ -5,6 +5,7 @@ import {
 } from "@/lib/api/generated/capabilities/capabilities";
 import { getCheckInUsage } from "@/lib/api/generated/check-ins/check-ins";
 import type {
+  AppsLockDownPreview,
   AppsSetting,
   WindowsAllowlist,
   NetworkPolicy as ApiNetworkPolicy,
@@ -27,6 +28,7 @@ import {
   getModelUsage,
   getOrganizationSettings,
   listComputerActions,
+  previewAppsLockDown,
 } from "@/lib/api/generated/organization-settings/organization-settings";
 import { idempotencyKey, organizationId } from "@/lib/api/request";
 
@@ -179,6 +181,8 @@ export const enterpriseKeys = {
     ["enterprise", "network-replay", candidate] as const,
   computerMode: () => ["enterprise", "computer-mode"] as const,
   appsSetting: () => ["enterprise", "apps-setting"] as const,
+  appsLockDownPreview: () =>
+    ["enterprise", "apps-lock-down-preview"] as const,
   windowsAllowlist: () => ["enterprise", "windows-allowlist"] as const,
 };
 
@@ -212,6 +216,28 @@ export function appsSettingQueryOptions() {
         signal,
         fallback: "Couldn't load how connectors are given.",
       }),
+  });
+}
+
+/**
+ * What locking the organization's apps down would take back: how many Bots lose an app their owner
+ * may no longer give, and which apps. Only an admin may ask, and only where the deployment says
+ * `appsLockDownPreview`.
+ *
+ * NEVER A STALE COUNT. The admin confirms on it, and Bots and grants change between one look and the
+ * next. So it is asked afresh every time it is shown (`staleTime: 0`) and dropped as soon as nothing
+ * shows it (`gcTime: 0`): reopening the dialog never draws the count from the last time.
+ */
+export function appsLockDownPreviewQueryOptions() {
+  return queryOptions({
+    queryKey: enterpriseKeys.appsLockDownPreview(),
+    queryFn: ({ signal }): Promise<AppsLockDownPreview> =>
+      previewAppsLockDown(organizationId(), {
+        signal,
+        fallback: "Couldn't load which Bots would lose access.",
+      }),
+    staleTime: 0,
+    gcTime: 0,
   });
 }
 
