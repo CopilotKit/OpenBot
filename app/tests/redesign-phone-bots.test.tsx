@@ -305,7 +305,8 @@ describe.skipIf(!asked)("the phone's Bots list", () => {
         await page.mouse.down();
         await page.mouse.move(x, y + 70, { steps: 12 });
         await page.mouse.move(x, y + 150, { steps: 12 });
-        await page.waitForTimeout(300);
+        // The carried row marks its place once the drag has settled on one.
+        await page.locator("[data-placing]").waitFor({ state: "attached" });
         await page.mouse.up();
         await page.waitForFunction(
           () => (window as unknown as { sent: unknown[] }).sent.length > 0,
@@ -378,7 +379,7 @@ describe.skipIf(!asked)("the phone's Bots list", () => {
         const page = await open("chromium", theme);
         try {
           await ready(page);
-          await page.waitForTimeout(400);
+          await still(page);
           if (shots) {
             mkdirSync(shots, { recursive: true });
             await page.screenshot({
