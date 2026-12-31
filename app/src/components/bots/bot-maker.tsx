@@ -380,9 +380,8 @@ function MakerFlow({
   const [verified, setVerified] = useState<{ endpoint: string; key: string }>();
   const [connectError, setConnectError] = useState<Failure>();
   const [checking, setChecking] = useState(false);
-  const [visibility, setVisibility] = useState<Visibility>(() =>
-    copyFrom?.visibility === "public" ? "public" : "private",
-  );
+  // Every new Bot starts private, a copy too: who may use it is chosen for the copy, never inherited.
+  const [visibility, setVisibility] = useState<Visibility>("private");
   /** Every app starts off (David's call): the person turns on what this Bot may use. */
   const [given, setGiven] = useState<Set<string>>(
     () => new Set([ALWAYS_ON_APP]),

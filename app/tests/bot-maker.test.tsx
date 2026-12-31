@@ -146,6 +146,9 @@ beforeEach(() => {
           botOf("agent_copy", `${source.name} (copy)`, {
             roleDescription: source.roleDescription,
             avatarSeed: "agent_copy",
+            // Carried over as the source has them, so the test sees what the dialog changes.
+            visibility: source.visibility,
+            isolated: source.isolated,
           }),
           201,
         );
@@ -354,6 +357,7 @@ test("a duplicate is named as a copy, made by the server, then changed to what t
   const source = botOf("agent_src", "Expense Review", {
     roleDescription: "Check receipts.",
     finish: "teal",
+    visibility: "public",
   });
   listed = [source, botOf("agent_2", "expense review copy")];
   giveable = [
@@ -401,6 +405,8 @@ test("a duplicate is named as a copy, made by the server, then changed to what t
   expect(changes).toHaveLength(1);
   expect(changes[0]?.body.name).toBe("Expense Review copy 2");
   expect(changes[0]?.body.finish).toBe("teal");
+  // Shared with the organization, the source; the copy starts private.
+  expect(changes[0]?.body.visibility).toBe("private");
 });
 
 test("a Bot made opens its main chat, and its page when the chat can't open", async () => {

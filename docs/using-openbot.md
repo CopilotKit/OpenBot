@@ -240,6 +240,14 @@ top are the Bot's orb, its name and what it does. Under them:
   **Activity** each say what the Bot has, and open it.
 - **Setup**, **Computer**, **Approvals**, **Sharing** and **Notifications** say how the Bot is set
   up, and open the page that changes each.
+- **Plugins**, **Memory**, **Skills**, **Activity**, **Setup**, **Approvals**, **Sharing** and
+  **Notifications** open their page in the panel itself. **Back**, at the top of the panel, returns
+  to Bot settings. Routines, Proactivity, Artifacts, Computer and Explore Bots open their own page.
+- **Notifications** sets how much of the Bot's work reaches you: everything, only when it needs
+  you, or nothing but badges. Under it are where updates go for every Bot, and the places outside
+  OpenBot where you can continue a conversation with the Bot.
+- **Approvals** has your rules for this Bot, **Approval mode** for every Bot, and **Connector
+  actions**, which opens Plugins.
 - **Hide from my list** takes the Bot off your list of Bots, and **Show in my list** brings it back.
   **Explore Bots** opens every Bot you can use.
 
@@ -261,7 +269,9 @@ outside OpenBot can't be copied this way.
 **Setup** also shows the Bot's instructions, **Edit setup** for its name, title and instructions,
 its default model (or the agent it's connected to), who it's shared with, and, if you may change
 it, the **Isolated computer** switch: the Bot gets a computer of its own, at extra cost, and
-everybody who uses it shares that computer's files and sign-ins.
+everybody who uses it shares that computer's files and sign-ins. Edit setup, the default model, the
+connected agent and Sharing each open in the panel too, and Back returns to Setup. A new default
+model is saved with **Save**, and Setup comes back.
 
 You can also ask a Bot to do these: "draw Scout in Gold" or "duplicate Scout". It asks before it
 changes anything.

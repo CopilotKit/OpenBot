@@ -268,6 +268,39 @@ describe.skipIf(!asked)("Bot settings in the side panel", () => {
             await page.locator('.bot-settings[data-page="setup"]').waitFor();
             await style(page);
             await save(page, `bot-setup-${device}-${theme}-${engine}`);
+
+            // Skills, in the panel: today's section of the Bot's page in the design's rows.
+            await page.getByRole("button", { name: "Back" }).click();
+            await page.getByRole("button", { name: /^Skills/ }).click();
+            await page.getByText("Churn check").waitFor();
+            await style(page);
+            const skill = await measure(
+              page,
+              '.bot-settings[data-page="skills"] .bot-settings-section [data-slot="item"]',
+            );
+            // A title with a line under it: at least the design's 60px, padded and cornered as every row.
+            expect(skill.h).toBeGreaterThanOrEqual(60);
+            near(skill.padTop, want.row.padTop);
+            near(skill.padLeft, want.row.padLeft);
+            near(skill.gap, want.row.gap);
+            near(skill.radius, want.row.radius);
+            expect(skill.ruleTop).toBe(0);
+            const label = await measure(
+              page,
+              '.bot-settings[data-page="skills"] [data-slot="page-section-title"]',
+            );
+            near(label.size, 13);
+            expect(label.weight).toBe(530);
+            await save(page, `bot-skills-${device}-${theme}-${engine}`);
+
+            // Notifications, in the panel.
+            await page.getByRole("button", { name: "Back" }).click();
+            await page.getByRole("button", { name: /^Notifications/ }).click();
+            await page
+              .locator('.bot-settings[data-page="reach"] select')
+              .waitFor();
+            await style(page);
+            await save(page, `bot-notifications-${device}-${theme}-${engine}`);
           } finally {
             await page.close();
           }
