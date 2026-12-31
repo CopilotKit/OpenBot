@@ -144,7 +144,13 @@ export function ConversationView({
   draftKey,
   composerOpening,
   starting = false,
+  finish,
 }: {
+  /**
+   * The Bot's finish (lib/finish.ts) for the new design: its Send, quick replies, caret and focus
+   * glow take their colour from it. Absent, the app's own colours.
+   */
+  finish?: string;
   messages: readonly Message[];
   threadId?: string;
   busy?: boolean;
@@ -1041,10 +1047,12 @@ export function ConversationView({
     // The whole conversation takes a dropped file, as the box does (`dropArea`).
     <div
       className="flex flex-col flex-1 min-h-0"
+      data-finish={finish}
       data-slot="conversation"
       ref={dropArea}
     >
-      <div className="flex flex-1 min-h-0">
+      {/* Under the new design's glass the transcript runs on under the box (message-box.css). */}
+      <div className="flex flex-1 min-h-0" data-slot="conversation-transcript">
         {/*
          * The commands and their names as one string, rather than the option objects.
          *
@@ -1159,6 +1167,7 @@ export function ConversationView({
           {...(commands ? { commands } : {})}
           className="relative w-full mt-auto"
           compact
+          glass="conversation"
           voiceCall={voiceCall}
           disabled={disabled}
           {...(onSendHeld ? { onSendHeld } : {})}
