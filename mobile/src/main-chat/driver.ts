@@ -47,6 +47,34 @@ export function composerLocked(chat: DrivenChat): boolean {
   return !chat.main && chat.driver === "bot";
 }
 
+/** A conversation as far as Take over cares: whether it is a subthread, and who drives it. */
+export type Drivable = {
+  id: string;
+  originConversationId?: string | null;
+  driver?: ConversationDriver | string;
+};
+
+/**
+ * Whether the dock offers Take over beside a request raised in `conversationId`, on the screen of
+ * `here`: only in a subthread its Bot drives now. Never in a main chat itself, never in a run with no
+ * conversation, never where the person already drives, and never in a conversation this screen knows
+ * nothing about (`subthreads`: the main chat's own, as read). The web app's rule, held to it by
+ * tests/main-chat-parity.test.ts.
+ */
+export function offersTakeOver(
+  conversationId: string | null | undefined,
+  here: Drivable,
+  subthreads: readonly Drivable[],
+): boolean {
+  if (!conversationId) return false;
+  const at =
+    conversationId === here.id
+      ? here
+      : subthreads.find((row) => row.id === conversationId);
+  if (!at?.originConversationId) return false;
+  return at.driver === "bot";
+}
+
 /** Whether Hand back is offered: a subthread the person took over and still drives. */
 export function canHandBack(chat: DrivenChat): boolean {
   return !chat.main && chat.tookOver && chat.driver === "person";

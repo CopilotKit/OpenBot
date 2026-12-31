@@ -147,10 +147,10 @@ export function waitingBadge(waiting: number): string | null {
   return waiting > 99 ? "99+" : String(Math.floor(waiting));
 }
 
-/** What a screen reader says for a tab: its name, and how many need the person on the counting tab. */
+/** What a screen reader says for a tab: its name, and how many are for review on the counting tab. */
 export function tabSpoken(tab: Tab, waiting: number): string {
   return tab.counts && waiting > 0
-    ? `${tab.label}, ${waiting} need you`
+    ? `${tab.label}, ${waiting} for review`
     : tab.label;
 }
 

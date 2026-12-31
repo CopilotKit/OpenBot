@@ -1,6 +1,7 @@
 import { memo, type ReactNode } from "react";
 import { View } from "react-native";
 import type { TablerIcon } from "../icons";
+import { useRedesignColors } from "../use-redesign-colors";
 import { BotMarkdown } from "./bot-markdown";
 import { BotOrb } from "./bot-orb";
 import { cn } from "./cn";
@@ -126,10 +127,12 @@ export const MessageDay = memo(function MessageDay({
 }: {
   label: string;
 }) {
+  // The design's soft words for a day where the new design's colours are; else the scheme's muted.
+  const soft = useRedesignColors()?.soft;
   return (
     <Text
       variant="caption"
-      tone="muted"
+      {...(soft ? { style: { color: soft } } : { tone: "muted" })}
       className="self-center py-2 font-medium"
       accessibilityRole="header"
     >

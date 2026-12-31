@@ -4,6 +4,7 @@
  * search for it ends, and days read in the person's zone, never the phone's.
  */
 import { describe, expect, test } from "bun:test";
+import { GALLERY_ENTRIES } from "../src/inbox/gallery-samples";
 import {
   bySpeed,
   canDismiss,
@@ -18,6 +19,7 @@ import {
   reviewVerb,
   rowMeta,
   searchTarget,
+  tabLines,
   tabTotal,
 } from "../src/inbox/inbox-model";
 import { unbreakable } from "../src/shared-copy/tool-name";
@@ -246,5 +248,53 @@ describe("what a row offers", () => {
     expect(
       requestFor({ kind: "item", sourceId: "ap1" }, requests),
     ).toBeUndefined();
+  });
+});
+
+describe("a tab's lines, built once for the screen and the gallery", () => {
+  /** A line as a person reads it: a subhead's words (Now with its dot), or an entry's title. */
+  const read = (lines: ReturnType<typeof tabLines>) =>
+    lines.map((line) =>
+      line.kind === "subhead"
+        ? `# ${line.text}${line.now ? " •" : ""}`
+        : line.kind === "entry"
+          ? line.entry.title
+          : `(${line.text})`,
+    );
+
+  test("For review: Now with its dot, then Today, each in the server's rank, then Later with the server's count", () => {
+    const list = [
+      entry({ id: "item:b", rank: 2, title: "B" }),
+      entry({ id: "item:n", rank: 9, title: "N", speed: "now" }),
+      entry({ id: "item:a", rank: 1, title: "A" }),
+      entry({
+        id: "item:l",
+        rank: 3,
+        title: "L",
+        later: { at: "2026-12-31T16:00:00Z" },
+      }),
+      entry({ id: "task:d", rank: 4, title: "D", state: "done" }),
+    ];
+    expect(
+      read(tabLines(list, "review", { loaded: true, laterCount: 4 })),
+    ).toEqual(["# Now •", "N", "# Today", "A", "B", "# Later · 4", "L"]);
+    expect(read(tabLines(list, "done", { loaded: true }))).toEqual(["D"]);
+    expect(read(tabLines(list, "progress", { loaded: true }))).toEqual([
+      "(Nothing in progress)",
+    ]);
+    // Not loaded yet: no empty line to flash.
+    expect(read(tabLines([], "review", { loaded: false }))).toEqual([]);
+  });
+
+  test("the gallery draws For review as the design captures it: Now, then Today, then Later", () => {
+    const kinds = tabLines(GALLERY_ENTRIES, "review", { loaded: true })
+      .filter((line) => line.kind === "subhead")
+      .map((line) => (line.kind === "subhead" ? line.text : ""));
+    expect(kinds).toEqual(["Now", "Today", "Later · 1"]);
+    expect(
+      tabLines(GALLERY_ENTRIES, "done", { loaded: true }).map(
+        (line) => line.kind,
+      ),
+    ).toEqual(["entry"]);
   });
 });

@@ -56,6 +56,7 @@ import {
 } from "./drag-maths";
 import { type GroupChoice, GroupHeading } from "./group-heading";
 import { type OrderRow, type RailDrop, TOP, type TopUnit } from "./rail-order";
+import { AFTER_GROUP, GUTTER, LIST_TOP, RULE_INSET } from "./row-geometry";
 
 /**
  * The Bots tab's list in the new design: the person's Bots in their own order, with their groups, and the grips that
@@ -514,7 +515,13 @@ export function BotsList(props: BotsListProps) {
         >
           {props.header}
           {rows.length === 0 ? props.empty : null}
-          <View>
+          {/* The design's page body: rows 8 in from each side and 4 down, the rule and the line placed within it. */}
+          <View
+            style={{
+              marginHorizontal: GUTTER,
+              marginTop: rows.length ? LIST_TOP : 0,
+            }}
+          >
             {rows.map((row, i) => (
               <ListRow
                 key={row.key}
@@ -715,7 +722,9 @@ function ListRow({
     <Animated.View
       style={[
         held,
-        row.kind === "bot" && row.afterGroup ? { marginTop: 13 } : undefined,
+        row.kind === "bot" && row.afterGroup
+          ? { marginTop: AFTER_GROUP }
+          : undefined,
       ]}
       onLayout={(event) => {
         const { y, height } = event.nativeEvent.layout;
@@ -726,7 +735,7 @@ function ListRow({
         <View
           pointerEvents="none"
           className="absolute h-px bg-border"
-          style={{ top: -8, left: 9, right: 9 }}
+          style={{ top: -8, left: RULE_INSET, right: RULE_INSET }}
         />
       ) : null}
       {row.kind === "heading" ? (

@@ -401,14 +401,16 @@ test("a mention draws a count on the shared row, and reading it clears the count
 
   // A colleague @mentions the reader: the frame carries the count, the row is bold with a 1.
   said(SHARED, 0.05, { personId: "maya", mentionsReader: true });
-  await waitFor(() => expect(mentionBadge(container)?.dataset.count).toBe("1"));
+  await waitFor(() =>
+    expect(mentionBadge(container)?.dataset.mentions).toBe("1"),
+  );
   expect(sharedButton(container)?.classList.contains("is-unread")).toBe(true);
   // Still no Bot's count moves: a mention is the person's, not a Bot's.
   expect(botUnread(container, OPS)).toBe(opsCount);
 
   // A plain message after it keeps the count the reader hasn't read yet.
   said(SHARED, 0.04, { personId: "theo" });
-  expect(mentionBadge(container)?.dataset.count).toBe("1");
+  expect(mentionBadge(container)?.dataset.mentions).toBe("1");
 
   // Opening it marks it read: the count goes from the list held at once, without reading it again.
   const reads = listReads;

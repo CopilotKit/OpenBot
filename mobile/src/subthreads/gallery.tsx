@@ -3,9 +3,10 @@ import { useColorScheme, View } from "react-native";
 import { useSharedValue } from "react-native-reanimated";
 import type { ConversationSummary } from "../api/generated/model";
 import { botFinish, finishPaint } from "../bot-finish";
+import { rowPaint } from "./paint";
 import { NoHits, SectionHeading, SortablePin, UndoToast } from "./parts";
 import { type RowActions, SubthreadListRow } from "./row";
-import { type DriverFilter, DRIVER_FILTER_EMPTY, listRow } from "./sections";
+import { DRIVER_FILTER_EMPTY, type DriverFilter, listRow } from "./sections";
 
 /** A subthread as listConversations sends it, for the gallery. */
 function sample(
@@ -42,15 +43,22 @@ const noop: RowActions = {
 };
 
 /**
- * The Subthreads tab's parts in the new design's states, for the dev gallery: sections and their fold, the driver
- * filter, a pinned row with its grip, rows waiting on the person, unread and working, an archived match, the empty
- * filter's line, and the undo toast. Swipe a row to the left to reveal Pin.
+ * The Subthreads tab's parts in the new design's states, for the dev gallery. First the list as the design captures
+ * it: one pin (no grip: a single pin has nothing to sort past), a subthread waiting on a reply (its solid mark in its
+ * Bot's colour, its title at the normal weight because it is read), one waiting on an approval and unread (mark, dot
+ * and the heavier title), working and plain rows, an archived match. Then what the capture doesn't show: two pins,
+ * each with the grip that sorts it, the open one in its Bot's finish, and an open row in Marble with its inset edge.
+ * Then the empty filter's line and the undo toast. Swipe a row to the left to reveal Pin.
  */
 export function SubthreadsGallery() {
   const scheme = useColorScheme();
-  // A sample with no Bot record: the finish named like this seed.
-  const paint = finishPaint(botFinish("growth", null).finish, scheme);
-  const tint = { badge: paint.badge, selected: paint.selected };
+  const tint = rowPaint(finishPaint(botFinish("growth", null).finish, scheme));
+  const marble = rowPaint(
+    finishPaint(
+      botFinish("growth", scheme === "dark" ? "black" : "white").finish,
+      scheme,
+    ),
+  );
   const [filter, setFilter] = useState<DriverFilter>("you");
   const [folded, setFolded] = useState(false);
   const [undo, setUndo] = useState(true);
@@ -58,6 +66,13 @@ export function SubthreadsGallery() {
   const dy = useSharedValue(0);
   const heights = useSharedValue<number[]>([]);
   const drag = { lifted, dy, heights };
+  const onlyPin = listRow(
+    sample("p0", {
+      summary: "Integration test results",
+      pinned: true,
+      pinRank: "a0",
+    }),
+  );
   const pins = [
     listRow(
       sample("p1", {
@@ -74,17 +89,17 @@ export function SubthreadsGallery() {
       }),
     ),
   ];
+  const reply = listRow(
+    sample("r2", { opening: "Signups after the pricing launch" }),
+    {
+      attention: "input",
+      later: false,
+    },
+  );
   const approval = listRow(
     sample("r1", { summary: "Send the Q4 deck to the board" }),
     {
       attention: "approval",
-      later: false,
-    },
-  );
-  const reply = listRow(
-    sample("r2", { opening: "Which region should the test run in?" }),
-    {
-      attention: "input",
       later: false,
     },
   );
@@ -99,28 +114,20 @@ export function SubthreadsGallery() {
     ),
   ];
   return (
-    <View className="-mx-2 h-[720px]">
+    <View className="-mx-2 pb-24">
       <SectionHeading title="Pinned" folded={false} onToggle={() => {}} />
-      {pins.map((row, index) => (
-        <SortablePin key={row.id} index={index} drag={drag} onDrop={() => {}}>
-          {(grip) => (
-            <SubthreadListRow
-              row={row}
-              group="pinned"
-              index={index}
-              pins={pins.length}
-              canMove
-              unread={index === 0}
-              working={false}
-              selected={index === 1}
-              botName="Growth Analyst"
-              paint={tint}
-              actions={noop}
-              grip={grip}
-            />
-          )}
-        </SortablePin>
-      ))}
+      <SubthreadListRow
+        row={onlyPin}
+        group="pinned"
+        index={0}
+        pins={1}
+        canMove={false}
+        unread={false}
+        working={false}
+        botName="Growth Analyst"
+        paint={tint}
+        actions={noop}
+      />
       <View className="mt-2.5">
         <SectionHeading
           title="For review"
@@ -130,15 +137,15 @@ export function SubthreadsGallery() {
       </View>
       {folded
         ? null
-        : [approval, reply].map((row, index) => (
+        : [reply, approval].map((row, index) => (
             <SubthreadListRow
               key={row.id}
               row={row}
               group="review"
               index={index}
-              pins={pins.length}
+              pins={1}
               canMove={false}
-              unread
+              unread={row === approval}
               working={false}
               botName="Growth Analyst"
               paint={tint}
@@ -160,7 +167,7 @@ export function SubthreadsGallery() {
           row={row}
           group="rest"
           index={index}
-          pins={pins.length}
+          pins={1}
           canMove={false}
           unread={false}
           working={index === 0}
@@ -170,7 +177,48 @@ export function SubthreadsGallery() {
           actions={noop}
         />
       ))}
-      <SectionHeading title="Subthreads" filter="bot" onFilter={() => {}} />
+      <View className="mt-6">
+        <SectionHeading title="Pinned" folded={false} onToggle={() => {}} />
+      </View>
+      {pins.map((row, index) => (
+        <SortablePin key={row.id} index={index} drag={drag} onDrop={() => {}}>
+          {(grip) => (
+            <SubthreadListRow
+              row={row}
+              group="pinned"
+              index={index}
+              pins={pins.length}
+              canMove
+              unread={index === 0}
+              working={false}
+              selected={index === 1}
+              botName="Growth Analyst"
+              paint={tint}
+              actions={noop}
+              grip={grip}
+            />
+          )}
+        </SortablePin>
+      ))}
+      <SubthreadListRow
+        row={listRow(sample("m1", { summary: "Quarterly pipeline review" }), {
+          attention: "input",
+          later: false,
+        })}
+        group="rest"
+        index={0}
+        pins={pins.length}
+        canMove={false}
+        unread
+        working={false}
+        selected
+        botName="Sales"
+        paint={marble}
+        actions={noop}
+      />
+      <View className="mt-6">
+        <SectionHeading title="Subthreads" filter="bot" onFilter={() => {}} />
+      </View>
       <NoHits>{DRIVER_FILTER_EMPTY.bot}</NoHits>
       {undo ? (
         <UndoToast
