@@ -1176,11 +1176,13 @@ don't stop it.
 
 Some things don't move into OpenBot on this computer: recordings and tests of your Bots in Platform,
 things you made directly in the local Platform, the folders of the **Org library** and your Bots'
-places in them, tasks of Bots you deleted, and the newest version of a file on a Bot's computer when
-the copy the move made is different. When there are any, the screen lists them, and your
-earlier OpenBot is removed only after you confirm. Copy what you want to keep first. When there are
-none, the move goes on by itself. Conversations made directly in Platform's own project for OpenBot,
-and extra Platform projects that hold only API keys, don't come along and aren't listed.
+places in them, tasks of Bots you deleted, OpenBot's own agent on a Bot that works with other agents
+too, and the newest version of a file on a Bot's computer when the copy the move made is different.
+When there are any, the screen lists them, and your earlier OpenBot is removed only after you
+confirm. Copy what you want to keep first. To give a Bot OpenBot's own agent back after the move,
+ask any of your Bots to add it. When there are none, the move goes on by itself. Conversations made
+directly in Platform's own project for OpenBot, and extra Platform projects that hold only API keys,
+don't come along and aren't listed.
 
 File links in your Bots' files (a shortcut to another file, such as the ones a Bot's `npm install`
 or `python -m venv` makes) aren't carried. The files they point to inside a Bot's folder are moved.
