@@ -212,7 +212,7 @@ Home.
 - While you read down a conversation, its header slides out of the way. Scroll up a little, or tap
   the box to type, to bring it back.
 - On a phone the message box shows the model and approvals, not the Bot. To hand a conversation to
-  another Bot, open it in a wider window.
+  another Bot, open it in a wider window, or ask a Bot to move it.
 
 ### The side panel
 
