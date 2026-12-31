@@ -1,5 +1,11 @@
 import MenuView, { type MenuAction } from "@expo/ui/community/menu";
-import { type ReactNode, useState } from "react";
+import {
+  type ComponentRef,
+  type ReactNode,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
 import {
   ActivityIndicator,
   Image,
@@ -96,6 +102,12 @@ export type ComposerLook = {
     readyFill: string;
     readyInk: string;
   };
+  /**
+   * The box writes the answer to one request the dock has open (../dock/dock-reply.ts): named for it, focused each time
+   * it opens, and Send only while the request can still take the answer. The screen hands it the reply's words and
+   * leaves out what doesn't apply to an answer (files, tags, the model, approvals).
+   */
+  reply?: { label: string; sendable: boolean; opened: number };
 };
 
 /**
@@ -425,7 +437,14 @@ function NewComposer({
       }),
     ),
   ];
-  const ready = canSend;
+  const reply = look.reply;
+  const ready = canSend && (reply ? reply.sendable : true);
+  // The box takes the focus each time the dock opens a reply in it.
+  const input = useRef<ComponentRef<typeof TextInput>>(null);
+  const opened = reply?.opened;
+  useEffect(() => {
+    if (opened !== undefined) input.current?.focus();
+  }, [opened]);
   const sendFill = paint
     ? { backgroundColor: ready ? paint.readyFill : paint.idleFill }
     : undefined;
@@ -513,7 +532,8 @@ function NewComposer({
             </ScrollView>
           ) : null}
           <TextInput
-            accessibilityLabel={placeholder}
+            ref={input}
+            accessibilityLabel={reply?.label ?? placeholder}
             multiline
             maxLength={16000}
             autoFocus={autoFocus}
