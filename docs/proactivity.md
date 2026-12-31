@@ -117,7 +117,8 @@ a routine, a goal or another Bot, because it lets the Bot look and raise things 
 
 ## Inbox
 
-Your **Inbox** is one list of everything your Bots bring you, from every Bot: what they raised, the
+Inbox is where you see everything that needs your attention, from every Bot. Open it from **Inbox**
+in the rail. Your **Inbox** is one list of everything your Bots bring you, from every Bot: what they raised, the
 approvals and questions waiting on you, and your tasks. Each row says which Bot it came from. It has
 three tabs:
 
