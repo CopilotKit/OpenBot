@@ -30,6 +30,7 @@ type Bot = {
   title?: string;
   description?: string;
   avatarSeed?: string;
+  finish?: string | null;
   visibility?: string;
   mine?: boolean;
   canChange?: boolean;
@@ -264,6 +265,7 @@ function BotList({ bots }: { bots: (Bot & { id: string; name: string })[] }) {
             to="/bots/$agentId/setup"
           >
             <AbstractAvatar
+              finish={bot.finish}
               name={bot.name}
               seed={bot.avatarSeed || bot.id}
               size={32}

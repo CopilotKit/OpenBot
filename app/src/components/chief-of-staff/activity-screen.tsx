@@ -206,6 +206,7 @@ function LookRow({ look }: { look: Look }) {
     >
       <ItemMedia>
         <AbstractAvatar
+          finish={look.bot.finish}
           name={look.bot.name}
           seed={look.bot.avatarSeed || look.bot.id}
           size={28}
@@ -245,6 +246,7 @@ function HeldBackRow({
     <Item data-raised={raised} data-row="held-back-row" size="sm">
       <ItemMedia>
         <AbstractAvatar
+          finish={item.fromBot.finish}
           name={item.fromBot.name}
           seed={item.fromBot.avatarSeed || item.fromBot.id}
           size={28}

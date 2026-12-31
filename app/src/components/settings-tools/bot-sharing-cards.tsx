@@ -33,6 +33,7 @@ import {
   ChangeRows,
 } from "./admin-card-parts";
 import type { ChangeLine } from "./admin-tool-results";
+import { useBotFinishes } from "@/components/chief-of-staff/coverage-rows";
 import { BotCardFrame, type StateWords, useAskedBot } from "./bot-card-frame";
 import {
   type BotSharedConversationsResult,
@@ -220,8 +221,14 @@ export function ManageBotSharingCard({
   const result = manageBotSharingResultOf(output);
   const action = result?.action ?? actionOf(args.action) ?? "read";
   const asked = useAskedBot(args);
+  const finishes = useBotFinishes();
   const bot = result
-    ? { id: result.bot.id, name: result.bot.name, avatarSeed: result.bot.id }
+    ? {
+        id: result.bot.id,
+        name: result.bot.name,
+        avatarSeed: result.bot.id,
+        finish: finishes?.get(result.bot.id) ?? null,
+      }
     : asked;
   const words: StateWords = { ...SHARING_WORDS[action] };
   if (action === "read" && result)
@@ -453,6 +460,7 @@ export function BotSharedConversationsCard({
   const result = botSharedConversationsResultOf(output);
   const action = result?.action ?? conversationsActionOf(args.action) ?? "list";
   const asked = useAskedBot(args);
+  const finishes = useBotFinishes();
   const done = result !== null && state === "done";
   const words: StateWords = { ...CONVERSATION_WORDS[action] };
   if (result?.action === "list")
@@ -461,7 +469,12 @@ export function BotSharedConversationsCard({
     words.done = result.audience.private ? "Private" : "Shared";
   const bot =
     result?.action === "list"
-      ? { id: result.bot.id, name: result.bot.name, avatarSeed: result.bot.id }
+      ? {
+          id: result.bot.id,
+          name: result.bot.name,
+          avatarSeed: result.bot.id,
+          finish: finishes?.get(result.bot.id) ?? null,
+        }
       : asked;
   const link = !done
     ? undefined

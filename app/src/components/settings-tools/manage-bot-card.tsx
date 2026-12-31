@@ -242,7 +242,12 @@ function HandoffRow({
         <CardRows>
           <Item size="sm">
             <ItemMedia>
-              <AbstractAvatar name={to.name} seed={to.avatarSeed} size={28} />
+              <AbstractAvatar
+                finish={to.finish}
+                name={to.name}
+                seed={to.avatarSeed}
+                size={28}
+              />
             </ItemMedia>
             <ItemContent className="min-w-0">
               <ItemTitle>{to.name}</ItemTitle>
@@ -320,6 +325,7 @@ function Done({ result }: { result: ManageBotResult }) {
           <Item size="sm">
             <ItemMedia>
               <AbstractAvatar
+                finish={result.copy.finish}
                 name={result.copy.name}
                 seed={result.copy.avatarSeed}
                 size={28}

@@ -79,7 +79,12 @@ function Avatars({ bots }: { bots: readonly BotShown[] }) {
     <span aria-hidden className="flex -space-x-1.5">
       {bots.slice(0, 4).map((bot) => (
         <span className="rounded-full ring-2 ring-muted" key={bot.id}>
-          <AbstractAvatar name={bot.name} seed={bot.avatarSeed} size={18} />
+          <AbstractAvatar
+            finish={bot.finish}
+            name={bot.name}
+            seed={bot.avatarSeed}
+            size={18}
+          />
         </span>
       ))}
     </span>

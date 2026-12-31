@@ -145,6 +145,7 @@ export function FromTemplateBody({
             <ItemMedia {...(bot ? {} : { variant: "icon" as const })}>
               {bot ? (
                 <AbstractAvatar
+                  finish={bot.finish}
                   name={bot.name}
                   seed={bot.avatarSeed}
                   size={28}

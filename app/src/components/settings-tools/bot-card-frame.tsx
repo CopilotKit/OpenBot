@@ -36,7 +36,12 @@ export function useAskedBot(args: Record<string, unknown>): BotRef | null {
       bot.id === said || bot.name.trim().toLowerCase() === said.toLowerCase(),
   );
   return found
-    ? { id: found.id, name: found.name, avatarSeed: found.avatarSeed }
+    ? {
+        id: found.id,
+        name: found.name,
+        avatarSeed: found.avatarSeed,
+        finish: found.finish ?? null,
+      }
     : null;
 }
 
@@ -96,6 +101,7 @@ export function BotCardFrame({
             {bot ? (
               <span className="flex size-8 overflow-hidden rounded-md">
                 <AbstractAvatar
+                  finish={bot.finish}
                   name={bot.name}
                   seed={bot.avatarSeed}
                   size={32}

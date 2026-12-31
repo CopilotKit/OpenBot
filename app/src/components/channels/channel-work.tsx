@@ -4,7 +4,11 @@ import { isTurnWork } from "@/lib/copilot/carried-turn";
 import { ProgressRow } from "./progress-row";
 
 /** A Bot as this person knows it: its name and the seed its avatar is drawn from. */
-export type KnownBot = { name: string; avatarSeed: string };
+export type KnownBot = {
+  name: string;
+  avatarSeed: string;
+  finish?: string | null;
+};
 
 /**
  * What a conversation is waiting on, one row each, at the end of the transcript.
@@ -41,6 +45,7 @@ export function ChannelWorkRows({
             // the same face every time.
             media={
               <AbstractAvatar
+                finish={known?.finish}
                 name={name ?? "Bot"}
                 seed={known?.avatarSeed ?? entry.botId}
                 size={20}

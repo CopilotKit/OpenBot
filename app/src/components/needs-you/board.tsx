@@ -351,7 +351,9 @@ function Half({ title, children }: { title: string; children: ReactNode[] }) {
   );
 }
 
-type GroupBot = { name: string; avatarSeed: string } | undefined;
+type GroupBot =
+  | { name: string; avatarSeed: string; finish?: string | null }
+  | undefined;
 
 /**
  * One Bot's rows in a bordered card, opened by its orb, its name and a note on what they are: the
@@ -391,7 +393,12 @@ function BotGroup({
       data-needs-you-bot={botId}
     >
       <div className="flex items-center gap-2.5 border-border border-b bg-muted px-3.5 py-2.5">
-        <BotOrb name={name} seed={bot?.avatarSeed || botId} size={22} />
+        <BotOrb
+          finish={bot?.finish}
+          name={name}
+          seed={bot?.avatarSeed || botId}
+          size={22}
+        />
         <span className="min-w-0 font-semibold text-sm [overflow-wrap:anywhere]">
           {name}
         </span>

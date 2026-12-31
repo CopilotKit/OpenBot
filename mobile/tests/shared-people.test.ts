@@ -57,7 +57,7 @@ const MEMBERS: ConversationMember[] = [
   { kind: "bot", id: "writer", name: "Writer" },
 ];
 
-const bot = (id: string): ToBot => ({ id, name: id, seed: id });
+const bot = (id: string): ToBot => ({ id, name: id, seed: id, finish: null });
 
 test("the starter can take anyone out but not leave; anyone else can only leave; nobody acts on a row being added", () => {
   const [ada, grace] = peopleOf(MEMBERS);

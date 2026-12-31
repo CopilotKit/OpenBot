@@ -172,7 +172,12 @@ export function peopleSearchText(typed: string): string {
 }
 
 /** A Bot in New chat's To:. */
-export type ToBot = { id: string; name: string; seed: string };
+export type ToBot = {
+  id: string;
+  name: string;
+  seed: string;
+  finish: string | null | undefined;
+};
 /** A person in New chat's To:, by the address the server adds them by. */
 export type ToPerson = { email: string; name: string | null };
 
@@ -285,13 +290,20 @@ export type StartedFrom = {
 export function startedFromOf(
   source: { name: string; botIds: readonly string[]; shared?: boolean },
   members: readonly ConversationMember[] | undefined,
-  usable: readonly { id: string; name: string; avatarSeed?: string }[],
+  usable: readonly {
+    id: string;
+    name: string;
+    avatarSeed?: string;
+    finish?: string | null;
+  }[],
   me: string | undefined,
 ): StartedFrom {
   const group = source.shared === true || source.botIds.length > 1;
   const bots = source.botIds.flatMap((id) => {
     const bot = usable.find((one) => one.id === id);
-    return bot ? [{ id, name: bot.name, seed: bot.avatarSeed || id }] : [];
+    return bot
+      ? [{ id, name: bot.name, seed: bot.avatarSeed || id, finish: bot.finish }]
+      : [];
   });
   return {
     name: source.name,
