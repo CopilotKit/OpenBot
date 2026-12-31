@@ -21,6 +21,12 @@ export type ListArtifactsParams = {
    */
   kind?: ArtifactKind[];
   /**
+   * Only the artifacts made in one of the caller's own conversations that this Bot takes part in (its main chat, its subthreads and the group ones), among those the caller can open, with the ones the caller pinned first, then the most recently changed. A Bot the caller has no conversations with answers an empty page. A client sends it only where getDeployment says listFilters: a server older than it doesn't read it and lists every artifact.
+   * @minLength 1
+   * @maxLength 200
+   */
+  botId?: string;
+  /**
    * Most items in one page.
    * @minimum 1
    * @maximum 100
