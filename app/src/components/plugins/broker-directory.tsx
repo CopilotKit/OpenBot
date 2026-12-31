@@ -22,6 +22,7 @@ import {
   PageSection,
   PageShell,
 } from "@/components/layout/page-shell";
+import { PageSearch } from "@/components/layout/page-search";
 import type { ConnectInNewTab } from "@/components/plugins/connect-in-new-tab";
 import { KeyVersionLine } from "@/components/plugins/key-version";
 import { AppInitial, LOGO_TILE } from "@/components/plugins/plugin-logo";
@@ -394,19 +395,12 @@ export function BrokerDirectory({
   const content = (
     <>
       {drawn && (
-        <div data-slot="page-search">
-          <IconSearch aria-hidden="true" />
-          <input
-            aria-label="Search connectors"
-            autoComplete="off"
-            onChange={(event) => setSearch(event.target.value)}
-            placeholder={
-              narrows ? "Search apps and actions" : "Search connectors"
-            }
-            type="search"
-            value={search}
-          />
-        </div>
+        <PageSearch
+          label="Search connectors"
+          onChange={setSearch}
+          placeholder={narrows ? "Search apps and actions" : "Search connectors"}
+          value={search}
+        />
       )}
       {discover && !drawn && (
         <>

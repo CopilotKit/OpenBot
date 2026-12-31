@@ -4,8 +4,9 @@ import type {
   AdminEntry,
   AdminSection,
 } from "@/components/admin/admin-sections";
-import { IconChevronRight, IconSearch } from "@/components/icons";
+import { IconChevronRight } from "@/components/icons";
 import { PageRows, PageSection } from "@/components/layout/page-parts";
+import { PageSearch } from "@/components/layout/page-search";
 import { Item, ItemContent, ItemMedia, ItemTitle } from "@/components/ui/item";
 import { Separator } from "@/components/ui/separator";
 import { useKeptFilter } from "./behaviour";
@@ -106,23 +107,17 @@ export function AdminSettingsIndex({
 
   return (
     <>
-      <div data-slot="page-search">
-        <IconSearch />
-        <input
-          aria-label="Search admin settings"
-          autoComplete="off"
-          id="admin-search"
-          onChange={(event) => setFilter(event.target.value)}
-          placeholder={
-            organizationName
-              ? `Search settings for ${organizationName}`
-              : "Search settings"
-          }
-          spellCheck={false}
-          type="search"
-          value={filter}
-        />
-      </div>
+      <PageSearch
+        id="admin-search"
+        label="Search admin settings"
+        onChange={setFilter}
+        placeholder={
+          organizationName
+            ? `Search settings for ${organizationName}`
+            : "Search settings"
+        }
+        value={filter}
+      />
       {shown.length === 0 ? (
         <p data-slot="page-intro" role="status">
           No matching settings.
