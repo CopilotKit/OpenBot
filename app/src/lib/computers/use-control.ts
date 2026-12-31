@@ -186,6 +186,18 @@ function createControlStore(computerId: string): ControlStore {
   ): Promise<boolean> => {
     if (snapshot.busy || snapshot.control?.transitioning) return false;
     const control = snapshot.control;
+    /*
+     * ONLY THE CURRENT REQUEST CAN BE ANSWERED. A card, a panel and the full-size view each carry the id of the
+     * request they were drawn for, and every surface reads this one store. A press on one drawn for a request that
+     * has since ended (a second request, another tab's hand-back) cancelled or released whatever request was current
+     * instead. It is ignored here, before anything is sent; the server refuses one that slips past (409).
+     */
+    if (
+      action !== "take" &&
+      answering !== undefined &&
+      control?.request?.id !== answering
+    )
+      return false;
     const requestId = answering ?? control?.request?.id;
     if (action !== "take" && !requestId) {
       publish({

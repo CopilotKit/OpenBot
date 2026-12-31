@@ -881,6 +881,25 @@ back. The Computer beside the conversation shows the same request: answer it in 
 both are cleared. Once it's answered, the card shrinks to one line that says what the Bot asked for
 and what came of it.
 
+### The Bot's computer in the new design
+
+Where your organization has the new design, the card shows a picture of the Bot's screen with
+**Control computer** and **Cancel request**. Once you have control, it shows **Open computer** and
+**Hand back**.
+
+- **Watch without taking over.** Press the picture on the card (**View the computer**), the
+  **Computer** button at the top of the conversation, or **Expand** in the Computer panel. You see
+  the Bot's screen, and the Bot keeps control. Only **Control computer** or **Take control** gives you
+  control.
+- **The Computer panel** opens beside the conversation when you press one of those, never by
+  itself. When the Bot needs you, the **Computer** button shows a dot. The panel has **Screen** and
+  **Terminal**, then a line that says who has control, and **Activity** under it. Choose a tab and
+  the panel stays on it. Press **Follow Bot** to show what the Bot is doing again.
+- **Leaving while you have control.** Close the Bot's screen while you have control, by **Close**,
+  Escape or a click outside it, and OpenBot asks **Hand the computer back?** Press **Hand back** to
+  let the Bot carry on, **Keep control** to close the screen and come back later (the Bot waits), or
+  **Stay**.
+
 ## Sign a Bot in to a site
 
 When a Bot needs to sign in to a site, it asks you in the conversation. Type your login under
