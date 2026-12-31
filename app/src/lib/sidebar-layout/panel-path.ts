@@ -45,8 +45,10 @@ export class PanelPath {
    *   back, keeping the panel just left as Back's target).
    */
   constructor(
-    private readonly fresh: (name: string, source: PanelFrame) => boolean = () =>
-      false,
+    private readonly fresh: (
+      name: string,
+      source: PanelFrame,
+    ) => boolean = () => false,
   ) {}
 
   /** The panel shown now as a frame whose parent is the way back, or null when none is shown. */
@@ -89,7 +91,8 @@ export class PanelPath {
 
   /** Whether a panel of this name is on the way back. */
   includes(name: string): boolean {
-    for (let f = this.previous; f; f = f.parent) if (f.name === name) return true;
+    for (let f = this.previous; f; f = f.parent)
+      if (f.name === name) return true;
     return false;
   }
 

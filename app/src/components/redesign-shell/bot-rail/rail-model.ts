@@ -2,13 +2,13 @@ import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { useMemo } from "react";
 import { asksOf } from "@/components/bot-profile/attention";
 import { type AgentProfile, agentListQueryOptions } from "@/lib/agents/queries";
-import type { BotOrder, BotOrderEntry } from "@/lib/sidebar-layout/types";
 import { orderBots } from "@/lib/bots/order";
 import { channelListQueryOptions } from "@/lib/channels/queries";
 import { useBotAttention } from "@/lib/channels/unread";
 import { usePersonalOrder } from "@/lib/deployment/queries";
 import { botOrderQueryOptions } from "@/lib/sidebar-layout/queries";
 import { type RailSignal, railSignal } from "@/lib/sidebar-layout/rail-order";
+import type { BotOrder, BotOrderEntry } from "@/lib/sidebar-layout/types";
 
 /**
  * What the Bot rail draws: the person's own order with their groups where OpenBot offers it

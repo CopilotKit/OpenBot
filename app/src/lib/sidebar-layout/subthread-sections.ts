@@ -39,7 +39,9 @@ export const DRIVER_FILTER_EMPTY: Record<DriverFilter, string> = {
 };
 
 /** The server's `driver` value a filter asks for, or none for every subthread. */
-export function driverParam(filter: DriverFilter): "person" | "bot" | undefined {
+export function driverParam(
+  filter: DriverFilter,
+): "person" | "bot" | undefined {
   return filter === "you" ? "person" : filter === "bot" ? "bot" : undefined;
 }
 
@@ -88,7 +90,10 @@ export function sortPins<T extends SubthreadRow>(rows: readonly T[]): T[] {
 }
 
 /** Whether a row is one the filter shows. */
-export function matchesDriver(filter: DriverFilter, row: SubthreadRow): boolean {
+export function matchesDriver(
+  filter: DriverFilter,
+  row: SubthreadRow,
+): boolean {
   if (filter === "all") return true;
   const bot = row.driver === "bot";
   return filter === "bot" ? bot : !bot;
@@ -102,7 +107,9 @@ export function subthreadSections<T extends SubthreadRow>(
   rows: readonly T[],
   filter: DriverFilter,
 ): SubthreadSections<T> {
-  const shown = rows.filter((row) => !row.archived && matchesDriver(filter, row));
+  const shown = rows.filter(
+    (row) => !row.archived && matchesDriver(filter, row),
+  );
   const pinned = sortPins(shown.filter((row) => row.pinned));
   const review = shown
     .filter((row) => !row.pinned && inReview(row))

@@ -25,10 +25,6 @@ import {
 } from "@/components/icons";
 import { toast } from "@/components/ui/toast";
 import { setAgentPinnedMutationOptions } from "@/lib/agents/mutations";
-import type {
-  BotGroup,
-  PlaceBotInOrderRequest,
-} from "@/lib/sidebar-layout/types";
 import { finishAttributes } from "@/lib/finish";
 import { useOpenMainChat } from "@/lib/main-chat/mutations";
 import {
@@ -43,14 +39,18 @@ import {
   dropRequest,
   groupMoveMessage,
   groupMoveRequest,
-  groups,
   groupStepRequest,
+  groups,
   type RailDrop,
   railSignalLabel,
   stepRequest,
   type TopUnit,
   topUnits,
 } from "@/lib/sidebar-layout/rail-order";
+import type {
+  BotGroup,
+  PlaceBotInOrderRequest,
+} from "@/lib/sidebar-layout/types";
 import { queryClient } from "@/query-client";
 import { useShell } from "../shell-state";
 import { type GroupEditing, GroupEditor, RemoveGroup } from "./group-editor";

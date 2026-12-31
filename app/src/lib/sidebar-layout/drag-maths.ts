@@ -7,7 +7,7 @@ import { spring } from "motion";
  */
 
 export const clamp = (min: number, max: number, value: number) =>
-  value > max ? max : value < min ? min : value;
+  Math.min(max, Math.max(min, value));
 
 /** How far a pointer travels before a press becomes a drag. */
 export const LIFT = {
@@ -136,7 +136,11 @@ export function pairRadius(rowHeight: number, phone: boolean): number {
 export const AIM_STICKINESS = { phone: 9, desktop: 6 } as const;
 
 /** How far neighbours part to leave a landing gap, nearest first. */
-export const GAP = { desktop: 13, phone: 17, falloff: [1, 0.52, 0.19] } as const;
+export const GAP = {
+  desktop: 13,
+  phone: 17,
+  falloff: [1, 0.52, 0.19],
+} as const;
 
 /** A rail row as the hit test sees it. */
 export type RailSlot = Slot & {
@@ -170,7 +174,8 @@ export function railLocate(
   },
 ): RailHit | undefined {
   const item =
-    slots.find((s) => y <= s.bottom + 1) ?? (slots[slots.length - 1] as RailSlot);
+    slots.find((s) => y <= s.bottom + 1) ??
+    (slots[slots.length - 1] as RailSlot);
   if (
     options.phone &&
     y >= options.endY &&

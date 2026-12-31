@@ -30,15 +30,22 @@ import { applyGroupMove, applyPlace } from "./rail-order";
 
 const once = () => ({ "Idempotency-Key": idempotencyKey() });
 
-function optimistic(queryClient: QueryClient, next: (order: BotOrder) => BotOrder) {
+function optimistic(
+  queryClient: QueryClient,
+  next: (order: BotOrder) => BotOrder,
+) {
   const key = botOrderKeys.mine();
   const before = queryClient.getQueryData<BotOrder>(key);
   if (before) queryClient.setQueryData(key, next(before));
   return { before };
 }
 
-function rollback(queryClient: QueryClient, context: { before?: BotOrder } | undefined) {
-  if (context?.before) queryClient.setQueryData(botOrderKeys.mine(), context.before);
+function rollback(
+  queryClient: QueryClient,
+  context: { before?: BotOrder } | undefined,
+) {
+  if (context?.before)
+    queryClient.setQueryData(botOrderKeys.mine(), context.before);
 }
 
 const answered = (queryClient: QueryClient, order: BotOrder) => {
@@ -52,9 +59,15 @@ export function placeBotMutationOptions(queryClient: QueryClient) {
       botId: string;
       request: PlaceBotInOrderRequest;
     }): Promise<BotOrder> =>
-      placeBotInOrder(organizationId(), variables.botId, variables.request, once(), {
-        fallback: "Couldn't move this Bot.",
-      }),
+      placeBotInOrder(
+        organizationId(),
+        variables.botId,
+        variables.request,
+        once(),
+        {
+          fallback: "Couldn't move this Bot.",
+        },
+      ),
     onMutate: ({ botId, request }) =>
       optimistic(queryClient, (order) => applyPlace(order, botId, request)),
     onError: (_error, _variables, context) => rollback(queryClient, context),
@@ -84,11 +97,19 @@ export function updateBotGroupMutationOptions(queryClient: QueryClient) {
       groupId: string;
       request: UpdateBotGroupRequest;
     }) =>
-      updateBotGroup(organizationId(), variables.groupId, variables.request, once(), {
-        fallback: "Couldn't change this group.",
-      }),
+      updateBotGroup(
+        organizationId(),
+        variables.groupId,
+        variables.request,
+        once(),
+        {
+          fallback: "Couldn't change this group.",
+        },
+      ),
     onMutate: ({ groupId, request }) =>
-      optimistic(queryClient, (order) => applyGroupMove(order, groupId, request)),
+      optimistic(queryClient, (order) =>
+        applyGroupMove(order, groupId, request),
+      ),
     onError: (_error, _variables, context) => rollback(queryClient, context),
     onSuccess: ({ order }) => answered(queryClient, order),
   });
@@ -128,7 +149,9 @@ export function movePinMutationOptions(queryClient: QueryClient) {
     onSuccess: ({ pins }) => {
       for (const pin of pins)
         patchRows(queryClient, pin.conversationId, { pinRank: pin.pinRank });
-      inBackground(queryClient.invalidateQueries({ queryKey: channelKeys.byBots() }));
+      inBackground(
+        queryClient.invalidateQueries({ queryKey: channelKeys.byBots() }),
+      );
     },
   });
 }

@@ -1,4 +1,3 @@
-import type { BotOrder } from "@/lib/sidebar-layout/types";
 import {
   AIM_STICKINESS,
   clamp,
@@ -13,6 +12,7 @@ import {
   SWALLOW_CLICK_MS,
 } from "@/lib/sidebar-layout/drag-maths";
 import type { RailDrop, TopUnit } from "@/lib/sidebar-layout/rail-order";
+import type { BotOrder } from "@/lib/sidebar-layout/types";
 
 /**
  * DRAGGING IN THE BOT RAIL. The orb itself follows the hand; the rows it passes part to show where

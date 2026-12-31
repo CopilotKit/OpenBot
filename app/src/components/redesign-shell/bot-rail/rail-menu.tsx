@@ -26,8 +26,8 @@ import { formatHotkey } from "@/lib/hotkeys/hotkeys";
 import {
   botEntry,
   groupOf,
-  groups,
   groupStepRequest,
+  groups,
   stepRequest,
   topUnits,
 } from "@/lib/sidebar-layout/rail-order";

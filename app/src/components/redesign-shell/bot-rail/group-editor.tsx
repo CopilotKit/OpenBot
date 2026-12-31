@@ -14,7 +14,6 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { toast } from "@/components/ui/toast";
-import type { BotGroup } from "@/lib/sidebar-layout/types";
 import { ClientError } from "@/lib/client";
 import {
   createBotGroupMutationOptions,
@@ -30,6 +29,7 @@ import {
   groupOf,
   groups,
 } from "@/lib/sidebar-layout/rail-order";
+import type { BotGroup } from "@/lib/sidebar-layout/types";
 import { queryClient } from "@/query-client";
 import { useShell } from "../shell-state";
 import type { Held } from "./rail-drag";
