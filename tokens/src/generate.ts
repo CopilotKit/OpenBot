@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { oklchToHex, oklchToRgb } from "./color";
+import { redesignStylesheet } from "./redesign-css";
 import { MEANING, type Mode, scheme, TOKENS, type Token } from "./scheme";
 import { REGIONS, WHOLE_FILES } from "./targets";
 
@@ -185,7 +186,15 @@ const WHOLE: Record<(typeof WHOLE_FILES)[number], (root: string) => string> = {
   // OpenBot Cloud's staging copy: the same app, its icons in grey (app/scripts/web-icons.ts).
   "app/public/manifest-staging.webmanifest": () => webManifest(true),
   "app/src/lib/artifacts/tokens.css": artifactTokens,
+  "app/src/redesign.css": redesignStylesheet,
+  "mobile/src/finishes.ts": mobileFinishes,
 };
+
+/** OpenBot Mobile's copy of the finishes: the same table, word for word. */
+function mobileFinishes(root: string) {
+  const source = readFileSync(join(root, "tokens/src/finishes.ts"), "utf8");
+  return `// Written by \`bun run tokens:generate\` from tokens/src/finishes.ts. Don't edit it: change the finishes there.\n\n${source}`;
+}
 
 /** Every generated file, by its path from the repository root, as it should be. */
 export function generate(root: string) {
