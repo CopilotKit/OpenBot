@@ -109,6 +109,9 @@ export const reviewToolPermissionsResponseTotalsAlreadyBlockedMin = 0;
 
 export const reviewToolPermissionsResponseTotalsUnchangedMin = 0;
 
+export const reviewToolPermissionsResponseRowsItemTitleMin = 1;
+export const reviewToolPermissionsResponseRowsItemTitleMax = 200;
+
 export const reviewToolPermissionsResponseRowsItemLockedOneReasonMin = 1;
 
 export const reviewToolPermissionsResponseReviewTokenMin = 1;
@@ -219,6 +222,14 @@ export const ReviewToolPermissionsResponse = zod
               .string()
               .describe(
                 "The app's id and the action's name, joined by a slash, as AppTool's ref.",
+              ),
+            title: zod
+              .string()
+              .min(reviewToolPermissionsResponseRowsItemTitleMin)
+              .max(reviewToolPermissionsResponseRowsItemTitleMax)
+              .optional()
+              .describe(
+                "The app's own title for the action, as AppTool's title. Missing where it has none.",
               ),
             description: zod
               .string()
@@ -454,6 +465,9 @@ export const applyToolPermissionsResponseReviewOneTotalsAlreadyBlockedMin = 0;
 
 export const applyToolPermissionsResponseReviewOneTotalsUnchangedMin = 0;
 
+export const applyToolPermissionsResponseReviewOneRowsItemTitleMin = 1;
+export const applyToolPermissionsResponseReviewOneRowsItemTitleMax = 200;
+
 export const applyToolPermissionsResponseReviewOneRowsItemLockedOneReasonMin = 1;
 
 export const applyToolPermissionsResponseReviewOneReviewTokenMin = 1;
@@ -579,6 +593,14 @@ export const ApplyToolPermissionsResponse = zod
                   .string()
                   .describe(
                     "The app's id and the action's name, joined by a slash, as AppTool's ref.",
+                  ),
+                title: zod
+                  .string()
+                  .min(applyToolPermissionsResponseReviewOneRowsItemTitleMin)
+                  .max(applyToolPermissionsResponseReviewOneRowsItemTitleMax)
+                  .optional()
+                  .describe(
+                    "The app's own title for the action, as AppTool's title. Missing where it has none.",
                   ),
                 description: zod
                   .string()
@@ -1337,6 +1359,9 @@ export const reviewOrganizationToolPermissionsResponseTotalsAlreadyBlockedMin = 
 
 export const reviewOrganizationToolPermissionsResponseTotalsUnchangedMin = 0;
 
+export const reviewOrganizationToolPermissionsResponseRowsItemTitleMin = 1;
+export const reviewOrganizationToolPermissionsResponseRowsItemTitleMax = 200;
+
 export const reviewOrganizationToolPermissionsResponseRowsItemLockedOneReasonMin = 1;
 
 export const reviewOrganizationToolPermissionsResponseReviewTokenMin = 1;
@@ -1449,6 +1474,14 @@ export const ReviewOrganizationToolPermissionsResponse = zod
               .string()
               .describe(
                 "The app's id and the action's name, joined by a slash, as AppTool's ref.",
+              ),
+            title: zod
+              .string()
+              .min(reviewOrganizationToolPermissionsResponseRowsItemTitleMin)
+              .max(reviewOrganizationToolPermissionsResponseRowsItemTitleMax)
+              .optional()
+              .describe(
+                "The app's own title for the action, as AppTool's title. Missing where it has none.",
               ),
             description: zod
               .string()
@@ -1712,6 +1745,9 @@ export const applyOrganizationToolPermissionsResponseReviewOneTotalsAlreadyBlock
 
 export const applyOrganizationToolPermissionsResponseReviewOneTotalsUnchangedMin = 0;
 
+export const applyOrganizationToolPermissionsResponseReviewOneRowsItemTitleMin = 1;
+export const applyOrganizationToolPermissionsResponseReviewOneRowsItemTitleMax = 200;
+
 export const applyOrganizationToolPermissionsResponseReviewOneRowsItemLockedOneReasonMin = 1;
 
 export const applyOrganizationToolPermissionsResponseReviewOneReviewTokenMin = 1;
@@ -1849,6 +1885,18 @@ export const ApplyOrganizationToolPermissionsResponse = zod
                   .string()
                   .describe(
                     "The app's id and the action's name, joined by a slash, as AppTool's ref.",
+                  ),
+                title: zod
+                  .string()
+                  .min(
+                    applyOrganizationToolPermissionsResponseReviewOneRowsItemTitleMin,
+                  )
+                  .max(
+                    applyOrganizationToolPermissionsResponseReviewOneRowsItemTitleMax,
+                  )
+                  .optional()
+                  .describe(
+                    "The app's own title for the action, as AppTool's title. Missing where it has none.",
                   ),
                 description: zod
                   .string()

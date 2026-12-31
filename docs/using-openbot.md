@@ -1857,6 +1857,23 @@ Bots is another thing: it's in your Vault.
 
 ### On your phone
 
+OpenBot Mobile, from the App Store or Google Play, signs in to OpenBot Cloud. If your company runs its
+own OpenBot, sign in to that one from the same app:
+
+1. On the sign-in screen, press **Use your company's OpenBot**.
+2. Enter the web address you open OpenBot at in a browser, such as `https://openbot.example.com`, and
+   press **Connect**. OpenBot Mobile checks it and says what's wrong if it can't use it.
+3. Back on the sign-in screen, which now shows that address, press **Sign in** and sign in as you do in
+   a browser.
+
+The phone remembers the address. To change it, or to go back to OpenBot Cloud, sign out, then press **Use
+a different OpenBot**. The phone uses one OpenBot at a time, and nothing from one is kept for another.
+
+If it says OpenBot Mobile isn't available on that OpenBot yet, whoever runs it has to
+[turn it on](configuration.md#openbot-mobile-with-your-own-openbot). The address has to start with
+`https://` and be one your phone can reach, so if you need a VPN to open OpenBot in a browser, turn it on
+on your phone too.
+
 OpenBot Mobile keeps no conversations on the phone. It covers the screen while you're in another app, so
 the list of open apps shows no conversation, and when you come back it checks that the phone is still
 signed in before it shows anything. Without a connection it says **Can't reach OpenBot**: press **Try

@@ -423,6 +423,11 @@ class FakeServer {
   apps: AppsFixture = { ...APPS, servers: [...(APPS.servers ?? [])] };
   /** Every app added, by the entry it was asked for. */
   added: string[] = [];
+  /**
+   * Who each server added by its address is for, as createApp decides it: the visibility sent, or,
+   * left out, everyone for an admin and just them for anybody else.
+   */
+  addedFor: ("private" | "public")[] = [];
   /** The ids of every credential an admin saved. */
   credentials: string[] = [];
   role: "member" | "admin";
@@ -639,6 +644,13 @@ class FakeServer {
       if (sent.from === "address") {
         const title = String(sent.title);
         this.added.push(`address:${title}`);
+        this.addedFor.push(
+          sent.visibility === "private" || sent.visibility === "public"
+            ? sent.visibility
+            : this.role === "admin"
+              ? "public"
+              : "private",
+        );
         // Nothing answers there: refused in the words and shape OpenBot's add by address gives.
         if (this.unreachable.has(String(sent.url)))
           return {
@@ -1384,6 +1396,8 @@ describe.concurrent.skipIf(!asked)("apps to reconnect after a move", () => {
         await page.waitForURL(`${ORIGIN}/reconnect`);
         await row(page, "s4-orders").getByText("Reconnected").waitFor();
         expect(server.added).toEqual(["address:S4 Orders"]);
+        // Added just for the admin, as the form offers by default: never everyone unasked.
+        expect(server.addedFor).toEqual(["private"]);
         await row(page, "gmail")
           .getByRole("button", { name: "Reconnect" })
           .waitFor();
@@ -2020,6 +2034,11 @@ describe.concurrent.skipIf(!asked)("apps to reconnect after a move", () => {
           "address:Example Books",
           "address:Example Books",
         ]);
+        /*
+         * Just for the admin who pressed Reconnect, as the import adds what it can: an app they used
+         * in another assistant on their own is never added for everyone unasked.
+         */
+        expect(server.addedFor).toEqual(["private", "private"]);
         expect(
           server.apps.servers?.find((app) => app.id === "example-books"),
         ).toMatchObject({ url: BOOKS_ADDRESS, title: "Example Books" });

@@ -48,10 +48,16 @@ mod local_eval_ipc {
         let cli = choice["cli"].as_str().unwrap();
         let spec = if cli.starts_with("https://") {
             cli.to_owned()
+        } else if let Some(file) = cli.strip_prefix("file:") {
+            // Beside intelligence-cli.json.
+            format!("{}/../{file}", env!("CARGO_MANIFEST_DIR"))
         } else {
             format!("copilotkit@{cli}")
         };
-        let name: String = cli
+        // A file keeps its name when its contents change, so its copy is kept by its SHA-256.
+        let name: String = choice["cliSha256"]
+            .as_str()
+            .unwrap_or(cli)
             .rsplit(['@', '/'])
             .next()
             .unwrap()

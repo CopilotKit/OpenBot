@@ -14,6 +14,12 @@ export interface ToolPermissionsReviewRow {
   toolName: string;
   /** The app's id and the action's name, joined by a slash, as AppTool's ref. */
   ref: string;
+  /**
+   * The app's own title for the action, as AppTool's title. Missing where it has none.
+   * @minLength 1
+   * @maxLength 200
+   */
+  title?: string;
   /** What the app says the action does. */
   description: string;
   group: ToolActionGroup;

@@ -93,6 +93,7 @@ fn window_stand_in(stand: Arc<Mutex<WindowStand>>) -> String {
                     }
                     ("GET", "/.well-known/oauth-authorization-server/api/auth") => {
                         let mut metadata = serde_json::json!({
+                            "issuer": format!("{home}/api/auth"),
                             "authorization_endpoint": format!("{home}/api/auth/oauth2/authorize"),
                             "token_endpoint": format!("{home}/api/auth/oauth2/token"),
                             "scopes_supported": ["openid", "offline_access", "openbot"],

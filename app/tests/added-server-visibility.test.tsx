@@ -27,7 +27,12 @@ import { authKeys } from "@/lib/auth/queries";
 import { deploymentKeys } from "@/lib/deployment/queries";
 import { organizationKeys } from "@/lib/organizations/queries";
 import { Route as ConnectionRoute } from "@/routes/_authed/_app/connections.$key";
-import { APPS_SETTING_PATH, appsSettingResponse } from "./admin-settings-api";
+import {
+  APPS_SETTING_PATH,
+  appsSettingResponse,
+  DEPLOYMENT_PATH,
+  deploymentResponse,
+} from "./admin-settings-api";
 import {
   APPS_PATH,
   answerAppsApi,
@@ -76,6 +81,14 @@ function byAddress(more: Partial<TodayServer> = {}): TodayServer {
 
 let servers: TodayServer[] = [];
 let appsOpen = true;
+/** Who is asking, in which edition: what the faked server decides an omitted visibility by. */
+let edition: "team" | "personal" = "team";
+let role: "owner" | "admin" | "member" = "member";
+/**
+ * Where a test holds back what OpenBot says it can do (the deployment's capabilities), the answer
+ * that goes once it lets go.
+ */
+let capabilitiesHeld: Promise<void> | null = null;
 /** Every write the pages sent, in order: what createApp, updateApp and deleteApp were asked. */
 const creates: Record<string, unknown>[] = [];
 const patches: { id: string; body: UpdateAppRequest }[] = [];
@@ -85,6 +98,7 @@ const originalFetch = global.fetch;
 beforeEach(() => {
   servers = [byAddress()];
   appsOpen = true;
+  capabilitiesHeld = null;
   creates.length = 0;
   patches.length = 0;
   deletes.length = 0;
@@ -94,16 +108,31 @@ beforeEach(() => {
       const method = (init?.method ?? "GET").toUpperCase();
       if (url.pathname === APPS_SETTING_PATH)
         return appsSettingResponse(!appsOpen);
+      if (method === "GET" && url.pathname === DEPLOYMENT_PATH) {
+        if (capabilitiesHeld) await capabilitiesHeld;
+        return deploymentResponse({ edition });
+      }
       const listed = answerBotsPage(input, init, []);
       if (listed) return listed;
       if (method === "POST" && url.pathname === APPS_PATH) {
         const body = JSON.parse(String(init?.body)) as Record<string, unknown>;
         creates.push(body);
+        /*
+         * Who it is for, as the server decides it (createApp): the personal edition's one person is
+         * everyone; left out, everyone for an admin and just them for anybody else.
+         */
         const added = byAddress({
           id: "figma",
           title: String(body.title),
           url: String(body.url),
-          visibility: body.visibility === "public" ? "public" : "private",
+          visibility:
+            edition === "personal"
+              ? "public"
+              : body.visibility === "public" || body.visibility === "private"
+                ? body.visibility
+                : role === "member"
+                  ? "private"
+                  : "public",
         });
         servers = [...servers, added];
         return Response.json(appBody(added), { status: 201 });
@@ -137,18 +166,23 @@ afterEach(() => {
 
 /** A query client for `role` in `edition`, in the organization Northwind. */
 function client(
-  edition: "team" | "personal",
-  role: "owner" | "admin" | "member",
+  asEdition: "team" | "personal",
+  asRole: "owner" | "admin" | "member",
+  { capabilitiesKnown = true }: { capabilitiesKnown?: boolean } = {},
 ) {
+  edition = asEdition;
+  role = asRole;
   const queries = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
-  queries.setQueryData(deploymentKeys.capabilities(), {
-    generativeUi: true,
-    selfHostBanner: false,
-    localEvaluation: edition === "personal",
-    edition,
-  });
+  // Left unknown, the page asks the server, which a test may hold back.
+  if (capabilitiesKnown)
+    queries.setQueryData(deploymentKeys.capabilities(), {
+      generativeUi: true,
+      selfHostBanner: false,
+      localEvaluation: edition === "personal",
+      edition,
+    });
   queries.setQueryData(authKeys.currentUser(), {
     id: "usr_sam",
     email: ME,
@@ -166,8 +200,9 @@ function client(
 
 /** Add custom MCP under Apps, with the server's page and the list behind it. */
 function drawAdd(
-  edition: "team" | "personal",
-  role: "owner" | "admin" | "member",
+  asEdition: "team" | "personal",
+  asRole: "owner" | "admin" | "member",
+  options: { capabilitiesKnown?: boolean } = {},
 ) {
   const root = createRootRoute({ component: Outlet });
   const form = createRoute({
@@ -191,7 +226,7 @@ function drawAdd(
     history,
   });
   const view = render(
-    <QueryClientProvider client={client(edition, role)}>
+    <QueryClientProvider client={client(asEdition, asRole, options)}>
       <RouterProvider router={router as never} />
     </QueryClientProvider>,
   );
@@ -256,6 +291,74 @@ describe("Add custom MCP asks who the server is for", () => {
       expect(view.queryByTestId("add-server-just-you")).toBeNull();
     });
     expect("visibility" in (creates[0] ?? {})).toBe(false);
+  });
+});
+
+/**
+ * NEVER FOR MORE PEOPLE THAN CHOSEN BECAUSE THE PAGE WAS STILL LOADING (S0, 2026-12-31).
+ *
+ * The form used to send no visibility while OpenBot hadn't yet said what it can do, and its button
+ * didn't wait: the server reads a visibility left out as everyone for an admin (createApp keeps that
+ * for apps released before servers could be private), so an admin who pressed Add that early added
+ * the server for the whole organization. Now the press waits, said on the button, and the form
+ * always sends who it is for.
+ */
+describe("Add custom MCP waits for what decides who it's for", () => {
+  /** Fills the form in while what OpenBot can do is still held back, and presses Add. */
+  async function pressEarly() {
+    let release = () => {};
+    capabilitiesHeld = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const { view, user } = drawAdd("team", "admin", {
+      capabilitiesKnown: false,
+    });
+    await user.type(await view.findByLabelText("Name"), "Figma");
+    await user.type(
+      view.getByLabelText("Server address"),
+      "https://mcp.figma.com/mcp",
+    );
+    const add = view.getByRole("button", { name: "Add custom MCP connector" });
+    await user.click(add);
+    await settleReactWork();
+    expect(creates).toEqual([]);
+    // Enter in a field submits the form without the button.
+    await user.type(view.getByLabelText("Server address"), "{Enter}");
+    await settleReactWork();
+    expect(creates).toEqual([]);
+    return { view, user, add, release };
+  }
+
+  test("an admin who presses Add before it has loaded adds nothing yet, and then adds it just for them", async () => {
+    const { view, user, add, release } = await pressEarly();
+    expect(add.hasAttribute("disabled")).toBe(true);
+    expect(add.getAttribute("aria-busy")).toBe("true");
+    release();
+    const justMe = await view.findByRole("radio", { name: /^Just me/ });
+    expect(justMe.getAttribute("aria-checked")).toBe("true");
+    await waitFor(() => expect(add.hasAttribute("disabled")).toBe(false));
+    expect(add.hasAttribute("aria-busy")).toBe(false);
+    await user.click(add);
+    await waitFor(() => expect(creates).toHaveLength(1));
+    expect(creates[0]?.visibility).toBe("private");
+    expect(servers.find((server) => server.id === "figma")?.visibility).toBe(
+      "private",
+    );
+  });
+
+  test("an admin who chooses everyone once it has loaded adds it for everyone", async () => {
+    const { view, user, add, release } = await pressEarly();
+    release();
+    await user.click(
+      await view.findByRole("radio", { name: /^Everyone in Northwind/ }),
+    );
+    await waitFor(() => expect(add.hasAttribute("disabled")).toBe(false));
+    await user.click(add);
+    await waitFor(() => expect(creates).toHaveLength(1));
+    expect(creates[0]?.visibility).toBe("public");
+    expect(servers.find((server) => server.id === "figma")?.visibility).toBe(
+      "public",
+    );
   });
 });
 

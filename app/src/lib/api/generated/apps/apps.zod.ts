@@ -45,6 +45,9 @@ export const ListAppsQueryParams = zod.object({
     ),
 });
 
+export const listAppsResponseAppsItemToolsItemTitleMin = 1;
+export const listAppsResponseAppsItemToolsItemTitleMax = 200;
+
 export const listAppsResponseNextCursorMax = 4096;
 
 export const listAppsResponseNextCursorRegExp = new RegExp("^[A-Za-z0-9_-]+$");
@@ -221,6 +224,14 @@ export const ListAppsResponse = zod.object({
                     .string()
                     .describe(
                       "The app's id and the action's name, joined by a slash. What a Bot is given.",
+                    ),
+                  title: zod
+                    .string()
+                    .min(listAppsResponseAppsItemToolsItemTitleMin)
+                    .max(listAppsResponseAppsItemToolsItemTitleMax)
+                    .optional()
+                    .describe(
+                      "The app's own title for the action, for people (\"Share calendar\"). Show it in place of name where it is there. Missing when the app gives none, and from a server that doesn't keep titles; an app then makes one from name.",
                     ),
                   description: zod
                     .string()
@@ -484,6 +495,9 @@ export const CreateAppBody = zod
   ])
   .describe("An entry of the app directory, or a server by its address.");
 
+export const createAppResponseToolsItemTitleMin = 1;
+export const createAppResponseToolsItemTitleMax = 200;
+
 export const CreateAppResponse = zod
   .object({
     id: zod
@@ -654,6 +668,14 @@ export const CreateAppResponse = zod
               .describe(
                 "The app's id and the action's name, joined by a slash. What a Bot is given.",
               ),
+            title: zod
+              .string()
+              .min(createAppResponseToolsItemTitleMin)
+              .max(createAppResponseToolsItemTitleMax)
+              .optional()
+              .describe(
+                "The app's own title for the action, for people (\"Share calendar\"). Show it in place of name where it is there. Missing when the app gives none, and from a server that doesn't keep titles; an app then makes one from name.",
+              ),
             description: zod
               .string()
               .describe("What the app says the action does."),
@@ -784,6 +806,9 @@ export const GetAppParams = zod.object({
       "The app's id, as listApps answers it. Percent-encode it in the path.",
     ),
 });
+
+export const getAppResponseToolsItemTitleMin = 1;
+export const getAppResponseToolsItemTitleMax = 200;
 
 export const GetAppResponse = zod
   .object({
@@ -954,6 +979,14 @@ export const GetAppResponse = zod
               .string()
               .describe(
                 "The app's id and the action's name, joined by a slash. What a Bot is given.",
+              ),
+            title: zod
+              .string()
+              .min(getAppResponseToolsItemTitleMin)
+              .max(getAppResponseToolsItemTitleMax)
+              .optional()
+              .describe(
+                "The app's own title for the action, for people (\"Share calendar\"). Show it in place of name where it is there. Missing when the app gives none, and from a server that doesn't keep titles; an app then makes one from name.",
               ),
             description: zod
               .string()
@@ -1217,6 +1250,9 @@ export const ReplaceAppBody = zod
     "Every field is optional on a server that is already at the id: an absent one keeps what the server has, so a change sends only what changes. Adding a server at a new id needs title and url. Where the deployment doesn't say partialAppChanges, the server needs title and url every time.",
   );
 
+export const replaceAppResponseToolsItemTitleMin = 1;
+export const replaceAppResponseToolsItemTitleMax = 200;
+
 export const ReplaceAppResponse = zod
   .object({
     id: zod
@@ -1386,6 +1422,14 @@ export const ReplaceAppResponse = zod
               .string()
               .describe(
                 "The app's id and the action's name, joined by a slash. What a Bot is given.",
+              ),
+            title: zod
+              .string()
+              .min(replaceAppResponseToolsItemTitleMin)
+              .max(replaceAppResponseToolsItemTitleMax)
+              .optional()
+              .describe(
+                "The app's own title for the action, for people (\"Share calendar\"). Show it in place of name where it is there. Missing when the app gives none, and from a server that doesn't keep titles; an app then makes one from name.",
               ),
             description: zod
               .string()
@@ -1561,6 +1605,9 @@ export const UpdateAppBody = zod
   })
   .describe("The changes to make. At least one.");
 
+export const updateAppResponseToolsItemTitleMin = 1;
+export const updateAppResponseToolsItemTitleMax = 200;
+
 export const UpdateAppResponse = zod
   .object({
     id: zod
@@ -1730,6 +1777,14 @@ export const UpdateAppResponse = zod
               .string()
               .describe(
                 "The app's id and the action's name, joined by a slash. What a Bot is given.",
+              ),
+            title: zod
+              .string()
+              .min(updateAppResponseToolsItemTitleMin)
+              .max(updateAppResponseToolsItemTitleMax)
+              .optional()
+              .describe(
+                "The app's own title for the action, for people (\"Share calendar\"). Show it in place of name where it is there. Missing when the app gives none, and from a server that doesn't keep titles; an app then makes one from name.",
               ),
             description: zod
               .string()
@@ -1943,6 +1998,9 @@ export const ListAppToolsQueryParams = zod.object({
     ),
 });
 
+export const listAppToolsResponseToolsItemTitleMin = 1;
+export const listAppToolsResponseToolsItemTitleMax = 200;
+
 export const listAppToolsResponseNextCursorMax = 4096;
 
 export const listAppToolsResponseNextCursorRegExp = new RegExp(
@@ -1962,6 +2020,14 @@ export const ListAppToolsResponse = zod.object({
             .string()
             .describe(
               "The app's id and the action's name, joined by a slash. What a Bot is given.",
+            ),
+          title: zod
+            .string()
+            .min(listAppToolsResponseToolsItemTitleMin)
+            .max(listAppToolsResponseToolsItemTitleMax)
+            .optional()
+            .describe(
+              "The app's own title for the action, for people (\"Share calendar\"). Show it in place of name where it is there. Missing when the app gives none, and from a server that doesn't keep titles; an app then makes one from name.",
             ),
           description: zod
             .string()
@@ -2078,6 +2144,9 @@ export const RefreshAppHeader = zod.object({
       "Generated by the caller for each write it means to make once. Reuse the same key and the same request for 24 hours after an uncertain response; the same key with a different request is a conflict.",
     ),
 });
+
+export const refreshAppResponseToolsItemTitleMin = 1;
+export const refreshAppResponseToolsItemTitleMax = 200;
 
 export const RefreshAppResponse = zod
   .object({
@@ -2248,6 +2317,14 @@ export const RefreshAppResponse = zod
               .string()
               .describe(
                 "The app's id and the action's name, joined by a slash. What a Bot is given.",
+              ),
+            title: zod
+              .string()
+              .min(refreshAppResponseToolsItemTitleMin)
+              .max(refreshAppResponseToolsItemTitleMax)
+              .optional()
+              .describe(
+                "The app's own title for the action, for people (\"Share calendar\"). Show it in place of name where it is there. Missing when the app gives none, and from a server that doesn't keep titles; an app then makes one from name.",
               ),
             description: zod
               .string()
