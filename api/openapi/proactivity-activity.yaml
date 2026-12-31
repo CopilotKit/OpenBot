@@ -265,6 +265,8 @@ components:
         avatarSeed:
           type: string
           description: What the Bot's picture is drawn from, as everywhere else the app draws a Bot.
+        finish:
+          $ref: './bots.yaml#/components/schemas/BotFinish'
     ProactivityWake:
       type: object
       description: What woke a look, and the detail that kind of wake-up has.

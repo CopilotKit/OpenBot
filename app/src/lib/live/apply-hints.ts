@@ -106,6 +106,13 @@ export function readsFor(kind: HintKind, botId?: string): Reads[] {
         // The Tasks list lists what waits on approval, and the morning brief's cards say each as it stands.
         { queryKey: tasksListKeys.all },
       ];
+    case "requests":
+      return [
+        // What waits on the person, by Bot (`openRequestsQueryOptions`), and each one read alone.
+        { queryKey: ["requests", "open"], predicate: ofBot(botId, 2) },
+        { queryKey: ["requests", "one"] },
+        { queryKey: botLifecycleKeys.attention },
+      ];
     case "needsYou":
       return [
         // The task list and each task's card: not the reactions or the turns kept under the root.

@@ -7,11 +7,11 @@ import {
 } from "@/components/icons";
 import type { AgentChannel } from "@/lib/channels/queries";
 import { useMainChats } from "@/lib/deployment/queries";
+import { BACK_TYPE, BOT_DETAILS_TYPE, HEADING_TYPE } from "./type";
 import { chatPlaceOf } from "./use-main-chat-view";
 
-/** `#pageHeading`: 15px at 610 on a 1.5 line, 16px on a 1.3 line on a phone. */
-const HEADING =
-  "ms-[2px] min-w-0 text-[15px]/[1.5] font-[610] tracking-[-.028em] focus:outline-none phone:text-[16px]/[1.3] phone:tracking-[-.02em]";
+/** `#pageHeading`. */
+const HEADING = `ms-[2px] min-w-0 focus:outline-none ${HEADING_TYPE}`;
 
 /**
  * The top of a Bot's main chat and of its subthreads, in the redesign, in place of the conversation's
@@ -43,7 +43,7 @@ export function MainChatHeading({
       >
         <Link
           aria-label={`${bot.name} settings`}
-          className="flex h-[34px] max-w-full items-center justify-start gap-[7px] rounded-md px-[7px] font-[610] hover:bg-muted phone:min-h-11 phone:min-w-11 phone:gap-2 phone:px-[5px] phone:text-[16px] phone:font-[590] phone:tracking-[-.022em]"
+          className={`flex h-[34px] max-w-full items-center justify-start gap-[7px] rounded-md px-[7px] hover:bg-muted phone:min-h-11 phone:min-w-11 phone:gap-2 phone:px-[5px] ${BOT_DETAILS_TYPE}`}
           params={{ agentId: bot.id }}
           title="Bot settings"
           to="/bots/$agentId/settings"
@@ -72,7 +72,7 @@ export function MainChatHeading({
         <>
           <Link
             aria-label={`Back to ${bot.name}`}
-            className="inline-flex h-8 min-w-8 max-w-[38%] flex-[0_1_auto] items-center gap-1.5 rounded-md ps-1.5 pe-2 text-[13px] font-[520] text-foreground hover:bg-muted @max-[735px]/conversation-header:gap-0 phone:min-h-11 phone:min-w-11 phone:justify-center phone:gap-0 phone:p-0"
+            className={`inline-flex h-8 min-w-8 max-w-[38%] flex-[0_1_auto] items-center gap-1.5 rounded-md ps-1.5 pe-2 text-foreground hover:bg-muted @max-[735px]/conversation-header:gap-0 phone:min-h-11 phone:min-w-11 phone:justify-center phone:gap-0 phone:p-0 ${BACK_TYPE}`}
             params={{ channelId: channel.originConversationId }}
             title={`Back to ${bot.name}`}
             to="/channel/$channelId"

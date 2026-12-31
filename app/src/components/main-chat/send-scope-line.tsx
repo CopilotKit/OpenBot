@@ -1,5 +1,6 @@
 import { BotOrb } from "@/components/agents/bot-orb";
 import { type SendScope, sendScopeWords } from "@/lib/main-chat/send-scope";
+import { SCOPE_TYPE } from "./type";
 
 export type ScopeBot = { id: string; name: string; seed: string };
 
@@ -27,7 +28,9 @@ export function SendScopeLine({
       data-action={scope.action}
       data-slot="send-scope"
     >
-      <div className="flex h-6 min-w-0 items-center gap-1.5 text-[12px]/[21px] text-muted-foreground">
+      <div
+        className={`flex h-6 min-w-0 items-center gap-1.5 text-muted-foreground ${SCOPE_TYPE}`}
+      >
         <span aria-hidden className="flex shrink-0 -space-x-1">
           {scope.botIds.map((id) => {
             const bot = bots.get(id);

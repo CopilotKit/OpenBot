@@ -67,6 +67,7 @@ import type { Failure } from "@/lib/load-failure";
 import type { DividerLabel } from "@/lib/main-chat/unread-divider";
 import { useNotificationPermission } from "@/lib/notifications/permission";
 import { stopIfNeedsCard } from "@/lib/plan/queries";
+import { isReplyDraftKey } from "@/lib/requests/dock-memory";
 import { newId } from "../../lib/new-id";
 import {
   type Resend,
@@ -102,6 +103,7 @@ export function ConversationView({
   attached,
   answerPrompt,
   composerPrompt,
+  dock,
   agents = [],
   commands,
   channelId,
@@ -195,6 +197,11 @@ export function ConversationView({
    * request: an answer to a Bot's question. Absent, the composer's own "Ask anything".
    */
   composerPrompt?: { placeholder: string; label: string };
+  /**
+   * The new design's decision dock, right above the message box: what the conversation's Bots wait
+   * on the person for, answered there and nowhere else (`useRequestDock`).
+   */
+  dock?: ReactNode;
   agents?: readonly AgentOption[];
   /**
    * The `/` menu for this Bot's granted skills, supplied by the route that owns grant loading.
@@ -1153,6 +1160,7 @@ export function ConversationView({
          */}
         {attached ||
         answerPrompt ||
+        dock ||
         disabled ||
         starting ||
         stopped ||
@@ -1168,10 +1176,11 @@ export function ConversationView({
           <Card className="mb-2 rounded-xl" data-slot="composer-drawer">
             {attached}
           </Card>
-        ) : answerPrompt ? null : (
+        ) : answerPrompt || dock ? null : (
           starterSuggestions
         )}
         {aboveComposer}
+        {dock}
         {inPlaceOfComposer ?? (
           <Composer
             answerPrompt={answerPrompt}
@@ -1183,7 +1192,8 @@ export function ConversationView({
                 <NotifyPrompt />
               ) : undefined
             }
-            key={composerOpening}
+            // A reply to a request keeps a draft of its own: the box opens again on it, and back.
+            key={`${composerOpening ?? 0}:${draftKey && isReplyDraftKey(draftKey) ? draftKey : ""}`}
             modelPicker={modelPicker}
             {...(composerMenuRows ? { menuRows: composerMenuRows } : {})}
             {...(onTaggedChange ? { onTaggedChange } : {})}

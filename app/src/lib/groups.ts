@@ -186,7 +186,10 @@ export type GroupMessage = {
   answeredBy?: string;
   /** A Team Bot asking the person whose turn it was to use their own account. */
   consent?: { botId: string; serverId: string };
-  /** The files a Bot sent from its computer with this reply, each drawn as its card. */
+  /**
+   * The files a Bot sent from its computer with this reply, each drawn as its card; on a person's
+   * message in a shared conversation, the files they attached.
+   */
   files?: SentFile[];
   /** Written here as it was sent, and not read back from the server yet. */
   sending?: true;
@@ -578,7 +581,15 @@ export function sendGroupMessageMutationOptions(
       agentIds?: string[];
       /** In a shared conversation, the people the message @-mentions, whom the server notifies. */
       personIds?: string[];
+      /**
+       * In a shared conversation where the server takes them (`sharedConversationAttachments`), the
+       * files the message carries: each uploaded to the conversation by the box and not yet sent.
+       * Drawn on the message as it goes, under the ids the server keeps them under.
+       */
+      files?: SentFile[];
     }) => {
+      const attachmentIds = input.files?.map((file) => file.attachmentId);
+      const carried = attachmentIds?.length ? { attachmentIds } : {};
       await sendConversationMessage(
         organizationId(),
         channelId,
@@ -588,12 +599,14 @@ export function sendGroupMessageMutationOptions(
               text: input.text,
               botIds: input.agentIds,
               ...mentionsBody(input.personIds),
+              ...carried,
             }
           : {
               id: input.id,
               text: input.text,
               botId: input.agentId,
               ...mentionsBody(input.personIds),
+              ...carried,
             },
         once(),
         {
@@ -631,6 +644,7 @@ export function sendGroupMessageMutationOptions(
               status: "completed",
               createdAt: new Date().toISOString(),
               sending: true,
+              ...(input.files?.length ? { files: input.files } : {}),
             },
           ],
         });
