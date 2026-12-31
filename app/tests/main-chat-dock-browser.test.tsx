@@ -152,6 +152,8 @@ async function open(
   engine: string,
   window: { width: number; height: number },
   theme: "light" | "dark",
+  /** `taken`: a subthread the person took over (the fixture's `?place=`). */
+  place = "main",
 ): Promise<Page> {
   const browser = browsers.find(([name]) => name === engine)?.[1];
   if (!browser) throw new Error(`no ${engine}`);
@@ -164,7 +166,9 @@ async function open(
   });
   atTestEnd(() => page.close());
   page.on("pageerror", (error) => console.error(error));
-  await page.goto(`${server.origin}/channel/${CONVERSATION}?theme=${theme}`);
+  await page.goto(
+    `${server.origin}/channel/${CONVERSATION}?theme=${theme}&place=${place}`,
+  );
   await page.evaluate(() =>
     document.documentElement.setAttribute("data-redesign", ""),
   );
@@ -282,4 +286,87 @@ describe.skipIf(!asked)("a Bot's empty main chat", () => {
           await page.close();
         }
       });
+});
+
+/** Whether the header is out of the way: the layer says it is reading. */
+const reading = (page: Page) =>
+  page
+    .locator("[data-phone-reading-layer]")
+    .evaluate((layer) => layer.hasAttribute("data-reading"));
+
+describe.skipIf(!asked)("a conversation on a phone", () => {
+  for (const engine of engines) {
+    test(`the transcript runs on under the header, which steps aside while the person reads down, in ${engine}`, async () => {
+      const page = await open(engine, PHONE, "light");
+      const header = page.locator("[data-phone-header]");
+      await header.waitFor();
+      await styleConversation(page);
+      const top = await edges(page, "[data-phone-header]");
+      const transcript = await edges(page, "[data-phone-transcript]");
+      // Under the header, not below it.
+      expect(transcript.top).toBeLessThan(top.bottom);
+
+      // A message long enough to read through.
+      await box(page).click();
+      await page.keyboard.insertText(
+        "Draft the renewal note for Northwind. ".repeat(90),
+      );
+      // On a phone Enter is a new line: Send sends.
+      await page.locator('[data-slot="composer-send"]').click();
+      await page.getByText("On it.").waitFor({ timeout: 20_000 });
+      await expectSettled(() => reading(page)).toBe(false);
+
+      // The reply has finished: nothing scrolls the transcript but the person from here.
+      await expectSettled(() =>
+        page.locator('[data-slot="composer-stop"]').count(),
+      ).toBe(0);
+      // The person scrolls back to the top, then reads down a little at a time: the header steps aside.
+      await page.mouse.move(195, 300);
+      await page.mouse.wheel(0, -4000);
+      await expectSettled(() => reading(page)).toBe(false);
+      await expectSettled(async () => {
+        await page.mouse.wheel(0, 60);
+        return reading(page);
+      }).toBe(true);
+      // Out of the way: above the top of the screen.
+      await expectSettled(() =>
+        page
+          .locator("[data-phone-header]")
+          .evaluate((element) => element.getBoundingClientRect().bottom <= 1),
+      ).toBe(true);
+      if (shots)
+        await page.screenshot({
+          path: `${shots}/phone-reading-${engine}.png`,
+        });
+      // Back up: it returns.
+      await page.mouse.wheel(0, -200);
+      await expectSettled(() => reading(page)).toBe(false);
+      await page.close();
+    });
+
+    test(`Message options open as a sheet from the bottom, in ${engine}`, async () => {
+      for (const theme of ["light", "dark"] as const) {
+        const page = await open(engine, PHONE, theme, "taken");
+        await page.getByRole("button", { name: "Message options" }).click();
+        const sheet = page.getByRole("dialog", { name: "Message options" });
+        await sheet.waitFor();
+        // Named by its words; the Bot's orb before them may carry the Bot's name too.
+        const handBack = sheet.getByRole("button", {
+          name: /Hand back to\s*General Assistant$/,
+        });
+        await handBack.waitFor();
+        await styleConversation(page);
+        // Each option a 54px row, as the design's sheet draws them.
+        const row = await handBack.evaluate(
+          (element) => element.getBoundingClientRect().height,
+        );
+        expect(row).toBeGreaterThanOrEqual(54);
+        await shoot(page, shots, `phone-message-options-${theme}-${engine}`);
+        await handBack.click();
+        // The sheet goes, and what was chosen opens.
+        await page.getByRole("dialog", { name: /^Hand back to/ }).waitFor();
+        await page.close();
+      }
+    });
+  }
 });

@@ -10,6 +10,15 @@ import {
 } from "react";
 import { BotOrb } from "@/components/agents/bot-orb";
 import type { ComposerMenuRow } from "@/components/channels/composer/message-options";
+import {
+  conversationQueueKey,
+  useQueuedCount,
+} from "@/components/channels/composer/queue-store";
+import {
+  conversationDraftKey,
+  hasUnsentDraft,
+} from "@/components/channels/composer/saved-draft";
+import { useOpenedUnread } from "@/lib/channels/mark-read";
 import type { AgentChannel } from "@/lib/channels/queries";
 import { useMainChats } from "@/lib/deployment/queries";
 import { finishAttributes } from "@/lib/finish";
@@ -23,7 +32,6 @@ import {
 } from "@/lib/main-chat/driver";
 import { useWorkTags } from "@/lib/main-chat/live-work";
 import { useTakeOver } from "@/lib/main-chat/mutations";
-import { useOpenedUnread } from "@/lib/channels/mark-read";
 import {
   type ChatPlace,
   canTag,
@@ -59,8 +67,6 @@ export type MainChatViewInput = {
   waiting?: Waiting;
   computerStep?: boolean;
   inCall?: boolean;
-  queued?: number;
-  unsent?: boolean;
   /** Whether a job is open work (`shownWork`). Until the jobs list is wired, every tagged job is. */
   isOpen?: (jobId: string) => boolean;
   /** Whether a request was decided anywhere (the requests API). */
@@ -170,6 +176,15 @@ export function useMainChatView(input: MainChatViewInput): MainChatView {
   const tags = useWorkTags(input.agent, input.channel.id, place !== null);
   const takeOver = useTakeOver(input.channel.id);
   const [handingBack, setHandingBack] = useState(false);
+  /*
+   * WHAT HAND BACK WAITS ON AND WHAT IT KEEPS, READ FROM THE CONVERSATION ITSELF. They were inputs the
+   * screen was to pass, and the screen never did: the dialog let a hand back go with messages still
+   * queued (the server then refused it) and never said the draft stays. Read here, from the stores the
+   * box keeps them in, under the names the box uses, no caller can leave them out.
+   */
+  const queued = useQueuedCount(conversationQueueKey(input.channel.id));
+  // Read as the dialog opens: the box is behind it until it closes.
+  const [unsent, setUnsent] = useState(false);
   const [announcement, setAnnouncement] = useState("");
   const [tagged, setTagged] = useState<readonly string[]>([]);
   // Where the person left off, from the server's read of the conversation (`useOpenedUnread`).
@@ -318,8 +333,8 @@ export function useMainChatView(input: MainChatViewInput): MainChatView {
             }
             onOpenChange={setHandingBack}
             open={handingBack}
-            queued={input.queued ?? 0}
-            unsent={input.unsent === true}
+            queued={queued}
+            unsent={unsent}
             waiting={waiting}
           />
         ) : null}
@@ -352,7 +367,12 @@ export function useMainChatView(input: MainChatViewInput): MainChatView {
               id: "hand-back",
               label: `Hand back to ${lead.name}`,
               icon: <BotOrb name={lead.name} seed={lead.seed} size={20} />,
-              onSelect: () => setHandingBack(true),
+              onSelect: () => {
+                setUnsent(
+                  hasUnsentDraft(conversationDraftKey(input.channel.id)),
+                );
+                setHandingBack(true);
+              },
             },
           ],
         }

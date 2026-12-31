@@ -58,6 +58,7 @@ import { StillWorkingError } from "@/components/channels/composer/queue";
 import { FirstGreeting } from "@/components/bots/first-greeting";
 import { showComputerView } from "@/lib/computers/panel-view";
 import { writeInMessageBox } from "@/lib/hotkeys/type-to-focus";
+import { conversationQueueKey } from "@/components/channels/composer/queue-store";
 import { conversationDraftKey } from "@/components/channels/composer/saved-draft";
 import { ConversationIntro } from "@/components/channels/conversation-intro";
 import { ConversationView } from "@/components/channels/conversation-view";
@@ -5424,7 +5425,7 @@ export function ChannelChat({
                */
               queueWhileBusy
               // And kept by the conversation, so it outlives a switch to another one and a reload.
-              queueKey={`conversation:${channel.id}`}
+              queueKey={conversationQueueKey(channel.id)}
               // Where the server takes one, a queued message also reaches the Bot at its next step.
               midTurnMessages={midTurnMessages}
               // Not while what was kept from last time is up: that is a transcript, drawn as one.

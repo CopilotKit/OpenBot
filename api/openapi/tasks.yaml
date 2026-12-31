@@ -666,7 +666,7 @@ components:
           format: date
           description: Today, YYYY-MM-DD, in the person's time zone.
         timeZone:
-          type: string
+          $ref: './common.yaml#/components/schemas/TimeZoneName'
           description: The IANA time zone the day is counted in, such as Europe/London.
         startsAt:
           type: string

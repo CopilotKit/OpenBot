@@ -111,12 +111,13 @@ export type BotTemplateSkill = {
 
 export { BUSINESS_INTELLIGENCE_INSTRUCTIONS } from "./bot-templates/business-intelligence";
 
+/** In the order the design lists them, everywhere a list of templates is shown. */
 export const BOT_TEMPLATES: readonly BotTemplate[] = [
-  BUSINESS_INTELLIGENCE_TEMPLATE,
-  PLAN_MY_DAY_TEMPLATE,
   MEETING_BRIEFING_TEMPLATE,
-  STATUS_UPDATE_TEMPLATE,
+  PLAN_MY_DAY_TEMPLATE,
   DEEP_RESEARCH_TEMPLATE,
+  STATUS_UPDATE_TEMPLATE,
+  BUSINESS_INTELLIGENCE_TEMPLATE,
 ];
 
 /** The template with this id, or undefined. */

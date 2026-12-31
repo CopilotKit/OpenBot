@@ -120,8 +120,9 @@ opening when you press it.
 
 A conversation's menu (its **⋯** in the sidebar, or the menu at the top of the conversation) renames,
 pins and deletes it. Only the person who started a conversation can rename it. A pinned conversation
-stays at the top of your list, for you alone. Deleting can't be undone, and a group conversation is
-deleted for everyone in it.
+stays at the top of your list, for you alone. Deleting can't be undone. In a conversation other
+people are in, deleting takes only you out, as leaving does: everyone else keeps it, with everything
+said in it, and is told you left.
 
 In a group conversation, **People in this group** lists who is in it. Anyone in the group can add
 someone from the organization, who then sees everything said in it so far. The person who started
@@ -220,7 +221,7 @@ Before anything is said in it, the chat opens on the Bot: its name, what it does
 start. Choose the first to send it as your first message, **Work with another Bot** to tag one with
 `@`, or **Open computer** to watch the Bot's computer.
 
-- **Start a subthread.** Tag another Bot with `@` in your chat with a Bot, and the line above the
+- **Start a subthread.** Tag another Bot with `@` in your chat with a Bot, and the top line of the
   message box says **New Subthread with** that Bot. Send, and the message starts a subthread of its
   own, so your chat stays between you and the Bot. In a subthread, tagging a Bot that isn't there yet
   says **Add to this subthread**, and Send adds it.
@@ -234,11 +235,14 @@ start. Choose the first to send it as your first message, **Work with another Bo
   it has started, or how far it has got, doesn't count as new.
 - **Take over.** A subthread a Bot started for its work is the Bot's: the message box says the Bot
   **is driving**. Press **Take over** to write in it yourself. Every message, file and Bot stays, and
-  anything the Bot asked you stays open until you answer it on its card.
+  anything the Bot asked you stays open until you answer it on its card. Your chat with the Bot lists,
+  above the message box, everything its work is waiting on you for, its subthreads' included. Beside
+  a question from a subthread the Bot is driving, **Take over** takes that subthread over and opens
+  it.
 - **Hand back.** In a subthread you took over, the message box's **+** menu has **Hand back to** the
   Bot. Say what it should do next if you want to (up to 2,000 characters), and the Bot carries on and
   reports back in your chat. You can't hand back during a call, or while a message of yours is still
-  queued.
+  queued: send it or remove it first. Anything you typed and haven't sent stays in the message box.
 
 You can also ask a Bot: "take over the pricing subthread" or "hand it back to Ledger and tell it to
 send the draft". The Bot shows who drives the subthread now on a card.

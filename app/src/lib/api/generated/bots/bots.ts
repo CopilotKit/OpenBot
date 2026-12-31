@@ -45,6 +45,7 @@ import type {
   CreateBotRequest,
   DeleteBotHeaders,
   DuplicateBotHeaders,
+  DuplicateBotRequest,
   ForbiddenResponse,
   HandoffNotFoundResponse,
   HideBotHeaders,
@@ -387,7 +388,7 @@ export const getCreateBotUrl = (organizationId: string) => {
 };
 
 /**
- * Create a Bot owned by the caller. With no endpoint it runs inside OpenBot on its role description; with one, OpenBot sends each turn to that AG-UI address, which the server checks before saving. A key, when given, is stored encrypted and never returned. Asking for isolated needs the caller's Isolated Bots switch and a deployment that can give a Bot a computer of its own. A repeated request with the same Idempotency-Key and body returns the first result.
+ * Create a Bot owned by the caller. With no endpoint it runs inside OpenBot on its role description; with one, OpenBot sends each turn to that AG-UI address, which the server checks before saving. A key, when given, is stored encrypted and never returned. Asking for isolated needs the caller's Isolated Bots switch and a deployment that can give a Bot a computer of its own. With connectedApps none, it starts with none of the caller's connected apps (see BotConnectedApps). A repeated request with the same Idempotency-Key and body returns the first result.
  * @summary Create a Bot
  */
 export const createBot = async (
@@ -476,7 +477,7 @@ export type CreateBotMutationVariables = {
 };
 
 /**
- * Create a Bot owned by the caller. With no endpoint it runs inside OpenBot on its role description; with one, OpenBot sends each turn to that AG-UI address, which the server checks before saving. A key, when given, is stored encrypted and never returned. Asking for isolated needs the caller's Isolated Bots switch and a deployment that can give a Bot a computer of its own. A repeated request with the same Idempotency-Key and body returns the first result.
+ * Create a Bot owned by the caller. With no endpoint it runs inside OpenBot on its role description; with one, OpenBot sends each turn to that AG-UI address, which the server checks before saving. A key, when given, is stored encrypted and never returned. Asking for isolated needs the caller's Isolated Bots switch and a deployment that can give a Bot a computer of its own. With connectedApps none, it starts with none of the caller's connected apps (see BotConnectedApps). A repeated request with the same Idempotency-Key and body returns the first result.
  * @summary Create a Bot
  */
 export const useCreateBot = <
@@ -1248,19 +1249,25 @@ export const getDuplicateBotUrl = (organizationId: string, botId: string) => {
 };
 
 /**
- * Make a private copy of a Bot the caller can see, owned by the caller, with its address. The copy never carries the original's key or its credential for calling OpenBot back: on the copy, hasAuth and hasCallbackToken are false. Its runs send no key until the caller sets one with updateBot's auth. The copy keeps a computer of its own only when the caller may give it one. Needs the caller's Bots switch.
+ * Make a private copy of a Bot the caller can see, owned by the caller, with its address. The copy never carries the original's key or its credential for calling OpenBot back: on the copy, hasAuth and hasCallbackToken are false. Its runs send no key until the caller sets one with updateBot's auth. The copy keeps a computer of its own only when the caller may give it one. Needs the caller's Bots switch. With connectedApps none, the copy starts with none of the caller's connected apps (see BotConnectedApps). Sent with no body, it is copied as before.
  * @summary Duplicate a Bot
  */
 export const duplicateBot = async (
   organizationId: string,
   botId: string,
   headers: DuplicateBotHeaders,
+  duplicateBotRequest?: DuplicateBotRequest,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<BotResponse> => {
   return apiRequest<BotResponse>(getDuplicateBotUrl(organizationId, botId), {
     ...options,
     method: "POST",
-    headers: getHeaders(headers, options?.headers),
+    headers: getHeaders(
+      { "Content-Type": "application/json" },
+      headers,
+      options?.headers,
+    ),
+    body: JSON.stringify(duplicateBotRequest),
   });
 };
 
@@ -1304,9 +1311,9 @@ export const getDuplicateBotMutationOptions = <
     Awaited<ReturnType<typeof duplicateBot>>,
     DuplicateBotMutationVariables
   > = (props) => {
-    const { organizationId, botId, headers } = props ?? {};
+    const { organizationId, botId, headers, data } = props ?? {};
 
-    return duplicateBot(organizationId, botId, headers, requestOptions);
+    return duplicateBot(organizationId, botId, headers, data, requestOptions);
   };
 
   return { mutationFn, ...mutationOptions };
@@ -1315,7 +1322,7 @@ export const getDuplicateBotMutationOptions = <
 export type DuplicateBotMutationResult = NonNullable<
   Awaited<ReturnType<typeof duplicateBot>>
 >;
-
+export type DuplicateBotMutationBody = DuplicateBotRequest | undefined;
 export type DuplicateBotMutationError =
   | InvalidRequestResponse
   | UnauthenticatedResponse
@@ -1329,10 +1336,11 @@ export type DuplicateBotMutationVariables = {
   organizationId: string;
   botId: string;
   headers: DuplicateBotHeaders;
+  data?: DuplicateBotRequest;
 };
 
 /**
- * Make a private copy of a Bot the caller can see, owned by the caller, with its address. The copy never carries the original's key or its credential for calling OpenBot back: on the copy, hasAuth and hasCallbackToken are false. Its runs send no key until the caller sets one with updateBot's auth. The copy keeps a computer of its own only when the caller may give it one. Needs the caller's Bots switch.
+ * Make a private copy of a Bot the caller can see, owned by the caller, with its address. The copy never carries the original's key or its credential for calling OpenBot back: on the copy, hasAuth and hasCallbackToken are false. Its runs send no key until the caller sets one with updateBot's auth. The copy keeps a computer of its own only when the caller may give it one. Needs the caller's Bots switch. With connectedApps none, the copy starts with none of the caller's connected apps (see BotConnectedApps). Sent with no body, it is copied as before.
  * @summary Duplicate a Bot
  */
 export const useDuplicateBot = <
