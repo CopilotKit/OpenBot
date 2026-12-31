@@ -6,14 +6,17 @@ import { BotOrb } from "@/components/agents/bot-orb";
 export function AbstractAvatar({
   name,
   seed,
+  finish,
   size = 40,
 }: {
   name: string;
   seed: string;
+  /** The finish somebody chose for the Bot; null where there is no Bot record. Always passed. */
+  finish: string | null | undefined;
   size?: number;
 }) {
   if (useBotLook() === "orb") {
-    return <BotOrb name={name} seed={seed} size={size} />;
+    return <BotOrb finish={finish} name={name} seed={seed} size={size} />;
   }
 
   return (

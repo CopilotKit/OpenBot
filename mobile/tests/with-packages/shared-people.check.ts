@@ -479,8 +479,8 @@ describe("starting a shared conversation from New chat", () => {
   test("sends exactly what To: holds and where it was started from, and answers the new conversation", async () => {
     const plan = rules.startPlan({
       bots: [
-        { id: "research", name: "Research", seed: "research" },
-        { id: "writer", name: "Writer", seed: "writer" },
+        { id: "research", name: "Research", seed: "research", finish: null },
+        { id: "writer", name: "Writer", seed: "writer", finish: null },
       ],
       people: [{ email: "grace@example.com", name: "Grace" }],
       offered: true,
@@ -533,8 +533,13 @@ describe("somebody shared conversations aren't offered to", () => {
       expect(
         rules.startPlan({
           bots: [
-            { id: "research", name: "Research", seed: "research" },
-            { id: "writer", name: "Writer", seed: "writer" },
+            {
+              id: "research",
+              name: "Research",
+              seed: "research",
+              finish: null,
+            },
+            { id: "writer", name: "Writer", seed: "writer", finish: null },
           ],
           people: [{ email: "grace@example.com", name: "Grace" }],
           offered,

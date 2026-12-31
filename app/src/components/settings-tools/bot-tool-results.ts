@@ -12,7 +12,13 @@ import {
  * the answer, so a card is the same live and after a reload, and asks the server nothing more.
  */
 
-export type BotRef = { id: string; name: string; avatarSeed: string };
+export type BotRef = {
+  id: string;
+  name: string;
+  avatarSeed: string;
+  /** The finish somebody chose for the Bot, where the answer names one; else null. */
+  finish: string | null;
+};
 
 export type ManageBotAction =
   | "pause"
@@ -167,7 +173,12 @@ export function botRefOf(value: unknown): BotRef | undefined {
   const id = text(value.id);
   const name = text(value.name);
   if (!id || name === undefined) return undefined;
-  return { id, name, avatarSeed: text(value.avatarSeed) ?? id };
+  return {
+    id,
+    name,
+    avatarSeed: text(value.avatarSeed) ?? id,
+    finish: text(value.finish) ?? null,
+  };
 }
 
 function screenOf(value: unknown): { label: string; path: string } {

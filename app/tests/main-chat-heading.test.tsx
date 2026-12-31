@@ -40,7 +40,7 @@ afterAll(async () => {
   await GlobalRegistrator.unregister();
 });
 
-const LEDGER = { id: "ledger", name: "Ledger", seed: "ledger" };
+const LEDGER = { id: "ledger", name: "Ledger", seed: "ledger", finish: null };
 
 function channel(overrides: Partial<AgentChannel>): AgentChannel {
   return {

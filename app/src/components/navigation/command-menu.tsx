@@ -245,7 +245,12 @@ function CommandMenuBody({ onClose }: { onClose: () => void }) {
     detail: bot.title || undefined,
     icon: ({ className }: { className?: string }) => (
       <span className={cn("contents", className)}>
-        <AbstractAvatar name={bot.name} seed={bot.avatarSeed} size={18} />
+        <AbstractAvatar
+          finish={bot.finish}
+          name={bot.name}
+          seed={bot.avatarSeed}
+          size={18}
+        />
       </span>
     ),
     go: go(

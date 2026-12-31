@@ -615,7 +615,12 @@ function BotRow({
       >
         {/* The name beside it says who it is, so the orb isn't read out a second time. */}
         <span aria-hidden="true" className="flex shrink-0">
-          <BotOrb name={bot.name} seed={bot.avatarSeed} size={20} />
+          <BotOrb
+            finish={bot.finish}
+            name={bot.name}
+            seed={bot.avatarSeed}
+            size={20}
+          />
         </span>
         <span className="min-w-0 flex-1 truncate">{bot.name}</span>
       </button>

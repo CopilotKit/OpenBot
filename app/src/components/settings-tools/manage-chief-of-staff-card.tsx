@@ -4,6 +4,7 @@ import { AbstractAvatar } from "@/components/agents/abstract-avatar";
 import {
   coverageLine,
   routeOf,
+  useBotFinishes,
   useBotSeeds,
 } from "@/components/chief-of-staff/coverage-rows";
 import { HeldWhy } from "@/components/chief-of-staff/held-why";
@@ -272,8 +273,14 @@ function BotAvatar({
   name: string;
   seeds: Map<string, string> | undefined;
 }) {
+  const finishes = useBotFinishes();
   return (
-    <AbstractAvatar name={name} seed={seeds?.get(botId) || botId} size={28} />
+    <AbstractAvatar
+      finish={finishes?.get(botId)}
+      name={name}
+      seed={seeds?.get(botId) || botId}
+      size={28}
+    />
   );
 }
 

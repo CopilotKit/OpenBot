@@ -37,7 +37,7 @@ export function BotGroupSection({
     // would jump.
     <section aria-label={name} className="pb-8">
       <div className="flex items-center gap-2 text-muted-foreground text-sm">
-        <BotOrb name={name} seed={group.seed} size={18} />
+        <BotOrb finish={group.finish} name={name} seed={group.seed} size={18} />
         {group.known ? (
           <Link
             className="font-medium text-foreground hover:underline"

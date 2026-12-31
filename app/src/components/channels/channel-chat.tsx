@@ -4483,6 +4483,7 @@ export function ChannelChat({
       .some((message) => message.role === "assistant");
   const botName = botProfile?.name ?? channel.name;
   const botSeed = botProfile?.avatarSeed || runtimeAgentId;
+  const botFinishName = botProfile?.finish;
 
   const sayRef = useRef(say);
   sayRef.current = say;
@@ -4739,6 +4740,7 @@ export function ChannelChat({
       <QuestionNotice
         key={question.id}
         avatarSeed={botSeed}
+        finish={botFinishName}
         botName={botName}
         disabled={copyShown}
         onAnswered={answerTo}
@@ -5069,6 +5071,10 @@ export function ChannelChat({
               agentProfiles?.find((profile) => profile.id === runtimeAgentId)
                 ?.avatarSeed ?? runtimeAgentId
             }
+            finish={
+              agentProfiles?.find((profile) => profile.id === runtimeAgentId)
+                ?.finish
+            }
             taskRunning={agent.isRunning || runsInFlight > 0}
           />
           {canvas ? (
@@ -5088,7 +5094,7 @@ export function ChannelChat({
             <ConversationView
               // The Bot's colour for the new design's Send, quick replies and caret (lib/finish.ts);
               // a main chat or subthread names its own below.
-              finish={botFinish(botSeed).finish.name}
+              finish={botFinish(botSeed, botFinishName).finish.name}
               {...mainChatProps(mainChat)}
               // Remounted per conversation, so opening one puts the caret in its composer once.
               autoFocus
@@ -5525,7 +5531,12 @@ export function ChannelChat({
                       <ProgressRow
                         label={`${botName} is reading your answer…`}
                         media={
-                          <BotOrb name={botName} seed={botSeed} size={20} />
+                          <BotOrb
+                            finish={botFinishName}
+                            name={botName}
+                            seed={botSeed}
+                            size={20}
+                          />
                         }
                       />
                     ) : null}

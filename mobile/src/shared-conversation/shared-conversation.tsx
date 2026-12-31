@@ -138,7 +138,12 @@ const SideSafe = withUniwind(SafeAreaView);
 /** Someone the transcript names who is no longer in the people read. */
 const SOMEONE_WHO_LEFT = "Someone who left";
 
-type Bot = { id: string; name: string; seed: string };
+type Bot = {
+  id: string;
+  name: string;
+  seed: string;
+  finish: string | null | undefined;
+};
 type Pick = { kind: "bot" | "person"; id: string; name: string };
 
 /** A failure in the person's words: a shared refusal by its code, else the server's own. */
@@ -258,6 +263,7 @@ export function SharedConversation({
         id,
         name: member?.name?.trim() || held?.name || "Bot",
         seed: held?.avatarSeed || id,
+        finish: held?.finish,
       };
     });
   }, [members, botsHeld, conversation.botIds]);
@@ -694,7 +700,12 @@ export function Faces({
     <View className="flex-row">
       {bots.slice(0, 3).map((bot, index) => (
         <View key={bot.id} style={index > 0 ? overlap : undefined}>
-          <BotOrb seed={bot.seed} name={bot.name} size={size} />
+          <BotOrb
+            seed={bot.seed}
+            finish={bot.finish}
+            name={bot.name}
+            size={size}
+          />
         </View>
       ))}
       {people.slice(0, 3).map((person, index) => (
@@ -735,6 +746,7 @@ export function SharedHeading({
           <View key={bot.id} className={index > 0 ? "-ml-2" : undefined}>
             <BotOrb
               seed={bot.seed}
+              finish={bot.finish}
               name={bot.name}
               size={22}
               state={working && index === 0 ? "working" : "idle"}
@@ -886,6 +898,7 @@ export const BotLine = memo(function BotLine({
       <View className="flex-row items-center gap-2">
         <BotOrb
           seed={bot?.seed ?? line.botId ?? ""}
+          finish={bot?.finish}
           name={name}
           size={20}
           state={running ? "working" : "idle"}
@@ -1067,7 +1080,12 @@ export function MentionList({
             className="flex-row items-center gap-3 px-3 py-2.5 active:bg-fill"
           >
             {one.kind === "bot" ? (
-              <BotOrb seed={bot?.seed ?? one.id} name={one.name} size={24} />
+              <BotOrb
+                seed={bot?.seed ?? one.id}
+                finish={bot?.finish}
+                name={one.name}
+                size={24}
+              />
             ) : (
               <PersonAvatar name={one.name} size={24} />
             )}

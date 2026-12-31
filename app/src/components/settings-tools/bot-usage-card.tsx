@@ -7,7 +7,10 @@ import {
   UsageTiles,
   useModelName,
 } from "@/components/bot-admin/usage-parts";
-import { useBotSeeds } from "@/components/chief-of-staff/coverage-rows";
+import {
+  useBotFinishes,
+  useBotSeeds,
+} from "@/components/chief-of-staff/coverage-rows";
 import { IconChartBar } from "@/components/icons";
 import { PageRows } from "@/components/layout/page-parts";
 import {
@@ -87,6 +90,7 @@ function OrganizationPart({
 }) {
   const modelName = useModelName();
   const seeds = useBotSeeds();
+  const finishes = useBotFinishes();
   const more = organization.bots.active - organization.byBot.length;
   return (
     <>
@@ -107,6 +111,7 @@ function OrganizationPart({
                 <Item className="flex-nowrap" data-bot={row.botId} size="sm">
                   <ItemMedia>
                     <AbstractAvatar
+                      finish={finishes?.get(row.botId)}
                       name={row.name}
                       seed={seeds?.get(row.botId) || row.botId}
                       size={28}

@@ -125,9 +125,12 @@ function useItemActions(item: CheckInItem, here?: string) {
 export function OriginBots({
   item,
   seedOf,
+  finishOf,
 }: {
   item: Pick<CheckInItem, "originBots">;
   seedOf?: (botId: string) => string | undefined;
+  /** The finish each Bot saved, by id, drawn with its seed. */
+  finishOf?: (botId: string) => string | null | undefined;
 }) {
   const bots = item.originBots;
   if (!bots?.length) return null;
@@ -144,6 +147,7 @@ export function OriginBots({
           >
             <BotOrb
               seed={seedOf?.(bot.id) || bot.id}
+              finish={finishOf?.(bot.id)}
               name={bot.name}
               size={16}
             />
@@ -165,12 +169,15 @@ function ItemBody({
   item,
   caption,
   seedOf,
+  finishOf,
   now,
 }: {
   item: CheckInItem;
   /** Which Bot raised it, on a list of every Bot's. */
   caption?: string;
   seedOf?: (botId: string) => string | undefined;
+  /** The finish each Bot saved, by id, drawn with its seed. */
+  finishOf?: (botId: string) => string | null | undefined;
   /** It can't wait for the morning brief: marked Now, as the Tasks list puts it first. */
   now?: boolean;
 }) {
@@ -202,7 +209,7 @@ function ItemBody({
           {rest.trim()}
         </Text>
       ) : null}
-      <OriginBots item={item} seedOf={seedOf} />
+      <OriginBots item={item} seedOf={seedOf} finishOf={finishOf} />
       {link ? (
         <Pressable
           accessibilityRole="link"
@@ -346,7 +353,9 @@ export function ItemRow({
   item,
   botName,
   seed,
+  finish,
   seedOf,
+  finishOf,
   className,
   now,
   onHide,
@@ -355,7 +364,11 @@ export function ItemRow({
   botName: string;
   /** The Bot's orb seed: drawn where the list mixes Bots, left out on the Bot's own page. */
   seed?: string;
+  /** The finish the Bot saved, drawn with `seed`. */
+  finish?: string | null;
   seedOf?: (botId: string) => string | undefined;
+  /** The finish each Bot saved, by id, drawn with its seed. */
+  finishOf?: (botId: string) => string | null | undefined;
   className?: string;
   /** Marked Now: it can't wait for the morning brief. */
   now?: boolean;
@@ -364,12 +377,15 @@ export function ItemRow({
 }) {
   return (
     <View className={cn("flex-row gap-3 px-4 py-3", className)}>
-      {seed ? <BotOrb seed={seed} name={botName} size={40} /> : null}
+      {seed ? (
+        <BotOrb seed={seed} finish={finish} name={botName} size={40} />
+      ) : null}
       <View className="flex-1 gap-3">
         <ItemBody
           item={item}
           caption={seed ? botName : undefined}
           seedOf={seedOf}
+          finishOf={finishOf}
           now={now}
         />
         <ItemActions item={item} onHide={onHide} />
@@ -427,6 +443,7 @@ export function ItemCard({
   here,
   highlighted,
   seedOf,
+  finishOf,
 }: {
   item: CheckInItem;
   /** The Bot that raised it, said over the item where the card stands alone. */
@@ -435,6 +452,8 @@ export function ItemCard({
   here?: string;
   highlighted?: boolean;
   seedOf?: (botId: string) => string | undefined;
+  /** The finish each Bot saved, by id, drawn with its seed. */
+  finishOf?: (botId: string) => string | null | undefined;
 }) {
   return (
     <Card highlighted={highlighted} className="gap-3">
@@ -451,7 +470,7 @@ export function ItemCard({
           {botName ? `${botName} · Proactivity` : "Proactivity"}
         </Text>
       </View>
-      <ItemBody item={item} seedOf={seedOf} />
+      <ItemBody item={item} seedOf={seedOf} finishOf={finishOf} />
       <View className="h-px bg-border" />
       <ItemActions item={item} here={here} />
     </Card>
@@ -473,6 +492,8 @@ export function NextStepCard({
   const bots = useLoad(queries.bots());
   const seedOf = (botId: string) =>
     bots.data?.find((bot) => bot.id === botId)?.avatarSeed || undefined;
+  const finishOf = (botId: string) =>
+    bots.data?.find((bot) => bot.id === botId)?.finish;
   if (item.data)
     return (
       <ItemCard
@@ -480,6 +501,7 @@ export function NextStepCard({
         botName={bots.data?.find((bot) => bot.id === item.data?.botId)?.name}
         here={here}
         seedOf={seedOf}
+        finishOf={finishOf}
       />
     );
   return (
@@ -513,10 +535,13 @@ export function TaskRow({
   task,
   botName,
   seed,
+  finish,
 }: {
   task: Task;
   botName: string;
   seed: string;
+  /** The finish the Bot saved, drawn with `seed`. */
+  finish: string | null | undefined;
 }) {
   const next =
     task.status === "failed"
@@ -539,7 +564,7 @@ export function TaskRow({
       }
       className="flex-row gap-3 px-4 py-3 active:bg-fill"
     >
-      <BotOrb seed={seed} name={botName} size={40} />
+      <BotOrb seed={seed} finish={finish} name={botName} size={40} />
       <View className="flex-1 gap-0.5">
         <Text
           variant="caption"

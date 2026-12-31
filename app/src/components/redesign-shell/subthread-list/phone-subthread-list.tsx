@@ -180,7 +180,12 @@ function BotChoices({
   pick,
 }: {
   title: string;
-  bots: { id: string; name: string; avatarSeed?: string | null }[];
+  bots: {
+    id: string;
+    name: string;
+    avatarSeed?: string | null;
+    finish?: string | null;
+  }[];
   /** The one shown now, marked; undefined is All Bots. */
   chosen?: string;
   everyBot?: boolean;
@@ -225,6 +230,7 @@ function BotChoices({
                 <BotOrb
                   name={bot.name}
                   seed={bot.avatarSeed || bot.id}
+                  finish={bot.finish}
                   size={24}
                 />
               </span>

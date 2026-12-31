@@ -34,7 +34,7 @@ export function listRow(channel: ChannelSummary): ListRow {
  */
 export function rowFinish(
   seed: string | undefined,
-  saved?: string | null,
+  saved: string | null | undefined,
 ): { "data-finish"?: string } {
   return seed ? finishAttributes(seed, saved) : {};
 }
