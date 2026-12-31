@@ -13,6 +13,7 @@ import {
   assignChoices,
   assignmentName,
   audienceSummary,
+  botChangesTaken,
   botUpdate,
   checkSetup,
   chosenModel,
@@ -145,6 +146,27 @@ test("where the server takes it, a change sends only what changed", () => {
     setupRequest(since, { ...opened, name: "Grace" }, { opened, partial: true })
       .request,
   ).toEqual({ name: "Grace" });
+});
+
+/*
+ * While OpenBot's answer was on its way, the screens took it for an older server, and a rename sent
+ * the Bot's visibility as the screen had read it: a Bot made private since went back to everyone.
+ * Now nothing is sent until it answers, and then only the name.
+ */
+test("a rename waits for OpenBot's answer, then never sends back who the Bot is for", () => {
+  const opened = setupDraftOf(bot({ visibility: "public" }));
+  expect(botChangesTaken(undefined, false)).toBeUndefined();
+  const partial = botChangesTaken({ partialBotChanges: true }, false);
+  expect(
+    setupRequest(
+      bot({ visibility: "public" }),
+      { ...opened, name: "Grace" },
+      { opened, partial },
+    ).request,
+  ).toEqual({ name: "Grace" });
+  // An older OpenBot, or a read that failed, takes every field, as before.
+  expect(botChangesTaken({}, false)).toBe(false);
+  expect(botChangesTaken(undefined, true)).toBe(false);
 });
 
 test("the form shows the starter's instructions and an outside Bot's address only where they exist", () => {
