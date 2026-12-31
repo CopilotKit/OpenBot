@@ -98,6 +98,12 @@ export const GetDeploymentResponse = zod
       .describe(
         "Whether the person who started a conversation with one Bot can change which Bot carries it on (botId on updateConversation), the whole conversation so far going to the new Bot. Absent from a server older than it, which refuses botId.",
       ),
+    mainConversations: zod
+      .boolean()
+      .optional()
+      .describe(
+        "Whether the server keeps a main chat per person and Bot (openMainConversation), with its subthreads (createSubthread, subthreadsOf on listConversations), who drives each (takeOverConversation, handBackConversation), work tags on messages, and unread decided by the server. Absent from a server older than it.",
+      ),
     listEntryChanges: zod
       .boolean()
       .optional()

@@ -16,6 +16,7 @@ import type {
   CarryOnConversationRequest,
   ConversationActivity,
   ConversationBusy,
+  ConversationDriverChange,
   ConversationFilePage,
   ConversationJoinToken,
   ConversationMemberPage,
@@ -30,9 +31,11 @@ import type {
   ConversationWaitPage,
   CreateConversationJoinTokenRequest,
   CreateConversationRequest,
+  CreateSubthreadRequest,
   CreatedConversation,
   DecideConversationApprovalRequest,
   DeleteConversationParams,
+  HandBackConversationRequest,
   ListConversationFilesParams,
   ListConversationMembersParams,
   ListConversationMessagesParams,
@@ -40,6 +43,7 @@ import type {
   ListConversationWaitsParams,
   ListConversationsParams,
   ListRefusedTurnsParams,
+  MainConversation,
   MarkConversationReadRequest,
   MidTurnMessageResponse,
   QuestionAnswer,
@@ -51,6 +55,7 @@ import type {
   SendMidTurnMessageRequest,
   SentConversationMessage,
   SharePrivateAnswerRequest,
+  TakeOverConversationRequest,
   Transcription,
   TranscriptionUpload,
   UpdateConversationRequest,
@@ -298,7 +303,7 @@ export const getDeleteConversationUrl = (
 };
 
 /**
- * Remove the conversation from the caller's list. Deleting one that is already gone answers the same way. A conversation that comes with OpenBot cannot be deleted. discardFailedStart removes a conversation whose first message never reached its Bot, and only that.
+ * Remove the conversation from the caller's list. Deleting one that is already gone answers the same way. A conversation that comes with OpenBot cannot be deleted. In a conversation other people are in too, deleting takes only the caller out, as leaving does: everybody else keeps it, with everything said in it, and is told the caller left. Only a conversation nobody else is in is deleted. discardFailedStart removes a conversation whose first message never reached its Bot, and only that: once a message is in it, or a Bot has started on it, the request is refused with 409 CONVERSATION_HAS_MESSAGES and nothing changes. A client whose first message's outcome is unknown (the connection dropped) reads the conversation's messages for its own message id before it discards anything, and sends discardFailedStart when it does.
  * @summary Delete a conversation
  */
 export const deleteConversation = async (
@@ -340,6 +345,117 @@ export const markConversationRead = async (
       ...jsonRequestOptions(
         "POST",
         markConversationReadRequest,
+        options?.headers,
+      ),
+    },
+  );
+};
+
+export const getOpenMainConversationUrl = (
+  organizationId: string,
+  botId: string,
+) => {
+  return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/bots/${encodeURIComponent(String(botId))}/main-conversation`;
+};
+
+/**
+ * Return the caller's one main chat with this Bot, starting it on first use. Each person has one main chat per Bot: private to them, with that Bot alone, and never a task's or a shared conversation. Opening it again, from any app or tab or at the same moment, returns the same conversation, with created false. The first time, it is the conversation the caller already talks to this Bot alone in, when they have one, so what was said there stays; otherwise a new one. Work the Bot hands out from it, and subthreads the caller starts from it (createSubthread), name it as their originConversationId. A main chat the caller deletes is no longer their main chat: the next call starts another. A client opens it only where getDeployment says mainConversations.
+ * @summary Open the caller's main chat with a Bot
+ */
+export const openMainConversation = async (
+  organizationId: string,
+  botId: string,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<MainConversation> => {
+  return apiRequest<MainConversation>(
+    getOpenMainConversationUrl(organizationId, botId),
+    {
+      ...options,
+      method: "POST",
+    },
+  );
+};
+
+export const getCreateSubthreadUrl = (
+  organizationId: string,
+  conversationId: string,
+) => {
+  return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/conversations/${encodeURIComponent(String(conversationId))}/subthreads`;
+};
+
+/**
+ * Start a subthread from the caller's main chat with a Bot: a conversation of its own with that Bot, and any other Bots named in botIds, that the caller drives (driver person). Its originConversationId is the main chat. A subthread is listed with listConversations and subthreadsOf. Work the Bot hands out from the main chat is a subthread too, which the Bot drives (driver bot). A conversation that is not the caller's main chat is refused with 409 NOT_A_MAIN_CONVERSATION. A retry with the same Idempotency-Key returns the first subthread.
+ * @summary Start a subthread from a main chat
+ */
+export const createSubthread = async (
+  organizationId: string,
+  conversationId: string,
+  createSubthreadRequest?: CreateSubthreadRequest,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<ConversationResponse> => {
+  return apiRequest<ConversationResponse>(
+    getCreateSubthreadUrl(organizationId, conversationId),
+    {
+      ...options,
+      ...jsonRequestOptions("POST", createSubthreadRequest, options?.headers),
+    },
+  );
+};
+
+export const getTakeOverConversationUrl = (
+  organizationId: string,
+  conversationId: string,
+) => {
+  return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/conversations/${encodeURIComponent(String(conversationId))}/take-over`;
+};
+
+/**
+ * Make the caller the driver of a subthread the Bot drives. Give the run the caller last read on it as expectedRun: when it has moved on since (another tab or person took it over, the Bot was handed it back), the change is refused with 409 DRIVER_CHANGED and nothing changes, so two takeovers never both win. On success the run goes up by one and tookOver is true; the Bot's turn under way there is stopped, keeping what it already did, and anything it reports from that turn afterwards is not said. Taking over never answers anything: an approval or a question the Bot asked stays open, as it was, and is answered only on its own card. The Bot's computer is neither taken nor given back. A subthread the caller already drives is answered as it stands. A conversation that is not a subthread (a main chat, or one with no originConversationId) is refused with 409 NOT_A_SUBTHREAD.
+ * @summary Take over a subthread from its Bot
+ */
+export const takeOverConversation = async (
+  organizationId: string,
+  conversationId: string,
+  takeOverConversationRequest: TakeOverConversationRequest,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<ConversationDriverChange> => {
+  return apiRequest<ConversationDriverChange>(
+    getTakeOverConversationUrl(organizationId, conversationId),
+    {
+      ...options,
+      ...jsonRequestOptions(
+        "POST",
+        takeOverConversationRequest,
+        options?.headers,
+      ),
+    },
+  );
+};
+
+export const getHandBackConversationUrl = (
+  organizationId: string,
+  conversationId: string,
+) => {
+  return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/conversations/${encodeURIComponent(String(conversationId))}/hand-back`;
+};
+
+/**
+ * Give a subthread the caller took over back to its Bot. Give the run the caller last read on it as expectedRun: one that has moved on since is refused with 409 DRIVER_CHANGED. Only a subthread that was taken over can be handed back (409 NOT_TAKEN_OVER otherwise). It is refused with 409 HAND_BACK_BLOCKED while a message the caller sent there is still waiting for the Bot's next step (sendMidTurnMessage): send or take it back first. A call with the Bot runs in the caller's app, which keeps it from handing back during one. On success the Bot drives, the run goes up by one, and the Bot reports back in the main chat. note, when given, is said in the subthread as the caller's message, and the Bot carries on from it; without one it carries on with what is there. Nothing the Bot is waiting on the caller for (an approval, a question) is answered by handing back: the Bot carries on once it is. The Bot's computer is neither taken nor given back.
+ * @summary Hand a subthread back to its Bot
+ */
+export const handBackConversation = async (
+  organizationId: string,
+  conversationId: string,
+  handBackConversationRequest: HandBackConversationRequest,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<ConversationDriverChange> => {
+  return apiRequest<ConversationDriverChange>(
+    getHandBackConversationUrl(organizationId, conversationId),
+    {
+      ...options,
+      ...jsonRequestOptions(
+        "POST",
+        handBackConversationRequest,
         options?.headers,
       ),
     },
