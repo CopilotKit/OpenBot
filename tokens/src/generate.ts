@@ -187,13 +187,16 @@ const WHOLE: Record<(typeof WHOLE_FILES)[number], (root: string) => string> = {
   "app/public/manifest-staging.webmanifest": () => webManifest(true),
   "app/src/lib/artifacts/tokens.css": artifactTokens,
   "app/src/redesign.css": redesignStylesheet,
-  "mobile/src/finishes.ts": mobileFinishes,
+  "mobile/src/finishes.ts": (root) => mobileCopy(root, "finishes"),
+  "mobile/src/finish-lighting.ts": (root) =>
+    mobileCopy(root, "finish-lighting"),
 };
 
-/** OpenBot Mobile's copy of the finishes: the same table, word for word. */
-function mobileFinishes(root: string) {
-  const source = readFileSync(join(root, "tokens/src/finishes.ts"), "utf8");
-  return `// Written by \`bun run tokens:generate\` from tokens/src/finishes.ts. Don't edit it: change the finishes there.\n\n${source}`;
+/** OpenBot Mobile's copy of a finishes file (the table, the materials' lighting): word for word. */
+function mobileCopy(root: string, name: "finishes" | "finish-lighting") {
+  const source = readFileSync(join(root, `tokens/src/${name}.ts`), "utf8");
+  const what = name === "finishes" ? "the finishes" : "the lighting";
+  return `// Written by \`bun run tokens:generate\` from tokens/src/${name}.ts. Don't edit it: change ${what} there.\n\n${source}`;
 }
 
 /** Every generated file, by its path from the repository root, as it should be. */
