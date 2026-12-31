@@ -195,7 +195,10 @@ export const SubthreadRowView = memo(function SubthreadRowView({
             </DropdownMenuItem>
             <DropdownMenuSeparator />
             {archive ? (
-              <DropdownMenuItem onClick={() => actions.archive(row)}>
+              <DropdownMenuItem
+                data-action="archive"
+                onClick={() => actions.archive(row)}
+              >
                 {row.archived ? <ListIcon.unarchive /> : <ListIcon.archive />}
                 {row.archived ? "Unarchive" : "Archive"}
               </DropdownMenuItem>

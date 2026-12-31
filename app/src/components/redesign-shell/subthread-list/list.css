@@ -10,7 +10,11 @@
   --list-muted: var(--muted-foreground);
   --list-soft: var(--soft);
   --list-focus: var(--ring);
-  /* A row open, and the Bot's main chat open: the Bot's selected fill. */
+  /*
+   * A row open, and the Bot's main chat open: the Bot's selected fill. Set again on each element in
+   * a finish, because a custom property's var() is resolved where it is declared: declared here
+   * alone, every row would inherit the list's own fallback rather than its Bot's colour.
+   */
   --chosen: var(--bot-selected);
   display: flex;
   flex: none;
@@ -203,6 +207,10 @@
 
 #chatListRail #newTopic:is(:hover, :focus-visible) {
   background: var(--list-hover);
+}
+
+#chatListRail [data-finish] {
+  --chosen: var(--bot-selected);
 }
 
 #chatListRail #newTopic:active {

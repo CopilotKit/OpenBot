@@ -67,10 +67,10 @@ function add(botId: string, index: number, pinRank: string | null) {
     work: [],
   });
 }
-// Atlas: three pins, then sixty more, enough that the list draws only some of them.
+// Atlas: three pins the person drives, then sixty more, enough that the list draws only some.
 add("bot_atlas", 100, "a");
-add("bot_atlas", 101, "b");
-add("bot_atlas", 102, "c");
+add("bot_atlas", 102, "b");
+add("bot_atlas", 104, "c");
 for (let index = 0; index < 60; index += 1) add("bot_atlas", index, null);
 for (let index = 0; index < 4; index += 1) add("bot_juno", index, null);
 
