@@ -593,6 +593,12 @@ describe.skipIf(!asked)("the decision dock", () => {
         );
         // separate: a question's choices 34 tall at 13px/550, 7px 13px.
         await dock(laptop).locator('[data-select-request="drafts"]').click();
+        // Its choices are new on the page: style them as the app's build would, from their classes.
+        await dock(laptop)
+          .locator('[data-kind="question"] .rd-choices [data-slot="button"]')
+          .first()
+          .waitFor();
+        await styleConversation(laptop);
         const choice = await measured(
           laptop,
           '.request-dock [data-kind="question"] .rd-choices button',

@@ -13,7 +13,10 @@ export type TasksScene =
   | "tasks-read"
   | "tasks-stop"
   | "tasks-retry"
-  | "tasks-reopen";
+  | "tasks-reopen"
+  | "requests-read"
+  | "requests-later"
+  | "requests-back";
 
 export type TasksChange = {
   before: Record<string, unknown>;
@@ -222,6 +225,87 @@ export const TASKS_CALLS: TasksCall[] = [
     },
   }),
 ];
+
+/* The requests a Bot waits on, as the decision dock shows them: read, put off, brought back. */
+
+const SEND = "Send the renewal quote to Dana";
+const DRAFTS = "Include drafts in the summary?";
+
+/** A request as `manage_tasks_list` reads it out. */
+export const request = (
+  id: string,
+  kind: string,
+  subject: string,
+  later: string | null = null,
+) => ({
+  id,
+  version: 1,
+  kind,
+  botId: WRITER.id,
+  conversationId: `channel-${id}`,
+  subject,
+  message: "",
+  raisedAt: "2026-12-31T09:00:00.000Z",
+  later,
+});
+
+const LATER_AT = "2026-12-31T10:00:00.000Z";
+
+const PUT_OFF: TasksChange = {
+  before: { later: null },
+  after: { later: LATER_AT },
+  summary: `Put off until later: ${DRAFTS}`,
+  changes: [{ label: DRAFTS, before: "Waiting", after: "Later" }],
+};
+const BROUGHT_BACK: TasksChange = {
+  before: { later: LATER_AT },
+  after: { later: null },
+  summary: `Brought back: ${DRAFTS}`,
+  changes: [{ label: DRAFTS, before: "Later", after: "Waiting" }],
+};
+
+TASKS_CALLS.push(
+  ran({
+    id: "call-requests-read",
+    scene: "requests-read",
+    ask: "What are my Bots waiting on me for?",
+    tool: "manage_tasks_list",
+    args: { action: "read_requests" },
+    output: {
+      requests: [
+        request("r-send", "approval", SEND),
+        request("r-drafts", "question", DRAFTS, LATER_AT),
+      ],
+      later: 1,
+    },
+  }),
+  waiting({
+    id: "call-requests-later-waiting",
+    scene: "requests-later",
+    ask: "I'll decide about the drafts later.",
+    tool: "manage_tasks_list",
+    args: { action: "put_off_request", requestId: "r-drafts", version: 1 },
+    change: PUT_OFF,
+  }),
+  ran({
+    id: "call-requests-later-done",
+    scene: "requests-later",
+    ask: "Allowed.",
+    tool: "manage_tasks_list",
+    args: { action: "put_off_request", requestId: "r-drafts", version: 1 },
+    change: PUT_OFF,
+    output: { request: request("r-drafts", "question", DRAFTS, LATER_AT) },
+  }),
+  ran({
+    id: "call-requests-back-done",
+    scene: "requests-back",
+    ask: "Bring the drafts question back.",
+    tool: "manage_tasks_list",
+    args: { action: "bring_back_request", requestId: "r-drafts" },
+    change: BROUGHT_BACK,
+    output: { request: request("r-drafts", "question", DRAFTS) },
+  }),
+);
 
 /** The approval requests the waiting calls opened, as the approvals API lists them. */
 export function tasksWaitingRequests(): unknown[] {
