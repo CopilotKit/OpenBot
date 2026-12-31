@@ -28,6 +28,9 @@
 @import "./components/bots/finish-picker.css";
 /* The new design's New Bot dialog and a new Bot's first greeting. */
 @import "./components/bots/bot-maker.css";
+/* A configuration page in the new design, and its switch; draws nothing without data-redesign. */
+@import "./components/layout/redesign-page.css";
+@import "./components/settings-frame/settings-frame.css";
 
 /*
  * Streamdown draws a Bot's prose, and Tailwind only ships classes it can see used. Its markup lives
