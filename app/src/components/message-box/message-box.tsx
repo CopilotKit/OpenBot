@@ -1,11 +1,19 @@
 import type * as React from "react";
-import { type ReactNode, useLayoutEffect, useRef, useState } from "react";
+import {
+  type ReactNode,
+  useLayoutEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import {
   IconArrowUp,
   IconFile,
   IconPlayerStopFilled,
   IconPlus,
+  IconX,
 } from "@/components/icons";
+import { PhoneSheet } from "@/components/redesign-phone/phone-sheet";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -185,10 +193,103 @@ export function QuickReply(
   );
 }
 
+function watchPhone(changed: () => void) {
+  const phone = window.matchMedia(PHONE_QUERY);
+  phone.addEventListener("change", changed);
+  return () => phone.removeEventListener("change", changed);
+}
+
+/** Whether the design takes its phone measures now (`PHONE_QUERY`). */
+function usePhone(): boolean {
+  return useSyncExternalStore(
+    watchPhone,
+    () => window.matchMedia(PHONE_QUERY).matches,
+    () => false,
+  );
+}
+
+/**
+ * On a phone, Message options open as a sheet from the bottom (the design's `#phoneSheet`, which takes
+ * the + menu in): its title and Close at the top, then Attach a file and the rows, each a 54px row.
+ */
+function PhoneOptions({
+  menuRows,
+  attachments,
+  disabled,
+  onAttach,
+}: {
+  menuRows: readonly MessageBoxMenuRow[];
+  attachments: boolean;
+  disabled: boolean;
+  onAttach: () => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const choose = (then: () => void) => () => {
+    setOpen(false);
+    then();
+  };
+  const row =
+    "flex min-h-[54px] w-full items-center gap-3 rounded-lg px-2.5 py-[9px] text-start text-15 font-[510] hover:bg-muted active:bg-muted [&_svg]:size-5";
+  return (
+    <>
+      <Button
+        aria-expanded={open}
+        aria-haspopup="dialog"
+        aria-label="Message options"
+        data-slot="composer-attach"
+        disabled={disabled}
+        onClick={() => setOpen(true)}
+        size="icon"
+        title="Message options"
+        type="button"
+        variant="ghost"
+      >
+        <IconPlus />
+      </Button>
+      <PhoneSheet
+        actions={
+          <Button
+            aria-label="Close"
+            onClick={() => setOpen(false)}
+            size="icon"
+            type="button"
+            variant="ghost"
+          >
+            <IconX />
+          </Button>
+        }
+        onOpenChange={setOpen}
+        open={open}
+        title="Message options"
+      >
+        <div data-slot="message-box-menu">
+          {attachments ? (
+            <button className={row} onClick={choose(onAttach)} type="button">
+              <IconFile />
+              Attach a file
+            </button>
+          ) : null}
+          {menuRows.map((one) => (
+            <button
+              className={row}
+              key={one.id}
+              onClick={choose(one.onSelect)}
+              type="button"
+            >
+              {one.icon}
+              {one.label}
+            </button>
+          ))}
+        </div>
+      </PhoneSheet>
+    </>
+  );
+}
+
 /**
  * The + at the start of the box. With nothing but files behind it, it is "Attach a file" and opens
  * the file picker. With rows (`menuRows`), it is "Message options": a menu with Attach a file first
- * and the rows under it.
+ * and the rows under it; on a phone, a sheet from the bottom (`PhoneOptions`).
  */
 export function MessageBoxPlus({
   menuRows = [],
@@ -202,6 +303,7 @@ export function MessageBoxPlus({
   disabled: boolean;
   onAttach: () => void;
 }) {
+  const phone = usePhone();
   if (menuRows.length === 0)
     return attachments ? (
       <Button
@@ -217,6 +319,15 @@ export function MessageBoxPlus({
         <IconPlus />
       </Button>
     ) : null;
+  if (phone)
+    return (
+      <PhoneOptions
+        attachments={attachments}
+        disabled={disabled}
+        menuRows={menuRows}
+        onAttach={onAttach}
+      />
+    );
   return (
     <DropdownMenu>
       <DropdownMenuTrigger

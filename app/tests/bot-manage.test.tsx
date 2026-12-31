@@ -272,6 +272,8 @@ function servingResetPlan(plan: Partial<ResetPlan> = { conversations: 1 }) {
   requests.length = 0;
   global.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
     const sent = sentRequest(input, init);
+    // A read the page makes on its own (what the server offers) answers nothing and isn't a reset.
+    if (sent.method === "GET") return Response.json({});
     requests.push(sent);
     const { validateOnly } = sent.body as { validateOnly: boolean };
     return resetResponse(plan, validateOnly);
