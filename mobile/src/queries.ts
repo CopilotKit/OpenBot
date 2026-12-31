@@ -68,6 +68,8 @@ export const KINDS = {
   routines: ["routines"],
   computers: ["computers"],
   conversations: ["conversations"],
+  // What the person's Bots wait on them for (getDeployment `requests`): one record each, for the dock and Inbox.
+  requests: ["requests"],
 } as const;
 
 /** getRoutine's answer for a routine that isn't there, or isn't the person's. */

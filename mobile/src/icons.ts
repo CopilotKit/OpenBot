@@ -91,3 +91,7 @@ export { default as IconUserPlus } from "@tabler/icons-react-native/IconUserPlus
 export { default as IconUsersGroup } from "@tabler/icons-react-native/IconUsersGroup";
 export { default as IconWorld } from "@tabler/icons-react-native/IconWorld";
 export { default as IconX } from "@tabler/icons-react-native/IconX";
+// The Bots tab in the new design (src/personal-order): the grip, the chat button, New group.
+export { default as IconFolderPlus } from "@tabler/icons-react-native/IconFolderPlus";
+export { default as IconGripVertical } from "@tabler/icons-react-native/IconGripVertical";
+export { default as IconMessageCircle } from "@tabler/icons-react-native/IconMessageCircle";
