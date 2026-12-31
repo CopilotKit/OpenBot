@@ -1,6 +1,6 @@
 # take-native-part.rb, run as the script itself through scripts/gh.sh, with a `gh` that answers from
 # files as GitHub's API does. A run with one part for the target is taken; two targets, another
-# target, none, another commit and a run that is not green are refused. So is a server part whose run
+# target, none, another commit and a run that is not green are refused. So is either part when its run
 # is of another workflow, commit, branch or event, or doesn't say. No output, passing or refused,
 # holds an artifact's name, the repository or the commit.
 #
@@ -33,11 +33,13 @@ def built(target, commit: COMMIT, sums: true)
     artifacts
 end
 
-# What GitHub says of a good run of the server part's workflow.
-RUN = { "event" => "workflow_dispatch", "head_branch" => "main", "conclusion" => "success", "head_sha" => COMMIT,
-        "path" => ".github/workflows/native-backend-part.yml" }.freeze
+# What GitHub says of a good run of each part's workflow.
+RUNS = %w[intelligence backend].to_h do |part|
+    [part, { "event" => "workflow_dispatch", "head_branch" => "main", "conclusion" => "success", "head_sha" => COMMIT,
+             "path" => ".github/workflows/native-#{part}-part.yml" }.freeze]
+end.freeze
 
-def take(root, artifacts, part: "intelligence", record: RUN)
+def take(root, artifacts, part: "intelligence", record: RUNS.fetch(part))
     dir = Dir.mktmpdir("run-", root)
     answers = FileUtils.mkdir_p(File.join(dir, "answers")).first
     listed = artifacts.each_with_index.map do |(name, files), id|
@@ -87,21 +89,21 @@ Dir.mktmpdir("take-native-part-") do |root|
         ok, output, files = take(root, artifacts)
         check(name, !ok && output.include?(words) && files.empty?, output)
     end
-    ok, output, = take(root, built(MAC), record: RUN.merge("conclusion" => "failure"))
+    ok, output, = take(root, built(MAC), record: RUNS["intelligence"].merge("conclusion" => "failure"))
     check("a run that is not green is refused", !ok && output.include?("not a green run"), output)
-    {
-        "head_sha" => ["d" * 40, "not at the commit asked for"],
-        "path" => [".github/workflows/other.yml", "not of the server part's workflow"],
-        "head_branch" => ["other", "not a green run of main started by hand"],
-        "event" => ["push", "not a green run of main started by hand"],
-    }.each do |field, (other, words)|
-        { "another #{field}" => RUN.merge(field => other), "no #{field}" => RUN.except(field) }.each do |what, record|
-            ok, output, files = take(root, built(MAC, sums: false), part: "backend", record: record)
-            check("a server part whose run has #{what} is refused", !ok && output.include?(words) && files.empty?, output)
+    RUNS.each do |part, run|
+        {
+            "head_sha" => ["d" * 40, "not at the commit asked for"],
+            "path" => [RUNS.except(part).values.first["path"], "its run is not of the"],
+            "head_branch" => ["other", "not a green run of main started by hand"],
+            "event" => ["push", "not a green run of main started by hand"],
+        }.each do |field, (other, words)|
+            { "another #{field}" => run.merge(field => other), "no #{field}" => run.except(field) }.each do |what, record|
+                ok, output, files = take(root, built(MAC, sums: part == "intelligence"), part: part, record: record)
+                check("the #{part} part is refused when its run has #{what}", !ok && output.include?(words) && files.empty?, output)
+            end
         end
     end
-    ok, output, = take(root, built(MAC), record: RUN.except("head_sha", "path"))
-    check("the Intelligence part's run is not held to the server part's workflow", ok, output)
     ok, output, = take(root, built(MAC)) { |env| env.merge("PART_RUN" => "8") }
     check("a run GitHub does not have is refused", !ok && output.include?("did not answer"), output)
 end
