@@ -221,6 +221,22 @@ export const queries = {
     queryKey: [...KINDS.conversations, channelId],
     queryFn: () => getConversation(ORGANIZATION_ID, channelId),
   }),
+  /**
+   * A main chat's subthreads, newest first, as many as the web app reads for the same job (its `SUBTHREAD_PAGE`, 50):
+   * who drives each, for the dock's Take over (src/main-chat/driver.ts `offersTakeOver`). A new subthread and a take
+   * over read it again (src/main-chat/api.ts, src/dock/request-dock.tsx), and so does a request from a subthread it
+   * doesn't hold yet.
+   */
+  mainChatSubthreads: (mainId: string) => ({
+    queryKey: [...KINDS.conversations, "subthreads", mainId],
+    queryFn: async () =>
+      (
+        await listConversations(ORGANIZATION_ID, {
+          subthreadsOf: mainId,
+          limit: 50,
+        })
+      ).conversations,
+  }),
   /** What waits on the person: the actions their Bots asked about, and the questions they asked. */
   /**
    * Every request a Bot waits on the person for, still open: its own and those of Bots it handed work to, every page.

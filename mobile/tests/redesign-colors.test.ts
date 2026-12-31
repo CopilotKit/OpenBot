@@ -3,7 +3,11 @@
  * light and in dark, and none of it shows where the person doesn't have the new design.
  */
 import { expect, test } from "bun:test";
-import { PHONE_REDESIGN_COLORS, redesignColors } from "../src/redesign-colors";
+import {
+  PHONE_REDESIGN_COLORS,
+  redesignColors,
+  redesignGround,
+} from "../src/redesign-colors";
 import { REDESIGN_PALETTE } from "../src/redesign-palette";
 
 /** A hex React Native draws: #rrggbb, or #rrggbbaa for one seen through. */
@@ -38,4 +42,23 @@ test("with the new design on, the scheme in use picks its side of the palette", 
   expect(redesignColors(true, undefined)).toBe(light);
   // The same object each render, so nothing redraws for it.
   expect(redesignColors(true, "dark")).toBe(dark);
+});
+
+test("the page's ground is the design's white and #171719 with the new design on, and the scheme's grey with it off", () => {
+  // The design's phone pages (its --paper): white, and #171719 in dark, from the generated palette.
+  expect(redesignGround(true, "light")).toEqual({
+    "--background": "#ffffff",
+    "--color-background": "#ffffff",
+  });
+  expect(redesignGround(true, "dark")).toEqual({
+    "--background": "#171719",
+    "--color-background": "#171719",
+  });
+  expect(redesignGround(true, null)).toBe(redesignGround(true, "light"));
+  // Off: nothing over the scheme, so today's app keeps its own ground.
+  expect(redesignGround(false, "light")).toEqual({});
+  expect(redesignGround(false, "dark")).toEqual({});
+  // The same object each render, so the app under it doesn't redraw for it.
+  expect(redesignGround(true, "dark")).toBe(redesignGround(true, "dark"));
+  expect(redesignGround(false, "dark")).toBe(redesignGround(false, "light"));
 });

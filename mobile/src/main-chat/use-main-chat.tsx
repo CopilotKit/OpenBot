@@ -19,7 +19,7 @@ import {
   useRef,
   useState,
 } from "react";
-import { AccessibilityInfo } from "react-native";
+import { AccessibilityInfo, Alert } from "react-native";
 import type { ConversationMessage } from "../api";
 import type { Conversation } from "../api/generated/model";
 import type { FinishedBot } from "../bot-finish";
@@ -28,15 +28,16 @@ import type {
   ComposerMenuRow,
   ComposerTags,
 } from "../components/composer";
-import { readThroughOf, refusalSaid, takeOver } from "./api";
+import { readThroughOf, refusalSaid, startSubthread, takeOver } from "./api";
+import type { ChatMenuRowId } from "./chat-menu";
 import { canHandBack, composerLocked, type Waiting } from "./driver";
 import { DriverBar } from "./driver-bar";
-import { BackToBot, MainChatTitle, SubthreadTitle } from "./heading";
-import { hiddenIds, shownWork, type WorkEntry } from "./shown-work";
+import { BackToBot, ChatMenu, MainChatTitle, SubthreadTitle } from "./heading";
 import { type ChatPaint, useChatPaint } from "./paint";
 import { chatPlaceOf, drivenChat } from "./place";
-import { ScopeLine, type ScopeBot } from "./scope-line";
+import { type ScopeBot, ScopeLine } from "./scope-line";
 import { canTag, type SendScope, sendScope } from "./send-scope";
+import { hiddenIds, shownWork, type WorkEntry } from "./shown-work";
 import {
   type Divider,
   type DividerLabel,
@@ -72,6 +73,11 @@ export type MainChatInput = {
   onReview?: () => void;
   /** Something is typed in the message box and not sent. */
   unsent: boolean;
+  /**
+   * Add people can start a shared conversation from this one: the server offers them to the person, and this is
+   * neither a group nor a task's own conversation. The bar's more menu offers it then.
+   */
+  addPeople?: boolean;
 };
 
 export type MainChat = {
@@ -103,6 +109,8 @@ export type MainChat = {
   title?: ReactNode;
   /** The start of the bar, in a subthread: Back to its Bot. */
   back?: ReactNode;
+  /** The end of the bar: its more (...) menu, which takes the place of the bar's own Add people. */
+  actions?: ReactNode;
   /** Tell it the person sent: the tags go, and so does the unread line. */
   onSent: () => void;
   /** Tell it every live event on the conversation's socket: a message's work tag comes as one. */
@@ -258,6 +266,44 @@ export function useMainChat(input: MainChatInput): MainChat {
       .finally(() => setPending(false));
   };
 
+  const openBotSettings = () =>
+    router.push({ pathname: "/bot", params: { botId: lead.id } });
+  const backToBot = () =>
+    router.dismissTo({
+      pathname: "/conversation",
+      params: {
+        channelId: conversation.originConversationId ?? "",
+        agentId: lead.id,
+      },
+    });
+  const menuPressed = (row: ChatMenuRowId) => {
+    if (row === "bot-settings") openBotSettings();
+    else if (row === "back-to-bot") backToBot();
+    else if (row === "add-people")
+      // A new shared conversation with this Bot and the people picked, as ChatGPT and Teams start a group chat from a
+      // one-to-one chat; this one stays as it is.
+      router.push({
+        pathname: "/new-conversation",
+        params: { from: conversation.id },
+      });
+    else
+      startSubthread(conversation.id, [])
+        .then((made) =>
+          router.push({
+            pathname: "/conversation",
+            params: { channelId: made.id, agentId: lead.id },
+          }),
+        )
+        .catch((error: unknown) =>
+          Alert.alert(
+            "Couldn't start a subthread",
+            refusalSaid(error, "Try again."),
+          ),
+        );
+  };
+  const kind = place.kind;
+  const inSubthread = kind === "subthread" && conversation.originConversationId;
+
   return {
     ...off,
     on: true,
@@ -322,30 +368,23 @@ export function useMainChat(input: MainChatInput): MainChat {
         }
       : {}),
     title:
-      place.kind === "main" ? (
-        <MainChatTitle
-          bot={lead}
-          onOpenSettings={() =>
-            router.push({ pathname: "/bot", params: { botId: lead.id } })
-          }
-        />
+      kind === "main" ? (
+        <MainChatTitle bot={lead} onOpenSettings={openBotSettings} />
       ) : (
         <SubthreadTitle title={title} />
       ),
-    ...(place.kind === "subthread" && conversation.originConversationId
+    ...(inSubthread
+      ? { back: <BackToBot botName={lead.name} onPress={backToBot} /> }
+      : {}),
+    // A subthread whose main chat the phone can't name has no Back to its Bot, so its menu is left out with it.
+    ...(kind === "main" || inSubthread
       ? {
-          back: (
-            <BackToBot
+          actions: (
+            <ChatMenu
+              kind={kind}
               botName={lead.name}
-              onPress={() =>
-                router.dismissTo({
-                  pathname: "/conversation",
-                  params: {
-                    channelId: conversation.originConversationId ?? "",
-                    agentId: lead.id,
-                  },
-                })
-              }
+              addPeople={Boolean(input.addPeople)}
+              onPress={menuPressed}
             />
           ),
         }

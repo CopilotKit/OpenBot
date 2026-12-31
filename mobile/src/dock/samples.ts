@@ -37,7 +37,8 @@ export const SAMPLE_APPROVAL = {
   kind: "approval",
   conversationId: "gallery-launch",
   subject: "Post to #marketing",
-  message: "The launch recap, with the numbers from this morning.",
+  message:
+    "Direct traffic had the strongest activation rate at 46%. Referrals followed at 42% and paid search at 31%.",
   raisedAt: "2026-12-31T09:14:40Z",
   source: { kind: "approval", id: "gallery-approval" },
   job: job("Slack · Work account"),
@@ -57,6 +58,8 @@ export const SAMPLE_APPROVAL = {
       threadId: "gallery-launch",
       account: "Work account",
       args: { channel: "#marketing" },
+      // Why it asks, as the design's capture says it under the message.
+      policy: { reason: "This posts to a shared channel." },
     },
   },
 } as unknown as BotRequest;

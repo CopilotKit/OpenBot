@@ -229,6 +229,45 @@ test("who drives, and what the box does about it, are the same", () => {
   expect(driver.HAND_BACK_NOTE_MAX).toBe(webDriver.HAND_BACK_NOTE_MAX);
 });
 
+test("the dock offers Take over where the web app does: only in a subthread its Bot drives", () => {
+  // A Bot's main chat, a subthread it drives, one the person took over, one it hands over with a driver neither app
+  // knows, as listConversations sends them (subthreadsOf the main chat).
+  const main = { id: "main", originConversationId: null, driver: "person" };
+  const botDriven = {
+    id: "pipeline",
+    originConversationId: "main",
+    driver: "bot",
+  };
+  const taken = {
+    id: "review",
+    originConversationId: "main",
+    driver: "person",
+  };
+  const unknown = {
+    id: "odd",
+    originConversationId: "main",
+    driver: "someone-new",
+  };
+  const subthreads = [botDriven, taken, unknown];
+  const cases: [string | null, typeof main, typeof subthreads, boolean][] = [
+    // From the main chat: the Bot's subthread yes, the rest no.
+    ["pipeline", main, subthreads, true],
+    ["review", main, subthreads, false],
+    ["odd", main, subthreads, false],
+    ["main", main, subthreads, false],
+    // A run with no conversation, or one this screen doesn't know.
+    [null, main, subthreads, false],
+    ["elsewhere", main, subthreads, false],
+    // Inside the subthread itself, while its Bot drives it, and once the person did.
+    ["pipeline", botDriven, [], true],
+    ["review", taken, [], false],
+  ];
+  for (const [at, here, rows, expected] of cases) {
+    expect(driver.offersTakeOver(at, here, rows)).toBe(expected);
+    expect(webDriver.offersTakeOver(at, here, rows)).toBe(expected);
+  }
+});
+
 test("hidden messages leave the transcript, and the same array stays when none are", () => {
   expect(withoutHidden(MAIN_CHAT, undefined)).toBe(MAIN_CHAT);
   expect(withoutHidden(MAIN_CHAT, new Set())).toBe(MAIN_CHAT);
