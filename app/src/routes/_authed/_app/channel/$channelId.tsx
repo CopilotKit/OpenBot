@@ -6,13 +6,6 @@ import { z } from "zod";
 import { AgentProfile } from "@/components/agents/agent-profile";
 import { ConversationApprovals } from "@/components/approvals/inline-approval";
 import {
-  ChiefOfStaffActions,
-  ChiefOfStaffIntro,
-  ChiefOfStaffLinks,
-  ChiefOfStaffOverConversation,
-  useIsChiefOfStaffConversation,
-} from "@/components/chief-of-staff/in-conversation";
-import {
   ARTIFACT_PANEL_WIDTH,
   ArtifactPanelViewer,
   artifactPanelSearch,
@@ -43,6 +36,13 @@ import {
   type ConversationNotHere,
   useConversationElsewhere,
 } from "@/components/channels/conversation-gone";
+import {
+  ChiefOfStaffActions,
+  ChiefOfStaffIntro,
+  ChiefOfStaffLinks,
+  ChiefOfStaffOverConversation,
+  useIsChiefOfStaffConversation,
+} from "@/components/chief-of-staff/in-conversation";
 import { ComputerChatControls } from "@/components/computer/computer-controls";
 import { ComputerViewPanel } from "@/components/computer/computer-panel";
 import { useCardsFirst } from "@/components/computer/use-cards-first";
@@ -57,10 +57,10 @@ import {
   detailFitsBeside,
 } from "@/components/layout/detail-panel";
 import { SidebarToggle } from "@/components/layout/sidebar-toggle";
-import { TaskDetails } from "@/components/tasks/task-details";
-import { Button } from "@/components/ui/button";
 import { MainChatHeading } from "@/components/main-chat/main-chat-heading";
 import { chatPlaceOf } from "@/components/main-chat/use-main-chat-view";
+import { TaskDetails } from "@/components/tasks/task-details";
+import { Button } from "@/components/ui/button";
 import { agentListQueryOptions, agentQueryOptions } from "@/lib/agents/queries";
 import { useBotAdmin } from "@/lib/bot-admin/use-bot-admin";
 import { opensAsGroup } from "@/lib/channels/kind";
@@ -73,12 +73,12 @@ import {
 } from "@/lib/channels/queries";
 import { type ChatPlace, showInChat } from "@/lib/channels/show-in-chat";
 import { ClientError } from "@/lib/client";
+import { useOpenComputerOnRequest } from "@/lib/computers/panel-view";
 import {
   forgetKeptConversation,
   useKeptTranscriptReady,
   warmKeptConversation,
 } from "@/lib/copilot/kept-transcripts";
-import { useOpenComputerOnRequest } from "@/lib/computers/panel-view";
 import {
   useMainChats,
   useNoBotComputers,
@@ -89,6 +89,10 @@ import { useOpensFromHere } from "@/lib/history-trail";
 import { loadFailure } from "@/lib/load-failure";
 import { EASE_OUT } from "@/lib/motion";
 import { useOrganizationChoices } from "@/lib/organizations/queries";
+import {
+  TranscriptScrollerReport,
+  useConversationReading,
+} from "@/lib/phone/conversation-reading";
 import { loadFirstScreen } from "@/lib/route-data";
 import { taskListQueryOptions } from "@/lib/tasks/queries";
 
@@ -273,6 +277,9 @@ function RouteComponent() {
   // A command in the chat clicked opens the Computer on its terminal.
   useOpenComputerOnRequest(agentId, () => show("watch"));
 
+  // On a phone, under the new design, the header steps aside while the person reads down.
+  const reading = useConversationReading();
+
   // An artifact opened from a card in the conversation, in the same pane.
   const isShowingArtifact = artifact !== undefined;
   // The Bot's drawn analysis, beside the conversation; an artifact opened over it wins the pane.
@@ -420,160 +427,183 @@ function RouteComponent() {
             )
           }
         >
-          <div className="flex flex-col">
+          <TranscriptScrollerReport.Provider
+            value={reading.on ? reading.report : null}
+          >
             <div
-              // A container, so what sits beside the name can give way to it when the header is narrow.
-              className="@container/conversation-header sticky top-0 flex flex-row justify-between gap-2 min-h-12 items-center px-3 py-2 md:min-h-14 md:px-5"
-              data-slot="conversation-header"
+              className="flex min-h-0 flex-1 flex-col"
+              // On a phone the header steps aside while the person reads down (`useConversationReading`).
+              {...(reading.on ? reading.layerProps : {})}
             >
-              {/* Keyed on the displayed name so cold channel loads animate the resolved name, not the id. */}
-              <div className="flex min-w-0 flex-1 items-center gap-1.5">
-                <SidebarToggle />
-                {mainHeading}
-                {mainHeading ? null : (
-                  <>
-                    <motion.div
-                      animate={{ opacity: 1 }}
-                      className="shrink-0"
-                      initial={headingEnters ? { opacity: 0 } : false}
-                      key={`avatar:${named?.name ?? channelId}`}
-                      transition={{
-                        duration: HEADING_ENTRANCE_SECONDS,
-                        ease: EASE_OUT,
-                      }}
-                    >
-                      <ChannelAvatar
-                        participantIds={named?.agentIds ?? []}
-                        size={24}
-                      />
-                    </motion.div>
-                    <motion.span
-                      animate={
-                        prefersReducedMotion
-                          ? { opacity: 1 }
-                          : { opacity: 1, transform: "translateY(0px)" }
-                      }
-                      className="min-w-0 truncate font-medium text-sm"
-                      title={named?.name}
-                      initial={
-                        !headingEnters
-                          ? false
-                          : prefersReducedMotion
-                            ? { opacity: 0 }
-                            : { opacity: 0, transform: HEADING_ENTRANCE_OFFSET }
-                      }
-                      key={`name:${named?.name ?? channelId}`}
-                      transition={{
-                        duration: HEADING_ENTRANCE_SECONDS,
-                        ease: EASE_OUT,
-                      }}
-                    >
-                      {/* Nothing while it loads, unless the list names it; one that could not load is still a conversation. */}
-                      {named?.name ??
-                        (channel.error && notHere !== "looking"
-                          ? "Conversation"
-                          : null)}
-                    </motion.span>
-                  </>
-                )}
-                {/* Where it came from, for a conversation imported from another assistant. */}
-                {channel.data?.importedFrom ? (
-                  <ImportedFromBadge importedFrom={channel.data.importedFrom} />
-                ) : null}
-                {chief ? <ChiefOfStaffLinks /> : null}
-                {/* Bot Admin: a chat no Bot shares says it is private. */}
-                {botAdmin && channel.data?.audience?.private ? (
-                  <ConversationPrivacy
-                    audience={channel.data.audience}
-                    botName={named?.name ?? ""}
-                    conversationId={channelId}
-                    starter={false}
-                  />
-                ) : null}
-              </div>
-              <div className="flex shrink-0 flex-row gap-1.5">
-                {chief ? <ChiefOfStaffActions /> : null}
-                {task ? (
-                  <Button
-                    aria-label="Task details"
-                    aria-pressed={isShowingDetails}
-                    className={isShowingDetails ? "bg-foreground/5" : undefined}
-                    onClick={() => show(isShowingDetails ? null : "details")}
-                    variant="ghost"
-                    size="icon"
-                  >
-                    <IconListDetails className="size-4.5" />
-                  </Button>
-                ) : null}
-                {/*
-                 * Add people starts a new shared conversation with this Bot and the people picked,
-                 * as ChatGPT and Microsoft Teams start a group chat from a one-to-one chat. This one
-                 * stays private. Only for a person the server offers shared conversations to.
-                 */}
-                {sharedOffered && channel.data && !task ? (
-                  <Button
-                    aria-label="Add people"
-                    render={
-                      <Link search={{ from: channelId }} to="/channel/new" />
-                    }
-                    size="icon"
-                    variant="ghost"
-                  >
-                    <IconUserPlus className="size-4.5" />
-                  </Button>
-                ) : null}
-                <FilesAndLinksButton
-                  actions={filesActions}
-                  conversationId={channel.data ? channelId : undefined}
-                  onOpenChange={(open) => show(open ? "files" : null)}
-                  open={isShowingFiles}
-                  overPanel={isShowingArtifact || isShowingCanvas}
-                />
-                <CanvasButton
-                  threadId={threadId}
-                  open={isShowingCanvas}
-                  onOpenChange={(open) => show(open ? "canvas" : null)}
-                />
-                <ComputerChatControls
-                  computerId={agentId}
-                  noComputers={noComputers}
-                  fitsBeside={computerFits}
-                  open={isWatching}
-                  onOpenChange={(open) => show(open ? "watch" : null)}
-                />
-                <Button
-                  aria-label="This conversation's Bot"
-                  aria-pressed={isSettingsOpen}
-                  className={isSettingsOpen ? "bg-foreground/5" : undefined}
-                  disabled={agentId === undefined}
-                  onClick={() => show(isSettingsOpen ? null : "settings")}
-                  variant="ghost"
-                  size="icon"
+              <div className="flex flex-col">
+                <div
+                  // A container, so what sits beside the name can give way to it when the header is narrow.
+                  className="@container/conversation-header sticky top-0 flex flex-row justify-between gap-2 min-h-12 items-center px-3 py-2 md:min-h-14 md:px-5"
+                  data-slot="conversation-header"
+                  {...(reading.on ? reading.headerProps : {})}
                 >
-                  <IconSettings className="size-4.5" />
-                </Button>
+                  {/* Keyed on the displayed name so cold channel loads animate the resolved name, not the id. */}
+                  <div className="flex min-w-0 flex-1 items-center gap-1.5">
+                    <SidebarToggle />
+                    {mainHeading}
+                    {mainHeading ? null : (
+                      <>
+                        <motion.div
+                          animate={{ opacity: 1 }}
+                          className="shrink-0"
+                          initial={headingEnters ? { opacity: 0 } : false}
+                          key={`avatar:${named?.name ?? channelId}`}
+                          transition={{
+                            duration: HEADING_ENTRANCE_SECONDS,
+                            ease: EASE_OUT,
+                          }}
+                        >
+                          <ChannelAvatar
+                            participantIds={named?.agentIds ?? []}
+                            size={24}
+                          />
+                        </motion.div>
+                        <motion.span
+                          animate={
+                            prefersReducedMotion
+                              ? { opacity: 1 }
+                              : { opacity: 1, transform: "translateY(0px)" }
+                          }
+                          className="min-w-0 truncate font-medium text-sm"
+                          title={named?.name}
+                          initial={
+                            !headingEnters
+                              ? false
+                              : prefersReducedMotion
+                                ? { opacity: 0 }
+                                : {
+                                    opacity: 0,
+                                    transform: HEADING_ENTRANCE_OFFSET,
+                                  }
+                          }
+                          key={`name:${named?.name ?? channelId}`}
+                          transition={{
+                            duration: HEADING_ENTRANCE_SECONDS,
+                            ease: EASE_OUT,
+                          }}
+                        >
+                          {/* Nothing while it loads, unless the list names it; one that could not load is still a conversation. */}
+                          {named?.name ??
+                            (channel.error && notHere !== "looking"
+                              ? "Conversation"
+                              : null)}
+                        </motion.span>
+                      </>
+                    )}
+                    {/* Where it came from, for a conversation imported from another assistant. */}
+                    {channel.data?.importedFrom ? (
+                      <ImportedFromBadge
+                        importedFrom={channel.data.importedFrom}
+                      />
+                    ) : null}
+                    {chief ? <ChiefOfStaffLinks /> : null}
+                    {/* Bot Admin: a chat no Bot shares says it is private. */}
+                    {botAdmin && channel.data?.audience?.private ? (
+                      <ConversationPrivacy
+                        audience={channel.data.audience}
+                        botName={named?.name ?? ""}
+                        conversationId={channelId}
+                        starter={false}
+                      />
+                    ) : null}
+                  </div>
+                  <div className="flex shrink-0 flex-row gap-1.5">
+                    {chief ? <ChiefOfStaffActions /> : null}
+                    {task ? (
+                      <Button
+                        aria-label="Task details"
+                        aria-pressed={isShowingDetails}
+                        className={
+                          isShowingDetails ? "bg-foreground/5" : undefined
+                        }
+                        onClick={() =>
+                          show(isShowingDetails ? null : "details")
+                        }
+                        variant="ghost"
+                        size="icon"
+                      >
+                        <IconListDetails className="size-4.5" />
+                      </Button>
+                    ) : null}
+                    {/*
+                     * Add people starts a new shared conversation with this Bot and the people picked,
+                     * as ChatGPT and Microsoft Teams start a group chat from a one-to-one chat. This one
+                     * stays private. Only for a person the server offers shared conversations to.
+                     */}
+                    {sharedOffered && channel.data && !task ? (
+                      <Button
+                        aria-label="Add people"
+                        render={
+                          <Link
+                            search={{ from: channelId }}
+                            to="/channel/new"
+                          />
+                        }
+                        size="icon"
+                        variant="ghost"
+                      >
+                        <IconUserPlus className="size-4.5" />
+                      </Button>
+                    ) : null}
+                    <FilesAndLinksButton
+                      actions={filesActions}
+                      conversationId={channel.data ? channelId : undefined}
+                      onOpenChange={(open) => show(open ? "files" : null)}
+                      open={isShowingFiles}
+                      overPanel={isShowingArtifact || isShowingCanvas}
+                    />
+                    <CanvasButton
+                      threadId={threadId}
+                      open={isShowingCanvas}
+                      onOpenChange={(open) => show(open ? "canvas" : null)}
+                    />
+                    <ComputerChatControls
+                      computerId={agentId}
+                      noComputers={noComputers}
+                      fitsBeside={computerFits}
+                      open={isWatching}
+                      onOpenChange={(open) => show(open ? "watch" : null)}
+                    />
+                    <Button
+                      aria-label="This conversation's Bot"
+                      aria-pressed={isSettingsOpen}
+                      className={isSettingsOpen ? "bg-foreground/5" : undefined}
+                      disabled={agentId === undefined}
+                      onClick={() => show(isSettingsOpen ? null : "settings")}
+                      variant="ghost"
+                      size="icon"
+                    >
+                      <IconSettings className="size-4.5" />
+                    </Button>
+                  </div>
+                </div>
               </div>
+              {agentId && channel.data?.agentIds.length === 1 ? (
+                <BotPausedBanner agentId={agentId} />
+              ) : null}
+              {chief && channel.data ? <ChiefOfStaffOverConversation /> : null}
+              <ChannelBody
+                channel={channel.data}
+                intro={chief ? <ChiefOfStaffIntro /> : undefined}
+                isPending={channel.isPending}
+                notHere={notHere}
+                waitingForOpenBot={lost}
+                failure={
+                  channel.error
+                    ? loadFailure(
+                        channel.error,
+                        conversationLoadFailure(channel.error, organization),
+                      )
+                    : null
+                }
+              />
             </div>
-          </div>
-          {agentId && channel.data?.agentIds.length === 1 ? (
-            <BotPausedBanner agentId={agentId} />
-          ) : null}
-          {chief && channel.data ? <ChiefOfStaffOverConversation /> : null}
-          <ChannelBody
-            channel={channel.data}
-            intro={chief ? <ChiefOfStaffIntro /> : undefined}
-            isPending={channel.isPending}
-            notHere={notHere}
-            waitingForOpenBot={lost}
-            failure={
-              channel.error
-                ? loadFailure(
-                    channel.error,
-                    conversationLoadFailure(channel.error, organization),
-                  )
-                : null
-            }
-          />
+          </TranscriptScrollerReport.Provider>
         </DetailPanel>
       </div>
     </CanvasContext.Provider>
