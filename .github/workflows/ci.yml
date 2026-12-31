@@ -690,6 +690,10 @@ jobs:
           fi
       - name: Lint the spec
         run: bun run api:lint
+      # The bundle follows common.yaml's paths list alone, so a path an area file defines and the list
+      # leaves out is dropped without an error (api/openapi-paths-listed.test.ts).
+      - name: Every path an area file defines is listed
+        run: bun test api/openapi-paths-listed.test.ts
       - name: The generated clients match the spec
         run: |
           set -euo pipefail

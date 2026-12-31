@@ -901,6 +901,29 @@ to and waits for you to allow it, every time. A Bot never restores a computer on
 routine, a goal or a hand-off. Only an admin, or the person whose computer it is when they own the
 Bot, can restore it.
 
+## See whether a Bot's computer is in use
+
+A computer is in use while a Bot is working on it, while a Bot waits for a person to take over, or
+while a person holds control. Open the Bot's page, and on its **Settings** tab open **Computer**: its
+status says which, and since when, or that it's ready. Where you're in the conversation using it, the
+page links to that conversation. Admins see the same for every computer under **Computers** in Admin
+settings; the conversation shows only to people who are in it.
+
+You can also ask a Bot: "Is your computer busy?" Any Bot answers, a connected one too, from the same
+status.
+
+## Clear a Bot's browser (admins)
+
+An admin can sign one Bot out of every site at once by clearing its browser: open **Computers** in
+Admin settings, open the computer, and clear the Bot's browser data. Only that Bot's browser is
+cleared. The computer's files, the other Bots' browsers, saved logins and conversations stay. It
+can't be cleared while the computer is in use: wait for the Bot to finish, or for the person holding
+control to hand it back.
+
+You can also ask a Bot to do it, as an admin. It shows you the computer and the Bot whose browser
+goes, and waits for you to allow it, every time. A Bot never clears a browser on its own in a
+routine, a goal or a hand-off. Each clear is in the audit log under the admin who allowed it.
+
 ## Stop a task a Bot handed to another Bot
 
 When a Bot hands part of your work to another Bot, the task shows on the Bot's **Activity** tab
