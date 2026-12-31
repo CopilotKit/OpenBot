@@ -232,6 +232,15 @@ function Layout() {
                 sheetAllowedDetents: [0.6, SHEET_FULL],
               }}
             />
+            {/* Hand a subthread back to its Bot, from the message box's + menu (src/main-chat/). */}
+            <Stack.Screen
+              name="hand-back"
+              options={{
+                title: "Hand back",
+                ...SHEET,
+                sheetAllowedDetents: [0.6, SHEET_FULL],
+              }}
+            />
             {/* A shared conversation's people and Bots, from its header, as the web app's dialog from its top bar. */}
             <Stack.Screen
               name="conversation-people"

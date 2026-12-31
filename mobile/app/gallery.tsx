@@ -96,6 +96,7 @@ import {
   IconTool,
   IconTrash,
 } from "../src/icons";
+import { MainChatGallery } from "../src/main-chat/gallery";
 import { PHONE_PROVIDERS, startingForm } from "../src/setup";
 // The new design's shared conversation (M7).
 import { DriverBar } from "../src/shared-conversation/driver-bar";
@@ -886,6 +887,10 @@ export default function Gallery() {
             stop={{ onStop: () => {} }}
             placeholder="Message Research"
           />
+        </Part>
+
+        <Part only={params.only} title="Main chat (new design)">
+          <MainChatGallery />
         </Part>
 
         <Part only={params.only} title="Notices">

@@ -10,6 +10,7 @@ export { default as IconArchive } from "@tabler/icons-react-native/IconArchive";
 export { default as IconArrowBackUp } from "@tabler/icons-react-native/IconArrowBackUp";
 export { default as IconArrowLeft } from "@tabler/icons-react-native/IconArrowLeft";
 export { default as IconArrowRight } from "@tabler/icons-react-native/IconArrowRight";
+export { default as IconAt } from "@tabler/icons-react-native/IconAt";
 export { default as IconArrowsExchange } from "@tabler/icons-react-native/IconArrowsExchange";
 export { default as IconArrowUp } from "@tabler/icons-react-native/IconArrowUp";
 export { default as IconArrowUpRight } from "@tabler/icons-react-native/IconArrowUpRight";
