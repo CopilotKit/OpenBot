@@ -97,7 +97,8 @@ export function handBackDetail({
     );
   else if (waiting.kind === "approval")
     parts.push("Your decision is still required.");
-  else if (waiting.kind === "question") parts.push("The question will stay open.");
+  else if (waiting.kind === "question")
+    parts.push("The question will stay open.");
   if (unsent) parts.push("Your draft stays here.");
   return parts.join(" ");
 }

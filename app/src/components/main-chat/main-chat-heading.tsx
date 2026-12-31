@@ -43,12 +43,18 @@ export function MainChatHeading({
         >
           <BotOrb name={bot.name} seed={bot.seed} size={21} />
           <bdi className="min-w-0 truncate">{bot.name}</bdi>
-          <IconChevronDown aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
+          <IconChevronDown
+            aria-hidden
+            className="size-3.5 shrink-0 text-muted-foreground"
+          />
         </Link>
       </h1>
     );
   return (
-    <div className="flex min-w-0 items-center gap-1" data-slot="main-chat-heading">
+    <div
+      className="flex min-w-0 items-center gap-1"
+      data-slot="main-chat-heading"
+    >
       {channel.originConversationId ? (
         <Link
           aria-label={`Back to ${bot.name}`}

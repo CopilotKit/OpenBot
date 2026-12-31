@@ -61,10 +61,7 @@ import { TaskDetails } from "@/components/tasks/task-details";
 import { Button } from "@/components/ui/button";
 import { MainChatHeading } from "@/components/main-chat/main-chat-heading";
 import { chatPlaceOf } from "@/components/main-chat/use-main-chat-view";
-import {
-  agentListQueryOptions,
-  agentQueryOptions,
-} from "@/lib/agents/queries";
+import { agentListQueryOptions, agentQueryOptions } from "@/lib/agents/queries";
 import { useBotAdmin } from "@/lib/bot-admin/use-bot-admin";
 import { opensAsGroup } from "@/lib/channels/kind";
 import { conversationLoadFailure } from "@/lib/channels/load-failure";
@@ -434,50 +431,50 @@ function RouteComponent() {
                 <SidebarToggle />
                 {mainHeading}
                 {mainHeading ? null : (
-                <>
-                <motion.div
-                  animate={{ opacity: 1 }}
-                  className="shrink-0"
-                  initial={headingEnters ? { opacity: 0 } : false}
-                  key={`avatar:${named?.name ?? channelId}`}
-                  transition={{
-                    duration: HEADING_ENTRANCE_SECONDS,
-                    ease: EASE_OUT,
-                  }}
-                >
-                  <ChannelAvatar
-                    participantIds={named?.agentIds ?? []}
-                    size={24}
-                  />
-                </motion.div>
-                <motion.span
-                  animate={
-                    prefersReducedMotion
-                      ? { opacity: 1 }
-                      : { opacity: 1, transform: "translateY(0px)" }
-                  }
-                  className="min-w-0 truncate font-medium text-sm"
-                  title={named?.name}
-                  initial={
-                    !headingEnters
-                      ? false
-                      : prefersReducedMotion
-                        ? { opacity: 0 }
-                        : { opacity: 0, transform: HEADING_ENTRANCE_OFFSET }
-                  }
-                  key={`name:${named?.name ?? channelId}`}
-                  transition={{
-                    duration: HEADING_ENTRANCE_SECONDS,
-                    ease: EASE_OUT,
-                  }}
-                >
-                  {/* Nothing while it loads, unless the list names it; one that could not load is still a conversation. */}
-                  {named?.name ??
-                    (channel.error && notHere !== "looking"
-                      ? "Conversation"
-                      : null)}
-                </motion.span>
-                </>
+                  <>
+                    <motion.div
+                      animate={{ opacity: 1 }}
+                      className="shrink-0"
+                      initial={headingEnters ? { opacity: 0 } : false}
+                      key={`avatar:${named?.name ?? channelId}`}
+                      transition={{
+                        duration: HEADING_ENTRANCE_SECONDS,
+                        ease: EASE_OUT,
+                      }}
+                    >
+                      <ChannelAvatar
+                        participantIds={named?.agentIds ?? []}
+                        size={24}
+                      />
+                    </motion.div>
+                    <motion.span
+                      animate={
+                        prefersReducedMotion
+                          ? { opacity: 1 }
+                          : { opacity: 1, transform: "translateY(0px)" }
+                      }
+                      className="min-w-0 truncate font-medium text-sm"
+                      title={named?.name}
+                      initial={
+                        !headingEnters
+                          ? false
+                          : prefersReducedMotion
+                            ? { opacity: 0 }
+                            : { opacity: 0, transform: HEADING_ENTRANCE_OFFSET }
+                      }
+                      key={`name:${named?.name ?? channelId}`}
+                      transition={{
+                        duration: HEADING_ENTRANCE_SECONDS,
+                        ease: EASE_OUT,
+                      }}
+                    >
+                      {/* Nothing while it loads, unless the list names it; one that could not load is still a conversation. */}
+                      {named?.name ??
+                        (channel.error && notHere !== "looking"
+                          ? "Conversation"
+                          : null)}
+                    </motion.span>
+                  </>
                 )}
                 {/* Where it came from, for a conversation imported from another assistant. */}
                 {channel.data?.importedFrom ? (

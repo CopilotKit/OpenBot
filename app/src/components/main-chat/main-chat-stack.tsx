@@ -18,7 +18,10 @@ export function MainChatStack({
   children?: ReactNode;
 }) {
   return (
-    <div className="@container/composer flex flex-col" data-slot="main-chat-stack">
+    <div
+      className="@container/composer flex flex-col"
+      data-slot="main-chat-stack"
+    >
       {dock ? <div data-slot="dock-slot">{dock}</div> : null}
       {children}
       <p aria-live="polite" className="sr-only" role="status">

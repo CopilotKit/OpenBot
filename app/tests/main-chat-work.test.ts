@@ -221,6 +221,8 @@ describe("each piece of work shows once in the main chat", () => {
       tag: { kind: "progress", jobIds: ["prs"], subthreadId: "sub-1" },
     });
     expect(workFromEvent("other", { messageId: "m1" })).toBeNull();
-    expect(workFromEvent("openbot.message-work", { kind: "progress" })).toBeNull();
+    expect(
+      workFromEvent("openbot.message-work", { kind: "progress" }),
+    ).toBeNull();
   });
 });

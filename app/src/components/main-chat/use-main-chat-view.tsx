@@ -28,7 +28,11 @@ import {
   type SendScope,
   sendScope,
 } from "@/lib/main-chat/send-scope";
-import { hiddenIds, shownWork, type WorkEntry } from "@/lib/main-chat/shown-work";
+import {
+  hiddenIds,
+  shownWork,
+  type WorkEntry,
+} from "@/lib/main-chat/shown-work";
 import {
   type Divider,
   type DividerLabel,
@@ -98,7 +102,11 @@ export function scopeBots(
   return new Map(
     (profiles ?? []).map((profile) => [
       profile.id,
-      { id: profile.id, name: profile.name, seed: profile.avatarSeed ?? profile.id },
+      {
+        id: profile.id,
+        name: profile.name,
+        seed: profile.avatarSeed ?? profile.id,
+      },
     ]),
   );
 }
@@ -144,7 +152,9 @@ export function useMainChatView(input: MainChatViewInput): MainChatView {
   const entries = useMemo<WorkEntry[]>(
     () =>
       input.messages
-        .filter((message) => message.role === "user" || message.role === "assistant")
+        .filter(
+          (message) => message.role === "user" || message.role === "assistant",
+        )
         .map((message) => ({
           id: message.id,
           from: message.role === "user" ? "person" : "bot",
@@ -240,14 +250,18 @@ export function useMainChatView(input: MainChatViewInput): MainChatView {
   const takeOverNow = () => {
     void takeOver
       .takeOver()
-      .then(() => setAnnouncement(`You took over ${title}. You can send a message.`))
+      .then(() =>
+        setAnnouncement(`You took over ${title}. You can send a message.`),
+      )
       // Said above the bar, from the mutation's error.
       .catch(() => undefined);
   };
 
   return {
     hiddenMessages: hidden,
-    ...(divider && dividerAt ? { divider: { at: dividerAt, label: divider.label } } : {}),
+    ...(divider && dividerAt
+      ? { divider: { at: dividerAt, label: divider.label } }
+      : {}),
     onFollowing,
     onSent,
     severalAgents: true,

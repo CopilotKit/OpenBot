@@ -78,8 +78,9 @@ export type ConversationResult = {
   person?: { name: string; email: string };
   change?: ChangeView;
   /**
-   * After take_over or hand_back: who drives the subthread now (`ConversationDriverChange`), `person`
-   * or `bot`; a value this app doesn't know reads as the person.
+   * After take_over or hand_back: who drives the subthread now, from the output's
+   * `driver` (`ConversationDriverChange`): `person` or `bot`; a value this app doesn't know reads as
+   * the person.
    */
   driver?: string;
 };
@@ -161,7 +162,9 @@ export function conversationResultOf(
     ...(people ? { people } : {}),
     ...(person ? { person: { name: person.name, email: person.email } } : {}),
     ...(change ? { change } : {}),
-    ...(typeof output.driver === "string" ? { driver: output.driver } : {}),
+    ...(isObject(output.driver) && typeof output.driver.driver === "string"
+      ? { driver: output.driver.driver }
+      : {}),
   };
 }
 

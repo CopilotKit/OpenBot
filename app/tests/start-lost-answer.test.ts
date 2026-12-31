@@ -74,7 +74,10 @@ beforeAll(() => {
           nextCursor: null,
         });
       }
-      if (url.pathname === conversationPath(CONVERSATION) && method === "DELETE") {
+      if (
+        url.pathname === conversationPath(CONVERSATION) &&
+        method === "DELETE"
+      ) {
         const failed = url.searchParams.get("discardFailedStart") === "true";
         discards.push(failed ? "failed start" : "delete");
         // The server's rule: a failed start is refused once a message is in.

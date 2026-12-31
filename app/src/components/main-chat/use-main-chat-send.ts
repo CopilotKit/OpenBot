@@ -1,7 +1,4 @@
-import {
-  MutationObserver,
-  useQueryClient,
-} from "@tanstack/react-query";
+import { MutationObserver, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { useCallback } from "react";
 import { failedStart, startGroupWith } from "@/lib/channels/start";
@@ -52,7 +49,8 @@ export function useMainChatSend() {
             id: messageId,
             text,
             // One Bot tagged answers alone; several answer in turn.
-            agentId: scope.botIds.length === 1 ? (scope.botIds[0] ?? null) : null,
+            agentId:
+              scope.botIds.length === 1 ? (scope.botIds[0] ?? null) : null,
           })
           .then(() => undefined);
       const open = async (channelId: string) => {

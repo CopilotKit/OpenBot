@@ -38,7 +38,11 @@ export function countsAsUnread(
   if (entry.from !== "bot") return false;
   const kind = entry.tag?.kind;
   if (kind === "ack" || kind === "progress") return false;
-  if (kind === "question" && entry.tag?.requestId && inDock(entry.tag.requestId))
+  if (
+    kind === "question" &&
+    entry.tag?.requestId &&
+    inDock(entry.tag.requestId)
+  )
     return false;
   return true;
 }

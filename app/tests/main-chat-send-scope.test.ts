@@ -99,9 +99,9 @@ describe("who drives a subthread", () => {
   });
 
   test("Hand back is offered only on a subthread the person took over", () => {
-    expect(canHandBack({ ...subthread, driver: "person", tookOver: true })).toBe(
-      true,
-    );
+    expect(
+      canHandBack({ ...subthread, driver: "person", tookOver: true }),
+    ).toBe(true);
     expect(
       canHandBack({ ...subthread, driver: "person", tookOver: false }),
     ).toBe(false);

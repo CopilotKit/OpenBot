@@ -201,14 +201,14 @@ const TAKE_OVER: ConversationChange = {
   before: { conversation: PRICING.id, driver: "bot" },
   after: { conversation: PRICING.id, driver: "person" },
   summary: `Took over "${PRICING.title}" from Ledger`,
-  changes: [{ label: "Driving", before: "Ledger", after: "You" }],
+  changes: [{ label: "Driver", before: "Bot", after: "You" }],
 };
 
 const HAND_BACK: ConversationChange = {
   before: { conversation: PRICING.id, driver: "person" },
   after: { conversation: PRICING.id, driver: "bot" },
   summary: `Handed "${PRICING.title}" back to Ledger`,
-  changes: [{ label: "Driving", before: "You", after: "Ledger" }],
+  changes: [{ label: "Driver", before: "You", after: "Bot" }],
 };
 
 /** The server's sentences for what it refuses (conversation-words.ts, conversations-manage.ts). */
@@ -422,9 +422,12 @@ export const CONVERSATION_CALLS: ConversationCall[] = [
     output: {
       action: "take_over",
       conversation: PRICING,
-      driver: "person",
-      tookOver: true,
-      run: 4,
+      driver: {
+        conversationId: PRICING.id,
+        driver: "person",
+        tookOver: true,
+        run: 4,
+      },
     },
   }),
   ran({
@@ -441,9 +444,12 @@ export const CONVERSATION_CALLS: ConversationCall[] = [
     output: {
       action: "hand_back",
       conversation: PRICING,
-      driver: "bot",
-      tookOver: false,
-      run: 5,
+      driver: {
+        conversationId: PRICING.id,
+        driver: "bot",
+        tookOver: false,
+        run: 5,
+      },
     },
   }),
 ];
