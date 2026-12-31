@@ -1,16 +1,5 @@
-import { useMutation } from "@tanstack/react-query";
 import { Link, useRouterState } from "@tanstack/react-router";
-import {
-  type KeyboardEvent,
-  type MouseEvent,
-  useCallback,
-  useEffect,
-  useId,
-  useLayoutEffect,
-  useMemo,
-  useRef,
-  useState,
-} from "react";
+import { useEffect, useId, useRef } from "react";
 import { BotOrb } from "@/components/agents/bot-orb";
 import {
   IconChevronDown,
@@ -23,41 +12,14 @@ import {
   IconPlus,
   IconSelector,
 } from "@/components/icons";
-import { toast } from "@/components/ui/toast";
-import { setAgentPinnedMutationOptions } from "@/lib/agents/mutations";
 import { finishAttributes } from "@/lib/finish";
 import { useOpenMainChat } from "@/lib/main-chat/mutations";
-import {
-  placeBotMutationOptions,
-  updateBotGroupMutationOptions,
-} from "@/lib/sidebar-layout/mutations";
-import { botOrderKeys } from "@/lib/sidebar-layout/queries";
-import {
-  applyGroupMove,
-  applyPlace,
-  botMoveMessage,
-  dropRequest,
-  groupMoveMessage,
-  groupMoveRequest,
-  groupStepRequest,
-  groups,
-  type RailDrop,
-  railSignalLabel,
-  stepRequest,
-  type TopUnit,
-  topUnits,
-} from "@/lib/sidebar-layout/rail-order";
-import type {
-  BotGroup,
-  PlaceBotInOrderRequest,
-} from "@/lib/sidebar-layout/types";
-import { queryClient } from "@/query-client";
+import { railSignalLabel, topUnits } from "@/lib/sidebar-layout/rail-order";
+import type { BotGroup } from "@/lib/sidebar-layout/types";
 import { useShell } from "../shell-state";
-import { type GroupEditing, GroupEditor, RemoveGroup } from "./group-editor";
-import { createRailDrag, type Held, type RailDrag } from "./rail-drag";
+import { useOpenBot, useRailArrange } from "./rail-arrange";
 import { RailFooter } from "./rail-footer";
 import { RailHint, RailHints } from "./rail-hint";
-import { RailMenu, type RailMenuActions, type RailMenuFor } from "./rail-menu";
 import { type RailModel, useRailModel } from "./rail-model";
 
 /**
@@ -77,263 +39,36 @@ export function BotRail() {
     select: (state) => state.location.pathname,
   });
   const openMainChat = useOpenMainChat();
-  const place = useMutation(placeBotMutationOptions(queryClient));
-  const update = useMutation(updateBotGroupMutationOptions(queryClient));
-  const pin = useMutation(setAgentPinnedMutationOptions(queryClient));
-  const [menu, setMenu] = useState<RailMenuFor | null>(null);
-  const [editing, setEditing] = useState<GroupEditing | null>(null);
-  const [removing, setRemoving] = useState<BotGroup | null>(null);
-  const [carrying, setCarrying] = useState(false);
-  const [quiet, setQuiet] = useState(false);
   const listRef = useRef<HTMLDivElement>(null);
   const ungroupRef = useRef<HTMLDivElement>(null);
-  const dragRef = useRef<RailDrag | null>(null);
-  const focusAfter = useRef<{ kind: "bot" | "group"; id: string } | null>(null);
   const listId = useId();
-  const { order, arrangeable, nameOf } = model;
+  const { order, arrangeable } = model;
   const namesOpen = shell.namesOpen;
+  const arrange = useRailArrange({
+    model,
+    list: listRef,
+    namesOpen,
+    phone: false,
+    ungroup: ungroupRef,
+  });
 
   const destination =
     pathname === "/" ? "home" : pathname === "/approvals" ? "inbox" : null;
-  const selectedBot =
-    /^\/(bot|channel|group)(\/|$)/.test(pathname) && shell.scope.kind === "bot"
-      ? shell.scope.botId
-      : null;
-
-  // Hints rest for a moment after a move, so one doesn't open over the row that just moved.
-  const rest = useCallback(() => {
-    setQuiet(true);
-    window.setTimeout(() => setQuiet(false), 200);
-  }, []);
-
-  const refused = useCallback((error: Error) => {
-    dragRef.current?.flush();
-    toast.add({ title: error.message, type: "error" });
-  }, []);
-
-  const placeBot = useCallback(
-    (botId: string, request: PlaceBotInOrderRequest, message?: string) => {
-      const after = applyPlace(order, botId, request);
-      shell.announce(message ?? botMoveMessage(order, after, botId, nameOf));
-      place.mutate({ botId, request }, { onError: refused });
-    },
-    [order, nameOf, place, refused, shell],
-  );
-
-  const moveGroup = useCallback(
-    (groupId: string, request: Parameters<typeof applyGroupMove>[2]) => {
-      shell.announce(
-        groupMoveMessage(applyGroupMove(order, groupId, request), groupId),
-      );
-      update.mutate({ groupId, request }, { onError: refused });
-    },
-    [order, refused, shell, update],
-  );
-
-  const actions: RailMenuActions = useMemo(
-    () => ({
-      stepBot(botId, direction) {
-        const request = stepRequest(order, botId, direction, namesOpen);
-        if (!request) return;
-        focusAfter.current = { kind: "bot", id: botId };
-        rest();
-        placeBot(botId, request);
-      },
-      pin(botId, pinned) {
-        pin.mutate(
-          { agentId: botId, pinned },
-          {
-            onSuccess: () => {
-              void queryClient.invalidateQueries({
-                queryKey: botOrderKeys.all,
-              });
-            },
-            onError: refused,
-          },
-        );
-        shell.announce(`${nameOf(botId)} ${pinned ? "pinned" : "unpinned"}`);
-      },
-      moveTo(botId, groupId) {
-        focusAfter.current = { kind: "bot", id: botId };
-        placeBot(
-          botId,
-          groupId === null ? { groupId: null, before: null } : { groupId },
-          groupId === null
-            ? `${nameOf(botId)} removed from group`
-            : `${nameOf(botId)} moved to ${groups(order).find((g) => g.id === groupId)?.name ?? ""}`,
-        );
-      },
-      newGroup(seed) {
-        setEditing({ kind: "new", seed: seed ?? undefined });
-      },
-      stepGroup(groupId, direction) {
-        const request = groupStepRequest(order, groupId, direction);
-        if (!request) return;
-        focusAfter.current = { kind: "group", id: groupId };
-        rest();
-        moveGroup(groupId, request);
-      },
-      editGroup(groupId) {
-        setEditing({ kind: "edit", groupId });
-      },
-      removeGroup(groupId) {
-        const group = groups(order).find((g) => g.id === groupId);
-        if (group) setRemoving(group);
-      },
-    }),
-    [order, namesOpen, nameOf, placeBot, moveGroup, pin, refused, rest, shell],
-  );
-
-  const fold = (group: BotGroup) =>
-    update.mutate(
-      { groupId: group.id, request: { folded: !group.folded } },
-      { onError: refused },
-    );
+  const selectedBot = useOpenBot();
 
   const unfoldAndShow = (group: BotGroup) => {
-    if (group.folded)
-      update.mutate(
-        { groupId: group.id, request: { folded: false } },
-        { onError: refused },
-      );
-    focusAfter.current = { kind: "group", id: group.id };
+    if (group.folded) arrange.setFolded(group, false);
+    arrange.focusAfter.current = { kind: "group", id: group.id };
     shell.setNamesOpen(true);
   };
-
-  // The drag, on the list itself, reading the rail as it is at each press.
-  const latest = useRef({
-    model,
-    namesOpen,
-    editing,
-    menu,
-    placeBot,
-    moveGroup,
-  });
-  latest.current = { model, namesOpen, editing, menu, placeBot, moveGroup };
-  useEffect(() => {
-    const list = listRef.current;
-    if (!list || !arrangeable) return;
-    const drag = createRailDrag(list, {
-      compact: () => !latest.current.namesOpen,
-      busy: () =>
-        latest.current.editing !== null ||
-        document.querySelector("[role=dialog]") !== null,
-      ungroupTarget: () => ungroupRef.current,
-      nameOf: (id) => latest.current.model.nameOf(id),
-      colorOf: (id) => colorOf(list, id),
-      order: () => latest.current.model.source ?? latest.current.model.order,
-      onLift: () => setCarrying(true),
-      onEnd: () => {
-        setCarrying(false);
-        rest();
-      },
-      announce: (message) => shell.announce(message),
-      onDrop: (botId, drop: RailDrop) => {
-        const now = latest.current.model;
-        const request = dropRequest(now.order, botId, drop);
-        if (!request) return drag.flush();
-        latest.current.placeBot(
-          botId,
-          request,
-          drop.kind === "sort" && drop.outside
-            ? `${now.nameOf(botId)} moved to the end of the list`
-            : undefined,
-        );
-      },
-      onPair: (target: string, botId: string, held: Held) => {
-        const anchor = list.querySelector<HTMLElement>(
-          `[data-bot-row="${CSS.escape(target)}"]`,
-        );
-        setEditing({ kind: "pair", bots: [target, botId], held, anchor });
-      },
-      onGroupDrop: (groupId: string, over: TopUnit, before: boolean) => {
-        const now = latest.current.model;
-        const request = groupMoveRequest(now.order, groupId, over, before);
-        if (!request) return drag.flush();
-        latest.current.moveGroup(groupId, request);
-      },
-    });
-    dragRef.current = drag;
-    return () => {
-      drag.dispose();
-      dragRef.current = null;
-    };
-  }, [arrangeable, rest, shell]);
-
-  // A drop's rows spring into place once the rail draws the order it asked for.
-  useLayoutEffect(() => {
-    dragRef.current?.orderDrawn(model.source ?? model.order);
-    const moved = focusAfter.current;
-    if (!moved || !listRef.current) return;
-    const target =
-      moved.kind === "bot"
-        ? listRef.current.querySelector<HTMLElement>(
-            `[data-bot-row="${CSS.escape(moved.id)}"]`,
-          )
-        : listRef.current.querySelector<HTMLElement>(
-            `[data-group="${CSS.escape(moved.id)}"] ${namesOpen ? ".rail-group-toggle" : ".rail-group-caption"}`,
-          );
-    if (target && document.activeElement !== target) {
-      target.focus({ preventScroll: true });
-      target.scrollIntoView({ block: "nearest" });
-    }
-    focusAfter.current = null;
-  }, [model.source, model.order, namesOpen]);
 
   useEdgeFades(listRef);
   useKeepSelectedInView(listRef, selectedBot, namesOpen);
 
-  const openMenu = (kind: "bot" | "group", id: string, row: HTMLElement) => {
-    if (dragRef.current?.active()) return;
-    setMenu({ kind, id, row });
-  };
-
-  const onListKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
-    if (!(event.target instanceof Element) || dragRef.current?.active()) return;
-    if (event.ctrlKey || event.metaKey) return;
-    const arrow =
-      event.key === "ArrowUp" ? -1 : event.key === "ArrowDown" ? 1 : 0;
-    const heading = event.target.closest<HTMLElement>(
-      "[data-sortable][data-group]",
-    );
-    if (heading && event.altKey && arrow && arrangeable) {
-      event.preventDefault();
-      event.stopPropagation();
-      actions.stepGroup(heading.dataset.group ?? "", arrow);
-      return;
-    }
-    const row = event.target.closest<HTMLElement>("[data-bot-row]");
-    if (!row) return;
-    const botId = row.dataset.botRow ?? "";
-    if (
-      event.key === "ContextMenu" ||
-      (event.shiftKey && event.key === "F10")
-    ) {
-      event.preventDefault();
-      event.stopPropagation();
-      openMenu("bot", botId, row);
-      return;
-    }
-    if (event.altKey && arrow && arrangeable) {
-      event.preventDefault();
-      event.stopPropagation();
-      actions.stepBot(botId, arrow);
-    }
-  };
-
-  const onListContextMenu = (event: MouseEvent<HTMLDivElement>) => {
-    if (!(event.target instanceof Element)) return;
-    const row = event.target.closest<HTMLElement>("[data-bot-row]");
-    const heading = event.target.closest<HTMLElement>("[data-group]");
-    if (!row && !(heading && arrangeable)) return;
-    event.preventDefault();
-    if (row) openMenu("bot", row.dataset.botRow ?? "", row);
-    else if (heading) openMenu("group", heading.dataset.group ?? "", heading);
-  };
-
   const units = topUnits(order);
   const sortableGroups = arrangeable && units.length > 1;
-  const hintsOn = !namesOpen && !shell.small && !carrying && !quiet;
+  const hintsOn =
+    !namesOpen && !shell.small && !arrange.carrying && !arrange.quiet;
   const inboxTitle = model.forReview
     ? `Inbox · ${model.forReview} for review`
     : "Inbox";
@@ -343,6 +78,7 @@ export function BotRail() {
       aria-label="Bots"
       className="bot-rail"
       data-names={namesOpen ? "" : undefined}
+      data-rail-menu-frame=""
     >
       <RailHints on={hintsOn}>
         <RailHint label="Home">
@@ -380,8 +116,8 @@ export function BotRail() {
         <div
           className="rail-list"
           id={listId}
-          onContextMenu={onListContextMenu}
-          onKeyDown={onListKeyDown}
+          onContextMenu={arrange.onContextMenu}
+          onKeyDown={arrange.onKeyDown}
           ref={listRef}
         >
           {order.entries.map((entry, index) => {
@@ -407,8 +143,10 @@ export function BotRail() {
                 key={`group-${group.id}`}
                 listId={listId}
                 onCaption={() => unfoldAndShow(group)}
-                onFold={() => fold(group)}
-                onOptions={(button) => openMenu("group", group.id, button)}
+                onFold={() => arrange.setFolded(group, !group.folded)}
+                onOptions={(button) =>
+                  arrange.openMenu("group", group.id, button)
+                }
                 sortable={sortableGroups}
               />,
               ...group.bots.map((bot) => (
@@ -468,46 +206,9 @@ export function BotRail() {
         </div>
         <RailFooter />
       </RailHints>
-      <RailMenu
-        actions={actions}
-        menu={menu}
-        model={model}
-        namesOpen={namesOpen}
-        onClose={() => setMenu(null)}
-        phone={shell.small}
-      />
-      {editing ? (
-        <GroupEditor
-          editing={editing}
-          // A new pair's editor is keyed to its pair, so a second drop starts it anew.
-          key={editing.kind === "pair" ? editing.bots.join() : editing.kind}
-          model={model}
-          onClose={() => setEditing(null)}
-          onSaved={(group, made) => {
-            shell.announce(`${group.name} ${made ? "created" : "updated"}`);
-            focusAfter.current = { kind: "group", id: group.id };
-            if (made && editing.kind !== "pair" && !namesOpen && !shell.small)
-              shell.setNamesOpen(true);
-          }}
-        />
-      ) : null}
-      {removing ? (
-        <RemoveGroup
-          group={removing}
-          onClose={() => setRemoving(null)}
-          onRemoved={(group) => shell.announce(`${group.name} removed`)}
-        />
-      ) : null}
+      {arrange.overlays}
     </nav>
   );
-}
-
-/** A Bot's colour as its row draws it, in its finish and the current theme. */
-function colorOf(list: HTMLElement, botId: string): string {
-  const row = list.querySelector<HTMLElement>(
-    `[data-bot-row="${CSS.escape(botId)}"]`,
-  );
-  return row ? getComputedStyle(row).getPropertyValue("--bot").trim() : "";
 }
 
 function BotRow({
@@ -569,10 +270,16 @@ function BotRow({
   );
 }
 
-function GroupHeading({
+/**
+ * A group's heading, on the rail and in the phone's Bots list: its fold toggle, the caption the
+ * orbs-only rail shows, a grip, and its options. `rowId` names its Bots' rows, which the toggle
+ * controls.
+ */
+export function GroupHeading({
   group,
   sortable,
   listId,
+  rowId = (botId) => `rail-bot-${botId}`,
   onFold,
   onCaption,
   onOptions,
@@ -580,6 +287,7 @@ function GroupHeading({
   group: BotGroup;
   sortable: boolean;
   listId: string;
+  rowId?: (botId: string) => string;
   onFold: () => void;
   onCaption: () => void;
   onOptions: (button: HTMLElement) => void;
@@ -593,9 +301,7 @@ function GroupHeading({
       data-sortable={sortable ? "" : undefined}
     >
       <button
-        aria-controls={group.bots
-          .map((bot) => `rail-bot-${bot.botId}`)
-          .join(" ")}
+        aria-controls={group.bots.map((bot) => rowId(bot.botId)).join(" ")}
         aria-description={`${count} ${count === 1 ? "bot" : "bots"}`}
         aria-expanded={!group.folded}
         aria-keyshortcuts={keys}
