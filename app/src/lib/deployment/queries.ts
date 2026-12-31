@@ -116,6 +116,12 @@ export type DeploymentCapabilities = {
    */
   itemConversations?: boolean;
   /**
+   * Whether each person has one main chat per Bot, with subthreads started from it and who drives
+   * each (openMainConversation, createSubthread, take over and hand back). Absent from a server older
+   * than it, where a Bot opens on a new conversation as before.
+   */
+  mainConversations?: boolean;
+  /**
    * Whether the audit trail's list and export take `search`, so the Activity page's search box asks
    * the server over the whole trail and Export CSV holds what the table shows. Absent from a server
    * older than it, which ignores `search`: there the box narrows only the rows already loaded.
@@ -808,6 +814,7 @@ export function deploymentCapabilitiesQueryOptions() {
         midTurnMessages: body.midTurnMessages === true,
         eventWakeUps: body.eventWakeUps === true,
         itemConversations: body.itemConversations === true,
+        mainConversations: body.mainConversations === true,
         auditSearch: body.auditSearch === true,
         auditFacets: body.auditFacets === true,
         tokenUsage: body.tokenUsage === true,
@@ -1024,6 +1031,16 @@ export function useEventWakeUps(): boolean {
 export function useItemConversations(): boolean {
   const capabilities = useQuery(deploymentCapabilitiesQueryOptions());
   return capabilities.data?.itemConversations === true;
+}
+
+/**
+ * Whether a Bot opens on the person's main chat with it, with subthreads, in the redesigned app:
+ * both the redesign switch and a server that keeps main chats. False while either answer is on its
+ * way, so nothing changes until both have said yes.
+ */
+export function useMainChats(): boolean {
+  const capabilities = useQuery(deploymentCapabilitiesQueryOptions());
+  return useRedesign() && capabilities.data?.mainConversations === true;
 }
 
 /** {@link offersMemory} for a route guard, which has the query client and no component. */
