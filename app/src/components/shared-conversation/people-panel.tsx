@@ -21,6 +21,7 @@ import {
   SHARED_PEOPLE_MAX,
   setConversationOwnerMutationOptions,
   sharedFailureSaid,
+  sharedRowOffers,
 } from "@/lib/groups";
 import { personName } from "@/lib/organizations/words";
 import { queryClient } from "@/query-client";
@@ -119,6 +120,11 @@ export function SharedPeoplePanel({
   const self = people.find((person) => person.userId === me?.id);
   const others = people.filter((person) => person.userId !== me?.id);
   const iOwn = self?.creator === true;
+  // What each row offers is the server's own rule, said once for the web app and the phone (shared/people-actions.ts):
+  // nothing here is offered that the server would refuse.
+  const offersFor = (person: GroupPerson) =>
+    sharedRowOffers(person, people, me?.id);
+  const iMayLeave = self ? offersFor(self).leave : false;
   const iReadOnly = botAdmin && readOnlyMember(self);
   const full = people.length >= SHARED_PEOPLE_MAX;
   const botsIn = new Set(bots.map((bot) => bot.id));
@@ -185,6 +191,7 @@ export function SharedPeoplePanel({
         ) : null}
         {others.map((person, index) => {
           const pending = person.status === "pending";
+          const offers = offersFor(person);
           const nameId = `${rowsId}-${index}`;
           return (
             <li
@@ -206,9 +213,9 @@ export function SharedPeoplePanel({
                 ) : null}
               </span>
               {botAdmin && readOnlyMember(person) ? <ReadOnlyTag /> : null}
-              {iOwn && !pending ? (
+              {offers.makeOwner ? (
                 // Named "Make owner" exactly, as the screen guide finds it; whose row it is, its
-                // description says.
+                // description says. Not beside somebody pending or who only reads: they can't own it.
                 <button
                   aria-describedby={nameId}
                   className={ACT}
@@ -218,7 +225,7 @@ export function SharedPeoplePanel({
                   Make owner
                 </button>
               ) : null}
-              {iOwn ? (
+              {offers.remove ? (
                 <button
                   aria-label={`Remove ${nameOf(person)}`}
                   className={GLYPH}
@@ -388,9 +395,10 @@ export function SharedPeoplePanel({
         onOpenChange={(open) => (open ? null : close())}
         open={asking?.kind === "leave"}
         pending={remove.isPending}
-        // The server's rule: the owner stays while anybody else is in it, until they hand it over.
+        // The server's rule: the owner stays while anybody else is in it, until they hand it over. Leave
+        // stays on their row and says so here, with the way out, as Google Chat tells its last manager.
         refusal={
-          iOwn && others.length > 0
+          self && !iMayLeave
             ? "You own this conversation, so you can't leave while others are in it. Make someone else the owner first, with Make owner beside their name."
             : undefined
         }

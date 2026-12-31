@@ -1,5 +1,10 @@
 import { attachmentUrl as storedAttachmentUrl } from "@openbot/shared/attachments";
 import {
+  type PersonInConversation,
+  type RowOffers,
+  rowOffers,
+} from "@openbot/shared/people-actions";
+import {
   mutationOptions,
   type QueryClient,
   queryOptions,
@@ -970,6 +975,28 @@ export function readOnlyMember(
   person: Pick<GroupPerson, "access"> | undefined,
 ): boolean {
   return person?.access !== undefined && person.access !== "read_reply";
+}
+
+/**
+ * What a shared conversation's row offers the reader (`me`): Leave, Remove and Make owner, only where the server
+ * would do it. The rule is shared/people-actions.ts, the phone's too; this reads the web's people into it (the owner
+ * is `creator`, pending is `status`).
+ */
+export function sharedRowOffers(
+  person: GroupPerson,
+  people: readonly GroupPerson[],
+  me: string | undefined,
+): RowOffers {
+  return rowOffers(inConversation(person), people.map(inConversation), me);
+}
+
+function inConversation(person: GroupPerson): PersonInConversation {
+  return {
+    id: person.userId,
+    owner: person.creator === true,
+    pending: person.status === "pending",
+    ...(person.access ? { access: person.access } : {}),
+  };
 }
 
 /**

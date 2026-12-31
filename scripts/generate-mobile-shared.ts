@@ -52,6 +52,9 @@
  *   note, which went stale the day the web's changed.
  * - outside-steps.ts: shared/outside-steps.ts, word for word, so a step in another product's screens (turning
  *   on ChatGPT's device code sign-in) reads on the phone as it does in the web app, held to the same docs.
+ * - people-actions.ts: shared/people-actions.ts, word for word, so a shared conversation's People sheet offers
+ *   Leave, Remove and Make owner on the same rows as the web app's people panel, only where the server would do it.
+ *   The web app offered Make owner to somebody who only reads, which the phone hid (31 Dec 2026).
  * - retry-wait.ts: shared/retry-wait.ts, word for word, so every retry and poll on the phone waits a
  *   random time drawn as the web app draws it (full, equal or poll jitter), never on a fixed beat.
  * - sign-in-wait.ts: shared/sign-in-wait.ts, word for word, so a sign-in to an AI provider that is waiting for
@@ -87,6 +90,7 @@ export const COPIED = [
   "feature-gates.ts",
   "new-conversation-words.ts",
   "outside-steps.ts",
+  "people-actions.ts",
   "retry-wait.ts",
   "sign-in-wait.ts",
   "unread.ts",
