@@ -10,6 +10,7 @@ import {
 } from "@/lib/computers/queries";
 import { startComputer } from "@/lib/computers/screen";
 import { useComputerControl } from "@/lib/computers/use-control";
+import { hinted, hintedInterval } from "@/lib/live/hinted";
 import { loadFailure } from "@/lib/load-failure";
 import { ComputerBlocked } from "./computer-blocked";
 import { ComputerControlButton } from "./computer-controls";
@@ -74,14 +75,24 @@ export function ComputerTerminal({
    * finding one that is off starts it, so opening this tab started a computer nobody had asked for. Where the computer
    * is, is read first (the status route never starts one), and the terminal is opened only on a computer that is up or
    * on its way; one that is off says so, with Turn on (`ComputerOff`), and one that can't start says why, with Try
-   * again where trying again may work. Read again while it isn't up, so the terminal opens when the Bot starts it.
+   * again where trying again may work. It is read again every couple of seconds only while it starts, which is
+   * something moving; off, up or unable to start, it is read again when the server says the Bot's computer changed
+   * (`hinted`), so the terminal opens when the Bot starts it, with no read on a timer while nothing moves.
    */
   const queryClient = useQueryClient();
   const status = useQuery({
     ...computerStatusQueryOptions(computerId),
+    ...hinted("computers"),
     enabled: !refused,
-    refetchInterval: (query) =>
-      query.state.data?.state === "ready" ? false : STATUS_POLL_MS,
+    refetchInterval: (query) => {
+      const state = query.state.data?.state;
+      return state === undefined ||
+        state === "ready" ||
+        state === "absent" ||
+        state === "failed"
+        ? hintedInterval("computers")
+        : STATUS_POLL_MS;
+    },
     retry: false,
   });
   const computerState = status.data?.state;
