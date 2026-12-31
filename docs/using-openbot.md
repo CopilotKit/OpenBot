@@ -1014,6 +1014,29 @@ organization's name, **Organization**, **Billing**, **Usage** and, for an admin,
 On a phone, General is the whole list. **Admin settings** has a search at the top that finds a page
 by its name or by what it's about: "sso" finds Identity providers, "mcp" finds Connectors.
 
+**Every Bot** lists what you set once for all your Bots, each with what it holds now: **AI
+providers**, **Routines**, **Memory** (the facts every Bot shares), **Skills**, **Connectors**,
+**Computer**, **Approvals** (your approval mode) and, in the personal edition, **Activity**. Then
+**Explore Bots**, with how many you have. **Memory** and **Skills** end with **By Bot**: each Bot
+that keeps facts or skills of its own, opening that Bot's page.
+
+**Account access**, under General's Preferences, holds your **Vault** (with how many logins it
+keeps), **Sessions** (where you're signed in) and **API keys**.
+
+**Notifications** starts with **Proactivity**, **Morning brief** and **Checks across Bots**, each
+saying where it stands and opening your Chief of Staff's settings, where you change them. Under
+**Where updates go**, each kind of update (Progress, Decisions, Questions, Something needs you) says
+the channels it goes to, or "OpenBot only". Open one to switch each channel on or off for it. An
+admin also has **Connector requests** there.
+
+**Approvals** starts with **Approval mode**: **Default** (your organization's mode), **Manual**
+(review each request yourself) or **Auto** (OpenBot's safety check answers ordinary changes). Where
+an admin turned Auto off, only Manual is there. **Connector permissions**, under **Actions**, opens
+Connectors, where you choose when each action asks.
+
+**Connectors** lists your connected accounts as rows, with **Add connector** above them to find
+another.
+
 Press Esc to clear a search, then to go up a level (from an Admin page to Admin settings), then to
 leave Settings and go back to where you were. The search button at the top right opens the command
 palette. A page you go back to opens where you left it.

@@ -371,3 +371,31 @@ test("Delete removes it only once he confirms, and the confirm says everyone los
   await waitFor(() => expect(history.location.pathname).toBe("/connections"));
   expect(patches).toEqual([]);
 });
+
+/*
+ * In the new design the same servers are rows, under Connected accounts, with Add connector above
+ * them: each says where it stands, and one he hasn't signed in to still opens with its sign-in started.
+ */
+test("in the new design every server is a row that says where it stands, under Add connector", async () => {
+  document.documentElement.setAttribute("data-redesign", "");
+  try {
+    const { view, user, history } = draw();
+    await view.findByTestId("account-clay-mcp");
+    const add = view.getByRole("link", { name: /Add connector/ });
+    expect(add.getAttribute("href")).toBe("/connections/browse/composio");
+    for (const server of HIS_SERVERS) {
+      const row = view.getByTestId(`account-${server.id}`);
+      expect(row.getAttribute("data-slot")).toBe("item");
+      expect(row.textContent).toContain(
+        HIS_CONNECTIONS.includes(server.id) ? "Connected" : "Not connected",
+      );
+    }
+    await user.click(view.getByTestId("account-vercel-mcp"));
+    await waitFor(() =>
+      expect(history.location.pathname).toBe("/connections/vercel-mcp"),
+    );
+    expect(history.location.search).toContain("connect=true");
+  } finally {
+    document.documentElement.removeAttribute("data-redesign");
+  }
+});
