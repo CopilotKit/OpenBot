@@ -86,7 +86,13 @@ const settleList = () =>
 /** Where Inbox goes: everything waiting on the person, from every Bot. */
 const INBOX = "/chief-of-staff/tasks" as const;
 
-export function TasksView({ botId, botName }: { botId: string; botName: string }) {
+export function TasksView({
+  botId,
+  botName,
+}: {
+  botId: string;
+  botName: string;
+}) {
   const list = useQuery(tasksListQueryOptions());
   const { doneOpen } = usePlanTab(botId);
   const [said, setSaid] = useState("");
@@ -101,7 +107,10 @@ export function TasksView({ botId, botName }: { botId: string; botName: string }
       </p>
       {list.error ? (
         <p className="plan-empty" role="alert">
-          {loadFailure(list.error, "Couldn't load this Bot's tasks. Try again in a moment.")}
+          {loadFailure(
+            list.error,
+            "Couldn't load this Bot's tasks. Try again in a moment.",
+          )}
         </p>
       ) : null}
       {list.isPending || list.error ? null : none ? (
@@ -128,7 +137,10 @@ export function TasksView({ botId, botName }: { botId: string; botName: string }
             <details
               className="plan-past"
               onToggle={(event) =>
-                setDoneOpen(botId, (event.currentTarget as HTMLDetailsElement).open)
+                setDoneOpen(
+                  botId,
+                  (event.currentTarget as HTMLDetailsElement).open,
+                )
               }
               open={doneOpen}
             >
@@ -184,7 +196,7 @@ export function TaskRow({
   const answer = rowAnswer(entry);
   const [open, setOpen] = useState(false);
   const byKeyboard = useRef(false);
-  const area = useRef<HTMLDivElement>(null);
+  const area = useRef<HTMLElement>(null);
   const areaId = useId();
   const itemPages = useItemConversations();
   const place = entryPlace(entry, { itemPages });
@@ -198,14 +210,27 @@ export function TaskRow({
     ? (entry.looksDone?.note ?? entry.detail ?? null)
     : null;
 
-  // Opened with the keyboard, focus moves into what opened; with a pointer it is only scrolled to.
+  // Opened with the keyboard, focus moves into what opened, once its first field or button is drawn
+  // (what is waiting may still be loading); with a pointer it is only scrolled to.
   useEffect(() => {
-    if (!open || !area.current) return;
-    area.current.scrollIntoView?.({ block: "nearest" });
-    if (byKeyboard.current)
-      area.current
-        .querySelector<HTMLElement>("textarea, button:not(:disabled)")
-        ?.focus({ preventScroll: true });
+    const opened = area.current;
+    if (!open || !opened) return;
+    opened.scrollIntoView?.({ block: "nearest" });
+    if (!byKeyboard.current) return;
+    const focusFirst = () => {
+      const first = opened.querySelector<HTMLElement>(
+        "textarea, button:not(:disabled)",
+      );
+      if (!first) return false;
+      first.focus({ preventScroll: true });
+      return true;
+    };
+    if (focusFirst()) return;
+    const drawn = new MutationObserver(() => {
+      if (focusFirst()) drawn.disconnect();
+    });
+    drawn.observe(opened, { childList: true, subtree: true });
+    return () => drawn.disconnect();
   }, [open]);
 
   const toggle = (event: MouseEvent<HTMLButtonElement>) => {
@@ -236,7 +261,11 @@ export function TaskRow({
       data-task-state={entry.state}
     >
       {place && place.kind !== "answer" ? (
-        <PlaceLink className="plan-row" id={`plan-entry-${entry.id}`} place={place}>
+        <PlaceLink
+          className="plan-row"
+          id={`plan-entry-${entry.id}`}
+          place={place}
+        >
           {words}
         </PlaceLink>
       ) : (
@@ -258,12 +287,11 @@ export function TaskRow({
         </div>
       ) : null}
       {open && opens(answer) ? (
-        <div
+        <section
           aria-label={`${status} · ${entry.title}`}
           className="plan-task-answer"
           id={areaId}
           ref={area}
-          role="group"
         >
           <AnswerArea
             answer={answer}
@@ -274,7 +302,7 @@ export function TaskRow({
               settleList();
             }}
           />
-        </div>
+        </section>
       ) : null}
     </article>
   );
@@ -389,7 +417,10 @@ function RowAnswers({
         <>
           {act(
             "Stop",
-            () => stop.mutate(taskId, { onSuccess: () => say(`${entry.title} stopped.`) }),
+            () =>
+              stop.mutate(taskId, {
+                onSuccess: () => say(`${entry.title} stopped.`),
+              }),
             stop.isPending ? "Stopping…" : undefined,
           )}
           {failed}

@@ -120,7 +120,9 @@ export function rowStatus(entry: TaskListEntry): string {
     return ASKS[entry.ask] ?? "Needs you";
   }
   if (entry.state === "being_handled")
-    return (entry.waitingOn ? WAITING[entry.waitingOn] : undefined) ?? "Working";
+    return (
+      (entry.waitingOn ? WAITING[entry.waitingOn] : undefined) ?? "Working"
+    );
   return "Done";
 }
 
@@ -144,7 +146,11 @@ export function rowIcon(entry: TaskListEntry): RowIcon {
     return entry.ask === "approval" ? "approval" : "question";
   if (entry.kind === "question") return "question";
   if (entry.kind === "task")
-    return entry.ask === "retry" ? "failed" : entry.looksDone ? "task" : "question";
+    return entry.ask === "retry"
+      ? "failed"
+      : entry.looksDone
+        ? "task"
+        : "question";
   return "found";
 }
 

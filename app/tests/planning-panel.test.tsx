@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Browser, Page } from "playwright-core";
 import { compile } from "tailwindcss";
+import { expectSettled } from "../../tests/support/settled-read";
 import { browserBuild } from "./browser-bundle";
 import { selectedEngines } from "./browser-engines";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
@@ -37,8 +38,6 @@ const ORIGIN = "http://openbot.test";
 const TASK_LIST = {
   // #work 1071.4,68 345.6x640.8; #work .wRow 1084.4,212: 13px in from the panel's edge.
   rowFromPanel: 1084.4 - 1071.4,
-  // #work .wRow 319.6 wide in a 345.6 panel: 13px in from each side.
-  rowInset: 345.6 - 319.6,
   row: { h: 60.3, size: 13.5, weight: 400, pad: 10, gap: 10, radius: 3 },
   // #work .pTask 1084.4,210 pad 2px 0 9px.
   task: { padTop: 2, padBottom: 9, aboveRow: 212 - 210 },
@@ -220,8 +219,23 @@ async function save(page: Page, name: string) {
   await page.screenshot({ path: join(shots, `${name}.png`) });
 }
 
-const sent = (page: Page) =>
-  page.evaluate(() => (window as unknown as { sent: string[] }).sent);
+/** Wait until the stand-in server was sent a write that matches, and fail with what it was sent. */
+async function sentOne(page: Page, write: RegExp) {
+  await page
+    .waitForFunction(
+      (source) =>
+        (window as unknown as { sent: string[] }).sent.some((one) =>
+          new RegExp(source).test(one),
+        ),
+      write.source,
+      { timeout: 5_000 },
+    )
+    .catch(() => undefined);
+  const sent = await page.evaluate(
+    () => (window as unknown as { sent: string[] }).sent,
+  );
+  expect(sent).toContainEqual(expect.stringMatching(write));
+}
 
 describe.skipIf(!asked)("a Bot's plan in the side panel", () => {
   for (const engine of engines)
@@ -234,31 +248,49 @@ describe.skipIf(!asked)("a Bot's plan in the side panel", () => {
         });
         await panel.waitFor();
         const tasksTab = panel.getByRole("tab", { name: "Tasks" });
-        expect(await tasksTab.getAttribute("aria-selected")).toBe("true");
+        await expectSettled(() => tasksTab.getAttribute("aria-selected")).toBe(
+          "true",
+        );
         await panel.locator("#plan-entry-task\\:task_report").waitFor();
         await style(page);
 
         // Only what this Bot holds, in its groups: Sales's task is not here.
-        expect(await panel.locator("[data-entry]").count()).toBe(4);
-        expect(
-          await panel.locator("[data-entry='task:task_sales']").count(),
+        await expectSettled(() => panel.locator("[data-entry]").count()).toBe(
+          4,
+        );
+        await expectSettled(() =>
+          panel.locator("[data-entry='task:task_sales']").count(),
         ).toBe(0);
-        expect(
-          await panel.getByRole("region", { name: "For review" }).count(),
+        await expectSettled(() =>
+          panel.getByRole("region", { name: "For review" }).count(),
         ).toBe(1);
-        expect(
-          await panel.getByRole("region", { name: "In progress" }).count(),
+        await expectSettled(() =>
+          panel.getByRole("region", { name: "In progress" }).count(),
         ).toBe(1);
         // Done is folded.
         expect(
-          await panel.locator(".plan-past").evaluate((d) => (d as HTMLDetailsElement).open),
+          await panel
+            .locator(".plan-past")
+            .evaluate((d) => (d as HTMLDetailsElement).open),
         ).toBe(false);
 
         const box = await measure(page, "#side-panel");
         const row = await measure(page, "#plan-entry-task\\:task_report");
         const task = await measure(page, "[data-entry='task:task_report']");
         near(row.x - box.x, TASK_LIST.rowFromPanel);
-        near(box.w - row.w, TASK_LIST.rowInset);
+        // #work .wRow fills the panel's body (319.6 of 345.6, 13px in from each side); the panel's
+        // own width and its body's padding are the frame's, so the row is held to the body it fills.
+        const body = await page
+          .locator("#side-panel-body")
+          .evaluate((element) => {
+            const css = getComputedStyle(element);
+            return (
+              element.clientWidth -
+              Number.parseFloat(css.paddingLeft) -
+              Number.parseFloat(css.paddingRight)
+            );
+          });
+        near(row.w, body);
         near(row.h, TASK_LIST.row.h);
         near(row.size, TASK_LIST.row.size);
         expect(row.weight).toBe(TASK_LIST.row.weight);
@@ -275,31 +307,35 @@ describe.skipIf(!asked)("a Bot's plan in the side panel", () => {
         await panel
           .getByRole("button", { name: "Mark done: Weekly signup report" })
           .click();
-        await expect
-          .poll(() => sent(page))
-          .toContainEqual(expect.stringMatching(/^POST \/tasks\/task_report\/resolve/));
+        await sentOne(page, /^POST \/tasks\/task_report\/resolve/);
 
         // Answer, from the keyboard, opens a box with focus in it; Enter sends the reply.
-        const answer = panel.getByRole("button", {
-          name: "Answer: Which budget should the campaign use?",
-        });
-        await answer.focus();
+        await panel
+          .getByRole("button", {
+            name: "Answer: Which budget should the campaign use?",
+          })
+          .focus();
         await page.keyboard.press("Enter");
-        expect(await answer.getAttribute("aria-expanded")).toBe("true");
+        // Open, it is the same button, named Close.
+        const close = panel.getByRole("button", {
+          name: "Close: Which budget should the campaign use?",
+        });
+        await expectSettled(() => close.getAttribute("aria-expanded")).toBe(
+          "true",
+        );
         const box2 = panel.getByRole("textbox", {
           name: "Reply to Which budget should the campaign use?",
         });
         await box2.waitFor();
-        expect(
-          await box2.evaluate((element) => element === document.activeElement),
+        await expectSettled(() =>
+          box2.evaluate((element) => element === document.activeElement),
         ).toBe(true);
         await page.keyboard.type("Use the Q1 budget.");
         await page.keyboard.press("Enter");
-        await expect
-          .poll(() => sent(page))
-          .toContainEqual(
-            expect.stringMatching(/^POST \/people\/me\/questions\/q_budget.*Use the Q1 budget\./),
-          );
+        await sentOne(
+          page,
+          /^POST \/people\/me\/questions\/q_budget.*Use the Q1 budget\./,
+        );
       } finally {
         await page.close();
       }
@@ -316,15 +352,24 @@ describe.skipIf(!asked)("a Bot's plan in the side panel", () => {
         await panel.waitFor();
         await panel.getByRole("tab", { name: "Routines" }).click();
         // Switching tabs is the same panel: nowhere to go back to.
-        expect(await page.getByRole("button", { name: "Back" }).count()).toBe(0);
         const row = panel.locator("#plan-routine-rt_funnel");
         await row.waitFor();
+        // at once: the tab has drawn its rows, and the panel it switched in shows no Back
+        expect(await page.getByRole("button", { name: "Back" }).count()).toBe(
+          0,
+        );
         await style(page);
         // A routine that runs a goal is the goal's schedule, not a row of its own; the goal is a row.
+        await expectSettled(() =>
+          panel.locator("#plan-goal-goal_signups").count(),
+        ).toBe(1);
+        // at once: the goal's row is drawn, and the list draws its rows together
         expect(await panel.locator("#plan-routine-rt_signups").count()).toBe(0);
-        expect(await panel.locator("#plan-goal-goal_signups").count()).toBe(1);
         // Another Bot's routine is not on this Bot's tab.
-        expect(await panel.locator("#plan-routine-rt_pipeline").count()).toBe(0);
+        // at once: drawn with the rows above
+        expect(await panel.locator("#plan-routine-rt_pipeline").count()).toBe(
+          0,
+        );
         await save(page, `routines-tab-desktop-light-${engine}`);
 
         await row.click();
@@ -334,20 +379,24 @@ describe.skipIf(!asked)("a Bot's plan in the side panel", () => {
           .getByRole("heading", { name: "Weekly funnel report" })
           .waitFor();
         await style(page);
-        expect(
-          await view.getByRole("switch", { name: "Routine on" }).getAttribute("aria-checked"),
+        await expectSettled(() =>
+          view
+            .getByRole("switch", { name: "Routine on" })
+            .getAttribute("aria-checked"),
         ).toBe("true");
         await save(page, `routine-desktop-light-${engine}`);
         await view.getByRole("button", { name: "Back" }).click();
         await panel.locator("#plan-routine-rt_funnel").waitFor();
-        expect(await page.evaluate(() => document.activeElement?.id)).toBe(
-          "plan-routine-rt_funnel",
-        );
+        await expectSettled(() =>
+          page.evaluate(() => document.activeElement?.id),
+        ).toBe("plan-routine-rt_funnel");
 
         // The heading's Goals opens the same panel on its Goals tab.
         await page.locator("#open-goals").click();
         const goals = panel.getByRole("tab", { name: "Goals" });
-        await expect.poll(() => goals.getAttribute("aria-selected")).toBe("true");
+        await expectSettled(() => goals.getAttribute("aria-selected")).toBe(
+          "true",
+        );
         await panel.locator("#plan-goal-goal_signups").waitFor();
         await style(page);
         await save(page, `goals-desktop-light-${engine}`);
@@ -362,29 +411,28 @@ describe.skipIf(!asked)("a Bot's plan in the side panel", () => {
         ["desktop", DESKTOP],
         ["phone", PHONE],
       ] as const)
-        test.skipIf(!shots)(`screenshots: ${size}, ${theme}, ${engine}`, async () => {
-          const page = await open(engine, theme, viewport);
-          try {
-            await page.locator("#open-tasks").click();
-            const panel = page.getByRole("complementary", {
-              name: "Growth Analyst",
-            });
-            await panel.locator("#plan-entry-task\\:task_report").waitFor();
-            await style(page);
-            await save(page, `tasks-${size}-${theme}-${engine}`);
-            await panel.getByRole("tab", { name: "Goals" }).click();
-            await panel.locator("#plan-goal-goal_signups").waitFor();
-            await style(page);
-            await save(page, `goals-${size}-${theme}-${engine}`);
-            await page.locator("#open-all").click({ force: true });
-            await page
-              .getByRole("complementary", { name: "Routines" })
-              .locator("#plan-all-growth")
-              .waitFor();
-            await style(page);
-            await save(page, `all-routines-${size}-${theme}-${engine}`);
-          } finally {
-            await page.close();
-          }
-        });
+        test.skipIf(!shots)(
+          `screenshots: ${size}, ${theme}, ${engine}`,
+          async () => {
+            const page = await open(engine, theme, viewport);
+            try {
+              await page.locator("#open-tasks").click();
+              // Beside the page on a desktop, a dialog over it on a phone: the same panel.
+              const panel = page.locator("#side-panel");
+              await panel.locator("#plan-entry-task\\:task_report").waitFor();
+              await style(page);
+              await save(page, `tasks-${size}-${theme}-${engine}`);
+              await panel.getByRole("tab", { name: "Goals" }).click();
+              await panel.locator("#plan-goal-goal_signups").waitFor();
+              await style(page);
+              await save(page, `goals-${size}-${theme}-${engine}`);
+              await panel.locator("#plan-all-routines-growth").click();
+              await panel.locator("#plan-all-growth").waitFor();
+              await style(page);
+              await save(page, `all-routines-${size}-${theme}-${engine}`);
+            } finally {
+              await page.close();
+            }
+          },
+        );
 });

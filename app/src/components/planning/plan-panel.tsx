@@ -12,7 +12,13 @@ import { TasksView } from "./tasks-view";
  * The tabs follow the ARIA tabs pattern: one tab stop, Left and Right (and Home and End) move between
  * them and show the one moved to.
  */
-export function PlanPanel({ bot, chat }: { bot: PlanBot; chat: string | null }) {
+export function PlanPanel({
+  bot,
+  chat,
+}: {
+  bot: PlanBot;
+  chat: string | null;
+}) {
   const { tab } = usePlanTab(bot.id);
   const tabs = useRef<(HTMLButtonElement | null)[]>([]);
   const index = PLAN_TABS.findIndex((one) => one.tab === tab);
@@ -43,7 +49,6 @@ export function PlanPanel({ bot, chat }: { bot: PlanBot; chat: string | null }) 
   const panelId = `plan-${bot.id}-panel`;
   return (
     <div className="plan-panel" data-plan-tab={tab}>
-      {/* biome-ignore lint/a11y/useSemanticElements: the ARIA tabs pattern, which has no element of its own */}
       <div
         aria-label={`${bot.name}'s plan`}
         className="plan-tabs"

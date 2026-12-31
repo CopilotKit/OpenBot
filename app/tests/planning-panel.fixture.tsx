@@ -9,7 +9,6 @@ import { createRoot } from "react-dom/client";
 import { usePlanPanel } from "@/components/planning/openers";
 import { RedesignFrame } from "@/components/redesign-shell/frame";
 import { queryClient } from "@/query-client";
-import { answerBotsList } from "./bots-api";
 
 /**
  * A Bot's plan in the side panel, for planning-panel.test.tsx to bundle and load in a real browser:
@@ -253,13 +252,18 @@ async function answer(
       },
       openbotVersion: "main-20261231-1",
     });
-  const bots = answerBotsList(input, init, {
-    visible: [
-      { ...BOT, mine: true, systemOwned: false },
-      { ...SALES, mine: true, systemOwned: false },
-    ],
-  });
-  if (bots) return bots;
+  // listBots: the person's Bots, and none hidden.
+  if (method === "GET" && path === `${org}/bots`)
+    return Response.json({
+      bots:
+        url.searchParams.get("hidden") === "true"
+          ? []
+          : [
+              { ...BOT, mine: true, systemOwned: false },
+              { ...SALES, mine: true, systemOwned: false },
+            ],
+      nextCursor: null,
+    });
   if (method === "GET" && path === `${org}/bot-order`)
     return Response.json({ entries: [] });
   if (method === "GET" && path === `${org}/conversations`)
@@ -296,7 +300,28 @@ async function answer(
   // A task's answers: the task as it stands after.
   const task = path.match(/\/tasks\/([^/]+)\/(resolve|keep-open|stop|retry)$/);
   if (task && method === "POST")
-    return Response.json({ id: task[1], status: "resolved" });
+    return Response.json({
+      task: {
+        id: task[1],
+        botId: BOT.id,
+        conversationId: `conv_${task[1]}`,
+        threadId: null,
+        title: "Weekly signup report",
+        why: null,
+        origin: "person",
+        suggestionId: null,
+        sourceApp: null,
+        sourceLink: null,
+        originConversationId: null,
+        status: task[2] === "resolve" ? "resolved" : "working",
+        failure: null,
+        failedAt: null,
+        next: null,
+        resolvedAt: task[2] === "resolve" ? ago(0) : null,
+        createdAt: ago(600),
+        updatedAt: ago(0),
+      },
+    });
   if (/\/people\/me\/questions\/[^/]+/.test(path) && method === "POST")
     return Response.json({ id: "q_budget", status: "answered" });
   unanswered.push(`${method} ${path}`);

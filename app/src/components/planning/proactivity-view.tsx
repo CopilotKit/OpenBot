@@ -17,7 +17,10 @@ export function ProactivityView({
   if (bot.error)
     return (
       <p className="plan-empty" role="alert">
-        {loadFailure(bot.error, "Couldn't load this Bot. Try again in a moment.")}
+        {loadFailure(
+          bot.error,
+          "Couldn't load this Bot. Try again in a moment.",
+        )}
       </p>
     );
   if (!bot.data) return null;

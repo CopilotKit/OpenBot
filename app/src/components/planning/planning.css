@@ -79,13 +79,13 @@
   cursor: pointer;
 }
 
-:root[data-redesign] :is(a, button).plan-row:hover {
-  background: var(--accent);
-}
-
 :root[data-redesign] .plan-row:focus-visible {
   outline: 2px solid var(--ring);
   outline-offset: -2px;
+}
+
+:root[data-redesign] :is(a, button).plan-row:hover {
+  background: var(--accent);
 }
 
 :root[data-redesign] .plan-row-icon {
@@ -209,28 +209,6 @@
   border-top: 1px solid var(--border);
 }
 
-/* One answer: the row and its button on one line (.pShort). */
-:root[data-redesign] .plan-task[data-short] {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: start;
-}
-
-:root[data-redesign] .plan-task[data-short] > .plan-task-actions {
-  grid-column: 2;
-  grid-row: 1;
-  margin: 10px 0 0;
-}
-
-:root[data-redesign] .plan-task[data-short] > .plan-task-actions .plan-act {
-  padding-inline: 9px;
-  border: 0;
-}
-
-:root[data-redesign] .plan-task[data-short] > .plan-task-answer {
-  grid-column: 1 / -1;
-}
-
 /* What it found, or what is kept (.pNext). */
 :root[data-redesign] .plan-next {
   display: -webkit-box;
@@ -295,6 +273,28 @@
 /* What opens under a row (.pTaskAnswer). */
 :root[data-redesign] .plan-task-answer {
   margin: 9px 8px 2px 10px;
+}
+
+/* One answer: the row and its button on one line (.pShort). */
+:root[data-redesign] .plan-task[data-short] {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+}
+
+:root[data-redesign] .plan-task[data-short] > .plan-task-actions {
+  grid-column: 2;
+  grid-row: 1;
+  margin: 10px 0 0;
+}
+
+:root[data-redesign] .plan-task[data-short] > .plan-task-actions .plan-act {
+  padding-inline: 9px;
+  border: 0;
+}
+
+:root[data-redesign] .plan-task[data-short] > .plan-task-answer {
+  grid-column: 1 / -1;
 }
 
 :root[data-redesign] .plan-decision {
@@ -433,10 +433,6 @@
 :root[data-redesign] .plan-act svg {
   width: 15px;
   height: 15px;
-}
-
-:root[data-redesign] .plan-runs {
-  margin: 4px 10px 0;
 }
 
 /* Delete, after the list: an act with no border, in the colour of what can't be undone. */

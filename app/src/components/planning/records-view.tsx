@@ -204,7 +204,13 @@ export function RoutinesTabView({
   );
 }
 
-export function GoalsTabView({ bot, chat }: { bot: PlanBot; chat: string | null }) {
+export function GoalsTabView({
+  bot,
+  chat,
+}: {
+  bot: PlanBot;
+  chat: string | null;
+}) {
   const { records, pending, error } = usePlanRecords(bot.id);
   const goals = records.filter((record) => record.kind === "goal");
   return (
@@ -245,7 +251,10 @@ function RecordsBody({
   if (error)
     return (
       <p className="plan-empty" role="alert">
-        {loadFailure(error, "Couldn't load these routines. Try again in a moment.")}
+        {loadFailure(
+          error,
+          "Couldn't load these routines. Try again in a moment.",
+        )}
       </p>
     );
   if (pending) return null;

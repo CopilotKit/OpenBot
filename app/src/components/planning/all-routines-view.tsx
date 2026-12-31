@@ -34,7 +34,10 @@ export function AllRoutinesView({ chat }: { chat: string | null }) {
       </div>
       {error ? (
         <p className="plan-empty" role="alert">
-          {loadFailure(error, "Couldn't load your routines. Try again in a moment.")}
+          {loadFailure(
+            error,
+            "Couldn't load your routines. Try again in a moment.",
+          )}
         </p>
       ) : pending ? null : order.length === 0 ? (
         <PlanEmpty>
@@ -57,7 +60,11 @@ export function AllRoutinesView({ chat }: { chat: string | null }) {
                 onClick={() => plan.openRoutines({ id: botId, name }, { chat })}
               >
                 <span aria-hidden className="plan-group-orb">
-                  <BotOrb name={name} seed={bot?.avatarSeed ?? botId} size={20} />
+                  <BotOrb
+                    name={name}
+                    seed={bot?.avatarSeed ?? botId}
+                    size={20}
+                  />
                 </span>
                 <b className="plan-group-name" id={`plan-all-${botId}-name`}>
                   {name}

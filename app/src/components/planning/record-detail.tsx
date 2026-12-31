@@ -2,7 +2,10 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { type ReactNode, useState } from "react";
 import {
+  IconAlertTriangle,
+  IconArrowUpRight,
   IconCircleCheck,
+  IconClock,
   IconLoader2,
   IconMessageCircle,
   IconPencil,
@@ -10,7 +13,8 @@ import {
 } from "@/components/icons";
 import { WorkButton } from "@/components/licence/work-button";
 import { useSidePanel } from "@/components/redesign-shell/side-panel/side-panel";
-import { RoutineRuns } from "@/components/routines/routine-runs";
+import { MoreRuns } from "@/components/routines/routine-runs";
+import { useRoutineRuns } from "@/components/routines/use-routine-runs";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -33,6 +37,7 @@ import {
   recordRunning,
   recordTitle,
 } from "@/lib/planning/records";
+import { relativeTime } from "@/lib/relative-time";
 import {
   deleteResponsibilityMutationOptions,
   responsibilityActionMutationOptions,
@@ -43,10 +48,12 @@ import {
   runRoutineNowMutationOptions,
   setRoutineEnabledMutationOptions,
 } from "@/lib/routines/mutations";
-import { conversationOpens } from "@/lib/routines/queries";
+import { conversationOpens, type RoutineRecord } from "@/lib/routines/queries";
+import { runSourceLabel } from "@/lib/routines/run-source";
+import { type RunTone, runStatusWords } from "@/lib/routines/words";
 import { queryClient } from "@/query-client";
 import { usePlanRecords } from "./records-view";
-import { AfterList, PlanLine, RowChevron, RowWords } from "./rows";
+import { AfterList, PlanEmpty, PlanLine, RowChevron, RowWords } from "./rows";
 
 /*
  * ONE ROUTINE'S OR GOAL'S VIEW IN THE PANEL: its title, its Bot and its one fact, what it does word for
@@ -70,14 +77,19 @@ export function RecordDetail({
   if (error)
     return (
       <p className="plan-empty" role="alert">
-        {loadFailure(error, "Couldn't load this routine. Try again in a moment.")}
+        {loadFailure(
+          error,
+          "Couldn't load this routine. Try again in a moment.",
+        )}
       </p>
     );
   if (pending) return null;
   if (!record)
     return (
       <p className="plan-empty">
-        {kind === "goal" ? "This goal was deleted." : "This routine was deleted."}
+        {kind === "goal"
+          ? "This goal was deleted."
+          : "This routine was deleted."}
       </p>
     );
   const title = recordTitle(record);
@@ -263,9 +275,7 @@ function RoutineActions({
         {runNow.isSuccess ? "Started. It shows under Runs." : null}
       </Said>
       <PlanLine label="Runs" />
-      <div className="plan-runs">
-        <RoutineRuns routine={routine} />
-      </div>
+      <RunRows routine={routine} />
       <DeleteRecord
         name={title}
         noun="routine"
@@ -345,6 +355,83 @@ function GoalActions({ record, title }: { record: GoalRow; title: string }) {
   );
 }
 
+/** How a run's row starts, by what its status means (`runStatusWords`). */
+const RUN_MARKS: Record<RunTone, typeof IconClock> = {
+  queued: IconClock,
+  running: IconLoader2,
+  success: IconCircleCheck,
+  failure: IconAlertTriangle,
+  attention: IconAlertTriangle,
+  waiting: IconClock,
+};
+
+/**
+ * A routine's runs, newest first, as rows: how it went and what started it, over when. Each opens the
+ * conversation it ran in. Older runs on Show more, as the routine's page reads them.
+ */
+function RunRows({ routine }: { routine: RoutineRecord }) {
+  const runs = useRoutineRuns(routine.id);
+  if (runs.isPending) return null;
+  if (runs.error)
+    return (
+      <p className="plan-reason" role="alert">
+        {failureSaid(runs.error)}
+      </p>
+    );
+  if (!runs.data?.length) return <PlanEmpty>No runs yet.</PlanEmpty>;
+  const opens = conversationOpens(routine);
+  return (
+    <>
+      {runs.data.map((run) => {
+        const said = runStatusWords(run.status, run.stopReason);
+        const Mark = said ? RUN_MARKS[said.tone] : IconClock;
+        const title = [said?.text, runSourceLabel(run.source)]
+          .filter(Boolean)
+          .join(" · ");
+        const words = (
+          <>
+            <Mark
+              aria-hidden
+              className={
+                said?.tone === "running"
+                  ? "plan-row-icon animate-spin"
+                  : "plan-row-icon"
+              }
+            />
+            <RowWords
+              meta={run.error ?? relativeTime(run.startedAt)}
+              title={title}
+            />
+            {opens ? (
+              <IconArrowUpRight aria-hidden className="plan-row-end" />
+            ) : null}
+          </>
+        );
+        return opens ? (
+          <Link
+            className="plan-row"
+            data-run-status={run.status}
+            key={run.id}
+            params={{ channelId: routine.conversation.id }}
+            to="/channel/$channelId"
+          >
+            {words}
+          </Link>
+        ) : (
+          <div className="plan-row" data-run-status={run.status} key={run.id}>
+            {words}
+          </div>
+        );
+      })}
+      {runs.hasNextPage ? (
+        <div className="plan-buttons">
+          <MoreRuns runs={runs} />
+        </div>
+      ) : null}
+    </>
+  );
+}
+
 /** What a press said: its failure, in red, or what it started. */
 function Said({
   error,
@@ -402,7 +489,9 @@ function DeleteRecord({
       <Dialog onOpenChange={setConfirming} open={confirming}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>{deleteQuestion(name, `Delete this ${noun}?`)}</DialogTitle>
+            <DialogTitle>
+              {deleteQuestion(name, `Delete this ${noun}?`)}
+            </DialogTitle>
             <DialogDescription>
               This {noun} stops for good. You can't undo this.
             </DialogDescription>
