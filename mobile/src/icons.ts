@@ -50,6 +50,8 @@ export { default as IconFile } from "@tabler/icons-react-native/IconFile";
 export { default as IconFilePlus } from "@tabler/icons-react-native/IconFilePlus";
 export { default as IconFileText } from "@tabler/icons-react-native/IconFileText";
 export { default as IconFolder } from "@tabler/icons-react-native/IconFolder";
+// The Bots tab in the new design (src/personal-order): New group. Its grip is IconGripVertical, with Subthreads'.
+export { default as IconFolderPlus } from "@tabler/icons-react-native/IconFolderPlus";
 export { default as IconHandStop } from "@tabler/icons-react-native/IconHandStop";
 export { default as IconHierarchy2 } from "@tabler/icons-react-native/IconHierarchy2";
 export { default as IconHistory } from "@tabler/icons-react-native/IconHistory";
@@ -64,6 +66,7 @@ export { default as IconLogout } from "@tabler/icons-react-native/IconLogout";
 export { default as IconMail } from "@tabler/icons-react-native/IconMail";
 export { default as IconMenu2 } from "@tabler/icons-react-native/IconMenu2";
 export { default as IconMessage } from "@tabler/icons-react-native/IconMessage";
+export { default as IconMessageCircle } from "@tabler/icons-react-native/IconMessageCircle";
 export { default as IconMessages } from "@tabler/icons-react-native/IconMessages";
 export { default as IconMicrophone } from "@tabler/icons-react-native/IconMicrophone";
 export { default as IconPencil } from "@tabler/icons-react-native/IconPencil";

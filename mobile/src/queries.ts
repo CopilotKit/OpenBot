@@ -16,6 +16,7 @@ import {
   organizationChoices,
   readDeployment,
 } from "./api";
+import { getApprovalMode } from "./api/generated/approvals/approvals";
 import {
   getBot,
   getBotActivity,
@@ -40,7 +41,6 @@ import {
   getConversation,
   listConversations,
 } from "./api/generated/conversations/conversations";
-import { getApprovalMode } from "./api/generated/approvals/approvals";
 import { listEventWakeUps } from "./api/generated/event-wake-ups/event-wake-ups";
 import type { ConversationSummary } from "./api/generated/model";
 import { getModelCatalogue } from "./api/generated/models/models";
@@ -69,6 +69,7 @@ export const KINDS = {
   routines: ["routines"],
   computers: ["computers"],
   conversations: ["conversations"],
+  // What the person's Bots wait on them for (getDeployment `requests`): one record each, for the dock and Inbox.
   requests: ["requests"],
 } as const;
 

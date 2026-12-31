@@ -67,6 +67,8 @@ export function startLiveUpdates(): () => void {
               [...KINDS.bots, botId],
               [...KINDS.bots, "all"],
               [...KINDS.bots, "hidden"],
+              // The person's own order of their Bots: a Bot made, shared, hidden or moved changes it.
+              [...KINDS.bots, "order"],
             );
           else if (kind === "activity" && botId)
             readAgain([...KINDS.activity, botId]);
