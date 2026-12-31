@@ -5717,6 +5717,12 @@ fn put_back_as(
         log::info!("[scv1 move] the earlier OpenBot stays stopped: the move holds it");
         return Some(ROUTINES_HELD.to_owned());
     }
+    // Its update isn't put back yet: the next try restores the backup taken before it
+    // (`upgrade::recover`), over anything it wrote since. How it was stays on record.
+    if upgrade::interrupted(scv1) {
+        log::warn!("[scv1 move] its update isn't put back yet; the earlier OpenBot stays stopped");
+        return Some(START_IT_YOURSELF.to_owned());
+    }
     // Never both on the message channels: native gives them up first.
     if let Err(detail) = channels_back_first(folder, here) {
         log::warn!("[scv1 move] the delivery settings stayed with this OpenBot: {detail}");
@@ -10119,6 +10125,134 @@ mod tests {
         assert!(!said.contains("select Start"), "{said}");
         assert!(said.contains("Nothing of it was removed"), "{said}");
         assert!(said.contains("select Retry"), "{said}");
+    }
+
+    /// The earlier OpenBot's own update, whose new release never installs. Its database goes back
+    /// from the backup only when `restores`.
+    struct FailedUpdate {
+        root: PathBuf,
+        restores: bool,
+    }
+
+    impl upgrade::Steps for FailedUpdate {
+        fn stop(&mut self) -> Result<(), Problem> {
+            Ok(())
+        }
+        fn back_up(&mut self, to: &Path) -> Result<(), Problem> {
+            std::fs::copy(self.root.join("database"), to).unwrap();
+            Ok(())
+        }
+        fn lay_out(&mut self) -> Result<(), Problem> {
+            Ok(())
+        }
+        fn install(&mut self) -> Result<(), Problem> {
+            Err(Problem::plain("The update failed."))
+        }
+        fn start(&mut self) -> Result<(), Problem> {
+            Ok(())
+        }
+        fn restore(&mut self, from: &Path) -> Result<(), Problem> {
+            if !self.restores {
+                return Err(Problem::plain("The database didn't go back."));
+            }
+            std::fs::copy(from, self.root.join("database")).unwrap();
+            Ok(())
+        }
+    }
+
+    /**
+    The earlier OpenBot's update failed before the export, and its database didn't go back from the
+    backup. The next try restores that backup over whatever it wrote meanwhile, so it stays stopped,
+    after the move and at the next launch, and the person is told to select Retry. A Retry whose
+    restore works puts it back running, as it was before the first try.
+    */
+    #[test]
+    fn an_update_not_put_back_keeps_the_earlier_openbot_stopped_until_a_retry_puts_it_back() {
+        let (base, scv1, folder) = regular_folders();
+        std::fs::write(scv1.join("docker-compose.yml"), "services: {}\n").unwrap();
+        std::fs::write(scv1.join("database"), "a conversation").unwrap();
+        // The move as far as its session, whose update ends in `session`, then what a failed move
+        // does to the earlier OpenBot.
+        let ended = |regular: &FakeRegular, session: Result<(), Problem>| {
+            let (put_in, putting) = (folder.clone(), regular.clone());
+            tauri::async_runtime::block_on(move_from_session(
+                &scv1,
+                session,
+                Ok(()),
+                move |root: &Path| put_back(&put_in, root, &mut putting.clone()),
+                |()| Err::<(), _>(Problem::plain("The move failed.")),
+            ))
+            .unwrap_err()
+            .said
+        };
+        let started = |regular: &FakeRegular| {
+            let done = regular.done();
+            done.contains(&"machine started") || done.contains(&"services started")
+        };
+
+        let first = FakeRegular::new(Some(true), true);
+        record_regular_before(&folder, &scv1, &mut first.clone()).unwrap();
+        let mut stuck = FailedUpdate {
+            root: scv1.clone(),
+            restores: false,
+        };
+        let upgrade::Ran::Stuck { failed, .. } = upgrade::run(&scv1, &mut stuck) else {
+            panic!("the update was put back");
+        };
+        assert!(upgrade::interrupted(&scv1));
+        let said = ended(&first, Err(failed));
+        println!("restore failed: said {said:?}, done {:?}", first.done());
+        assert!(!started(&first), "{:?}", first.done());
+        assert_eq!(said, format!("The update failed. {START_IT_YOURSELF}"));
+
+        // The next launch finds it stopped, with how it was still on record.
+        let stopped = FakeRegular {
+            server: Ok(false),
+            ..FakeRegular::new(Some(false), false)
+        };
+        let launched = put_back_at_launch(&folder, &scv1, &mut stopped.clone(), false);
+        println!("next launch: {launched:?}, done {:?}", stopped.done());
+        assert_eq!(
+            launched,
+            AtLaunch::PutBack(Some(START_IT_YOURSELF.to_owned()))
+        );
+        assert!(!started(&stopped), "{:?}", stopped.done());
+
+        // A Retry whose restore fails again leaves it stopped too.
+        let again = FakeRegular {
+            server: Ok(false),
+            ..FakeRegular::new(Some(false), false)
+        };
+        record_regular_before(&folder, &scv1, &mut again.clone()).unwrap();
+        let failed = upgrade::recover(&scv1, &mut stuck).unwrap_err();
+        ended(&again, Err(failed));
+        assert!(!started(&again), "{:?}", again.done());
+
+        // A Retry whose restore works: the move goes on, and one that fails later puts the earlier
+        // OpenBot back running.
+        let retried = FakeRegular {
+            server: Ok(false),
+            ..FakeRegular::new(Some(false), false)
+        };
+        record_regular_before(&folder, &scv1, &mut retried.clone()).unwrap();
+        stuck.restores = true;
+        assert!(upgrade::recover(&scv1, &mut stuck).unwrap());
+        assert!(!upgrade::interrupted(&scv1));
+        let said = ended(&retried, Ok(()));
+        let journal = Journal::read(&folder);
+        let database = std::fs::read_to_string(scv1.join("database")).unwrap();
+        println!("restored: said {said:?}, done {:?}", retried.done());
+        let _ = std::fs::remove_dir_all(&base);
+        assert_eq!(said, "The move failed.");
+        assert!(
+            retried
+                .done()
+                .ends_with(&["machine started", "services started"]),
+            "{:?}",
+            retried.done()
+        );
+        assert_eq!(journal.regular_before, None);
+        assert_eq!(database, "a conversation");
     }
 
     /**
