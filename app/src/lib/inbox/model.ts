@@ -4,6 +4,7 @@ import type {
   TaskListEntry,
   TaskListResult,
 } from "@/lib/api/generated/model";
+import { INBOX_WORDS } from "./words";
 
 /** A moment as the person's day reads it, in the zone the server counts their day in. */
 function clock(
@@ -60,7 +61,7 @@ export function rowNote(
  * disagree.
  *
  * The list is the server's Tasks list (listTaskListEntries, api/openapi/tasks.yaml), already ranked:
- * Needs you (its `now` entries first), Being handled, then Done today in the person's own time zone.
+ * needs_you (its `now` entries first), being_handled, then done today in the person's own time zone.
  * Inbox never sorts it again and never mounts the Chief of Staff to fill it: reading it starts
  * nothing. Its three tabs are those three states, by the design's names:
  *
@@ -77,9 +78,9 @@ export const INBOX_TABS: readonly InboxTab[] = ["review", "progress", "done"];
 
 /** Each tab's name, as the design writes it. */
 export const TAB_NAMES: Record<InboxTab, string> = {
-  review: "For review",
-  progress: "In progress",
-  done: "Done today",
+  review: INBOX_WORDS.review,
+  progress: INBOX_WORDS.progress,
+  done: INBOX_WORDS.doneToday,
 };
 
 /** What each tab says when it has nothing in it. Never "caught up" while it is still loading. */

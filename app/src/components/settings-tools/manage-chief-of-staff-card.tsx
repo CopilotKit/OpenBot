@@ -35,6 +35,7 @@ import {
   ItemTitle,
 } from "@/components/ui/item";
 import { statusFill } from "@/components/ui/status-tint";
+import { useRedesign } from "@/lib/deployment/queries";
 import { useReadOnly } from "@/lib/licence/read-only";
 import { NOT_WHILE_READ_ONLY } from "@/lib/licence/read-only-words";
 import type { LastCheckIn } from "@/lib/proactive";
@@ -188,6 +189,36 @@ const OFF_SAID: Record<"admin" | "person", { title: string; detail: string }> =
     },
   };
 
+/**
+ * The new design's words for the same card: the Chief of Staff became the Inbox, and what it did
+ * across the Bots is Checks across Bots (docs/proactivity.md, "Where the Chief of Staff went"). The
+ * approval titles say the same (shared/tool-name.ts). The old design keeps the words below.
+ */
+const CHECKS_SAID = {
+  off: {
+    admin: "Your checks across Bots can't run until they turn it back on.",
+    person:
+      "Turn it back on in Settings, under Notifications, for your checks across Bots to run.",
+  },
+  caption: "Your checks across Bots.",
+  title: "Checks across Bots",
+  appsEmpty:
+    "No connectors yet. Connect an account to let your checks across Bots read from it.",
+  instructions: "How your checks across Bots decide what's for your review.",
+  change: "Change your checks across Bots",
+  titles: {
+    set_up: "Set up your checks across Bots",
+    change_coverage: "Change which Bots your checks across Bots include",
+    change_instructions:
+      "Change what matters to you in your checks across Bots",
+    reset_instructions: "Reset what matters to you in your checks across Bots",
+    change_apps: "Change which connectors your checks across Bots read",
+    choose_bot: "Choose which Bot runs your checks across Bots",
+    pause: "Pause your checks across Bots",
+    resume: "Start your checks across Bots again",
+  } as Record<string, string>,
+};
+
 const CHANGES: Record<string, { title: string; icon: Icon; done: string }> = {
   set_up: {
     title: "Set up your Chief of Staff",
@@ -250,8 +281,11 @@ function linksOf(output: ChiefOfStaffOutput) {
 
 /** Who turned proactivity off, as its page's notice says it. */
 function OffNotice({ off }: { off: ChiefOfStaffOutput["off"] }) {
+  const redesign = useRedesign();
   if (off !== "admin" && off !== "person") return null;
-  const said = OFF_SAID[off];
+  const said = redesign
+    ? { ...OFF_SAID[off], detail: CHECKS_SAID.off[off] }
+    : OFF_SAID[off];
   return (
     <div
       className="flex items-start gap-2 rounded-lg border border-border bg-muted/40 px-3 py-2.5 text-sm"
@@ -415,12 +449,16 @@ function StatusCard({
   const bots = output.coverage ?? [];
   const paused = output.paused ?? chief?.paused;
   const builtIn = output.builtIn ?? chief?.builtIn;
+  const redesign = useRedesign();
   return (
     <SettingsReadCard
-      caption={output.summary ?? "Your Chief of Staff."}
+      caption={
+        output.summary ??
+        (redesign ? CHECKS_SAID.caption : "Your Chief of Staff.")
+      }
       icon={IconUsersGroup}
       state={state}
-      title={chief?.name || "Chief of Staff"}
+      title={redesign ? CHECKS_SAID.title : chief?.name || "Chief of Staff"}
       {...(reason ? { reason } : {})}
     >
       <OffNotice off={output.off} />
@@ -507,9 +545,14 @@ function StatusCard({
  * it, and a cut-off connection said in warning words with where to connect it again.
  */
 function AppsSection({ apps }: { apps: readonly ReadApp[] }) {
+  const redesign = useRedesign();
   return (
     <OwnSection
-      empty="No connectors yet. Connect an account to let your Chief of Staff read from it."
+      empty={
+        redesign
+          ? CHECKS_SAID.appsEmpty
+          : "No connectors yet. Connect an account to let your Chief of Staff read from it."
+      }
       title={APPS_TITLE}
     >
       {apps.map((app) => (
@@ -616,10 +659,14 @@ function InstructionsCard({
 }) {
   const now = output.instructions;
   const versions = output.versions ?? [];
+  const redesign = useRedesign();
   return (
     <SettingsReadCard
       caption={
-        output.summary ?? "How your Chief of Staff decides what needs you."
+        output.summary ??
+        (redesign
+          ? CHECKS_SAID.instructions
+          : "How your Chief of Staff decides what needs you.")
       }
       icon={IconFileText}
       state={state}
@@ -807,6 +854,7 @@ export function ManageChiefOfStaffCard({
   reason,
 }: SettingsToolCardProps) {
   const read = (output ?? {}) as ChiefOfStaffOutput;
+  const redesign = useRedesign();
   const action =
     read.action ?? (typeof args.action === "string" ? args.action : "status");
   const props = { output: read, state, ...(reason ? { reason } : {}) };
@@ -835,7 +883,11 @@ export function ManageChiefOfStaffCard({
       icon={act.icon}
       state={state}
       stateLabels={{ done: act.done }}
-      title={act.title}
+      title={
+        redesign
+          ? (CHECKS_SAID.titles[action] ?? CHECKS_SAID.change)
+          : act.title
+      }
       {...(instructions
         ? {
             lead: (
