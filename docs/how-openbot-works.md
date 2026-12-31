@@ -253,8 +253,9 @@ none.
   changes who drives it and nothing else: everyone still writes in it, a Bot's reply carries on, and
   only the person who asked a Bot can still stop it, answer it or decide what it waits on. It isn't
   handed back: whoever wants it next takes it over in turn. If two people take it over at once, the
-  first one wins and the other is told somebody else just did. Somebody who can only read the
-  conversation can't take it over.
+  first one wins and the other is told somebody else just did. Everyone in it sees a line in the
+  conversation saying who took it over. Somebody who can only read the conversation can't take it
+  over.
 - **Your own connectors.** A Bot in a shared conversation can use your own connectors for you, such as your own inbox: ask "@Atlas check my inbox". It uses only
   your own account, never the account of whoever started the conversation or owns the Bot, and
   whoever asks next gets their own. The answer shows to you first, with a lock and **only you can see
