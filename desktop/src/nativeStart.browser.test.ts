@@ -558,6 +558,8 @@ describe.skipIf(!asked)("native Self-Contained startup", () => {
           .getByRole("button", { name: "Open OpenBot", exact: true })
           .waitFor({ timeout: 4_000 });
         expect(await starts()).toBe(2);
+        // Started here before, so this Start opens OpenBot by itself.
+        await openedTimes(page, 1);
       } finally {
         await Promise.all([page.close(), status.close()]);
       }
