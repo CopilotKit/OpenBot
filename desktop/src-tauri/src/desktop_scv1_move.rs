@@ -12473,6 +12473,14 @@ mod tests {
     #[test]
     fn an_unnamed_engine_on_record_still_cant_tell() {
         use openbot_desktop_lib::engine::Engine;
+        if crate::test_support::isolated_process(
+            "desktop_scv1_move::tests::an_unnamed_engine_on_record_still_cant_tell",
+        ) {
+            return;
+        }
+        // Its name is asked of this computer's own Podman, when it has one. With no PATH that starts
+        // nothing a later test could find answering.
+        std::env::set_var("PATH", "");
         let (folder, scv1) = move_folders("unnamed");
         let look = moved_then_looked(&folder, &scv1, Engine::Podman, None, None);
         println!("look {look:?}");

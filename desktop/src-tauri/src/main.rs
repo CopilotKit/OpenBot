@@ -34945,8 +34945,11 @@ fn main() {
         ) {
             return;
         }
-        let _path = SerializedPath::set_with("docker", "kept-running");
         let f = RestoreFixture::new();
+        // The stand-in alone on PATH: no engine answers here, so the app looks for this computer's
+        // own Podman too. With the usual PATH that starts Podman's background process on Linux, and
+        // Podman then answers in tests that say no engine does.
+        let _path = SerializedPath::set_only_with("docker", "kept-running");
         std::fs::write(f.owned.join(openbot_desktop_lib::preparation::FILE), "{}").unwrap();
         let record = f.base.join("commands.log");
         let _engine = fake_engine(&record);
