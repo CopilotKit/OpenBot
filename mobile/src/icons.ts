@@ -122,5 +122,6 @@ export { default as IconFileZip } from "@tabler/icons-react-native/IconFileZip";
 export { default as IconNotes } from "@tabler/icons-react-native/IconNotes";
 // Account access (src/account-access): its row, a session's device, and opening OpenBot in the browser.
 export { default as IconDevices } from "@tabler/icons-react-native/IconDevices";
-export { default as IconExternalLink } from "@tabler/icons-react-native/IconExternalLink";
 export { default as IconShieldKey } from "@tabler/icons-react-native/IconShieldKey";
+// The new design's own glyphs where Tabler has no match (src/design-glyphs.tsx): the Bots tab's round Subthreads mark.
+export { IconMessageRound } from "./design-glyphs";

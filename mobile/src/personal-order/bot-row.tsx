@@ -9,21 +9,21 @@ import Animated, { type AnimatedStyle } from "react-native-reanimated";
 import Svg, { Path } from "react-native-svg";
 import { finishOf, finishPaint } from "../bot-finish";
 import { BotOrb, Icon, Text } from "../components";
-import { IconGripVertical, IconMessage, IconPin } from "../icons";
+import { IconGripVertical, IconMessageRound, IconPin } from "../icons";
+import { HIT, ORB, ROW_MIN } from "./row-geometry";
 
 /**
  * A Bot in the Bots tab, in the new design (the handoff's phone "bots" scene and ios/iosBots): the grip that sorts it,
  * its orb in its finish with the mark that says it needs the person, its name, a line under it ("Needs your input"
- * where a request waits on them, else what the Bot does), a pin where it is pinned, and the button that opens its
- * chat. The row itself opens the Bot.
+ * where a request waits on them, else what the Bot does), a pin where it is pinned (the design's row draws one for a
+ * pinned Bot), and the round button that opens its subthreads. The row itself opens the Bot.
  *
- * The design's values, at 390 points wide: a row at least 70 tall; the grip and the chat button 44 square; the orb 34
- * with 14 between it and the name (16 with a mark); the name 16 at 560 (Inter's 600 here), the line under it 13 at
- * 1.4, 3 below; the mark 12 square, 10 out and 9 up from the orb's corner, in the Bot's own colour.
+ * The design's values, at 390 points wide: a row at least 70 tall; the grip and the chat button 44 square, the grip's
+ * place kept where no grip shows so every orb lines up; the orb 34 with 14 between it and the name (16 with a mark);
+ * the name 16 at 560 (Inter's 600 here: the phone has Inter's static cuts only), the line under it 13 at 1.4, 3
+ * below; the mark 12 square, 10 out and 9 up from the orb's corner, in the Bot's own colour.
  */
-export const ORB = 34;
-export const ROW_MIN = 70;
-export const HIT = 44;
+export { HIT, ORB, ROW_MIN };
 
 /** The Bot as the row draws it, from listBots. */
 export type RowBot = {
@@ -168,7 +168,8 @@ export function BotRow({
   );
   return (
     <View className="flex-row items-center" style={{ minHeight: ROW_MIN }}>
-      {grip ?? <View style={{ width: 16 }} />}
+      {/* The grip's place stays where no grip shows, so this row's orb lines up with every other row's. */}
+      {grip ?? <View style={{ width: HIT }} />}
       {menu ? (
         <View
           className="flex-1"
@@ -197,8 +198,13 @@ export function BotRow({
           style={{ width: HIT, height: HIT }}
           className="items-center justify-center rounded-full active:bg-fill"
         >
-          {/* The Subthreads tab's own mark (a bubble with lines), as the design draws it on each row. */}
-          <Icon icon={IconMessage} size={20} color="accent-muted" />
+          {/* The design's round bubble with two lines, 20 at its 1.5 line, as it draws it on each row. */}
+          <Icon
+            icon={IconMessageRound}
+            size={20}
+            color="accent-muted"
+            strokeWidth={1.5}
+          />
         </Pressable>
       </Animated.View>
     </View>
