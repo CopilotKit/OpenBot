@@ -1191,6 +1191,41 @@ test("an admin whose organization is too big to buy the plan is sent to sales, w
   expect(inBar.queryByRole("link", { name: "Add a card" })).toBeNull();
 });
 
+test("a payment page that will never open by trying again says what to do instead, wherever they come back to", async () => {
+  for (const [reason, says, writesTo] of [
+    ["refused", "payment page", "mailto:sales@copilotkit.ai"],
+    ["admins-only", "owner or an admin", null],
+  ] as const) {
+    const mail = (scope: ReturnType<typeof within>) =>
+      scope.queryByRole("link", { name: /@/ })?.getAttribute("href") ?? null;
+    queryClient.removeQueries({ queryKey: planKeys.all });
+    const settings = await ownersPage(
+      { status: "active", cardOnFile: true, billingUrl: BILLING },
+      `?planCheckout=${reason}`,
+    );
+    const alert = settings.getByRole("alert");
+    expect(alert.textContent).toContain(says);
+    expect(alert.textContent).not.toMatch(/try again/i);
+    expect(mail(within(alert)), reason).toBe(writesTo);
+    cleanup();
+
+    // From the bar they come back to OpenBot's front page, where pressing the same again won't help.
+    queryClient.removeQueries({ queryKey: planKeys.all });
+    plan = { ...usedUp(true), cardOnFile: false, billingUrl: BILLING };
+    await planRead();
+    const bar = open(<PlanBanner />);
+    await opened();
+    await dismiss();
+    const inBar = within(bar.getByRole("complementary", { name: "Plan" }));
+    expect(inBar.getByRole("status").textContent).toContain(says);
+    expect(mail(inBar), reason).toBe(writesTo);
+    expect(inBar.queryByRole("link", { name: "Add a card" })).toBeNull();
+    cleanup();
+    hideCardNeeded();
+    forgetTrialUsedUpAnnounced();
+  }
+});
+
 test("an organization that buys each seat first sees no card row, and one button while a card is needed", async () => {
   // Sent back with a payment page's word in the address, too: it is about a page this one never opens.
   const bought = await ownersPage(

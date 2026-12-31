@@ -907,6 +907,13 @@ and grows past 100, nobody's Bots stop: you pay the price of 100 seats until we'
 across the top of every page and on the **Organization** page. Press **Add a card** and use another
 card. The declined one isn't tried again.
 
+**If the payment page doesn't open,** you come back to OpenBot, which says what to do:
+
+- **Try again in a moment.** The payment page couldn't be reached. Press the same button again.
+- **Email [sales@copilotkit.ai](mailto:sales@copilotkit.ai).** Trying again won't help, and we have to
+  sort it out with you.
+- **Only an owner or an admin can manage the plan.** Ask one of them to add or change the card.
+
 **Change card** on the same row replaces the card. If your billing address is missing, a **Billing
 address** row asks for it. Nothing stops in the meantime.
 
