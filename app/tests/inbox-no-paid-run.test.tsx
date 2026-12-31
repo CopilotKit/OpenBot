@@ -21,6 +21,7 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
+import { forgetFollowedLooks } from "@/components/proactivity/look-answer";
 import { ReportedErrorComponent } from "@/lib/error-reporting";
 import { setCurrentOrganization } from "@/lib/organizations/current";
 import { hideCardNeeded } from "@/lib/plan/card-needed";
@@ -30,9 +31,13 @@ import { routeTree } from "@/routeTree.gen";
 import {
   type Asked,
   answerServer,
+  CHIEF,
   FINDING_ENTRY,
   FINDING_ID,
   inboxReadsUnanswered,
+  ORGANIZATION,
+  RESULT_ENTRY,
+  RESULT_TEXT,
   type World,
   writesIn,
 } from "./inbox-scene";
@@ -234,6 +239,132 @@ test("the old Chief of Staff addresses land on Inbox and start nothing either", 
     queryClient.clear();
   }
   expect(writesIn(asked)).toEqual([]);
+}, 60_000);
+
+const RUN_CHECK = `POST ${ORGANIZATION}/check-ins/chk_cos/run (runCheckIn: starts a paid run)`;
+
+/** The Inbox's own control, by its accessible name, once drawn. */
+const control = async (name: string) =>
+  within(await region()).getByRole("button", { name });
+
+test("Check now starts the check across Bots on its press alone, and says why when it can't", async () => {
+  // Off for the person, then paused: a dialog says so, with the setting, and nothing is sent.
+  for (const [checks, title, link, to] of [
+    [
+      "off",
+      "Proactive checks",
+      "Notification settings",
+      "/settings/notifications",
+    ],
+    [
+      "paused",
+      "Checks paused",
+      "Checks across Bots",
+      "/settings/notifications/checks",
+    ],
+  ] as const) {
+    world.checks = checks;
+    openApp("/inbox");
+    await row(FINDING_ENTRY);
+    await settled();
+    fireEvent.click(await control("Check now"));
+    const told = await waitFor(() => {
+      const found = document.querySelector<HTMLElement>('[role="dialog"]');
+      if (!found) throw new Error("no dialog yet");
+      return found;
+    });
+    within(told).getByRole("heading", { name: title });
+    expect(
+      within(told).getByRole("link", { name: link }).getAttribute("href"),
+    ).toBe(to);
+    await settled();
+    expect(writesIn(asked)).toEqual([]);
+    cleanup();
+    queryClient.clear();
+  }
+
+  // On: opening reads nothing of the checks, and the press sends the one check, once.
+  world.checks = "on";
+  asked.length = 0;
+  openApp("/inbox");
+  await row(FINDING_ENTRY);
+  await settled();
+  expect(asked.some((one) => one.path === CHIEF)).toBe(false);
+  expect(writesIn(asked)).toEqual([]);
+  fireEvent.click(await control("Check now"));
+  await waitFor(() => expect(writesIn(asked)).toEqual([RUN_CHECK]), {
+    timeout: 10_000,
+  });
+  // It reads as working until that check ends.
+  await waitFor(() =>
+    expect(
+      document
+        .querySelector("main[data-inbox-page] [data-check-now]")
+        ?.hasAttribute("data-checking"),
+    ).toBe(true),
+  );
+  fireEvent.click(await control("Check now"));
+  await settled();
+  expect(writesIn(asked)).toEqual([RUN_CHECK]);
+  forgetFollowedLooks();
+}, 60_000);
+
+test("the Inbox's options open All routines and Notifications", async () => {
+  const { router } = openApp("/inbox");
+  await row(FINDING_ENTRY);
+  await settled();
+  fireEvent.click(await control("Inbox options"));
+  const menu = await waitFor(() => {
+    const found = document.querySelector<HTMLElement>('[role="menu"]');
+    if (!found) throw new Error("no menu yet");
+    return found;
+  });
+  const items = within(menu).getAllByRole("menuitem");
+  expect(items.map((one) => one.textContent?.trim())).toEqual([
+    "All routines",
+    "Notifications",
+  ]);
+  expect(
+    within(menu)
+      .getByRole("menuitem", { name: "Notifications" })
+      .getAttribute("href"),
+  ).toBe("/settings/notifications");
+  fireEvent.click(within(menu).getByRole("menuitem", { name: "All routines" }));
+  await waitFor(
+    () => expect(router.state.location.pathname).toBe("/routines"),
+    { timeout: 10_000 },
+  );
+}, 60_000);
+
+test("Copy puts a finished result's words on the clipboard, and a task without one has no Copy", async () => {
+  const clipboard: string[] = [];
+  Object.defineProperty(navigator, "clipboard", {
+    configurable: true,
+    value: {
+      writeText: async (text: string) => {
+        clipboard.push(text);
+      },
+    },
+  });
+  world.scene = "result";
+  openApp(`/inbox?entry=${RESULT_ENTRY}`);
+  const result = await row(RESULT_ENTRY);
+  const copy = await waitFor(() =>
+    within(result).getByRole("button", { name: "Copy document" }),
+  );
+  fireEvent.click(copy);
+  await waitFor(() => expect(copy.textContent).toContain("Copied"));
+  expect(clipboard).toEqual([RESULT_TEXT]);
+  // Copying changes nothing: still for review until Mark done.
+  await settled();
+  expect(writesIn(asked)).toEqual([]);
+  // A task the server sent no result for: no Copy.
+  const targets = await row("task:targets");
+  fireEvent.click(targets.querySelector(".inbox-review-toggle") as HTMLElement);
+  await waitFor(() =>
+    within(targets).getByRole("button", { name: "Mark done" }),
+  );
+  expect(within(targets).queryByRole("button", { name: /^Copy/ })).toBeNull();
 }, 60_000);
 
 test("Work on it, with the free trial used up and no card on file, stops at the card and sends nothing", async () => {

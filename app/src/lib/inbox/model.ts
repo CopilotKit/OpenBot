@@ -1,4 +1,9 @@
-import type { TaskListDay, TaskListEntry } from "@/lib/api/generated/model";
+import { formatDateTime } from "@openbot/shared/time-text";
+import type {
+  TaskListDay,
+  TaskListEntry,
+  TaskListResult,
+} from "@/lib/api/generated/model";
 
 /** A moment as the person's day reads it, in the zone the server counts their day in. */
 function clock(
@@ -7,13 +12,13 @@ function clock(
   shape: Intl.DateTimeFormatOptions,
 ): string {
   try {
-    return new Intl.DateTimeFormat(undefined, {
+    return formatDateTime(at, {
       ...shape,
       ...(zone ? { timeZone: zone } : {}),
-    }).format(at);
+    });
   } catch {
     // A zone this browser doesn't know: its own zone, rather than nothing.
-    return new Intl.DateTimeFormat(undefined, shape).format(at);
+    return formatDateTime(at, shape);
   }
 }
 
@@ -238,19 +243,20 @@ export function nextFocus(
 }
 
 /**
- * A finished task's result, as its server sends it for Copy: the text itself, and a short word for
- * what it is ("correction", "agenda"), or null for a plain Copy. A server that sends none (any from
- * before it) gives no Copy button.
+ * What Copy puts on the clipboard for a task's row: what its last finished turn came to (`result`),
+ * its words whole, with the kind of what it made ("document", "slides") for "Copy document", or null
+ * for a plain Copy. Null when there is nothing to copy, and on a server from before `result`, so the
+ * row has no Copy.
  */
-export type EntryResult = { text: string; label: string | null };
-
-/** What Copy puts on the clipboard for this row, or null when there is nothing to copy. */
-export function resultToCopy(
-  entry: TaskListEntry & { result?: EntryResult | null },
-): EntryResult | null {
+export function resultToCopy(entry: TaskListEntry): TaskListResult | null {
   const result = entry.result;
-  if (entry.kind !== "task" || !result?.text?.trim()) return null;
+  if (entry.kind !== "task" || !result?.text.trim()) return null;
   return { text: result.text, label: result.label?.trim() || null };
+}
+
+/** Copy's words: "Copy document" for a result of a kind, else "Copy". */
+export function copyWords(result: TaskListResult): string {
+  return result.label ? `Copy ${result.label}` : "Copy";
 }
 
 /** How long the Dismissed bar stays: 6.5 s, started again whenever it is hovered or focused at its end. */

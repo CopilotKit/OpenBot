@@ -5,8 +5,8 @@ import type { Browser, Page } from "playwright-core";
 import { compile } from "tailwindcss";
 import { expectSettled } from "../../tests/support/settled-read";
 import { atTestEnd } from "../../tests/support/wait-until";
-import { launchBrowserEngines } from "./browser-engines";
 import { browserBuild } from "./browser-bundle";
+import { launchBrowserEngines } from "./browser-engines";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import geometry from "./fixtures/inbox-geometry.json";
 import {
@@ -595,6 +595,37 @@ describe.skipIf(!asked)("the Inbox", () => {
           expect(wrong).toEqual([]);
         }, 120_000);
       }
+
+    for (const theme of ["light", "dark"] as const)
+      test(`the Now dot is the shared alert colour, ${theme}, in ${engine}`, async () => {
+        const { page } = await open(engine, "/inbox", {
+          view: "desktop",
+          theme,
+          world: WORLD,
+        });
+        await rowsDrawn(page);
+        const [dot, alert, destructive] = await page.evaluate((region) => {
+          const now = document.querySelector(
+            `${region} .inbox-subhead[data-now]`,
+          );
+          const probe = (value: string) => {
+            const one = document.createElement("i");
+            one.style.backgroundColor = value;
+            document.querySelector(region)?.append(one);
+            const got = getComputedStyle(one).backgroundColor;
+            one.remove();
+            return got;
+          };
+          return [
+            now ? getComputedStyle(now, "::before").backgroundColor : "",
+            probe("var(--alert)"),
+            probe("var(--destructive)"),
+          ];
+        }, REGION);
+        expect(sameColour(alert, dot)).toBe(true);
+        // The design's own alert, not the app's destructive red.
+        expect(sameColour(destructive, alert)).toBe(false);
+      }, 120_000);
 
     test(`opening it, every tab, a finding, a row by its address, a review and Back read only, in ${engine}`, async () => {
       const { page, asked: requests } = await open(engine, "/inbox", {

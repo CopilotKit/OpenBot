@@ -1,19 +1,20 @@
 import { useMutation } from "@tanstack/react-query";
 import { useState } from "react";
-import { IconCopy } from "@/components/icons";
-import { copyText } from "@/components/settings/linked-accounts";
 import {
   ApprovalDetails,
   QuestionAnswers,
   RequestAnswers,
   useWaitingById,
 } from "@/components/approvals/waiting";
+import { IconCopy } from "@/components/icons";
+import { copyText } from "@/components/settings/linked-accounts";
 import { PausedRunAnswer } from "@/components/tasks-list/paused-run-answer";
 import { PlaceLink } from "@/components/tasks-list/place-link";
-import type { TaskListEntry } from "@/lib/api/generated/model";
+import type { TaskListEntry, TaskListResult } from "@/lib/api/generated/model";
 import { inBackground } from "@/lib/in-background";
-import { type EntryResult, resultToCopy } from "@/lib/inbox/model";
+import { copyWords, resultToCopy } from "@/lib/inbox/model";
 import { failureSaid } from "@/lib/load-failure";
+import { stopIfNeedsCard } from "@/lib/plan/queries";
 import {
   resolveTaskMutationOptions,
   tryTaskAgainMutationOptions,
@@ -134,9 +135,9 @@ function WaitBody({ entry }: { entry: TaskListEntry }) {
  * line saying so when the browser refused, so the person can select it themselves. Copying changes
  * nothing on the list: it is still for review until Mark done.
  */
-function CopyResult({ result }: { result: EntryResult }) {
+function CopyResult({ result }: { result: TaskListResult }) {
   const [copied, setCopied] = useState<boolean | null>(null);
-  const what = result.label ? `Copy ${result.label}` : "Copy";
+  const what = copyWords(result);
   return (
     <>
       <button
@@ -195,7 +196,11 @@ function TaskBody({ entry }: { entry: TaskListEntry }) {
           <button
             className="inbox-act"
             disabled={busy}
-            onClick={() => retry.mutate(entry.sourceId)}
+            onClick={() => {
+              // A run the person pays for: while Bots can't run, the dialog says why instead.
+              if (stopIfNeedsCard()) return;
+              retry.mutate(entry.sourceId);
+            }}
             type="button"
           >
             {retry.isPending ? "Starting…" : "Try again"}
