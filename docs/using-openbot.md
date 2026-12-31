@@ -1137,13 +1137,16 @@ off until the move ends, and so are the parts of its local Platform that work by
 realtime gateway, its web app and Learning's worker). A message that Slack, Teams or a text sends
 to the earlier OpenBot while the move runs may not arrive. If one does arrive before the earlier
 OpenBot is removed, nothing is deleted: the move's screen offers **Retry**, and the move runs again
-with that message. If the move stops for any reason, the earlier OpenBot starts again as it was, with its
-window and routines on.
+with that message. If the move stops, the earlier OpenBot starts again as it was, with its window and
+routines on. The one exception is an update of the earlier OpenBot that failed and couldn't be
+undone: it then stays stopped until **Retry** has put its previous version back.
 
-The earlier OpenBot is removed only after OpenBot checks that everything you made there arrived:
+The earlier OpenBot is removed only after OpenBot checks what arrived of everything you made there:
 every Bot, conversation, file, setting and saved sign-in, the skills your Bots learned, and your
-approval rules, the app actions you set to ask or blocked, and which Bots may ask each other. Once
-that check passes, OpenBot removes the earlier OpenBot and its data from this computer. If the
+approval rules, the app actions you set to ask or blocked, and which Bots may ask each other. When
+all of it came along, OpenBot removes the earlier OpenBot and its data from this computer. When the
+check passes but some things stay behind, the screen lists them, and your earlier OpenBot is removed
+only after you confirm. For learned skills that didn't come along, that takes a box you tick. If the
 check doesn't pass, for example because it holds something this version can't move yet or someone
 else uses it, nothing is deleted. The move's screen says why in one sentence, with **Retry**. The
 move runs again from the start: what moved the first time isn't added twice.
@@ -1167,7 +1170,8 @@ recent conversations or recordings never reached your earlier OpenBot's database
 before it asks to remove it.
 
 If your earlier OpenBot stayed after its move into OpenBot on this computer, remove it in **Settings
-→ Computer**, under **Earlier OpenBot on this computer**.
+→ Computer**, under **Earlier OpenBot on this computer**. OpenBot names what didn't move again before
+it removes anything.
 
 Skill suggestions still waiting for your review, suggestions you rejected and old versions of learned
 skills don't move into OpenBot on this computer. The screen says how many of each there are, and waits
@@ -1195,10 +1199,8 @@ If files on your Bots' computers can't be moved or checked, the move stops, noth
 the screen offers **Retry**. If a Retry stops at exactly the same, you can also choose **Go on
 without them**. Everything else moves, and your routines run in this OpenBot. Your earlier OpenBot
 stays on this computer, complete and stopped, with its routines off, and OpenBot never removes it by
-itself. The screen names what didn't move. To remove the earlier OpenBot later, go to **Settings →
-Computer**, section **Earlier OpenBot on this computer**. OpenBot names what didn't move again
-before it removes anything. If OpenBot can't read your earlier OpenBot's database at all, nothing
-moves and everything stays where it is.
+itself. The screen names what didn't move. If OpenBot can't read your earlier OpenBot's database at
+all, nothing moves and everything stays where it is.
 
 File links in your Bots' files (a shortcut to another file, such as the ones a Bot's `npm install`
 or `python -m venv` makes) aren't carried. The files they point to inside a Bot's folder are moved.
