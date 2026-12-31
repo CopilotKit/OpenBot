@@ -217,7 +217,11 @@ function TasksScreen() {
           name={name ?? "Bot"}
         >
           {entry.speed === "now" ? <NowMark /> : null}
-          <ApprovalCard request={request} botName={name} answering={answering} />
+          <ApprovalCard
+            request={request}
+            botName={name}
+            answering={answering}
+          />
         </Item>
       );
     }

@@ -79,7 +79,11 @@ export async function readListPage(
   } catch (error) {
     // Only a server without the list gets the old one; never a failure, never a later page.
     if (!cursor && notOffered(error, ["ORGANIZATION_NOT_FOUND"]))
-      return { entries: oldEntries(await records()), nextCursor: null, projected: true };
+      return {
+        entries: oldEntries(await records()),
+        nextCursor: null,
+        projected: true,
+      };
     throw error;
   }
 }
@@ -102,7 +106,10 @@ export async function readHistoryPage(
   view: HistoryView,
   served: boolean,
   cursor: string | undefined,
-  records: () => Promise<{ items: readonly CheckInItem[]; tasks: readonly Task[] }>,
+  records: () => Promise<{
+    items: readonly CheckInItem[];
+    tasks: readonly Task[];
+  }>,
 ): Promise<HistoryPage> {
   if (served) {
     const page = await listTaskListHistory(ORGANIZATION_ID, ME, {
@@ -122,7 +129,9 @@ export async function readHistoryPage(
       ? tasks
           .filter((task) => task.status === "resolved")
           .map(resolvedTaskEntry)
-          .sort((a, b) => Date.parse(b.doneAt ?? "") - Date.parse(a.doneAt ?? ""))
+          .sort(
+            (a, b) => Date.parse(b.doneAt ?? "") - Date.parse(a.doneAt ?? ""),
+          )
       : items
           .filter((item) => item.status === "dismissed")
           .map(hiddenItemEntry)
@@ -162,8 +171,12 @@ export async function restoreEntry(entryId: string): Promise<void> {
   await restoreTaskListEntry(ORGANIZATION_ID, ME, entryId);
 }
 
-export async function saveForLater(request: Pick<BotRequest, "id" | "version">) {
-  await deferRequest(ORGANIZATION_ID, ME, request.id, { version: request.version });
+export async function saveForLater(
+  request: Pick<BotRequest, "id" | "version">,
+) {
+  await deferRequest(ORGANIZATION_ID, ME, request.id, {
+    version: request.version,
+  });
 }
 
 export async function bringBack(request: Pick<BotRequest, "id">) {

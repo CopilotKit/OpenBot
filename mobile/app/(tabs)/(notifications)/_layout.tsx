@@ -1,26 +1,45 @@
 import { router, Stack } from "expo-router";
+import { authClient } from "../../../src/auth";
 import { tabRoot, useHeaderOptions } from "../../../src/header";
-import { IconMessages } from "../../../src/icons";
+import { IconMessages, IconSettings } from "../../../src/icons";
+import { INBOX_TITLE } from "../../../src/inbox/inbox-model";
 import { TASKS_TITLE } from "../../../src/task-list";
+import { useRedesign } from "../../../src/use-redesign";
 
 /**
  * The Tasks tab's stack: everything that waits on the person and what their Bots are doing for them. Its one button
  * opens the Chief of Staff's conversation, where the morning brief and each look that raised something arrive, as
  * Claude Duet's Chat sits beside its Tasks.
+ *
+ * In the new design it is Inbox. Chief of Staff is no longer a place of its own: its work is the Inbox's rows, and its
+ * conversation and its settings are the two buttons here.
  */
 export default function TasksLayout() {
+  const { data: session } = authClient.useSession();
+  const redesign = useRedesign(Boolean(session)).on;
+  const chat = {
+    label: "Chief of Staff",
+    sf: "text.bubble",
+    icon: IconMessages,
+    onPress: () => router.push("/chief-of-staff-chat"),
+  } as const;
   return (
     <Stack screenOptions={useHeaderOptions()}>
       <Stack.Screen
         name="notifications"
-        options={tabRoot(TASKS_TITLE, [
-          {
-            label: "Chief of Staff",
-            sf: "text.bubble",
-            icon: IconMessages,
-            onPress: () => router.push("/chief-of-staff-chat"),
-          },
-        ])}
+        options={
+          redesign
+            ? tabRoot(INBOX_TITLE, [
+                chat,
+                {
+                  label: "Chief of Staff settings",
+                  sf: "gearshape",
+                  icon: IconSettings,
+                  onPress: () => router.push("/chief-of-staff"),
+                },
+              ])
+            : tabRoot(TASKS_TITLE, [chat])
+        }
       />
     </Stack>
   );

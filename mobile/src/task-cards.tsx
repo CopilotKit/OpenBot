@@ -46,6 +46,9 @@ import {
 export type Approval = NonNullable<ApprovalInbox["requests"]>[number];
 export type Question = ApprovalInbox["questions"][number];
 type PausedRun = NonNullable<TaskListEntry["pausedRun"]>;
+/** What a card says of an entry in the server's own words. */
+type Said = Pick<TaskListEntry, "title" | "detail"> &
+  Partial<Pick<TaskListEntry, "conversationId" | "bots">>;
 
 /** What the cards share while one is answered: which is on its way, typed answers, and a paused run's outcome. */
 export type Answering = ReturnType<typeof useAnswering>;
@@ -152,10 +155,13 @@ export function ApprovalCard({
   request,
   botName,
   answering,
+  showTitle = true,
 }: {
   request: Approval;
   botName: string | undefined;
   answering: Answering;
+  /** Off where what it asks is already said over the card (an Inbox row). */
+  showTitle?: boolean;
 }) {
   const { busy, decide } = answering;
   const change = approvalChange(request.action.target, request.action.toolRef);
@@ -175,7 +181,9 @@ export function ApprovalCard({
   const standing = choices.filter(lasting);
   return (
     <>
-      <Text variant="label">{approvalTitle(request.action, botName)}</Text>
+      {showTitle ? (
+        <Text variant="label">{approvalTitle(request.action, botName)}</Text>
+      ) : null}
       {approvalCaption(request.action) ? (
         <Text tone="muted" className="text-sm leading-5">
           {approvalCaption(request.action)}
@@ -308,7 +316,7 @@ export function PausedCard({
   answering,
   showTitle = true,
 }: {
-  said: Pick<TaskListEntry, "title" | "detail" | "conversationId" | "bots">;
+  said: Said;
   paused: PausedRun;
   answering: Answering;
   showTitle?: boolean;
@@ -316,7 +324,9 @@ export function PausedCard({
   const { busy, pausedSaid, answerPaused } = answering;
   const holder = said.bots?.[0];
   const conversationId = said.conversationId;
-  const verdict = isPauseVerdict(paused.verdict) ? paused.verdict : "progressing";
+  const verdict = isPauseVerdict(paused.verdict)
+    ? paused.verdict
+    : "progressing";
   const outcome = pausedSaid[paused.id];
   return (
     <>
@@ -331,7 +341,8 @@ export function PausedCard({
           paused.host.title,
           pausedAfter({
             steps: paused.steps,
-            reason: paused.reason === "cost_limit" ? "cost_limit" : "step_limit",
+            reason:
+              paused.reason === "cost_limit" ? "cost_limit" : "step_limit",
           }),
         ]
           .filter(Boolean)
@@ -380,7 +391,7 @@ export function ListedCard({
   said,
   showTitle = true,
 }: {
-  said: Pick<TaskListEntry, "title" | "detail" | "conversationId" | "bots">;
+  said: Said;
   showTitle?: boolean;
 }) {
   const holder = said.bots?.[0];

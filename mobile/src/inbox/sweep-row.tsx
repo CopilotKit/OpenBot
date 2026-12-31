@@ -125,10 +125,12 @@ export function SweepRow({
         settle({ kind: resting.current ? "close" : "none" });
         return;
       }
-      if (next.active && !now.active) GestureStateManager.activate(event.handlerTag);
+      if (next.active && !now.active)
+        GestureStateManager.activate(event.handlerTag);
       if (next.active) {
         slide.value = next.slide;
-        const showing = next.slide > 0 ? "review" : next.slide < 0 ? "dismiss" : null;
+        const showing =
+          next.slide > 0 ? "review" : next.slide < 0 ? "dismiss" : null;
         if (showing !== side) setSide(showing);
         if (next.ready !== ready) setReady(next.ready);
       }
@@ -148,7 +150,8 @@ export function SweepRow({
     onTouchesCancel: () => {
       const now = state.current;
       state.current = null;
-      if (now) finish(sweepEnd(now, { x: now.xLast, y: now.y, t: Date.now() }, true));
+      if (now)
+        finish(sweepEnd(now, { x: now.xLast, y: now.y, t: Date.now() }, true));
     },
   });
 

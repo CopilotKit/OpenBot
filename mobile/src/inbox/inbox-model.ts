@@ -53,6 +53,9 @@ export type InboxEntry = Pick<
     >
   >;
 
+/** The screen's name, where Tasks was. */
+export const INBOX_TITLE = "Inbox";
+
 /** The three tabs, in order, and their names. */
 export type InboxTab = "review" | "progress" | "done";
 export const INBOX_TABS: readonly { tab: InboxTab; label: string }[] = [
@@ -68,7 +71,9 @@ export type InboxPlace = InboxTab | "later" | null;
  * Where an entry goes. A state the phone doesn't know reads as waiting on the person, so nothing that may need them is
  * hidden; a dismissed entry is in no tab (only in the history of what was dismissed).
  */
-export function placeOf(entry: Pick<InboxEntry, "state" | "later">): InboxPlace {
+export function placeOf(
+  entry: Pick<InboxEntry, "state" | "later">,
+): InboxPlace {
   if (entry.state === "dismissed") return null;
   if (entry.state === "being_handled") return "progress";
   if (entry.state === "done") return "done";
@@ -145,18 +150,24 @@ export function holderOf(entry: Pick<InboxEntry, "bots">) {
 export function clockTime(at: string, timeZone?: string): string {
   const when = new Date(at);
   if (Number.isNaN(when.getTime())) return "";
+  // Newer ICU puts a narrow no-break space before AM and PM; Hermes and older engines a plain one. One answer.
+  const plain = (text: string) => text.replace(/[  ]/g, " ");
   try {
-    return new Intl.DateTimeFormat("en-US", {
-      hour: "numeric",
-      minute: "2-digit",
-      ...(timeZone ? { timeZone } : {}),
-    }).format(when);
+    return plain(
+      new Intl.DateTimeFormat("en-US", {
+        hour: "numeric",
+        minute: "2-digit",
+        ...(timeZone ? { timeZone } : {}),
+      }).format(when),
+    );
   } catch {
     // A zone this phone doesn't know: its own clock, rather than no time.
-    return new Intl.DateTimeFormat("en-US", {
-      hour: "numeric",
-      minute: "2-digit",
-    }).format(when);
+    return plain(
+      new Intl.DateTimeFormat("en-US", {
+        hour: "numeric",
+        minute: "2-digit",
+      }).format(when),
+    );
   }
 }
 

@@ -187,15 +187,18 @@ export function sweepEnd(
   touch: Touch,
   cancelled = false,
 ): SweepEnd {
-  if (cancelled || state.reset) return state.initial ? { kind: "close" } : { kind: "none" };
-  if (!state.active) return state.initial ? { kind: "close" } : { kind: "none" };
+  if (cancelled || state.reset)
+    return state.initial ? { kind: "close" } : { kind: "none" };
+  if (!state.active)
+    return state.initial ? { kind: "close" } : { kind: "none" };
   const v = touch.t - state.last < SWEEP.speedFresh ? state.v : 0;
   const x = state.slide;
   const direction = Math.sign(x);
   const distance = Math.abs(x);
   const speed = direction * v;
   const side = x > 0 ? "review" : "dismiss";
-  if (state.ready && speed > -SWEEP.reverseCancel) return { kind: "commit", side };
+  if (state.ready && speed > -SWEEP.reverseCancel)
+    return { kind: "commit", side };
   const reveal =
     speed > -SWEEP.reverseCancel &&
     (distance >= SWEEP.reveal ||

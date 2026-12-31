@@ -16,11 +16,19 @@ import {
 } from "../task-list";
 import type { InboxEntry } from "./inbox-model";
 
-type Bot = { id: string; name: string; avatarSeed?: string | null; finish?: string | null };
+type Bot = {
+  id: string;
+  name: string;
+  avatarSeed?: string | null;
+  finish?: string | null;
+};
 
 export type OldRecords = {
   approvals: readonly (ApprovalLike & { action: ApprovalActionWords })[];
-  questions: readonly (QuestionLike & { question: string; why?: string | null })[];
+  questions: readonly (QuestionLike & {
+    question: string;
+    why?: string | null;
+  })[];
   items: readonly (ItemLike & { title: string; detail?: string | null })[];
   tasks: readonly (TaskLike & {
     title: string;
@@ -139,7 +147,10 @@ function rowOf(
 }
 
 /** The old list, placed by the phone's own rule (Now first, what blocks a Bot first), as Inbox rows in that order. */
-export function oldEntries(records: OldRecords, now = new Date()): InboxEntry[] {
+export function oldEntries(
+  records: OldRecords,
+  now = new Date(),
+): InboxEntry[] {
   const list = buildTaskList(records, null, now);
   const sections: TaskSection[] = ["needs_you", "being_handled", "done"];
   let rank = 0;
@@ -185,8 +196,9 @@ export function hiddenItemEntry(item: CheckInItem): InboxEntry {
     taskId: null,
     conversationId: null,
     raisedAt: item.createdAt,
-    updatedAt: item.updatedAt ?? item.createdAt,
+    // A hidden item is resolved when it was hidden.
+    updatedAt: item.resolvedAt ?? item.createdAt,
     doneAt: null,
-    dismissedAt: item.updatedAt ?? item.createdAt,
+    dismissedAt: item.resolvedAt ?? item.createdAt,
   };
 }

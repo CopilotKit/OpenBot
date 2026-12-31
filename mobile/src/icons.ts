@@ -91,3 +91,6 @@ export { default as IconUserPlus } from "@tabler/icons-react-native/IconUserPlus
 export { default as IconUsersGroup } from "@tabler/icons-react-native/IconUsersGroup";
 export { default as IconWorld } from "@tabler/icons-react-native/IconWorld";
 export { default as IconX } from "@tabler/icons-react-native/IconX";
+// Inbox (src/inbox): a row's kind, and its review button.
+export { default as IconInbox } from "@tabler/icons-react-native/IconInbox";
+export { default as IconMessage } from "@tabler/icons-react-native/IconMessage";
