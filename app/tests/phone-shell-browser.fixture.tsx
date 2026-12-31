@@ -2,10 +2,10 @@ import { useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import {
   IconArchive,
-  IconDelete,
-  IconMoreHorizontal,
+  IconDots,
   IconPencil,
   IconPin,
+  IconTrash,
 } from "@/components/icons";
 import { PhoneEdgeBack } from "@/components/redesign-phone/edge-back";
 import {
@@ -26,7 +26,7 @@ import { useReadingHeader } from "@/lib/phone/reading-header";
  * - `/subthread`: a subthread on a phone, its header and transcript as the conversation marks them
  *   (the reading header's layer and header, `data-phone-transcript`, a Back button marked
  *   `data-phone-back`), a wide table that scrolls across and a button in the transcript, in the
- *   Bot's saved finish (Violet), with the swipe that goes Back;
+ *   Bot's saved finish (Lilac), with the swipe that goes Back;
  * - `/list`: a subthread's row that swipes to Pin and, held, shows its options with a preview.
  *
  * Everything pressed is counted where the test reads it (`window.shellCalls`).
@@ -138,7 +138,10 @@ function Subthread() {
 function List() {
   const [pinned, setPinned] = useState(true);
   const [preview, setPreview] = useState<HTMLElement | null>(null);
-  const [open, setOpen] = useState(false);
+  // `?open`: the options already open, for a look where no finger can hold (the iOS simulator).
+  const [open, setOpen] = useState(
+    new URLSearchParams(location.search).has("open"),
+  );
   return (
     <main className="h-svh overflow-y-auto bg-background py-4" data-slot="list">
       <ul className="m-0 flex list-none flex-col p-0">
@@ -166,9 +169,7 @@ function List() {
               }}
             >
               <span className="text-15">Integration test results</span>
-              <span className="text-13 text-muted-foreground">
-                Engineering
-              </span>
+              <span className="text-13 text-muted-foreground">Engineering</span>
             </a>
           </SwipeRow>
         </li>
@@ -207,14 +208,14 @@ function List() {
         >
           Rename
         </PhoneSheetItem>
-        <PhoneSheetItem icon={<IconMoreHorizontal aria-hidden />}>
+        <PhoneSheetItem icon={<IconDots aria-hidden />}>
           All subthread options
         </PhoneSheetItem>
         <PhoneSheetRule />
         <PhoneSheetItem icon={<IconArchive aria-hidden />}>
           Archive
         </PhoneSheetItem>
-        <PhoneSheetItem icon={<IconDelete aria-hidden />} tone="danger">
+        <PhoneSheetItem icon={<IconTrash aria-hidden />} tone="danger">
           Delete
         </PhoneSheetItem>
       </PhoneRowPreview>

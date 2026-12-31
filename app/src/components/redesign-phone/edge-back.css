@@ -4,6 +4,20 @@
  * Bot's action fill and ink. Never under the finger: it takes no pointer.
  */
 
+/*
+ * Where Back is, the transcript leaves only its vertical scroll (and zoom) to the browser, so a
+ * sideways swipe reaches the page as a swipe instead of being taken for a pan and cancelled
+ * (prototype 5306). A table or code that scrolls across scrolls itself: touch-action stops at the
+ * nearest scroller.
+ */
+:root[data-redesign]
+  [data-phone-reading-layer]:has([data-phone-back])
+  [data-phone-transcript] {
+  @variant phone {
+    touch-action: pan-y pinch-zoom;
+  }
+}
+
 :root[data-redesign] .phone-back-cue {
   display: none;
 }

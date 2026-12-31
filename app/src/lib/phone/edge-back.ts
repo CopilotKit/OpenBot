@@ -53,9 +53,7 @@ const OVER =
 
 /** Whether a swipe may start this far from the left edge of a screen this wide. */
 export function edgeBackStarts(x: number, width: number): boolean {
-  return (
-    x >= EDGE_BACK_RESERVE && x <= Math.min(width * 0.5, EDGE_BACK_REACH)
-  );
+  return x >= EDGE_BACK_RESERVE && x <= Math.min(width * 0.5, EDGE_BACK_REACH);
 }
 
 /** Where the cue is when the finger has gone `distance` px: past the limit it gives, 0.16x, 28px at most. */

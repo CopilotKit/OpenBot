@@ -12,7 +12,9 @@
  * control at the bar's end shrink.
  */
 
-:root:where([data-redesign]:not([data-skin])) [data-glass] [data-slot="composer-bar"] {
+:root:where([data-redesign]:not([data-skin]))
+  [data-glass]
+  [data-slot="composer-bar"] {
   @variant phone {
     & [data-slot="composer-bot"] {
       display: none;
@@ -53,12 +55,6 @@
       border-radius: 22px;
       font-size: 14px;
 
-      /* The design's pill is the name and its chevron: the model's mark leaves it (a stopped
-         connection's warning stays, with the name). */
-      & > svg:first-child:not(.text-destructive) {
-        display: none;
-      }
-
       & > span {
         max-width: 63px;
       }
@@ -66,6 +62,12 @@
       & > svg:last-child {
         width: 13px;
         height: 13px;
+      }
+
+      /* The design's pill is the name and its chevron: the model's mark leaves it (a stopped
+         connection's warning stays, with the name). */
+      & > svg:first-child:not(.text-destructive) {
+        display: none;
       }
     }
   }

@@ -218,9 +218,7 @@ async function conversation(
   });
   atTestEnd(() => page.close());
   page.on("pageerror", (error) => console.error(error));
-  await page.goto(
-    `${server.origin}/channel/${CONVERSATION}?theme=${theme}`,
-  );
+  await page.goto(`${server.origin}/channel/${CONVERSATION}?theme=${theme}`);
   await box(page).waitFor();
   await page.locator("[data-slot=composer][data-glass]").waitFor();
   await page.locator("[data-slot=composer-model]").waitFor();
@@ -234,7 +232,9 @@ async function conversation(
 function pickers(page: Page) {
   return page.evaluate(() => {
     const one = (slot: string) =>
-      document.querySelector<HTMLElement>(`[data-slot=composer][data-glass] [data-slot=${slot}]`);
+      document.querySelector<HTMLElement>(
+        `[data-slot=composer][data-glass] [data-slot=${slot}]`,
+      );
     const rect = (el: Element | null) => {
       if (!el || el.getClientRects().length === 0) return null;
       const { x, y, width, height } = el.getBoundingClientRect();

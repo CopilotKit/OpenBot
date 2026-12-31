@@ -91,7 +91,12 @@ export function PhoneRowPreview({
       finalFocus={back}
       header={
         <div className="phone-preview-owner" data-phone-preview-owner="">
-          <BotOrb finish={bot.finish} name={bot.name} seed={bot.seed} size={22} />
+          <BotOrb
+            finish={bot.finish}
+            name={bot.name}
+            seed={bot.seed}
+            size={22}
+          />
           <span className="phone-preview-bot">
             <bdi>{bot.name}</bdi>
           </span>

@@ -23,7 +23,7 @@
   font-weight: 560;
   letter-spacing: normal;
 
-  & > span:not(:first-child) {
+  & > .phone-preview-bot {
     min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -162,7 +162,8 @@
     color: var(--muted-foreground);
   }
 
-  & + .phone-sheet-item {
+  /* The option after it. */
+  & + * {
     margin-top: 6px;
   }
 }
@@ -183,7 +184,7 @@
       -webkit-line-clamp: 2;
     }
 
-    & + .phone-sheet-item {
+    & + * {
       margin-top: 2px;
     }
   }
