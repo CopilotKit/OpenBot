@@ -58,7 +58,7 @@ export interface ConversationMessage {
    */
   components?: DrawnComponent[];
   /**
-   * In a group conversation, the files a Bot sent from its computer with this reply, in the order it sent them. Each is an attachment of the conversation, read at its attachment address by anyone in it.
+   * In a group conversation, the files a Bot sent from its computer with this reply, in the order it sent them. In a shared conversation, on a person's message, the files they sent with it. Each is an attachment of the conversation, read at its attachment address by anyone in it, and by nobody once they are no longer in it.
    * @maxItems 20
    */
   files?: Attachment[];

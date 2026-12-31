@@ -9,6 +9,7 @@
  * - `mainConversations`: a main chat per Bot, its subthreads, who drives each, work tags and unread from the server.
  * - `personalOrder`: the person's own Bot order and groups, pin order, archive and restore.
  * - `requests`: what the person's Bots wait on them for, one record each, for the dock and Inbox.
+ * - `inbox`: Inbox's dismiss, its history of finished and dismissed work, the day and Later on the task list.
  *
  * A capability without the switch shows nothing new; the switch without a capability shows the new look over today's
  * behaviour for that part. Nothing is ever reconstructed from the existence of an address.
@@ -25,6 +26,7 @@ export type RedesignOffer = {
   mainConversations: boolean;
   personalOrder: boolean;
   requests: boolean;
+  inbox: boolean;
 };
 
 /** Nothing of the new design: an older server, nobody signed in, or a person outside the test group. */
@@ -33,6 +35,7 @@ export const REDESIGN_OFF: RedesignOffer = {
   mainConversations: false,
   personalOrder: false,
   requests: false,
+  inbox: false,
 };
 
 /** What of the new design a deployment answer offers. Only an exact `true` turns anything on. */
@@ -45,5 +48,6 @@ export function redesignOffer(
     mainConversations: deployment.mainConversations === true,
     personalOrder: deployment.personalOrder === true,
     requests: deployment.requests === true,
+    inbox: deployment.inbox === true,
   };
 }
