@@ -1454,6 +1454,19 @@ components:
             - string
             - "null"
           description: The Bot that wrote the newest message, or null when a person did.
+        lastMessagePersonId:
+          type:
+            - string
+            - "null"
+          description: >-
+            The person who wrote the newest message, when that is somebody
+            other than the person this message is sent to, as the
+            conversation's lastMessagePersonId in the list says it. Null when a
+            Bot wrote it, when the person this message is sent to did, for a
+            notice, and when the server can't say. Present only on a message
+            that carries a newest message (lastMessageAt set); absent from a
+            server older than this, and then the client knows nothing of who
+            wrote it.
         lastMessageIsNotice:
           type: boolean
           description: >-
