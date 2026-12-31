@@ -344,7 +344,7 @@ export function SubthreadList({
   const paintOf = (row: ListRow): RowPaint | undefined => {
     const bot = row.botId ? byId.get(row.botId) : undefined;
     if (!bot) return undefined;
-    return rowPaint(finishPaint(finishOf(bot).finish, scheme));
+    return rowPaint(finishPaint(finishOf(bot)?.finish, scheme));
   };
 
   const drawRow = (

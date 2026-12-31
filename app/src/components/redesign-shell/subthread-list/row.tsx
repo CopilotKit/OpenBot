@@ -136,7 +136,7 @@ export function rowOptions({
  * it reads the row's saved draft.
  */
 export type RowPreview = {
-  /** The row's Bot; a null seed (no record of it) is drawn as the neutral orb. */
+  /** Its Bot; seed null with no record of it, drawn as the neutral orb. */
   bot: { name: string; seed: string | null; finish: string | null };
   status?: string;
   title: string;

@@ -138,6 +138,7 @@ function rowPreview(
   return {
     bot: {
       name: facts.bot?.name ?? "",
+      // No record of the Bot: the neutral orb, never a colour worked out from an id.
       seed: facts.bot?.avatarSeed || null,
       finish: facts.bot?.finish ?? null,
     },

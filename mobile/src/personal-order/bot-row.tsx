@@ -102,7 +102,7 @@ export function BotRow({
   const scheme = useColorScheme();
   const menuRef = useRef<MenuComponentRef>(null);
   const [width, setWidth] = useState(0);
-  const paint = finishPaint(finishOf(bot).finish, scheme);
+  const paint = finishPaint(finishOf(bot)?.finish, scheme);
   const line = needsYou ? "Needs your input" : bot.title?.trim() || "";
   const choices = (menu?.actions ?? []).flatMap((action) =>
     action.subactions?.length ? action.subactions : [action],

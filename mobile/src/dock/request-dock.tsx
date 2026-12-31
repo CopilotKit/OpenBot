@@ -299,7 +299,7 @@ export function RequestDockShown({
       const bot = bots?.find((one) => one.id === asker);
       // A Bot the list doesn't have is painted as no Bot (finishOf), never from its id.
       const finish = finishOf(bot ?? { id: asker });
-      return finishPaint(finish.finish, scheme);
+      return finishPaint(finish?.finish, scheme);
     },
     [bots, botId, scheme],
   );

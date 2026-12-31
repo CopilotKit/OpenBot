@@ -63,7 +63,7 @@ export function InboxRow({
           id: holder?.id ?? entry.sourceId,
           avatarSeed: seed,
           finish: holder?.finish,
-        }).finish,
+        })?.finish,
         theme === "dark" ? "dark" : "light",
       )
     : null;
