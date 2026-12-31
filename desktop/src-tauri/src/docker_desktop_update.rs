@@ -266,8 +266,9 @@ const NOT_CHECKED: i32 = 20_290;
 /// administrator's copy of it goes in.
 ///
 /// THE COPY IS WHAT RUNS, every time: behind the system's prompt the installer is copied into
-/// `folder`, which only administrators can write to and everybody can read, and the copy's digest and
-/// Docker's signature are checked there. The folder is made again for each try, and removed after an
+/// `folder`, which only administrators can write to, and the copy's digest and Docker's signature are
+/// checked there. The folder is administrators' alone until the copy is checked (on a Mac, its
+/// digest), then everybody can read it. It is made again for each try, and removed after an
 /// install. After an installer that failed it stays, because the person is given the copy to finish
 /// with (`finish_by_hand`); the next update removes it.
 struct Installer {
@@ -325,17 +326,21 @@ const WINDOWS_COPY: &str = "Docker Desktop Installer.exe";
 /// Who signs Docker's Windows installer, as its certificate's subject says it.
 const WINDOWS_SIGNER: [&str; 2] = ["CN=Docker Inc", "O=Docker Inc"];
 
-/// Who can do what with the folder of the administrator's copy on Windows: administrators own it,
-/// they and Windows itself have full control, everybody else reads and runs, and nothing is taken
-/// from the folder above. In Windows' security descriptor language.
+/// Who can do what with the folder of the administrator's copy on Windows while the copy is made and
+/// checked: administrators own it, they and Windows itself have full control, nobody else has any,
+/// and nothing is taken from the folder above. In Windows' security descriptor language.
 #[cfg_attr(not(target_os = "windows"), allow(dead_code))]
-const WINDOWS_FOLDER_ACCESS: &str =
-    "O:BAG:BAD:PAI(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;0x1200a9;;;BU)";
+const WINDOWS_FOLDER_ACCESS: &str = "O:BAG:BAD:PAI(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)";
+
+/// The same for the checked copy and then its folder: everybody else can also read and run them.
+#[cfg_attr(not(target_os = "windows"), allow(dead_code))]
+const WINDOWS_CHECKED_ACCESS: &str = "O:BAD:PAI(A;;FA;;;SY)(A;;FA;;;BA)(A;;0x1200a9;;;BU)";
 
 /// The script that runs as an administrator on Windows: copy the installer (`Installer`), check the
-/// copy's digest and that its signature is valid and `signer`'s, and exit `NOT_CHECKED` with the
-/// folder removed when anything there fails. Then start the copy with `arguments`, wait, and exit
-/// with its exit code; with no arguments, only leave the copy for the person to open.
+/// copy's digest and that its signature is valid and `signer`'s, let everybody read it, and exit
+/// `NOT_CHECKED` with the folder removed when anything there fails. Then start the copy with
+/// `arguments`, wait, and exit with its exit code; with no arguments, only leave the copy for the
+/// person to open.
 ///
 /// PowerShell loads its own modules only.
 #[cfg_attr(not(target_os = "windows"), allow(dead_code))]
@@ -361,6 +366,12 @@ try {{
   $signer = @($signature.SignerCertificate.Subject -split ',' | ForEach-Object {{ $_.Trim() }})
   if ($signature.Status -ne 'Valid') {{ throw 'signature' }}
   if ($signer -cnotcontains '{name}' -or $signer -cnotcontains '{organization}') {{ throw 'signer' }}
+  $access = New-Object System.Security.AccessControl.FileSecurity
+  $access.SetSecurityDescriptorSddlForm('{WINDOWS_CHECKED_ACCESS}', 'Owner, Access')
+  [System.IO.File]::SetAccessControl($copy, $access)
+  $access = New-Object System.Security.AccessControl.DirectorySecurity
+  $access.SetSecurityDescriptorSddlForm('{WINDOWS_CHECKED_ACCESS}', 'Owner, Access')
+  [System.IO.Directory]::SetAccessControl($folder, $access)
 }} catch {{
   Remove-Item -LiteralPath $folder -Recurse -Force -ErrorAction SilentlyContinue
   exit {NOT_CHECKED}
@@ -920,7 +931,7 @@ fn mac_install_script(installer: &Installer, user: Option<&str>) -> String {
         .collect();
     crate::install::checked_copy_script(
         &format!(
-            "folder={}; /bin/rm -rf \"$folder\"; /bin/mkdir -m 755 \"$folder\"",
+            "folder={}; /bin/rm -rf \"$folder\"; /bin/mkdir -m 700 \"$folder\"",
             crate::install::shell_arg(&installer.folder)
         ),
         &installer.downloaded,
@@ -931,7 +942,7 @@ fn mac_install_script(installer: &Installer, user: Option<&str>) -> String {
             "app=\"$folder/mounted/Docker.app\"; \
              trap '/usr/bin/hdiutil detach -force -quiet \"$folder/mounted\"; \
              /bin/rm -rf \"$folder\"' EXIT; \
-             /bin/chmod 644 \"$folder/{MAC_COPY}\" && /bin/mkdir \"$folder/mounted\" || exit 1; \
+             /bin/chmod 644 \"$folder/{MAC_COPY}\" && /bin/chmod 755 \"$folder\" && /bin/mkdir \"$folder/mounted\" || exit 1; \
              /usr/bin/hdiutil attach -quiet -nobrowse -readonly -noautoopen \
              -mountpoint \"$folder/mounted\" \"$folder/{MAC_COPY}\" || exit 1; \
              /usr/bin/codesign --verify --deep --strict '-R=anchor apple generic and \
@@ -1735,8 +1746,8 @@ Internal requirements count=1 size=180
 
     /// Docker's update on a Mac, with the real script run by the real shell as the ordinary user.
     /// The administrator clause is taken off, so nothing asks for a password; `hdiutil` and
-    /// `codesign` are scripts; and the "disk image" is the installer itself, a script that writes
-    /// down that it ran.
+    /// `codesign` are scripts; `shasum` is the real one, after the folder's permissions are written
+    /// down; and the "disk image" is the installer itself, a script that writes down that it ran.
     #[cfg(unix)]
     struct OnAMac {
         root: PathBuf,
@@ -1773,6 +1784,12 @@ esac
             std::fs::write(
                 root.join("codesign"),
                 "for app; do :; done\ngrep -q 'signed by Docker' \"$app/Contents/MacOS/install\"\n",
+            )
+            .unwrap();
+            std::fs::write(
+                root.join("shasum"),
+                "here=$(dirname \"$0\")\nls -ld \"$here/administrators' copy\" > \"$here/while-checked\"\n\
+                 exec /usr/bin/shasum \"$@\"\n",
             )
             .unwrap();
             let mut mac = Self {
@@ -1868,6 +1885,7 @@ esac
                     .arg("-c")
                     .arg(
                         command
+                            .replace("/usr/bin/shasum", &tool("shasum"))
                             .replace("/usr/bin/hdiutil", &tool("hdiutil"))
                             .replace("/usr/bin/codesign", &tool("codesign")),
                     )
@@ -1952,6 +1970,22 @@ esac
         assert!(ended.is_err());
         assert_eq!(opened, None);
         assert_eq!(left, [""; 0]);
+    }
+
+    /// The copy's folder is the administrator's alone until the copy is checked. The person can read
+    /// both after it, to open the copy.
+    #[test]
+    #[cfg(unix)]
+    fn the_docker_installers_copy_can_be_read_once_it_is_checked() {
+        use std::os::unix::fs::PermissionsExt as _;
+        let mut mac = OnAMac::new("docker-readable", "signed by Docker", 3);
+        assert!(matches!(mac.install(&mut |_| {}), Installed::Failed(_)));
+        let while_checked = std::fs::read_to_string(mac.root.join("while-checked")).unwrap();
+        assert_eq!(&while_checked[..10], "drwx------");
+        let mode = |path: &Path| std::fs::metadata(path).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode(&mac.installer.folder), 0o755);
+        assert_eq!(mode(&mac.installer.copy()), 0o644);
+        let _ = std::fs::remove_dir_all(&mac.root);
     }
 
     /// An installer that fails is opened for the person from the checked copy, and only when that
@@ -2300,6 +2334,21 @@ esac
             digest_of_file(&installer.copy()),
             Some(installer.sha256.clone())
         );
+        // Everybody can read and run the copy that is left, and change neither it nor its folder.
+        for path in [&installer.copy(), &installer.folder] {
+            let access = powershell_with_path(
+                "(Get-Acl -LiteralPath $env:OPENBOT_VERIFY_PATH).Sddl",
+                VERIFY_PATH,
+                path,
+            )
+            .output()
+            .unwrap();
+            let access = String::from_utf8_lossy(&access.stdout).into_owned();
+            assert!(access.contains("O:BA"), "{access}");
+            assert!(access.contains("D:P"), "{access}");
+            assert!(access.contains("(A;;0x1200a9;;;BU)"), "{access}");
+            assert_eq!(access.matches("(A;").count(), 3, "{access}");
+        }
         assert_eq!(ran(Some(&["/c", "exit 0"])), Some(0));
         assert!(!installer.folder.exists());
         assert_eq!(ran(None), Some(0));
