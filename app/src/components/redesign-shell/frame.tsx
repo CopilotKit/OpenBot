@@ -65,7 +65,7 @@ function Shell() {
       {overlay ? (
         <button
           aria-label="Close navigation"
-          className="shell-scrim"
+          className="fixed inset-0 z-39 bg-black/10 supports-backdrop-filter:backdrop-blur-xs"
           onClick={() => shell.setRailsOpen(false)}
           tabIndex={-1}
           type="button"
