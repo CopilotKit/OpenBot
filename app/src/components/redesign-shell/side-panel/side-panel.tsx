@@ -46,8 +46,17 @@ const BODY_ID = "side-panel-body";
 const PANEL_ID = "side-panel";
 
 export type SidePanel = {
-  /** Open `content` as the panel `place`, titled `label`. Opening a panel on the way back unwinds to it. */
-  open: (place: PanelPlace, label: string, content: ReactNode) => void;
+  /**
+   * Open `content` as the panel `place`, titled `label`. Opening a panel on the way back unwinds to it.
+   * `actions` are the panel's own controls, drawn in its head just before Close and kept with it on
+   * the way back.
+   */
+  open: (
+    place: PanelPlace,
+    label: string,
+    content: ReactNode,
+    options?: PanelOptions,
+  ) => void;
   /** Go back to the panel this one was opened from. */
   back: () => void;
   /** Close the panel. `focus: false` leaves focus where it is (a shortcut that moves on anyway). */
@@ -65,7 +74,17 @@ export function useSidePanel(): SidePanel {
   return panel;
 }
 
-type Shown = { place: PanelPlace; label: string; content: ReactNode };
+export type PanelOptions = {
+  /** The panel's own controls, in its head just before Close. */
+  actions?: ReactNode;
+  fullScreen?: boolean;
+  phoneHeader?: ReactNode;
+  phoneFooter?: ReactNode;
+};
+
+type Drawn = { content: ReactNode; actions?: ReactNode };
+
+type Shown = Drawn & { place: PanelPlace; label: string };
 
 type HostState = {
   compact: boolean;
@@ -115,8 +134,8 @@ const visible = (
 export function SidePanelProvider({ children }: { children: ReactNode }) {
   const shell = useShell();
   const path = useRef(new PanelPath()).current;
-  // The content of each panel on the way back, so Back can draw it again.
-  const contents = useRef(new WeakMap<PanelFrame, ReactNode>()).current;
+  // The content and actions of each panel on the way back, so Back can draw it again.
+  const contents = useRef(new WeakMap<PanelFrame, Drawn>()).current;
   const [shown, setShown] = useState<Shown | null>(null);
   const [width, setWidth] = useState<number | null>(null);
   const [backLabel, setBackLabel] = useState<string | null>(null);
@@ -151,7 +170,8 @@ export function SidePanelProvider({ children }: { children: ReactNode }) {
       top: bodyRef.current?.scrollTop ?? 0,
       focus,
     });
-    if (frame) contents.set(frame, now.content);
+    if (frame)
+      contents.set(frame, { content: now.content, actions: now.actions });
     return frame;
   }, [clicked, contents, path]);
 
@@ -171,10 +191,15 @@ export function SidePanelProvider({ children }: { children: ReactNode }) {
   );
 
   const open = useCallback(
-    (place: PanelPlace, label: string, content: ReactNode) => {
+    (
+      place: PanelPlace,
+      label: string,
+      content: ReactNode,
+      options?: PanelOptions,
+    ) => {
       const source = capture();
       const frame = path.visit(place, source);
-      show({ place, label, content }, frame);
+      show({ place, label, content, actions: options?.actions }, frame);
     },
     [capture, path, show],
   );
@@ -190,7 +215,10 @@ export function SidePanelProvider({ children }: { children: ReactNode }) {
       label,
       ...place
     } = frame;
-    show({ place, label, content: contents.get(frame) ?? null }, frame);
+    show(
+      { place, label, ...(contents.get(frame) ?? { content: null }) },
+      frame,
+    );
   }, [contents, path, show]);
 
   const close = useCallback(
@@ -354,6 +382,7 @@ function PanelHead({ compact = false }: { compact?: boolean }) {
         </Tooltip>
       ) : null}
       {compact ? <SheetTitle {...titleProps} /> : <h2 {...titleProps} />}
+      {host.shown.actions}
       <Tooltip>
         <TooltipTrigger
           render={
