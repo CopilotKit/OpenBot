@@ -122,6 +122,8 @@ export function redesignStylesheet() {
   --soft: var(--muted-foreground);
   --rail: var(--sidebar);
   --enabled: var(--primary);
+  --alert: var(--destructive);
+  --page-danger: var(--destructive);
   --composer-face: var(--card);
   --glass-base: var(--popover);
   --glass-light: transparent;

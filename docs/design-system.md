@@ -147,7 +147,9 @@ changed in `tokens/src/scheme.ts` and written out with `bun run tokens:generate`
   our `success`, `warning`, `in-progress`, the lit top edge (`border-lit`), the line width (`--hairline`) and the empty-state pattern's color. A new token needs agreeing first, a light and a dark
   value, and one meaning.
 - **The new design adds its own, in `tokens/src/redesign.ts`:** `soft`, `rail`, `enabled` (a switch
-  that is on), the glass (`glass-base`, `glass-light`, `glass-edge`, `draft-edge`,
+  that is on), `alert` (Delete and other destructive actions in a menu or row, and a field's error;
+  the design's orange-red, read as `destructive` outside it), `page-danger` (a settings page's
+  filled Delete button and its fields' errors), the glass (`glass-base`, `glass-light`, `glass-edge`, `draft-edge`,
   `composer-face`, `float-tint`, `float-rim`, `saturation`), a settings page's fills (`page-active`
   for the chosen row, `page-pale`, `page-line` between rows, `page-field` for a field's edge), a
   switch's thumb (`switch-thumb`), the dimming behind the side panel and the search menu
