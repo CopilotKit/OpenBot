@@ -470,6 +470,8 @@ export const deploymentKeys = {
     ["deployment", "bot-admin", organizationId ?? null] as const,
   redesign: (organizationId: string | undefined) =>
     ["deployment", "redesign", organizationId ?? null] as const,
+  sharedConversationAttachments: () =>
+    ["deployment", "shared-conversation-attachments"] as const,
   desktopSignIns: () => ["deployment", "desktop-sign-ins"] as const,
   servedPage: () => ["deployment", "served-page"] as const,
   compatibility: (app: CompatibleApp) =>
@@ -630,6 +632,32 @@ export function redesignQueryOptions() {
  */
 export function useRedesign(): boolean {
   return useQuery(redesignQueryOptions()).data === true;
+}
+
+/**
+ * Whether a person's message in a shared conversation carries files (`sharedConversationAttachments`
+ * on getDeployment): sendConversationMessage takes `attachmentIds` there. The server's, not the
+ * person's, and it changes when the server is upgraded, so it is read again as the attachment limits
+ * are. Absent is no: an older server sends such a message as its text alone and refuses the ids.
+ */
+export function sharedConversationAttachmentsQueryOptions() {
+  return queryOptions({
+    queryKey: deploymentKeys.sharedConversationAttachments(),
+    staleTime: 60_000,
+    refetchOnWindowFocus: true,
+    queryFn: async ({ signal }): Promise<boolean> =>
+      (
+        await readDeployment({
+          signal,
+          fallback: "Couldn't load what OpenBot offers you.",
+        })
+      ).sharedConversationAttachments === true,
+  });
+}
+
+/** Whether a shared conversation takes a person's files: true only once the server has said so. */
+export function useSharedConversationAttachments(): boolean {
+  return useQuery(sharedConversationAttachmentsQueryOptions()).data === true;
 }
 
 /**

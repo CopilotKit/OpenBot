@@ -219,13 +219,18 @@ none.
   can name several Bots in one message. A message that names no Bot is for the people, unless you're
   alone in it with one Bot: then that Bot answers.
 - **Mentioning a person.** The same @ list has the people in the conversation. Naming someone tells
-  them about the message.
+  them about the message. In OpenBot's new look, the box says **Message the group** once someone
+  else is in it, and **@** beside **+** at its foot (**Mention someone**, in the **+** menu too)
+  opens the list, people first, then Bots.
 - **Attaching files.** Attach files to your message as in a conversation of your own, up to 8 at a
   time, with the same size limits and checks. They go with your message for everyone in the
   conversation to open, and are listed in its **Files and links**. Each Bot your message names reads
   them as your files; a message that names no Bot shares them with the people only. As in Slack and
   Microsoft Teams, someone who leaves or is taken out can't open them any more, nor any link to them
-  they kept.
+  they kept. In the new look each file shows under its message as a row: press it to view the file,
+  or the arrow beside it to download it. Where your OpenBot doesn't take files in shared
+  conversations yet, **+** says so in place of **Attach a file**, and a file dropped on the box is
+  turned away with the same reason.
 - **Unread.** When someone else writes in a shared conversation, a person or a Bot, its name turns
   bold in everyone else's conversation list until they open it, as a channel does in Slack. Your own
   message never makes it bold, whichever device you write from. A message from a person only turns
@@ -238,7 +243,10 @@ none.
   Bot draws (a chart, a card, a picture, a file it sends) shows for everyone, as it does in a
   conversation of your own, while it is drawn and after you come back to the conversation. The same
   goes for a group. The header shows who has the conversation open, and a line above the box says
-  who is typing.
+  who is typing. In the new look, each person's messages are headed with their initials and name,
+  once for each run of their messages, and yours sit on the right. While a Bot works for someone
+  else, a line above the box says so (**Courier is answering Ana**, say). An empty shared
+  conversation shows its Bots and says **Use @ to ask a Bot in this group.**
 - **Stopping, answering, approving.** Only the person who asked a Bot can stop it, answer its
   question or decide what it asks to do. Everyone else sees that it is waiting, and on whom, as in
   Claude in Slack and Microsoft Teams. To stop it, press **Stop** on its reply, or **Cancel** while it
@@ -267,7 +275,8 @@ none.
   taken out loses the conversation at once. The conversation says who added or took out whom, and
   who left, in a short line between the messages.
 - **If you lose access.** When someone takes you out, or the conversation is deleted, it says you no
-  longer have access. To get back in, ask someone in it to add you again.
+  longer have access, at once, even in the middle of a Bot's reply: the reply stops arriving. To get
+  back in, ask someone in it to add you again.
 - **On OpenBot Mobile.** The phone has shared conversations too, for the same people. They're in
   **Chats** with your other chats, and on a Bot's page under **Chats**. Open one to read it as it's
   written: each message shows who wrote it, the faces at the top right show who else has it open,

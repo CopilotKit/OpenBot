@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { cn } from "@/lib/utils";
 
 /**
  * The two columns every conversation is drawn in, one Bot or several: the transcript's, and the
@@ -32,10 +33,20 @@ export const transcriptColumn = "mx-auto w-full max-w-3xl px-4";
  *
  * `composer-column` is the hook skins restyle it by (`skins.css`, and OpenDuet's and OpenDots' own).
  */
-export function ComposerColumn({ children }: { children: ReactNode }) {
+export function ComposerColumn({
+  children,
+  className,
+}: {
+  children: ReactNode;
+  /** A screen's own width for the column, such as the new design's shared conversation. */
+  className?: string;
+}) {
   return (
     <div
-      className="mx-auto w-full max-w-[calc(var(--container-3xl)+2rem)] shrink-0 px-4 pb-4"
+      className={cn(
+        "mx-auto w-full max-w-[calc(var(--container-3xl)+2rem)] shrink-0 px-4 pb-4",
+        className,
+      )}
       data-slot="composer-column"
     >
       {children}
