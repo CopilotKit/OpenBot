@@ -354,6 +354,15 @@ getDeployment, and each part that needs the server shows only where its own capa
   dismisses with Undo. It never starts work, answers, approves, sends, deletes or takes over.
 - **Nothing is dragged with a library.** Reordering is a grip (gesture handler and Reanimated), and every move is also
   a menu item (Move up, Move down, Move to group) for a screen reader and for anyone who doesn't drag.
+- **Appearance is the device's.** Account's Appearance (Light, Dark, System, the platform's segmented control) is kept
+  in the phone's secure store and drawn through `Uniwind.setTheme`, which also sets React Native's colour scheme, so
+  the native chrome follows (`mobile/src/use-appearance.ts`, its rule in `mobile/src/appearance.ts`, held to the web
+  app's `app/src/lib/theme.ts` by `mobile/tests/appearance.test.ts`). It is drawn only where this OpenBot offers the
+  new design; elsewhere the phone follows the system, as today. Help (`mobile/app/help.tsx`) holds Ask a Bot,
+  Get the desktop app (OpenBot Cloud only, as the web app's Help) and About.
+- **A new Bot starts with no apps.** New Bot and Duplicate send `connectedApps: "none"` in the one create
+  (`mobile/src/new-bot-apps.ts`), only to a server that answers `redesign`, since createBot's body is closed. The
+  person gives apps afterwards on the Bot's page; the phone never takes one back.
 - Each new part is in the development gallery (`/gallery`): Home, Account rows, Bots tab (new design), Subthreads in
   the new design, Main chat (new design), Decision dock, Inbox, and Shared, new design.
 

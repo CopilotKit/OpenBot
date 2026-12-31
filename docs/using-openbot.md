@@ -1980,7 +1980,7 @@ Where your OpenBot offers the new design, OpenBot Mobile shows it too. Without i
 Tasks was, and its badge counts what needs you (99+ past 99). Every link and notification that opened Tasks or Chats
 opens the same tab under its new name. Each tab's header starts with **Home**: OpenBot's orb and one message box, with
 the Bot it goes to inside it. Tap the Bot to pick another; Send takes that Bot's colour, and your message goes to your
-chat with it. Home remembers the Bot you last sent to. **Account** has the same rows as before.
+chat with it. Home remembers the Bot you last sent to. **Account** adds **Appearance** and **Help** under Preferences (below).
 
 **Your Bots, in your own order.** The Bots tab lists your Bots in your order, with your groups and pins. Nobody else
 sees it, and changing it changes nothing about a Bot, its chats or who can use it.
@@ -2027,10 +2027,32 @@ notification opens Inbox on the row it's about, or says if it was already answer
 
 **Shared conversations** show who is in them as faces: a person is a circle with their initials, a Bot its orb. Tap
 the names at the top for the people and Bots in it: **Add someone** or **Add a Bot**, **Leave** on your own row, and
-removing someone (for the person who started it) each ask first. Where a Bot is driving, **Take over** works as in
+removing someone (for the conversation's owner) each ask first. Where a Bot is driving, **Take over** works as in
 your own subthreads; if two people press it at once, one gets it and the other sees "Someone else is driving". Where
 your OpenBot takes files in shared conversations, everyone sees the ones on your message. Taken out of a conversation,
 your phone stops showing it at once, even mid-reply.
+
+In **People in this conversation**, the person who owns a shared conversation sees "Owner" under their name. If you
+own it, each person in it has **Make owner** beside their name. Tap it, then **Make owner** again to confirm, and they
+own it from then on: they decide who is in the conversation, and you stay in it like anyone else, so you can now leave
+it. The sheet says who the owner is now, and everyone in the conversation sees a line saying who made whom the owner.
+Someone who hasn't signed in yet, or who can only read the conversation, can't be made the owner. If your OpenBot
+refuses (say someone else made a change first), the sheet says why in OpenBot's own words.
+
+**Appearance** is the first row under Preferences on **Account**. Pick **Light**, **Dark** or **System** beside it.
+System follows your phone's own light or dark setting, and is where everybody starts. Your choice changes the whole
+app at once, its bars and menus included, and stays the same the next time you open it. It applies to this device
+only: OpenBot on your computer, and on your other phones, keeps its own.
+
+**Help** is the last row under Preferences. It opens a page with:
+
+- **Ask a Bot**, which opens Home. Ask any of your Bots how to do something in OpenBot. Your Bots know every screen and
+  OpenBot's docs, and can walk you through it or do it for you.
+- **Get the desktop app**, on OpenBot Cloud, which opens the download page for Mac and Windows in your browser.
+- **About**, which says which OpenBot Mobile you have and which OpenBot you're signed in to. Press and hold to copy it
+  into a bug report.
+
+To report a problem, use **Report a problem** on Account.
 
 ## Suspend a member, or sign them out of their devices
 
