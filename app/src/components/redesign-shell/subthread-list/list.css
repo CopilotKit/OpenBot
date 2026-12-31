@@ -1,3 +1,5 @@
+/* biome-ignore-all lint/style/noDescendingSpecificity: each rule is scoped by its own part (the list, a row, the toast, the Bot picker), so a later rule ending in a shared `.icon` or `button` never meets the earlier one; as app/src/styles.css, which biome.json exempts. */
+
 /*
  * The subthread list. Drawn only under <html data-redesign>. Sizes are the design's measured ones;
  * every colour, corner, shadow and type size is the new design's token (app/src/redesign.css), and a
@@ -754,9 +756,15 @@
   }
 }
 
-:is(#topicList, #phoneTopics) [data-reordering],
-:is(#topicList, #phoneTopics) [data-reordering] * {
-  cursor: grabbing !important;
+/*
+ * While a pin is held its section shows the closed hand throughout: above every cursor its rows set
+ * themselves (the grip's, a pinned row's), by naming the most specific of them in the `:is()`.
+ */
+:is(#topicList, #phoneTopics) .chatRows[data-reordering],
+:is(#topicList, #phoneTopics)
+  .chatRows[data-reordering]
+  :is(*, .railItem:has(.pin-grip) [data-topic][data-ref]) {
+  cursor: grabbing;
   user-select: none;
   -webkit-user-select: none;
 }

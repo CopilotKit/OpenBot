@@ -627,11 +627,17 @@ describe.skipIf(!asked)("the new design's subthread list", () => {
 
         // Choose Atlas: its list is read, its tools sit above it, and the head's button goes.
         await title.click();
-        await page.locator('[data-bot-choice="bot_atlas"]').click();
+        const atlas = page.locator('[data-bot-choice="bot_atlas"]');
+        await atlas.waitFor();
+        // The dialog's classes are compiled once it is drawn, as the toast's are above.
+        await style(page);
+        await still(page);
+        await atlas.click();
         await expectSettled(() => reads(page)).toContainEqual({
           botId: "bot_atlas",
           archived: "false",
           driver: "person",
+          limit: "50",
         });
         await panel.locator("#phoneTopics [data-bot-chat]").waitFor();
         await expectSettled(() =>
