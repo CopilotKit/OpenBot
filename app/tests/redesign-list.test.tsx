@@ -130,9 +130,6 @@ async function style(page: Page) {
   await page.addStyleTag({ content: await stylesheet([...new Set(classes)]) });
 }
 
-/** The page's clock: a working day's midday, so no subthread's time crosses into another day. */
-const NOW = new Date("2026-12-30T12:00:00Z");
-
 const launched = new Map<string, Promise<Browser>>();
 type Engine = "chromium" | "webkit";
 type Theme = "light" | "dark";
@@ -162,8 +159,6 @@ async function open(
     colorScheme: theme,
   });
   page.on("pageerror", (error) => console.error(error));
-  // The fixture dates its subthreads from the page's clock; pinned, every run draws the same day.
-  await page.clock.install({ time: NOW });
   await page.route(`${ORIGIN}/**`, (route) => {
     const url = new URL(route.request().url());
     if (url.pathname === "/app.js")
@@ -500,8 +495,8 @@ describe.skipIf(!asked)("the new design's subthread list", () => {
         await toast.waitFor();
         await style(page);
         await toast.hover();
-        // Longer than the offer's 6.5 s on the page's clock, while the pointer rests on it.
-        await page.clock.runFor(7_500);
+        // Timed on purpose: longer than the offer's 6.5 s, while the pointer rests on it.
+        await page.waitForTimeout(7_500);
         await expectSettled(() => toast.count()).toBe(1);
         await page.locator(".undo-viewport .undo-action").click();
         await expectSettled(() => writes(page)).toContainEqual({

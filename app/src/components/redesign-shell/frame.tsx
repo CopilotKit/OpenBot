@@ -8,11 +8,6 @@ import { LicenceBanner } from "@/components/layout/licence-banner";
 import { PageArrival } from "@/components/layout/page-arrival";
 import { PlanBanner } from "@/components/layout/plan-banner";
 import { SelfHostBanner } from "@/components/layout/self-host-banner";
-import {
-  PhoneShell,
-  pinSwipeAction,
-  SwipeRow,
-} from "@/components/redesign-phone";
 import { SupportSessionBanner } from "@/components/layout/support-session-banner";
 import { UpdateBanner } from "@/components/layout/update-banner";
 import { BillingBanner } from "@/components/licence/billing-bar";
@@ -20,6 +15,11 @@ import { MovedAppsBanner } from "@/components/moves/moved-apps-notice";
 import { MovedBotKeysBanner } from "@/components/moves/moved-bot-keys-notice";
 import { MovedElsewhereBanner } from "@/components/moves/moved-elsewhere-banner";
 import { LeftOrganizationBanner } from "@/components/organizations/left-organization-banner";
+import {
+  PhoneShell,
+  pinSwipeAction,
+  SwipeRow,
+} from "@/components/redesign-phone";
 import { KeptStateProvider } from "@/lib/kept-state";
 import { BotRail } from "./bot-rail/bot-rail";
 import { RailsToggle, useShellHotkeys } from "./rails-toggle";

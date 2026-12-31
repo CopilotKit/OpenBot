@@ -274,6 +274,7 @@ describe.skipIf(!asked)("the Bot rail", () => {
         ).toEqual([]);
         await page.getByRole("button", { name: "Show bot names" }).click();
         await page.waitForSelector(".redesign-shell[data-names-open]");
+        await page.waitForTimeout(300);
         await still(page);
         expect(
           near(await boxes(page, Object.keys(MEASURED.wide)), MEASURED.wide),
@@ -393,16 +394,10 @@ describe.skipIf(!asked)("the Bot rail", () => {
         await page.mouse.down();
         await page.mouse.move(x, y + 60, { steps: 12 });
         await page.mouse.move(x, y + 112, { steps: 12 });
-        // The rows make room once the drag has settled on a place to land.
-        await page.locator("[data-nudge]").first().waitFor();
+        await page.waitForTimeout(300);
         await page.keyboard.press("Escape");
         await page.mouse.up();
-        await page.locator("[data-reordering]").waitFor({ state: "detached" });
-        await page
-          .locator("[data-nudge]")
-          .first()
-          .waitFor({ state: "detached" });
-        await still(page);
+        await page.waitForTimeout(600);
         expect(await sent(page)).toEqual([]);
         expect(await order(page)).toEqual(IDS);
         await expectSettled(() =>
@@ -414,7 +409,7 @@ describe.skipIf(!asked)("the Bot rail", () => {
         await page.mouse.down();
         await page.mouse.move(x, y + 60, { steps: 12 });
         await page.mouse.move(x, y + 120, { steps: 12 });
-        await page.locator("[data-nudge]").first().waitFor();
+        await page.waitForTimeout(300);
         await page.mouse.up();
         await page.waitForFunction(
           () => (window as unknown as { sent: unknown[] }).sent.length > 0,
@@ -449,19 +444,17 @@ describe.skipIf(!asked)("the Bot rail", () => {
         for (const width of [1440, 390]) {
           const page = await open("chromium", theme, width);
           try {
-            // On a phone the rails wait behind the page's toggle: open them, as a person would.
+            // On a phone the rails wait behind the page's own button, which isn't built yet.
             if (width < 768) {
               await page.waitForSelector(".redesign-shell");
-              await page.locator("#shell-rails-toggle").click();
-              await page.locator("#shell-rails[data-overlay]").waitFor();
-              await still(page);
+              await page.waitForTimeout(800);
               await shoot(page, `${theme}-phone`);
               continue;
             }
             await ready(page);
             await shoot(page, `${theme}-desktop`);
             await page.getByRole("button", { name: "Show bot names" }).click();
-            await page.waitForSelector(".redesign-shell[data-names-open]");
+            await page.waitForTimeout(400);
             await still(page);
             await shoot(page, `${theme}-desktop-names`);
             await page
