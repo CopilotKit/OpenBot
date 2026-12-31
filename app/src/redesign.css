@@ -27,6 +27,8 @@
   --soft: var(--muted-foreground);
   --rail: var(--sidebar);
   --enabled: var(--primary);
+  --alert: var(--destructive);
+  --page-danger: var(--destructive);
   --composer-face: var(--card);
   --glass-base: var(--popover);
   --glass-light: transparent;
@@ -75,6 +77,8 @@
   --soft: #696B73;
   --rail: #F8F9FA;
   --enabled: #515DCE;
+  --alert: oklch(0.477 0.143 44);
+  --page-danger: #B22636;
   --composer-face: #FFFFFF;
   --glass-base: #FFFFFF;
   --glass-light: #FFFFFFDE;
@@ -127,6 +131,8 @@
   --soft: #A4A4A5;
   --rail: #111114;
   --enabled: #6976DB;
+  --alert: oklch(0.783 0.156 60.7);
+  --page-danger: #FF98A4;
   --composer-face: #262626;
   --glass-base: #242428;
   --glass-light: #FFFFFF19;
@@ -846,6 +852,8 @@
   --color-soft: var(--soft);
   --color-rail: var(--rail);
   --color-enabled: var(--enabled);
+  --color-alert: var(--alert);
+  --color-page-danger: var(--page-danger);
   --color-composer-face: var(--composer-face);
   --color-glass-base: var(--glass-base);
   --color-glass-light: var(--glass-light);
