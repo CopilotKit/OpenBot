@@ -132,6 +132,7 @@ export default function RoutineScreen() {
           <View className="items-center gap-3">
             <BotOrb
               seed={bot?.avatarSeed || routine.botId}
+              finish={bot?.finish}
               name={bot?.name ?? "Bot"}
               size={64}
             />

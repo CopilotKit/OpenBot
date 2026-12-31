@@ -750,6 +750,11 @@ export function settingsAsk(
           reopen: "reopen a task",
           retry: "try a task again",
           stop: "stop a task",
+          // The Inbox's own actions, as its buttons and the tool's card say them.
+          dismiss: "dismiss something from review",
+          restore: "bring something back to review",
+          put_off_request: "save a request for Later",
+          bring_back_request: "bring a request back from Later",
         }[String(asked)] ?? "change your Tasks list"
       );
     case "manage_morning_brief":
@@ -823,6 +828,18 @@ export function settingsAsk(
           remove_person: "take someone out of a group conversation",
           leave: "leave a group conversation",
         }[String(asked)] ?? "change your conversations"
+      );
+    // The new design's Bot rail, as its own menus say each change.
+    case "arrange_my_bots":
+      return (
+        {
+          move: "move a Bot in your Bots",
+          create_group: "make a group of your Bots",
+          rename_group: "rename a group of your Bots",
+          fold_group: "fold or unfold a group of your Bots",
+          move_group: "move a group of your Bots",
+          remove_group: "remove a group of your Bots",
+        }[String(asked)] ?? "arrange your Bots"
       );
     // A shared conversation's jobs, as its People list and its Bot lines say them.
     case "manage_shared_conversation":

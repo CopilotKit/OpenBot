@@ -10,6 +10,7 @@ import { DetailPanel } from "@/components/layout/detail-panel";
 import { PageRows, PageSection } from "@/components/layout/page-shell";
 import { StaggerItem } from "@/components/layout/stagger";
 import { PluginsPage } from "@/components/plugins/plugins-page";
+import { ByBotSection } from "@/components/settings/by-bot-section";
 import { LearningReview } from "@/components/settings/learning-review";
 import {
   LearningSharing,
@@ -45,6 +46,7 @@ import {
   loadFailure,
 } from "@/lib/load-failure";
 import { useManagePaths } from "@/lib/manage-paths";
+import { useRedesignDrawn } from "@/lib/redesign-drawn";
 import { removeSkillMutationOptions } from "@/lib/skills/mutations";
 import {
   type Skill,
@@ -88,6 +90,7 @@ export function SkillsSettingsPage({ creating }: { creating: boolean }) {
   const personal = paths.edition === "personal";
   const skillList = useQuery(skillListQueryOptions());
   const me = useQuery(currentUserQueryOptions());
+  const drawn = useRedesignDrawn();
   const browser = useQuery(browserStateQueryOptions());
   // Where the organization has no Learning: no Learning section, no learned skills, no teaching.
   const learning = useLearningOffered();
@@ -338,6 +341,22 @@ export function SkillsSettingsPage({ creating }: { creating: boolean }) {
                 </PageSection>
               ) : null}
               {workspace}
+              {/* The new design: each Bot with skills of its own, opening its Skills page. */}
+              {drawn && !query ? (
+                <ByBotSection
+                  count={(bot) =>
+                    (skillList.data ?? []).filter(
+                      (skill) =>
+                        skill.ownerUserId !== null &&
+                        skill.grantedTo.includes(bot.id),
+                    ).length
+                  }
+                  link={(bot) => ({
+                    to: "/bots/$agentId/skills",
+                    params: { agentId: bot.id },
+                  })}
+                />
+              ) : null}
             </>
           }
           heldAbove={heldAbove}

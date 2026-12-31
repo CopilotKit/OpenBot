@@ -513,7 +513,12 @@ function RosterRow({
         size="sm"
       >
         <ItemMedia>
-          <AbstractAvatar name={agent.name} seed={agent.avatarSeed} size={28} />
+          <AbstractAvatar
+            finish={agent.finish}
+            name={agent.name}
+            seed={agent.avatarSeed}
+            size={28}
+          />
         </ItemMedia>
         <ItemContent>
           <ItemTitle>{agent.name}</ItemTitle>
@@ -531,7 +536,12 @@ function RosterRow({
       size="sm"
     >
       <ItemMedia>
-        <AbstractAvatar name={agent.name} seed={agent.avatarSeed} size={28} />
+        <AbstractAvatar
+          finish={agent.finish}
+          name={agent.name}
+          seed={agent.avatarSeed}
+          size={28}
+        />
       </ItemMedia>
       <ItemContent>
         <ItemTitle>{agent.name}</ItemTitle>

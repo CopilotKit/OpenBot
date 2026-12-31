@@ -31,7 +31,7 @@ import {
 } from "@/lib/chief-of-staff/queries";
 import { loadFailure } from "@/lib/load-failure";
 import { relativeTime } from "@/lib/relative-time";
-import { useBotNames, useBotSeeds } from "./coverage-rows";
+import { useBotFinishes, useBotNames, useBotSeeds } from "./coverage-rows";
 import { HeldWhy } from "./held-why";
 
 const EVERY_BOT = "every";
@@ -49,6 +49,7 @@ export function ClosedSection({ enabled }: { enabled: boolean }) {
     enabled,
   });
   const seeds = useBotSeeds();
+  const finishes = useBotFinishes();
   const listed = useBotNames();
   const names = new Map([
     ...(listed ?? []),
@@ -107,6 +108,7 @@ export function ClosedSection({ enabled }: { enabled: boolean }) {
               {index > 0 ? <Separator /> : null}
               <ClosedRow
                 entry={entry}
+                finish={finishes?.get(entry.item.botId)}
                 name={names.get(entry.item.botId) ?? "A Bot"}
                 seed={seeds?.get(entry.item.botId) || entry.item.botId}
               />
@@ -121,10 +123,12 @@ export function ClosedSection({ enabled }: { enabled: boolean }) {
 /** One thing a Bot reported: whose, what, when it was closed, and raised or held back. */
 function ClosedRow({
   entry,
+  finish,
   name,
   seed,
 }: {
   entry: ClosedItem;
+  finish: string | null | undefined;
   name: string;
   seed: string;
 }) {
@@ -132,7 +136,7 @@ function ClosedRow({
   return (
     <Item data-outcome={entry.outcome} data-row="closed-row" size="sm">
       <ItemMedia>
-        <AbstractAvatar name={name} seed={seed} size={28} />
+        <AbstractAvatar finish={finish} name={name} seed={seed} size={28} />
       </ItemMedia>
       <ItemContent>
         {/* What was reported, whole: a sentence cut at a phone's width hides what it was. */}

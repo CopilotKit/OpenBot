@@ -1353,6 +1353,13 @@ export const ListTaskListEntriesQueryParams = zod.object({
     ),
 });
 
+export const listTaskListEntriesResponseDayTimeZoneRegExp = new RegExp(
+  "^[A-Za-z][A-Za-z0-9_+-]*(?:/[A-Za-z0-9_+-]+)*$",
+);
+
+export const listTaskListEntriesResponseDayTimeZoneMin = 1;
+export const listTaskListEntriesResponseDayTimeZoneMax = 64;
+
 export const listTaskListEntriesResponseEntriesItemRankMin = 1;
 
 export const listTaskListEntriesResponseEntriesItemBotsMin = 1;
@@ -1380,7 +1387,12 @@ export const ListTaskListEntriesResponse = zod.object({
         .date()
         .describe("Today, YYYY-MM-DD, in the person's time zone."),
       timeZone: zod
-        .string()
+        .stringFormat(
+          "iana-time-zone",
+          listTaskListEntriesResponseDayTimeZoneRegExp,
+        )
+        .min(listTaskListEntriesResponseDayTimeZoneMin)
+        .max(listTaskListEntriesResponseDayTimeZoneMax)
         .describe(
           "The IANA time zone the day is counted in, such as Europe/London.",
         ),
@@ -3574,6 +3586,13 @@ export const listTaskListHistoryResponseEntriesItemPausedRunOneIdRegExp =
   new RegExp("^[0-9a-f]{32}$");
 export const listTaskListHistoryResponseEntriesItemPausedRunOneStepsMin = 0;
 
+export const listTaskListHistoryResponseDayTimeZoneRegExp = new RegExp(
+  "^[A-Za-z][A-Za-z0-9_+-]*(?:/[A-Za-z0-9_+-]+)*$",
+);
+
+export const listTaskListHistoryResponseDayTimeZoneMin = 1;
+export const listTaskListHistoryResponseDayTimeZoneMax = 64;
+
 export const ListTaskListHistoryResponse = zod.object({
   entries: zod
     .array(
@@ -3866,7 +3885,12 @@ export const ListTaskListHistoryResponse = zod.object({
         .date()
         .describe("Today, YYYY-MM-DD, in the person's time zone."),
       timeZone: zod
-        .string()
+        .stringFormat(
+          "iana-time-zone",
+          listTaskListHistoryResponseDayTimeZoneRegExp,
+        )
+        .min(listTaskListHistoryResponseDayTimeZoneMin)
+        .max(listTaskListHistoryResponseDayTimeZoneMax)
         .describe(
           "The IANA time zone the day is counted in, such as Europe/London.",
         ),

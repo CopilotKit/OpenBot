@@ -201,6 +201,8 @@ test("New bot here makes a Bot, puts it in that folder, and hands it over", asyn
   expect(writes[0]?.body).toMatchObject({
     name: "Untitled bot",
     visibility: "private",
+    // None of the admin's own connected apps: they give it apps on its page.
+    connectedApps: "none",
   });
   // No model: it follows the default.
   expect(writes[0]?.body).not.toHaveProperty("defaultModel");

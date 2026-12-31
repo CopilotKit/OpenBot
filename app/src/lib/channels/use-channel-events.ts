@@ -155,6 +155,12 @@ export type ChannelActivityEvent = {
    */
   lastMessagePersonId?: string | null;
   /**
+   * How many messages have @mentioned this member since they last read the conversation, counting
+   * this one, as the list's `unreadMentions`. Sent only on a newest message that mentions them;
+   * absent on any other, and then the row keeps the count it has (the spread in `applyChannelEvent`).
+   */
+  unreadMentions?: number;
+  /**
    * True when `lastMessage` is a notice and not a message, as the list's `lastMessageIsNotice`. It is
    * about this event's line only: absent, the line is a message.
    */
@@ -210,7 +216,36 @@ export type ChannelActivityEvent = {
    * held is ignored. See `newerWork`.
    */
   workAt?: string;
+  /**
+   * Who drives a shared conversation now, sent to everybody in it when somebody takes it over, with
+   * `run` and, when a person drives it, `driverPersonId`. Absent on any other event.
+   */
+  driver?: string;
+  driverPersonId?: string;
+  run?: number;
 };
+
+/**
+ * Who drives a conversation, from a live event, onto its read: kept only when the event's run is at
+ * least the one held, as runs only go up, so an event that arrives late never puts back an older
+ * driver. Returns the read it was given when nothing changes.
+ */
+export function applyDriverFrame<
+  C extends { driver?: string; driverPersonId?: string; run?: number },
+>(channel: C | undefined, activity: ChannelActivityEvent): C | undefined {
+  if (!channel || activity.driver === undefined || activity.run === undefined)
+    return channel;
+  if (channel.run !== undefined && activity.run < channel.run) return channel;
+  const { driverPersonId: _held, ...rest } = channel;
+  return {
+    ...rest,
+    driver: activity.driver,
+    ...(activity.driverPersonId !== undefined
+      ? { driverPersonId: activity.driverPersonId }
+      : {}),
+    run: activity.run,
+  } as C;
+}
 
 /** The infinite query's cache, which holds pages rather than one array. */
 type ChannelCache = { pages: ChannelPage[]; pageParams: unknown[] };
@@ -1051,6 +1086,15 @@ export function useChannelEvents() {
             channelKeys.detail(activity.channelId),
             (channel: AgentChannel | undefined) =>
               applyChannelWork(channel, activity),
+          );
+        }
+
+        // Somebody took a shared conversation over: who drives it, on its read, at once.
+        if (activity.driver !== undefined) {
+          queryClient.setQueryData(
+            channelKeys.detail(activity.channelId),
+            (channel: AgentChannel | undefined) =>
+              applyDriverFrame(channel, activity),
           );
         }
 

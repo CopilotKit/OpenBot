@@ -1,0 +1,195 @@
+/*
+ * HOLDING A ROW: ITS OPTIONS, WITH A PREVIEW ON TOP (row-preview.tsx), and the options of any phone
+ * sheet. The design's values: prototype 3988, 491-492, 515-522 and 5359-5390; geometry `#desk`,
+ * scene `chatopts` (390 wide, 8px sides, 96% glass, 676px at most).
+ */
+
+:root[data-redesign] .phone-row-preview {
+  max-height: min(
+    87dvh,
+    676px,
+    calc(var(--visible-height, 100dvh) - var(--phone-top-area, 0px) - 16px)
+  );
+}
+
+/* The header: the Bot's orb and name, and where the subthread stands. */
+:root[data-redesign] .phone-preview-owner {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+  font-size: 15px;
+  font-weight: 560;
+  letter-spacing: normal;
+
+  & > .phone-preview-bot {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  & > :first-child {
+    flex: none;
+  }
+
+  & small {
+    flex: none;
+    margin: 0 6px 0 auto;
+    font-size: 13px;
+    font-weight: 440;
+    color: var(--muted-foreground);
+    white-space: nowrap;
+  }
+}
+
+:root[data-redesign] .phone-preview-close {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--foreground);
+
+  & svg {
+    width: 20px;
+    height: 20px;
+  }
+}
+
+/* An option: an icon and its words, 50px tall, the row's 12px sides inside the sheet's 8px. */
+:root[data-redesign] .phone-sheet-item {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 50px;
+  padding: 10px 12px;
+  border: 0;
+  border-radius: var(--radius);
+  background: transparent;
+  color: var(--foreground);
+  font-size: 15px;
+  text-align: left;
+  -webkit-tap-highlight-color: transparent;
+
+  & > svg:first-child {
+    flex: none;
+    width: 20px;
+    height: 20px;
+    color: currentColor;
+  }
+
+  & b {
+    display: block;
+    min-width: 0;
+    overflow: hidden;
+    font-size: 15px;
+    font-weight: 510;
+    line-height: 1.5;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  &:enabled:active {
+    background: var(--accent);
+  }
+
+  &[data-tone="danger"] {
+    color: var(--warning);
+  }
+}
+
+@media (hover: hover) {
+  :root[data-redesign] .phone-sheet-item:enabled:hover {
+    background: var(--accent);
+  }
+}
+
+:root[data-redesign] .phone-sheet-rule {
+  height: 1px;
+  margin: 6px 12px;
+  border: 0;
+  background: var(--border);
+}
+
+/* The preview: the subthread's title and latest words, and the arrow that opens it. */
+:root[data-redesign] .phone-preview-open {
+  align-items: flex-start;
+  padding-block: 8px 14px;
+
+  & > span {
+    display: block;
+    flex: 1;
+    min-width: 0;
+  }
+
+  & :is(b, em) {
+    display: -webkit-box;
+    overflow: hidden;
+    -webkit-box-orient: vertical;
+    line-height: 1.42;
+    overflow-wrap: anywhere;
+    white-space: normal;
+  }
+
+  & b {
+    font-size: 18px;
+    font-weight: 585;
+    letter-spacing: -0.025em;
+    -webkit-line-clamp: 2;
+  }
+
+  & em {
+    margin-top: 6px;
+    font-size: 15px;
+    font-style: normal;
+    font-weight: 425;
+    color: var(--muted-foreground);
+    -webkit-line-clamp: 3;
+  }
+
+  & > svg:last-child {
+    flex: none;
+    width: 19px;
+    height: 19px;
+    margin-top: 3px;
+    color: var(--muted-foreground);
+  }
+
+  /* The option after it. */
+  & + * {
+    margin-top: 6px;
+  }
+}
+
+/* A short window (a phone on its side): denser options, two lines of words. */
+@media (max-height: 470px) {
+  :root[data-redesign] .phone-sheet-item {
+    min-height: 44px;
+    padding-block: 6px;
+  }
+
+  /* The options' 6px reaches the preview too (prototype 5386 comes after 5368). */
+  :root[data-redesign] .phone-preview-open {
+    padding-block: 6px;
+
+    & em {
+      margin-top: 3px;
+      -webkit-line-clamp: 2;
+    }
+
+    & + * {
+      margin-top: 2px;
+    }
+  }
+
+  :root[data-redesign] .phone-sheet-rule {
+    margin-block: 4px;
+  }
+}

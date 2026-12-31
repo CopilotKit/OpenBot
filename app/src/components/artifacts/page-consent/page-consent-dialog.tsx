@@ -156,6 +156,7 @@ export function PageConsentDialog({
                     >
                       <span className="flex min-w-0 items-center gap-2">
                         <BotOrb
+                          finish={bot.finish}
                           name={bot.name}
                           seed={bot.avatarSeed}
                           size={16}
@@ -174,6 +175,7 @@ export function PageConsentDialog({
                           autoFocus
                           avatar={(one) => (
                             <BotOrb
+                              finish={one.finish}
                               name={one.name}
                               seed={one.avatarSeed}
                               size={20}
@@ -189,6 +191,7 @@ export function PageConsentDialog({
                                     label: madeIt.name,
                                     media: (
                                       <BotOrb
+                                        finish={madeIt.finish}
                                         name={madeIt.name}
                                         seed={madeIt.avatarSeed}
                                         size={20}

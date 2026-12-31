@@ -10,6 +10,7 @@ import {
 } from "react";
 import { BotOrb } from "@/components/agents/bot-orb";
 import type { ComposerMenuRow } from "@/components/channels/composer/message-options";
+import { useOpenedUnread } from "@/lib/channels/mark-read";
 import type { AgentChannel } from "@/lib/channels/queries";
 import { useMainChats } from "@/lib/deployment/queries";
 import { finishAttributes } from "@/lib/finish";
@@ -23,7 +24,6 @@ import {
 } from "@/lib/main-chat/driver";
 import { useWorkTags } from "@/lib/main-chat/live-work";
 import { useTakeOver } from "@/lib/main-chat/mutations";
-import { useOpenedUnread } from "@/lib/channels/mark-read";
 import {
   type ChatPlace,
   canTag,
@@ -45,6 +45,7 @@ import { DriverBar } from "./driver-bar";
 import { HandBackDialog } from "./hand-back-dialog";
 import { MainChatStack } from "./main-chat-stack";
 import { type ScopeBot, SendScopeLine } from "./send-scope-line";
+import { useHandBackBlockers } from "./use-hand-back-blockers";
 
 export type MainChatViewInput = {
   channel: AgentChannel;
@@ -59,8 +60,6 @@ export type MainChatViewInput = {
   waiting?: Waiting;
   computerStep?: boolean;
   inCall?: boolean;
-  queued?: number;
-  unsent?: boolean;
   /** Whether a job is open work (`shownWork`). Until the jobs list is wired, every tagged job is. */
   isOpen?: (jobId: string) => boolean;
   /** Whether a request was decided anywhere (the requests API). */
@@ -98,6 +97,11 @@ export type MainChatView = {
   finish?: string;
   /** The transcript's name: "Chat with {Bot}" or "Subthread, {title}". */
   transcriptLabel?: string;
+  /**
+   * A main chat with nothing said in it yet: the Bot's first view goes at the top (`FirstGreeting`),
+   * as the design's `mainHistory` draws `firstView` for a chat with no turns.
+   */
+  greets?: boolean;
 };
 
 const OFF: MainChatView = {};
@@ -133,8 +137,12 @@ export function mainChatProps({
   scope: _readBySend,
   onSent: _calledOnSend,
   taggable: _readByThePicker,
+  greets: _drawnByTheScreen,
   ...props
-}: MainChatView): Omit<MainChatView, "scope" | "onSent" | "taggable"> {
+}: MainChatView): Omit<
+  MainChatView,
+  "scope" | "onSent" | "taggable" | "greets"
+> {
   return props;
 }
 
@@ -161,6 +169,10 @@ export function useMainChatView(input: MainChatViewInput): MainChatView {
   const tags = useWorkTags(input.agent, input.channel.id, place !== null);
   const takeOver = useTakeOver(input.channel.id);
   const [handingBack, setHandingBack] = useState(false);
+  // What Hand back waits on and what it keeps, read from the conversation itself.
+  const handBack = useHandBackBlockers(input.channel.id, input.inCall === true);
+  // Read as the dialog opens: the box is behind it until it closes.
+  const [unsent, setUnsent] = useState(false);
   const [announcement, setAnnouncement] = useState("");
   const [tagged, setTagged] = useState<readonly string[]>([]);
   // Where the person left off, from the server's read of the conversation (`useOpenedUnread`).
@@ -246,6 +258,8 @@ export function useMainChatView(input: MainChatViewInput): MainChatView {
     id: place.lead,
     name: input.channel.name,
     seed: place.lead,
+    // Not in the person's list of Bots, so no record of a finish: drawn from its id.
+    finish: null,
   };
   const chat: DrivenChat = {
     main: place.kind === "main",
@@ -279,6 +293,7 @@ export function useMainChatView(input: MainChatViewInput): MainChatView {
     finish: finishAttributes(lead.seed, lead.finish)["data-finish"],
     transcriptLabel:
       place.kind === "main" ? `Chat with ${lead.name}` : `Subthread, ${title}`,
+    greets: place.kind === "main" && entries.length === 0,
     hiddenMessages: hidden,
     ...(divider && dividerAt
       ? { divider: { at: dividerAt, label: divider.label } }
@@ -301,15 +316,14 @@ export function useMainChatView(input: MainChatViewInput): MainChatView {
           <HandBackDialog
             botName={lead.name}
             computerStep={input.computerStep === true}
+            blocked={handBack.blocked}
             conversationId={input.channel.id}
-            inCall={input.inCall === true}
             onHandedBack={() =>
               setAnnouncement(`${lead.name} is driving this subthread.`)
             }
             onOpenChange={setHandingBack}
             open={handingBack}
-            queued={input.queued ?? 0}
-            unsent={input.unsent === true}
+            unsent={unsent}
             waiting={waiting}
           />
         ) : null}
@@ -341,8 +355,18 @@ export function useMainChatView(input: MainChatViewInput): MainChatView {
             {
               id: "hand-back",
               label: `Hand back to ${lead.name}`,
-              icon: <BotOrb name={lead.name} seed={lead.seed} size={20} />,
-              onSelect: () => setHandingBack(true),
+              icon: (
+                <BotOrb
+                  finish={lead.finish}
+                  name={lead.name}
+                  seed={lead.seed}
+                  size={20}
+                />
+              ),
+              onSelect: () => {
+                setUnsent(handBack.unsentNow());
+                setHandingBack(true);
+              },
             },
           ],
         }

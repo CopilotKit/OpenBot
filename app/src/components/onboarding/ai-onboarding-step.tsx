@@ -1,7 +1,7 @@
-import { WorkButton } from "@/components/licence/work-button";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import * as React from "react";
 import { IconPlus } from "@/components/icons";
+import { WorkButton } from "@/components/licence/work-button";
 import {
   ChooseConnection,
   ChooserCard,
@@ -34,6 +34,7 @@ import { useSetup } from "./setup-context";
 import { Stage } from "./stage";
 import {
   StepActions,
+  StepBack,
   StepContinue,
   StepHeading,
   StepReveal,
@@ -450,12 +451,9 @@ export function AiOnboardingStep({
               </Button>
             )}
             {(adding || changing || back) && (
-              <Button
-                onClick={adding || changing ? closeChooser : back}
-                variant="ghost"
-              >
-                Back
-              </Button>
+              <StepBack
+                onClick={() => (adding || changing ? closeChooser : back)?.()}
+              />
             )}
           </StepActions>
         )}

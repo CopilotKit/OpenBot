@@ -32,6 +32,7 @@ export function ConversationIntro({
     title?: string | null;
     roleDescription?: string | null;
     avatarSeed?: string | null;
+    finish?: string | null;
     visibility: "public" | "private";
   };
 }) {
@@ -49,6 +50,7 @@ export function ConversationIntro({
       <div className="relative isolate grid shrink-0 place-items-center">
         <div aria-hidden className="orb-pattern" />
         <BotOrb
+          finish={agent.finish}
           name={agent.name}
           seed={agent.avatarSeed || agent.id}
           size={96}

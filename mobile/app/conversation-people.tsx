@@ -43,9 +43,11 @@ import {
   personAddedLine,
   personName,
 } from "../src/shared-conversation/people-rules";
+import { RedesignedPeople } from "../src/shared-conversation/people-sheet";
 import { usePeopleSearch } from "../src/shared-conversation/use-people-search";
 import { sharedFailureSaid } from "../src/shared-conversation/words";
 import { useLoad } from "../src/use-load";
+import { useRedesign } from "../src/use-redesign";
 
 /** How big what leads a row is: the card's 32px tile. */
 const LEAD = 32;
@@ -58,6 +60,18 @@ const LEAD = 32;
  * first, as Teams and WhatsApp do.
  */
 export default function ConversationPeople() {
+  const { channelId = "" } = useLocalSearchParams<{ channelId: string }>();
+  const { data: session, isPending } = authClient.useSession();
+  const redesign = useRedesign(Boolean(session));
+  if (!session && !isPending) return <Redirect href="/" />;
+  // The new design's People sheet (../src/shared-conversation/people-sheet.tsx); off, today's, unchanged.
+  if (redesign.on)
+    return <RedesignedPeople channelId={channelId} me={session?.user.id} />;
+  return <TodayPeople />;
+}
+
+/** Today's People sheet, kept as it was while the new design is off. */
+function TodayPeople() {
   const { channelId = "" } = useLocalSearchParams<{ channelId: string }>();
   const { data: session, isPending } = authClient.useSession();
   const signedIn = Boolean(session && channelId);
@@ -82,6 +96,8 @@ export default function ConversationPeople() {
   const myOwn = new Set(mine.filter((bot) => bot.mine).map((bot) => bot.id));
   const seedOf = (botId: string) =>
     mine.find((bot) => bot.id === botId)?.avatarSeed || botId;
+  const finishOf = (botId: string) =>
+    mine.find((bot) => bot.id === botId)?.finish;
   const invitable =
     offered && typed.trim() ? botsToInvite(mine, inBots, typed) : [];
 
@@ -239,7 +255,12 @@ export default function ConversationPeople() {
               <Row
                 key={`bot:${bot.id}`}
                 leading={
-                  <BotOrb seed={seedOf(bot.id)} name={bot.name} size={LEAD} />
+                  <BotOrb
+                    seed={seedOf(bot.id)}
+                    finish={finishOf(bot.id)}
+                    name={bot.name}
+                    size={LEAD}
+                  />
                 }
                 title={bot.name}
                 description="Bot"
@@ -329,6 +350,7 @@ export default function ConversationPeople() {
                     leading={
                       <BotOrb
                         seed={bot.avatarSeed || bot.id}
+                        finish={bot.finish}
                         name={bot.name}
                         size={LEAD}
                       />

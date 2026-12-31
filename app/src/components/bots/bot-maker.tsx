@@ -56,12 +56,12 @@ import {
   copyName,
   declaredFramework,
   defaultInstructions,
+  giveNewBotApps,
   INSTRUCTIONS_MAX,
   NAME_MAX,
   nameIssue,
   poweredBy,
   type Runtime,
-  settleNewBotApps,
   templateName,
   tidyName,
 } from "@/lib/agents/new-bot";
@@ -619,6 +619,8 @@ function MakerFlow({
         isolated: isolatedNow,
       }),
       finish,
+      // None of the person's apps until they turn one on below (`settle`).
+      connectedApps: "none",
       ...(framework ? { harness: framework } : {}),
       ...(!managed && hosting.kind === "model"
         ? { defaultModel: botDefaultFor(hosting.pick, catalogue) }
@@ -629,8 +631,9 @@ function MakerFlow({
   };
 
   /**
-   * A copy: the server copies the Bot (never its key, its grants or its sharing), then the copy is
-   * changed to what the dialog says where that differs, and every app is taken back unless turned on.
+   * A copy: the server copies the Bot (never its key, its grants or its sharing) with none of the
+   * person's apps, then the copy is changed to what the dialog says where that differs, and given
+   * the apps turned on.
    */
   const makeCopy = async (
     source: AgentProfile,
@@ -680,7 +683,10 @@ function MakerFlow({
   /** The apps as the person left them, then the template's skills, once the Bot exists. */
   const settle = async (agentId: string) => {
     if (!personal)
-      await settleNewBotApps(agentId, giveable, (app) => given.has(app));
+      await giveNewBotApps(
+        agentId,
+        giveable.filter((app) => given.has(app.key)),
+      );
     const skills = template?.skills ?? [];
     if (skills.length > 0)
       void offerTemplateSkills(queryClient, agentId, skills)
@@ -1106,8 +1112,8 @@ function MakerFlow({
       <>
         <p className="mk-explanation">
           {personal
-            ? "Every connector you turn on is available to every Bot. Manage them in Settings under Connectors."
-            : "Choose which accounts this Bot can use. Add accounts in Settings under Connectors."}
+            ? "Every connector you turn on is available to every Bot. Manage them in Connectors in the sidebar."
+            : "Choose which accounts this Bot can use. Add accounts in Connectors in the sidebar."}
         </p>
         {personal ? (
           <ul aria-label="Connectors it can use" className="mk-every">

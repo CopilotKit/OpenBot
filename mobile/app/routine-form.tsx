@@ -165,6 +165,9 @@ export default function RoutineForm() {
                 bots.data?.find((bot) => bot.id === routine.botId)
                   ?.avatarSeed || routine.botId
               }
+              finish={
+                bots.data?.find((bot) => bot.id === routine.botId)?.finish
+              }
               name="Bot"
               size={20}
             />

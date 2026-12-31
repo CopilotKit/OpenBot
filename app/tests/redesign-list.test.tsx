@@ -33,6 +33,7 @@ const shots = process.env.OPENBOT_APP_SHOTS;
 const APP = join(import.meta.dir, "..");
 const ORIGIN = "http://openbot.test";
 const ATLAS = "/bot?agent=bot_atlas";
+const JUNO = "/bot?agent=bot_juno";
 const PINS = ["bot_atlas_c100", "bot_atlas_c102", "bot_atlas_c104"];
 
 async function bundle(): Promise<string> {
@@ -130,6 +131,9 @@ async function style(page: Page) {
   await page.addStyleTag({ content: await stylesheet([...new Set(classes)]) });
 }
 
+/** The page's clock: a weekday's midday, so no fixture time crosses into another day. */
+const AT = new Date("2026-12-16T12:00:00Z");
+
 const launched = new Map<string, Promise<Browser>>();
 type Engine = "chromium" | "webkit";
 type Theme = "light" | "dark";
@@ -159,6 +163,8 @@ async function open(
     colorScheme: theme,
   });
   page.on("pageerror", (error) => console.error(error));
+  // The fixture's times are counted from now: a stated midday, so "today" and "yesterday" hold any hour.
+  await page.clock.install({ time: AT });
   await page.route(`${ORIGIN}/**`, (route) => {
     const url = new URL(route.request().url());
     if (url.pathname === "/app.js")
@@ -471,6 +477,43 @@ describe.skipIf(!asked)("the new design's subthread list", () => {
       }
     }, 120_000);
 
+    test(`a row counts the mentions not yet read, 99+ past 99, and reading it clears the count, in ${engine}`, async () => {
+      const page = await open(engine, JUNO);
+      try {
+        const count = (id: string) =>
+          page.locator(`#topicList [data-chat-key="${id}"] .mention-count`);
+        await expectSettled(() =>
+          count("bot_juno_c0").getAttribute("data-mentions"),
+        ).toBe("3");
+        // The count is said as the pill says it: what's under test is the cap.
+        await expectSettled(() => count("bot_juno_c2").textContent()).toBe(
+          "99+",
+        );
+
+        // Opened, it is read: the server is told, and its count goes; the other's stays.
+        await page.locator('#topicList button[data-ref="bot_juno_c0"]').click();
+        await page.waitForURL(`${ORIGIN}/channel/bot_juno_c0`);
+        await expectSettled(() =>
+          writes(page).then((all) => all.map((write) => write.path)),
+        ).toContain(
+          "/api/v2/organizations/org_acme/conversations/bot_juno_c0/mark-read",
+        );
+        await expectSettled(() => count("bot_juno_c0").count()).toBe(0);
+        await expectSettled(() =>
+          count("bot_juno_c2").getAttribute("data-mentions"),
+        ).toBe("120");
+
+        // Read, not only open: it stays clear once another is open.
+        await page.locator('#topicList button[data-ref="bot_juno_c2"]').click();
+        await page.waitForURL(`${ORIGIN}/channel/bot_juno_c2`);
+        await still(page);
+        await expectSettled(() => count("bot_juno_c0").count()).toBe(0);
+        await expectSettled(() => count("bot_juno_c2").count()).toBe(0);
+      } finally {
+        await page.close();
+      }
+    }, 120_000);
+
     test(`archive offers Undo, which waits while pointed at, and Cmd/Ctrl+Z takes it, in ${engine}`, async () => {
       const page = await open(engine, ATLAS);
       try {
@@ -495,8 +538,8 @@ describe.skipIf(!asked)("the new design's subthread list", () => {
         await toast.waitFor();
         await style(page);
         await toast.hover();
-        // Timed on purpose: longer than the offer's 6.5 s, while the pointer rests on it.
-        await page.waitForTimeout(7_500);
+        // Longer than the offer's 6.5 s, on the page's clock, while the pointer rests on it.
+        await page.clock.runFor(7_500);
         await expectSettled(() => toast.count()).toBe(1);
         await page.locator(".undo-viewport .undo-action").click();
         await expectSettled(() => writes(page)).toContainEqual({
@@ -629,6 +672,14 @@ describe.skipIf(!asked)("the new design's subthread list", () => {
         await title.click();
         const atlas = page.locator('[data-bot-choice="bot_atlas"]');
         await atlas.waitFor();
+        // The Bots come in the person's own order, as the rail has them: Juno above Atlas.
+        await expectSettled(() =>
+          page.evaluate(() =>
+            [
+              ...document.querySelectorAll<HTMLElement>("[data-bot-choice]"),
+            ].map((choice) => choice.dataset.botChoice),
+          ),
+        ).toEqual(["", "bot_juno", "bot_atlas"]);
         // The dialog's classes are compiled once it is drawn, as the toast's are above.
         await style(page);
         await still(page);
