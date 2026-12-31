@@ -3,6 +3,7 @@
  */
 import type { ConversationAudience } from "./conversationAudience";
 import type { ConversationDriver } from "./conversationDriver";
+import type { ConversationDriverPerson } from "./conversationDriverPerson";
 import type { ConversationImportedFrom } from "./conversationImportedFrom";
 import type { ConversationMain } from "./conversationMain";
 import type { ConversationMemberAccess } from "./conversationMemberAccess";
@@ -44,6 +45,7 @@ export interface Conversation {
   main?: ConversationMain;
   originConversationId?: ConversationOrigin;
   driver?: ConversationDriver;
+  driverPersonId?: ConversationDriverPerson;
   tookOver?: ConversationTookOver;
   run?: ConversationRunNumber;
   unread?: ConversationUnread;
