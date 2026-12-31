@@ -217,13 +217,15 @@ const endsField = (view: ReturnType<typeof render>) =>
   view.findByLabelText("Ends") as Promise<HTMLInputElement>;
 
 test("an admin turns support access on until the date and time they picked, then off", async () => {
+  const opened = Date.now();
   const view = await draw(SupportAccessPage);
   const ends = await endsField(view);
-  // 24 hours from now is filled in, held to the window the server said.
+  const seen = Date.now();
+  // 24 hours from when the page opened is filled in, to the minute, held to the server's window.
   expect(ends.type).toBe("datetime-local");
-  const offered = new Date(ends.value).getTime() - Date.now();
-  expect(offered).toBeGreaterThan(23.9 * HOUR);
-  expect(offered).toBeLessThanOrEqual(24 * HOUR);
+  const offered = new Date(ends.value).getTime();
+  expect(offered).toBeGreaterThanOrEqual(opened + 24 * HOUR - 60_000);
+  expect(offered).toBeLessThanOrEqual(seen + 24 * HOUR);
   expect(ends.min).toBe(localInput(new Date(ACCESS_OFF.earliestExpiresAt)));
   expect(ends.max).toBe(localInput(new Date(ACCESS_OFF.latestExpiresAt)));
 
