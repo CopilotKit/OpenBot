@@ -593,7 +593,7 @@ function DesignConversationRow({ conversation }: { conversation: Listed }) {
       <BotOrb
         finish={bot?.finish ?? null}
         name={bot?.name ?? conversation.bots[0] ?? "A Bot"}
-        seed={bot?.avatarSeed || botId || conversation.id}
+        seed={bot?.avatarSeed || null}
         size={18}
       />
       <span className="min-w-0 flex-1 truncate" dir="auto">
