@@ -1636,6 +1636,8 @@ In the Helm chart it is `config.push.projectId`. Restart OpenBot after you set i
 - The phone must be able to reach the address, over your VPN if it is private.
 - The same setting switches on notifications to the phone. OpenBot sends them through Expo's push
   service, which hands them to Apple or Google, so your OpenBot needs to reach `https://exp.host`.
+  Each one carries up to the first 200 characters of the reply, question or approval it is about, and
+  goes only to people who turned notifications on in the app.
 - With another project id, people can sign in from the app in the stores, but it gets no
   notifications: that id is for an app you build yourself.
 
