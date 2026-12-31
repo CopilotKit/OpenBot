@@ -6,7 +6,7 @@ import {
   DEFAULT_BOT_ENGINE,
   reachedThroughMastra,
 } from "@openbot/shared/harnesses";
-import { finishNamed, type FinishName } from "@openbot/tokens/finishes";
+import { type FinishName, finishNamed } from "@openbot/tokens/finishes";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import {
   type ComponentProps,
@@ -784,11 +784,15 @@ function MakerFlow({
             className="mk-palette"
             id={paletteId}
             onChoose={(next) => {
+              // A new colour shows on the orb with the palette still open; the chosen one again closes it.
+              if (next === finish) {
+                setPaletteOpen(false);
+                trigger.current?.focus();
+                return;
+              }
               finishFrom.current = "set";
               setFinish(next);
               setCustomColor(true);
-              setPaletteOpen(false);
-              trigger.current?.focus();
             }}
             onClose={() => {
               setPaletteOpen(false);

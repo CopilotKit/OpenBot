@@ -281,6 +281,38 @@ test("a template fills the form once and its × takes back only what it wrote", 
   ).toBe(before ?? "");
 });
 
+test("a colour the person chose stays through a template and is the one the Bot is made in", async () => {
+  listed = [];
+  const { view, user } = await draw(
+    <BotMaker onClose={() => {}} onCreated={() => {}} open />,
+  );
+  await view.findByLabelText("Name");
+  await settle();
+  const orb = view.getByRole("button", { name: /^Choose orb color/ });
+  await user.click(orb);
+  await user.click(await view.findByRole("button", { name: "Lagoon" }));
+  // A new colour shows with the palette still open; the chosen one again closes it, back on the orb.
+  expect(
+    view.getByRole("button", { name: "Lagoon" }).getAttribute("aria-pressed"),
+  ).toBe("true");
+  await user.click(view.getByRole("button", { name: "Lagoon" }));
+  expect(view.queryByRole("group", { name: "Orb color" })).toBeNull();
+  await waitFor(() =>
+    expect(document.activeElement).toBe(
+      view.getByRole("button", { name: "Choose orb color, Lagoon" }),
+    ),
+  );
+
+  await user.click(view.getByRole("button", { name: "Templates" }));
+  await user.click(view.getByRole("radio", { name: /^Plan My Day/ }));
+  expect(
+    document.querySelector("#botBuilder form")?.getAttribute("data-finish"),
+  ).toBe("teal");
+  await user.click(view.getByRole("button", { name: "Create Bot" }));
+  await waitFor(() => expect(creates).toHaveLength(1));
+  expect(creates[0]?.finish).toBe("teal");
+});
+
 test("connectors start off, and each left off is taken back once the Bot exists", async () => {
   giveable = [
     { key: "gmail", displayName: "Gmail", logo: null, account: "personal" },
@@ -320,6 +352,7 @@ test("a duplicate is named as a copy, made by the server, then changed to what t
   listed = [source, botOf("agent_2", "expense review copy")];
   giveable = [
     { key: "gmail", displayName: "Gmail", logo: null, account: "personal" },
+    { key: "slack", displayName: "Slack", logo: null, account: "personal" },
   ];
   const created: string[] = [];
   const { view, user } = await draw(
@@ -340,15 +373,29 @@ test("a duplicate is named as a copy, made by the server, then changed to what t
     document.querySelector("#botBuilder form")?.getAttribute("data-finish"),
   ).toBe("teal");
   await settle();
+  // The copy's accounts start off like a new Bot's; the person ticks the ones it may use.
+  await user.click(
+    view.getByRole("button", { name: /^Connectors & computer/ }),
+  );
+  const gmail = await view.findByRole("switch", { name: "Gmail" });
+  expect(gmail.getAttribute("aria-checked")).toBe("false");
+  await user.click(view.getByRole("switch", { name: "Slack" }));
+  await user.click(view.getByRole("button", { name: "Done" }));
 
   await user.click(view.getByRole("button", { name: "Create Bot" }));
   await waitFor(() => expect(created).toEqual(["agent_copy"]));
+  // The server's duplicate keeps the source's accounts, so each is settled on the copy, as on create.
+  expect(takenBack).toHaveLength(1);
+  expect(takenBack[0]).toContain("agent_copy");
+  expect(takenBack[0]).toContain("gmail");
+  expect(given).toHaveLength(1);
+  expect(given[0]).toContain("agent_copy");
+  expect(given[0]).toContain("slack");
   expect(duplicated).toEqual(["agent_src"]);
   expect(creates).toHaveLength(0);
   expect(changes).toHaveLength(1);
   expect(changes[0]?.body.name).toBe("Expense Review copy 2");
   expect(changes[0]?.body.finish).toBe("teal");
-  expect(takenBack.some((path) => path.includes("agent_copy"))).toBe(true);
 });
 
 test("Escape goes back one level at a time, and focus returns to the row that opened each screen", async () => {

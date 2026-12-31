@@ -12,8 +12,8 @@ import {
   IconDeviceDesktop,
   IconMessage,
 } from "@/components/icons";
-import { finishAttributes } from "@/lib/finish";
 import { firstWordsFor } from "@/lib/bot-maker";
+import { finishAttributes } from "@/lib/finish";
 
 /*
  * BotOrb takes the finish to draw from the new design's orbs (A1); this reads the prop until that

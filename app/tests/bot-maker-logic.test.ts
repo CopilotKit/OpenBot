@@ -5,9 +5,9 @@ import { firstFreeFinish } from "@/components/bots/finish-picker";
 import {
   aboutLine,
   copyName,
-  nameIssue,
   NAME_MISSING,
   NAME_TAKEN,
+  nameIssue,
   templateName,
   tidyName,
 } from "@/lib/agents/new-bot";

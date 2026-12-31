@@ -1,5 +1,3 @@
-import { ReadOnlyNotice } from "@/components/licence/read-only";
-import { useReadOnly } from "@/lib/licence/read-only";
 import type {
   BotTemplate,
   BotTemplateSkill,
@@ -21,6 +19,7 @@ import { Fragment, type ReactNode, useEffect, useRef, useState } from "react";
 import { CustomAgentCta } from "@/components/agents/custom-agent-cta";
 import { HarnessMark } from "@/components/agents/harness-mark";
 import { OpenBotOrb } from "@/components/agents/openbot-orb";
+import { BotMaker } from "@/components/bots/bot-maker";
 import { ModelPicker } from "@/components/channels/composer/model-picker";
 import { BusinessComputerLink } from "@/components/edition/team-features-dialog";
 import {
@@ -31,6 +30,7 @@ import {
   IconPlugConnected,
   IconUsers,
 } from "@/components/icons";
+import { ReadOnlyNotice } from "@/components/licence/read-only";
 import { PluginLogo } from "@/components/plugins/plugin-logo";
 import { RoutinesAppHint } from "@/components/routines/routines-app-hint";
 import { Button } from "@/components/ui/button";
@@ -78,8 +78,6 @@ import {
   isolationUnavailable,
 } from "@/lib/agents/isolation";
 import { createAgentMutationOptions } from "@/lib/agents/mutations";
-import { publicVisibilityWords } from "@/lib/agents/public-words";
-import { testAgentConnection } from "@/lib/agents/queries";
 import {
   CONNECTION_OPTIONS,
   declaredFramework,
@@ -88,6 +86,8 @@ import {
   type Runtime,
   settleNewBotApps,
 } from "@/lib/agents/new-bot";
+import { publicVisibilityWords } from "@/lib/agents/public-words";
+import { testAgentConnection } from "@/lib/agents/queries";
 import {
   type GiveableApp,
   giveableAppsQueryOptions,
@@ -96,12 +96,12 @@ import { appsQueryOptions } from "@/lib/apps/queries";
 import { templateIcon } from "@/lib/bot-templates/library";
 import { isComposing } from "@/lib/composing";
 import { ALWAYS_ON_APP } from "@/lib/connections/rows";
-import { BotMaker } from "@/components/bots/bot-maker";
 import {
   deploymentCapabilitiesQueryOptions,
   useRedesign,
 } from "@/lib/deployment/queries";
 import { myCapabilitiesQueryOptions } from "@/lib/enterprise/queries";
+import { useReadOnly } from "@/lib/licence/read-only";
 import {
   type Failure,
   failureOf,

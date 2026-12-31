@@ -1,7 +1,7 @@
 import type { BotTemplate } from "@openbot/shared/bot-templates";
 import { useSyncExternalStore } from "react";
-import type { AgentProfile } from "@/lib/agents/queries";
 import { aboutLine, starterFor } from "@/lib/agents/new-bot";
+import type { AgentProfile } from "@/lib/agents/queries";
 
 /*
  * New Bot in the new design, opened from anywhere: the + beside the Bots, a Bot's Setup (Duplicate
