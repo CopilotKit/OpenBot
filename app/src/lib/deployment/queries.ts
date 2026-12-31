@@ -470,6 +470,8 @@ export const deploymentKeys = {
     ["deployment", "bot-admin", organizationId ?? null] as const,
   redesign: (organizationId: string | undefined) =>
     ["deployment", "redesign", organizationId ?? null] as const,
+  personalOrder: (organizationId: string | undefined) =>
+    ["deployment", "personal-order", organizationId ?? null] as const,
   desktopSignIns: () => ["deployment", "desktop-sign-ins"] as const,
   servedPage: () => ["deployment", "served-page"] as const,
   compatibility: (app: CompatibleApp) =>
@@ -630,6 +632,32 @@ export function redesignQueryOptions() {
  */
 export function useRedesign(): boolean {
   return useQuery(redesignQueryOptions()).data === true;
+}
+
+/**
+ * Whether the server keeps each person's own order (`personalOrder` on getDeployment): their Bot
+ * order and groups, the order of their pins, archive, and the driver filter. Absent is no: the
+ * sidebar keeps today's order and offers none of those.
+ */
+export function personalOrderQueryOptions() {
+  const organization = currentOrganizationId();
+  return queryOptions({
+    queryKey: deploymentKeys.personalOrder(organization),
+    staleTime: 60_000,
+    refetchOnWindowFocus: true,
+    enabled: organization !== undefined,
+    queryFn: async ({ signal }): Promise<boolean> =>
+      (
+        await readDeployment({
+          signal,
+          fallback: "Couldn't load what OpenBot offers you.",
+        })
+      ).personalOrder === true,
+  });
+}
+
+export function usePersonalOrder(): boolean {
+  return useQuery(personalOrderQueryOptions()).data === true;
 }
 
 /**

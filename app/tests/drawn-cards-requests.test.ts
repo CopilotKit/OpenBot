@@ -89,7 +89,7 @@ test.each([
   expect(request).toBeDefined();
   expect(
     JSON.parse(request?.headers.get(DRAWN_CARDS_HEADER) ?? "null"),
-  ).toEqual(drawnCards({ botAdmin: false, licence: false }));
+  ).toEqual(drawnCards({ botAdmin: false, licence: false, redesign: false }));
 });
 
 /**

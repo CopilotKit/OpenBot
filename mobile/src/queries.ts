@@ -16,6 +16,7 @@ import {
   organizationChoices,
   readDeployment,
 } from "./api";
+import { getApprovalMode } from "./api/generated/approvals/approvals";
 import {
   getBot,
   getBotActivity,
@@ -40,11 +41,11 @@ import {
   getConversation,
   listConversations,
 } from "./api/generated/conversations/conversations";
-import { getApprovalMode } from "./api/generated/approvals/approvals";
 import { listEventWakeUps } from "./api/generated/event-wake-ups/event-wake-ups";
 import type { ConversationSummary } from "./api/generated/model";
 import { getModelCatalogue } from "./api/generated/models/models";
 import { getPerson } from "./api/generated/people/people";
+import { getBotOrder } from "./api/generated/personal-order/personal-order";
 import { listProactivityActivity } from "./api/generated/proactivity-activity/proactivity-activity";
 import { getRoutine, listRoutines } from "./api/generated/routines/routines";
 import {
@@ -125,6 +126,16 @@ export const queries = {
   bots: () => ({
     queryKey: [...KINDS.bots, "all"],
     queryFn: everyBot,
+    staleTime: BOTS_FRESH_MS,
+  }),
+  /**
+   * The person's own order of their Bots (getBotOrder), the one the web app and OpenBot Desktop show.
+   * Asked only where `deployment.personalOrder` is true. Under the Bots kind, so a change the socket
+   * announces for the Bots reads it again.
+   */
+  botOrder: () => ({
+    queryKey: [...KINDS.bots, "order"],
+    queryFn: () => getBotOrder(ORGANIZATION_ID),
     staleTime: BOTS_FRESH_MS,
   }),
   bot: (botId: string) => ({

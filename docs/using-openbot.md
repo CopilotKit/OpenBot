@@ -141,6 +141,81 @@ and nothing changes until you allow it. Deleting a conversation and adding someo
 you every time, and a routine or another Bot's hand-off can't do either. Moving a conversation to
 another Bot is its own card ("move this conversation to Scout").
 
+### Order your pinned conversations
+
+Your pinned conversations are one list across all your Bots, in the order you choose. A conversation
+you pin goes to the end of it, and new messages never move a pin. Drag a pin to where you want it.
+You can keep up to 50 pinned conversations in an organization; unpin one to pin another. You can
+ask a Bot too: "move the Northwind invoices conversation to the top of my pins".
+
+### Archive a conversation
+
+Archiving takes a conversation out of your list, for you alone, and its unread messages stop
+counting. Nothing stops: a routine that posts there keeps posting, a task keeps running, and a
+question in it still waits for you. New messages don't bring it back. A pinned conversation keeps its
+pin and its place. Find it again in search, under **Archived**, and unarchive it there. You can also
+ask a Bot: "archive this conversation" or "unarchive the launch plan".
+
+## Arrange your Bots
+
+Your Bots are in the order you choose, on every device you use: the web app, OpenBot Desktop and
+OpenBot Mobile. Drag a Bot to move it. Pinned Bots stay at the top. A Bot you haven't placed yet,
+such as one you just made or one someone just shared with you, shows above the ones you placed,
+newest first, until you move it.
+
+Put Bots that belong together in a group: drag one Bot onto another, then name the group. A group
+name is up to 48 characters, and each of your groups has its own name. You can have up to 50 groups.
+Rename, fold or move a group from its menu. Removing a group deletes no Bot: its Bots go back where
+the group was. A group with no Bots left in it goes away on its own.
+
+Groups and the order are yours alone. Nobody else's list changes, and nobody gains or loses access to
+a Bot. You can also ask a Bot: "move Ledger to the top", "put Scout and Atlas in a group called
+Research", "fold Research" or "remove the Research group". It shows each change on a card first.
+
+## Your Bots and their subthreads (the new design)
+
+Where your OpenBot has the new design, the sidebar is two columns. The **Bot rail** on the left lists
+your Bots, and the column beside it lists the subthreads of the Bot you chose, or of every Bot on
+Home.
+
+### The Bot rail
+
+- The Bot rail shows each Bot's orb. Press the names button at the bottom of the rail to show their
+  names too. OpenBot remembers the choice on this computer.
+- Drag a Bot to move it, or focus it and press Alt+↑ or Alt+↓. Drop one Bot on another to make a
+  group. The order and groups work as in [Arrange your Bots](#arrange-your-bots).
+
+### Pin, archive and filter subthreads
+
+- Pinned subthreads stay at the top of the list. Drag a pin to change its place among your pins.
+- **Archive** takes a subthread out of the list without deleting it. **Undo** brings it straight
+  back. Find it later in Search, under **Archived**, and unarchive it there. A routine that posts to
+  an archived subthread doesn't bring it back.
+- The filter at the top of the list shows the subthreads you're driving, the ones a Bot is driving,
+  or both.
+
+### Make room for the conversation
+
+- ⌘B on a Mac, or Ctrl+B on Windows, hides the subthread list and keeps the Bot rail. Press it
+  again, or the button at the top left of the page, to bring the list back.
+- ⇧⌘B or Ctrl+Shift+B is **focus mode**: it hides both columns. Press it again, or **Exit focus
+  mode**, to bring them back. Focus mode is for a computer's screen; a phone has no room for it.
+- On a phone or a small window, the button at the top left opens your Bots and subthreads over the
+  page. Press outside them, or Escape, to close them.
+
+### The side panel
+
+Settings for a Bot, its files and other details open in a panel beside the conversation. A panel
+opened from inside another has a **Back** button that returns to the panel you came from, scrolled
+where you left it. **Close panel**, or Escape, closes it. On a wide screen, drag the panel's edge to
+make it wider or narrower, or press the edge to switch between wide and the usual width. On a
+smaller window the panel opens over the conversation.
+
+You can also ask a Bot: "show how my Bots are arranged", "move Atlas under Ledger", "group Scout and
+Atlas as Sales", "rename the Sales group to Revenue", "fold Sales", "archive this subthread",
+"unarchive the invoices one" or "move this pin to the top". The Bot shows each change on a card,
+with the order as it is afterwards.
+
 ## Your chat with a Bot, and its subthreads
 
 Where your organization has the new design, each Bot has one chat with you: **Chat with** the Bot.
@@ -1027,7 +1102,8 @@ its keys on your computer. ⌘/ on a Mac, or Ctrl+/ on Windows, opens that list 
 | Command palette | ⌘K or Ctrl+K. Open a page, a Bot or a conversation by typing its name. |
 | Open Settings | ⌘, or Ctrl+, in OpenBot Desktop. |
 | Go back, go forward | ⌘[ and ⌘], or Alt+← and Alt+→, in OpenBot Desktop. |
-| Show or hide the sidebar | ⌘B or Ctrl+B. |
+| Show or hide the sidebar | ⌘B or Ctrl+B. In the new design, this hides the subthread list and keeps your Bots. |
+| Focus mode | ⇧⌘B or Ctrl+Shift+B, in the new design: hide your Bots and subthreads, then bring them back. |
 | Keyboard shortcuts | ⌘/ or Ctrl+/. |
 
 On a Mac, OpenBot Desktop's menu bar has them too, as other Mac apps do: **File → New

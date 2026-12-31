@@ -285,6 +285,14 @@ export const artifactListParameters = z.object({
     .optional()
     .describe("Part of an artifact's title."),
   kind: z.enum(ARTIFACT_KIND_NAMES).optional(),
+  bot: z
+    .string()
+    .min(1)
+    .max(200)
+    .optional()
+    .describe(
+      "A Bot's name or id: only the artifacts made in the person's own conversations with that Bot, their pins first.",
+    ),
   limit: z.number().int().min(1).max(50).optional(),
 });
 
@@ -567,7 +575,7 @@ export const ARTIFACT_TOOL_DESCRIPTIONS: Record<ArtifactToolName, string> = {
   [ARTIFACT_READ_TOOL]:
     "Read an artifact's content and its current version, or an earlier version's content. Read before you change an artifact you did not just write, and again whenever you are told it has moved on.",
   [ARTIFACT_LIST_TOOL]:
-    "Find the artifacts the person can open, most recently changed first, by part of a title or by kind. Use it when they refer to something made earlier that is not in this conversation.",
+    "Find the artifacts the person can open, most recently changed first, by part of a title, by kind, or by the Bot whose conversations they were made in (that Bot's, their pins first). Each names the conversation and message it was made in, where known. Use it when they refer to something made earlier that is not in this conversation.",
   [ARTIFACT_VERSIONS_TOOL]:
     "List an artifact's versions, newest first, with who made each one (the person, a Bot for them, or a connected Bot), what changed and when.",
   [ARTIFACT_RESTORE_TOOL]:
