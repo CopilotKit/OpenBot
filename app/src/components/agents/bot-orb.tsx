@@ -150,13 +150,7 @@ function finishPaint(
 }
 
 /** A material's lighting layer as a radial gradient (`FinishLighting`). */
-function LightingGradient({
-  id,
-  layer,
-}: {
-  id: string;
-  layer: LightingLayer;
-}) {
+function LightingGradient({ id, layer }: { id: string; layer: LightingLayer }) {
   const place = layer.transform
     ? { cx: ".5", cy: ".5", r: ".5", gradientTransform: layer.transform }
     : {};
@@ -375,12 +369,7 @@ export function FinishOrbArt({
 } & Omit<ComponentProps<"svg">, "children">) {
   return (
     <OrbDrawing
-      paint={finishPaint(
-        finish,
-        dark ? finish.dark : finish.light,
-        tilt,
-        size,
-      )}
+      paint={finishPaint(finish, dark ? finish.dark : finish.light, tilt, size)}
       {...svg}
     />
   );

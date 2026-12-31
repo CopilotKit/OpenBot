@@ -54,7 +54,12 @@ test("every Bot wears the finish it wears on the web: saved, else its seed's", (
     for (const saved of [undefined, null, "ruby", "gold", "black", "aurora"]) {
       const phone = botFinish(seed, saved);
       const web = webBotFinish(seed, saved);
-      expect({ seed, saved, name: phone.finish.name, chosen: phone.chosen }).toEqual({
+      expect({
+        seed,
+        saved,
+        name: phone.finish.name,
+        chosen: phone.chosen,
+      }).toEqual({
         seed,
         saved,
         name: web.finish.name,

@@ -11,8 +11,7 @@ import { useLoad } from "./use-load";
 
 /** Whether this answer offers the person the new design. */
 export function redesignOffered(deployment: Deployment | undefined): boolean {
-  // Read by name: an answer from a server that offers it carries `redesign`, an older one doesn't.
-  return (deployment as { redesign?: unknown } | undefined)?.redesign === true;
+  return deployment?.redesign === true;
 }
 
 /** Whether to draw the new design, from the deployment the phone holds. */

@@ -108,12 +108,7 @@ export function BotOrb({
       style={[{ width: size, height: size }, working ? animated : undefined]}
     >
       {drawn ? (
-        <FinishSphere
-          finish={drawn.finish}
-          dark={dark}
-          id={id}
-          size={size}
-        />
+        <FinishSphere finish={drawn.finish} dark={dark} id={id} size={size} />
       ) : (
         <TodaySphere colors={colors} id={id} size={size} />
       )}
@@ -144,12 +139,7 @@ function FinishSphere({
   const lighting = finishLighting(finish, paint);
   const url = (part: string) => `url(#${id}${part})`;
   const fill = (part: string, opacity?: number) => (
-    <Rect
-      width="100"
-      height="100"
-      fill={url(part)}
-      opacity={opacity}
-    />
+    <Rect width="100" height="100" fill={url(part)} opacity={opacity} />
   );
   const layer = (part: string, place: LightingLayer) => (
     <RadialGradient

@@ -70,7 +70,9 @@ if (import.meta.main) {
             const data = pixels.data;
             for (let at = 0; at < data.length; at += 4) {
               const grey =
-                (0.213 * data[at] + 0.715 * data[at + 1] + 0.072 * data[at + 2]) /
+                (0.213 * data[at] +
+                  0.715 * data[at + 1] +
+                  0.072 * data[at + 2]) /
                 255;
               const value = Math.round(
                 Math.min(1, Math.max(0, slope * grey + intercept)) * 255,
