@@ -146,7 +146,7 @@ const SCENES: Record<string, Scene> = {
         bot={LEDGER}
         onReview={() => undefined}
         onTakeOver={() => undefined}
-        waiting={{ kind: "question" }}
+        waiting={{ kind: "approval" }}
       />
     ),
   },

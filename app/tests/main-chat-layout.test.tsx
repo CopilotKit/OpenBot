@@ -279,8 +279,9 @@ describe.skipIf(!asked)("a main chat and its subthreads", () => {
                   "560",
                 ]);
                 expect(takeOver.height).toBe(phone ? 44 : 38);
+                // 14px on a phone; 10px there beside Review, as the design's later rule says.
                 expect(takeOver.paddingInline).toBe(
-                  phone ? "14px 14px" : "17px 17px",
+                  !phone ? "17px 17px" : scene === "ask" ? "10px 10px" : "14px 14px",
                 );
                 expect(takeOver.radius).toBeGreaterThanOrEqual(
                   takeOver.height / 2,

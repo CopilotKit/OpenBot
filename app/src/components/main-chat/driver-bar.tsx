@@ -56,7 +56,7 @@ export function DriverBar({
           {review ? (
             <button
               // The design's signal text is the Bot's colour kept readable; `text-bot` until A1 has it.
-              className="min-h-9 rounded-md p-1 text-[13px] font-[560] text-bot max-[820px]:min-h-11 max-[820px]:min-w-11 max-[820px]:px-0 [@media(max-width:950px)_and_(max-height:500px)]:min-h-11 [@media(max-width:950px)_and_(max-height:500px)]:min-w-11"
+              className="min-h-9 rounded-md p-1 text-[13px] font-[560] text-bot @max-[575px]/composer:min-h-11 @max-[575px]/composer:min-w-11 @max-[575px]/composer:px-0"
               onClick={onReview}
               type="button"
             >
@@ -66,7 +66,14 @@ export function DriverBar({
           <button
             aria-describedby={labelId}
             className={cn(
-              "min-h-[38px] whitespace-nowrap rounded-full px-[17px] py-2 text-[13px]/[1.25] font-[560] tracking-[-.012em] transition-colors @max-[490px]/composer:px-[13px] @max-[370px]/composer:px-[11px] max-[820px]:min-h-11 max-[820px]:min-w-11 max-[820px]:px-3.5 [@media(max-width:950px)_and_(max-height:500px)]:min-h-11 [@media(max-width:950px)_and_(max-height:500px)]:min-w-11 [@media(max-width:950px)_and_(max-height:500px)]:px-3.5 disabled:opacity-60",
+              "min-h-[38px] whitespace-nowrap rounded-full px-[17px] py-2 text-[13px]/[1.25] font-[560] tracking-[-.012em] transition-colors @max-[490px]/composer:px-[13px] @max-[370px]/composer:px-[11px] max-[820px]:min-h-11 max-[820px]:min-w-11 [@media(max-width:950px)_and_(max-height:500px)]:min-h-11 [@media(max-width:950px)_and_(max-height:500px)]:min-w-11 disabled:opacity-60",
+              /*
+               * The order the design's rules win in: a phone's 14px over the narrow column's 13px and
+               * 11px; beside Review in a column of 575px or less, 10px over everything.
+               */
+              review
+                ? "@max-[575px]/composer:px-2.5! max-[820px]:px-3.5 [@media(max-width:950px)_and_(max-height:500px)]:px-3.5"
+                : "max-[820px]:px-3.5! [@media(max-width:950px)_and_(max-height:500px)]:px-3.5!",
               asksUser
                 ? "bg-transparent text-muted-foreground hover:bg-muted hover:text-foreground"
                 : "bg-bot-choice text-bot-choice-ink hover:bg-bot-choice-hover active:bg-bot-choice-hover",
