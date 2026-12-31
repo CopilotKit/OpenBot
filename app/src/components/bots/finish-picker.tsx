@@ -59,8 +59,8 @@ export function FinishPickerTrigger({
 }: {
   /** The Bot's avatarSeed (a new Bot: any stable seed). */
   seed: string;
-  /** The finish chosen or saved, if any. */
-  finish: string | null | undefined;
+  /** The finish chosen or saved; null when the Bot has none saved. */
+  finish: string | null;
   /** The Bot's name, for the orb. */
   name: string;
   size: 56 | 36;
@@ -249,7 +249,9 @@ export function firstFreeFinish(
     (finish) => finish.name,
   );
   const used = new Set(
-    bots.map((bot) => botFinish(bot.avatarSeed, bot.finish).finish.name),
+    bots.map(
+      (bot) => botFinish(bot.avatarSeed, bot.finish ?? null).finish.name,
+    ),
   );
   return (
     colours.find((name) => !used.has(name)) ??
