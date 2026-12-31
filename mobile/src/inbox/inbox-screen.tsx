@@ -33,8 +33,8 @@ import {
   TARGET_GONE,
   tabTotal,
 } from "./inbox-model";
-import type { HistoryView } from "./inbox-source";
 import { InboxRow } from "./inbox-row";
+import type { HistoryView } from "./inbox-source";
 import { InboxReview } from "./review";
 import { UndoToast } from "./undo-toast";
 import { useHistory, useInbox } from "./use-inbox";
