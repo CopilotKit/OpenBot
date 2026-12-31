@@ -1847,6 +1847,7 @@ const DECISIONS: Record<string, string> = {
   "approval.not_carried_out": "Not done",
   "agent.question_answered": "Answered",
   "agent.question_dismissed": "Put down without an answer",
+  "agent.paused_run_answered": "Answered",
   // A draft for the admin to read, as a boundary's is. Nothing was decided and nothing changed.
   "approval.rules_translated": "Drafted, not saved",
   "plugin.grants_translated": "Drafted, not saved",
