@@ -106,7 +106,7 @@ describe.skipIf(!asked)("Add custom MCP waits for who it's for", () => {
           await expectSettled(() =>
             page.locator(ADD).getAttribute("aria-busy"),
           ).toBe("true");
-          expect(await page.locator(ADD).isDisabled()).toBe(true);
+          await expectSettled(() => page.locator(ADD).isDisabled()).toBe(true);
           await page.getByLabel("Server address").press("Enter");
           await harness.ready(page, { heldReads: true });
           expect(server.creates).toEqual([]);
