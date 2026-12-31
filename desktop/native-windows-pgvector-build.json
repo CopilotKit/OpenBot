@@ -10,15 +10,10 @@
     "digest": "c9bf7cec5fc3943bd89a3212db22d23394b1b14fa021432395bd1cbd05e77347"
   },
   "built_by": "desktop/scripts/build-native-windows-pgvector.rb",
-  "compiler": "Microsoft (R) C/C++ Optimizing Compiler Version 19.44.35230 for x64",
+  "compiler": "Microsoft (R) C/C++ Optimizing Compiler Version 19.52.37032 for x64",
   "build_tools": {
-    "installation": "C:\\Program Files (x86)\\Microsoft Visual Studio\\2022\\BuildTools",
-    "bootstrapper": {
-      "file": "vs_BuildTools.exe",
-      "sha256": "83fd908a87523ed6430a7ab69473ff075ee55f04b69d7c6ee0cee1b9a30aa2f0",
-      "signature": "Valid",
-      "signer": "CN=Microsoft Corporation, O=Microsoft Corporation, L=Redmond, S=Washington, C=US"
-    }
+    "installation": "C:\\Program Files\\Microsoft Visual Studio\\18\\Enterprise",
+    "bootstrapper": null
   },
   "imports": ["postgres.exe", "kernel32.dll"],
   "files": {
@@ -65,6 +60,6 @@
     "sql/vector--0.8.6--0.8.7.sql": "910d5594be4593f495b5dc0df78afa1a06c616727e1453aa479ba71a01b156d8",
     "sql/vector--0.8.7.sql": "a4ceca5931cb614b40bec09ce6994a57058513d9af612c15b1458a338134609d",
     "vector.control": "9f7d0fcada5e68aa41adf9d5b3ab3fd43c83f2edd462c391a0f715d72a9941ec",
-    "vector.dll": "0374aa439556abd23e42e4701a987c1b92e82a69b03b5920ebb620e13c9502ec"
+    "vector.dll": "27340afa2fa08123945d68996f6cc1af98dd5cbdad247817de8a60d5c3bdbed4"
   }
 }
