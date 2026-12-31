@@ -7,13 +7,7 @@ import {
   ScrollView,
   View,
 } from "react-native";
-import {
-  IconAt,
-  IconFile,
-  IconMicrophone,
-  IconPhoto,
-  IconX,
-} from "../icons";
+import { IconAt, IconFile, IconMicrophone, IconPhoto, IconX } from "../icons";
 import { BotOrb } from "./bot-orb";
 import { cn } from "./cn";
 import { Icon } from "./icon";

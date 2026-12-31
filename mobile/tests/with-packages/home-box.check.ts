@@ -80,9 +80,7 @@ const server = Bun.serve({
 
     const mainOf = /^\/bots\/([^/]+)\/main-conversation$/.exec(path)?.[1];
     if (mainOf && post) {
-      const found = conversations.find(
-        (one) => one.id === `main-${mainOf}`,
-      );
+      const found = conversations.find((one) => one.id === `main-${mainOf}`);
       if (found) return Response.json({ conversation: found, created: false });
       const made = conversation(`main-${mainOf}`, [mainOf]);
       conversations.push(made);
@@ -353,10 +351,12 @@ test("in a main chat, a message tagging Bots takes the files held there to the s
     files,
   });
   expect(went).not.toBe(main.id);
-  expect(sent.map(({ conversationId, files: carried }) => ({
-    conversationId,
-    carried,
-  }))).toEqual([{ conversationId: went, carried: ["deck.pdf"] }]);
+  expect(
+    sent.map(({ conversationId, files: carried }) => ({
+      conversationId,
+      carried,
+    })),
+  ).toEqual([{ conversationId: went, carried: ["deck.pdf"] }]);
   // Let go in the main chat: its next message carries nothing it didn't pick.
   await new Promise((resolve) => setTimeout(resolve, 50));
   expect(held.get(main.id)).toEqual([]);

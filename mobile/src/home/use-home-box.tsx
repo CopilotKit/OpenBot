@@ -64,9 +64,7 @@ export function useHomeBox({
   const [chosen, setChosen] = useState<string[]>([]);
   const [error, setError] = useState("");
   const [made, setMade] = useState<{ botId: string; id: string } | null>(null);
-  const [start, setStart] = useState<{ on: string; key: string } | null>(
-    null,
-  );
+  const [start, setStart] = useState<{ on: string; key: string } | null>(null);
 
   // Picking a Bot that was tagged takes its tag off, for good: it's the Bot the message goes to now.
   const [pickedFor, setPickedFor] = useState(picked);

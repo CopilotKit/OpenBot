@@ -22,9 +22,10 @@ test("the box offers only what Home's send carries on this server", () => {
     tag: true,
   });
   // An older server: no main chats, so no subthread for a tag to start; files where it sends them with the message.
-  expect(homeBoxOffers({ mainConversations: false, attaching: true })).toEqual(
-    { attach: true, tag: false },
-  );
+  expect(homeBoxOffers({ mainConversations: false, attaching: true })).toEqual({
+    attach: true,
+    tag: false,
+  });
   expect(homeBoxOffers({ mainConversations: false, attaching: false })).toEqual(
     { attach: false, tag: false },
   );

@@ -17,7 +17,12 @@ import {
 } from "./api/generated/conversations/conversations";
 
 /** A file the person picked on the phone: its address there, the name its chip shows, and whether it is a picture. */
-export type LocalFile = { key: string; uri: string; name: string; image: boolean };
+export type LocalFile = {
+  key: string;
+  uri: string;
+  name: string;
+  image: boolean;
+};
 
 /** A picked file, and where the server holds it for the next message, once it does. */
 export type HeldFile = LocalFile & {
