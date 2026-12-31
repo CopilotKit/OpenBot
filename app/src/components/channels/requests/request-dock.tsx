@@ -1,0 +1,748 @@
+import { useMutation, useQuery } from "@tanstack/react-query";
+import { segmentsToPlainText } from "prompt-area/helpers";
+import {
+  type KeyboardEvent,
+  type ReactNode,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useReducer,
+  useRef,
+  useState,
+} from "react";
+import {
+  readSavedDraft,
+  savedDraftKey,
+  forgetSavedDraft,
+} from "@/components/channels/composer/saved-draft";
+import {
+  IconArrowLeft,
+  IconArrowRight,
+  IconArrowsExchange,
+  IconChevronDown,
+  IconChevronLeft,
+  IconChevronRight,
+  IconClock,
+  IconCornerDownLeft,
+  IconCornerDownRight,
+  IconInfoCircle,
+  IconMenu2,
+  IconPlayerStop,
+  IconStack2,
+  IconX,
+} from "@/components/icons";
+import { showInChat } from "@/lib/channels/show-in-chat";
+import { useRedesign } from "@/lib/deployment/queries";
+import {
+  rememberedSelection,
+  rememberSelection,
+  replyDraftKey,
+} from "@/lib/requests/dock-memory";
+import {
+  type DockItem,
+  dockPaging,
+  dockReducer,
+  EMPTY_DOCK,
+} from "@/lib/requests/dock-order";
+import {
+  answerRequestMutationOptions,
+  bringBackRequestMutationOptions,
+  conflictOf,
+  deferRequestMutationOptions,
+} from "@/lib/requests/mutations";
+import {
+  type BotRequest,
+  openRequestsQueryOptions,
+  useRequestsServed,
+} from "@/lib/requests/queries";
+import { failureSaid } from "@/lib/load-failure";
+import { queryClient } from "@/query-client";
+import { RequestCard, RequestMark } from "./request-card";
+
+/** How long after the phone's keyboard goes down the dock opens again, so it doesn't jump mid-gesture. */
+export const KEYBOARD_SETTLE_MS = 140;
+/** A window this short folds the dock by itself when requests arrive. */
+const SHORT_WINDOW = "(max-height: 500px)";
+
+const countWords = (n: number) => (n === 1 ? "1 request" : `${n} requests`);
+
+/** The words a reply begun to a request holds, as the composer kept them. */
+function replyText(draftKey: string): string {
+  const key = savedDraftKey(draftKey);
+  const draft = key ? readSavedDraft(key) : undefined;
+  return draft ? segmentsToPlainText(draft.segments).trim() : "";
+}
+
+export type RequestDockOptions = {
+  conversationId: string;
+  /** The Bot whose conversation this is: its requests are the ones shown. */
+  botId: string;
+  /** Who asks, said above a request with no work of its own. */
+  botName: string;
+  /** Whether the conversation can take answers: a deleted Bot's can't. */
+  active: boolean;
+  /**
+   * List every request the Bot waits on, its handed-on work included, not only this conversation's:
+   * a Bot's main chat, where its subthreads' requests are answered too.
+   */
+  allWork?: boolean;
+  /**
+   * A reply written to an approval, or to work that isn't a question: a message to the work's
+   * conversation, never an answer. The request stays waiting.
+   */
+  onReplyMessage: (request: BotRequest, text: string) => Promise<void>;
+  /** Stop the work a request belongs to. The dock says Stopping until the server confirms. */
+  onStop?: (request: BotRequest) => void;
+  /** Take the work over from the Bot (the main chat's `useTakeOver` for the request's conversation). */
+  onTakeOver?: (request: BotRequest) => void;
+  /** Go to a request answered in the conversation itself (`answeredIn: conversation`). */
+  onShowInConversation?: (request: BotRequest) => void;
+};
+
+/** What the composer does while a reply to one request is open: its own draft, and its own Send. */
+export type RequestReply = {
+  /** Where the composer keeps the reply: never the conversation's own draft. */
+  draftKey: string;
+  placeholder: string;
+  label: string;
+  /** The reply band, which the composer names as its description. */
+  describedBy: string;
+  /** False once the request was answered elsewhere or changed: the words can be copied, not sent. */
+  sendable: boolean;
+  send: (text: string) => Promise<void>;
+};
+
+export type RequestDock = {
+  /**
+   * Whether the dock is in charge here: the new design, on a server that serves requests. Then every
+   * request is answered through it, and nothing typed in the message box answers one.
+   */
+  on: boolean;
+  /** The dock, for the slot above the message box; null when nothing waits. */
+  dock: ReactNode;
+  /** The reply being written, while one is. */
+  reply: RequestReply | null;
+};
+
+type Orphan = {
+  request: BotRequest;
+  draftKey: string;
+  why: "closed" | "changed";
+};
+
+/**
+ * The decision dock for one conversation: what its Bot waits on the person for, one request at a
+ * time, the list of them, folded to one line, or a reply being written to one. Each request is
+ * answered here by its id, at the version shown. A reply is kept apart from the conversation's
+ * draft, by the request and its version, and never sent anywhere else.
+ */
+export function useRequestDock(options: RequestDockOptions): RequestDock {
+  const { conversationId, botId } = options;
+  const redesign = useRedesign();
+  const served = useRequestsServed();
+  const on = redesign && served;
+  const open = useQuery({
+    ...openRequestsQueryOptions(botId, options.allWork ? null : conversationId),
+    enabled: on,
+  });
+  const requests = useMemo(() => open.data ?? [], [open.data]);
+  const byId = useMemo(
+    () => new Map(requests.map((request) => [request.id, request])),
+    [requests],
+  );
+  const [state, dispatch] = useReducer(dockReducer, EMPTY_DOCK);
+  const [orphan, setOrphan] = useState<Orphan | null>(null);
+  const [news, setNews] = useState("");
+  const replyRef = useRef<{ id: string; version: number } | null>(null);
+  const sentRef = useRef<string | null>(null);
+  const dockRef = useRef<HTMLElement>(null);
+  const focusNext = useRef(false);
+  // What the request being replied to was, for when it has since gone from the list.
+  const orphanSource = useRef<BotRequest | null>(null);
+  if (state.replyId)
+    orphanSource.current = byId.get(state.replyId) ?? orphanSource.current;
+
+  const items = useMemo<DockItem[]>(
+    () =>
+      requests.map((request) => ({
+        id: request.id,
+        version: String(request.version),
+        at: Date.parse(request.raisedAt),
+        later: request.later !== null,
+      })),
+    [requests],
+  );
+
+  // The requests the server says wait now, every time it says so; before paint, so nothing jumps.
+  const shownCount = useRef(0);
+  useLayoutEffect(() => {
+    if (!on) return;
+    const reply = replyRef.current;
+    if (reply) {
+      const now = byId.get(reply.id);
+      const sent = sentRef.current === reply.id;
+      if (!now || now.version !== reply.version) {
+        // Answered elsewhere, or changed under the person: the words stay theirs, to copy or let go.
+        const was = now ?? orphanSource.current;
+        if (!sent && was)
+          setOrphan({
+            request: was,
+            draftKey: replyDraftKey(botId, reply.id, reply.version),
+            why: now ? "changed" : "closed",
+          });
+        replyRef.current = null;
+        dispatch({ type: "closeReply" });
+      }
+    }
+    dispatch({
+      type: "sync",
+      items,
+      remembered: rememberedSelection(conversationId),
+      short: window.matchMedia(SHORT_WINDOW).matches,
+    });
+  }, [on, items, byId, botId, conversationId]);
+
+  // Said once to a screen reader whenever the count changes.
+  useEffect(() => {
+    const count = state.order.length;
+    if (count === shownCount.current) return;
+    const before = shownCount.current;
+    shownCount.current = count;
+    if (count === 0) {
+      if (before > 0) setNews("No more requests.");
+      return;
+    }
+    const selected = state.selectedId ? byId.get(state.selectedId) : undefined;
+    setNews(
+      `${countWords(count)} pending.${selected ? ` ${selected.subject}` : ""}`,
+    );
+  }, [state.order.length, state.selectedId, byId]);
+
+  // Each conversation remembers the request it had selected.
+  useEffect(() => {
+    if (state.selectedId) rememberSelection(conversationId, state.selectedId);
+  }, [conversationId, state.selectedId]);
+
+  // The person moved: the heading of what they opened takes the focus, never its first answer.
+  useEffect(() => {
+    if (!focusNext.current) return;
+    focusNext.current = false;
+    const dock = dockRef.current;
+    if (!dock) return;
+    if (state.view === "focus" && state.selectedId) {
+      dock
+        .querySelector<HTMLElement>(
+          `#request-title-${CSS.escape(state.selectedId)}`,
+        )
+        ?.focus({ preventScroll: true });
+    } else if (state.view === "list") {
+      dock
+        .querySelector<HTMLElement>(".rd-row")
+        ?.focus({ preventScroll: true });
+    } else {
+      dock.querySelector<HTMLElement>(".rd-top button")?.focus({
+        preventScroll: true,
+      });
+    }
+  });
+
+  // The phone's keyboard folds the list, never a reply; it opens again a moment after it goes down.
+  useEffect(() => {
+    if (!on) return;
+    const root = document.documentElement;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let up = root.hasAttribute("data-keyboard-open");
+    const observer = new MutationObserver(() => {
+      const now = root.hasAttribute("data-keyboard-open");
+      if (now === up) return;
+      up = now;
+      clearTimeout(timer);
+      if (now) {
+        if (dockRef.current?.contains(document.activeElement)) return;
+        dispatch({ type: "keyboard", open: true });
+      } else
+        timer = setTimeout(
+          () => dispatch({ type: "keyboard", open: false }),
+          KEYBOARD_SETTLE_MS,
+        );
+    });
+    observer.observe(root, {
+      attributes: true,
+      attributeFilter: ["data-keyboard-open"],
+    });
+    return () => {
+      observer.disconnect();
+      clearTimeout(timer);
+    };
+  }, [on]);
+
+  // A window under 500px tall folds the dock by itself, and opens it again when it grows.
+  useEffect(() => {
+    if (!on) return;
+    const short = window.matchMedia(SHORT_WINDOW);
+    const changed = () =>
+      dispatch({
+        type: "short",
+        short: short.matches,
+        dockFocused: Boolean(dockRef.current?.contains(document.activeElement)),
+      });
+    short.addEventListener("change", changed);
+    return () => short.removeEventListener("change", changed);
+  }, [on]);
+
+  const answer = useMutation(answerRequestMutationOptions(queryClient));
+  const defer = useMutation(deferRequestMutationOptions(queryClient));
+  const back = useMutation(bringBackRequestMutationOptions(queryClient));
+
+  const selected = state.selectedId ? byId.get(state.selectedId) : undefined;
+  const replying = state.replyId ? byId.get(state.replyId) : undefined;
+
+  const openReply = (request: BotRequest) => {
+    setOrphan(null);
+    replyRef.current = { id: request.id, version: request.version };
+    dispatch({ type: "reply", id: request.id });
+  };
+  const closeReply = () => {
+    replyRef.current = null;
+    focusNext.current = true;
+    dispatch({ type: "closeReply" });
+  };
+
+  const reply: RequestReply | null = !on
+    ? null
+    : orphan
+      ? {
+          draftKey: orphan.draftKey,
+          placeholder: "This request is closed",
+          label: `Reply to ${orphan.request.subject}`,
+          describedBy: "request-reply-context",
+          sendable: false,
+          send: async () => undefined,
+        }
+      : replying
+        ? {
+            draftKey: replyDraftKey(botId, replying.id, replying.version),
+            placeholder:
+              replying.kind === "question"
+                ? "Write your answer"
+                : "Write a reply",
+            label: `Reply to ${replying.subject}`,
+            describedBy: "request-reply-context",
+            sendable: true,
+            send: async (text: string) => {
+              sentRef.current = replying.id;
+              try {
+                if (replying.kind === "question")
+                  // A question's own answer, by its id: the person's words.
+                  await answer.mutateAsync({
+                    request: replying,
+                    answer: { response: text },
+                  });
+                // Anything else: a message to its work's conversation, which decides nothing.
+                else await options.onReplyMessage(replying, text);
+                forgetSavedDraft(
+                  replyDraftKey(botId, replying.id, replying.version),
+                );
+                replyRef.current = null;
+                dispatch({ type: "closeReply" });
+              } catch (error) {
+                const conflict = conflictOf(error);
+                if (conflict)
+                  setOrphan({
+                    request: conflict.request ?? replying,
+                    draftKey: replyDraftKey(
+                      botId,
+                      replying.id,
+                      replying.version,
+                    ),
+                    why:
+                      conflict.code === "REQUEST_CHANGED"
+                        ? "changed"
+                        : "closed",
+                  });
+                throw error;
+              } finally {
+                sentRef.current = null;
+              }
+            },
+          }
+        : null;
+
+  if (!on || !options.active || (state.order.length === 0 && !orphan))
+    return { on, dock: null, reply };
+
+  const later = new Set(state.later);
+  const paging = dockPaging(state);
+  const onlyLater = state.order.every((id) => later.has(id));
+  const activeCount = state.order.filter((id) => !later.has(id)).length;
+  const label =
+    state.view === "list" && !onlyLater
+      ? countWords(activeCount)
+      : countWords(paging?.total ?? state.order.length);
+  const sourceOf = (request: BotRequest) =>
+    request.job?.title ?? options.botName;
+  const subjects = state.order.map((id) => byId.get(id)?.subject);
+  const rowTitle = (request: BotRequest) =>
+    subjects.filter((one) => one === request.subject).length > 1 &&
+    request.job?.title
+      ? `${request.subject} · ${request.job.title}`
+      : request.subject;
+  const draftBegun = (request: BotRequest) =>
+    replyText(replyDraftKey(botId, request.id, request.version)).length > 0;
+
+  const go = (action: Parameters<typeof dispatch>[0]) => {
+    focusNext.current = true;
+    dispatch(action);
+  };
+
+  const onKeyDown = (event: KeyboardEvent<HTMLElement>) => {
+    const target = event.target as HTMLElement;
+    if (event.key === "Escape") {
+      if (state.view === "reply") closeReply();
+      else if (state.view === "list") go({ type: "show", view: "focus" });
+      else if (state.view === "focus") go({ type: "fold" });
+      else return;
+      event.preventDefault();
+      event.stopPropagation();
+      return;
+    }
+    if (
+      (event.key === "ArrowLeft" || event.key === "ArrowRight") &&
+      !event.altKey &&
+      !event.ctrlKey &&
+      !event.metaKey &&
+      !event.shiftKey &&
+      target.closest(".rd-pages")
+    ) {
+      event.preventDefault();
+      dispatch({ type: "page", step: event.key === "ArrowLeft" ? -1 : 1 });
+    }
+  };
+
+  const foldButton = (content: ReactNode, name?: string) => (
+    <button
+      aria-controls="request-contents"
+      aria-expanded={state.view !== "folded"}
+      aria-label={name}
+      className="rd-fold"
+      onClick={(event) => {
+        // Opened from the keyboard, the focus goes into it; from a pointer, it stays put.
+        focusNext.current = event.detail === 0;
+        dispatch({ type: state.view === "folded" ? "unfold" : "fold" });
+      }}
+      type="button"
+    >
+      {content}
+      <IconChevronDown aria-hidden />
+    </button>
+  );
+
+  let top: ReactNode = null;
+  if (state.view === "folded" && selected) {
+    const inLater = later.has(selected.id);
+    top = foldButton(
+      <>
+        {inLater ? (
+          <IconClock aria-hidden />
+        ) : state.order.length > 1 ? (
+          <IconStack2 aria-hidden />
+        ) : (
+          <RequestMark request={selected} />
+        )}
+        <span className="rd-count">
+          {label}
+          {inLater ? " for later" : ""}
+        </span>{" "}
+        <span className="rd-peek">{selected.subject}</span>
+      </>,
+    );
+  } else if (state.view === "list") {
+    top = (
+      <>
+        <button
+          aria-label={`${label}${onlyLater ? " for later" : ""}, back to the current request`}
+          className="rd-back"
+          onClick={() => go({ type: "show", view: "focus" })}
+          type="button"
+        >
+          <IconArrowLeft aria-hidden />
+          <span className="rd-count">{label}</span>
+        </button>
+        {foldButton(null, `Minimize ${label}`)}
+      </>
+    );
+  } else if (state.view === "focus" && selected) {
+    const inLater = later.has(selected.id);
+    const stopping = selected.job?.state === "stopping";
+    const fraction = paging
+      ? paging.total > 1
+        ? `${paging.position} / ${paging.total}`
+        : `${paging.others}${paging.inLater ? " active" : " later"}`
+      : "";
+    const described =
+      paging && paging.total > 1 && paging.others
+        ? `${fraction}, ${paging.others}${paging.inLater ? " active" : " later"}`
+        : fraction;
+    top = (
+      <>
+        <div className="rd-manage">
+          <button
+            className="rd-later"
+            disabled={defer.isPending || back.isPending}
+            onClick={() => {
+              if (inLater) {
+                back.mutate({ request: selected });
+                go({ type: "bringBack", id: selected.id });
+              } else {
+                defer.mutate({ request: selected });
+                go({ type: "later", id: selected.id });
+              }
+            }}
+            title={inLater ? "Bring back now" : "Save for later"}
+            type="button"
+          >
+            {inLater ? (
+              <IconCornerDownLeft aria-hidden />
+            ) : (
+              <IconClock aria-hidden />
+            )}
+            <span>{inLater ? "Bring back" : "Later"}</span>
+          </button>
+          {options.onTakeOver ? (
+            <button
+              aria-label="Take over"
+              className="rd-take-over"
+              onClick={() => options.onTakeOver?.(selected)}
+              title="Take over"
+              type="button"
+            >
+              <IconArrowsExchange aria-hidden />
+              <span>Take over</span>
+            </button>
+          ) : null}
+          {options.onStop && (selected.job?.canStop || stopping) ? (
+            <button
+              aria-busy={stopping || undefined}
+              disabled={stopping}
+              onClick={() => options.onStop?.(selected)}
+              type="button"
+            >
+              <IconPlayerStop aria-hidden />
+              <span>{stopping ? "Stopping…" : "Stop"}</span>
+            </button>
+          ) : null}
+        </div>
+        {state.order.length > 1 && paging ? (
+          <div className="rd-pages">
+            {paging.total > 1 ? (
+              <button
+                aria-label="Previous request"
+                onClick={() => go({ type: "page", step: -1 })}
+                title="Previous request"
+                type="button"
+              >
+                <IconChevronLeft aria-hidden />
+              </button>
+            ) : null}
+            <button
+              aria-controls="request-rows"
+              aria-expanded={false}
+              aria-label={`${described}, show all requests`}
+              className="rd-all"
+              onClick={() => go({ type: "show", view: "list" })}
+              title="Show all requests"
+              type="button"
+            >
+              <IconMenu2 aria-hidden />
+              <span>{fraction}</span>
+            </button>
+            {paging.total > 1 ? (
+              <button
+                aria-label="Next request"
+                onClick={() => go({ type: "page", step: 1 })}
+                title="Next request"
+                type="button"
+              >
+                <IconChevronRight aria-hidden />
+              </button>
+            ) : null}
+          </div>
+        ) : null}
+        {foldButton(null, `Minimize ${label}`)}
+      </>
+    );
+  }
+
+  const row = (id: string) => {
+    const request = byId.get(id);
+    if (!request) return null;
+    return (
+      <button
+        aria-controls={`pending-${id}`}
+        className="rd-row"
+        data-select-request={id}
+        key={id}
+        onClick={() => go({ type: "select", id })}
+        type="button"
+      >
+        <RequestMark request={request} />
+        <span>{rowTitle(request)}</span>
+        {draftBegun(request) ? <small>Draft</small> : null}
+        <IconArrowRight aria-hidden />
+      </button>
+    );
+  };
+
+  const replyTarget = orphan?.request ?? replying;
+  const replyBand = replyTarget ? (
+    <div className="rd-reply" id="request-reply-context">
+      <div className="rd-reply-address">
+        <div className="rd-reply-to">
+          {orphan ? (
+            <IconInfoCircle aria-hidden />
+          ) : replyTarget.job?.state === "working" ? (
+            <IconCornerDownRight aria-hidden />
+          ) : (
+            <IconCornerDownLeft aria-hidden />
+          )}
+          <span title={replyTarget.subject}>
+            {orphan
+              ? orphan.why === "changed"
+                ? "Changed ·"
+                : "Closed ·"
+              : replyTarget.job?.state === "working"
+                ? "Redirecting"
+                : "Replying to"}{" "}
+            <bdi>{replyTarget.subject}</bdi>
+          </span>
+          {orphan ? null : (
+            <button
+              aria-label="Close and keep draft"
+              onClick={closeReply}
+              title="Close and keep draft"
+              type="button"
+            >
+              <IconX aria-hidden />
+            </button>
+          )}
+        </div>
+        {!orphan && state.order.length > 1 ? (
+          <button
+            aria-label={`${state.order.length - 1} more, show all requests`}
+            className="rd-others"
+            onClick={() => {
+              closeReply();
+              go({ type: "show", view: "list" });
+            }}
+            title="View pending requests"
+            type="button"
+          >
+            <IconMenu2 aria-hidden />
+            <span>{state.order.length - 1} more</span>
+          </button>
+        ) : null}
+      </div>
+      {orphan ? (
+        <>
+          <p className="rd-context-prompt">
+            {orphan.why === "changed"
+              ? "The Bot changed this request. Your reply wasn't sent."
+              : "This request was answered or closed. Your reply wasn't sent."}
+          </p>
+          <div className="rd-orphan">
+            <button
+              onClick={() => {
+                void navigator.clipboard
+                  ?.writeText(replyText(orphan.draftKey))
+                  .then(() => setNews("Reply copied."))
+                  .catch(() => setNews("Couldn't copy your reply."));
+              }}
+              type="button"
+            >
+              Copy reply
+            </button>
+            <button
+              onClick={() => {
+                forgetSavedDraft(orphan.draftKey);
+                setOrphan(null);
+                focusNext.current = true;
+              }}
+              type="button"
+            >
+              Discard
+            </button>
+          </div>
+        </>
+      ) : replyTarget.kind === "question" && replyTarget.message ? (
+        // The question in full; the band above already names it by its subject.
+        <p className="rd-context-prompt">{replyTarget.message}</p>
+      ) : null}
+      {answer.error && !conflictOf(answer.error) ? (
+        <p className="rd-alert" role="alert">
+          {failureSaid(answer.error)}
+        </p>
+      ) : null}
+    </div>
+  ) : null;
+
+  const writing = Boolean(orphan || state.view === "reply");
+  const dock = (
+    <div className="rd-slot">
+      <section
+        aria-label="Pending requests"
+        className="request-dock"
+        data-count={state.order.length}
+        data-editing={writing || undefined}
+        data-folded={(!writing && state.view === "folded") || undefined}
+        data-slot="request-dock"
+        onKeyDown={onKeyDown}
+        ref={dockRef}
+      >
+        <div
+          className="rd-contents"
+          hidden={!writing && state.view === "folded"}
+          id="request-contents"
+        >
+          {writing ? (
+            replyBand
+          ) : state.view === "list" ? (
+            <fieldset
+              aria-label="All requests"
+              className="rd-rows"
+              id="request-rows"
+            >
+              {state.order.filter((id) => !later.has(id)).map(row)}
+              {state.later.length > 0 && activeCount > 0 ? (
+                <div className="rd-later-heading">Later</div>
+              ) : null}
+              {state.later.map(row)}
+            </fieldset>
+          ) : selected ? (
+            <RequestCard
+              key={`${selected.id}@${selected.version}`}
+              onReply={() => openReply(selected)}
+              onShowInConversation={
+                options.onShowInConversation ??
+                ((request) =>
+                  showInChat(request.conversationId ?? conversationId, {
+                    messageId: null,
+                    ...(request.approval
+                      ? { approvalId: request.approval.id }
+                      : {}),
+                  }))
+              }
+              replyBegun={draftBegun(selected)}
+              request={selected}
+              source={sourceOf(selected)}
+            />
+          ) : null}
+        </div>
+        {writing ? null : <div className="rd-top">{top}</div>}
+      </section>
+      <span aria-atomic="true" className="sr-only" role="status">
+        {news}
+      </span>
+    </div>
+  );
+  return { on, dock, reply };
+}

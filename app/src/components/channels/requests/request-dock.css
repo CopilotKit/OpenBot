@@ -97,7 +97,8 @@
   flex: none;
 }
 
-.request-dock :is(.rd-top, .rd-source, .rd-fold, .rd-row, .rd-pages, .rd-pages button) {
+.request-dock
+  :is(.rd-top, .rd-source, .rd-fold, .rd-row, .rd-pages, .rd-pages button) {
   display: flex;
   align-items: center;
   min-width: 0;
@@ -258,6 +259,11 @@
   color: var(--rd-muted);
   overflow-wrap: anywhere;
   text-wrap: pretty;
+}
+
+.request-dock :is(.rd-choices, .rd-rows) {
+  border: 0;
+  min-width: 0;
 }
 
 .request-dock .rd-choices {
@@ -535,15 +541,28 @@
 }
 
 @media (hover: hover) {
-  .request-dock :is(.rd-top button, .rd-row, .rd-ask-other, .rd-reply-to button, .rd-others):hover {
+  .request-dock
+    :is(
+      .rd-top button,
+      .rd-row,
+      .rd-ask-other,
+      .rd-reply-to button,
+      .rd-others
+    ):hover {
     color: var(--rd-ink);
     background: var(--rd-hover);
   }
-  .request-dock [data-kind="question"] .rd-choices button:not(.rd-ask-other):hover {
+  .request-dock
+    [data-kind="question"]
+    .rd-choices
+    button:not(.rd-ask-other):hover {
     background: var(--rd-choice-hover);
     color: var(--rd-ink);
   }
-  .request-dock [data-kind="approval"] .rd-choices button:not(.rd-primary):hover {
+  .request-dock
+    [data-kind="approval"]
+    .rd-choices
+    button:not(.rd-primary):hover {
     background: var(--rd-hover);
   }
   .request-dock [data-kind="approval"] .rd-choices .rd-primary:hover {
@@ -564,7 +583,8 @@
   .request-dock[data-folded] {
     padding-block: 2px;
   }
-  .request-dock .rd-choices button {
+  .request-dock [data-kind] .rd-choices button,
+  .request-dock .rd-alert .rd-choices button {
     min-width: 44px;
     min-height: 44px;
   }
@@ -654,7 +674,10 @@
 }
 
 @container (max-width: 465px) {
-  .request-dock[data-count]:not([data-count="1"]) .rd-manage .rd-take-over span {
+  .request-dock[data-count]:not([data-count="1"])
+    .rd-manage
+    .rd-take-over
+    span {
     display: none;
   }
   .request-dock .rd-manage {

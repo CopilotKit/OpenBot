@@ -1,90 +1,106 @@
-import { queryOptions } from "@tanstack/react-query";
+import { queryOptions, useQuery } from "@tanstack/react-query";
+import type { BotRequest } from "@/lib/api/generated/model";
 import {
-  type ApprovalQueueData,
-  type ApprovalRequest,
-  approvalQueueOptions,
-} from "@/lib/approvals";
+  getRequest,
+  listRequests,
+} from "@/lib/api/generated/requests/requests";
+import { organizationId } from "@/lib/api/request";
+import { readDeployment } from "@/lib/deployment/queries";
+import { hinted } from "@/lib/live/hinted";
+import { currentOrganizationId } from "@/lib/organizations/current";
 
-/** A question a Bot asked the person, as the inbox holds it. */
-export type PersonQuestion = ApprovalQueueData["questions"][number];
+/** The person asking: every request here is their own. */
+export const ME = "me";
 
-/**
- * One thing a conversation's Bot waits on the person for, as the decision dock shows it: an action
- * to allow, or a question to answer. Each is answered by its id, through the dock alone.
- *
- * `version` is which version of it this is. A request that changes is a new decision: a reply begun
- * to the old one is never sent to it, and Later on the old one doesn't hold. Until the server says a
- * version, a request's is when it was asked, which never changes, so each is its first version.
- */
-export type DockRequest =
-  | {
-      kind: "approval";
-      id: string;
-      version: string;
-      botId: string;
-      createdAt: string;
-      approval: ApprovalRequest;
-    }
-  | {
-      kind: "question";
-      id: string;
-      version: string;
-      botId: string;
-      createdAt: string;
-      question: PersonQuestion;
-    };
+export type { BotRequest };
+
+export const requestKeys = {
+  all: ["requests"] as const,
+  /**
+   * The requests still waiting on one Bot: in one of its conversations, or (null) every one of
+   * them, its handed-on work included, as a Bot's main chat lists them.
+   */
+  open: (botId: string, conversationId: string | null) =>
+    ["requests", "open", botId, conversationId] as const,
+  one: (id: string) => ["requests", "one", id] as const,
+  /** Whether this server serves requests (`requests` on getDeployment). */
+  served: (organization: string | undefined) =>
+    ["deployment", "requests", organization ?? null] as const,
+};
 
 /**
- * The requests waiting on the person in one conversation, oldest first, from the inbox: every
- * approval still pending there, and every question its Bots asked there. Nothing that waits is left
- * out, and nothing answered stays.
+ * Whether this server serves requests: what a person's Bots wait on them for as one record each, with
+ * an id and a version, answered by that id. Absent from an older server, which reads as no: the
+ * conversation then asks the way it did before.
  */
-export function requestsIn(
-  inbox: ApprovalQueueData | undefined,
-  threadId: string,
-  conversationId: string,
-): DockRequest[] {
-  if (!inbox) return [];
-  const approvals: DockRequest[] = inbox.requests
-    .filter(
-      (request) =>
-        request.status === "pending" && request.action.threadId === threadId,
-    )
-    .map((approval) => ({
-      kind: "approval",
-      id: approval.id,
-      version: approval.createdAt,
-      botId: approval.action.botId,
-      createdAt: approval.createdAt,
-      approval,
-    }));
-  const questions: DockRequest[] = inbox.questions
-    .filter(
-      (question) =>
-        question.threadId === threadId ||
-        (question.channelId !== undefined &&
-          question.channelId === conversationId),
-    )
-    .map((question) => ({
-      kind: "question",
-      id: question.id,
-      version: question.createdAt,
-      botId: question.conversationBotId ?? question.botId,
-      createdAt: question.createdAt,
-      question,
-    }));
-  return [...approvals, ...questions].sort(
-    (a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt),
-  );
+export function requestsServedQueryOptions() {
+  const organization = currentOrganizationId();
+  return queryOptions({
+    queryKey: requestKeys.served(organization),
+    staleTime: 60_000,
+    refetchOnWindowFocus: true,
+    enabled: organization !== undefined,
+    queryFn: async ({ signal }): Promise<boolean> =>
+      (
+        await readDeployment({
+          signal,
+          fallback: "Couldn't load what OpenBot offers you.",
+        })
+      ).requests === true,
+  });
 }
 
-/** {@link requestsIn} as a read: the inbox, read on the server's word, narrowed to one conversation. */
-export const conversationRequestsQueryOptions = (
-  threadId: string,
-  conversationId: string,
+export function useRequestsServed(): boolean {
+  return useQuery(requestsServedQueryOptions()).data === true;
+}
+
+/**
+ * Every request still waiting on the person from one Bot, in one conversation or (null) in all of
+ * its work, every page of it, as the server orders them (newest raised first). Read again on the
+ * server's word that requests (or the approvals and questions behind them) changed.
+ */
+export const openRequestsQueryOptions = (
+  botId: string,
+  conversationId: string | null,
 ) =>
   queryOptions({
-    ...approvalQueueOptions(),
-    select: (inbox: ApprovalQueueData) =>
-      requestsIn(inbox, threadId, conversationId),
+    queryKey: requestKeys.open(botId, conversationId),
+    queryFn: async ({ signal }): Promise<BotRequest[]> => {
+      const options = { signal, fallback: "Couldn't load what waits on you." };
+      const requests: BotRequest[] = [];
+      let cursor: string | undefined;
+      do {
+        const page = await listRequests(
+          organizationId(),
+          ME,
+          {
+            botId,
+            ...(conversationId ? { conversationId } : {}),
+            state: "open",
+            limit: 100,
+            ...(cursor ? { cursor } : {}),
+          },
+          options,
+        );
+        requests.push(...page.requests);
+        cursor = page.nextCursor ?? undefined;
+      } while (cursor);
+      return requests;
+    },
+    ...hinted(["requests", "approvals"]),
+  });
+
+/**
+ * One request as it stands now. A read changes nothing: it is how the dock checks whether an answer
+ * whose connection dropped arrived, before it offers another.
+ */
+export const requestQueryOptions = (id: string) =>
+  queryOptions({
+    queryKey: requestKeys.one(id),
+    staleTime: 0,
+    queryFn: ({ signal }) =>
+      getRequest(organizationId(), ME, id, {
+        signal,
+        fallback: "Couldn't check that request.",
+      }),
   });

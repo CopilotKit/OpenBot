@@ -152,9 +152,15 @@ function sync(
   }
   // Only Later was left, folded away; a request that needs the person arrived: show it.
   const onlyLaterBefore =
-    state.order.length > 0 && state.order.every((id) => state.later.includes(id));
+    state.order.length > 0 &&
+    state.order.every((id) => state.later.includes(id));
   const newWaiting = arrived.find((id) => !later.has(id));
-  if (onlyLaterBefore && newWaiting && view === "folded" && state.autoFold === "none") {
+  if (
+    onlyLaterBefore &&
+    newWaiting &&
+    view === "folded" &&
+    state.autoFold === "none"
+  ) {
     selectedId = newWaiting;
     view = state.openView;
   }
@@ -162,6 +168,8 @@ function sync(
   if (selectedId && later.has(selectedId) && order.every((id) => later.has(id)))
     view = "folded";
 
+  // A list of one is the request itself.
+  if (view === "list" && order.length < 2) view = "focus";
   let autoFold = state.autoFold;
   if ((firstFill || arrived.length > 0) && action.short && view !== "folded") {
     view = "folded";
@@ -185,7 +193,12 @@ export function dockReducer(state: DockState, action: DockAction): DockState {
     case "select": {
       if (!state.order.includes(action.id)) return state;
       if (state.view === "reply") return state;
-      return { ...state, selectedId: action.id, view: "focus", openView: "focus" };
+      return {
+        ...state,
+        selectedId: action.id,
+        view: "focus",
+        openView: "focus",
+      };
     }
     case "page": {
       if (state.view !== "focus" || !state.selectedId) return state;
@@ -199,7 +212,12 @@ export function dockReducer(state: DockState, action: DockAction): DockState {
     }
     case "show":
       if (state.view === "reply") return state;
-      return { ...state, view: action.view, openView: action.view, autoFold: "none" };
+      return {
+        ...state,
+        view: action.view,
+        openView: action.view,
+        autoFold: "none",
+      };
     case "fold":
       if (state.view === "reply") return state;
       return {
@@ -226,7 +244,10 @@ export function dockReducer(state: DockState, action: DockAction): DockState {
     case "later": {
       if (!state.order.includes(action.id)) return state;
       const later = new Set([...state.later, action.id]);
-      const order = laterLast([...without(state.order, action.id), action.id], later);
+      const order = laterLast(
+        [...without(state.order, action.id), action.id],
+        later,
+      );
       const selectedId = firstWaiting(order, later);
       const allLater = order.every((id) => later.has(id));
       return {
@@ -245,7 +266,10 @@ export function dockReducer(state: DockState, action: DockAction): DockState {
     case "bringBack": {
       if (!state.order.includes(action.id)) return state;
       const later = new Set(without(state.later, action.id));
-      const order = laterLast([action.id, ...without(state.order, action.id)], later);
+      const order = laterLast(
+        [action.id, ...without(state.order, action.id)],
+        later,
+      );
       return {
         ...state,
         order,
@@ -260,15 +284,29 @@ export function dockReducer(state: DockState, action: DockAction): DockState {
       if (action.open) {
         // A reply in progress is never folded: the keyboard is up for it.
         if (state.view === "reply" || state.view === "folded") return state;
-        return { ...state, view: "folded", openView: state.view, autoFold: "keyboard" };
+        return {
+          ...state,
+          view: "folded",
+          openView: state.view,
+          autoFold: "keyboard",
+        };
       }
       if (state.autoFold !== "keyboard") return state;
       return { ...state, view: state.openView, autoFold: "none" };
     case "short":
       if (action.short) {
-        if (state.view === "reply" || state.view === "folded" || action.dockFocused)
+        if (
+          state.view === "reply" ||
+          state.view === "folded" ||
+          action.dockFocused
+        )
           return state;
-        return { ...state, view: "folded", openView: state.view, autoFold: "short" };
+        return {
+          ...state,
+          view: "folded",
+          openView: state.view,
+          autoFold: "short",
+        };
       }
       if (state.autoFold !== "short") return state;
       return { ...state, view: state.openView, autoFold: "none" };

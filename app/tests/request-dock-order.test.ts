@@ -31,7 +31,10 @@ const sync = (
 
 describe("the dock's order", () => {
   test("the first requests are shown newest first, the newest selected", () => {
-    const state = run(EMPTY_DOCK, sync([item("a", 1), item("b", 3), item("c", 2)]));
+    const state = run(
+      EMPTY_DOCK,
+      sync([item("a", 1), item("b", 3), item("c", 2)]),
+    );
     expect(state.order).toEqual(["b", "c", "a"]);
     expect(state.selectedId).toBe("b");
     expect(state.view).toBe("focus");
@@ -62,7 +65,10 @@ describe("the dock's order", () => {
   test("a request the server says is for Later stays last when new ones arrive", () => {
     const first = run(EMPTY_DOCK, sync([item("a", 3, true), item("b", 2)]));
     expect(first.order).toEqual(["b", "a"]);
-    const next = run(first, sync([item("a", 3, true), item("b", 2), item("c", 9)]));
+    const next = run(
+      first,
+      sync([item("a", 3, true), item("b", 2), item("c", 9)]),
+    );
     expect(next.order).toEqual(["b", "c", "a"]);
   });
 
@@ -79,11 +85,10 @@ describe("the dock's order", () => {
   });
 
   test("only Later left: the dock folds to one line; a new request opens it on that one", () => {
-    const folded = run(
-      EMPTY_DOCK,
-      sync([item("a", 3)]),
-      { type: "later", id: "a" },
-    );
+    const folded = run(EMPTY_DOCK, sync([item("a", 3)]), {
+      type: "later",
+      id: "a",
+    });
     expect(folded.view).toBe("folded");
     const opened = run(folded, sync([item("a", 3, true), item("b", 9)]));
     expect(opened.view).toBe("focus");
@@ -126,11 +131,10 @@ describe("the dock's order", () => {
 
 describe("replying", () => {
   test("a request that arrives while the person writes a reply never takes the selection", () => {
-    const writing = run(
-      EMPTY_DOCK,
-      sync([item("a", 3), item("b", 2)]),
-      { type: "reply", id: "b" },
-    );
+    const writing = run(EMPTY_DOCK, sync([item("a", 3), item("b", 2)]), {
+      type: "reply",
+      id: "b",
+    });
     const next = run(writing, sync([item("a", 3), item("b", 2), item("c", 9)]));
     expect(next.view).toBe("reply");
     expect(next.selectedId).toBe("b");
@@ -138,7 +142,10 @@ describe("replying", () => {
   });
 
   test("a reply in progress is never folded by the keyboard or a short window", () => {
-    const writing = run(EMPTY_DOCK, sync([item("a", 3)]), { type: "reply", id: "a" });
+    const writing = run(EMPTY_DOCK, sync([item("a", 3)]), {
+      type: "reply",
+      id: "a",
+    });
     expect(run(writing, { type: "keyboard", open: true }).view).toBe("reply");
     expect(run(writing, { type: "short", short: true }).view).toBe("reply");
     expect(run(writing, { type: "fold" }).view).toBe("reply");
@@ -180,7 +187,11 @@ describe("folding", () => {
     expect(up.autoFold).toBe("keyboard");
     expect(run(up, { type: "keyboard", open: false }).view).toBe("list");
     // Folded by the person: the keyboard going down leaves it folded.
-    const byHand = run(list, { type: "fold" }, { type: "keyboard", open: false });
+    const byHand = run(
+      list,
+      { type: "fold" },
+      { type: "keyboard", open: false },
+    );
     expect(byHand.view).toBe("folded");
   });
 
@@ -212,7 +223,11 @@ describe("paging", () => {
       inLater: false,
       others: 1,
     });
-    const paged = run(state, { type: "page", step: 1 }, { type: "page", step: 1 });
+    const paged = run(
+      state,
+      { type: "page", step: 1 },
+      { type: "page", step: 1 },
+    );
     expect(paged.selectedId).toBe("a");
     expect(run(state, { type: "page", step: -1 }).selectedId).toBe("b");
   });
