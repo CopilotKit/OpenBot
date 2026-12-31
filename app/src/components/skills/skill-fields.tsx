@@ -12,14 +12,14 @@ import {
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { useRedesign } from "@/lib/deployment/queries";
+import { submitForm } from "@/lib/form-submit";
+import { failureSaid } from "@/lib/load-failure";
 import {
   lowerCaseInPlace,
   type SkillFormValues,
   skillFormSchema,
 } from "@/lib/skills/form";
 import { cn } from "@/lib/utils";
-import { submitForm } from "@/lib/form-submit";
-import { failureSaid } from "@/lib/load-failure";
 
 const TOOLS_HINT =
   "Using this skill loads these tools for that reply. It doesn't give access. A Bot only uses tools it already has.";
@@ -96,15 +96,23 @@ export function SkillFields({
                */
               onChange={(event) =>
                 field.handleChange(
-                  (event.nativeEvent as InputEvent).isComposing
+                  event.nativeEvent instanceof InputEvent &&
+                    event.nativeEvent.isComposing
                     ? event.target.value
                     : lowerCaseInPlace(event.target),
                 )
               }
-              onCompositionEnd={(event) =>
-                field.handleChange(lowerCaseInPlace(event.currentTarget))
-              }
               readOnly={slugLocked && redesign}
+              /*
+               * The composed text is lower-cased when composing ends: Chrome and Safari send no input
+               * event after `compositionend`. Heard natively, as the browser sends it.
+               */
+              ref={(node) => {
+                if (!node) return;
+                const ended = () => field.handleChange(lowerCaseInPlace(node));
+                node.addEventListener("compositionend", ended);
+                return () => node.removeEventListener("compositionend", ended);
+              }}
               placeholder="standup"
               value={field.state.value}
             />

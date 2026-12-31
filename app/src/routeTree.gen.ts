@@ -117,6 +117,7 @@ import { Route as AuthedAppTeamsTeamIdRouteImport } from './routes/_authed/_app/
 import { Route as AuthedAppTeamsNewRouteImport } from './routes/_authed/_app/teams_.new'
 import { Route as AuthedAdminApprovalsDescribeRouteImport } from './routes/_authed/admin/approvals_.describe'
 import { Route as AuthedAdminApprovalsGuidanceRouteImport } from './routes/_authed/admin/approvals_.guidance'
+import { Route as AuthedAdminArtifactsVersionsRouteImport } from './routes/_authed/admin/artifacts_.versions'
 import { Route as AuthedAdminBoundariesIndexRouteImport } from './routes/_authed/admin/boundaries_.$index'
 import { Route as AuthedAdminBoundariesNewRouteImport } from './routes/_authed/admin/boundaries_.new'
 import { Route as AuthedAdminComponentsIndexRouteImport } from './routes/_authed/admin/components/index'
@@ -189,6 +190,7 @@ import { Route as AuthedAppConnectionsBrowseComposioRouteImport } from './routes
 import { Route as AuthedAppRoutinesCheckInsCheckInIdRouteImport } from './routes/_authed/_app/routines_.check-ins.$checkInId'
 import { Route as AuthedAppRoutinesGoalsGoalIdRouteImport } from './routes/_authed/_app/routines_.goals.$goalId'
 import { Route as AuthedAppRoutinesSchedulesRoutineIdRouteImport } from './routes/_authed/_app/routines_.schedules.$routineId'
+import { Route as AuthedAdminArtifactsTurnOffSettingRouteImport } from './routes/_authed/admin/artifacts_.turn-off.$setting'
 import { Route as AuthedAdminComponentsNameBotsRouteImport } from './routes/_authed/admin/components/$name_.bots'
 import { Route as AuthedAdminComputersComputerChangeRouteImport } from './routes/_authed/admin/computers_.$computer_.$change'
 import { Route as AuthedAdminPluginsKeyHostTokenRouteImport } from './routes/_authed/admin/plugins/$key_.host-token'
@@ -773,6 +775,12 @@ const AuthedAdminApprovalsGuidanceRoute =
     path: '/approvals/guidance',
     getParentRoute: () => AuthedAdminRouteRoute,
   } as any)
+const AuthedAdminArtifactsVersionsRoute =
+  AuthedAdminArtifactsVersionsRouteImport.update({
+    id: '/artifacts_/versions',
+    path: '/artifacts/versions',
+    getParentRoute: () => AuthedAdminRouteRoute,
+  } as any)
 const AuthedAdminBoundariesIndexRoute =
   AuthedAdminBoundariesIndexRouteImport.update({
     id: '/boundaries_/$index',
@@ -1196,6 +1204,12 @@ const AuthedAppRoutinesSchedulesRoutineIdRoute =
     path: '/routines/schedules/$routineId',
     getParentRoute: () => AuthedAppRoute,
   } as any)
+const AuthedAdminArtifactsTurnOffSettingRoute =
+  AuthedAdminArtifactsTurnOffSettingRouteImport.update({
+    id: '/artifacts_/turn-off/$setting',
+    path: '/artifacts/turn-off/$setting',
+    getParentRoute: () => AuthedAdminRouteRoute,
+  } as any)
 const AuthedAdminComponentsNameBotsRoute =
   AuthedAdminComponentsNameBotsRouteImport.update({
     id: '/components/$name_/bots',
@@ -1440,6 +1454,7 @@ export interface FileRoutesByFullPath {
   '/teams/new': typeof AuthedAppTeamsNewRoute
   '/admin/approvals/describe': typeof AuthedAdminApprovalsDescribeRoute
   '/admin/approvals/guidance': typeof AuthedAdminApprovalsGuidanceRoute
+  '/admin/artifacts/versions': typeof AuthedAdminArtifactsVersionsRoute
   '/admin/boundaries/$index': typeof AuthedAdminBoundariesIndexRoute
   '/admin/boundaries/new': typeof AuthedAdminBoundariesNewRoute
   '/admin/components/$name': typeof AuthedAdminComponentsNameRoute
@@ -1515,6 +1530,7 @@ export interface FileRoutesByFullPath {
   '/routines/check-ins/$checkInId': typeof AuthedAppRoutinesCheckInsCheckInIdRoute
   '/routines/goals/$goalId': typeof AuthedAppRoutinesGoalsGoalIdRoute
   '/routines/schedules/$routineId': typeof AuthedAppRoutinesSchedulesRoutineIdRoute
+  '/admin/artifacts/turn-off/$setting': typeof AuthedAdminArtifactsTurnOffSettingRoute
   '/admin/components/$name/bots': typeof AuthedAdminComponentsNameBotsRoute
   '/admin/computers/$computer/$change': typeof AuthedAdminComputersComputerChangeRoute
   '/admin/plugins/$key/host-token': typeof AuthedAdminPluginsKeyHostTokenRoute
@@ -1639,6 +1655,7 @@ export interface FileRoutesByTo {
   '/teams/new': typeof AuthedAppTeamsNewRoute
   '/admin/approvals/describe': typeof AuthedAdminApprovalsDescribeRoute
   '/admin/approvals/guidance': typeof AuthedAdminApprovalsGuidanceRoute
+  '/admin/artifacts/versions': typeof AuthedAdminArtifactsVersionsRoute
   '/admin/boundaries/$index': typeof AuthedAdminBoundariesIndexRoute
   '/admin/boundaries/new': typeof AuthedAdminBoundariesNewRoute
   '/admin/components/$name': typeof AuthedAdminComponentsNameRoute
@@ -1714,6 +1731,7 @@ export interface FileRoutesByTo {
   '/routines/check-ins/$checkInId': typeof AuthedAppRoutinesCheckInsCheckInIdRoute
   '/routines/goals/$goalId': typeof AuthedAppRoutinesGoalsGoalIdRoute
   '/routines/schedules/$routineId': typeof AuthedAppRoutinesSchedulesRoutineIdRoute
+  '/admin/artifacts/turn-off/$setting': typeof AuthedAdminArtifactsTurnOffSettingRoute
   '/admin/components/$name/bots': typeof AuthedAdminComponentsNameBotsRoute
   '/admin/computers/$computer/$change': typeof AuthedAdminComputersComputerChangeRoute
   '/admin/plugins/$key/host-token': typeof AuthedAdminPluginsKeyHostTokenRoute
@@ -1846,6 +1864,7 @@ export interface FileRoutesById {
   '/_authed/_app/teams_/new': typeof AuthedAppTeamsNewRoute
   '/_authed/admin/approvals_/describe': typeof AuthedAdminApprovalsDescribeRoute
   '/_authed/admin/approvals_/guidance': typeof AuthedAdminApprovalsGuidanceRoute
+  '/_authed/admin/artifacts_/versions': typeof AuthedAdminArtifactsVersionsRoute
   '/_authed/admin/boundaries_/$index': typeof AuthedAdminBoundariesIndexRoute
   '/_authed/admin/boundaries_/new': typeof AuthedAdminBoundariesNewRoute
   '/_authed/admin/components/$name': typeof AuthedAdminComponentsNameRoute
@@ -1921,6 +1940,7 @@ export interface FileRoutesById {
   '/_authed/_app/routines_/check-ins/$checkInId': typeof AuthedAppRoutinesCheckInsCheckInIdRoute
   '/_authed/_app/routines_/goals/$goalId': typeof AuthedAppRoutinesGoalsGoalIdRoute
   '/_authed/_app/routines_/schedules/$routineId': typeof AuthedAppRoutinesSchedulesRoutineIdRoute
+  '/_authed/admin/artifacts_/turn-off/$setting': typeof AuthedAdminArtifactsTurnOffSettingRoute
   '/_authed/admin/components/$name_/bots': typeof AuthedAdminComponentsNameBotsRoute
   '/_authed/admin/computers_/$computer_/$change': typeof AuthedAdminComputersComputerChangeRoute
   '/_authed/admin/plugins/$key_/host-token': typeof AuthedAdminPluginsKeyHostTokenRoute
@@ -2051,6 +2071,7 @@ export interface FileRouteTypes {
     | '/teams/new'
     | '/admin/approvals/describe'
     | '/admin/approvals/guidance'
+    | '/admin/artifacts/versions'
     | '/admin/boundaries/$index'
     | '/admin/boundaries/new'
     | '/admin/components/$name'
@@ -2126,6 +2147,7 @@ export interface FileRouteTypes {
     | '/routines/check-ins/$checkInId'
     | '/routines/goals/$goalId'
     | '/routines/schedules/$routineId'
+    | '/admin/artifacts/turn-off/$setting'
     | '/admin/components/$name/bots'
     | '/admin/computers/$computer/$change'
     | '/admin/plugins/$key/host-token'
@@ -2250,6 +2272,7 @@ export interface FileRouteTypes {
     | '/teams/new'
     | '/admin/approvals/describe'
     | '/admin/approvals/guidance'
+    | '/admin/artifacts/versions'
     | '/admin/boundaries/$index'
     | '/admin/boundaries/new'
     | '/admin/components/$name'
@@ -2325,6 +2348,7 @@ export interface FileRouteTypes {
     | '/routines/check-ins/$checkInId'
     | '/routines/goals/$goalId'
     | '/routines/schedules/$routineId'
+    | '/admin/artifacts/turn-off/$setting'
     | '/admin/components/$name/bots'
     | '/admin/computers/$computer/$change'
     | '/admin/plugins/$key/host-token'
@@ -2456,6 +2480,7 @@ export interface FileRouteTypes {
     | '/_authed/_app/teams_/new'
     | '/_authed/admin/approvals_/describe'
     | '/_authed/admin/approvals_/guidance'
+    | '/_authed/admin/artifacts_/versions'
     | '/_authed/admin/boundaries_/$index'
     | '/_authed/admin/boundaries_/new'
     | '/_authed/admin/components/$name'
@@ -2531,6 +2556,7 @@ export interface FileRouteTypes {
     | '/_authed/_app/routines_/check-ins/$checkInId'
     | '/_authed/_app/routines_/goals/$goalId'
     | '/_authed/_app/routines_/schedules/$routineId'
+    | '/_authed/admin/artifacts_/turn-off/$setting'
     | '/_authed/admin/components/$name_/bots'
     | '/_authed/admin/computers_/$computer_/$change'
     | '/_authed/admin/plugins/$key_/host-token'
@@ -3330,6 +3356,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthedAdminApprovalsGuidanceRouteImport
       parentRoute: typeof AuthedAdminRouteRoute
     }
+    '/_authed/admin/artifacts_/versions': {
+      id: '/_authed/admin/artifacts_/versions'
+      path: '/artifacts/versions'
+      fullPath: '/admin/artifacts/versions'
+      preLoaderRoute: typeof AuthedAdminArtifactsVersionsRouteImport
+      parentRoute: typeof AuthedAdminRouteRoute
+    }
     '/_authed/admin/boundaries_/$index': {
       id: '/_authed/admin/boundaries_/$index'
       path: '/boundaries/$index'
@@ -3834,6 +3867,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthedAppRoutinesSchedulesRoutineIdRouteImport
       parentRoute: typeof AuthedAppRoute
     }
+    '/_authed/admin/artifacts_/turn-off/$setting': {
+      id: '/_authed/admin/artifacts_/turn-off/$setting'
+      path: '/artifacts/turn-off/$setting'
+      fullPath: '/admin/artifacts/turn-off/$setting'
+      preLoaderRoute: typeof AuthedAdminArtifactsTurnOffSettingRouteImport
+      parentRoute: typeof AuthedAdminRouteRoute
+    }
     '/_authed/admin/components/$name_/bots': {
       id: '/_authed/admin/components/$name_/bots'
       path: '/components/$name/bots'
@@ -4032,6 +4072,7 @@ interface AuthedAdminRouteRouteChildren {
   AuthedAdminIndexRoute: typeof AuthedAdminIndexRoute
   AuthedAdminApprovalsDescribeRoute: typeof AuthedAdminApprovalsDescribeRoute
   AuthedAdminApprovalsGuidanceRoute: typeof AuthedAdminApprovalsGuidanceRoute
+  AuthedAdminArtifactsVersionsRoute: typeof AuthedAdminArtifactsVersionsRoute
   AuthedAdminBoundariesIndexRoute: typeof AuthedAdminBoundariesIndexRoute
   AuthedAdminBoundariesNewRoute: typeof AuthedAdminBoundariesNewRoute
   AuthedAdminComponentsNameRoute: typeof AuthedAdminComponentsNameRoute
@@ -4052,6 +4093,7 @@ interface AuthedAdminRouteRouteChildren {
   AuthedAdminTeamsNewRoute: typeof AuthedAdminTeamsNewRoute
   AuthedAdminComponentsIndexRoute: typeof AuthedAdminComponentsIndexRoute
   AuthedAdminPluginsIndexRoute: typeof AuthedAdminPluginsIndexRoute
+  AuthedAdminArtifactsTurnOffSettingRoute: typeof AuthedAdminArtifactsTurnOffSettingRoute
   AuthedAdminComponentsNameBotsRoute: typeof AuthedAdminComponentsNameBotsRoute
   AuthedAdminComputersComputerChangeRoute: typeof AuthedAdminComputersComputerChangeRoute
   AuthedAdminPluginsKeyHostTokenRoute: typeof AuthedAdminPluginsKeyHostTokenRoute
@@ -4087,6 +4129,7 @@ const AuthedAdminRouteRouteChildren: AuthedAdminRouteRouteChildren = {
   AuthedAdminIndexRoute: AuthedAdminIndexRoute,
   AuthedAdminApprovalsDescribeRoute: AuthedAdminApprovalsDescribeRoute,
   AuthedAdminApprovalsGuidanceRoute: AuthedAdminApprovalsGuidanceRoute,
+  AuthedAdminArtifactsVersionsRoute: AuthedAdminArtifactsVersionsRoute,
   AuthedAdminBoundariesIndexRoute: AuthedAdminBoundariesIndexRoute,
   AuthedAdminBoundariesNewRoute: AuthedAdminBoundariesNewRoute,
   AuthedAdminComponentsNameRoute: AuthedAdminComponentsNameRoute,
@@ -4107,6 +4150,8 @@ const AuthedAdminRouteRouteChildren: AuthedAdminRouteRouteChildren = {
   AuthedAdminTeamsNewRoute: AuthedAdminTeamsNewRoute,
   AuthedAdminComponentsIndexRoute: AuthedAdminComponentsIndexRoute,
   AuthedAdminPluginsIndexRoute: AuthedAdminPluginsIndexRoute,
+  AuthedAdminArtifactsTurnOffSettingRoute:
+    AuthedAdminArtifactsTurnOffSettingRoute,
   AuthedAdminComponentsNameBotsRoute: AuthedAdminComponentsNameBotsRoute,
   AuthedAdminComputersComputerChangeRoute:
     AuthedAdminComputersComputerChangeRoute,

@@ -7,7 +7,7 @@ import {
   useQueryClient,
 } from "@tanstack/react-query";
 import { Link, useLocation, useNavigate } from "@tanstack/react-router";
-import type { ReactNode } from "react";
+import type { ReactElement } from "react";
 import { AbstractAvatar } from "@/components/agents/abstract-avatar";
 import {
   IconChevronRight,
@@ -35,14 +35,20 @@ import { useBotListScope } from "@/lib/agents/list-scope";
 import { agentListQueryOptions } from "@/lib/agents/queries";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
 import { clearBrowserMutationOptions } from "@/lib/browser/mutations";
-import { setComputerStateMutationOptions } from "@/lib/computers/mutations";
+import { ClientError } from "@/lib/client";
+import {
+  clearComputerBrowserMutationOptions,
+  setComputerStateMutationOptions,
+} from "@/lib/computers/mutations";
 import {
   type ComputerIsolation,
   type ComputerProfile,
   computerFleetPagesQueryOptions,
 } from "@/lib/computers/queries";
+import { useRedesign } from "@/lib/deployment/queries";
 import { FailureNotice } from "@/lib/load-failure";
 import { type ComputerChange, useManagePaths } from "@/lib/manage-paths";
+import { cn } from "@/lib/utils";
 
 export type { ComputerChange };
 
@@ -75,6 +81,36 @@ declare module "@tanstack/react-router" {
 export function isOwnBrowser(computer: ComputerProfile): boolean {
   return computer.botId !== undefined && isPersonBrowserId(computer.botId);
 }
+
+/**
+ * Whether something is using the computer now: a Bot's run taking steps on it, a Bot waiting for a
+ * person to take over, or a person holding control. A state this app doesn't know reads as in use,
+ * as the API says. False where the server doesn't say (`activity` absent on an older server).
+ */
+export function inUse(computer: ComputerProfile): boolean {
+  const state = computer.activity?.state;
+  return state !== undefined && state !== "idle";
+}
+
+/**
+ * Whether this server clears a Bot's browser for an administrator (`clearComputerBrowser`). It came
+ * with `activity`, so a computer whose entry carries no `activity` is on a server without it, and
+ * Clear browser data isn't offered there rather than offered and refused.
+ */
+function adminClears(computer: ComputerProfile): boolean {
+  return (
+    computer.activity !== undefined &&
+    computer.botId !== undefined &&
+    !isOwnBrowser(computer)
+  );
+}
+
+/** The server's refusal of a change to a computer that is in use. */
+function refusedInUse(error: unknown): boolean {
+  return error instanceof ClientError && error.code === "COMPUTER_IN_USE";
+}
+
+const IN_USE = "Finish the current session before changing this computer.";
 
 /** Who a computer is for, as a row names them. */
 function personOf(computer: ComputerProfile): string | undefined {
@@ -122,14 +158,16 @@ export function useComputerWords(isolation: ComputerIsolation | null) {
       : "Isolated: a computer of its own, shared by everyone who uses it";
   };
 
-  /** Whether its browser runs, and that it is behind the current image. */
+  /** Whether it is in use, else whether its browser runs, and that it is behind the current image. */
   const stateOf = (computer: ComputerProfile): string => {
+    if (inUse(computer)) {
+      const since = computer.activity?.since;
+      return since ? `In use since ${formatTime(since)}` : "In use";
+    }
     const running = computer.running
       ? `Browser running since ${formatTime(computer.startedAt ?? "")}`
       : "No browser running";
-    return computer.updateAvailable
-      ? `${running} · Update available`
-      : running;
+    return computer.updateAvailable ? `${running} · Update available` : running;
   };
 
   return { titleOf, scopeOf, stateOf };
@@ -176,7 +214,9 @@ export function ComputerFleetRow({
     <Item render={<Link {...paths.computer(computer)} />} size="sm">
       <ComputerMark computer={computer} />
       <ItemContent>
-        <ItemTitle title={computer.computer}>{words.titleOf(computer)}</ItemTitle>
+        <ItemTitle title={computer.computer}>
+          {words.titleOf(computer)}
+        </ItemTitle>
         <ItemDescription>{words.stateOf(computer)}</ItemDescription>
       </ItemContent>
       <ItemActions>
@@ -245,32 +285,37 @@ function ComputerHeaderRow({
   );
 }
 
-/** The person's own browser is the only one Clear browser data reaches: the server clears no other. */
-function useClearable(computer: ComputerProfile | null | undefined): boolean {
+/**
+ * How Clear browser data reaches this browser, if it does: the person's own OpenBot browser through
+ * their own clear, a Bot's browser through the administrator's (`adminClears`), none otherwise.
+ */
+function useClearable(
+  computer: ComputerProfile | null | undefined,
+): "own" | "admin" | null {
   const me = useQuery(currentUserQueryOptions()).data?.id;
-  return Boolean(
-    computer && isOwnBrowser(computer) && me && computer.personId === me,
-  );
+  if (!computer) return null;
+  if (isOwnBrowser(computer))
+    return me && computer.personId === me ? "own" : null;
+  return adminClears(computer) ? "admin" : null;
 }
 
 /** What a change does, as a row on the computer's page offers it. */
-const OFFER: Record<ComputerChange, { title: string; description: string }> =
-  {
-    stop: {
-      title: "Stop browser",
-      description: "Close the open pages. Sign-ins are kept.",
-    },
-    clear: {
-      title: "Clear browser data",
-      description: "Sign out of sites in this browser.",
-    },
-    reset: {
-      title: "Reset computer",
-      description: "Start again with a fresh profile.",
-    },
-    // Its line names the deployment, so `ChangeRow` writes it.
-    update: { title: "Update computer", description: "" },
-  };
+const OFFER: Record<ComputerChange, { title: string; description: string }> = {
+  stop: {
+    title: "Stop browser",
+    description: "Close the open pages. Sign-ins are kept.",
+  },
+  clear: {
+    title: "Clear browser data",
+    description: "Sign out of sites in this browser.",
+  },
+  reset: {
+    title: "Reset computer",
+    description: "Start again with a fresh profile.",
+  },
+  // Its line names the deployment, so `ChangeRow` writes it.
+  update: { title: "Update computer", description: "" },
+};
 
 /** What was done, said once on the computer's page after its confirm page. */
 const DONE: Record<ComputerChange, string> = {
@@ -308,13 +353,15 @@ function ChangeRow({
   );
 }
 
-/** Rows split by dividers, none after the last. */
-function Rows({ children }: { children: ReactNode[] }) {
-  const shown = children.filter(Boolean);
+/** Rows split by dividers, none after the last. Each row is keyed; its divider takes its key. */
+function Rows({ children }: { children: (ReactElement | null)[] }) {
+  const shown = children.filter((child) => child !== null);
   return (
     <PageRows>
       {shown.flatMap((child, index) =>
-        index === 0 ? [child] : [<Separator key={`divider-${index}`} />, child],
+        index === 0
+          ? [child]
+          : [<Separator key={`divider-${String(child.key)}`} />, child],
       )}
     </PageRows>
   );
@@ -360,7 +407,38 @@ export function ComputerPage({
       ) : (
         <>
           <ComputerHeaderRow computer={computer} isolation={isolation} />
-          {computer.running || clearable ? (
+          {computer.activity?.conversation ? (
+            <PageSection>
+              <PageRows>
+                <Item
+                  render={
+                    <Link
+                      params={{ channelId: computer.activity.conversation.id }}
+                      to="/channel/$channelId"
+                    />
+                  }
+                  size="sm"
+                >
+                  <ItemContent>
+                    <ItemTitle>Current conversation</ItemTitle>
+                    <ItemDescription>
+                      {computer.activity.conversation.title}
+                    </ItemDescription>
+                  </ItemContent>
+                  <ItemActions>
+                    <IconChevronRight className="size-4 text-muted-foreground" />
+                  </ItemActions>
+                </Item>
+              </PageRows>
+            </PageSection>
+          ) : null}
+          {inUse(computer) ? (
+            // Nothing is changed while it is in use: the server refuses it, so nothing is offered.
+            <p className="mt-4 text-muted-foreground text-sm" role="status">
+              {IN_USE}
+            </p>
+          ) : null}
+          {inUse(computer) ? null : computer.running || clearable ? (
             <PageSection title="Browser">
               <Rows>
                 {[
@@ -368,26 +446,28 @@ export function ComputerPage({
                     <ChangeRow change="stop" computer={computer} key="stop" />
                   ) : null,
                   clearable ? (
-                    <ChangeRow
-                      change="clear"
-                      computer={computer}
-                      key="clear"
-                    />
+                    <ChangeRow change="clear" computer={computer} key="clear" />
                   ) : null,
                 ]}
               </Rows>
             </PageSection>
           ) : null}
-          <PageSection>
-            <Rows>
-              {[
-                <ChangeRow change="reset" computer={computer} key="reset" />,
-                computer.updateAvailable ? (
-                  <ChangeRow change="update" computer={computer} key="update" />
-                ) : null,
-              ]}
-            </Rows>
-          </PageSection>
+          {inUse(computer) ? null : (
+            <PageSection>
+              <Rows>
+                {[
+                  <ChangeRow change="reset" computer={computer} key="reset" />,
+                  computer.updateAvailable ? (
+                    <ChangeRow
+                      change="update"
+                      computer={computer}
+                      key="update"
+                    />
+                  ) : null,
+                ]}
+              </Rows>
+            </PageSection>
+          )}
           <p className="mt-4 text-muted-foreground text-sm">
             Each change shows in{" "}
             <Link className="underline" {...paths.audit()}>
@@ -414,7 +494,9 @@ function consequenceOf(
     case "stop":
       return "Closes the computer's browsers and keeps their sign-ins. It starts again the next time a Bot needs it.";
     case "clear":
-      return "Cookies, saved passwords and history are wiped. You'll have to sign in everywhere again.";
+      return isOwnBrowser(computer)
+        ? "Cookies, saved passwords and history are wiped. You'll have to sign in everywhere again."
+        : "Signs this Bot out of every site in its browser. Files, saved logins and conversations stay.";
     case "update":
       return `It moves to the computer image ${deploymentName} now runs. Its files and sign-ins are kept. If it's running, it restarts and stops what it's doing.`;
     case "reset":
@@ -454,17 +536,23 @@ export function ComputerChangePage({
   const queryClient = useQueryClient();
   const { fleet, found: computer, isolation } = useComputer(id, bot);
   const clearable = useClearable(computer);
+  const redesign = useRedesign();
   const setState = useMutation(setComputerStateMutationOptions(queryClient));
-  const clear = useMutation(clearBrowserMutationOptions(queryClient));
-  const pending = setState.isPending || clear.isPending;
-  const error = change === "clear" ? clear.error : setState.error;
+  const clearOwn = useMutation(clearBrowserMutationOptions(queryClient));
+  const clearBot = useMutation(
+    clearComputerBrowserMutationOptions(queryClient),
+  );
+  const pending =
+    setState.isPending || clearOwn.isPending || clearBot.isPending;
+  const error =
+    change === "clear" ? (clearOwn.error ?? clearBot.error) : setState.error;
   const back = paths.computer({ computer: id, ...(bot ? { botId: bot } : {}) });
 
-  // Offered only where the computer's page offers it: Clear on the person's own browser, Stop while it runs.
+  // Offered only where the computer's page offers it: Clear where it reaches, Stop while it runs.
   const offered =
     computer &&
     (change === "clear"
-      ? clearable
+      ? clearable !== null
       : change === "update"
         ? computer.updateAvailable === true
         : change === "stop"
@@ -476,7 +564,12 @@ export function ComputerChangePage({
   const make = () => {
     if (!computer) return;
     if (change === "clear") {
-      clear.mutate(undefined, { onSuccess: done });
+      if (clearable === "own") clearOwn.mutate(undefined, { onSuccess: done });
+      else if (clearable === "admin" && computer.botId)
+        clearBot.mutate(
+          { computer: computer.computer, botId: computer.botId },
+          { onSuccess: done },
+        );
       return;
     }
     setState.mutate(
@@ -511,7 +604,29 @@ export function ComputerChangePage({
           <p className="mt-4 max-w-prose text-muted-foreground text-sm">
             {consequenceOf(change, computer, paths.deploymentName)}
           </p>
-          <FailureNotice className="mt-4" error={error} />
+          {/*
+            Refused while in use, by the server or because the list already says so: one plain
+            sentence, and the page stays as it was.
+          */}
+          {inUse(computer) || refusedInUse(error) ? (
+            <p
+              className={cn(
+                "mt-4 text-sm",
+                redesign ? "text-page-danger" : "text-destructive",
+              )}
+              role="alert"
+            >
+              {IN_USE}
+            </p>
+          ) : (
+            <FailureNotice
+              className={cn(
+                "mt-4",
+                redesign && "border-page-danger text-page-danger",
+              )}
+              error={error}
+            />
+          )}
           <div className="mt-4 flex justify-end gap-3">
             <Button
               render={(props) => <Link {...props} {...back} />}
@@ -520,18 +635,25 @@ export function ComputerChangePage({
             >
               Cancel
             </Button>
-            <Button
-              disabled={pending}
-              onClick={make}
-              size="sm"
-              variant={
-                change === "reset" || change === "clear"
-                  ? "destructive"
-                  : "default"
-              }
-            >
-              {pending ? VERB[change].pending : VERB[change].label}
-            </Button>
+            {inUse(computer) ? null : (
+              <Button
+                className={cn(
+                  redesign &&
+                    (change === "reset" || change === "clear") &&
+                    "border-page-danger bg-page-danger text-background",
+                )}
+                disabled={pending}
+                onClick={make}
+                size="sm"
+                variant={
+                  change === "reset" || change === "clear"
+                    ? "destructive"
+                    : "default"
+                }
+              >
+                {pending ? VERB[change].pending : VERB[change].label}
+              </Button>
+            )}
           </div>
         </>
       )}

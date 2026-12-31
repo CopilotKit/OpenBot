@@ -12,6 +12,7 @@ import {
 import type {
   Boundaries,
   BoundariesDraft,
+  ComputerActivity,
   ComputerRestore,
   ComputerRetention,
   WorkspaceSnapshot,
@@ -45,6 +46,8 @@ export type ComputerProfile = {
   egress?: string | null;
   /** True when it runs an older image than a new computer would. Absent where that cannot be told. */
   updateAvailable?: boolean;
+  /** Whether it is in use now, and by what. Absent from a server that doesn't say. */
+  activity?: ComputerActivity;
 };
 
 /** One computer per person (and per isolated Bot), or one computer every person's Bots share. */

@@ -326,6 +326,14 @@
     "_authed/admin/artifacts.tsx": {
       "screen": "admin_artifacts"
     },
+    "_authed/admin/artifacts_.turn-off.$setting.tsx": {
+      "partOf": "admin_artifacts",
+      "why": "The page turning off public links or outside invitations is confirmed on, opened from Artifacts' switch."
+    },
+    "_authed/admin/artifacts_.versions.tsx": {
+      "partOf": "admin_artifacts",
+      "why": "How long earlier versions are kept, opened from Artifacts' Earlier versions row."
+    },
     "_authed/admin/audit.tsx": {
       "screen": "audit"
     },
@@ -353,6 +361,14 @@
     },
     "_authed/admin/computers.tsx": {
       "screen": "admin_computers"
+    },
+    "_authed/admin/computers_.$computer.tsx": {
+      "partOf": "admin_computers",
+      "why": "One computer's page, opened from a row of Admin's Computers: whether it is in use, and what can be changed on it."
+    },
+    "_authed/admin/computers_.$computer_.$change.tsx": {
+      "partOf": "admin_computers",
+      "why": "The page a change to one computer is confirmed on (Stop browser, Clear browser data, Reset, Update), saying what it does first."
     },
     "_authed/admin/credentials.tsx": {
       "screen": "admin_vault"

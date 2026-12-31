@@ -782,6 +782,23 @@ When OpenBot asks you first, as your approval settings say and as a delete alway
 shows what will happen, a comment as it will appear included. Each change is in your activity,
 under your name and the Bot's.
 
+## Turn off public links or outside invitations (admins)
+
+In **Admin**, open **Artifacts**. Under **Sharing**, turn off **Public links** or **Outside
+invitations**. Turning either off takes access away, so OpenBot asks first, on a page
+that says what happens:
+
+- **Public links**: every public link in the organization stops working at once. People in the
+  organization can still open those artifacts. Turning public links back on brings the links back.
+- **Outside invitations**: everybody outside the organization loses access at once, including
+  people who already used their invitation. Turning invitations back on gives their access back.
+
+Choose **Turn off** to confirm, or **Keep** to leave it on. Turning either back on asks nothing.
+
+To choose how long earlier versions of an artifact are kept, open **Earlier versions** under **Version
+history**: for good, or a number of days after a newer version replaces one. The latest version of every
+artifact is always kept.
+
 ## When a Bot needs you in its browser
 
 Some pages stop a Bot until a person steps in: a security check such as Cloudflare's, a CAPTCHA, a
@@ -887,7 +904,9 @@ status.
 ## Clear a Bot's browser (admins)
 
 An admin can sign one Bot out of every site at once by clearing its browser: open **Computers** in
-Admin settings, open the computer, and clear the Bot's browser data. Only that Bot's browser is
+Admin settings, open the computer, open **Clear browser data**, and confirm on the page that says
+what it does. Every change to a computer (Stop browser, Clear browser data, Reset, Update) is
+confirmed on a page of its own like this. Only that Bot's browser is
 cleared. The computer's files, the other Bots' browsers, saved logins and conversations stay. It
 can't be cleared while the computer is in use: wait for the Bot to finish, or for the person holding
 control to hand it back.

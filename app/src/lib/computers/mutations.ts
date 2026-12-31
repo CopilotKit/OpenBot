@@ -11,6 +11,7 @@ import {
   updateBoundaryRule,
 } from "@/lib/api/generated/boundaries/boundaries";
 import {
+  clearComputerBrowser,
   resetComputer,
   restoreComputer,
   stopComputer,
@@ -94,6 +95,34 @@ function onTheList(
     if ("pages" in held)
       return { ...held, pages: held.pages.map((page) => rows(page)) };
     return rows(held);
+  });
+}
+
+/**
+ * An administrator clearing one Bot's browser on a computer (`clearComputerBrowser`): its cookies,
+ * site storage and history, which signs that Bot out of every site. Files, the person's Vault and
+ * conversations stay. The server refuses a computer in use (409 `COMPUTER_IN_USE`); the page then
+ * says so and keeps everything as it was, so nothing here changes the list before the answer.
+ */
+export function clearComputerBrowserMutationOptions(queryClient: QueryClient) {
+  return mutationOptions({
+    mutationKey: [...computerKeys.all, "clear-browser"] as const,
+    mutationFn: (variables: { computer: string; botId: string }) =>
+      clearComputerBrowser(
+        organizationId(),
+        { computer: variables.computer, botId: variables.botId },
+        { "Idempotency-Key": idempotencyKey() },
+        { fallback: "The browser could not be cleared." },
+      ),
+    onSuccess: () => {
+      // The Bot is signed out of every site, so its sign-ins read again.
+      inBackground(
+        queryClient.invalidateQueries({
+          queryKey: [...botBrowserKeys.all, "sign-ins"],
+        }),
+      );
+      return refreshComputers(queryClient);
+    },
   });
 }
 
