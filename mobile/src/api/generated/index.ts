@@ -20,6 +20,7 @@ export * from "./notification-settings/notification-settings";
 export * from "./organization-settings/organization-settings";
 export * from "./organizations/organizations";
 export * from "./people/people";
+export * from "./personal-order/personal-order";
 export * from "./proactivity-activity/proactivity-activity";
 export * from "./reactions/reactions";
 export * from "./routines/routines";

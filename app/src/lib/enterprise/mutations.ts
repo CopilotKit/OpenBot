@@ -33,7 +33,7 @@ import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
 import { inBackground } from "@/lib/in-background";
 import { takesListEntryChanges } from "@/lib/list-change";
 import { modelKeys } from "@/lib/models/queries";
-import { optimistically } from "@/lib/optimistic";
+import { drawAnswer, optimistically } from "@/lib/optimistic";
 import { invalidatePlugins } from "@/lib/plugins/mutations";
 import {
   type CapabilityKey,
@@ -394,8 +394,8 @@ export function setWindowsAllowlistMutationOptions(queryClient: QueryClient) {
         "enabled" in change ? { ...list, enabled: change.enabled } : list,
       refresh: AFTER_A_WRITE,
     }),
-    onSuccess: (saved) =>
-      queryClient.setQueryData(enterpriseKeys.windowsAllowlist(), saved),
+    onSuccess: (saved, _change, kept) =>
+      drawAnswer(queryClient, enterpriseKeys.windowsAllowlist(), saved, kept),
   });
 }
 
