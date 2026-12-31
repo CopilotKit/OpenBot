@@ -17,6 +17,7 @@ import {
   type OnboardingApp,
   onboardingAppsQueryOptions,
 } from "@/lib/onboarding/apps";
+import { asValue, trackOnboarding } from "@/lib/onboarding/telemetry";
 import { connectionsQueryOptions } from "@/lib/plugins/queries";
 import { brandMark } from "./brand-marks";
 import { Stage } from "./stage";
@@ -28,7 +29,6 @@ import {
   StepReveal,
 } from "./step-content";
 import type { StepProps } from "./step-props";
-import { asValue, trackOnboarding } from "@/lib/onboarding/telemetry";
 
 /** How often a card that sent someone to a sign-in asks whether it is connected yet. */
 const CHECK_EVERY_MS = 2000;

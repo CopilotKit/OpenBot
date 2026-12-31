@@ -244,6 +244,14 @@
   margin-top: 21px;
 }
 
+/* The terms' agreement: its one outlined row, not a box around a box, its buttons in the footer. */
+.fv-body [data-terms-card] {
+  padding: 0;
+  border: 0;
+  background: none;
+  box-shadow: none;
+}
+
 .fv-footer {
   justify-content: space-between;
   padding: 14px 45px 34px;
@@ -319,11 +327,7 @@
     height: 100dvh;
     margin: 0;
     padding: max(env(safe-area-inset-top, 0px), 4px)
-      max(
-        env(safe-area-inset-left, 0px),
-        env(safe-area-inset-right, 0px),
-        0px
-      )
+      max(env(safe-area-inset-left, 0px), env(safe-area-inset-right, 0px), 0px)
       0;
     background:
       radial-gradient(ellipse at 40% -20%, #8fa5ee22, transparent 60%),

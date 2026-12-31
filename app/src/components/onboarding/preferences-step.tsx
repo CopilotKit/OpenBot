@@ -17,6 +17,7 @@ import {
 import { Switch } from "@/components/ui/switch";
 import { failureSaid } from "@/lib/load-failure";
 import { useNotificationPermission } from "@/lib/notifications/permission";
+import { trackOnboarding } from "@/lib/onboarding/telemetry";
 import { NOT_ALLOWED } from "@/lib/web-push/mutations";
 import { AskBeforePreference } from "./ask-before-preference";
 import { useSetup } from "./setup-context";
@@ -29,7 +30,6 @@ import {
   StepReveal,
 } from "./step-content";
 import type { StepProps } from "./step-props";
-import { trackOnboarding } from "@/lib/onboarding/telemetry";
 
 const NOTIFY = "Get notified when your Bot finishes or needs your approval.";
 const BLOCKED =

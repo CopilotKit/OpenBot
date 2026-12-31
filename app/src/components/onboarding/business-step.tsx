@@ -8,12 +8,7 @@ import { cn } from "@/lib/utils";
 import { BookingCalendar } from "./booking-calendar";
 import PrismaticBurst from "./prism-burst";
 import { Stage } from "./stage";
-import {
-  StepActions,
-  StepBack,
-  StepHeading,
-  StepReveal,
-} from "./step-content";
+import { StepActions, StepBack, StepHeading, StepReveal } from "./step-content";
 import type { StepProps } from "./step-props";
 
 const PRODUCT = appConfig.brand.productName;

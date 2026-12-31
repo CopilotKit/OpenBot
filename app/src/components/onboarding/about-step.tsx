@@ -11,6 +11,7 @@ import { updateProfileNameMutationOptions } from "@/lib/auth/mutations";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
 import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
 import { failureOf } from "@/lib/load-failure";
+import { trackOnboarding } from "@/lib/onboarding/telemetry";
 import { useCurrentOrganizationId } from "@/lib/organizations/current";
 import { renameOrganizationMutationOptions } from "@/lib/organizations/mutations";
 import {
@@ -29,7 +30,6 @@ import {
 } from "./step-content";
 import type { StepProps } from "./step-props";
 import { WorkspacePreview } from "./workspace-preview";
-import { trackOnboarding } from "@/lib/onboarding/telemetry";
 
 /**
  * About you: draft changes are visible in the workspace preview.

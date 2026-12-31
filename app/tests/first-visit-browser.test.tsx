@@ -184,7 +184,9 @@ async function measured(page: Page) {
     const heading = style("#first-visit-heading");
     const preview = style("[data-first-visit-preview]");
     const backdrop = style("[data-first-visit-backdrop]");
-    const orbs = [...document.querySelectorAll("[data-first-visit-bots] .bot-orb")]
+    const orbs = [
+      ...document.querySelectorAll("[data-first-visit-bots] .bot-orb"),
+    ]
       .map((orb) => orb.getBoundingClientRect())
       .map(({ x, width }) => ({ x, width }));
     return {
@@ -198,7 +200,8 @@ async function measured(page: Page) {
         radius: card.borderTopLeftRadius,
         shadow: card.boxShadow,
       },
-      preview: preview?.display === "none" ? null : box("[data-first-visit-preview]"),
+      preview:
+        preview?.display === "none" ? null : box("[data-first-visit-preview]"),
       backdrop: backdrop && {
         display: backdrop.display,
         background: backdrop.backgroundColor,
@@ -210,7 +213,8 @@ async function measured(page: Page) {
       },
       bars: box(".fv-steps"),
       firstBar: box(".fv-steps i"),
-      mini: style(".fv-mini")?.display === "none" ? null : box(".fv-mini .fv-logo"),
+      mini:
+        style(".fv-mini")?.display === "none" ? null : box(".fv-mini .fv-logo"),
       next: box("[data-first-next]"),
       nextText: document.querySelector("[data-first-next]")?.textContent ?? "",
       signOut: box(".fv-sign-out"),
@@ -247,7 +251,8 @@ async function walk(page: Page, engine: string, name: string) {
     const here = page.locator(`[data-onboarding-step="${step}"]`);
     await here.locator("[data-first-visit]").waitFor();
     // Every step after the first has Back, at the left of the card's header.
-    if (seen.length > 1) await page.locator("[data-first-visit-back]").waitFor();
+    if (seen.length > 1)
+      await page.locator("[data-first-visit-back]").waitFor();
     const at = await measured(page);
     near(at.card?.x, 278);
     near(at.card?.y, 134);
@@ -403,9 +408,14 @@ describe.skipIf(!asked)("the first visit in the new design", () => {
       near(at.card?.x, 278);
       expect(at.nextText).toBe("Get started");
       near(at.next?.right, 1117);
-      await shoot(page, shots, `first-visit-terms-welcome-${engine}-light-1440`);
+      await shoot(
+        page,
+        shots,
+        `first-visit-terms-welcome-${engine}-light-1440`,
+      );
       await page.locator("[data-first-next]").click();
-      await page.locator("[data-terms-agree]").waitFor();
+      // Attached: its classes are only styled once the page is measured.
+      await page.locator("[data-terms-agree]").waitFor({ state: "attached" });
       await page.locator("[data-first-visit-back]").waitFor();
       at = await measured(page);
       expect(at.nextText).toBe("Agree and continue");

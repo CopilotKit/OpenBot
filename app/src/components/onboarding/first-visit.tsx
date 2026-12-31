@@ -23,7 +23,7 @@ import { appConfig } from "@/lib/generated/application-config";
 import type { ActivityRow } from "@/lib/onboarding/activity";
 import type { StepId } from "@/lib/onboarding/steps";
 import { useCurrentOrganizationName } from "@/lib/organizations/queries";
-import { useSetup, type SetupIdentity } from "./setup-context";
+import { type SetupIdentity, useSetup } from "./setup-context";
 
 const PRODUCT = appConfig.brand.productName;
 
