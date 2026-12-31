@@ -5,7 +5,10 @@ import {
   FINISH_ROLES,
   PHONE,
   RADII,
+  TAP,
+  TOUCH,
   SHADOWS,
+  SIZES,
   SURFACES,
   TYPE,
 } from "./redesign";
@@ -175,6 +178,18 @@ ${ON} body {
   }
 }
 
+/* A touch screen at any width: \`touch:\`. A finger or a phone's window, where targets are 44px: \`tap:\`. */
+@custom-variant touch {
+  @media ${TOUCH} {
+    @slot;
+  }
+}
+@custom-variant tap {
+  @media ${TAP} {
+    @slot;
+  }
+}
+
 /* Selected text is the Bot's colour at 25% over the canvas, in its finish (the focus indigo outside one). */
 ${ON} ::selection {
   background: color-mix(in srgb, var(--bot) 25%, var(--background));
@@ -205,6 +220,7 @@ ${Object.entries(RADII)
 ${Object.entries(TYPE)
   .map(([name, value]) => `  --text-${name}: ${value};`)
   .join("\n")}
+${SIZES.map((size) => `  --text-${String(size).replace(".", "\\.")}: ${size}px;`).join("\n")}
 }
 `;
 }
