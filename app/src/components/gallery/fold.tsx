@@ -55,6 +55,13 @@ export const SHARE = 0.6;
  * floor held a choice card past what the chat shows (419px in 410px, found by the size guard).
  */
 export const FLOOR_PX = 96;
+/**
+ * How far a fold that gives way (`gives`, a decision card's body) folds when the card's other parts
+ * need the room: about two lines. A decision card's answers are always shown, so in a short chat
+ * the body is what makes room for them; held at `FLOOR_PX`, an approval with a five-line title stood
+ * 460px tall in a 410px chat (found by cards-fit-the-chat).
+ */
+export const GIVES_FLOOR_PX = 40;
 
 /** The nearest ancestor that scrolls up and down: the conversation's viewport. */
 function scrollerOf(element: HTMLElement): HTMLElement | null {
@@ -146,9 +153,14 @@ const AROUND_PX = 24;
  * whose other parts (its title, the button that sends) stand `rest` pixels: `SHARE` of what shows,
  * and never so much that the card as a whole stands taller than the chat.
  */
-export function foldLimit(visible: number, rest = 0, share = SHARE): number {
+export function foldLimit(
+  visible: number,
+  rest = 0,
+  share = SHARE,
+  floor = FLOOR_PX,
+): number {
   return Math.max(
-    FLOOR_PX,
+    floor,
     Math.min(Math.round(visible * share), visible - rest - AROUND_PX),
   );
 }
@@ -167,9 +179,9 @@ export function useUnfold(): () => void {
 
 /**
  * How tall the card's other parts stand, for the fold `element`: the card less this fold, and less
- * what a fold that gives way (`gives`) could still shed down to its floor. So the choices of a
- * decision card are measured against a body already folded as far as it goes, and are never folded
- * to make room for a body that could be folded instead.
+ * what a fold that gives way (`gives`) could still shed down to its floor (`GIVES_FLOOR_PX`). So
+ * the choices of a decision card are measured against a body already folded as far as it goes, and
+ * are never folded to make room for a body that could be folded instead.
  */
 function restOf(card: HTMLElement, element: HTMLElement, gives: boolean) {
   let rest = card.offsetHeight - element.offsetHeight;
@@ -178,7 +190,7 @@ function restOf(card: HTMLElement, element: HTMLElement, gives: boolean) {
       "[data-chat-fold-gives]",
     ))
       if (other !== element && other.closest("[data-chat-card]") === card)
-        rest -= Math.max(0, other.offsetHeight - FLOOR_PX);
+        rest -= Math.max(0, other.offsetHeight - GIVES_FLOOR_PX);
   return Math.max(0, rest);
 }
 
@@ -217,7 +229,10 @@ export function ChatFold({
   const visible = useVisibleChatHeight(box);
   // The card's other parts, beside this fold: its title, the button that sends.
   const [rest, setRest] = useState(0);
-  const limit = visible === null ? null : foldLimit(visible, rest, share);
+  const limit =
+    visible === null
+      ? null
+      : foldLimit(visible, rest, share, gives ? GIVES_FLOOR_PX : FLOOR_PX);
   const [open, setOpen] = useState(false);
   const unfold = useCallback(() => setOpen(true), []);
   const [long, setLong] = useState(false);
