@@ -185,6 +185,10 @@ changed in `tokens/src/scheme.ts` and written out with `bun run tokens:generate`
   by its size, `text-13` or `text-12.5` (`SIZES` in `tokens/src/redesign.ts`), with the line
   height and tracking written beside it (`leading-[1.25] tracking-[-0.012em]`). Never
   `text-[13px]`.
+- **`cn()` knows every name.** It resolves clashing classes, and it learns the theme's text sizes,
+  corners and shadows from the token source (`THEME_NAMES` in `app/src/lib/utils.ts`), so
+  `text-13` beside a text colour keeps both. A name added to `theme.css` by hand goes in that
+  list too; `app/tests/cn-theme-names.test.ts` fails on any it doesn't know.
 - **The curved corners are named.** The message box is `rounded-composer` (28px; 26px on a phone,
   `rounded-composer-phone`), at Home `rounded-composer-home` (25px; 24px on a phone), a bubble
   `rounded-bubble` (24px; 22px), the request dock's top `rounded-dock` (24px; 21px when narrow), a

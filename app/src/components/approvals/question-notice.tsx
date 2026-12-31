@@ -151,7 +151,7 @@ export function partsAnswer(parts: readonly QuestionPart[], form: FormData) {
  * One decision is a questionnaire of one, and reads as a single question: no "Question 1 of 1",
  * and one answer to send rather than answers.
  */
-function QuestionParts({
+export function QuestionParts({
   parts,
   onAnswered,
   disabled,

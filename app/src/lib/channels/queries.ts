@@ -80,6 +80,22 @@ export type AgentChannel = {
    * Present only where getDeployment says `botAdmin`; a value the app doesn't know reads as read only.
    */
   access?: string;
+  /**
+   * Present and true on the person's main chat with its Bot (openMainConversation). Present only
+   * where getDeployment says `mainConversations`.
+   */
+  main?: boolean;
+  /** On a subthread: the main chat it was started from. Absent from any other conversation. */
+  originConversationId?: string | null;
+  /**
+   * Who drives a subthread: `person` or `bot`, an open list (`driverOf` reads one it doesn't know as
+   * the person). Absent reads as the person.
+   */
+  driver?: string;
+  /** Present and true on a subthread the person took over from its Bot. */
+  tookOver?: boolean;
+  /** The subthread's run, which take over and hand back name so an older read can't win. */
+  run?: number;
 };
 
 /**
@@ -645,7 +661,7 @@ export function channelOf({ botIds, ...rest }: Conversation): AgentChannel {
   return { ...rest, agentIds: botIds, work: rest.work as ChannelWork[] };
 }
 
-function channelSummaryOf({
+export function channelSummaryOf({
   botIds,
   lastMessageBotId,
   ...rest

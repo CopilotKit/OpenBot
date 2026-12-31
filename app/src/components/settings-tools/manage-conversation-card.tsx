@@ -3,6 +3,8 @@ import type { ComponentType } from "react";
 import { ChannelItemContent } from "@/components/app-sidebar/channel-item-content";
 import { Badge } from "@/components/gallery/frame";
 import {
+  IconArrowRight,
+  IconHandStop,
   IconLogout,
   IconMessages,
   IconPencil,
@@ -75,6 +77,12 @@ export type ConversationResult = {
   people?: Person[];
   person?: { name: string; email: string };
   change?: ChangeView;
+  /**
+   * After take_over or hand_back: who drives the subthread now, from the output's
+   * `driver` (`ConversationDriverChange`): `person` or `bot`; a value this app doesn't know reads as
+   * the person.
+   */
+  driver?: string;
 };
 
 const isObject = (value: unknown): value is Record<string, unknown> =>
@@ -154,6 +162,9 @@ export function conversationResultOf(
     ...(people ? { people } : {}),
     ...(person ? { person: { name: person.name, email: person.email } } : {}),
     ...(change ? { change } : {}),
+    ...(isObject(output.driver) && typeof output.driver.driver === "string"
+      ? { driver: output.driver.driver }
+      : {}),
   };
 }
 
@@ -168,6 +179,8 @@ const ACTION_ICONS: Record<string, IconLike> = {
   add_person: IconUserPlus,
   remove_person: IconUserMinus,
   leave: IconLogout,
+  take_over: IconHandStop,
+  hand_back: IconArrowRight,
 };
 
 const iconOf = (action: string): IconLike =>
@@ -201,6 +214,14 @@ function askedTitle(args: Record<string, unknown>): string {
       return `Leave ${group}`;
     case "members":
       return `People in ${group}`;
+    case "take_over":
+      return asText(args.conversation)
+        ? "Take over a subthread"
+        : "Take over this subthread";
+    case "hand_back":
+      return asText(args.conversation)
+        ? "Hand back a subthread"
+        : "Hand back this subthread";
     default:
       return "Your conversations";
   }
@@ -313,6 +334,20 @@ function ConversationChangeBody({
           <ConversationRow
             conversation={{ ...conversation, lastMessageAt: null }}
           />
+        </CardRows>
+      </div>
+    ) : action === "take_over" || action === "hand_back" ? (
+      <div data-driver={result?.driver === "bot" ? "bot" : "person"}>
+        <CardLabel>Who drives it now</CardLabel>
+        <CardRows className="bg-background p-1">
+          <ConversationRow
+            conversation={{ ...conversation, lastMessageAt: null }}
+          />
+          <p className="px-2.5 pt-1 pb-2 text-muted-foreground text-sm">
+            {result?.driver === "bot"
+              ? `${conversation.bots[0] ?? "The Bot"} is driving. It reports back in your chat.`
+              : "You're driving. You can send a message."}
+          </p>
         </CardRows>
       </div>
     ) : (action === "add_person" || action === "remove_person") &&
