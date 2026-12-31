@@ -616,9 +616,9 @@ function NewConversation({ composition }: { composition: string }) {
       ) : null}
       {shared ? (
         <p className="border-b border-border px-4 py-2 text-muted-foreground text-xs">
-          A Bot here uses only your own accounts when you ask it, and shows
-          you what it finds first. It doesn't use anyone's memory. To ask one,
-          start a message with @ and its name.
+          A Bot here uses only your own accounts when you ask it, and shows you
+          what it finds first. It doesn't use anyone's memory. To ask one, start
+          a message with @ and its name.
         </p>
       ) : null}
       <NewBotSheet
