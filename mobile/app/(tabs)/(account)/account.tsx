@@ -6,6 +6,7 @@ import {
   AccountPerson,
   AccountRow,
 } from "../../../src/account/account-list";
+import { accountAccessOffered } from "../../../src/account-access/model";
 import { getAccountDeletion } from "../../../src/api/generated/people/people";
 import { authClient, serverUrl } from "../../../src/auth";
 import { offersBugReports } from "../../../src/bug-reports";
@@ -29,6 +30,7 @@ import {
   IconLogout,
   IconPlug,
   IconSettings,
+  IconShieldKey,
   IconSparkles,
   IconTrash,
   type TablerIcon,
@@ -152,6 +154,14 @@ export default function Account() {
         ) : null}
         <AccountHeading title="Preferences" />
         {YOU.map(redesignRow)}
+        {/* Account access: sessions, keys and saved logins, after Notifications, as the design places it. */}
+        {accountAccessOffered(redesign) ? (
+          <AccountRow
+            icon={IconShieldKey}
+            title="Account access"
+            onPress={() => router.push("/account-access")}
+          />
+        ) : null}
         {chiefOfStaff.data ? (
           <AccountRow
             icon={IconHierarchy2}

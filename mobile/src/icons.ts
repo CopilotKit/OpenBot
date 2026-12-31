@@ -108,3 +108,7 @@ export { default as IconFilter } from "@tabler/icons-react-native/IconFilter";
 export { default as IconGripVertical } from "@tabler/icons-react-native/IconGripVertical";
 // Inbox (src/inbox): a row's kind, and its review button.
 export { default as IconInbox } from "@tabler/icons-react-native/IconInbox";
+// Account access (src/account-access): its row, a session's device, and opening OpenBot in the browser.
+export { default as IconDevices } from "@tabler/icons-react-native/IconDevices";
+export { default as IconExternalLink } from "@tabler/icons-react-native/IconExternalLink";
+export { default as IconShieldKey } from "@tabler/icons-react-native/IconShieldKey";
