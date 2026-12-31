@@ -7499,7 +7499,11 @@ function settingsAsk(tool, args, target) {
         keep_open: "keep a task open",
         reopen: "reopen a task",
         retry: "try a task again",
-        stop: "stop a task"
+        stop: "stop a task",
+        dismiss: "dismiss something from review",
+        restore: "bring something back to review",
+        put_off_request: "save a request for Later",
+        bring_back_request: "bring a request back from Later"
       }[String(asked)] ?? "change your Tasks list";
     case "manage_morning_brief":
       return "change your morning brief";

@@ -174,32 +174,28 @@
       "why": "A new conversation, until its first message is sent."
     },
     "_authed/_app/chief-of-staff.index.tsx": {
-      "screen": "chief_of_staff"
+      "oldAddress": true
     },
     "_authed/_app/chief-of-staff.made.tsx": {
-      "partOf": "chief_of_staff",
-      "why": "Made, a list opened from the Chief of Staff's page."
+      "oldAddress": true
     },
     "_authed/_app/chief-of-staff.settings.activity.tsx": {
-      "partOf": "chief_of_staff_settings",
-      "why": "What the Chief of Staff raised and held back, opened from Activity in its settings."
+      "oldAddress": true
     },
     "_authed/_app/chief-of-staff.settings.apps.tsx": {
-      "screen": "chief_of_staff_apps"
+      "oldAddress": true
     },
     "_authed/_app/chief-of-staff.settings.index.tsx": {
-      "screen": "chief_of_staff_settings"
+      "oldAddress": true
     },
     "_authed/_app/chief-of-staff.settings.instructions.tsx": {
-      "screen": "chief_of_staff_instructions"
+      "oldAddress": true
     },
     "_authed/_app/chief-of-staff.settings.schedule.tsx": {
-      "partOf": "chief_of_staff_settings",
-      "why": "How often the Chief of Staff looks, opened from Schedule in its settings."
+      "oldAddress": true
     },
     "_authed/_app/chief-of-staff.tasks.tsx": {
-      "partOf": "chief_of_staff",
-      "why": "All tasks, a list opened from the Chief of Staff's page."
+      "oldAddress": true
     },
     "_authed/_app/connections.$key.tsx": {
       "screen": "app_connection"
@@ -229,6 +225,13 @@
     "_authed/_app/group/new.tsx": {
       "oldAddress": true
     },
+    "_authed/_app/inbox.tsx": {
+      "screen": "inbox"
+    },
+    "_authed/_app/inbox_.findings.$itemId.tsx": {
+      "partOf": "inbox",
+      "why": "One finding a Bot raised, opened from its row in Inbox, where Work on it starts its work."
+    },
     "_authed/_app/index.tsx": {
       "screen": "home"
     },
@@ -239,8 +242,7 @@
       "screen": "invitations"
     },
     "_authed/_app/items.$itemId.tsx": {
-      "partOf": "conversation",
-      "why": "Something a Bot found, read as a conversation with it until the first reply starts one."
+      "oldAddress": true
     },
     "_authed/_app/memory.tsx": {
       "screen": "memory"
@@ -563,6 +565,31 @@
     },
     "_authed/settings/notifications.tsx": {
       "screen": "notifications"
+    },
+    "_authed/settings/notifications_.brief.tsx": {
+      "partOf": "notifications",
+      "why": "The morning brief's time, days and time zone, opened from Morning brief in Notifications."
+    },
+    "_authed/settings/notifications_.checks.tsx": {
+      "screen": "chief_of_staff_settings"
+    },
+    "_authed/settings/notifications_.checks_.activity.tsx": {
+      "partOf": "chief_of_staff_settings",
+      "why": "Recent checks and what was held back, opened from Recent checks in Checks across Bots."
+    },
+    "_authed/settings/notifications_.checks_.bots.tsx": {
+      "partOf": "chief_of_staff_settings",
+      "why": "Which Bots are included, opened from Bots in Checks across Bots."
+    },
+    "_authed/settings/notifications_.checks_.connections.tsx": {
+      "screen": "chief_of_staff_apps"
+    },
+    "_authed/settings/notifications_.checks_.frequency.tsx": {
+      "partOf": "chief_of_staff_settings",
+      "why": "How often the checks run, opened from Frequency in Checks across Bots."
+    },
+    "_authed/settings/notifications_.checks_.instructions.tsx": {
+      "screen": "chief_of_staff_instructions"
     },
     "_authed/settings/organization.tsx": {
       "screen": "organization"

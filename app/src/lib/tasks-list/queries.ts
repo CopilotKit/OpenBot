@@ -4,6 +4,7 @@ import type {
   MorningBrief,
   MorningBriefSettings,
   TaskListCounts,
+  TaskListDay,
   TaskListEntry,
 } from "@/lib/api/generated/model";
 import {
@@ -43,6 +44,8 @@ export type TasksList = {
   entries: TaskListEntry[];
   counts: TaskListCounts;
   unavailable: LostBotItems[];
+  /** The person's business day, as the first page says it; none from a server that predates it. */
+  day: TaskListDay | null;
 };
 
 export const tasksListQueryOptions = () =>
@@ -58,6 +61,7 @@ export const tasksListQueryOptions = () =>
         now: 0,
       };
       let unavailable: LostBotItems[] = [];
+      let day: TaskListDay | null = null;
       let cursor: string | undefined;
       // Read to the end; a cursor handed back twice ends the list too.
       do {
@@ -69,11 +73,14 @@ export const tasksListQueryOptions = () =>
         );
         entries.push(...page.entries);
         counts = page.counts;
-        if (!cursor) unavailable = page.unavailable ?? [];
+        if (!cursor) {
+          unavailable = page.unavailable ?? [];
+          day = page.day ?? null;
+        }
         if (cursor) seen.add(cursor);
         cursor = page.nextCursor ?? undefined;
       } while (cursor && !seen.has(cursor));
-      return { entries, counts, unavailable };
+      return { entries, counts, unavailable, day };
     },
     staleTime: HINTED_STALE_MS,
     // Every change to what waits on the person is announced (`needsYou`): read again on that word.

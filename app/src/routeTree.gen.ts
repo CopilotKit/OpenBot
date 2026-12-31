@@ -28,6 +28,7 @@ import { Route as AuthedAppArtifactsRouteImport } from './routes/_authed/_app/ar
 import { Route as AuthedAppBotRouteImport } from './routes/_authed/_app/bot'
 import { Route as AuthedAppBotAdminRouteImport } from './routes/_authed/_app/bot-admin'
 import { Route as AuthedAppBrowserRouteImport } from './routes/_authed/_app/browser'
+import { Route as AuthedAppInboxRouteImport } from './routes/_authed/_app/inbox'
 import { Route as AuthedAppMemoryRouteImport } from './routes/_authed/_app/memory'
 import { Route as AuthedAppReachabilityRouteImport } from './routes/_authed/_app/reachability'
 import { Route as AuthedAppReconnectRouteImport } from './routes/_authed/_app/reconnect'
@@ -148,6 +149,8 @@ import { Route as AuthedSettingsConnectedAccountsKeyRouteImport } from './routes
 import { Route as AuthedSettingsCredentialsNewRouteImport } from './routes/_authed/settings/credentials_.new'
 import { Route as AuthedSettingsImportSourceRouteImport } from './routes/_authed/settings/import_.$source'
 import { Route as AuthedSettingsImportsImportIdRouteImport } from './routes/_authed/settings/imports.$importId'
+import { Route as AuthedSettingsNotificationsBriefRouteImport } from './routes/_authed/settings/notifications_.brief'
+import { Route as AuthedSettingsNotificationsChecksRouteImport } from './routes/_authed/settings/notifications_.checks'
 import { Route as AuthedSettingsOrganizationCancelPlanRouteImport } from './routes/_authed/settings/organization_.cancel-plan'
 import { Route as AuthedSettingsOrganizationInvoicesRouteImport } from './routes/_authed/settings/organization_.invoices'
 import { Route as AuthedSettingsProvidersProviderRouteImport } from './routes/_authed/settings/providers_.$provider'
@@ -187,6 +190,7 @@ import { Route as AuthedAppChiefOfStaffSettingsInstructionsRouteImport } from '.
 import { Route as AuthedAppChiefOfStaffSettingsScheduleRouteImport } from './routes/_authed/_app/chief-of-staff.settings.schedule'
 import { Route as AuthedAppConnectionsBrowseArcadeRouteImport } from './routes/_authed/_app/connections.browse.arcade'
 import { Route as AuthedAppConnectionsBrowseComposioRouteImport } from './routes/_authed/_app/connections.browse.composio'
+import { Route as AuthedAppInboxFindingsItemIdRouteImport } from './routes/_authed/_app/inbox_.findings.$itemId'
 import { Route as AuthedAppRoutinesCheckInsCheckInIdRouteImport } from './routes/_authed/_app/routines_.check-ins.$checkInId'
 import { Route as AuthedAppRoutinesGoalsGoalIdRouteImport } from './routes/_authed/_app/routines_.goals.$goalId'
 import { Route as AuthedAppRoutinesSchedulesRoutineIdRouteImport } from './routes/_authed/_app/routines_.schedules.$routineId'
@@ -197,6 +201,11 @@ import { Route as AuthedSettingsPersonalPluginsSplatRouteImport } from './routes
 import { Route as AuthedSettingsPersonalSkillsSlugRouteImport } from './routes/_authed/settings/_personal/skills_.$slug'
 import { Route as AuthedSettingsPersonalSkillsNewRouteImport } from './routes/_authed/settings/_personal/skills_.new'
 import { Route as AuthedSettingsPersonalVaultNewRouteImport } from './routes/_authed/settings/_personal/vault_.new'
+import { Route as AuthedSettingsNotificationsChecksActivityRouteImport } from './routes/_authed/settings/notifications_.checks_.activity'
+import { Route as AuthedSettingsNotificationsChecksBotsRouteImport } from './routes/_authed/settings/notifications_.checks_.bots'
+import { Route as AuthedSettingsNotificationsChecksConnectionsRouteImport } from './routes/_authed/settings/notifications_.checks_.connections'
+import { Route as AuthedSettingsNotificationsChecksFrequencyRouteImport } from './routes/_authed/settings/notifications_.checks_.frequency'
+import { Route as AuthedSettingsNotificationsChecksInstructionsRouteImport } from './routes/_authed/settings/notifications_.checks_.instructions'
 import { Route as AuthedSettingsProvidersProviderChangeRouteImport } from './routes/_authed/settings/providers_.$provider_.change'
 import { Route as AuthedAppBotAdminBotIdConnectorsNewRouteImport } from './routes/_authed/_app/bot-admin.$botId.connectors_.new'
 import { Route as AuthedAppBotsAgentIdConnectorsNewRouteImport } from './routes/_authed/_app/bots.$agentId.connectors_.new'
@@ -305,6 +314,11 @@ const AuthedAppBotAdminRoute = AuthedAppBotAdminRouteImport.update({
 const AuthedAppBrowserRoute = AuthedAppBrowserRouteImport.update({
   id: '/browser',
   path: '/browser',
+  getParentRoute: () => AuthedAppRoute,
+} as any)
+const AuthedAppInboxRoute = AuthedAppInboxRouteImport.update({
+  id: '/inbox',
+  path: '/inbox',
   getParentRoute: () => AuthedAppRoute,
 } as any)
 const AuthedAppMemoryRoute = AuthedAppMemoryRouteImport.update({
@@ -949,6 +963,18 @@ const AuthedSettingsImportsImportIdRoute =
     path: '/imports/$importId',
     getParentRoute: () => AuthedSettingsRouteRoute,
   } as any)
+const AuthedSettingsNotificationsBriefRoute =
+  AuthedSettingsNotificationsBriefRouteImport.update({
+    id: '/notifications_/brief',
+    path: '/notifications/brief',
+    getParentRoute: () => AuthedSettingsRouteRoute,
+  } as any)
+const AuthedSettingsNotificationsChecksRoute =
+  AuthedSettingsNotificationsChecksRouteImport.update({
+    id: '/notifications_/checks',
+    path: '/notifications/checks',
+    getParentRoute: () => AuthedSettingsRouteRoute,
+  } as any)
 const AuthedSettingsOrganizationCancelPlanRoute =
   AuthedSettingsOrganizationCancelPlanRouteImport.update({
     id: '/organization_/cancel-plan',
@@ -1182,6 +1208,12 @@ const AuthedAppConnectionsBrowseComposioRoute =
     path: '/connections/browse/composio',
     getParentRoute: () => AuthedAppRoute,
   } as any)
+const AuthedAppInboxFindingsItemIdRoute =
+  AuthedAppInboxFindingsItemIdRouteImport.update({
+    id: '/inbox_/findings/$itemId',
+    path: '/inbox/findings/$itemId',
+    getParentRoute: () => AuthedAppRoute,
+  } as any)
 const AuthedAppRoutinesCheckInsCheckInIdRoute =
   AuthedAppRoutinesCheckInsCheckInIdRouteImport.update({
     id: '/routines_/check-ins/$checkInId',
@@ -1241,6 +1273,36 @@ const AuthedSettingsPersonalVaultNewRoute =
     id: '/vault_/new',
     path: '/vault/new',
     getParentRoute: () => AuthedSettingsPersonalRoute,
+  } as any)
+const AuthedSettingsNotificationsChecksActivityRoute =
+  AuthedSettingsNotificationsChecksActivityRouteImport.update({
+    id: '/notifications_/checks_/activity',
+    path: '/notifications/checks/activity',
+    getParentRoute: () => AuthedSettingsRouteRoute,
+  } as any)
+const AuthedSettingsNotificationsChecksBotsRoute =
+  AuthedSettingsNotificationsChecksBotsRouteImport.update({
+    id: '/notifications_/checks_/bots',
+    path: '/notifications/checks/bots',
+    getParentRoute: () => AuthedSettingsRouteRoute,
+  } as any)
+const AuthedSettingsNotificationsChecksConnectionsRoute =
+  AuthedSettingsNotificationsChecksConnectionsRouteImport.update({
+    id: '/notifications_/checks_/connections',
+    path: '/notifications/checks/connections',
+    getParentRoute: () => AuthedSettingsRouteRoute,
+  } as any)
+const AuthedSettingsNotificationsChecksFrequencyRoute =
+  AuthedSettingsNotificationsChecksFrequencyRouteImport.update({
+    id: '/notifications_/checks_/frequency',
+    path: '/notifications/checks/frequency',
+    getParentRoute: () => AuthedSettingsRouteRoute,
+  } as any)
+const AuthedSettingsNotificationsChecksInstructionsRoute =
+  AuthedSettingsNotificationsChecksInstructionsRouteImport.update({
+    id: '/notifications_/checks_/instructions',
+    path: '/notifications/checks/instructions',
+    getParentRoute: () => AuthedSettingsRouteRoute,
   } as any)
 const AuthedSettingsProvidersProviderChangeRoute =
   AuthedSettingsProvidersProviderChangeRouteImport.update({
@@ -1357,6 +1419,7 @@ export interface FileRoutesByFullPath {
   '/bot': typeof AuthedAppBotRoute
   '/bot-admin': typeof AuthedAppBotAdminRouteWithChildren
   '/browser': typeof AuthedAppBrowserRoute
+  '/inbox': typeof AuthedAppInboxRoute
   '/memory': typeof AuthedAppMemoryRoute
   '/reachability': typeof AuthedAppReachabilityRoute
   '/reconnect': typeof AuthedAppReconnectRoute
@@ -1465,6 +1528,8 @@ export interface FileRoutesByFullPath {
   '/settings/credentials/new': typeof AuthedSettingsCredentialsNewRoute
   '/settings/import/$source': typeof AuthedSettingsImportSourceRoute
   '/settings/imports/$importId': typeof AuthedSettingsImportsImportIdRoute
+  '/settings/notifications/brief': typeof AuthedSettingsNotificationsBriefRoute
+  '/settings/notifications/checks': typeof AuthedSettingsNotificationsChecksRoute
   '/settings/organization/cancel-plan': typeof AuthedSettingsOrganizationCancelPlanRoute
   '/settings/organization/invoices': typeof AuthedSettingsOrganizationInvoicesRoute
   '/settings/providers/$provider': typeof AuthedSettingsProvidersProviderRoute
@@ -1511,6 +1576,7 @@ export interface FileRoutesByFullPath {
   '/chief-of-staff/settings/schedule': typeof AuthedAppChiefOfStaffSettingsScheduleRoute
   '/connections/browse/arcade': typeof AuthedAppConnectionsBrowseArcadeRoute
   '/connections/browse/composio': typeof AuthedAppConnectionsBrowseComposioRoute
+  '/inbox/findings/$itemId': typeof AuthedAppInboxFindingsItemIdRoute
   '/routines/check-ins/$checkInId': typeof AuthedAppRoutinesCheckInsCheckInIdRoute
   '/routines/goals/$goalId': typeof AuthedAppRoutinesGoalsGoalIdRoute
   '/routines/schedules/$routineId': typeof AuthedAppRoutinesSchedulesRoutineIdRoute
@@ -1521,6 +1587,11 @@ export interface FileRoutesByFullPath {
   '/settings/skills/$slug': typeof AuthedSettingsPersonalSkillsSlugRoute
   '/settings/skills/new': typeof AuthedSettingsPersonalSkillsNewRoute
   '/settings/vault/new': typeof AuthedSettingsPersonalVaultNewRoute
+  '/settings/notifications/checks/activity': typeof AuthedSettingsNotificationsChecksActivityRoute
+  '/settings/notifications/checks/bots': typeof AuthedSettingsNotificationsChecksBotsRoute
+  '/settings/notifications/checks/connections': typeof AuthedSettingsNotificationsChecksConnectionsRoute
+  '/settings/notifications/checks/frequency': typeof AuthedSettingsNotificationsChecksFrequencyRoute
+  '/settings/notifications/checks/instructions': typeof AuthedSettingsNotificationsChecksInstructionsRoute
   '/settings/providers/$provider/change': typeof AuthedSettingsProvidersProviderChangeRoute
   '/bot-admin/$botId/': typeof AuthedAppBotAdminBotIdIndexRoute
   '/bots/$agentId/': typeof AuthedAppBotsAgentIdIndexRoute
@@ -1557,6 +1628,7 @@ export interface FileRoutesByTo {
   '/artifacts': typeof AuthedAppArtifactsRoute
   '/bot': typeof AuthedAppBotRoute
   '/browser': typeof AuthedAppBrowserRoute
+  '/inbox': typeof AuthedAppInboxRoute
   '/memory': typeof AuthedAppMemoryRoute
   '/reachability': typeof AuthedAppReachabilityRoute
   '/reconnect': typeof AuthedAppReconnectRoute
@@ -1664,6 +1736,8 @@ export interface FileRoutesByTo {
   '/settings/credentials/new': typeof AuthedSettingsCredentialsNewRoute
   '/settings/import/$source': typeof AuthedSettingsImportSourceRoute
   '/settings/imports/$importId': typeof AuthedSettingsImportsImportIdRoute
+  '/settings/notifications/brief': typeof AuthedSettingsNotificationsBriefRoute
+  '/settings/notifications/checks': typeof AuthedSettingsNotificationsChecksRoute
   '/settings/organization/cancel-plan': typeof AuthedSettingsOrganizationCancelPlanRoute
   '/settings/organization/invoices': typeof AuthedSettingsOrganizationInvoicesRoute
   '/settings/providers/$provider': typeof AuthedSettingsProvidersProviderRoute
@@ -1710,6 +1784,7 @@ export interface FileRoutesByTo {
   '/chief-of-staff/settings/schedule': typeof AuthedAppChiefOfStaffSettingsScheduleRoute
   '/connections/browse/arcade': typeof AuthedAppConnectionsBrowseArcadeRoute
   '/connections/browse/composio': typeof AuthedAppConnectionsBrowseComposioRoute
+  '/inbox/findings/$itemId': typeof AuthedAppInboxFindingsItemIdRoute
   '/routines/check-ins/$checkInId': typeof AuthedAppRoutinesCheckInsCheckInIdRoute
   '/routines/goals/$goalId': typeof AuthedAppRoutinesGoalsGoalIdRoute
   '/routines/schedules/$routineId': typeof AuthedAppRoutinesSchedulesRoutineIdRoute
@@ -1720,6 +1795,11 @@ export interface FileRoutesByTo {
   '/settings/skills/$slug': typeof AuthedSettingsPersonalSkillsSlugRoute
   '/settings/skills/new': typeof AuthedSettingsPersonalSkillsNewRoute
   '/settings/vault/new': typeof AuthedSettingsPersonalVaultNewRoute
+  '/settings/notifications/checks/activity': typeof AuthedSettingsNotificationsChecksActivityRoute
+  '/settings/notifications/checks/bots': typeof AuthedSettingsNotificationsChecksBotsRoute
+  '/settings/notifications/checks/connections': typeof AuthedSettingsNotificationsChecksConnectionsRoute
+  '/settings/notifications/checks/frequency': typeof AuthedSettingsNotificationsChecksFrequencyRoute
+  '/settings/notifications/checks/instructions': typeof AuthedSettingsNotificationsChecksInstructionsRoute
   '/settings/providers/$provider/change': typeof AuthedSettingsProvidersProviderChangeRoute
   '/bot-admin/$botId': typeof AuthedAppBotAdminBotIdIndexRoute
   '/bots/$agentId': typeof AuthedAppBotsAgentIdIndexRoute
@@ -1761,6 +1841,7 @@ export interface FileRoutesById {
   '/_authed/_app/bot': typeof AuthedAppBotRoute
   '/_authed/_app/bot-admin': typeof AuthedAppBotAdminRouteWithChildren
   '/_authed/_app/browser': typeof AuthedAppBrowserRoute
+  '/_authed/_app/inbox': typeof AuthedAppInboxRoute
   '/_authed/_app/memory': typeof AuthedAppMemoryRoute
   '/_authed/_app/reachability': typeof AuthedAppReachabilityRoute
   '/_authed/_app/reconnect': typeof AuthedAppReconnectRoute
@@ -1871,6 +1952,8 @@ export interface FileRoutesById {
   '/_authed/settings/credentials_/new': typeof AuthedSettingsCredentialsNewRoute
   '/_authed/settings/import_/$source': typeof AuthedSettingsImportSourceRoute
   '/_authed/settings/imports/$importId': typeof AuthedSettingsImportsImportIdRoute
+  '/_authed/settings/notifications_/brief': typeof AuthedSettingsNotificationsBriefRoute
+  '/_authed/settings/notifications_/checks': typeof AuthedSettingsNotificationsChecksRoute
   '/_authed/settings/organization_/cancel-plan': typeof AuthedSettingsOrganizationCancelPlanRoute
   '/_authed/settings/organization_/invoices': typeof AuthedSettingsOrganizationInvoicesRoute
   '/_authed/settings/providers_/$provider': typeof AuthedSettingsProvidersProviderRoute
@@ -1917,6 +2000,7 @@ export interface FileRoutesById {
   '/_authed/_app/chief-of-staff/settings/schedule': typeof AuthedAppChiefOfStaffSettingsScheduleRoute
   '/_authed/_app/connections/browse/arcade': typeof AuthedAppConnectionsBrowseArcadeRoute
   '/_authed/_app/connections/browse/composio': typeof AuthedAppConnectionsBrowseComposioRoute
+  '/_authed/_app/inbox_/findings/$itemId': typeof AuthedAppInboxFindingsItemIdRoute
   '/_authed/_app/routines_/check-ins/$checkInId': typeof AuthedAppRoutinesCheckInsCheckInIdRoute
   '/_authed/_app/routines_/goals/$goalId': typeof AuthedAppRoutinesGoalsGoalIdRoute
   '/_authed/_app/routines_/schedules/$routineId': typeof AuthedAppRoutinesSchedulesRoutineIdRoute
@@ -1927,6 +2011,11 @@ export interface FileRoutesById {
   '/_authed/settings/_personal/skills_/$slug': typeof AuthedSettingsPersonalSkillsSlugRoute
   '/_authed/settings/_personal/skills_/new': typeof AuthedSettingsPersonalSkillsNewRoute
   '/_authed/settings/_personal/vault_/new': typeof AuthedSettingsPersonalVaultNewRoute
+  '/_authed/settings/notifications_/checks_/activity': typeof AuthedSettingsNotificationsChecksActivityRoute
+  '/_authed/settings/notifications_/checks_/bots': typeof AuthedSettingsNotificationsChecksBotsRoute
+  '/_authed/settings/notifications_/checks_/connections': typeof AuthedSettingsNotificationsChecksConnectionsRoute
+  '/_authed/settings/notifications_/checks_/frequency': typeof AuthedSettingsNotificationsChecksFrequencyRoute
+  '/_authed/settings/notifications_/checks_/instructions': typeof AuthedSettingsNotificationsChecksInstructionsRoute
   '/_authed/settings/providers_/$provider_/change': typeof AuthedSettingsProvidersProviderChangeRoute
   '/_authed/_app/bot-admin/$botId/': typeof AuthedAppBotAdminBotIdIndexRoute
   '/_authed/_app/bots/$agentId/': typeof AuthedAppBotsAgentIdIndexRoute
@@ -1968,6 +2057,7 @@ export interface FileRouteTypes {
     | '/bot'
     | '/bot-admin'
     | '/browser'
+    | '/inbox'
     | '/memory'
     | '/reachability'
     | '/reconnect'
@@ -2076,6 +2166,8 @@ export interface FileRouteTypes {
     | '/settings/credentials/new'
     | '/settings/import/$source'
     | '/settings/imports/$importId'
+    | '/settings/notifications/brief'
+    | '/settings/notifications/checks'
     | '/settings/organization/cancel-plan'
     | '/settings/organization/invoices'
     | '/settings/providers/$provider'
@@ -2122,6 +2214,7 @@ export interface FileRouteTypes {
     | '/chief-of-staff/settings/schedule'
     | '/connections/browse/arcade'
     | '/connections/browse/composio'
+    | '/inbox/findings/$itemId'
     | '/routines/check-ins/$checkInId'
     | '/routines/goals/$goalId'
     | '/routines/schedules/$routineId'
@@ -2132,6 +2225,11 @@ export interface FileRouteTypes {
     | '/settings/skills/$slug'
     | '/settings/skills/new'
     | '/settings/vault/new'
+    | '/settings/notifications/checks/activity'
+    | '/settings/notifications/checks/bots'
+    | '/settings/notifications/checks/connections'
+    | '/settings/notifications/checks/frequency'
+    | '/settings/notifications/checks/instructions'
     | '/settings/providers/$provider/change'
     | '/bot-admin/$botId/'
     | '/bots/$agentId/'
@@ -2168,6 +2266,7 @@ export interface FileRouteTypes {
     | '/artifacts'
     | '/bot'
     | '/browser'
+    | '/inbox'
     | '/memory'
     | '/reachability'
     | '/reconnect'
@@ -2275,6 +2374,8 @@ export interface FileRouteTypes {
     | '/settings/credentials/new'
     | '/settings/import/$source'
     | '/settings/imports/$importId'
+    | '/settings/notifications/brief'
+    | '/settings/notifications/checks'
     | '/settings/organization/cancel-plan'
     | '/settings/organization/invoices'
     | '/settings/providers/$provider'
@@ -2321,6 +2422,7 @@ export interface FileRouteTypes {
     | '/chief-of-staff/settings/schedule'
     | '/connections/browse/arcade'
     | '/connections/browse/composio'
+    | '/inbox/findings/$itemId'
     | '/routines/check-ins/$checkInId'
     | '/routines/goals/$goalId'
     | '/routines/schedules/$routineId'
@@ -2331,6 +2433,11 @@ export interface FileRouteTypes {
     | '/settings/skills/$slug'
     | '/settings/skills/new'
     | '/settings/vault/new'
+    | '/settings/notifications/checks/activity'
+    | '/settings/notifications/checks/bots'
+    | '/settings/notifications/checks/connections'
+    | '/settings/notifications/checks/frequency'
+    | '/settings/notifications/checks/instructions'
     | '/settings/providers/$provider/change'
     | '/bot-admin/$botId'
     | '/bots/$agentId'
@@ -2371,6 +2478,7 @@ export interface FileRouteTypes {
     | '/_authed/_app/bot'
     | '/_authed/_app/bot-admin'
     | '/_authed/_app/browser'
+    | '/_authed/_app/inbox'
     | '/_authed/_app/memory'
     | '/_authed/_app/reachability'
     | '/_authed/_app/reconnect'
@@ -2481,6 +2589,8 @@ export interface FileRouteTypes {
     | '/_authed/settings/credentials_/new'
     | '/_authed/settings/import_/$source'
     | '/_authed/settings/imports/$importId'
+    | '/_authed/settings/notifications_/brief'
+    | '/_authed/settings/notifications_/checks'
     | '/_authed/settings/organization_/cancel-plan'
     | '/_authed/settings/organization_/invoices'
     | '/_authed/settings/providers_/$provider'
@@ -2527,6 +2637,7 @@ export interface FileRouteTypes {
     | '/_authed/_app/chief-of-staff/settings/schedule'
     | '/_authed/_app/connections/browse/arcade'
     | '/_authed/_app/connections/browse/composio'
+    | '/_authed/_app/inbox_/findings/$itemId'
     | '/_authed/_app/routines_/check-ins/$checkInId'
     | '/_authed/_app/routines_/goals/$goalId'
     | '/_authed/_app/routines_/schedules/$routineId'
@@ -2537,6 +2648,11 @@ export interface FileRouteTypes {
     | '/_authed/settings/_personal/skills_/$slug'
     | '/_authed/settings/_personal/skills_/new'
     | '/_authed/settings/_personal/vault_/new'
+    | '/_authed/settings/notifications_/checks_/activity'
+    | '/_authed/settings/notifications_/checks_/bots'
+    | '/_authed/settings/notifications_/checks_/connections'
+    | '/_authed/settings/notifications_/checks_/frequency'
+    | '/_authed/settings/notifications_/checks_/instructions'
     | '/_authed/settings/providers_/$provider_/change'
     | '/_authed/_app/bot-admin/$botId/'
     | '/_authed/_app/bots/$agentId/'
@@ -2703,6 +2819,13 @@ declare module '@tanstack/react-router' {
       path: '/browser'
       fullPath: '/browser'
       preLoaderRoute: typeof AuthedAppBrowserRouteImport
+      parentRoute: typeof AuthedAppRoute
+    }
+    '/_authed/_app/inbox': {
+      id: '/_authed/_app/inbox'
+      path: '/inbox'
+      fullPath: '/inbox'
+      preLoaderRoute: typeof AuthedAppInboxRouteImport
       parentRoute: typeof AuthedAppRoute
     }
     '/_authed/_app/memory': {
@@ -3545,6 +3668,20 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthedSettingsImportsImportIdRouteImport
       parentRoute: typeof AuthedSettingsRouteRoute
     }
+    '/_authed/settings/notifications_/brief': {
+      id: '/_authed/settings/notifications_/brief'
+      path: '/notifications/brief'
+      fullPath: '/settings/notifications/brief'
+      preLoaderRoute: typeof AuthedSettingsNotificationsBriefRouteImport
+      parentRoute: typeof AuthedSettingsRouteRoute
+    }
+    '/_authed/settings/notifications_/checks': {
+      id: '/_authed/settings/notifications_/checks'
+      path: '/notifications/checks'
+      fullPath: '/settings/notifications/checks'
+      preLoaderRoute: typeof AuthedSettingsNotificationsChecksRouteImport
+      parentRoute: typeof AuthedSettingsRouteRoute
+    }
     '/_authed/settings/organization_/cancel-plan': {
       id: '/_authed/settings/organization_/cancel-plan'
       path: '/organization/cancel-plan'
@@ -3818,6 +3955,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthedAppConnectionsBrowseComposioRouteImport
       parentRoute: typeof AuthedAppRoute
     }
+    '/_authed/_app/inbox_/findings/$itemId': {
+      id: '/_authed/_app/inbox_/findings/$itemId'
+      path: '/inbox/findings/$itemId'
+      fullPath: '/inbox/findings/$itemId'
+      preLoaderRoute: typeof AuthedAppInboxFindingsItemIdRouteImport
+      parentRoute: typeof AuthedAppRoute
+    }
     '/_authed/_app/routines_/check-ins/$checkInId': {
       id: '/_authed/_app/routines_/check-ins/$checkInId'
       path: '/routines/check-ins/$checkInId'
@@ -3887,6 +4031,41 @@ declare module '@tanstack/react-router' {
       fullPath: '/settings/vault/new'
       preLoaderRoute: typeof AuthedSettingsPersonalVaultNewRouteImport
       parentRoute: typeof AuthedSettingsPersonalRoute
+    }
+    '/_authed/settings/notifications_/checks_/activity': {
+      id: '/_authed/settings/notifications_/checks_/activity'
+      path: '/notifications/checks/activity'
+      fullPath: '/settings/notifications/checks/activity'
+      preLoaderRoute: typeof AuthedSettingsNotificationsChecksActivityRouteImport
+      parentRoute: typeof AuthedSettingsRouteRoute
+    }
+    '/_authed/settings/notifications_/checks_/bots': {
+      id: '/_authed/settings/notifications_/checks_/bots'
+      path: '/notifications/checks/bots'
+      fullPath: '/settings/notifications/checks/bots'
+      preLoaderRoute: typeof AuthedSettingsNotificationsChecksBotsRouteImport
+      parentRoute: typeof AuthedSettingsRouteRoute
+    }
+    '/_authed/settings/notifications_/checks_/connections': {
+      id: '/_authed/settings/notifications_/checks_/connections'
+      path: '/notifications/checks/connections'
+      fullPath: '/settings/notifications/checks/connections'
+      preLoaderRoute: typeof AuthedSettingsNotificationsChecksConnectionsRouteImport
+      parentRoute: typeof AuthedSettingsRouteRoute
+    }
+    '/_authed/settings/notifications_/checks_/frequency': {
+      id: '/_authed/settings/notifications_/checks_/frequency'
+      path: '/notifications/checks/frequency'
+      fullPath: '/settings/notifications/checks/frequency'
+      preLoaderRoute: typeof AuthedSettingsNotificationsChecksFrequencyRouteImport
+      parentRoute: typeof AuthedSettingsRouteRoute
+    }
+    '/_authed/settings/notifications_/checks_/instructions': {
+      id: '/_authed/settings/notifications_/checks_/instructions'
+      path: '/notifications/checks/instructions'
+      fullPath: '/settings/notifications/checks/instructions'
+      preLoaderRoute: typeof AuthedSettingsNotificationsChecksInstructionsRouteImport
+      parentRoute: typeof AuthedSettingsRouteRoute
     }
     '/_authed/settings/providers_/$provider_/change': {
       id: '/_authed/settings/providers_/$provider_/change'
@@ -4169,6 +4348,8 @@ interface AuthedSettingsRouteRouteChildren {
   AuthedSettingsCredentialsNewRoute: typeof AuthedSettingsCredentialsNewRoute
   AuthedSettingsImportSourceRoute: typeof AuthedSettingsImportSourceRoute
   AuthedSettingsImportsImportIdRoute: typeof AuthedSettingsImportsImportIdRoute
+  AuthedSettingsNotificationsBriefRoute: typeof AuthedSettingsNotificationsBriefRoute
+  AuthedSettingsNotificationsChecksRoute: typeof AuthedSettingsNotificationsChecksRoute
   AuthedSettingsOrganizationCancelPlanRoute: typeof AuthedSettingsOrganizationCancelPlanRoute
   AuthedSettingsOrganizationInvoicesRoute: typeof AuthedSettingsOrganizationInvoicesRoute
   AuthedSettingsProvidersProviderRoute: typeof AuthedSettingsProvidersProviderRoute
@@ -4177,6 +4358,11 @@ interface AuthedSettingsRouteRouteChildren {
   AuthedSettingsTeamsNewRoute: typeof AuthedSettingsTeamsNewRoute
   AuthedSettingsComponentsGalleryIndexRoute: typeof AuthedSettingsComponentsGalleryIndexRoute
   AuthedSettingsConnectedAccountsIndexRoute: typeof AuthedSettingsConnectedAccountsIndexRoute
+  AuthedSettingsNotificationsChecksActivityRoute: typeof AuthedSettingsNotificationsChecksActivityRoute
+  AuthedSettingsNotificationsChecksBotsRoute: typeof AuthedSettingsNotificationsChecksBotsRoute
+  AuthedSettingsNotificationsChecksConnectionsRoute: typeof AuthedSettingsNotificationsChecksConnectionsRoute
+  AuthedSettingsNotificationsChecksFrequencyRoute: typeof AuthedSettingsNotificationsChecksFrequencyRoute
+  AuthedSettingsNotificationsChecksInstructionsRoute: typeof AuthedSettingsNotificationsChecksInstructionsRoute
   AuthedSettingsProvidersProviderChangeRoute: typeof AuthedSettingsProvidersProviderChangeRoute
   AuthedSettingsImportsImportIdProjectsBotIdRoute: typeof AuthedSettingsImportsImportIdProjectsBotIdRoute
 }
@@ -4217,6 +4403,9 @@ const AuthedSettingsRouteRouteChildren: AuthedSettingsRouteRouteChildren = {
   AuthedSettingsCredentialsNewRoute: AuthedSettingsCredentialsNewRoute,
   AuthedSettingsImportSourceRoute: AuthedSettingsImportSourceRoute,
   AuthedSettingsImportsImportIdRoute: AuthedSettingsImportsImportIdRoute,
+  AuthedSettingsNotificationsBriefRoute: AuthedSettingsNotificationsBriefRoute,
+  AuthedSettingsNotificationsChecksRoute:
+    AuthedSettingsNotificationsChecksRoute,
   AuthedSettingsOrganizationCancelPlanRoute:
     AuthedSettingsOrganizationCancelPlanRoute,
   AuthedSettingsOrganizationInvoicesRoute:
@@ -4229,6 +4418,16 @@ const AuthedSettingsRouteRouteChildren: AuthedSettingsRouteRouteChildren = {
     AuthedSettingsComponentsGalleryIndexRoute,
   AuthedSettingsConnectedAccountsIndexRoute:
     AuthedSettingsConnectedAccountsIndexRoute,
+  AuthedSettingsNotificationsChecksActivityRoute:
+    AuthedSettingsNotificationsChecksActivityRoute,
+  AuthedSettingsNotificationsChecksBotsRoute:
+    AuthedSettingsNotificationsChecksBotsRoute,
+  AuthedSettingsNotificationsChecksConnectionsRoute:
+    AuthedSettingsNotificationsChecksConnectionsRoute,
+  AuthedSettingsNotificationsChecksFrequencyRoute:
+    AuthedSettingsNotificationsChecksFrequencyRoute,
+  AuthedSettingsNotificationsChecksInstructionsRoute:
+    AuthedSettingsNotificationsChecksInstructionsRoute,
   AuthedSettingsProvidersProviderChangeRoute:
     AuthedSettingsProvidersProviderChangeRoute,
   AuthedSettingsImportsImportIdProjectsBotIdRoute:
@@ -4285,6 +4484,7 @@ interface AuthedAppRouteChildren {
   AuthedAppBotRoute: typeof AuthedAppBotRoute
   AuthedAppBotAdminRoute: typeof AuthedAppBotAdminRouteWithChildren
   AuthedAppBrowserRoute: typeof AuthedAppBrowserRoute
+  AuthedAppInboxRoute: typeof AuthedAppInboxRoute
   AuthedAppMemoryRoute: typeof AuthedAppMemoryRoute
   AuthedAppReachabilityRoute: typeof AuthedAppReachabilityRoute
   AuthedAppReconnectRoute: typeof AuthedAppReconnectRoute
@@ -4348,6 +4548,7 @@ interface AuthedAppRouteChildren {
   AuthedAppChiefOfStaffSettingsScheduleRoute: typeof AuthedAppChiefOfStaffSettingsScheduleRoute
   AuthedAppConnectionsBrowseArcadeRoute: typeof AuthedAppConnectionsBrowseArcadeRoute
   AuthedAppConnectionsBrowseComposioRoute: typeof AuthedAppConnectionsBrowseComposioRoute
+  AuthedAppInboxFindingsItemIdRoute: typeof AuthedAppInboxFindingsItemIdRoute
   AuthedAppRoutinesCheckInsCheckInIdRoute: typeof AuthedAppRoutinesCheckInsCheckInIdRoute
   AuthedAppRoutinesGoalsGoalIdRoute: typeof AuthedAppRoutinesGoalsGoalIdRoute
   AuthedAppRoutinesSchedulesRoutineIdRoute: typeof AuthedAppRoutinesSchedulesRoutineIdRoute
@@ -4373,6 +4574,7 @@ const AuthedAppRouteChildren: AuthedAppRouteChildren = {
   AuthedAppBotRoute: AuthedAppBotRoute,
   AuthedAppBotAdminRoute: AuthedAppBotAdminRouteWithChildren,
   AuthedAppBrowserRoute: AuthedAppBrowserRoute,
+  AuthedAppInboxRoute: AuthedAppInboxRoute,
   AuthedAppMemoryRoute: AuthedAppMemoryRoute,
   AuthedAppReachabilityRoute: AuthedAppReachabilityRoute,
   AuthedAppReconnectRoute: AuthedAppReconnectRoute,
@@ -4442,6 +4644,7 @@ const AuthedAppRouteChildren: AuthedAppRouteChildren = {
   AuthedAppConnectionsBrowseArcadeRoute: AuthedAppConnectionsBrowseArcadeRoute,
   AuthedAppConnectionsBrowseComposioRoute:
     AuthedAppConnectionsBrowseComposioRoute,
+  AuthedAppInboxFindingsItemIdRoute: AuthedAppInboxFindingsItemIdRoute,
   AuthedAppRoutinesCheckInsCheckInIdRoute:
     AuthedAppRoutinesCheckInsCheckInIdRoute,
   AuthedAppRoutinesGoalsGoalIdRoute: AuthedAppRoutinesGoalsGoalIdRoute,
