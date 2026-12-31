@@ -949,6 +949,20 @@ describe("the native input build shows and uploads only what it checked", () => 
         job,
       ).toStartWith("ruby desktop/scripts/run-with-public-log.rb ruby ");
   });
+
+  // The step's shell is Git's bash, which puts Git's GNU tar first on PATH. That tar takes D: in a
+  // path for a remote host, and can't read EDB's zip.
+  test("the pgvector build unpacks with the tar Windows ships, by its full path", () => {
+    const script = readFileSync(
+      join(root, "desktop/scripts/build-native-windows-pgvector.rb"),
+      "utf8",
+    );
+    const programs = [...script.matchAll(/run\(([^,]+), "-x"/g)].map(
+      (call) => call[1],
+    );
+    expect(programs).toEqual(["TAR", "TAR"]);
+    expect(script).toMatch(/^TAR = .*"System32\/tar\.exe"\)$/m);
+  });
 });
 
 describe("a Windows runtime is signed before its manifest is written", () => {

@@ -33,6 +33,9 @@ require_relative "native_windows_sources"
 VERSION = "0.8.7"
 BUILD_DRIVE = "B:"
 VSWHERE = File.join(ENV.fetch("ProgramFiles(x86)", "C:/Program Files (x86)"), "Microsoft Visual Studio/Installer/vswhere.exe")
+# Windows' own tar, by its full path: under Git's bash, `tar` is Git's GNU tar, which takes the D: of
+# a path for a remote host and can't read a zip.
+TAR = File.join(ENV.fetch("SystemRoot", "C:/Windows"), "System32/tar.exe")
 # What vector.dll may load: the server, and the C runtime and Windows the EDB server loads too.
 ALLOWED_IMPORTS = /\A(?:postgres\.exe|kernel32\.dll|vcruntime140(?:_1)?\.dll|api-ms-win-crt-[a-z0-9-]+\.dll)\z/
 
@@ -122,8 +125,8 @@ Dir.mktmpdir(".pgvector-", out) do |folder|
     run("subst", BUILD_DRIVE, folder.tr("/", "\\"))
     work = "#{BUILD_DRIVE}/"
     %w[pg vector].each { |name| FileUtils.mkdir_p(File.join(work, name)) }
-    run("tar", "-x", "-f", pg_zip, "-C", File.join(work, "pg"))
-    run("tar", "-x", "-z", "-f", vector_tgz, "-C", File.join(work, "vector"))
+    run(TAR, "-x", "-f", pg_zip, "-C", File.join(work, "pg"))
+    run(TAR, "-x", "-z", "-f", vector_tgz, "-C", File.join(work, "vector"))
     pgroot = File.join(work, "pg/pgsql")
     %w[include/server/postgres.h lib/postgres.lib bin/postgres.exe].each do |file|
         abort "The EDB archive has no #{file}" unless File.file?(File.join(pgroot, file))
