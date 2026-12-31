@@ -376,6 +376,7 @@ pub fn stays(declared: Option<&[LeftBehind]>) -> Option<MoveNote> {
             items: Vec::new(),
             act_first: true,
             records: Vec::new(),
+            unlisted: false,
         });
     };
     let mut every: Vec<LeftBehind> = SPECS
@@ -400,7 +401,28 @@ pub fn stays(declared: Option<&[LeftBehind]>) -> Option<MoveNote> {
         items,
         act_first: true,
         records: Vec::new(),
+        unlisted: false,
     })
+}
+
+/// Said above what stays when only its local Platform holds any of it.
+pub const PLATFORM_STAYS: &str = "These don't move, and are deleted when your earlier OpenBot is \
+     removed. Copy what you want to keep, then confirm.";
+
+/// `staying` with what of the source's local Platform stays too (`Here::stays_in_platform`).
+pub fn with_platform(staying: Option<MoveNote>, items: Vec<String>) -> Option<MoveNote> {
+    if items.is_empty() {
+        return staying;
+    }
+    let mut note = staying.unwrap_or_else(|| MoveNote {
+        text: PLATFORM_STAYS.to_owned(),
+        items: Vec::new(),
+        act_first: true,
+        records: Vec::new(),
+        unlisted: false,
+    });
+    note.items.extend(items);
+    Some(note)
 }
 
 /// The declaration a manifest already carries (`leftBehind`), when it carries one that can be read.

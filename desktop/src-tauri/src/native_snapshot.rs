@@ -331,7 +331,7 @@ pub(super) fn running(data: &Path) -> bool {
 /// A signal can reach `pid`. No such process (`ESRCH`) or another user's (`EPERM`) is stale, and
 /// so is this process or its parent.
 #[cfg(unix)]
-fn alive(pid: u32) -> bool {
+pub(crate) fn alive(pid: u32) -> bool {
     if pid == std::process::id() || pid == std::os::unix::process::parent_id() {
         return false;
     }
@@ -348,7 +348,7 @@ fn alive(pid: u32) -> bool {
 /// (`ERROR_INVALID_PARAMETER`) or one this user may not open (`ERROR_ACCESS_DENIED`, as `EPERM`)
 /// is stale, and so is this process. Any other failure counts as running.
 #[cfg(windows)]
-fn alive(pid: u32) -> bool {
+pub(crate) fn alive(pid: u32) -> bool {
     use windows::Win32::Foundation::{
         CloseHandle, ERROR_ACCESS_DENIED, ERROR_INVALID_PARAMETER, WAIT_OBJECT_0,
     };

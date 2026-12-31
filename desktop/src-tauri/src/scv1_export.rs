@@ -12,6 +12,9 @@ A failed move's sentence for a move on this computer: the move to OpenBot Cloud'
 name Cloud, and nothing here went there.
 */
 pub fn here_said(failure: &crate::move_to_cloud::Failure) -> &str {
+    if crate::move_to_cloud::used_meanwhile(failure) {
+        return failure.said();
+    }
     match failure {
         crate::move_to_cloud::Failure::Mismatch { .. } => {
             "Some of your things didn't arrive in this OpenBot, so your earlier OpenBot stays on \
@@ -29,7 +32,8 @@ pub fn here_said(failure: &crate::move_to_cloud::Failure) -> &str {
             "OpenBot couldn't add everything from your earlier OpenBot. Try again in a moment."
         }
         crate::move_to_cloud::Failure::Stopped { .. }
-        | crate::move_to_cloud::Failure::NotAllowed { .. } => failure.said(),
+        | crate::move_to_cloud::Failure::NotAllowed { .. }
+        | crate::move_to_cloud::Failure::Changed { .. } => failure.said(),
         // Only a move to OpenBot Cloud asks it to hold the move (`move_to_cloud::run`).
         crate::move_to_cloud::Failure::NotHeld => failure.said(),
     }
@@ -68,12 +72,21 @@ pub const SERVER_SETTINGS_FILE: &str = "OPENBOT_SERVER_ENV_FILE";
 pub const PAUSED_SETTINGS: &str = ".env.scv1-move";
 
 /**
-scv1's server settings for the export, with nothing on its clock: its own `.env` as it is, and
-`OPENBOT_SCHEDULED_RUNS=off` (1.3's server's scheduled runs: no routine, goal,
-check-in, Chief of Staff look or morning brief starts by itself). With its clock on, the
-export's server would run routines while the export reads, and a move of an install with routines
-would fail "runs since the export started: bot_runs, schedule_runs". The move's routines are paused here
-too until each row is applied, so nothing scv1 would have run is lost.
+scv1's server settings for the export, with nothing but the move able to change scv1 while it is
+packed: its own `.env` as it is, less what is held back (`held_back`), and
+
+- `OPENBOT_SCHEDULED_RUNS=off` (1.3's server's scheduled runs: no routine, goal, check-in, Chief of
+  Staff look or morning brief starts by itself). With its clock on, the export's server would run
+  routines while the export reads, and a move of an install with routines would fail "runs since the
+  export started: bot_runs, schedule_runs". The move's routines are paused here too until each row
+  is applied, so nothing scv1 would have run is lost.
+- `APP_DIST_DIR` empty: the server serves no web app, so nobody edits a Bot, a routine or a
+  conversation in a window while the export reads.
+
+Its delivery settings stay as scv1 has them, but the parts of its Platform that work by themselves
+are stopped while it is packed (`platform_writers`), so a message from Slack, Teams or a text may
+not arrive until the move ends. One that does arrive is found before anything is removed
+(`move_to_cloud::run`: the counts, the runs, and the look after the stop).
 
 It holds the person's secrets, as `.env` does, so it lasts only as long as the `PausedSettings` it
 comes in: that removes it when dropped, whether the server was made, failed, or the thread panicked.
@@ -90,10 +103,12 @@ pub fn paused_settings(root: &Path) -> std::io::Result<PausedSettings> {
     };
     let mut paused: String = own
         .lines()
-        .filter(|line| !line.trim_start().starts_with("OPENBOT_SCHEDULED_RUNS="))
+        .filter(|line| !held_back(line))
         .map(|line| format!("{line}\n"))
         .collect();
     paused.push_str("OPENBOT_SCHEDULED_RUNS=off\n");
+    // Set empty, not left out: the server's image names its built app, and empty is none.
+    paused.push_str("APP_DIST_DIR=\n");
     let path = root.join(PAUSED_SETTINGS);
     let mut options = std::fs::OpenOptions::new();
     options.write(true).create_new(true);
@@ -104,6 +119,17 @@ pub fn paused_settings(root: &Path) -> std::io::Result<PausedSettings> {
     let settings = PausedSettings { path };
     std::io::Write::write_all(&mut file, paused.as_bytes())?;
     Ok(settings)
+}
+
+/// Whether `line` of scv1's `.env` sets what its export server is never given as it is: its clock
+/// or its web app (`paused_settings`).
+fn held_back(line: &str) -> bool {
+    let line = line.trim_start();
+    let line = line.strip_prefix("export ").unwrap_or(line);
+    let Some((name, _)) = line.split_once('=') else {
+        return false;
+    };
+    matches!(name.trim(), "OPENBOT_SCHEDULED_RUNS" | "APP_DIST_DIR")
 }
 
 /// Beside scv1's `.env` from before its export server is made until that server is taken down
@@ -121,7 +147,10 @@ with scv1's routines silently off. Only a clean take-down clears the mark, and a
 that finds it takes them down first (`export_server_left`).
 */
 pub fn up_paused<T>(root: &Path, up: impl FnOnce(&Path) -> T) -> std::io::Result<T> {
-    std::fs::write(root.join(EXPORT_SERVER_MARK), "")?;
+    // What `mark_export_server` wrote first stays.
+    if !export_server_left(root) {
+        std::fs::write(root.join(EXPORT_SERVER_MARK), "")?;
+    }
     let paused = paused_settings(root)?;
     let raised = up(paused.path());
     drop(paused);
@@ -155,6 +184,22 @@ impl Drop for PausedSettings {
 /// crash or a failed take-down left.
 pub fn export_server_left(root: &Path) -> bool {
     root.join(EXPORT_SERVER_MARK).exists()
+}
+
+/// What the mark says when the export server is given scv1's own host token. Never the token.
+const OWN_HOST_TOKEN: &str = "own host token\n";
+
+/// The mark (`EXPORT_SERVER_MARK`) made before the export server is, saying whether that server is
+/// given scv1's own host token (`own_host_token_marked`).
+pub fn mark_export_server(root: &Path, own_host_token: bool) -> std::io::Result<()> {
+    let said = if own_host_token { OWN_HOST_TOKEN } else { "" };
+    std::fs::write(root.join(EXPORT_SERVER_MARK), said)
+}
+
+/// Whether the export server a crash may have left holds scv1's own host token, as its mark says:
+/// only then is the token read from it at the next launch.
+pub fn own_host_token_marked(root: &Path) -> bool {
+    std::fs::read_to_string(root.join(EXPORT_SERVER_MARK)).is_ok_and(|said| said == OWN_HOST_TOKEN)
 }
 
 /**
@@ -201,10 +246,187 @@ pub fn with_rows(answer: &str) -> Result<Vec<String>, String> {
         .collect()
 }
 
+/// Said for what the earlier OpenBot ran since its export started, or when that can't be read.
+pub const RAN_SINCE: &str = "what your earlier OpenBot did after the move began";
+
+/**
+The look at the earlier OpenBot once it is stopped for the check, between the last look while it
+ran and its removal: `to_databases` stops everything of it but its databases, then what it ran since
+its export began is asked again (`ran`), and its databases' fingerprint is taken again and compared
+with the one taken as the export began (`fingerprint`: that first one, and how to take it). The
+fingerprint is always compared: one not taken as the export began, or one that can't be read, keeps
+it. Anything found, or a step that couldn't be done or read, is said, naming the tables that changed:
+the move then ends with nothing removed.
+*/
+pub fn look_after_stop<T>(
+    to_databases: impl FnOnce() -> Result<(), String>,
+    ran: impl FnOnce() -> Result<Option<String>, String>,
+    fingerprint: (Option<Result<String, String>>, T),
+) -> Option<String>
+where
+    T: FnOnce() -> Result<String, String>,
+{
+    let unread = |what: &str, detail: String| {
+        Some(format!(
+            "{RAN_SINCE} couldn't be read once it stopped ({what}): {detail}"
+        ))
+    };
+    if let Err(detail) = to_databases() {
+        return unread("stopping all but its database", detail);
+    }
+    match ran() {
+        Ok(Some(ran)) => return Some(ran),
+        Ok(None) => {}
+        Err(detail) => return unread("its runs", detail),
+    }
+    let (first, take) = fingerprint;
+    let first = match first {
+        Some(Ok(first)) => first,
+        Some(Err(detail)) => return unread("its database as the move began", detail),
+        None => return unread("its database as the move began", "not taken".to_owned()),
+    };
+    let now = match take() {
+        Ok(now) => now,
+        Err(detail) => return unread("its database", detail),
+    };
+    match crate::scv1_tables::fingerprint_changed(&first, &now) {
+        Ok(changed) if changed.is_empty() => None,
+        Ok(changed) => Some(format!(
+            "its database changed after the move began: {}",
+            changed.join(", ")
+        )),
+        Err(detail) => unread("its database", detail),
+    }
+}
+
+/// Said when the earlier OpenBot was started again between two stops for a check.
+pub const STARTED_AGAIN: &str = "your earlier OpenBot was started again during the move";
+
+/**
+The looks at the earlier OpenBot at its stops for a check (`move_to_cloud::Here::stop`): the check,
+and `confirmed` after it where the server holds the routines.
+
+The first stop looks (`look`, `look_after_stop`) with everything but its databases running, then
+`down` takes it down. A later stop can't look at its databases: they went down with it. So it asks
+only whether it was started since the first stop took it down (`started_since`, with the time `now`
+gave then); started, or that can't be told, keeps it. Once a look found something, every later stop
+keeps it too. What each stop found, and what `down` left running.
+*/
+#[derive(Debug, Default)]
+pub struct Looks {
+    /// When the first stop took it down after a look that found nothing (seconds since 1970).
+    clear_since: Option<u64>,
+    /// What an earlier stop found.
+    found: Option<String>,
+}
+
+impl Looks {
+    pub fn at_stop(
+        &mut self,
+        look: impl FnOnce() -> Option<String>,
+        started_since: impl FnOnce(u64) -> Result<bool, String>,
+        down: impl FnOnce() -> Vec<String>,
+        now: impl FnOnce() -> u64,
+    ) -> (Option<String>, Vec<String>) {
+        let first = self.clear_since.is_none() && self.found.is_none();
+        let found = match (&self.found, self.clear_since) {
+            (Some(found), _) => Some(found.clone()),
+            (None, None) => look(),
+            (None, Some(since)) => match started_since(since) {
+                Ok(false) => None,
+                Ok(true) => Some(STARTED_AGAIN.to_owned()),
+                Err(detail) => Some(format!(
+                    "{RAN_SINCE} couldn't be read once it stopped (whether it was started again): \
+                     {detail}"
+                )),
+            },
+        };
+        let left = down();
+        if found.is_some() {
+            self.found = found.clone();
+        } else if first && left.is_empty() {
+            // Taken down whole: what starts it after now is a start since.
+            self.clear_since = Some(now());
+        }
+        (found, left)
+    }
+}
+
+/**
+The earlier OpenBot's databases' fingerprint, as one answer `scv1_tables::fingerprint_changed`
+compares: its own database's (`openbot`, `scv1_tables::fingerprint_query`), then each database its
+local Platform keeps (`platform_databases`, an answer to `scv1_tables::DATABASES_QUERY`; then
+`platform` for each, an answer to `scv1_tables::every_table_fingerprint_query`), each of those lines
+named `Platform <database>: <schema.table>`. Platform's conversation history goes with the earlier
+OpenBot when it is removed, so a Platform that lists no database, or any answer that can't be had,
+is an error, and the earlier OpenBot is kept.
+*/
+pub fn databases_fingerprint(
+    openbot: impl FnOnce() -> Result<String, String>,
+    platform_databases: impl FnOnce() -> Result<String, String>,
+    mut platform: impl FnMut(&str) -> Result<String, String>,
+) -> Result<String, String> {
+    let mut all = String::new();
+    for line in openbot()?.lines().map(str::trim).filter(|l| !l.is_empty()) {
+        all.push_str(line);
+        all.push('\n');
+    }
+    let listed =
+        platform_databases().map_err(|detail| format!("Platform's databases: {detail}"))?;
+    let databases: Vec<&str> = listed
+        .lines()
+        .map(str::trim)
+        .filter(|name| !name.is_empty())
+        .collect();
+    if databases.is_empty() {
+        return Err("Platform's database server listed no databases".to_owned());
+    }
+    for database in databases {
+        let answer =
+            platform(database).map_err(|detail| format!("Platform {database}: {detail}"))?;
+        for line in answer.lines().map(str::trim).filter(|l| !l.is_empty()) {
+            all.push_str(&format!("Platform {database}: {line}\n"));
+        }
+    }
+    Ok(all)
+}
+
+/**
+The marks taken as the export starts, while the earlier OpenBot runs: its database's clock (`clock`,
+seconds, as text) and its databases' fingerprint (`fingerprint`), which the look after the stop
+compares (`look_after_stop`). Either one that can't be taken ends the move there, before anything is
+exported.
+*/
+pub fn export_began(
+    clock: impl FnOnce() -> Result<String, String>,
+    fingerprint: impl FnOnce() -> Result<String, String>,
+) -> Result<(String, String), String> {
+    let now = clock()?;
+    let now = now.trim();
+    now.parse::<f64>()
+        .map_err(|_| format!("its database's clock answered {now:?}"))?;
+    let first = fingerprint()
+        .map_err(|detail| format!("its databases' fingerprint couldn't be taken: {detail}"))?;
+    Ok((now.to_owned(), first))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::move_to_cloud as moving;
+
+    /// A move ended by a run found right before the removal says so first, never "try again in a
+    /// moment" as if something else failed.
+    #[test]
+    fn a_run_found_before_the_removal_is_what_the_move_says() {
+        let failure = moving::Failure::Failed {
+            stage: moving::Stage::Remove,
+            detail: moving::USED_MEANWHILE.to_owned(),
+        };
+        for said in [here_said(&failure), failure.said()] {
+            assert!(said.starts_with("Your earlier OpenBot may have been used in the meantime"));
+        }
+    }
 
     /// A move on this computer never says OpenBot Cloud when it fails: nothing went there.
     #[test]
@@ -312,7 +534,8 @@ mod tests {
         assert_eq!(paused.path(), root.join(PAUSED_SETTINGS));
         assert_eq!(
             std::fs::read_to_string(paused.path()).unwrap(),
-            "OPENBOT_PORT=3100\nKEY_ENCRYPTION_KEY=made-up\nOPENBOT_SCHEDULED_RUNS=off\n"
+            "OPENBOT_PORT=3100\nKEY_ENCRYPTION_KEY=made-up\nOPENBOT_SCHEDULED_RUNS=off\n\
+             APP_DIST_DIR=\n"
         );
         #[cfg(unix)]
         {
@@ -334,7 +557,7 @@ mod tests {
         let paused = paused_settings(&root).unwrap();
         assert_eq!(
             std::fs::read_to_string(paused.path()).unwrap(),
-            "OPENBOT_SCHEDULED_RUNS=off\n"
+            "OPENBOT_SCHEDULED_RUNS=off\nAPP_DIST_DIR=\n"
         );
         drop(paused);
         let _ = std::fs::remove_dir_all(&root);
@@ -445,5 +668,124 @@ mod tests {
         export_taken_down(&root, true);
         assert!(!export_server_left(&root));
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /**
+    The earlier OpenBot's conversation history is in its local Platform's database, removed with
+    it: a conversation renamed there after the export began keeps it, and the look names the table.
+    A Platform whose databases can't be listed gives no fingerprint, so the move ends as the export
+    starts. On real PostgreSQL: OpenBot's schema (`SCV1_TABLES_DATABASE_URL`) and Platform's
+    (`SCV1_PLATFORM_DATABASE_URL`), scratch databases; skipped without them.
+    */
+    #[test]
+    fn a_conversation_renamed_in_platform_after_the_export_began_keeps_the_earlier_openbot() {
+        let (Ok(url), Ok(platform)) = (
+            std::env::var("SCV1_TABLES_DATABASE_URL"),
+            std::env::var("SCV1_PLATFORM_DATABASE_URL"),
+        ) else {
+            return;
+        };
+        let ask = |url: &str, args: &[&str]| -> Result<String, String> {
+            let out = std::process::Command::new("psql")
+                .arg(url)
+                .args(args)
+                .output()
+                .map_err(|error| error.to_string())?;
+            if out.status.success() {
+                Ok(String::from_utf8_lossy(&out.stdout).into_owned())
+            } else {
+                Err(String::from_utf8_lossy(&out.stderr).into_owned())
+            }
+        };
+        let platform_write = |query: &str| {
+            ask(
+                &platform,
+                &[
+                    "-XAtq",
+                    "-v",
+                    "ON_ERROR_STOP=1",
+                    "-c",
+                    "set session_replication_role = replica",
+                    "-c",
+                    query,
+                ],
+            )
+            .unwrap();
+        };
+        platform_write("delete from cpki.threads where id = 'scv1p-t'");
+        platform_write(
+            "insert into cpki.threads (id, organization_id, thread_id, agent_id, project_id, name) \
+             values ('scv1p-t', 'org', 'scv1p-thread', 'agent', 1, 'Trip plans')",
+        );
+        // The fingerprint as the move takes it: OpenBot's own database, then each of Platform's.
+        let in_database = |database: &str| {
+            let (base, query) = platform.split_once('?').unwrap();
+            let base = base.rsplit_once('/').unwrap().0;
+            format!("{base}/{database}?{query}")
+        };
+        let fingerprint = || {
+            databases_fingerprint(
+                || {
+                    let args = crate::scv1_tables::fingerprint_psql_args();
+                    let mut argv = vec!["-X"];
+                    argv.extend(args.iter().map(String::as_str));
+                    ask(&url, &argv)
+                },
+                || {
+                    ask(
+                        &platform,
+                        &["-XqtA", "-c", crate::scv1_tables::DATABASES_QUERY],
+                    )
+                },
+                |database| {
+                    let args = crate::scv1_tables::every_table_fingerprint_psql_args();
+                    let mut argv = vec!["-X"];
+                    argv.extend(args.iter().map(String::as_str));
+                    ask(&in_database(database), &argv)
+                },
+            )
+        };
+        let unlisted = export_began(
+            || Ok("1".to_owned()),
+            || {
+                databases_fingerprint(
+                    || Ok("t=00".to_owned()),
+                    || Err("no answer".to_owned()),
+                    |_| Ok(String::new()),
+                )
+            },
+        );
+        assert!(unlisted.is_err(), "{unlisted:?}");
+        let (since, first) = export_began(
+            || {
+                ask(
+                    &url,
+                    &[
+                        "-XAtq",
+                        "-c",
+                        "select extract(epoch from clock_timestamp())::text",
+                    ],
+                )
+            },
+            fingerprint,
+        )
+        .unwrap();
+        platform_write("update cpki.threads set name = 'Renamed' where id = 'scv1p-t'");
+        let said = look_after_stop(
+            || Ok(()),
+            || {
+                let answer = ask(&url, &["-XAtq", "-c", &runs_query(RUNS, &since)])?;
+                let ran = with_rows(&answer)?;
+                Ok((!ran.is_empty()).then(|| ran.join(", ")))
+            },
+            (Some(Ok(first)), fingerprint),
+        );
+        platform_write("delete from cpki.threads where id = 'scv1p-t'");
+        println!("a conversation renamed after the export began: {said:?}");
+        let said = said.expect("the earlier OpenBot would be removed");
+        assert!(
+            said.contains("Platform platform_app: cpki.threads"),
+            "{said}"
+        );
     }
 }

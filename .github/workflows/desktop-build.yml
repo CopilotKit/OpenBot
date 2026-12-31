@@ -491,6 +491,13 @@ jobs:
         if: matrix.platform != 'windows' || matrix.group == 'rust'
         run: bun ../../scripts/flaky-tests.ts run --root desktop/src-tauri --rerun cargo -- cargo test --locked --no-fail-fast --lib --bins
         working-directory: desktop/src-tauri
+      # The app killed as `kill -9` kills it, with a real child and that child's own worker left
+      # running: the next launch ends exactly those, and the record of them empties. Real processes,
+      # so ignored in the step above; the Mac only (on Windows a job object ends them with the app).
+      - name: A killed app's children end at the next launch
+        if: matrix.platform == 'macos'
+        run: bun ../../scripts/flaky-tests.ts run --root desktop/src-tauri --rerun cargo -- cargo test --locked --lib native_vnext_process::tests::a_killed_app_leaves_no_child_running_at_the_next_launch -- --ignored --nocapture
+        working-directory: desktop/src-tauri
       # The real app, in its real window, signed in at an OpenBot's own origin with that OpenBot's
       # session cookie, quit and launched again, still signed in: WKWebView's and WebView2's own
       # persistent cookie stores, which no mock has. Against the OpenBot stand-in, with a debug build

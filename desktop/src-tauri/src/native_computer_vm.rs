@@ -825,6 +825,58 @@ impl ManagedComputer {
         Arc::clone(&self.ports) as Arc<dyn GuestPorts>
     }
 
+    /**
+    From now on QEMU counts what is written to the data disk (the Bots' files and browser profiles),
+    in a dirty bitmap of its own (`move_look::WRITES_BITMAP`), kept in QEMU's memory only: a guest
+    started again has none, so its writes can't be counted. A count left from an earlier move in
+    this guest starts again from zero.
+    */
+    pub(super) fn count_data_writes(&self) -> Result<(), String> {
+        let bitmap = json!({"node": "data", "name": openbot_desktop_lib::move_look::WRITES_BITMAP});
+        let _ = self.ports.qmp("block-dirty-bitmap-remove", bitmap.clone());
+        self.ports
+            .qmp("block-dirty-bitmap-add", bitmap)
+            .map(|_| ())
+            .map_err(|error| format!("the Computer's disk can't count its writes: {error}"))
+    }
+
+    /**
+    The Computer ended in the guest, the Bots' programs with it, and the data disk written through
+    there (`native_host_access::settle_data_disk`); then how many blocks were written to the data
+    disk since `count_data_writes`; then the guest shut down as Stop shuts it down, whose own writes
+    come after the count. Err when the disk's settling isn't confirmed or the count can't be read:
+    the guest shuts down all the same.
+    */
+    pub(super) fn end_counting_data_writes(&mut self) -> Result<u64, String> {
+        let counted = native_host_access::settle_data_disk(self.ports())
+            .and_then(|()| {
+                self.ports
+                    .qmp("query-block", json!({}))
+                    .map_err(|error| format!("the Computer's disk couldn't be asked: {error}"))
+            })
+            .and_then(|drives| openbot_desktop_lib::move_look::writes_in(&drives, "data"));
+        if let Err(problem) = self.stop() {
+            log::warn!(
+                "[stop] the managed Computer did not end after the move's look: {}",
+                problem.said
+            );
+        }
+        counted
+    }
+
+    /// Its QEMU's process id, while this run owns it; Err when it can't be asked.
+    pub(super) fn qemu_pid(&self) -> Result<u32, String> {
+        let child = self
+            .child
+            .lock()
+            .map_err(|_| "the Computer's process can't be asked".to_owned())?;
+        #[cfg(unix)]
+        let pid = child.id();
+        #[cfg(windows)]
+        let pid = child.pid();
+        Ok(pid)
+    }
+
     pub(super) fn stop(&mut self) -> Result<(), Problem> {
         if self.stopped {
             return Ok(());

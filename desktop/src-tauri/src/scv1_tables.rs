@@ -329,6 +329,192 @@ pub fn people_script() -> String {
     script
 }
 
+/**
+Columns that change by themselves while nobody does anything (a sync's own state, a lease a server
+renews, when something last connected): left out of each row's fingerprint (`fingerprint_query`).
+Every other column counts, and a column added later always counts.
+*/
+const SELF_CHANGING: &[(&str, &[&str])] = &[
+    ("api_keys", &["last_request", "last_refill_at"]),
+    (
+        "chiefs_of_staff",
+        &["in_flight_seen", "in_flight_checked_at"],
+    ),
+    (
+        "import_sync_connections",
+        &[
+            "status",
+            "next_sync_at",
+            "last_started_at",
+            "last_finished_at",
+            "last_run_started_at",
+            "last_succeeded_at",
+            "last_outcome",
+            "last_counts",
+            "last_error",
+        ],
+    ),
+    (
+        "mcp_servers",
+        &[
+            "tools_refreshed_at",
+            "tool_catalog_refreshed_at",
+            "last_error",
+        ],
+    ),
+    (
+        "memory_sources",
+        &["sync_status", "sync_error", "last_sync_at", "next_sync_at"],
+    ),
+    ("personal_ai_sign_ins", &["polled_at"]),
+    ("recorder_connections", &["browser_polled_at"]),
+    ("windows_computers", &["last_connected_at"]),
+    ("work_items", &["lease_until", "last_error"]),
+];
+
+/**
+The question for the fingerprint of scv1's database, asked as the export starts and again once only
+its database runs: `table=<sha256>` for every table it has but those the list calls `history`
+(sign-ins, runtime state, audit and usage records, which no move carries). So every table the move
+carries (`exported`, `read-here`, `kind`, `desktop`) counts, and so does every one it names to
+connect again (`reconnect`), every one that keeps scv1 (`blocks`), and any the list doesn't name.
+Each table's line is the SHA-256 of its rows' own SHA-256s, sorted: any row written, changed or
+deleted changes it. Asked with `fingerprint_settings`.
+*/
+pub fn fingerprint_query() -> String {
+    let history: Vec<String> = tables()
+        .iter()
+        .filter(|(_, entry)| entry.class == Class::History)
+        .map(|(table, _)| literal(table))
+        .collect();
+    let left_out: Vec<String> = SELF_CHANGING
+        .iter()
+        .map(|(table, columns)| {
+            let columns: Vec<String> = columns.iter().map(|column| literal(column)).collect();
+            format!(
+                "({}, array[{}]::text[])",
+                literal(table),
+                columns.join(", ")
+            )
+        })
+        .collect();
+    format!(
+        "select t.table_name || '=' || (xpath('/row/f/text()', query_to_xml(format('select \
+         encode(sha256(convert_to(coalesce(string_agg(h, '''' order by h), ''''), ''UTF8'')), \
+         ''hex'') as f from (select encode(sha256(convert_to((to_jsonb(x) - %L::text[])::text, \
+         ''UTF8'')), ''hex'') as h from %I as x) as hashed', coalesce(s.cols, '{{}}'::text[]), \
+         t.table_name), false, true, '')))[1]::text from information_schema.tables t left join \
+         (values {}) as s(n, cols) on s.n = t.table_name where t.table_schema = 'public' and \
+         t.table_type = 'BASE TABLE' and t.table_name <> all(array[{}]::text[]) order by \
+         t.table_name",
+        left_out.join(", "),
+        history.join(", ")
+    )
+}
+
+/**
+The question for the fingerprint of one of Platform's databases, where the earlier OpenBot's
+conversation history is kept: `schema.table=<sha256>` for every table in every schema but
+PostgreSQL's own, each line made as `fingerprint_query` makes its own. Platform's tables have no list
+of what the move carries, so every one counts. Asked with `fingerprint_settings`.
+*/
+pub fn every_table_fingerprint_query() -> String {
+    "select t.table_schema || '.' || t.table_name || '=' || (xpath('/row/f/text()', \
+     query_to_xml(format('select encode(sha256(convert_to(coalesce(string_agg(h, '''' order by h), \
+     ''''), ''UTF8'')), ''hex'') as f from (select encode(sha256(convert_to(to_jsonb(x)::text, \
+     ''UTF8'')), ''hex'') as h from %I.%I as x) as hashed', t.table_schema, t.table_name), false, \
+     true, '')))[1]::text from information_schema.tables t where t.table_type = 'BASE TABLE' and \
+     t.table_schema not in ('pg_catalog', 'information_schema') and t.table_schema not like \
+     'pg\\_toast%' and t.table_schema not like 'pg\\_temp%' order by t.table_schema, t.table_name"
+        .to_owned()
+}
+
+/// psql's arguments for `every_table_fingerprint_query`, after the login and the database.
+pub fn every_table_fingerprint_psql_args() -> Vec<String> {
+    let mut args = vec![
+        "-v".to_owned(),
+        "ON_ERROR_STOP=1".to_owned(),
+        "-qtA".to_owned(),
+    ];
+    for setting in fingerprint_settings() {
+        args.extend(["-c".to_owned(), (*setting).to_owned()]);
+    }
+    args.extend(["-c".to_owned(), every_table_fingerprint_query()]);
+    args
+}
+
+/// The question for the databases a Platform database server holds, one name a line.
+pub const DATABASES_QUERY: &str =
+    "select datname from pg_database where not datistemplate and datallowconn order by datname";
+
+/**
+What a session asking `fingerprint_query` sets before it asks: read only; every table read in one
+snapshot; and row security off, so a rule that would hide rows from the login makes the question
+fail instead of leaving rows out of the fingerprint.
+*/
+pub fn fingerprint_settings() -> &'static [&'static str] {
+    &[
+        "SET default_transaction_read_only = on",
+        "SET default_transaction_isolation = 'repeatable read'",
+        "SET row_security = off",
+    ]
+}
+
+/// psql's arguments for `fingerprint_query`, after the login and the database, as
+/// `people_psql_args` are for theirs.
+pub fn fingerprint_psql_args() -> Vec<String> {
+    let mut args = vec![
+        "-v".to_owned(),
+        "ON_ERROR_STOP=1".to_owned(),
+        "-qtA".to_owned(),
+    ];
+    for setting in fingerprint_settings() {
+        args.extend(["-c".to_owned(), (*setting).to_owned()]);
+    }
+    args.extend(["-c".to_owned(), fingerprint_query()]);
+    args
+}
+
+/// A `fingerprint_query` answer, by table. Err for an empty answer or a line that isn't one.
+fn fingerprint_of(answer: &str) -> Result<BTreeMap<&str, &str>, String> {
+    let mut tables = BTreeMap::new();
+    for line in answer
+        .lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty())
+    {
+        let Some((table, hash)) = line.rsplit_once('=') else {
+            return Err("its database's fingerprint couldn't be read".to_owned());
+        };
+        if hash.len() != 64 || !hash.bytes().all(|b| b.is_ascii_hexdigit()) {
+            return Err(format!(
+                "its database's fingerprint for {table} couldn't be read"
+            ));
+        }
+        tables.insert(table, hash);
+    }
+    if tables.is_empty() {
+        return Err("its database's fingerprint named no tables".to_owned());
+    }
+    Ok(tables)
+}
+
+/**
+The tables whose rows differ between two `fingerprint_query` answers (`first`, as the export
+started; `now`), with any table only one of them has, in order. Empty when nothing changed; Err when
+either can't be read.
+*/
+pub fn fingerprint_changed(first: &str, now: &str) -> Result<Vec<String>, String> {
+    let first = fingerprint_of(first)?;
+    let now = fingerprint_of(now)?;
+    let names: BTreeSet<&str> = first.keys().chain(now.keys()).copied().collect();
+    Ok(names
+        .into_iter()
+        .filter(|table| first.get(table) != now.get(table))
+        .map(str::to_owned)
+        .collect())
+}
+
 /// Said when someone other than the person moved uses scv1.
 pub const OTHER_PEOPLE: &str = "other people's accounts and everything they made";
 /// Said when who uses scv1 couldn't be read.
@@ -459,7 +645,14 @@ pub fn not_arrived(carried: &HashMap<String, u64>, verification: &Verification) 
             .kinds
             .iter()
             .find(|verified| verified.kind == kind)
-            .map(|verified| verified.found + verified.left_out)
+            .map(|verified| {
+                let left_out = if learned {
+                    verified.left_out.max(skills_said_left_out(verification))
+                } else {
+                    verified.left_out
+                };
+                verified.found + left_out + verified.no_longer_here
+            })
             .unwrap_or(0);
         if found < *left {
             log::info!("[scv1 move] {table}: {left} left, {found} arrived or left out");
@@ -474,6 +667,28 @@ pub fn not_arrived(carried: &HashMap<String, u64>, verification: &Verification) 
         }
     }
     said.sort();
+    said
+}
+
+/// How many learned skills the check says weren't brought (`Verification::learned_skills`). They
+/// aren't missing: they keep the earlier OpenBot another way (`move_waiting::Waiting::skills_left_out`).
+fn skills_said_left_out(verification: &Verification) -> u64 {
+    let Some(said) = &verification.learned_skills else {
+        return 0;
+    };
+    let named = said["leftOutNames"].as_array().map_or(0, Vec::len) as u64;
+    named.saturating_add(said["leftOutOthers"].as_u64().unwrap_or(0))
+}
+
+/// Of `keeps`, what needs no answer from the check: what no move carries, and what didn't leave.
+pub fn stays_before_check(
+    held: &BTreeMap<String, u64>,
+    carried: &HashMap<String, u64>,
+) -> Vec<String> {
+    let mut said = blocking(held);
+    for what in not_read(held, carried) {
+        add(&mut said, &what);
+    }
     said
 }
 
@@ -776,6 +991,14 @@ fn columns(table: &str) -> Option<&'static [Column]> {
         column("agent_id", "agentId"),
         column("content", "content"),
         time("edited_at", "editedAt"),
+        time("created_at", "createdAt"),
+        time("updated_at", "updatedAt"),
+    ];
+    const PROACTIVE_PAUSES: &[Column] = &[
+        column("owner_user_id", "ownerUserId"),
+        column("agent_id", "agentId"),
+        time("paused_at", "pausedAt"),
+        time("resumed_at", "resumedAt"),
         time("created_at", "createdAt"),
         time("updated_at", "updatedAt"),
     ];
@@ -1133,6 +1356,7 @@ fn columns(table: &str) -> Option<&'static [Column]> {
         "bug_report_attachments" => Some(BUG_REPORT_ATTACHMENTS),
         "voice_sessions" => Some(VOICE_SESSIONS),
         "proactive_notes" => Some(PROACTIVE_NOTES),
+        "proactive_pauses" => Some(PROACTIVE_PAUSES),
         "memory_sources" => Some(MEMORY_SOURCES),
         "import_reminders" => Some(IMPORT_REMINDERS),
         "approval_team_settings" => Some(APPROVAL_TEAM_SETTINGS),
@@ -1236,6 +1460,10 @@ pub fn rows_query(table: &str, person: &str) -> Result<String, String> {
         }
         // What a Bot of theirs noted for them, and the app actions they had it keep in memory.
         "proactive_notes" => format!("{owner} and r.agent_id in ({own_bots}) and r.content <> ''"),
+        // The Bots whose check-ins are paused for them now.
+        "proactive_pauses" => {
+            format!("{owner} and r.agent_id in ({own_bots}) and r.paused_at is not null")
+        }
         "memory_sources" => format!(
             "{owner} and r.agent_id in ({own_bots}) and coalesce(r.added_by, '') <> 'openbot'"
         ),
@@ -1665,11 +1893,14 @@ mod tests {
                     expected: *found,
                     found: *found,
                     left_out: 0,
+                    no_longer_here: 0,
                 })
                 .collect(),
             notes: Vec::new(),
             reconnect: Vec::new(),
             carried: Vec::new(),
+            learned_skills: None,
+            accounted: Some(vec![Default::default()]),
             not_matching: Vec::new(),
             holds_routines: false,
         }
@@ -1807,17 +2038,21 @@ mod tests {
                     expected: 1,
                     found: 0,
                     left_out,
+                    no_longer_here: 0,
                 },
                 VerifiedKind {
                     kind: "rows:agents".to_owned(),
                     expected: 3,
                     found: 1,
                     left_out: 2,
+                    no_longer_here: 0,
                 },
             ],
             notes: Vec::new(),
             reconnect: Vec::new(),
             carried: Vec::new(),
+            learned_skills: None,
+            accounted: Some(vec![Default::default()]),
             not_matching: Vec::new(),
             holds_routines: false,
         };
@@ -2095,6 +2330,41 @@ mod tests {
                 "createdAt":{"$date":"2026-11-02T10:00:00+00:00"}
             }})
         );
+    }
+
+    /// The check-ins paused for the person go along as rows, one that was resumed doesn't, and the
+    /// manifest says how many, none included.
+    #[test]
+    fn paused_check_ins_go_with_the_move() {
+        assert!(read_here().contains(&"proactive_pauses"));
+        let query = rows_query("proactive_pauses", "ada").unwrap();
+        assert!(
+            query.contains("r.owner_user_id = 'ada'") && query.contains("r.paused_at is not null")
+        );
+        let row = row_of(
+            "proactive_pauses",
+            r#"{"organization_id":"default","owner_user_id":"ada","agent_id":"helper","paused_at":"2026-12-02T10:00:00+00:00","resumed_at":null,"told_at":"2026-12-02T10:00:01+00:00","told_ping_id":"p1","created_at":"2026-12-01T10:00:00+00:00","updated_at":"2026-12-02T10:00:00+00:00"}"#,
+        )
+        .unwrap();
+        println!("{row}");
+        assert_eq!(
+            row,
+            json!({"t":"row","table":"proactive_pauses","row":{
+                "ownerUserId":"ada","agentId":"helper",
+                "pausedAt":{"$date":"2026-12-02T10:00:00+00:00"},"resumedAt":null,
+                "createdAt":{"$date":"2026-12-01T10:00:00+00:00"},
+                "updatedAt":{"$date":"2026-12-02T10:00:00+00:00"}
+            }})
+        );
+        let manifest = br#"{"sourcePersonId":"ada","counts":[],"dataParts":[]}"#;
+        for rows in [vec![row], vec![]] {
+            let extended = extend(manifest, &rows).unwrap();
+            let rewritten: Value = serde_json::from_slice(&extended.manifest).unwrap();
+            assert!(rewritten["regular"]
+                .as_array()
+                .unwrap()
+                .contains(&json!({"table":"proactive_pauses","count":rows.len()})));
+        }
     }
 
     #[test]
@@ -2552,7 +2822,9 @@ mod tests {
              (id, owner_user_id, agent_id, tool_ref, title) values ('scv1t-d1-mem', \
              'scv1t-d1-ada', 'scv1t-d1-everyday', 'gmail/search', 'Inbox'); insert into \
              proactive_notes (owner_user_id, agent_id, content) values ('scv1t-d1-ada', \
-             'scv1t-d1-everyday', 'Ask about the trip.'); insert into bot_browser_sign_ins \
+             'scv1t-d1-everyday', 'Ask about the trip.'); insert into proactive_pauses \
+             (owner_user_id, agent_id, paused_at) values ('scv1t-d1-ada', 'scv1t-d1-everyday', \
+             now()), ('scv1t-d1-ada', 'scv1t-d1-mine', null); insert into bot_browser_sign_ins \
              (owner_user_id, bot_id, site) values ('scv1t-d1-ada', 'scv1t-d1-everyday', \
              'mail.example.test'); insert into bot_switch_offs (agent_id, bot_id, switched_off_by) \
              values ('scv1t-d1-everyday', 'scv1t-d1-mine', 'scv1t-d1-ada')",
@@ -2563,6 +2835,7 @@ mod tests {
             "delivery_bindings",
             "memory_sources",
             "proactive_notes",
+            "proactive_pauses",
             "bot_browser_sign_ins",
             "bot_switch_offs",
         ] {

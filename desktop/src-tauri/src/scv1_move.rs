@@ -90,7 +90,8 @@ pub struct Journal {
     /// The steps done.
     #[serde(default)]
     pub done: Vec<Step>,
-    /// What the cleanup couldn't remove, in plain words: said once, and never tried again.
+    /// What the cleanup couldn't remove, in plain words, as the window says it. Once Removed, each
+    /// launch tries it again while any of it can still go (`leftovers_due`).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub left_behind: Vec<String>,
     /// The last try moved what it could, and the check before removal didn't pass: the sentence
@@ -105,6 +106,27 @@ pub struct Journal {
     /// partly gone, so only the removal runs again, through the same check.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub removal_begun: bool,
+    /// The import whose removal began (`removal_begun`), from the move's record as it began. A
+    /// begun removal finishes without its check only for this import, from this same earlier
+    /// OpenBot (`export_started`); one without it is from an older journal, and is checked again.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub removal_of: Option<String>,
+    /// The earlier OpenBot's Compose project, as its folder named it when the removal began: what
+    /// a later launch removes its containers by, once that folder is gone.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub regular_project: Option<String>,
+    /// The engine the earlier OpenBot ran on, as its folder named it when the removal began: what a
+    /// later launch looks and removes on, once the folder's own record of it is gone.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub regular_engine: Option<crate::engine::Address>,
+    /// The removal took OpenBot's own machine and the Podman OpenBot installed: a look after it
+    /// that finds no Podman counts the machine as gone, never as one it couldn't check.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub took_podman: bool,
+    /// The removal is about to take OpenBot's machine's Podman (`took_podman` once it has): a cut
+    /// between the two still counts the machine as gone when no Podman is found.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub taking_podman: bool,
     /// scv1's database clock as the export started, in seconds, recorded with Moved: a removal
     /// resumed at a later launch asks what scv1 ran since then before it begins.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -135,6 +157,16 @@ pub struct Journal {
     /// the person (`move_waiting`).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub tried: bool,
+    /// A move from this folder runs now, or was cut short by the app being killed (on record as it
+    /// starts, off however it ends in a process that lives on). Then a launch doesn't put the
+    /// earlier OpenBot back while it is stopped: the move runs again by itself, as after a Quit.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub under_way: bool,
+    /// `confirmed` was sent for an earlier try from this folder and never settled: its routines may
+    /// run in this OpenBot, whatever a later try comes to. Nothing starts the earlier OpenBot again
+    /// (`desktop_scv1_move::held_by_move`).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub routines_may_run_here: bool,
     /// The journal on disk couldn't be read: why, in plain words. Then nothing is known of the move,
     /// so nothing moves, nothing is removed, and this journal is never written over it
     /// (`Journal::read`, `next`, `write`). Never on disk itself.
@@ -174,14 +206,94 @@ pub const JOURNAL_UNREADABLE: &str = "OpenBot couldn't read its record of the mo
 
 /**
 The scv1 installation to move at this launch: the one `find` finds among `candidates`, unless the
-journal in `folder` says this one already moved and was removed.
+journal in `folder` says this one already moved and was removed, or the move's record there keeps it
+after its move (`kept_after_move`): that move is finished too.
 */
 pub fn pending(candidates: &[PathBuf], folder: &Path) -> Option<Found> {
-    let found = find(candidates)?;
+    // The earlier OpenBot the move's record holds, first: its move finishes before any other starts.
+    let held: Vec<PathBuf> = match crate::move_waiting::read(folder) {
+        Ok(Some(waiting))
+            if waiting.into == crate::move_waiting::MovedInto::Native && waiting.holds_source() =>
+        {
+            vec![waiting.source]
+        }
+        _ => Vec::new(),
+    };
+    let found = find(&held).or_else(|| find(candidates))?;
     let journal = Journal::read(folder);
-    let settled =
-        journal.source.as_deref() == Some(found.root.as_path()) && journal.next() == Next::Nothing;
+    let settled = (journal.source.as_deref() == Some(found.root.as_path())
+        && journal.next() == Next::Nothing)
+        || kept_after_move(folder, &found.root);
     (!settled).then_some(found)
+}
+
+/**
+Whether the move's record in `folder` (`move_waiting`) keeps the earlier OpenBot in `source` after
+its move into this OpenBot (`Waiting::kept`): its routines went here, and it stays, stopped, until
+the person removes it in Settings. The move is finished: no launch runs it again, puts the earlier
+OpenBot back, or takes what it carried back out of this OpenBot. A record that can't be read
+isn't.
+*/
+pub fn kept_after_move(folder: &Path, source: &Path) -> bool {
+    kept_after_move_as(folder, source, |waiting| waiting.kept)
+}
+
+/**
+Whether the move's record in `folder` says the routines of the earlier OpenBot in `source` went into
+this OpenBot (`Waiting::released`), kept after its move or not yet: from then on, what that move
+carried here is this OpenBot's, whatever its journal says next. Nothing takes it back out, and this
+OpenBot's server starts with it. A record that can't be read isn't.
+*/
+pub fn released_here(folder: &Path, source: &Path) -> bool {
+    kept_after_move_as(folder, source, |waiting| waiting.released || waiting.kept)
+}
+
+/**
+Whether the move's record in `folder` holds the earlier OpenBot in `source` (`Waiting::holds_source`):
+a check or a `confirmed` not yet settled, routines that came here, or kept after its move. It stays
+stopped, and nothing the move carried here is taken back out of this OpenBot meanwhile: once the
+check matches, the move removes it, files and all. A record that can't be read counts as held: it
+may say the routines came here, so what the move carried stays.
+*/
+pub fn held_here(folder: &Path, source: &Path) -> bool {
+    crate::move_waiting::read(folder).is_err()
+        || kept_after_move_as(folder, source, crate::move_waiting::Waiting::holds_source)
+}
+
+/**
+Whether `waiting`, a move's record, holds an earlier OpenBot in its folder (`Waiting::holds_source`)
+for a move into this OpenBot. One kept after its move whose folder is gone holds nothing: a kept move
+never runs again.
+*/
+pub fn still_holds(waiting: &crate::move_waiting::Waiting) -> bool {
+    let kept_and_gone = waiting.kept && std::fs::symlink_metadata(&waiting.source).is_err();
+    waiting.into == crate::move_waiting::MovedInto::Native
+        && waiting.holds_source()
+        && !kept_and_gone
+}
+
+/// Whether the move's record in `folder` holds an earlier OpenBot in any folder (`still_holds`). A
+/// record that can't be read counts as holding one.
+pub fn held_anywhere(folder: &Path) -> bool {
+    match crate::move_waiting::read(folder) {
+        Err(_) => true,
+        Ok(Some(waiting)) => still_holds(&waiting),
+        Ok(None) => false,
+    }
+}
+
+/// The move's record in `folder` is of a move into this OpenBot from `source`, and `holds` it.
+fn kept_after_move_as(
+    folder: &Path,
+    source: &Path,
+    holds: impl FnOnce(&crate::move_waiting::Waiting) -> bool,
+) -> bool {
+    matches!(
+        crate::move_waiting::read(folder),
+        Ok(Some(waiting)) if waiting.into == crate::move_waiting::MovedInto::Native
+            && waiting.source == source
+            && holds(&waiting)
+    )
 }
 
 impl Journal {
@@ -252,6 +364,14 @@ impl Journal {
 
     pub fn has(&self, step: Step) -> bool {
         self.done.contains(&step)
+    }
+
+    /// The removal was confirmed and done, and left something a later try can still remove: every
+    /// line of `left_behind` but what stays for good (`regular_leftovers::KEPT`).
+    pub fn leftovers_due(&self) -> bool {
+        self.unreadable.is_none()
+            && self.has(Step::Removed)
+            && crate::regular_leftovers::due(&self.left_behind)
     }
 
     /// What a launch that finds this journal does next.
@@ -1371,6 +1491,41 @@ mod tests {
         let _ = std::fs::remove_dir_all(&folder);
     }
 
+    /**
+    Seen on a test Mac (runtime 5, Dec 28): the removal was done, its journal said
+    `leftBehind: ["Couldn't remove all of OpenBot's software."]`, and nothing ever tried it again.
+    What a later try can still remove is due at the next launch; what stays for good isn't, nor is
+    anything before the removal was done.
+    */
+    #[test]
+    fn what_a_removal_left_is_tried_again_at_the_next_launch() {
+        let due = |record: serde_json::Value| {
+            serde_json::from_value::<Journal>(record)
+                .unwrap()
+                .leftovers_due()
+        };
+        let source = "/Users/someone/OpenBot";
+        assert!(due(serde_json::json!({
+            "source": source,
+            "done": ["licence", "credentials", "moved", "removed"],
+            "leftBehind": ["Couldn't remove all of OpenBot's software."],
+        })));
+        assert!(!due(serde_json::json!({
+            "source": source,
+            "done": ["licence", "credentials", "moved", "removed"],
+            "leftBehind": ["Kept: the folder /Users/someone/OpenBot, because it holds files OpenBot didn't make."],
+        })));
+        assert!(!due(serde_json::json!({
+            "source": source,
+            "done": ["licence", "credentials", "moved", "removed"],
+        })));
+        assert!(!due(serde_json::json!({
+            "source": source,
+            "done": ["licence", "credentials", "moved"],
+            "leftBehind": ["Couldn't remove all of OpenBot's software."],
+        })));
+    }
+
     /// A move cut short goes on from its journal at the next launch, for the same scv1 folder only.
     #[test]
     fn the_journal_resumes_the_same_move_only() {
@@ -1999,5 +2154,60 @@ mod tests {
         assert!(pending(&candidates, &folder).is_none());
         let _ = std::fs::remove_dir_all(installed);
         let _ = std::fs::remove_dir_all(folder);
+    }
+
+    /// A move that kept the earlier OpenBot after its routines came here is finished: no launch
+    /// finds it to move again, while its journal still says the move runs again.
+    #[test]
+    fn a_move_that_kept_the_earlier_openbot_is_finished() {
+        use crate::move_waiting;
+        let installed = scv1("scv1-kept");
+        let folder = temp_root("scv1-kept-journal");
+        let candidates = [installed.clone()];
+        Journal::update(&folder, &installed, |journal| {
+            journal.mark(Step::Moved);
+            journal.kept = Some("Retry to move it again.".to_owned());
+        })
+        .unwrap();
+        let mut waiting = move_waiting::Waiting {
+            into: move_waiting::MovedInto::Native,
+            source: installed.clone(),
+            released: true,
+            ..move_waiting::Waiting::default()
+        };
+        move_waiting::keep(&folder, &waiting).unwrap();
+        let waits = pending(&candidates, &folder).is_some();
+        move_waiting::keep_settled(&folder, &mut waiting).unwrap();
+        let kept = pending(&candidates, &folder).is_some();
+        let next = Journal::read(&folder).next();
+        let _ = std::fs::remove_dir_all(installed);
+        let _ = std::fs::remove_dir_all(folder);
+        println!("waiting: pending {waits}; kept: pending {kept}, journal next {next:?}");
+        assert!(waits, "a move not kept isn't found");
+        assert_eq!(next, Next::Move);
+        assert!(!kept, "a kept move is found to move again");
+    }
+
+    /// The earlier OpenBot the move's record holds is the one a launch finds first, whichever
+    /// folder comes first: its move finishes before a move from any other starts.
+    #[test]
+    fn a_launch_finds_the_earlier_openbot_the_record_holds_first() {
+        use crate::move_waiting;
+        let first = scv1("scv1-held-first");
+        let second = scv1("scv1-held-second");
+        let folder = temp_root("scv1-held-journal");
+        let waiting = move_waiting::Waiting {
+            into: move_waiting::MovedInto::Native,
+            source: first.clone(),
+            released: true,
+            ..move_waiting::Waiting::default()
+        };
+        move_waiting::keep(&folder, &waiting).unwrap();
+        let found = pending(&[second.clone(), first.clone()], &folder).map(|found| found.root);
+        let _ = std::fs::remove_dir_all(&first);
+        let _ = std::fs::remove_dir_all(&second);
+        let _ = std::fs::remove_dir_all(&folder);
+        println!("found {found:?}");
+        assert_eq!(found, Some(first));
     }
 }

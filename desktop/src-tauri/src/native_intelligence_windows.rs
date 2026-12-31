@@ -246,6 +246,23 @@ impl Postgres {
         &self.user
     }
 
+    /// A fresh `psql` as the owner, on this server's loopback port, as `admin_query` runs it: the
+    /// caller names the database and the query.
+    pub(crate) fn psql(&self, psql: &Path) -> impl Fn() -> Command + Send + 'static {
+        let (psql, port, user) = (psql.to_owned(), self.port, self.user.clone());
+        let admin = self.admin.clone();
+        move || {
+            let mut built = command(&psql);
+            built
+                .env("PGHOST", "127.0.0.1")
+                .env("PGPORT", port.to_string())
+                .env("PGUSER", &user)
+                .env("PGPASSWORD", &*admin)
+                .arg("-w");
+            built
+        }
+    }
+
     /// PostgreSQL on Windows takes its signals as one byte on its `pgsignal` pipe:
     /// 2 is SIGINT (fast shutdown), 3 is SIGQUIT (immediate). The last resort ends the child.
     pub(crate) fn stop(&mut self) -> Result<(), Problem> {
