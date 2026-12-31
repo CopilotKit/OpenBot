@@ -1,7 +1,10 @@
 import type { BotTemplate } from "@openbot/shared/bot-templates";
+import { useNavigate } from "@tanstack/react-router";
 import { useSyncExternalStore } from "react";
 import { aboutLine, starterFor } from "@/lib/agents/new-bot";
 import type { AgentProfile } from "@/lib/agents/queries";
+import { useRedesign } from "@/lib/deployment/queries";
+import { useOpenMainChat } from "@/lib/main-chat/mutations";
 
 /*
  * New Bot in the new design, opened from anywhere: the + beside the Bots, a Bot's Setup (Duplicate
@@ -53,6 +56,23 @@ export function useBotMakerRequest(): Opened {
     () => opened,
     () => null,
   );
+}
+
+/**
+ * Where a Bot just made takes the person, for every New Bot that goes to the Bot: with the new design,
+ * its main chat, where the first greeting waits; if that can't open, or without the new design, the
+ * Bot's page, as today.
+ */
+export function useGoToNewBot(): (agentId: string) => void {
+  const redesign = useRedesign();
+  const navigate = useNavigate();
+  const mainChat = useOpenMainChat();
+  const toPage = (agentId: string) =>
+    void navigate({ params: { agentId }, search: {}, to: "/bots/$agentId" });
+  return (agentId) => {
+    if (!redesign) return toPage(agentId);
+    mainChat.open(agentId).catch(() => toPage(agentId));
+  };
 }
 
 /**

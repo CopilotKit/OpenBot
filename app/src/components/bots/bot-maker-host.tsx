@@ -1,6 +1,9 @@
-import { useNavigate } from "@tanstack/react-router";
 import { BotMaker } from "@/components/bots/bot-maker";
-import { closeBotMaker, useBotMakerRequest } from "@/lib/bot-maker";
+import {
+  closeBotMaker,
+  useBotMakerRequest,
+  useGoToNewBot,
+} from "@/lib/bot-maker";
 
 /**
  * New Bot for the whole app, opened from anywhere with `openBotMaker` (a Bot's Duplicate, the + that
@@ -8,19 +11,13 @@ import { closeBotMaker, useBotMakerRequest } from "@/lib/bot-maker";
  */
 export function BotMakerHost() {
   const request = useBotMakerRequest();
-  const navigate = useNavigate();
+  const goToNewBot = useGoToNewBot();
   return (
     <BotMaker
       copyFrom={request?.copyFrom}
       key={request?.key ?? 0}
       onClose={closeBotMaker}
-      onCreated={(agentId) =>
-        void navigate({
-          params: { agentId },
-          search: {},
-          to: "/bots/$agentId",
-        })
-      }
+      onCreated={goToNewBot}
       open={request !== null}
       opener={request?.opener}
       template={request?.template}

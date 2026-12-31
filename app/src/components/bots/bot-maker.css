@@ -71,8 +71,11 @@
   letter-spacing: inherit;
   color: inherit;
 }
-/* The finish picker's swatches and orb keep their own round shape and focus ring (finish-picker.css). */
-.bot-maker button:not(.finish-swatch, .finish-trigger) {
+/*
+ * The finish picker's swatches and orb keep their own round shape and focus ring (finish-picker.css).
+ * `:where` keeps this reset as weak as `.bot-maker button`, so every button's own rule still wins.
+ */
+.bot-maker button:where(:not(.finish-swatch, .finish-trigger)) {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -84,7 +87,7 @@
 }
 .bot-maker
   :is(
-    button:not(.finish-swatch),
+    button:where(:not(.finish-swatch)),
     [role="radio"],
     [role="switch"]
   ):focus-visible {

@@ -173,7 +173,21 @@ function measure(page: Page) {
     if (!dialog) return null;
     const box = dialog.getBoundingClientRect();
     const style = getComputedStyle(dialog);
+    // Create Bot wears the finish's action colour, whatever the dialog's other button rules say.
+    const save = dialog.querySelector<HTMLElement>(".mk-save");
+    let saveFill: string | null = null;
+    let actionFill: string | null = null;
+    if (save?.parentElement) {
+      const probe = document.createElement("i");
+      probe.style.background = "var(--bot-action)";
+      save.parentElement.append(probe);
+      actionFill = getComputedStyle(probe).backgroundColor;
+      probe.remove();
+      saveFill = getComputedStyle(save).backgroundColor;
+    }
     return {
+      saveFill,
+      actionFill,
       x: Math.round(box.x),
       width: Math.round(box.width),
       centred: Math.abs(box.top - (innerHeight - box.bottom)) <= 1.5,
@@ -224,6 +238,10 @@ describe.skipIf(!asked)("New Bot in the new design", () => {
             expect(drawn?.blur).toBe("blur(26px) saturate(1.12)");
             expect(drawn?.size).toBe("14px");
             expect(drawn?.sideways).toBe(false);
+            if (scene !== "templates") {
+              expect(drawn?.saveFill).not.toBe("rgba(0, 0, 0, 0)");
+              expect(drawn?.saveFill).toBe(drawn?.actionFill ?? "");
+            }
             if (shots) {
               mkdirSync(shots, { recursive: true });
               await page.screenshot({ path: join(shots, `${at}.png`) });

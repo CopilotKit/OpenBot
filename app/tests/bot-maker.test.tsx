@@ -13,6 +13,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
   createMemoryHistory,
   createRootRoute,
+  createRoute,
   createRouter,
   RouterProvider,
 } from "@tanstack/react-router";
@@ -396,6 +397,80 @@ test("a duplicate is named as a copy, made by the server, then changed to what t
   expect(changes).toHaveLength(1);
   expect(changes[0]?.body.name).toBe("Expense Review copy 2");
   expect(changes[0]?.body.finish).toBe("teal");
+});
+
+test("a Bot made opens its main chat, and its page when the chat can't open", async () => {
+  const { BotMakerHost } = await import("@/components/bots/bot-maker-host");
+  const { openBotMaker, closeBotMaker } = await import("@/lib/bot-maker");
+  const opened: string[] = [];
+  let chatOpens = true;
+  const stub = global.fetch;
+  global.fetch = Object.assign(
+    async (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
+      const path = String(input);
+      if (path === `${BOTS_PATH}/agent_new/main-conversation`) {
+        opened.push(path);
+        if (!chatOpens) return new Response(null, { status: 503 });
+        return Response.json({
+          conversation: {
+            id: "chan_main",
+            name: "",
+            kind: "main",
+            botIds: ["agent_new"],
+            visibility: "private",
+            createdAt: "2026-12-31T00:00:00Z",
+            updatedAt: "2026-12-31T00:00:00Z",
+          },
+          created: false,
+        });
+      }
+      return stub(input, init);
+    },
+    { preconnect: originalFetch.preconnect },
+  );
+
+  for (const [opens, lands] of [
+    [true, "/channel/chan_main"],
+    [false, "/bots/agent_new"],
+  ] as const) {
+    chatOpens = opens;
+    const queryClient = new QueryClient({
+      defaultOptions: {
+        queries: { retry: false },
+        mutations: { retry: false },
+      },
+    });
+    await queryClient.prefetchQuery(deploymentCapabilitiesQueryOptions());
+    queryClient.setQueryData(redesignQueryOptions().queryKey, true);
+    const root = createRootRoute({ component: () => <BotMakerHost /> });
+    const router = createRouter({
+      history: createMemoryHistory({ initialEntries: ["/"] }),
+      routeTree: root.addChildren([
+        createRoute({ getParentRoute: () => root, path: "/" }),
+        createRoute({
+          getParentRoute: () => root,
+          path: "/channel/$channelId",
+        }),
+        createRoute({ getParentRoute: () => root, path: "/bots/$agentId" }),
+      ]),
+    });
+    const view = render(
+      <QueryClientProvider client={queryClient}>
+        <TooltipProvider>
+          <RouterProvider router={router as never} />
+        </TooltipProvider>
+      </QueryClientProvider>,
+    );
+    const user = userEvent.setup({ document: view.container.ownerDocument });
+    act(() => openBotMaker());
+    await user.type(await view.findByLabelText("Name"), `Travel ${lands}`);
+    await settle();
+    await user.click(view.getByRole("button", { name: "Create Bot" }));
+    await waitFor(() => expect(router.state.location.pathname).toBe(lands));
+    act(() => closeBotMaker());
+    cleanup();
+  }
+  expect(opened).toHaveLength(2);
 });
 
 test("Escape goes back one level at a time, and focus returns to the row that opened each screen", async () => {
