@@ -496,6 +496,10 @@
     "_authed/settings/_personal/vault_.new.tsx": {
       "screen": "settings_new_key"
     },
+    "_authed/settings/account-access.tsx": {
+      "partOf": "account",
+      "why": "In the new design, Account access: rows that open Vault, Sessions and API keys, each with its own guide topic."
+    },
     "_authed/settings/api-keys.tsx": {
       "screen": "api_keys"
     },
@@ -535,6 +539,10 @@
     "_authed/settings/credentials_.new.tsx": {
       "oldAddress": true
     },
+    "_authed/settings/every-bot.tsx": {
+      "partOf": "account",
+      "why": "In the new design, Every Bot: rows that open the pages set once for all of a person's Bots (AI providers, Memory, Skills, Approvals and the rest), each with its own guide topic."
+    },
     "_authed/settings/import.tsx": {
       "screen": "import"
     },
@@ -565,6 +573,10 @@
     },
     "_authed/settings/notifications.tsx": {
       "screen": "notifications"
+    },
+    "_authed/settings/notifications_.$kind.tsx": {
+      "partOf": "notifications",
+      "why": "In the new design, one kind of update's channels (or an admin's connector requests), opened from its row on Notifications."
     },
     "_authed/settings/notifications_.brief.tsx": {
       "partOf": "notifications",

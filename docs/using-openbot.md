@@ -1206,6 +1206,29 @@ you're on. ⌘/ or Ctrl+/ opens it at the shortcuts. When someone invites you to
 organization, a number beside **Organization** shows how many invitations are waiting for your
 answer.
 
+**Every Bot** lists what you set once for all your Bots, each with what it holds now: **AI
+providers**, **Routines**, **Memory** (the facts every Bot shares), **Skills**, **Connectors**,
+**Computer**, **Approvals** (your approval mode) and, in the personal edition, **Activity**. Then
+**Explore Bots**, with how many you have. **Memory** and **Skills** end with **By Bot**: each Bot
+that keeps facts or skills of its own, opening that Bot's page.
+
+**Account access**, under General's Preferences, holds your **Vault** (with how many logins it
+keeps), **Sessions** (where you're signed in) and **API keys**.
+
+**Notifications** starts with **Proactivity**, **Morning brief** and **Checks across Bots**, each
+saying where it stands and opening your Chief of Staff's settings, where you change them. Under
+**Where updates go**, each kind of update (Progress, Decisions, Questions, Something needs you) says
+the channels it goes to, or "OpenBot only". Open one to switch each channel on or off for it. An
+admin also has **Connector requests** there.
+
+**Approvals** starts with **Approval mode**: **Default** (your organization's mode), **Manual**
+(review each request yourself) or **Auto** (OpenBot's safety check answers ordinary changes). Where
+an admin turned Auto off, only Manual is there. **Connector permissions**, under **Actions**, opens
+Connectors, where you choose when each action asks.
+
+**Connectors** lists your connected accounts as rows, with **Add connector** above them to find
+another.
+
 Press Esc to clear a search, then to go up a level (from an Admin page to Admin settings), then to
 leave Settings and go back to where you were. When you leave Settings, the button or box you opened
 it from has the focus again, so you can carry on with the keyboard. The search button at the top

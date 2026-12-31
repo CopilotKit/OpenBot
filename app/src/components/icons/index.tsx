@@ -269,9 +269,11 @@ import {
   Sorting05Icon,
   SourceCodeIcon,
   SparklesIcon,
+  SquareLock01Icon,
   SquareLock02Icon,
   SquareUnlock02Icon,
   StarIcon,
+  StickyNote01Icon,
   StopCircleIcon,
   StopIcon,
   Store01Icon,
@@ -826,6 +828,13 @@ export const IconMoon = defineIcon("moon", Moon02Icon);
 export const IconShield = defineIcon("shield", Shield01Icon);
 export const IconShieldKey = defineIcon("shield-key", ShieldKeyIcon);
 export const IconUserAccount = defineIcon("user-account", UserAccountIcon);
+/*
+ * The glyphs the new design's Settings rows draw where today's set has none of the same shape:
+ * AI providers, Memory and Vault on Every Bot and Account access.
+ */
+export const IconModels = defineIcon("models", BrainIcon);
+export const IconSquareLock = defineIcon("square-lock", SquareLock01Icon);
+export const IconStickyNote = defineIcon("sticky-note", StickyNote01Icon);
 
 /** The glyphs the new design's list draws, from the app's icon set, by the design's own names. */
 export const ListIcon = {
