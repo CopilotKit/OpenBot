@@ -228,7 +228,8 @@ colors.
 
 **Duplicate a Bot.** In Bot settings, open **Setup**, then **Duplicate Bot**. New Bot opens with a
 private copy of the Bot, with its instructions and color, without its conversations or keys. It
-starts with none of your apps: turn on the ones it needs in New Bot, then create it. The copy is yours and private, whoever the Bot is shared
+starts with none of your connectors: turn on the ones it needs in New Bot, then create it. A
+connector you connect after that goes to all your Bots, the copy included. The copy is yours and private, whoever the Bot is shared
 with. Duplicate Bot is there for a Bot you may change that runs on OpenBot; a Bot connected from
 outside OpenBot can't be copied this way.
 
