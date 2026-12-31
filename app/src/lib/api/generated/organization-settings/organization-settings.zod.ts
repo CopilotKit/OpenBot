@@ -321,6 +321,12 @@ export const GetDeploymentResponse = zod
       .describe(
         "Whether Bot Admin is offered to the caller: the place to create, share, configure and govern Bots, with roles on each Bot (owner, Bot admin, User). It is answered for the signed-in caller, in the organization the request names: the server offers it to the organizations its configuration names, and to nobody else. Read without signing in, it is absent. Absent or false, an app shows nothing of Bot Admin and keeps every Bot screen as it was, and the operations that serve only Bot Admin answer 403 with the code BOT_ADMIN_OFF. An app shows it only when this is exactly true. Read it again after signing in as someone else or switching organization.",
       ),
+    redesign: zod
+      .boolean()
+      .optional()
+      .describe(
+        "Whether the new design of the apps is offered to the caller: Bot finishes, the glass message box and the screens built on them. It is answered for the signed-in caller, in the organization the request names: the server offers it to the organizations its configuration names, and to nobody else. Read without signing in, it is absent. Absent or false, an app keeps the design it has today. An app shows the new design only when this is exactly true. Read it again after signing in as someone else or switching organization.",
+      ),
     attachmentLimits: zod
       .object({
         imageBytes: zod
