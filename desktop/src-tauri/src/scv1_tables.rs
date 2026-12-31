@@ -471,6 +471,23 @@ const LEFT_HERE: &[(&str, &str, &str)] = &[
     ),
 ];
 
+/// The table that says which agents each Bot works with, and in which order.
+const BOT_AGENT_CHOICES: &str = "bot_agent_choices";
+
+/**
+The names of the Bots that lose OpenBot's own agent, a JSON list on one line. The export carries the
+agents a person added and not OpenBot's own (`bot_agents.system_key`). A built-in Bot that works with
+no other agent is given it again by the OpenBot it moves to, so it isn't named.
+*/
+const LOSE_OWN_AGENT: &str =
+    "select coalesce(jsonb_agg(b.name order by b.name, b.id), '[]')::text \
+     from agents b where exists (select 1 from agent_profiles p where p.agent_id = b.id and \
+     to_jsonb(p) ->> 'deleted_at' is null) and exists (select 1 from bot_agent_choices c join \
+     bot_agents a on a.id = c.bot_agent_id where c.bot_id = b.id and a.system_key = 'openbot' and \
+     a.deleted_at is null) and (b.type::text <> 'built_in' or exists (select 1 from \
+     bot_agent_choices c join bot_agents a on a.id = c.bot_agent_id where c.bot_id = b.id and \
+     a.system_key is null and a.deleted_at is null))";
+
 /// Of `LEFT_HERE`, those whose table the earlier OpenBot has (`held` names every table): a version
 /// from before a table has none of it.
 fn left_here_asked(
@@ -481,8 +498,9 @@ fn left_here_asked(
         .filter(|(_, table, _)| held.contains_key(*table))
 }
 
-/// psql's arguments for how many there are of each of `LEFT_HERE`, `table=rows` a line, after the
-/// login and the database, as `people_psql_args` are for theirs.
+/// psql's arguments for how many there are of each of `LEFT_HERE`, `table=rows` a line, and which
+/// Bots lose OpenBot's own agent (`LOSE_OWN_AGENT`), after the login and the database, as
+/// `people_psql_args` are for theirs.
 pub fn left_here_psql_args(held: &BTreeMap<String, u64>) -> Vec<String> {
     let mut args = vec![
         "-v".to_owned(),
@@ -495,18 +513,32 @@ pub fn left_here_psql_args(held: &BTreeMap<String, u64>) -> Vec<String> {
     for (_, table, count) in left_here_asked(held) {
         args.extend(["-c".to_owned(), format!("select '{table}=' || ({count})")]);
     }
+    if held.contains_key(BOT_AGENT_CHOICES) {
+        args.extend([
+            "-c".to_owned(),
+            format!("select '{BOT_AGENT_CHOICES}=' || ({LOSE_OWN_AGENT})"),
+        ]);
+    }
     args
 }
 
-/// A `left_here_psql_args` answer: a line for the person for each there is any of, with its number.
+/// A `left_here_psql_args` answer: a line for the person for each there is any of, with its number,
+/// and one for each Bot that loses OpenBot's own agent, with its name and how to add the agent back.
 /// Err unless every one asked for is answered: one that can't be read is never none.
 pub fn left_here(held: &BTreeMap<String, u64>, answer: &str) -> Result<Vec<String>, String> {
     let mut counts = BTreeMap::new();
+    let mut lose_own_agent = None;
     for line in answer
         .lines()
         .map(str::trim)
         .filter(|line| !line.is_empty())
     {
+        if let Some((BOT_AGENT_CHOICES, names)) = line.split_once('=') {
+            let names = serde_json::from_str::<Vec<String>>(names)
+                .map_err(|_| "which Bots lose OpenBot's own agent couldn't be read".to_owned())?;
+            lose_own_agent = Some(names);
+            continue;
+        }
         let count = line
             .split_once('=')
             .and_then(|(table, rows)| Some((table, rows.parse::<u64>().ok()?)));
@@ -522,6 +554,15 @@ pub fn left_here(held: &BTreeMap<String, u64>, answer: &str) -> Result<Vec<Strin
             Some(0) => {}
             Some(rows) => lines.push(format!("{what}: {rows}")),
         }
+    }
+    if held.contains_key(BOT_AGENT_CHOICES) {
+        let names = lose_own_agent.ok_or("which Bots lose OpenBot's own agent wasn't answered")?;
+        lines.extend(names.iter().map(|name| {
+            format!(
+                "OpenBot's own agent on {} (in the new OpenBot, ask any of your Bots to add it back)",
+                name.split_whitespace().collect::<Vec<_>>().join(" ")
+            )
+        }));
     }
     Ok(lines)
 }
@@ -3286,7 +3327,8 @@ mod tests {
     /**
     On a real PostgreSQL (`SCV1_TABLES_DATABASE_URL`, a scratch database), in a schema of its own:
     what the export leaves out is counted, and what it carries, what is in a deleted conversation
-    and a deleted Bot's place aren't. Skipped without a database.
+    and a deleted Bot's place aren't. A Bot that loses OpenBot's own agent is named; one that gets
+    it back by itself, never had it or is deleted isn't. Skipped without a database.
     */
     #[test]
     fn what_the_export_leaves_out_is_counted_on_a_real_database() {
@@ -3303,7 +3345,19 @@ mod tests {
              create table bot_folders (id text, space text); \
              create table bot_folder_places (agent_id text, space text); \
              create table bot_tasks (id text, agent_id text, channel_id text); \
-             insert into agent_profiles values ('here', null), ('gone', now()); \
+             create table agents (id text, name text, type text); \
+             create table bot_agents (id text, system_key text, deleted_at timestamptz); \
+             create table bot_agent_choices (bot_id text, bot_agent_id text, position int); \
+             insert into agents values ('here', E'Deal\nDesk = \"1\"', 'built_in'), \
+             ('alone', 'Alone', 'built_in'), ('theirs', 'Theirs', 'built_in'), \
+             ('address', 'At an address', 'remote_ag_ui'), ('gone', 'Gone', 'built_in'); \
+             insert into bot_agents values ('own', 'openbot', null), ('added', null, null), \
+             ('removed', null, now()); \
+             insert into bot_agent_choices values ('here', 'added', 0), ('here', 'own', 1), \
+             ('alone', 'own', 0), ('alone', 'removed', 1), ('theirs', 'added', 0), \
+             ('address', 'own', 0), ('gone', 'own', 0), ('gone', 'added', 1); \
+             insert into agent_profiles values ('here', null), ('gone', now()), ('alone', null), \
+             ('theirs', null), ('address', null); \
              insert into channels values ('open', null), ('closed', now()); \
              insert into bot_folders values ('f1', 'library'), ('f2', 'library'), ('f3', 'mine'); \
              insert into bot_folder_places values ('here', 'library'), ('here', 'mine'), \
@@ -3328,7 +3382,9 @@ mod tests {
         };
         let every: BTreeMap<String, u64> = LEFT_HERE
             .iter()
-            .map(|(_, table, _)| ((*table).to_owned(), 0))
+            .map(|(_, table, _)| *table)
+            .chain(["bot_agent_choices"])
+            .map(|table| (table.to_owned(), 0))
             .collect();
         let some = answered(&every);
         let before_them = answered(&BTreeMap::new());
@@ -3336,7 +3392,8 @@ mod tests {
             &url,
             "set search_path = scv1t_left; delete from bot_folders where space = 'library'; \
              delete from bot_folder_places where agent_id = 'here' and space = 'library'; \
-             delete from bot_tasks where id in ('t1', 't4', 't5')",
+             delete from bot_tasks where id in ('t1', 't4', 't5'); \
+             delete from bot_agent_choices where bot_id in ('here', 'address')",
             false,
         );
         let none = answered(&every);
@@ -3348,10 +3405,19 @@ mod tests {
                 "Folders in the Org library: 2",
                 "Your Bots' places in the Org library: 1",
                 "Tasks of deleted Bots, in conversations you still have: 3",
+                "OpenBot's own agent on At an address (in the new OpenBot, ask any of your Bots to \
+                 add it back)",
+                "OpenBot's own agent on Deal Desk = \"1\" (in the new OpenBot, ask any of your Bots \
+                 to add it back)",
             ]
         );
         assert!(none.is_empty() && before_them.is_empty());
         assert!(left_here(&every, "bot_folders=0\nbot_tasks=0\n").is_err());
+        // Which Bots lose OpenBot's own agent, not answered or not readable: never none.
+        let counted = "bot_folders=0\nbot_folder_places=0\nbot_tasks=0\n";
+        assert!(left_here(&every, counted).is_err());
+        assert!(left_here(&every, &format!("{counted}bot_agent_choices=\n")).is_err());
+        assert!(left_here(&every, &format!("{counted}bot_agent_choices=[]\n")).is_ok());
         assert!(left_here(&every, "").is_err());
     }
 

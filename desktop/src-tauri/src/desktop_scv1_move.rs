@@ -13785,7 +13785,8 @@ mod tests {
     Recordings or tests of Bots in the earlier OpenBot's Platform don't move, nor do the Org
     library's folders, the Bots' places in it, the tasks of deleted Bots and the newest version of a
     file that changed after it was copied: the removal waits until the person confirmed them, and
-    removes nothing before. The same goes for what someone made in that Platform themselves. With
+    removes nothing before. The same goes for what someone made in that Platform themselves, and for
+    OpenBot's own agent on a Bot that works with others too, a line that names the Bot. With
     none of them, as when only OpenBot used it, it goes on by itself. What was made there not read:
     nothing is removed.
     */
@@ -13814,6 +13815,7 @@ mod tests {
             ("a place", nothing, [0, 1, 0], None),
             ("a task", nothing, [0, 0, 1], None),
             ("a changed file", nothing, [0, 0, 0], None),
+            ("OpenBot's agent beside another", nothing, [0, 0, 0], None),
             ("none", nothing, [0, 0, 0], None),
             ("only OpenBot's", rows, [0, 0, 0], Some(its_own)),
             ("a channel", &channel, [0, 0, 0], Some(its_own)),
@@ -13847,9 +13849,29 @@ mod tests {
             .unwrap();
             let mappings = [("intelligence_channel_mappings".to_owned(), 1)].into();
             let made = made_in_platform(&found, &mappings, |_| Ok("[\"chat-2\"]\n".to_owned()));
-            let answer =
-                format!("bot_folders={folders}\nbot_folder_places={places}\nbot_tasks={tasks}\n");
-            let held = scv1_tables::held(&answer).unwrap();
+            let own_agent = match name {
+                "OpenBot's agent beside another" => "[\"Deal Desk\"]",
+                _ => "[]",
+            };
+            let held = [
+                "bot_folders",
+                "bot_folder_places",
+                "bot_tasks",
+                "bot_agent_choices",
+            ]
+            .map(|table| (table.to_owned(), 0))
+            .into();
+            // As its database answers: only what it is asked.
+            let asked = scv1_tables::left_here_psql_args(&held).join("\n");
+            let answer: String = [
+                format!("bot_folders={folders}\n"),
+                format!("bot_folder_places={places}\n"),
+                format!("bot_tasks={tasks}\n"),
+                format!("bot_agent_choices={own_agent}\n"),
+            ]
+            .into_iter()
+            .filter(|line| asked.contains(&format!("'{}='", line.split('=').next().unwrap())))
+            .collect();
             let left_here = scv1_tables::left_here(&held, &answer).unwrap();
             let staying = move_left_behind::with_platform(
                 None,
@@ -13924,6 +13946,7 @@ mod tests {
                 ("a place", 0, 1),
                 ("a task", 0, 1),
                 ("a changed file", 0, 1),
+                ("OpenBot's agent beside another", 0, 1),
                 ("none", 1, 1),
                 ("only OpenBot's", 1, 1),
                 ("a channel", 0, 1),
