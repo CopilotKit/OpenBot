@@ -3412,7 +3412,7 @@ export const ListConversationMessagesResponse = zod.object({
 });
 
 /**
- * Send the caller's message and have the server run the Bots that answer it, with no window left open. In a group conversation every Bot answers in turn, or only the ones the message names, or the one given as botId. A group conversation keeps this whether or not shared conversations are offered. In a shared conversation only the Bots the message names answer, in botIds or with @ in its text, each when it is free, side by side; a message that names none is for the people in it, and no Bot answers it. In any other conversation botId says which of its Bots answers. The message's id is the caller's own, so the same id sent again is the same message, not a second one. Where getDeployment says attachmentsSentWithMessage, the files the caller holds for their next message in the conversation (uploadConversationAttachment, or an upload in parts, sent with no uploadGroup) go with this message to every Bot that answers it, up to 8, in the order they were uploaded. A file sent with an uploadGroup belongs to the message that group names and stays held.
+ * Send the caller's message and have the server run the Bots that answer it, with no window left open. In a group conversation every Bot answers in turn, or only the ones the message names, or the one given as botId. A group conversation keeps this whether or not shared conversations are offered. In a shared conversation only the Bots the message names answer, in botIds or with @ in its text, each when it is free, side by side. A message that names none is for the people in it, and no Bot answers it, unless the caller is the only person in the conversation and it has one Bot: then that Bot answers. In any other conversation botId says which of its Bots answers. The message's id is the caller's own, so the same id sent again is the same message, not a second one. Where getDeployment says attachmentsSentWithMessage, the files the caller holds for their next message in the conversation (uploadConversationAttachment, or an upload in parts, sent with no uploadGroup) go with this message to every Bot that answers it, up to 8, in the order they were uploaded. A file sent with an uploadGroup belongs to the message that group names and stays held.
  * @summary Send a message for the server to answer
  */
 export const sendConversationMessagePathOrganizationIdMin = 1;
@@ -3507,7 +3507,7 @@ export const SendConversationMessageBody = zod.object({
     .max(sendConversationMessageBodyBotIdsMax)
     .optional()
     .describe(
-      "In a shared conversation, the Bots the message names. They answer, together with any Bot its text names with @. A message that names no Bot either way is for the people in it, and no Bot answers it. Not read in any other conversation.",
+      "In a shared conversation, the Bots the message names. They answer, together with any Bot its text names with @. A message that names no Bot either way is for the people in it, and no Bot answers it, unless its sender is the only person in the conversation and it has one Bot: then that Bot answers. Not read in any other conversation.",
     ),
   mentions: zod
     .array(
@@ -3529,7 +3529,7 @@ export const SendConversationMessageResponse = zod.object({
   queued: zod
     .boolean()
     .describe(
-      "True when the message is waiting for its answer. False when the same message was already accepted, and in a shared conversation when the message named no Bot, so no Bot answers it.",
+      "True when the message is waiting for its answer. False when the same message was already accepted, and in a shared conversation when no Bot answers it: it named no Bot, and the conversation is not one person's alone with one Bot.",
     ),
 });
 

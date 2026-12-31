@@ -1,10 +1,10 @@
 import type { ReactNode } from "react";
+import { BillingBanner } from "@/components/licence/billing-bar";
 import { SidebarInset } from "@/components/ui/sidebar";
 import { ConnectionBanner } from "./connection-banner";
 import { PlanBanner } from "./plan-banner";
 import { SidebarShell } from "./sidebar-shell";
 import { SupportSessionBanner } from "./support-session-banner";
-import { BillingBanner } from "@/components/licence/billing-bar";
 
 export function ConfigurationFrame({
   sidebar,

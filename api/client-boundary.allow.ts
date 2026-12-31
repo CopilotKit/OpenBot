@@ -273,6 +273,12 @@ export const ALLOWED: Allowed[] = [
     why: "the phone's OAuth sign-in: the discovery document, the code's exchange, the refresh token's rotation and revocation at sign-out",
   },
   {
+    file: "mobile/src/server-address.ts",
+    what: "fetch()",
+    rule: "before-sign-in",
+    why: "whether the address a person typed is an OpenBot this app can sign in to, asked of that address with no credential before the app talks to it, so the generated client, which is bound to the OpenBot in use, can't ask it",
+  },
+  {
     file: "mobile/src/oauth.ts",
     what: "/.well-known/oauth-authorization-server/api/auth",
     rule: "before-sign-in",

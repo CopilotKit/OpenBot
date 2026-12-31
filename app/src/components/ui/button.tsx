@@ -37,7 +37,7 @@ const buttonVariants = cva(
         // finish of the nearest `data-finish`: a request's Allow once, and a question's quick reply.
         bot: "bg-bot-action font-[570] text-bot-action-ink inset-ring-1 inset-ring-bot-stroke hover:bg-[color-mix(in_srgb,var(--bot-action)_93%,var(--foreground))] active:bg-[color-mix(in_srgb,var(--bot-action)_87%,var(--foreground))]",
         choice:
-          "bg-bot-choice font-[535] text-bot-choice-ink inset-ring-1 inset-ring-bot-choice-edge hover:bg-bot-choice-hover hover:text-foreground",
+          "bg-bot-choice text-13 font-[550] text-bot-choice-ink inset-ring-1 inset-ring-bot-choice-edge hover:bg-bot-choice-hover hover:text-foreground",
       },
       size: {
         default:
@@ -85,6 +85,11 @@ function Button({
   return (
     <ButtonPrimitive
       data-slot="button"
+      /*
+       * For the new design's page stylesheet (components/layout/redesign-page.css), which sizes a
+       * page's buttons by it. Not `data-size`: `has-data-[size=sm]` on an item group would match it.
+       */
+      data-button-size={size ?? undefined}
       className={cn(buttonVariants({ variant, size, className }))}
       nativeButton={nativeButton}
       render={render}

@@ -1618,6 +1618,31 @@ With SMS on, point the Twilio number's incoming-message webhook at
 `<DELIVERY_PUBLIC_URL>/api/delivery/webhooks/sms/status` to Twilio as the status callback on each
 message it sends.
 
+### OpenBot Mobile with your own OpenBot
+
+People can sign in to your OpenBot from OpenBot Mobile as it is in the App Store and on Google Play. It is
+off until you set `EXPO_PROJECT_ID` to that app's project id, which is public and the same for everyone:
+
+```sh
+EXPO_PROJECT_ID=a3eaf66f-8f47-4b70-834e-bbcc2b1a8c69
+```
+
+In the Helm chart it is `config.push.projectId`. Restart OpenBot after you set it. People then press
+**Use your company's OpenBot** on the app's sign-in screen and enter your OpenBot's web address
+([On your phone](using-openbot.md#on-your-phone)).
+
+- The address must be `https`, with a certificate the phone trusts. Use one from a public certificate
+  authority: Android apps don't accept an authority somebody added to their phone.
+- The phone must be able to reach the address, over your VPN if it is private.
+- The same setting switches on notifications to the phone. OpenBot sends them through Expo's push
+  service, which hands them to Apple or Google, so your OpenBot needs to reach `https://exp.host`.
+  Each one carries up to the first 200 characters of the reply, question or approval it is about, and
+  goes only to people who turned notifications on in the app.
+- With another project id, people can sign in from the app in the stores, but it gets no
+  notifications: that id is for an app you build yourself.
+
+To build the app yourself, for your own OpenBot only:
+
 OpenBot Mobile in `mobile/` reads two variables of its own when it is built, from `mobile/.env`:
 `EXPO_PUBLIC_SERVER_URL`, the deployment's public URL (required, `https` outside development, no
 credentials or query string), and `EXPO_PUBLIC_EAS_PROJECT_ID`, the same project id as

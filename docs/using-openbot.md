@@ -1006,6 +1006,18 @@ admin sees a **Personal** and **Admin** switch at the top of the Settings and Ad
 reaches Admin by choosing **Settings**, then **Admin**. Personal is your own settings; Admin is the
 organization's.
 
+### Settings in the new design
+
+Where your organization has the new design, Settings opens beside the Bot rail with its own list:
+**General**, **Notifications**, **Every Bot** and **Connectors** for you, then, under your
+organization's name, **Organization**, **Billing**, **Usage** and, for an admin, **Admin settings**.
+On a phone, General is the whole list. **Admin settings** has a search at the top that finds a page
+by its name or by what it's about: "sso" finds Identity providers, "mcp" finds Connectors.
+
+Press Esc to clear a search, then to go up a level (from an Admin page to Admin settings), then to
+leave Settings and go back to where you were. The search button at the top right opens the command
+palette. A page you go back to opens where you left it.
+
 ### Switch organization
 
 Where you belong to more than one organization, the menu under your name shows the one you're
@@ -1829,6 +1841,23 @@ get into OpenBot, or ask whoever runs your company's accounts. A website login y
 Bots is another thing: it's in your Vault.
 
 ### On your phone
+
+OpenBot Mobile, from the App Store or Google Play, signs in to OpenBot Cloud. If your company runs its
+own OpenBot, sign in to that one from the same app:
+
+1. On the sign-in screen, press **Use your company's OpenBot**.
+2. Enter the web address you open OpenBot at in a browser, such as `https://openbot.example.com`, and
+   press **Connect**. OpenBot Mobile checks it and says what's wrong if it can't use it.
+3. Back on the sign-in screen, which now shows that address, press **Sign in** and sign in as you do in
+   a browser.
+
+The phone remembers the address. To change it, or to go back to OpenBot Cloud, sign out, then press **Use
+a different OpenBot**. The phone uses one OpenBot at a time, and nothing from one is kept for another.
+
+If it says OpenBot Mobile isn't available on that OpenBot yet, whoever runs it has to
+[turn it on](configuration.md#openbot-mobile-with-your-own-openbot). The address has to start with
+`https://` and be one your phone can reach, so if you need a VPN to open OpenBot in a browser, turn it on
+on your phone too.
 
 OpenBot Mobile keeps no conversations on the phone. It covers the screen while you're in another app, so
 the list of open apps shows no conversation, and when you come back it checks that the phone is still
