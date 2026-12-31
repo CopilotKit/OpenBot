@@ -11,6 +11,7 @@ require "tmpdir"
 
 SCRIPT = File.join(__dir__, "release-guest-test.rb")
 RECIPE = JSON.parse(File.read(File.join(__dir__, "recipe.json")))
+REPOSITORY_RELEASE = RECIPE["stockComputer"]["release"]
 failures = 0
 
 Dir.mktmpdir("release-guest") do |root|
@@ -52,9 +53,10 @@ Dir.mktmpdir("release-guest") do |root|
         /FAIL recipe\.json's Computer "main" is not a vX\.Y\.Z release/)
     expect.("--pins and --recipe are refused when CI is set", run.("v1.3.4", ci: "true"),
         /FAIL --pins and --recipe are for local tests only/)
-    # The repository's own pin and recipe: this image is not the pinned one (and until a Guest image
-    # run replaces them, the pin's Computer is not the recipe's either), so it never reaches the tests.
-    expect.("when CI is set, an --image is still held to the repository's pinned.json", run.("v1.3.4", ci: "true", local: false),
+    # The repository's own pin and recipe, with a server of the recipe's release: this image is not the
+    # pinned one (and until a Guest image run replaces them, the pin's Computer may not be the recipe's
+    # either), so it never reaches the tests.
+    expect.("when CI is set, an --image is still held to the repository's pinned.json", run.(REPOSITORY_RELEASE, ci: "true", local: false),
         /\AFAIL the (guest \h{64} is not the amd64 image pinned\.json pins|pinned amd64 guest carries Computer)/)
     green = run.("v1.3.4")
     expect.("the pinned guest, with the recipe's Computer and an older server's, goes on to the tests", green,
