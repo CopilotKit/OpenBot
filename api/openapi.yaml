@@ -42681,6 +42681,8 @@ components:
         avatarSeed:
           type: string
           description: The seed its avatar is drawn from.
+        finish:
+          $ref: '#/components/schemas/BotFinish'
         visibility:
           $ref: '#/components/schemas/BotVisibility'
         hidden:
@@ -42953,6 +42955,9 @@ components:
         defaultModel:
           $ref: '#/components/schemas/BotDefaultModelInput'
           description: The Bot's default model and thinking level, checked as updateBot checks it. Omit, or send null, for the deployment default.
+        finish:
+          $ref: '#/components/schemas/BotFinishName'
+          description: The finish it is drawn in. Omit to draw it from its avatarSeed.
         harness:
           type: string
           description: 'The framework an agent somebody runs themselves is built on, by its id in OpenBot''s harness list (shared/harnesses.json), which the server checks every create against. Empty means none was named, as for an agent somebody already runs. "byo-url" is not one: it names no framework. Kept only with an endpoint, with one exception: "langgraph-ts" sent with no endpoint asks for a Bot that runs inside OpenBot on OpenBot''s own LangGraph (TypeScript) engine, which is what the New Bot sheet sends. The deployment decides what each run uses: a Claude plan keeps the Claude Agent SDK engine, a ChatGPT plan signed in on OpenBot Desktop the OpenAI Agents SDK engine, and an administrator may switch new Bots back to the built-in agent.'
@@ -43001,6 +43006,9 @@ components:
         defaultModel:
           $ref: '#/components/schemas/BotDefaultModelInput'
           description: A model from the connected provider and its thinking level. Null resets to the deployment default. Omit to keep the current setting.
+        finish:
+          $ref: '#/components/schemas/BotFinishName'
+          description: The finish it is drawn in from now on, for everybody who sees it. Only somebody who may change the Bot may set it, as with its name. Omit to keep the current finish.
     AuditFilterText:
       type: string
       maxLength: 4096
@@ -46048,6 +46056,10 @@ components:
                 minLength: 1
                 maxLength: 320
                 pattern: \S
+    BotFinish:
+      type: string
+      description: 'The finish the Bot is drawn in, by its name, as somebody who may change the Bot chose it: one of BotFinishName''s names, or a name a newer release added. Absent when nobody chose one, and from a server older than this field: the Bot is then drawn from its avatarSeed, as before. A client draws a name it doesn''t know as if none were chosen, and never sends it back or writes another over it unless a person picks one. Never part of avatarSeed, which stays the same.'
+      example: cobalt
     BotAccessRole:
       type: string
       description: 'A role on a Bot, as an answer: owner, bot_admin or user. A client reads a value it doesn''t know as user.'
@@ -46175,6 +46187,26 @@ components:
           maxLength: 40
           pattern: ^[a-z][a-z0-9-]*$
           description: Who serves the model, as the catalogue's connections name it (ModelCatalogueConnection source). The default applies for a person with a connection of that kind that can run. Omit for the default connection's.
+    BotFinishName:
+      type: string
+      enum:
+        - ruby
+        - red
+        - orange
+        - yellow
+        - citron
+        - mint
+        - teal
+        - sky
+        - cobalt
+        - lilac
+        - pink
+        - white
+        - silver
+        - gold
+        - bronze
+        - black
+      description: 'A finish to draw the Bot in, by its name. The names a person reads are, in this order: Ruby, Coral, Tangerine, Sun, Citron, Jade, Lagoon, Azure, Cobalt, Violet, Orchid, Marble, Silver, Gold, Bronze and Onyx. Choosing one changes this Bot only. Absent leaves the finish as it is. A later release may add names.'
     BotComputer:
       type: string
       enum:
@@ -54492,6 +54524,8 @@ components:
         avatarSeed:
           type: string
           description: What the Bot's picture is drawn from.
+        finish:
+          $ref: '#/components/schemas/BotFinish'
         peopleOn:
           type: integer
           minimum: 0
@@ -69919,6 +69953,8 @@ components:
         avatarSeed:
           type: string
           description: What the Bot's picture is drawn from, as everywhere else the app draws a Bot.
+        finish:
+          $ref: '#/components/schemas/BotFinish'
     ProactivityWakeSource:
       type: string
       x-extensible-enum:
@@ -71122,6 +71158,8 @@ components:
             - string
             - 'null'
           description: What its orb is drawn from, or null for its id.
+        finish:
+          $ref: '#/components/schemas/BotFinish'
         role:
           $ref: '#/components/schemas/TaskListBotRole'
     TaskListWaitingOn:
@@ -72459,6 +72497,8 @@ components:
         avatarSeed:
           type: string
           description: The seed the Bot's avatar is drawn from.
+        finish:
+          $ref: '#/components/schemas/BotFinish'
         space:
           $ref: '#/components/schemas/BotFolderSpaceAnswer'
         folderId:
