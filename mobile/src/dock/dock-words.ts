@@ -53,7 +53,9 @@ export type DecisionWords = { decision: PhoneDecision; label: string };
  * stays one press away, and the remembered allowances wait behind More. Only the decisions the request takes
  * (`allowedDecisions`), and only those this app knows.
  */
-export function approvalDecisions(request: Pick<BotRequest, "allowedDecisions" | "approval">): {
+export function approvalDecisions(
+  request: Pick<BotRequest, "allowedDecisions" | "approval">,
+): {
   primary?: DecisionWords;
   deny?: DecisionWords;
   more: DecisionWords[];
@@ -71,9 +73,7 @@ export function approvalDecisions(request: Pick<BotRequest, "allowedDecisions" |
     request.approval?.allowedDecisions ??
     []
   )
-    .filter((one): one is PhoneDecision =>
-      known.includes(one as PhoneDecision),
-    )
+    .filter((one): one is PhoneDecision => known.includes(one as PhoneDecision))
     .map((decision) => ({
       decision,
       label: action

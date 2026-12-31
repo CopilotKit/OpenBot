@@ -46,10 +46,7 @@ import type { ConversationSummary } from "./api/generated/model";
 import { getModelCatalogue } from "./api/generated/models/models";
 import { getPerson } from "./api/generated/people/people";
 import { listProactivityActivity } from "./api/generated/proactivity-activity/proactivity-activity";
-import {
-  getRequest,
-  listRequests,
-} from "./api/generated/requests/requests";
+import { getRequest, listRequests } from "./api/generated/requests/requests";
 import { getRoutine, listRoutines } from "./api/generated/routines/routines";
 import {
   getMorningBriefSettings,

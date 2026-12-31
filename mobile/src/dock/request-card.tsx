@@ -93,11 +93,13 @@ function QuestionParts({
   paint,
   disabled,
   onAnswered,
+  onTyping,
 }: {
   parts: NonNullable<NonNullable<BotRequest["question"]>["parts"]>;
   paint: FinishPaint;
   disabled: boolean;
   onAnswered: (text: string) => void;
+  onTyping?: (typing: boolean) => void;
 }) {
   const [picked, setPicked] = useState<string[]>(() => parts.map(() => ""));
   const [own, setOwn] = useState<string[]>(() => parts.map(() => ""));
@@ -160,12 +162,16 @@ function QuestionParts({
           <TextInput
             accessibilityLabel={`${part.header}, in your own words`}
             editable={!disabled}
+            onFocus={() => onTyping?.(true)}
+            onBlur={() => onTyping?.(false)}
             value={own[index]}
             onChangeText={(text) =>
               setOwn((all) => all.map((one, at) => (at === index ? text : one)))
             }
             placeholder={
-              part.options?.length ? "Or answer in your own words" : "Your answer"
+              part.options?.length
+                ? "Or answer in your own words"
+                : "Your answer"
             }
             className="min-h-11 rounded-[3px] border border-field-border bg-field px-2.5 font-normal text-[14px] text-field-foreground placeholder:text-field-placeholder"
           />
@@ -219,6 +225,7 @@ export function RequestCard({
   replyBegun,
   onReply,
   onOpenConversation,
+  onTyping,
   write = answerRequest,
 }: {
   request: BotRequest;
@@ -231,6 +238,8 @@ export function RequestCard({
   onReply: () => void;
   /** Go to the conversation it is answered in (`answeredIn: conversation`). */
   onOpenConversation: (request: BotRequest) => void;
+  /** A field of the card has the keyboard, or lost it: typing there never folds the dock. */
+  onTyping?: (typing: boolean) => void;
   /** How an answer is sent: the server's, or the gallery's stand-in. */
   write?: typeof answerRequest;
 }) {
@@ -271,7 +280,8 @@ export function RequestCard({
     request.canAnswer &&
     trouble?.kind !== "lost";
   const action = request.approval?.action as ApprovalActionWords | undefined;
-  const card = request.kind === "approval" && action ? approvalCard(action) : null;
+  const card =
+    request.kind === "approval" && action ? approvalCard(action) : null;
   const reason =
     request.kind === "approval" && action ? approvalCaption(action) : undefined;
   const decisions =
@@ -340,6 +350,7 @@ export function RequestCard({
           paint={paint}
           disabled={busy}
           onAnswered={(text) => send({ response: text })}
+          onTyping={onTyping}
         />
       ) : answerHere && request.kind === "approval" ? (
         <View className={choicesClass} accessibilityRole="radiogroup">
@@ -517,5 +528,7 @@ export function AccentIcon({
   color: string;
   size?: number;
 }) {
-  return <Glyph size={size} color={color} strokeWidth={1.75} accessible={false} />;
+  return (
+    <Glyph size={size} color={color} strokeWidth={1.75} accessible={false} />
+  );
 }

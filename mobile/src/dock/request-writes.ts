@@ -22,10 +22,7 @@ import {
   deferRequest,
   getRequest,
 } from "../api/generated/requests/requests";
-import type {
-  AnswerBotRequestBody,
-  BotRequest,
-} from "../api/generated/model";
+import type { AnswerBotRequestBody, BotRequest } from "../api/generated/model";
 import { KINDS, queries } from "../queries";
 
 /** One of: a decision on an approval, the person's words on a question, a choice on a paused run. */

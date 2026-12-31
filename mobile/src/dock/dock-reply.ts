@@ -9,10 +9,12 @@
  * dock, never sent (`sendable` false), and its words never move into another field.
  */
 import { useSyncExternalStore } from "react";
+import { onOrganizationMoved } from "../api";
 import { createDockMemory } from "./dock-memory";
 
 /** Every conversation's selection and reply words, for the app's run (forgotten on another organization). */
 export const dockMemory = createDockMemory();
+onOrganizationMoved(() => dockMemory.forgetAll());
 
 export type DockReply = {
   requestId: string;

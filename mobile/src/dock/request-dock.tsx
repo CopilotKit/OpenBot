@@ -15,6 +15,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import * as Clipboard from "expo-clipboard";
 import { router } from "expo-router";
 import {
+  type ReactNode,
   useCallback,
   useEffect,
   useLayoutEffect,
@@ -65,11 +66,22 @@ import {
 import { queries } from "../queries";
 import { useLoad } from "../use-load";
 import { useRedesign } from "../use-redesign";
-import { type DockAction, type DockItem, dockPaging, dockReducer, EMPTY_DOCK } from "./dock-order";
+import {
+  type DockAction,
+  type DockItem,
+  dockPaging,
+  dockReducer,
+  EMPTY_DOCK,
+} from "./dock-order";
 import { replyDraftKey } from "./dock-memory";
 import { dockMemory, type DockReply, showDockReply } from "./dock-reply";
 import { countNews, countWords, rowTitle } from "./dock-words";
-import { AccentIcon, ChoiceButton, RequestCard, requestMark } from "./request-card";
+import {
+  AccentIcon,
+  ChoiceButton,
+  RequestCard,
+  requestMark,
+} from "./request-card";
 import { answer, bringBack, later } from "./request-writes";
 
 /** How long after the phone's keyboard goes down the dock opens again, so it doesn't jump mid-gesture. */
@@ -111,7 +123,7 @@ export function RequestDock(props: RequestDockProps) {
     if (!on) showDockReply(props.conversationId, null);
   }, [on, props.conversationId]);
   if (!on) return null;
-  return <Dock {...props} />;
+  return <RequestDockShown {...props} />;
 }
 
 /** What happened to a reply whose request went or changed before it was sent. */
@@ -132,7 +144,8 @@ const openConversation = (request: BotRequest) => {
   });
 };
 
-function Dock({
+/** The dock itself, whatever the design: the gallery draws it on an OpenBot without requests too. */
+export function RequestDockShown({
   botId,
   conversationId,
   isMain,
@@ -265,7 +278,8 @@ function Dock({
   const nameOf = (request: BotRequest) =>
     bots?.find((one) => one.id === (request.askingBotId || request.botId))
       ?.name ?? "Your Bot";
-  const sourceOf = (request: BotRequest) => request.job?.title ?? nameOf(request);
+  const sourceOf = (request: BotRequest) =>
+    request.job?.title ?? nameOf(request);
   const draftBegun = (request: BotRequest) =>
     dockMemory.replyText(replyDraftKey(botId, request.id, request.version))
       .length > 0;
@@ -383,7 +397,10 @@ function Dock({
     if (!request.conversationId) return;
     setProblem(null);
     try {
-      const sub = await getConversation(ORGANIZATION_ID, request.conversationId);
+      const { conversation: sub } = await getConversation(
+        ORGANIZATION_ID,
+        request.conversationId,
+      );
       await takeOverConversation(ORGANIZATION_ID, request.conversationId, {
         expectedRun: sub.run ?? 0,
       });
@@ -418,11 +435,19 @@ function Dock({
     }
   };
   const putOff = async (request: BotRequest, back: boolean) => {
-    go(back ? { type: "bringBack", id: request.id } : { type: "later", id: request.id });
+    go(
+      back
+        ? { type: "bringBack", id: request.id }
+        : { type: "later", id: request.id },
+    );
     const outcome = await (back ? bringBack : later)(client, request);
     if (outcome.kind === "failed") setProblem(outcome.message);
     else if (outcome.kind === "lost")
-      setProblem(back ? "Couldn't bring it back. Try again." : "Couldn't save it for later. Try again.");
+      setProblem(
+        back
+          ? "Couldn't bring it back. Try again."
+          : "Couldn't save it for later. Try again.",
+      );
     if (outcome.kind !== "done")
       void client.invalidateQueries({ queryKey: ["requests", "open"] });
   };
@@ -444,7 +469,11 @@ function Dock({
         ) : several ? (
           <Icon icon={IconStack2} size={16} color="accent-muted" />
         ) : (
-          <AccentIcon icon={requestMark(request)} color={paintOf(request).accent} size={16} />
+          <AccentIcon
+            icon={requestMark(request)}
+            color={paintOf(request).accent}
+            size={16}
+          />
         )}
         <Text className="font-semibold text-[13.5px]">
           {label}
@@ -469,7 +498,10 @@ function Dock({
         onPress={() => go({ type: "select", id })}
         className="min-h-11 flex-row items-center gap-2 rounded-[3px] px-2 py-1 active:bg-fill"
       >
-        <AccentIcon icon={requestMark(request)} color={paintOf(request).accent} />
+        <AccentIcon
+          icon={requestMark(request)}
+          color={paintOf(request).accent}
+        />
         <Text numberOfLines={1} className="flex-1 text-[13px] leading-[17.5px]">
           {rowTitle(request, subjects)}
         </Text>
@@ -489,7 +521,7 @@ function Dock({
     ? Math.max(92, Math.min(window.height - 205, 228))
     : Math.min(370, window.height * 0.42 - 44);
 
-  let contents: React.ReactNode = null;
+  let contents: ReactNode = null;
   if (writing && replyTarget) {
     const paint = paintOf(replyTarget);
     contents = (
@@ -600,11 +632,14 @@ function Dock({
         replyBegun={draftBegun(selected)}
         onReply={() => openReply(selected)}
         onOpenConversation={onOpenConversation}
+        onTyping={(typing) => {
+          typingInDock.current = typing;
+        }}
       />
     );
   }
 
-  let top: React.ReactNode = null;
+  let top: ReactNode = null;
   if (state.view === "list") {
     top = (
       <>
@@ -707,7 +742,11 @@ function Dock({
               className={cn(HIT, "flex-row gap-1 px-1 active:opacity-70")}
             >
               <Icon icon={IconMenu2} size={14} color="accent-muted" />
-              <Text tone="muted" className="font-medium text-[12.5px]" style={{ fontVariant: ["tabular-nums"] }}>
+              <Text
+                tone="muted"
+                className="font-medium text-[12.5px]"
+                style={{ fontVariant: ["tabular-nums"] }}
+              >
                 {fraction}
               </Text>
             </Pressable>
@@ -753,12 +792,6 @@ function Dock({
             className="-mx-2.5"
             contentContainerClassName="px-2.5"
             keyboardShouldPersistTaps="handled"
-            onFocus={() => {
-              typingInDock.current = true;
-            }}
-            onBlur={() => {
-              typingInDock.current = false;
-            }}
           >
             {contents}
           </ScrollView>

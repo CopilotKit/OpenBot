@@ -5,7 +5,7 @@
  * to one request at one version, and is never sent to a changed one, or to any other.
  *
  * Kept for the app's run only, as the design keeps the selection per visit, and forgotten when the person moves to
- * another organization (./use-request-dock.ts). Later is the server's, per version. Kept apart from React Native so
+ * another organization (./dock-reply.ts). Later is the server's, per version. Kept apart from React Native so
  * its rule is tested on its own.
  */
 

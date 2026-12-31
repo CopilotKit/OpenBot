@@ -65,6 +65,12 @@ import {
   TeamBotConsentCard,
 } from "../src/components/app-access-card";
 import { KeyFields, ProviderList } from "../src/connect-ai";
+import { GalleryDock } from "../src/dock/gallery-dock";
+import {
+  SAMPLE_APPROVAL,
+  SAMPLE_PAUSED,
+  SAMPLE_QUESTIONS,
+} from "../src/dock/samples";
 import {
   type Answer,
   DrawnCard,
@@ -814,6 +820,15 @@ export default function Gallery() {
                 <DrawnCard component={component} asked={asked} />
               </DrawnContext.Provider>
             ))}
+          </View>
+        </Part>
+
+        <Part only={params.only} title="Decision dock">
+          {/* The dock above the message box, on sample requests: tap through its pager, list, fold and reply. */}
+          <View className="-mx-4 gap-4">
+            <GalleryDock sample="approval" requests={[SAMPLE_APPROVAL]} />
+            <GalleryDock sample="questions" requests={SAMPLE_QUESTIONS} />
+            <GalleryDock sample="paused" requests={[SAMPLE_PAUSED]} />
           </View>
         </Part>
 
