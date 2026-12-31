@@ -10,6 +10,7 @@ import {
 import { createSubthreadMutationOptions } from "@/lib/main-chat/mutations";
 import type { SendScope } from "@/lib/main-chat/send-scope";
 import { newId } from "@/lib/new-id";
+import { stopIfNeedsCard } from "@/lib/plan/queries";
 
 /**
  * WHAT SEND DOES WITH TAGGED BOTS IN A MAIN CHAT AND ITS SUBTHREADS, as the line above the box said.
@@ -39,6 +40,8 @@ export function useMainChatSend() {
       text: string;
     }): Promise<boolean> => {
       if (!scope || scope.action === "message") return false;
+      // It runs Bots at once: while a plan stops that, the dialog says why and nothing is sent.
+      if (stopIfNeedsCard()) return true;
       const messageId = newId();
       const send = (channelId: string) =>
         new MutationObserver(
