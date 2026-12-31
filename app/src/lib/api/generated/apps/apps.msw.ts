@@ -52,6 +52,7 @@ export const getListAppsResponseMock = (): AppPage => ({
       tools: [],
       withdrawn: [],
       organizationReadOnly: true,
+      organizationBlockedGroups: [],
     },
     {
       id: "exa-authenticated",
@@ -91,11 +92,13 @@ export const getListAppsResponseMock = (): AppPage => ({
           destructive: false,
           group: "read",
           blockedByReadOnly: false,
+          blockedByGroup: false,
           grantedTo: [],
         },
       ],
       withdrawn: [],
       organizationReadOnly: false,
+      organizationBlockedGroups: [],
     },
   ],
   nextCursor: null,
@@ -138,11 +141,13 @@ export const getCreateAppResponseMock = (): App => ({
       destructive: false,
       group: "other_change",
       blockedByReadOnly: true,
+      blockedByGroup: false,
       grantedTo: [],
     },
   ],
   withdrawn: [],
   organizationReadOnly: true,
+  organizationBlockedGroups: [],
 });
 
 export const getGetAppResponseMock = (): App => ({
@@ -182,11 +187,13 @@ export const getGetAppResponseMock = (): App => ({
       destructive: false,
       group: "other_change",
       blockedByReadOnly: true,
+      blockedByGroup: false,
       grantedTo: [],
     },
   ],
   withdrawn: [],
   organizationReadOnly: true,
+  organizationBlockedGroups: [],
 });
 
 export const getReplaceAppResponseMock = (): App => ({
@@ -226,11 +233,13 @@ export const getReplaceAppResponseMock = (): App => ({
       destructive: false,
       group: "other_change",
       blockedByReadOnly: true,
+      blockedByGroup: false,
       grantedTo: [],
     },
   ],
   withdrawn: [],
   organizationReadOnly: true,
+  organizationBlockedGroups: [],
 });
 
 export const getUpdateAppResponseMock = (): App => ({
@@ -271,11 +280,13 @@ export const getUpdateAppResponseMock = (): App => ({
       destructive: false,
       group: "read",
       blockedByReadOnly: false,
+      blockedByGroup: false,
       grantedTo: ["agent_9b1c6f0e-7f0e-4c1e-9d55-2f4a8c1b6e21"],
     },
   ],
   withdrawn: [],
   organizationReadOnly: false,
+  organizationBlockedGroups: [],
 });
 
 export const getListAppToolsResponseMock = (): AppToolPage => ({
@@ -288,6 +299,7 @@ export const getListAppToolsResponseMock = (): AppToolPage => ({
       destructive: false,
       group: "read",
       blockedByReadOnly: false,
+      blockedByGroup: false,
       grantedTo: ["bot_7f3a"],
     },
   ],
@@ -332,11 +344,13 @@ export const getRefreshAppResponseMock = (): App => ({
       destructive: false,
       group: "other_change",
       blockedByReadOnly: true,
+      blockedByGroup: false,
       grantedTo: [],
     },
   ],
   withdrawn: [],
   organizationReadOnly: true,
+  organizationBlockedGroups: [],
 });
 
 export const getSetAppAccountModeResponseMock = (): AppAccountModeChange => ({

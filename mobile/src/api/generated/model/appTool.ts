@@ -30,4 +30,6 @@ export interface AppTool {
   group?: ToolActionGroup;
   /** Whether no Bot may use this action because an administrator made the app read-only for everybody (organizationReadOnly) and the action isn't a confirmed read. What was set for the action is kept and applies again when read-only is turned off. Missing from a server without read-only apps. */
   blockedByReadOnly?: boolean;
+  /** Whether no Bot may use this action because an administrator turned its kind (group) off for everybody (organizationBlockedGroups). What was set for the action is kept and applies again when the kind is turned back on. Missing from a server without kinds turned off. */
+  blockedByGroup?: boolean;
 }

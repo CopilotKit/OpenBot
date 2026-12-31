@@ -217,3 +217,47 @@ test("an app and its actions say whether read-only blocks them, in answers older
     expect(ListAppToolsResponse.safeParse(value).success).toBe(true);
   }
 });
+
+test("turning a kind of action off is its own saved setting: proposed, reviewed with each kind's before and after, and answered on the app", () => {
+  const review = examplesOf(
+    operations[0]?.operation?.responses["200"]?.content?.["application/json"],
+  ) as {
+    groups?: { group: string; before: boolean; after: boolean }[] | null;
+    rows: { group: string; after: { blockedByGroup?: boolean } }[];
+  }[];
+  const turnedOff = review.find((value) =>
+    value.groups?.some((kind) => kind.group === "deleting" && kind.after),
+  );
+  expect(turnedOff?.groups).toContainEqual(
+    expect.objectContaining({ group: "deleting", before: false, after: true }),
+  );
+  for (const row of turnedOff?.rows ?? [])
+    expect(row.after.blockedByGroup).toBe(row.group === "deleting");
+  const proposal = { groups: [{ group: "deleting", blocked: true }] };
+  expect(
+    ReviewOrganizationToolPermissionsBody.safeParse(proposal).success,
+  ).toBe(true);
+  expect(
+    ApplyOrganizationToolPermissionsBody.safeParse({
+      ...proposal,
+      reviewToken: "rvt_x",
+    }).success,
+  ).toBe(true);
+  // A kind is one the server names; a person's own proposal has no kinds to turn off.
+  expect(
+    ReviewOrganizationToolPermissionsBody.safeParse({
+      groups: [{ group: "everything", blocked: true }],
+    }).success,
+  ).toBe(false);
+  expect(ReviewToolPermissionsBody.safeParse(proposal).success).toBe(false);
+  // An app answers which kinds are off, and an older server's answer without them still parses.
+  const app =
+    spec.paths["/api/v2/organizations/{organizationId}/apps/{appId}"]?.get;
+  for (const value of examplesOf(
+    app?.responses["200"]?.content?.["application/json"],
+  ) as Record<string, unknown>[]) {
+    expect(value.organizationBlockedGroups).toEqual([]);
+    const { organizationBlockedGroups: _, ...older } = value;
+    expect(GetAppResponse.safeParse(older).success).toBe(true);
+  }
+});

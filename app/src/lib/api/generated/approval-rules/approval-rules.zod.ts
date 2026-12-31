@@ -95,6 +95,8 @@ export const ReviewToolPermissionsBody = zod
     "New levels for some of one app's actions, for every one of the person's own Bots.",
   );
 
+export const reviewToolPermissionsResponseGroupsOneItemActionsMin = 0;
+
 export const reviewToolPermissionsResponseTotalsActionsMin = 0;
 
 export const reviewToolPermissionsResponseTotalsReadsMin = 0;
@@ -135,6 +137,39 @@ export const ReviewToolPermissionsResponse = zod
       ])
       .describe(
         "Whether the app is read-only for everybody, before and after. Null at a person's own scope, where read-only can't be changed.",
+      ),
+    groups: zod
+      .union([
+        zod.array(
+          zod
+            .object({
+              group: zod
+                .string()
+                .describe(
+                  "The kind of an app's action. read is an action confirmed to only read, and not marked as deleting anything. Every other action is a change: deleting, sending, sharing, publishing, payments, credentials (sign-in details) and security_settings where the server recognises it, and other_change for any change it doesn't. The kinds are the server's reading and can miss an action, so they help people pick actions; they never decide what a Bot may do. An app reads a value it doesn't know as other_change.",
+                ),
+              actions: zod
+                .int()
+                .min(reviewToolPermissionsResponseGroupsOneItemActionsMin)
+                .describe(
+                  "How many of the app's actions are of this kind now. A kind turned off covers actions the app adds to it later too.",
+                ),
+              before: zod
+                .boolean()
+                .describe("Whether the kind was turned off (blocked) before."),
+              after: zod
+                .boolean()
+                .describe("Whether the kind is turned off (blocked) after."),
+            })
+            .describe(
+              "One kind of the app's actions, whether it is turned off for everybody before and after, and how many of the app's actions are of that kind.",
+            ),
+        ),
+        zod.null(),
+      ])
+      .optional()
+      .describe(
+        "Every kind of action the app has or the organization turned off, whether it is turned off before and after. Null at a person's own scope, where kinds are turned off only by an administrator. Missing from a server without kinds turned off.",
       ),
     totals: zod
       .object({
@@ -216,6 +251,12 @@ export const ReviewToolPermissionsResponse = zod
                   .describe(
                     "Whether read-only blocks the action: the app is read-only for everybody and the action isn't a confirmed read.",
                   ),
+                blockedByGroup: zod
+                  .boolean()
+                  .optional()
+                  .describe(
+                    "Whether the action's kind is turned off for everybody, which blocks it. Missing from a server without kinds turned off.",
+                  ),
               })
               .describe(
                 "One action's level at the review's scope, before or after.",
@@ -242,6 +283,12 @@ export const ReviewToolPermissionsResponse = zod
                   .boolean()
                   .describe(
                     "Whether read-only blocks the action: the app is read-only for everybody and the action isn't a confirmed read.",
+                  ),
+                blockedByGroup: zod
+                  .boolean()
+                  .optional()
+                  .describe(
+                    "Whether the action's kind is turned off for everybody, which blocks it. Missing from a server without kinds turned off.",
                   ),
               })
               .describe(
@@ -271,7 +318,7 @@ export const ReviewToolPermissionsResponse = zod
                 zod.null(),
               ])
               .describe(
-                "At a person's own scope, why they can't change this action: a level an administrator set for everybody, or read-only, holds it. Such an action is never changed, and a proposal that names it is refused. Null where the action can be changed, and always at the organization's scope.",
+                "At a person's own scope, why they can't change this action: a level an administrator set for everybody, its kind turned off for everybody, or read-only, holds it. Such an action is never changed, and a proposal that names it is refused. Null where the action can be changed, and always at the organization's scope.",
               ),
           })
           .describe(
@@ -393,6 +440,8 @@ export const ApplyToolPermissionsBody = zod
     "The proposal that was reviewed, sent again as it was, with the reviewToken the review returned.",
   );
 
+export const applyToolPermissionsResponseReviewOneGroupsOneItemActionsMin = 0;
+
 export const applyToolPermissionsResponseReviewOneTotalsActionsMin = 0;
 
 export const applyToolPermissionsResponseReviewOneTotalsReadsMin = 0;
@@ -440,6 +489,45 @@ export const ApplyToolPermissionsResponse = zod
           ])
           .describe(
             "Whether the app is read-only for everybody, before and after. Null at a person's own scope, where read-only can't be changed.",
+          ),
+        groups: zod
+          .union([
+            zod.array(
+              zod
+                .object({
+                  group: zod
+                    .string()
+                    .describe(
+                      "The kind of an app's action. read is an action confirmed to only read, and not marked as deleting anything. Every other action is a change: deleting, sending, sharing, publishing, payments, credentials (sign-in details) and security_settings where the server recognises it, and other_change for any change it doesn't. The kinds are the server's reading and can miss an action, so they help people pick actions; they never decide what a Bot may do. An app reads a value it doesn't know as other_change.",
+                    ),
+                  actions: zod
+                    .int()
+                    .min(
+                      applyToolPermissionsResponseReviewOneGroupsOneItemActionsMin,
+                    )
+                    .describe(
+                      "How many of the app's actions are of this kind now. A kind turned off covers actions the app adds to it later too.",
+                    ),
+                  before: zod
+                    .boolean()
+                    .describe(
+                      "Whether the kind was turned off (blocked) before.",
+                    ),
+                  after: zod
+                    .boolean()
+                    .describe(
+                      "Whether the kind is turned off (blocked) after.",
+                    ),
+                })
+                .describe(
+                  "One kind of the app's actions, whether it is turned off for everybody before and after, and how many of the app's actions are of that kind.",
+                ),
+            ),
+            zod.null(),
+          ])
+          .optional()
+          .describe(
+            "Every kind of action the app has or the organization turned off, whether it is turned off before and after. Null at a person's own scope, where kinds are turned off only by an administrator. Missing from a server without kinds turned off.",
           ),
         totals: zod
           .object({
@@ -523,6 +611,12 @@ export const ApplyToolPermissionsResponse = zod
                       .describe(
                         "Whether read-only blocks the action: the app is read-only for everybody and the action isn't a confirmed read.",
                       ),
+                    blockedByGroup: zod
+                      .boolean()
+                      .optional()
+                      .describe(
+                        "Whether the action's kind is turned off for everybody, which blocks it. Missing from a server without kinds turned off.",
+                      ),
                   })
                   .describe(
                     "One action's level at the review's scope, before or after.",
@@ -549,6 +643,12 @@ export const ApplyToolPermissionsResponse = zod
                       .boolean()
                       .describe(
                         "Whether read-only blocks the action: the app is read-only for everybody and the action isn't a confirmed read.",
+                      ),
+                    blockedByGroup: zod
+                      .boolean()
+                      .optional()
+                      .describe(
+                        "Whether the action's kind is turned off for everybody, which blocks it. Missing from a server without kinds turned off.",
                       ),
                   })
                   .describe(
@@ -578,7 +678,7 @@ export const ApplyToolPermissionsResponse = zod
                     zod.null(),
                   ])
                   .describe(
-                    "At a person's own scope, why they can't change this action: a level an administrator set for everybody, or read-only, holds it. Such an action is never changed, and a proposal that names it is refused. Null where the action can be changed, and always at the organization's scope.",
+                    "At a person's own scope, why they can't change this action: a level an administrator set for everybody, its kind turned off for everybody, or read-only, holds it. Such an action is never changed, and a proposal that names it is refused. Null where the action can be changed, and always at the organization's scope.",
                   ),
               })
               .describe(
@@ -1100,7 +1200,7 @@ export const SetOrganizationToolPermissionResponse = zod
   );
 
 /**
- * Say what making the app read-only, or setting several of its actions, for every Bot of everyone in the organization would do, without saving anything: every action the app offers, from its whole catalog, with what is set and what applies before and after, and whether it gets stricter, less strict or stays as it is. Covers every account of the app, and Bots made later. Returns a reviewToken to send with applyOrganizationToolPermissions. Only an administrator may ask.
+ * Say what making the app read-only, turning a kind of its actions off or on, or setting several of its actions, for every Bot of everyone in the organization would do, without saving anything: every action the app offers, from its whole catalog, with what is set and what applies before and after, and whether it gets stricter, less strict or stays as it is. Covers every account of the app, and Bots made later. Returns a reviewToken to send with applyOrganizationToolPermissions. Only an administrator may ask.
  * @summary Review changing an app's action permissions for everybody
  */
 export const reviewOrganizationToolPermissionsPathOrganizationIdMin = 1;
@@ -1149,6 +1249,8 @@ export const reviewOrganizationToolPermissionsBodyChangesItemToolNameRegExp =
   new RegExp("^[^/]+$");
 export const reviewOrganizationToolPermissionsBodyChangesMax = 1000;
 
+export const reviewOrganizationToolPermissionsBodyGroupsMax = 20;
+
 export const ReviewOrganizationToolPermissionsBody = zod
   .object({
     readOnly: zod
@@ -1182,10 +1284,46 @@ export const ReviewOrganizationToolPermissionsBody = zod
       .describe(
         "New levels for some of the app's actions, each action at most once. Only these actions change; the app's other actions, and any it adds later, keep what they have. Left out, no action's level changes.",
       ),
+    groups: zod
+      .array(
+        zod
+          .object({
+            group: zod
+              .enum([
+                "read",
+                "deleting",
+                "sending",
+                "sharing",
+                "publishing",
+                "payments",
+                "credentials",
+                "security_settings",
+                "other_change",
+              ])
+              .describe(
+                "A kind of an app's action, as a client sends it: one of the values AppTool's group answers.",
+              ),
+            blocked: zod
+              .boolean()
+              .describe(
+                "true turns the kind off (blocked); false turns it back on.",
+              ),
+          })
+          .describe(
+            "One kind of action turned off or on, for everybody's Bots.",
+          ),
+      )
+      .max(reviewOrganizationToolPermissionsBodyGroupsMax)
+      .optional()
+      .describe(
+        "Kinds of action (AppTool's group) to turn off or on for everybody, each kind at most once. A kind turned off blocks every action of that kind, actions the app adds to it later included, whatever each action's own level says. Kept apart from each action's level, so turning a kind back on leaves every level as it was set. Left out, no kind changes.",
+      ),
   })
   .describe(
-    "What an administrator wants for one app, for every Bot of everyone in the organization: read-only, new levels for some of its actions, or both. It must ask for at least one of the two.",
+    "What an administrator wants for one app, for every Bot of everyone in the organization: read-only, kinds of action turned off or on, new levels for some of its actions, or any of them together. It must ask for at least one.",
   );
+
+export const reviewOrganizationToolPermissionsResponseGroupsOneItemActionsMin = 0;
 
 export const reviewOrganizationToolPermissionsResponseTotalsActionsMin = 0;
 
@@ -1227,6 +1365,41 @@ export const ReviewOrganizationToolPermissionsResponse = zod
       ])
       .describe(
         "Whether the app is read-only for everybody, before and after. Null at a person's own scope, where read-only can't be changed.",
+      ),
+    groups: zod
+      .union([
+        zod.array(
+          zod
+            .object({
+              group: zod
+                .string()
+                .describe(
+                  "The kind of an app's action. read is an action confirmed to only read, and not marked as deleting anything. Every other action is a change: deleting, sending, sharing, publishing, payments, credentials (sign-in details) and security_settings where the server recognises it, and other_change for any change it doesn't. The kinds are the server's reading and can miss an action, so they help people pick actions; they never decide what a Bot may do. An app reads a value it doesn't know as other_change.",
+                ),
+              actions: zod
+                .int()
+                .min(
+                  reviewOrganizationToolPermissionsResponseGroupsOneItemActionsMin,
+                )
+                .describe(
+                  "How many of the app's actions are of this kind now. A kind turned off covers actions the app adds to it later too.",
+                ),
+              before: zod
+                .boolean()
+                .describe("Whether the kind was turned off (blocked) before."),
+              after: zod
+                .boolean()
+                .describe("Whether the kind is turned off (blocked) after."),
+            })
+            .describe(
+              "One kind of the app's actions, whether it is turned off for everybody before and after, and how many of the app's actions are of that kind.",
+            ),
+        ),
+        zod.null(),
+      ])
+      .optional()
+      .describe(
+        "Every kind of action the app has or the organization turned off, whether it is turned off before and after. Null at a person's own scope, where kinds are turned off only by an administrator. Missing from a server without kinds turned off.",
       ),
     totals: zod
       .object({
@@ -1308,6 +1481,12 @@ export const ReviewOrganizationToolPermissionsResponse = zod
                   .describe(
                     "Whether read-only blocks the action: the app is read-only for everybody and the action isn't a confirmed read.",
                   ),
+                blockedByGroup: zod
+                  .boolean()
+                  .optional()
+                  .describe(
+                    "Whether the action's kind is turned off for everybody, which blocks it. Missing from a server without kinds turned off.",
+                  ),
               })
               .describe(
                 "One action's level at the review's scope, before or after.",
@@ -1334,6 +1513,12 @@ export const ReviewOrganizationToolPermissionsResponse = zod
                   .boolean()
                   .describe(
                     "Whether read-only blocks the action: the app is read-only for everybody and the action isn't a confirmed read.",
+                  ),
+                blockedByGroup: zod
+                  .boolean()
+                  .optional()
+                  .describe(
+                    "Whether the action's kind is turned off for everybody, which blocks it. Missing from a server without kinds turned off.",
                   ),
               })
               .describe(
@@ -1363,7 +1548,7 @@ export const ReviewOrganizationToolPermissionsResponse = zod
                 zod.null(),
               ])
               .describe(
-                "At a person's own scope, why they can't change this action: a level an administrator set for everybody, or read-only, holds it. Such an action is never changed, and a proposal that names it is refused. Null where the action can be changed, and always at the organization's scope.",
+                "At a person's own scope, why they can't change this action: a level an administrator set for everybody, its kind turned off for everybody, or read-only, holds it. Such an action is never changed, and a proposal that names it is refused. Null where the action can be changed, and always at the organization's scope.",
               ),
           })
           .describe(
@@ -1386,7 +1571,7 @@ export const ReviewOrganizationToolPermissionsResponse = zod
   );
 
 /**
- * Save what reviewOrganizationToolPermissions reviewed, all of it or none of it: read-only, and every action's level, for every Bot of everyone in the organization. Send the same proposal and the reviewToken the review returned. The server reviews again first: when anything the review showed has changed since (the app's actions, what is set, read-only or what the caller may do), it saves nothing and refuses with REVIEW_OUTDATED, and the administrator reviews again. Read-only is kept apart from each action's level, so turning it off leaves every level as it was set. Each changed value is recorded on the audit trail under one operationId. Sent again with the same Idempotency-Key, it answers what it answered the first time. Only an administrator may save.
+ * Save what reviewOrganizationToolPermissions reviewed, all of it or none of it: read-only, the kinds of action turned off, and every action's level, for every Bot of everyone in the organization. Send the same proposal and the reviewToken the review returned. The server reviews again first: when anything the review showed has changed since (the app's actions, what is set, read-only, the kinds turned off or what the caller may do), it saves nothing and refuses with REVIEW_OUTDATED, and the administrator reviews again. Read-only and a kind turned off are kept apart from each action's level, so turning either back on leaves every level as it was set. Each changed value is recorded on the audit trail under one operationId. Sent again with the same Idempotency-Key, it answers what it answered the first time. Only an administrator may save.
  * @summary Save an app's action permissions for everybody at once
  */
 export const applyOrganizationToolPermissionsPathOrganizationIdMin = 1;
@@ -1435,6 +1620,8 @@ export const applyOrganizationToolPermissionsBodyChangesItemToolNameRegExp =
   new RegExp("^[^/]+$");
 export const applyOrganizationToolPermissionsBodyChangesMax = 1000;
 
+export const applyOrganizationToolPermissionsBodyGroupsMax = 20;
+
 export const applyOrganizationToolPermissionsBodyReviewTokenMin = 1;
 export const applyOrganizationToolPermissionsBodyReviewTokenMax = 4096;
 
@@ -1467,6 +1654,38 @@ export const ApplyOrganizationToolPermissionsBody = zod
       .max(applyOrganizationToolPermissionsBodyChangesMax)
       .optional()
       .describe("As in OrganizationToolPermissionsProposal."),
+    groups: zod
+      .array(
+        zod
+          .object({
+            group: zod
+              .enum([
+                "read",
+                "deleting",
+                "sending",
+                "sharing",
+                "publishing",
+                "payments",
+                "credentials",
+                "security_settings",
+                "other_change",
+              ])
+              .describe(
+                "A kind of an app's action, as a client sends it: one of the values AppTool's group answers.",
+              ),
+            blocked: zod
+              .boolean()
+              .describe(
+                "true turns the kind off (blocked); false turns it back on.",
+              ),
+          })
+          .describe(
+            "One kind of action turned off or on, for everybody's Bots.",
+          ),
+      )
+      .max(applyOrganizationToolPermissionsBodyGroupsMax)
+      .optional()
+      .describe("As in OrganizationToolPermissionsProposal."),
     reviewToken: zod
       .string()
       .min(applyOrganizationToolPermissionsBodyReviewTokenMin)
@@ -1478,6 +1697,8 @@ export const ApplyOrganizationToolPermissionsBody = zod
   .describe(
     "The proposal that was reviewed, sent again as it was, with the reviewToken the review returned.",
   );
+
+export const applyOrganizationToolPermissionsResponseReviewOneGroupsOneItemActionsMin = 0;
 
 export const applyOrganizationToolPermissionsResponseReviewOneTotalsActionsMin = 0;
 
@@ -1526,6 +1747,45 @@ export const ApplyOrganizationToolPermissionsResponse = zod
           ])
           .describe(
             "Whether the app is read-only for everybody, before and after. Null at a person's own scope, where read-only can't be changed.",
+          ),
+        groups: zod
+          .union([
+            zod.array(
+              zod
+                .object({
+                  group: zod
+                    .string()
+                    .describe(
+                      "The kind of an app's action. read is an action confirmed to only read, and not marked as deleting anything. Every other action is a change: deleting, sending, sharing, publishing, payments, credentials (sign-in details) and security_settings where the server recognises it, and other_change for any change it doesn't. The kinds are the server's reading and can miss an action, so they help people pick actions; they never decide what a Bot may do. An app reads a value it doesn't know as other_change.",
+                    ),
+                  actions: zod
+                    .int()
+                    .min(
+                      applyOrganizationToolPermissionsResponseReviewOneGroupsOneItemActionsMin,
+                    )
+                    .describe(
+                      "How many of the app's actions are of this kind now. A kind turned off covers actions the app adds to it later too.",
+                    ),
+                  before: zod
+                    .boolean()
+                    .describe(
+                      "Whether the kind was turned off (blocked) before.",
+                    ),
+                  after: zod
+                    .boolean()
+                    .describe(
+                      "Whether the kind is turned off (blocked) after.",
+                    ),
+                })
+                .describe(
+                  "One kind of the app's actions, whether it is turned off for everybody before and after, and how many of the app's actions are of that kind.",
+                ),
+            ),
+            zod.null(),
+          ])
+          .optional()
+          .describe(
+            "Every kind of action the app has or the organization turned off, whether it is turned off before and after. Null at a person's own scope, where kinds are turned off only by an administrator. Missing from a server without kinds turned off.",
           ),
         totals: zod
           .object({
@@ -1621,6 +1881,12 @@ export const ApplyOrganizationToolPermissionsResponse = zod
                       .describe(
                         "Whether read-only blocks the action: the app is read-only for everybody and the action isn't a confirmed read.",
                       ),
+                    blockedByGroup: zod
+                      .boolean()
+                      .optional()
+                      .describe(
+                        "Whether the action's kind is turned off for everybody, which blocks it. Missing from a server without kinds turned off.",
+                      ),
                   })
                   .describe(
                     "One action's level at the review's scope, before or after.",
@@ -1647,6 +1913,12 @@ export const ApplyOrganizationToolPermissionsResponse = zod
                       .boolean()
                       .describe(
                         "Whether read-only blocks the action: the app is read-only for everybody and the action isn't a confirmed read.",
+                      ),
+                    blockedByGroup: zod
+                      .boolean()
+                      .optional()
+                      .describe(
+                        "Whether the action's kind is turned off for everybody, which blocks it. Missing from a server without kinds turned off.",
                       ),
                   })
                   .describe(
@@ -1676,7 +1948,7 @@ export const ApplyOrganizationToolPermissionsResponse = zod
                     zod.null(),
                   ])
                   .describe(
-                    "At a person's own scope, why they can't change this action: a level an administrator set for everybody, or read-only, holds it. Such an action is never changed, and a proposal that names it is refused. Null where the action can be changed, and always at the organization's scope.",
+                    "At a person's own scope, why they can't change this action: a level an administrator set for everybody, its kind turned off for everybody, or read-only, holds it. Such an action is never changed, and a proposal that names it is refused. Null where the action can be changed, and always at the organization's scope.",
                   ),
               })
               .describe(

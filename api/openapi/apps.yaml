@@ -1037,6 +1037,14 @@ components:
             action isn't a confirmed read. What was set for the action is kept
             and applies again when read-only is turned off. Missing from a
             server without read-only apps.
+        blockedByGroup:
+          type: boolean
+          description: >-
+            Whether no Bot may use this action because an administrator turned
+            its kind (group) off for everybody (organizationBlockedGroups).
+            What was set for the action is kept and applies again when the
+            kind is turned back on. Missing from a server without kinds turned
+            off.
     ToolActionGroup:
       type: string
       description: >-
@@ -1255,6 +1263,16 @@ components:
             Bots (applyOrganizationToolPermissions): every action that isn't a
             confirmed read is blocked, actions the app adds later included.
             Missing from a server without read-only apps.
+        organizationBlockedGroups:
+          type: array
+          description: >-
+            The kinds of action (AppTool's group) an administrator turned off
+            for everybody's Bots (applyOrganizationToolPermissions): every
+            action of these kinds is blocked, actions the app adds to them
+            later included. Empty when none is. Missing from a server without
+            kinds turned off.
+          items:
+            $ref: '#/components/schemas/ToolActionGroup'
     AppPage:
       type: object
       required: [apps, nextCursor]
@@ -2235,10 +2253,12 @@ components:
             destructive: false
             group: read
             blockedByReadOnly: false
+            blockedByGroup: false
             grantedTo:
               - agent_9b1c6f0e-7f0e-4c1e-9d55-2f4a8c1b6e21
         withdrawn: []
         organizationReadOnly: false
+        organizationBlockedGroups: []
     AddressAppExample:
       summary: A server added by its address, which signs each person in, made read-only for everybody.
       value:
@@ -2277,9 +2297,11 @@ components:
             destructive: false
             group: other_change
             blockedByReadOnly: true
+            blockedByGroup: false
             grantedTo: []
         withdrawn: []
         organizationReadOnly: true
+        organizationBlockedGroups: []
     AppPageExample:
       summary: Every app, on one page.
       value:
@@ -2314,6 +2336,7 @@ components:
             tools: []
             withdrawn: []
             organizationReadOnly: true
+            organizationBlockedGroups: []
           - id: exa-authenticated
             title: Exa Search (API key)
             source: catalogue
@@ -2349,9 +2372,11 @@ components:
                 destructive: false
                 group: read
                 blockedByReadOnly: false
+                blockedByGroup: false
                 grantedTo: []
             withdrawn: []
             organizationReadOnly: false
+            organizationBlockedGroups: []
         nextCursor: null
     AppToolPageExample:
       summary: One app's actions, on one page.
@@ -2364,6 +2389,7 @@ components:
             destructive: false
             group: read
             blockedByReadOnly: false
+            blockedByGroup: false
             grantedTo: [bot_7f3a]
         nextCursor: null
         total: 1

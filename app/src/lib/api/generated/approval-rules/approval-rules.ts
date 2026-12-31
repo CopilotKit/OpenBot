@@ -1310,7 +1310,7 @@ export const getReviewOrganizationToolPermissionsUrl = (
 };
 
 /**
- * Say what making the app read-only, or setting several of its actions, for every Bot of everyone in the organization would do, without saving anything: every action the app offers, from its whole catalog, with what is set and what applies before and after, and whether it gets stricter, less strict or stays as it is. Covers every account of the app, and Bots made later. Returns a reviewToken to send with applyOrganizationToolPermissions. Only an administrator may ask.
+ * Say what making the app read-only, turning a kind of its actions off or on, or setting several of its actions, for every Bot of everyone in the organization would do, without saving anything: every action the app offers, from its whole catalog, with what is set and what applies before and after, and whether it gets stricter, less strict or stays as it is. Covers every account of the app, and Bots made later. Returns a reviewToken to send with applyOrganizationToolPermissions. Only an administrator may ask.
  * @summary Review changing an app's action permissions for everybody
  */
 export const reviewOrganizationToolPermissions = async (
@@ -1414,7 +1414,7 @@ export type ReviewOrganizationToolPermissionsMutationVariables = {
 };
 
 /**
- * Say what making the app read-only, or setting several of its actions, for every Bot of everyone in the organization would do, without saving anything: every action the app offers, from its whole catalog, with what is set and what applies before and after, and whether it gets stricter, less strict or stays as it is. Covers every account of the app, and Bots made later. Returns a reviewToken to send with applyOrganizationToolPermissions. Only an administrator may ask.
+ * Say what making the app read-only, turning a kind of its actions off or on, or setting several of its actions, for every Bot of everyone in the organization would do, without saving anything: every action the app offers, from its whole catalog, with what is set and what applies before and after, and whether it gets stricter, less strict or stays as it is. Covers every account of the app, and Bots made later. Returns a reviewToken to send with applyOrganizationToolPermissions. Only an administrator may ask.
  * @summary Review changing an app's action permissions for everybody
  */
 export const useReviewOrganizationToolPermissions = <
@@ -1459,7 +1459,7 @@ export const getApplyOrganizationToolPermissionsUrl = (
 };
 
 /**
- * Save what reviewOrganizationToolPermissions reviewed, all of it or none of it: read-only, and every action's level, for every Bot of everyone in the organization. Send the same proposal and the reviewToken the review returned. The server reviews again first: when anything the review showed has changed since (the app's actions, what is set, read-only or what the caller may do), it saves nothing and refuses with REVIEW_OUTDATED, and the administrator reviews again. Read-only is kept apart from each action's level, so turning it off leaves every level as it was set. Each changed value is recorded on the audit trail under one operationId. Sent again with the same Idempotency-Key, it answers what it answered the first time. Only an administrator may save.
+ * Save what reviewOrganizationToolPermissions reviewed, all of it or none of it: read-only, the kinds of action turned off, and every action's level, for every Bot of everyone in the organization. Send the same proposal and the reviewToken the review returned. The server reviews again first: when anything the review showed has changed since (the app's actions, what is set, read-only, the kinds turned off or what the caller may do), it saves nothing and refuses with REVIEW_OUTDATED, and the administrator reviews again. Read-only and a kind turned off are kept apart from each action's level, so turning either back on leaves every level as it was set. Each changed value is recorded on the audit trail under one operationId. Sent again with the same Idempotency-Key, it answers what it answered the first time. Only an administrator may save.
  * @summary Save an app's action permissions for everybody at once
  */
 export const applyOrganizationToolPermissions = async (
@@ -1563,7 +1563,7 @@ export type ApplyOrganizationToolPermissionsMutationVariables = {
 };
 
 /**
- * Save what reviewOrganizationToolPermissions reviewed, all of it or none of it: read-only, and every action's level, for every Bot of everyone in the organization. Send the same proposal and the reviewToken the review returned. The server reviews again first: when anything the review showed has changed since (the app's actions, what is set, read-only or what the caller may do), it saves nothing and refuses with REVIEW_OUTDATED, and the administrator reviews again. Read-only is kept apart from each action's level, so turning it off leaves every level as it was set. Each changed value is recorded on the audit trail under one operationId. Sent again with the same Idempotency-Key, it answers what it answered the first time. Only an administrator may save.
+ * Save what reviewOrganizationToolPermissions reviewed, all of it or none of it: read-only, the kinds of action turned off, and every action's level, for every Bot of everyone in the organization. Send the same proposal and the reviewToken the review returned. The server reviews again first: when anything the review showed has changed since (the app's actions, what is set, read-only, the kinds turned off or what the caller may do), it saves nothing and refuses with REVIEW_OUTDATED, and the administrator reviews again. Read-only and a kind turned off are kept apart from each action's level, so turning either back on leaves every level as it was set. Each changed value is recorded on the audit trail under one operationId. Sent again with the same Idempotency-Key, it answers what it answered the first time. Only an administrator may save.
  * @summary Save an app's action permissions for everybody at once
  */
 export const useApplyOrganizationToolPermissions = <

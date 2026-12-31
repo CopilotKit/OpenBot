@@ -13,4 +13,6 @@ export interface ToolPermissionsReviewLevel {
   effective: ToolPermissionsReviewLevelValue;
   /** Whether read-only blocks the action: the app is read-only for everybody and the action isn't a confirmed read. */
   blockedByReadOnly: boolean;
+  /** Whether the action's kind is turned off for everybody, which blocks it. Missing from a server without kinds turned off. */
+  blockedByGroup?: boolean;
 }

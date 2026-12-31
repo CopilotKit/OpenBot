@@ -19082,7 +19082,7 @@ paths:
         - Approval rules
       operationId: reviewOrganizationToolPermissions
       summary: Review changing an app's action permissions for everybody
-      description: 'Say what making the app read-only, or setting several of its actions, for every Bot of everyone in the organization would do, without saving anything: every action the app offers, from its whole catalog, with what is set and what applies before and after, and whether it gets stricter, less strict or stays as it is. Covers every account of the app, and Bots made later. Returns a reviewToken to send with applyOrganizationToolPermissions. Only an administrator may ask.'
+      description: 'Say what making the app read-only, turning a kind of its actions off or on, or setting several of its actions, for every Bot of everyone in the organization would do, without saving anything: every action the app offers, from its whole catalog, with what is set and what applies before and after, and whether it gets stricter, less strict or stays as it is. Covers every account of the app, and Bots made later. Returns a reviewToken to send with applyOrganizationToolPermissions. Only an administrator may ask.'
       security:
         - webSession: []
         - appOAuth:
@@ -19099,6 +19099,8 @@ paths:
             examples:
               readOnly:
                 $ref: '#/components/examples/OrganizationToolPermissionsProposalExample'
+              deletingOff:
+                $ref: '#/components/examples/OrganizationToolPermissionsGroupProposalExample'
       responses:
         '200':
           description: What saving the permissions would do.
@@ -19114,6 +19116,8 @@ paths:
               examples:
                 readOnly:
                   $ref: '#/components/examples/ToolPermissionsReviewExample'
+                deletingOff:
+                  $ref: '#/components/examples/ToolPermissionsGroupReviewExample'
         '400':
           $ref: '#/components/responses/InvalidToolPermissionsProposal'
         '401':
@@ -19141,7 +19145,7 @@ paths:
         - Approval rules
       operationId: applyOrganizationToolPermissions
       summary: Save an app's action permissions for everybody at once
-      description: 'Save what reviewOrganizationToolPermissions reviewed, all of it or none of it: read-only, and every action''s level, for every Bot of everyone in the organization. Send the same proposal and the reviewToken the review returned. The server reviews again first: when anything the review showed has changed since (the app''s actions, what is set, read-only or what the caller may do), it saves nothing and refuses with REVIEW_OUTDATED, and the administrator reviews again. Read-only is kept apart from each action''s level, so turning it off leaves every level as it was set. Each changed value is recorded on the audit trail under one operationId. Sent again with the same Idempotency-Key, it answers what it answered the first time. Only an administrator may save.'
+      description: 'Save what reviewOrganizationToolPermissions reviewed, all of it or none of it: read-only, the kinds of action turned off, and every action''s level, for every Bot of everyone in the organization. Send the same proposal and the reviewToken the review returned. The server reviews again first: when anything the review showed has changed since (the app''s actions, what is set, read-only, the kinds turned off or what the caller may do), it saves nothing and refuses with REVIEW_OUTDATED, and the administrator reviews again. Read-only and a kind turned off are kept apart from each action''s level, so turning either back on leaves every level as it was set. Each changed value is recorded on the audit trail under one operationId. Sent again with the same Idempotency-Key, it answers what it answered the first time. Only an administrator may save.'
       security:
         - webSession: []
         - appOAuth:
@@ -19158,6 +19162,8 @@ paths:
             examples:
               readOnly:
                 $ref: '#/components/examples/ApplyOrganizationToolPermissionsRequestExample'
+              deletingOff:
+                $ref: '#/components/examples/ApplyOrganizationToolPermissionsGroupRequestExample'
       responses:
         '200':
           description: The permissions as saved, and the review they were saved from.
@@ -19173,6 +19179,8 @@ paths:
               examples:
                 readOnly:
                   $ref: '#/components/examples/ToolPermissionsResultExample'
+                deletingOff:
+                  $ref: '#/components/examples/ToolPermissionsGroupResultExample'
         '400':
           $ref: '#/components/responses/InvalidToolPermissionsProposal'
         '401':
@@ -49805,6 +49813,9 @@ components:
         blockedByReadOnly:
           type: boolean
           description: Whether no Bot may use this action because an administrator made the app read-only for everybody (organizationReadOnly) and the action isn't a confirmed read. What was set for the action is kept and applies again when read-only is turned off. Missing from a server without read-only apps.
+        blockedByGroup:
+          type: boolean
+          description: Whether no Bot may use this action because an administrator turned its kind (group) off for everybody (organizationBlockedGroups). What was set for the action is kept and applies again when the kind is turned back on. Missing from a server without kinds turned off.
     AppWithdrawnGrant:
       type: object
       description: An action Bots were given that the app no longer offers. No Bot can use it while the app doesn't offer it, and it comes back if the app offers it again.
@@ -49978,6 +49989,11 @@ components:
         organizationReadOnly:
           type: boolean
           description: 'Whether an administrator made the app read-only for everybody''s Bots (applyOrganizationToolPermissions): every action that isn''t a confirmed read is blocked, actions the app adds later included. Missing from a server without read-only apps.'
+        organizationBlockedGroups:
+          type: array
+          description: 'The kinds of action (AppTool''s group) an administrator turned off for everybody''s Bots (applyOrganizationToolPermissions): every action of these kinds is blocked, actions the app adds to them later included. Empty when none is. Missing from a server without kinds turned off.'
+          items:
+            $ref: '#/components/schemas/ToolActionGroup'
     AppPage:
       type: object
       required:
@@ -57229,6 +57245,27 @@ components:
           type: boolean
         after:
           type: boolean
+    ToolPermissionsGroupChange:
+      type: object
+      description: One kind of the app's actions, whether it is turned off for everybody before and after, and how many of the app's actions are of that kind.
+      required:
+        - group
+        - actions
+        - before
+        - after
+      properties:
+        group:
+          $ref: '#/components/schemas/ToolActionGroup'
+        actions:
+          type: integer
+          minimum: 0
+          description: How many of the app's actions are of this kind now. A kind turned off covers actions the app adds to it later too.
+        before:
+          type: boolean
+          description: Whether the kind was turned off (blocked) before.
+        after:
+          type: boolean
+          description: Whether the kind is turned off (blocked) after.
     ToolPermissionsReviewTotals:
       type: object
       description: How many of the app's actions the review counts, by what happens to them.
@@ -57292,6 +57329,9 @@ components:
         blockedByReadOnly:
           type: boolean
           description: 'Whether read-only blocks the action: the app is read-only for everybody and the action isn''t a confirmed read.'
+        blockedByGroup:
+          type: boolean
+          description: Whether the action's kind is turned off for everybody, which blocks it. Missing from a server without kinds turned off.
     ToolPermissionsTransition:
       type: string
       description: 'How an action''s effective level moves: tightens (stricter), loosens (less strict) or unchanged. An app reads a value it doesn''t know as loosens, so it is shown to the person.'
@@ -57340,7 +57380,7 @@ components:
         transition:
           $ref: '#/components/schemas/ToolPermissionsTransition'
         locked:
-          description: 'At a person''s own scope, why they can''t change this action: a level an administrator set for everybody, or read-only, holds it. Such an action is never changed, and a proposal that names it is refused. Null where the action can be changed, and always at the organization''s scope.'
+          description: 'At a person''s own scope, why they can''t change this action: a level an administrator set for everybody, its kind turned off for everybody, or read-only, holds it. Such an action is never changed, and a proposal that names it is refused. Null where the action can be changed, and always at the organization''s scope.'
           oneOf:
             - $ref: '#/components/schemas/ToolPermissionsReviewLock'
             - type: 'null'
@@ -57369,6 +57409,13 @@ components:
           description: Whether the app is read-only for everybody, before and after. Null at a person's own scope, where read-only can't be changed.
           oneOf:
             - $ref: '#/components/schemas/ToolPermissionsReadOnlyChange'
+            - type: 'null'
+        groups:
+          description: Every kind of action the app has or the organization turned off, whether it is turned off before and after. Null at a person's own scope, where kinds are turned off only by an administrator. Missing from a server without kinds turned off.
+          oneOf:
+            - type: array
+              items:
+                $ref: '#/components/schemas/ToolPermissionsGroupChange'
             - type: 'null'
         totals:
           $ref: '#/components/schemas/ToolPermissionsReviewTotals'
@@ -57857,10 +57904,36 @@ components:
           description: The action's name, as AppTool's name.
         level:
           $ref: '#/components/schemas/OrganizationToolPermissionLevel'
+    ToolActionGroupName:
+      type: string
+      description: 'A kind of an app''s action, as a client sends it: one of the values AppTool''s group answers.'
+      enum:
+        - read
+        - deleting
+        - sending
+        - sharing
+        - publishing
+        - payments
+        - credentials
+        - security_settings
+        - other_change
+    OrganizationToolPermissionGroupChange:
+      type: object
+      additionalProperties: false
+      description: One kind of action turned off or on, for everybody's Bots.
+      required:
+        - group
+        - blocked
+      properties:
+        group:
+          $ref: '#/components/schemas/ToolActionGroupName'
+        blocked:
+          type: boolean
+          description: true turns the kind off (blocked); false turns it back on.
     OrganizationToolPermissionsProposal:
       type: object
       additionalProperties: false
-      description: 'What an administrator wants for one app, for every Bot of everyone in the organization: read-only, new levels for some of its actions, or both. It must ask for at least one of the two.'
+      description: 'What an administrator wants for one app, for every Bot of everyone in the organization: read-only, kinds of action turned off or on, new levels for some of its actions, or any of them together. It must ask for at least one.'
       properties:
         readOnly:
           type: boolean
@@ -57871,6 +57944,12 @@ components:
           description: New levels for some of the app's actions, each action at most once. Only these actions change; the app's other actions, and any it adds later, keep what they have. Left out, no action's level changes.
           items:
             $ref: '#/components/schemas/OrganizationToolPermissionChange'
+        groups:
+          type: array
+          maxItems: 20
+          description: Kinds of action (AppTool's group) to turn off or on for everybody, each kind at most once. A kind turned off blocks every action of that kind, actions the app adds to it later included, whatever each action's own level says. Kept apart from each action's level, so turning a kind back on leaves every level as it was set. Left out, no kind changes.
+          items:
+            $ref: '#/components/schemas/OrganizationToolPermissionGroupChange'
     ApplyOrganizationToolPermissionsRequest:
       type: object
       additionalProperties: false
@@ -57887,6 +57966,12 @@ components:
           description: As in OrganizationToolPermissionsProposal.
           items:
             $ref: '#/components/schemas/OrganizationToolPermissionChange'
+        groups:
+          type: array
+          maxItems: 20
+          description: As in OrganizationToolPermissionsProposal.
+          items:
+            $ref: '#/components/schemas/OrganizationToolPermissionGroupChange'
         reviewToken:
           type: string
           minLength: 1
@@ -87992,6 +88077,7 @@ components:
             tools: []
             withdrawn: []
             organizationReadOnly: true
+            organizationBlockedGroups: []
           - id: exa-authenticated
             title: Exa Search (API key)
             source: catalogue
@@ -88027,9 +88113,11 @@ components:
                 destructive: false
                 group: read
                 blockedByReadOnly: false
+                blockedByGroup: false
                 grantedTo: []
             withdrawn: []
             organizationReadOnly: false
+            organizationBlockedGroups: []
         nextCursor: null
     AddressAppExample:
       summary: A server added by its address, which signs each person in, made read-only for everybody.
@@ -88069,9 +88157,11 @@ components:
             destructive: false
             group: other_change
             blockedByReadOnly: true
+            blockedByGroup: false
             grantedTo: []
         withdrawn: []
         organizationReadOnly: true
+        organizationBlockedGroups: []
     AppRecordsConflictExample:
       summary: OpenBot's own records of an app disagree.
       value:
@@ -88134,10 +88224,12 @@ components:
             destructive: false
             group: read
             blockedByReadOnly: false
+            blockedByGroup: false
             grantedTo:
               - agent_9b1c6f0e-7f0e-4c1e-9d55-2f4a8c1b6e21
         withdrawn: []
         organizationReadOnly: false
+        organizationBlockedGroups: []
     AppToolPageExample:
       summary: One app's actions, on one page.
       value:
@@ -88149,6 +88241,7 @@ components:
             destructive: false
             group: read
             blockedByReadOnly: false
+            blockedByGroup: false
             grantedTo:
               - bot_7f3a
         nextCursor: null
@@ -90589,6 +90682,12 @@ components:
       summary: Make Google Calendar read-only for everybody.
       value:
         readOnly: true
+    OrganizationToolPermissionsGroupProposalExample:
+      summary: Turn off deleting in Google Calendar for everybody.
+      value:
+        groups:
+          - group: deleting
+            blocked: true
     ToolPermissionsReviewExample:
       summary: Making Google Calendar read-only blocks 26 more actions; 2 were blocked already and 22 reads stay as they are. Three of its 50 rows are shown.
       value:
@@ -90650,11 +90749,82 @@ components:
             transition: tightens
             locked: null
         reviewToken: rvt_8Jx2mQ4vL0pZ7cTq
+    ToolPermissionsGroupReviewExample:
+      summary: Turning off deleting in Google Calendar blocks 2 more of its 3 deleting actions, and any it adds later; one was blocked already. Two of its 50 rows are shown.
+      value:
+        appId: composio-googlecalendar
+        appName: Google Calendar
+        scope: organization
+        readOnly:
+          before: false
+          after: false
+        groups:
+          - group: read
+            actions: 22
+            before: false
+            after: false
+          - group: deleting
+            actions: 3
+            before: false
+            after: true
+          - group: other_change
+            actions: 25
+            before: false
+            after: false
+        totals:
+          actions: 50
+          reads: 22
+          changes: 28
+          willChange: 2
+          alreadyBlocked: 1
+          unchanged: 48
+        loosens: false
+        rows:
+          - toolName: GOOGLECALENDAR_DELETE_EVENT
+            ref: composio-googlecalendar/GOOGLECALENDAR_DELETE_EVENT
+            description: Delete an event from a calendar.
+            group: deleting
+            before:
+              stored: members_choose
+              effective: members_choose
+              blockedByReadOnly: false
+              blockedByGroup: false
+            after:
+              stored: members_choose
+              effective: blocked
+              blockedByReadOnly: false
+              blockedByGroup: true
+            transition: tightens
+            locked: null
+          - toolName: GOOGLECALENDAR_CREATE_EVENT
+            ref: composio-googlecalendar/GOOGLECALENDAR_CREATE_EVENT
+            description: Create an event in a calendar.
+            group: other_change
+            before:
+              stored: members_choose
+              effective: members_choose
+              blockedByReadOnly: false
+              blockedByGroup: false
+            after:
+              stored: members_choose
+              effective: members_choose
+              blockedByReadOnly: false
+              blockedByGroup: false
+            transition: unchanged
+            locked: null
+        reviewToken: rvt_Q3n7Lw2pXc9sDk4b
     ApplyOrganizationToolPermissionsRequestExample:
       summary: Make Google Calendar read-only for everybody, as reviewed.
       value:
         readOnly: true
         reviewToken: rvt_8Jx2mQ4vL0pZ7cTq
+    ApplyOrganizationToolPermissionsGroupRequestExample:
+      summary: Turn off deleting in Google Calendar for everybody, as reviewed.
+      value:
+        groups:
+          - group: deleting
+            blocked: true
+        reviewToken: rvt_Q3n7Lw2pXc9sDk4b
     ToolPermissionsResultExample:
       summary: 'Google Calendar made read-only for everybody: 26 more actions blocked. Three of its 50 rows are shown.'
       value:
@@ -90718,6 +90888,72 @@ components:
               transition: tightens
               locked: null
           reviewToken: rvt_8Jx2mQ4vL0pZ7cTq
+    ToolPermissionsGroupResultExample:
+      summary: 'Deleting turned off in Google Calendar for everybody: 2 more actions blocked. Two of its 50 rows are shown.'
+      value:
+        operationId: op_9Hd2kR7mPq1sVx4c
+        review:
+          appId: composio-googlecalendar
+          appName: Google Calendar
+          scope: organization
+          readOnly:
+            before: false
+            after: false
+          groups:
+            - group: read
+              actions: 22
+              before: false
+              after: false
+            - group: deleting
+              actions: 3
+              before: false
+              after: true
+            - group: other_change
+              actions: 25
+              before: false
+              after: false
+          totals:
+            actions: 50
+            reads: 22
+            changes: 28
+            willChange: 2
+            alreadyBlocked: 1
+            unchanged: 48
+          loosens: false
+          rows:
+            - toolName: GOOGLECALENDAR_DELETE_EVENT
+              ref: composio-googlecalendar/GOOGLECALENDAR_DELETE_EVENT
+              description: Delete an event from a calendar.
+              group: deleting
+              before:
+                stored: members_choose
+                effective: members_choose
+                blockedByReadOnly: false
+                blockedByGroup: false
+              after:
+                stored: members_choose
+                effective: blocked
+                blockedByReadOnly: false
+                blockedByGroup: true
+              transition: tightens
+              locked: null
+            - toolName: GOOGLECALENDAR_CREATE_EVENT
+              ref: composio-googlecalendar/GOOGLECALENDAR_CREATE_EVENT
+              description: Create an event in a calendar.
+              group: other_change
+              before:
+                stored: members_choose
+                effective: members_choose
+                blockedByReadOnly: false
+                blockedByGroup: false
+              after:
+                stored: members_choose
+                effective: members_choose
+                blockedByReadOnly: false
+                blockedByGroup: false
+              transition: unchanged
+              locked: null
+          reviewToken: rvt_Q3n7Lw2pXc9sDk4b
     ApprovalRulePageExample:
       summary: One rule of the organization's, on the last page.
       value:

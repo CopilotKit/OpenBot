@@ -20,6 +20,6 @@ export interface ToolPermissionsReviewRow {
   before: ToolPermissionsReviewLevel;
   after: ToolPermissionsReviewLevel;
   transition: ToolPermissionsTransition;
-  /** At a person's own scope, why they can't change this action: a level an administrator set for everybody, or read-only, holds it. Such an action is never changed, and a proposal that names it is refused. Null where the action can be changed, and always at the organization's scope. */
+  /** At a person's own scope, why they can't change this action: a level an administrator set for everybody, its kind turned off for everybody, or read-only, holds it. Such an action is never changed, and a proposal that names it is refused. Null where the action can be changed, and always at the organization's scope. */
   locked: ToolPermissionsReviewLock | null;
 }
