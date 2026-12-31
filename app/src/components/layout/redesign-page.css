@@ -154,6 +154,10 @@
 }
 
 /* SECTIONS: a small soft label over its rows, 30px between groups. */
+.redesign-page [data-slot="page-section"] {
+  margin-top: 0;
+}
+
 .redesign-page [data-slot="page-body"] > * + * {
   margin-top: 24px;
 }
@@ -212,12 +216,6 @@
   transition:
     color 125ms ease-out,
     background-color 145ms ease-out;
-}
-
-.redesign-page [data-slot="page-rows"] [data-slot="item"] {
-  min-height: 44px;
-  padding: 10px;
-  border-radius: var(--radius);
 }
 
 .redesign-page [data-slot="item"]:focus-visible {
@@ -285,7 +283,10 @@
 
 /* Dividers stop at the words on either side, which is where the content box is. */
 .redesign-page [data-slot="separator"][data-orientation="horizontal"] {
+  /* Drawn over the row under it, so rows keep the design's 44px pitch. */
+  position: relative;
   height: 1px;
+  margin-bottom: -1px;
   margin-inline: 0;
   width: auto;
   background: var(--page-line);
@@ -343,9 +344,11 @@
   box-shadow: none;
 }
 
+/* 10px each side of an 18px line and a 1px edge: the design's 40px field, at 14px or 16px. */
 .redesign-page input[data-slot="input"],
 .redesign-page textarea[data-slot="textarea"] {
   padding: 10px 11px;
+  line-height: 18px;
 }
 
 .redesign-page [data-slot="input-group"] [data-slot="input-group-control"] {
@@ -375,10 +378,14 @@
   }
 }
 
-/* THE SEARCH FIELD at the top of a list (Admin settings, a group's own). */
+/* THE SEARCH FIELD at the top of a list (Admin settings, a group's own); its rows follow it at once. */
 .redesign-page [data-slot="page-search"] {
   position: relative;
   margin: 4px 0 6px;
+}
+
+.redesign-page [data-slot="page-body"] > [data-slot="page-search"] + * {
+  margin-top: 0;
 }
 
 .redesign-page [data-slot="page-search"] > svg.icon {
@@ -496,7 +503,7 @@
     [data-slot="settings-bar"]:has([data-slot="page-action"])
     [data-slot="page-heading"] {
     grid-area: 1 / 2;
-    justify-content: center;
+    justify-content: flex-start;
     margin: 0;
     padding: 8px 0;
   }
@@ -505,7 +512,6 @@
     font-size: 20px;
     line-height: 1.2;
     letter-spacing: -0.034em;
-    text-align: center;
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -539,6 +545,17 @@
   .redesign-page [data-slot="item-media"][data-variant="icon"] svg {
     width: 18px;
     height: 18px;
+  }
+
+  /* Three choices beside a row's title fit a phone's width as words alone. */
+  .redesign-page [data-slot="segmented"][data-count="3"] svg {
+    display: none;
+  }
+
+  .redesign-page
+    [data-slot="item"]:has([data-slot="segmented"])
+    [data-slot="item-content"] {
+    min-width: 0;
   }
 }
 
@@ -585,6 +602,8 @@
   /* White in both themes, as the design draws it; its 1px drop shadow has no token, so none. */
   background: white;
   box-shadow: none;
+  /* The primitive slides its thumb with `translate`; here `transform` does, alone. */
+  translate: none;
   transform: translateX(0);
   transition: transform 0.15s ease-out;
 }

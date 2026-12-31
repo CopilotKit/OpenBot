@@ -1,5 +1,5 @@
 import { Outlet } from "@tanstack/react-router";
-import { useEffect } from "react";
+import { type ReactNode, useEffect } from "react";
 import { NeedsYouPanel } from "@/components/chief-of-staff/needs-you-panel";
 import { ImportReminderBanner } from "@/components/imports/import-reminder";
 import { ItemDialog } from "@/components/items/item-page";
@@ -38,7 +38,15 @@ import { SubthreadList } from "./subthread-list/subthread-list";
  * rail, the list of the chosen Bot's subthreads, the page, and the side panel. Everywhere else the
  * app keeps today's frame, untouched.
  */
-export function RedesignFrame() {
+export function RedesignFrame({
+  foot,
+  list,
+}: {
+  /** Under the page, at the foot of the screen: the phone's tab bar in Settings. */
+  foot?: ReactNode;
+  /** What sits beside the Bot rail in place of the subthreads: Settings' own navigation. */
+  list?: ReactNode;
+} = {}) {
   useEffect(() => {
     const root = document.documentElement;
     root.dataset.redesign = "";
@@ -51,7 +59,7 @@ export function RedesignFrame() {
     <KeptStateProvider>
       <ShellProvider>
         <SidePanelProvider>
-          <Shell />
+          <Shell foot={foot} list={list} />
         </SidePanelProvider>
       </ShellProvider>
     </KeptStateProvider>
@@ -70,7 +78,7 @@ const swipeToPin: WrapRow = (row, { id, title, pinned, togglePin }) => (
   </SwipeRow>
 );
 
-function Shell() {
+function Shell({ foot, list }: { foot?: ReactNode; list?: ReactNode }) {
   const shell = useShell();
   const panel = useSidePanel();
   const openPhoneList = useOpenPhoneList();
@@ -103,7 +111,7 @@ function Shell() {
           hidden={rails === "list-closed"}
           id={LIST_ID}
         >
-          <SubthreadList />
+          {list ?? <SubthreadList />}
         </div>
       </div>
       {overlay ? (
@@ -138,6 +146,7 @@ function Shell() {
           <NeedsYouPanel />
           <ItemDialog />
         </div>
+        {foot}
       </div>
       <SidePanelHost />
       {shell.small ? (

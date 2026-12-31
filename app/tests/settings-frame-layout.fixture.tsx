@@ -25,6 +25,7 @@ import {
 import { AdminSettingsIndex } from "@/components/settings-frame/admin-index";
 import { GeneralRows } from "@/components/settings-frame/general-rows";
 import { SettingsFrame } from "@/components/settings-frame/settings-frame";
+import { ThemeProvider } from "@/components/theme-provider";
 import { Field, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import {
@@ -50,6 +51,14 @@ import { queryClient } from "@/query-client";
  */
 setCurrentOrganization("default");
 document.documentElement.dataset.redesign = "";
+
+/*
+ * The Bot rail is drawn by the shell's own builder; until its rail lands here it is an empty stand-in,
+ * so it takes the rail's measured 66px (the design's .botRail) for the columns beside it.
+ */
+const rail = document.createElement("style");
+rail.textContent = ".redesign-shell .bot-rail { flex: none; width: 66px; }";
+document.head.append(rail);
 
 queryClient.setDefaultOptions({ queries: { retry: false } });
 queryClient.setQueryData(deploymentKeys.redesign("default"), true);
@@ -214,8 +223,10 @@ const root = document.getElementById("root");
 if (root)
   createRoot(root).render(
     <QueryClientProvider client={queryClient}>
-      <TooltipProvider>
-        <RouterProvider router={router as never} />
-      </TooltipProvider>
+      <ThemeProvider>
+        <TooltipProvider>
+          <RouterProvider router={router as never} />
+        </TooltipProvider>
+      </ThemeProvider>
     </QueryClientProvider>,
   );

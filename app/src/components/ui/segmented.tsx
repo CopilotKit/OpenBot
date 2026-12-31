@@ -41,6 +41,7 @@ export function Segmented<Value extends string>({
         "before:absolute before:inset-y-[3px] before:left-[3px] before:-z-10 before:w-[calc((100%-6px-(var(--count)-1)*2px)/var(--count))] before:translate-x-[calc(var(--index)*(100%+2px))] before:rounded-md before:bg-background before:transition-transform before:duration-[190ms] before:ease-out motion-reduce:before:transition-none",
         className,
       )}
+      data-count={options.length}
       data-slot="segmented"
       role="group"
       style={
