@@ -44,6 +44,8 @@ export const LOOKUP_TOOLS: ReadonlySet<string> = new Set([
   "get_learned_skills",
   "get_my_memories",
   "search_openbot_docs",
+  // A data tool: the Bot offers the connector it found with show_app_access, which stays in view.
+  "find_connectors",
   "check_what_if",
   "search_activity",
   "get_proactivity_activity",

@@ -64,6 +64,7 @@ import {
   conversationSettingsApprovalBodies,
   conversationSettingsToolCards,
 } from "./settings-tool-cards-conversations";
+import { connectorsSettingsToolCards } from "./settings-tool-cards-connectors";
 import { coreSettingsToolCards } from "./settings-tool-cards-core";
 import { docsSettingsToolCards } from "./settings-tool-cards-docs";
 import {
@@ -132,6 +133,7 @@ const CARDS: Readonly<Record<string, SettingsToolCard>> = {
   ...skillsSettingsToolCards,
   ...learnedSettingsToolCards,
   ...docsSettingsToolCards,
+  ...connectorsSettingsToolCards,
   ...botSettingsToolCards,
   ...governanceSettingsToolCards,
   ...mineSettingsToolCards,
