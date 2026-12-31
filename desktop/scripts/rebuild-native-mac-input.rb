@@ -125,8 +125,8 @@ COMPUTER = "computer-vm"
 QEMU_PROGRAMS = %w[qemu-system-aarch64 qemu-img].freeze
 # Kept as it is: the guest image. It never ships in the runtime (build-native-runtime.rb takes it
 # out); the guest that ships is built from this repository by guest-image.yml on main, approved by a
-# second person, and published only when its receipt matches desktop/native-vnext/guest-image/
-# pinned.json (native-part-publish.yml). The guest policy (the network protection inside the guest)
+# reviewer named in its environment, and published only when its receipt matches
+# desktop/native-vnext/guest-image/pinned.json (native-part-publish.yml). The guest policy (the network protection inside the guest)
 # is built into that image from desktop/native-vnext/qemu-guest. Nothing else is kept: qemu-egress is
 # built here (native_egress_build.rb), and the markers are written from native_runtime_shipping.rb.
 COMPUTER_KEPT = %w[base.qcow2].freeze

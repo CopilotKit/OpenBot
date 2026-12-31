@@ -70,8 +70,8 @@ The output directory holds the image and its `SHA256SUMS`. It also holds the rec
 ## Release
 
 `.github/workflows/guest-image.yml` builds both images from main, in the protected `guest-image`
-environment, so a second person approves each build. It fails when the snapshot is more than 30 days
-old, or when the Computer is not the release the recipe names. `pinned.json` pins the sha256 of the
+environment: a reviewer named there approves each build. It fails when the snapshot is more than 30
+days old, or when the Computer is not the release the recipe names. `pinned.json` pins the sha256 of the
 image to ship, the Computer release it was built from and the run that built it (`workflowRun`, from
 the receipt). `native-part-publish.yml` publishes a guest only from a successful run of that workflow
 (`guest_run_id`). The image, its receipt and `pinned.json` must agree; an entry with no sha256 or no
