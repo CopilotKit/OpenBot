@@ -7,8 +7,13 @@ import {
   createRouter,
   RouterProvider,
 } from "@tanstack/react-router";
-import { cleanup, render } from "@testing-library/react";
+import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
 import { MainChatHeading } from "@/components/main-chat/main-chat-heading";
+import { ShellProvider } from "@/components/redesign-shell/shell-state";
+import {
+  SidePanelHost,
+  SidePanelProvider,
+} from "@/components/redesign-shell/side-panel/side-panel";
 import type { AgentChannel } from "@/lib/channels/queries";
 import {
   type DeploymentCapabilities,
@@ -27,7 +32,12 @@ import { settleReactWork } from "./settle-react-work";
  * drawn and the screen keeps today's heading.
  */
 beforeAll(() => {
-  GlobalRegistrator.register({ url: "http://localhost/" });
+  // A desktop window, where the side panel stands beside the chat.
+  GlobalRegistrator.register({
+    url: "http://localhost/",
+    width: 1440,
+    height: 900,
+  });
 });
 
 afterEach(() => {
@@ -54,7 +64,7 @@ function channel(overrides: Partial<AgentChannel>): AgentChannel {
   } as AgentChannel;
 }
 
-function draw(chat: AgentChannel, on = true) {
+function draw(chat: AgentChannel, on = true, inFrame = false) {
   queryClient.setQueryData(
     deploymentKeys.redesign(currentOrganizationId()),
     on,
@@ -66,8 +76,20 @@ function draw(chat: AgentChannel, on = true) {
     edition: "team",
     mainConversations: true,
   } satisfies DeploymentCapabilities);
+  const heading = <MainChatHeading bot={LEDGER} channel={chat} />;
   const root = createRootRoute({
-    component: () => <MainChatHeading bot={LEDGER} channel={chat} />,
+    // In the new design's frame, with its side panel, as the app draws a main chat.
+    component: () =>
+      inFrame ? (
+        <ShellProvider>
+          <SidePanelProvider>
+            {heading}
+            <SidePanelHost />
+          </SidePanelProvider>
+        </ShellProvider>
+      ) : (
+        heading
+      ),
   });
   const router = createRouter({
     routeTree: root,
@@ -80,7 +102,7 @@ function draw(chat: AgentChannel, on = true) {
   );
 }
 
-test("a main chat is headed Chat with its Bot, and the Bot's name opens its settings", async () => {
+test("outside the new design's frame, the Bot's name links to its settings page", async () => {
   const view = draw(channel({ id: "main-ledger", main: true }));
   const heading = await view.findByRole("heading", {
     name: "Chat with Ledger",
@@ -89,6 +111,27 @@ test("a main chat is headed Chat with its Bot, and the Bot's name opens its sett
   expect(heading.contains(settings)).toBe(true);
   expect(settings.getAttribute("href")).toBe("/bots/ledger/settings");
   expect(view.queryByRole("link", { name: /Back to/ })).toBeNull();
+});
+
+test("in the new design's frame, the Bot's name opens Bot settings in the side panel", async () => {
+  const realFetch = globalThis.fetch;
+  // The panel reads the Bot; nothing here serves it, which the panel shows as it would.
+  globalThis.fetch = (async () =>
+    new Response(null, { status: 404 })) as unknown as typeof fetch;
+  try {
+    const view = draw(channel({ id: "main-ledger", main: true }), true, true);
+    const settings = await view.findByRole("button", {
+      name: "Ledger settings",
+    });
+    expect(settings.getAttribute("aria-expanded")).toBe("false");
+    fireEvent.click(settings);
+    await view.findByRole("complementary", { name: "Bot settings" });
+    await waitFor(() =>
+      expect(settings.getAttribute("aria-expanded")).toBe("true"),
+    );
+  } finally {
+    globalThis.fetch = realFetch;
+  }
 });
 
 test("a subthread is headed by its title, with Back to its Bot opening the main chat", async () => {
