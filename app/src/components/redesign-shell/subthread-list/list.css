@@ -261,7 +261,7 @@
   padding: 0;
   background: var(--rail);
   color: color-mix(in srgb, var(--list-muted) 86%, transparent);
-  font-size: 13px;
+  font-size: var(--text-13);
   font-weight: 515;
   line-height: 20px;
   letter-spacing: -0.01em;
@@ -319,16 +319,17 @@
   outline-offset: -3px;
 }
 
-/* An open section's arrow shows only when pointed at, except in the phone layout. */
-@media (hover: hover) and (pointer: fine) {
-  #topicList
-    .listTitle
-    [data-toggle-section][aria-expanded="true"]:not(:hover, :focus-visible)
-    .icon {
-    opacity: 0;
-    @variant phone {
-      opacity: 0.86;
-    }
+/* An open section's arrow shows only when pointed at, except in the phone layout and on touch. */
+#topicList
+  .listTitle
+  [data-toggle-section][aria-expanded="true"]:not(:hover, :focus-visible)
+  .icon {
+  opacity: 0;
+  @variant phone {
+    opacity: 0.86;
+  }
+  @variant touch {
+    opacity: 0.86;
   }
 }
 
@@ -353,11 +354,12 @@
 }
 
 /* The filter keeps its place without showing until the heading is pointed at. Touch has no hover. */
-@media (hover: hover) and (pointer: fine) and (not (any-pointer: coarse)) {
-  #chatListRail
-    .listTitle:not(:hover, :has(:focus-visible))
-    .chatFilter[aria-expanded="false"] {
-    opacity: 0;
+#chatListRail
+  .listTitle:not(:hover, :has(:focus-visible))
+  .chatFilter[aria-expanded="false"] {
+  opacity: 0;
+  @variant touch {
+    opacity: 1;
   }
 }
 
@@ -388,7 +390,7 @@
 #chatListRail .noHits {
   margin: 8px 12px;
   color: var(--list-soft);
-  font-size: 13px;
+  font-size: var(--text-13);
 }
 
 /* One steady reading line per subthread. */
@@ -591,36 +593,51 @@
   }
 }
 
-@media (hover: none), (pointer: coarse) {
-  #topicList [data-topic] {
+/* Where a finger presses (`tap`): 44px targets, and the row's tools always shown beside it. */
+#topicList [data-topic] {
+  @variant tap {
     min-height: 44px;
     padding-inline-end: 5px;
   }
-  #topicList .row-tools {
+}
+#topicList .row-tools {
+  @variant tap {
     position: static;
     margin-inline-end: 3px;
   }
-  #topicList .row-tools::before,
-  #topicList .railItem:not([data-pinned]) .pin-shortcut,
-  #topicList .railItem:has(.row-flag) .pin-shortcut {
+}
+#topicList .row-tools::before,
+#topicList .railItem:not([data-pinned]) .pin-shortcut,
+#topicList .railItem:has(.row-flag) .pin-shortcut {
+  @variant tap {
     display: none;
   }
-  #topicList .row-tools button {
+}
+#topicList .row-tools button {
+  @variant tap {
     width: 32px;
     height: 44px;
     opacity: 1;
     pointer-events: auto;
   }
-  #topicList .row-tools button::before {
+}
+#topicList .row-tools button::before {
+  @variant tap {
     inset: 7px 2px;
   }
-  #topicList [data-row-menu] .icon {
+}
+#topicList [data-row-menu] .icon {
+  @variant tap {
     rotate: 90deg;
   }
-  #topicList .railItem:has([aria-current="page"]) {
+}
+#topicList .railItem:has([aria-current="page"]) {
+  @variant tap {
     background: var(--chosen);
   }
-  #topicList .railItem [aria-current="page"] {
+}
+#topicList .railItem [aria-current="page"] {
+  @variant tap {
     background: none;
   }
 }
@@ -690,19 +707,24 @@
   }
 }
 
-@media (pointer: coarse), (hover: none) {
-  #topicList .railItem .pin-grip {
+/* On a touch screen only the grip drags (a finger on the row scrolls), so it is a full target. */
+#topicList .railItem .pin-grip {
+  @variant touch {
     position: static;
     flex: none;
     width: 38px;
     height: 44px;
     opacity: 1;
   }
-  #topicList .pin-grip .icon {
+}
+#topicList .pin-grip .icon {
+  @variant touch {
     width: 16px;
     height: 16px;
   }
-  #topicList .railItem:has(.pin-grip) > [data-topic] {
+}
+#topicList .railItem:has(.pin-grip) > [data-topic] {
+  @variant touch {
     padding-inline-start: 0;
   }
 }
@@ -793,13 +815,13 @@
   gap: 6px;
   padding: 4px 5px 4px 14px;
   color: var(--foreground);
-  font-size: 13px;
+  font-size: var(--text-13);
   line-height: 1.4;
   letter-spacing: -0.01em;
 }
 
 .undo-viewport .undo-text {
-  font-size: 13px;
+  font-size: var(--text-13);
   font-weight: 400;
 }
 
@@ -814,7 +836,7 @@
   background: none;
   color: inherit;
   font: inherit;
-  font-size: 13px;
+  font-size: var(--text-13);
   font-weight: 565;
   cursor: pointer;
 }
@@ -833,8 +855,8 @@
   background: var(--accent);
 }
 
-@media (pointer: coarse), (hover: none) {
-  .undo-viewport :is(.undo-action, .undo-close) {
+.undo-viewport :is(.undo-action, .undo-close) {
+  @variant tap {
     min-width: 44px;
     min-height: 44px;
   }
