@@ -93,7 +93,11 @@ function useClickedElement() {
       );
       if (!control) return;
       clicked.current = control;
-      queueMicrotask(() => {
+      /*
+       * Kept until the click has been handled everywhere. Not a microtask: a real click runs the
+       * microtasks between this listener and React's, which cleared it before the panel read it.
+       */
+      setTimeout(() => {
         if (clicked.current === control) clicked.current = null;
       });
     };

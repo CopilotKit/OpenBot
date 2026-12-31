@@ -7,7 +7,13 @@ import {
   createRouter,
   RouterProvider,
 } from "@tanstack/react-router";
-import { act, cleanup, fireEvent, render, within } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  within,
+} from "@testing-library/react";
 import { ShellProvider } from "@/components/redesign-shell/shell-state";
 import {
   SidePanelHost,
@@ -25,7 +31,11 @@ import { settleReactWork } from "./settle-react-work";
  */
 
 beforeAll(() => {
-  GlobalRegistrator.register({ url: "http://localhost/", width: 1440, height: 900 });
+  GlobalRegistrator.register({
+    url: "http://localhost/",
+    width: 1440,
+    height: 900,
+  });
 });
 
 afterEach(() => {
@@ -66,7 +76,9 @@ function Opener() {
   const panel = useSidePanel();
   return (
     <button
-      onClick={() => panel.open(place("settings"), "Bot settings", <Settings />)}
+      onClick={() =>
+        panel.open(place("settings"), "Bot settings", <Settings />)
+      }
       type="button"
     >
       Open settings
@@ -102,7 +114,9 @@ test("Back reopens the panel it came from where it was left; closing returns foc
   opener.focus();
   fireEvent.click(opener);
 
-  const panel = await view.findByRole("complementary", { name: "Bot settings" });
+  const panel = await view.findByRole("complementary", {
+    name: "Bot settings",
+  });
   // The first panel has nowhere to go back to.
   expect(within(panel).queryByRole("button", { name: "Back" })).toBeNull();
   const body = panel.querySelector<HTMLElement>("#side-panel-body");
@@ -117,8 +131,12 @@ test("Back reopens the panel it came from where it was left; closing returns foc
   expect(back.hasAttribute("data-panel-back")).toBe(true);
   fireEvent.click(back);
 
-  const again = await view.findByRole("complementary", { name: "Bot settings" });
-  expect(again.querySelector<HTMLElement>("#side-panel-body")?.scrollTop).toBe(240);
+  const again = await view.findByRole("complementary", {
+    name: "Bot settings",
+  });
+  expect(again.querySelector<HTMLElement>("#side-panel-body")?.scrollTop).toBe(
+    240,
+  );
   expect(document.activeElement?.id).toBe("open-skills");
   // Back to the first panel: nowhere further to go.
   expect(within(again).queryByRole("button", { name: "Back" })).toBeNull();
