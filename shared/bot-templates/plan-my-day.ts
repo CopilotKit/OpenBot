@@ -68,6 +68,7 @@ export const PLAN_MY_DAY_TEMPLATE: BotTemplate = {
     "It reads your calendar, email and tasks and tells you what needs you today, and why. It lays out a realistic plan around your meetings, with time to focus, and draws it as a brief beside the conversation. It drafts replies, responses and calendar moves, and nothing is sent or changed until you choose it. It can run every weekday morning, and it remembers your working hours.",
   category: "Productivity",
   icon: "IconCalendarTime",
+  finish: "yellow",
   needs:
     "Give it your calendar and email connectors. A task connector is optional.",
   examples: [

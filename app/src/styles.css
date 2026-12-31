@@ -24,6 +24,8 @@
 @import "./components/redesign-phone/phone.css";
 /* The new design's finish picker (New Bot and Bot settings). */
 @import "./components/bots/finish-picker.css";
+/* The new design's New Bot dialog and a new Bot's first greeting. */
+@import "./components/bots/bot-maker.css";
 
 /*
  * Streamdown draws a Bot's prose, and Tailwind only ships classes it can see used. Its markup lives

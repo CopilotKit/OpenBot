@@ -16,6 +16,7 @@ import {
   AiBrain01Icon,
   AiGenerativeIcon,
   AiImageIcon,
+  AiMagicIcon,
   Alert02Icon,
   AlertDiamondIcon,
   AppWindowIcon,
@@ -34,6 +35,7 @@ import {
   ArrowUp02Icon,
   ArrowUpDownIcon,
   ArrowUpRight01Icon,
+  AtIcon,
   AudioWave01Icon,
   BankIcon,
   BookOpen01Icon,
@@ -369,6 +371,8 @@ export const IconAdjustmentsHorizontal = defineIcon(
   SlidersHorizontalIcon,
 );
 export const IconAiGenerative = defineIcon("ai-generative", AiGenerativeIcon);
+export const IconAiMagic = defineIcon("ai-magic", AiMagicIcon);
+export const IconAt = defineIcon("at", AtIcon);
 export const IconAlertOctagon = defineIcon("alert-octagon", AlertDiamondIcon);
 export const IconAlertTriangle = defineIcon("alert-triangle", Alert02Icon);
 export const IconAlertTriangleFilled = defineIcon(
