@@ -1,0 +1,144 @@
+import { useMemo, useState } from "react";
+import { View } from "react-native";
+import type { BotOrder } from "../api/generated/model";
+import { IconButton } from "../components";
+import { IconFolderPlus, IconPlus } from "../icons";
+import type { RowBot } from "./bot-row";
+import { BotsList } from "./bots-list";
+import { GroupSheet, type GroupSheetFor } from "./group-sheet";
+import { arranged, groupsSortable, orderRows, topUnits } from "./rail-order";
+
+/**
+ * The Bots tab in the development gallery: the screen's own list (BotsList, from orderRows), never rows put together by
+ * hand, so the sample draws what the screen draws: a grip on every row, a group's heading, the rule after a group,
+ * a folded group with its count, a pinned Bot and one that needs the person. Above it, the two header buttons that
+ * stand in for the screen's native header: the folder opens New group; a group's options open Edit group.
+ */
+const SAMPLE_ORDER: BotOrder = {
+  entries: [
+    { kind: "bot", bot: { botId: "research", pinned: true, placed: true } },
+    {
+      kind: "group",
+      group: {
+        id: "grp_product",
+        name: "Product team",
+        folded: false,
+        bots: [
+          { botId: "analyst", pinned: false, placed: true },
+          { botId: "editor", pinned: false, placed: true },
+        ],
+        createdAt: "2026-12-20T09:00:00Z",
+        updatedAt: "2026-12-20T09:00:00Z",
+      },
+    },
+    { kind: "bot", bot: { botId: "writer", pinned: false, placed: true } },
+    {
+      kind: "group",
+      group: {
+        id: "grp_legal",
+        name: "Légal & compliance",
+        folded: true,
+        bots: [
+          { botId: "contracts", pinned: false, placed: true },
+          { botId: "privacy", pinned: false, placed: true },
+          { botId: "policy", pinned: false, placed: true },
+        ],
+        createdAt: "2026-12-21T09:00:00Z",
+        updatedAt: "2026-12-21T09:00:00Z",
+      },
+    },
+  ],
+};
+
+const SAMPLE_BOTS: RowBot[] = [
+  {
+    id: "research",
+    name: "Research",
+    title: "Finds things out and writes them up",
+  },
+  {
+    id: "analyst",
+    name: "Analyst",
+    title: "Reads the numbers",
+    avatarSeed: "analyst",
+  },
+  { id: "editor", name: "Editor", title: "Tightens every draft" },
+  { id: "writer", name: "Writer", title: "" },
+  { id: "contracts", name: "Contracts", title: "Reads the fine print" },
+  { id: "privacy", name: "Privacy", title: "Keeps data where it belongs" },
+  { id: "policy", name: "Policy", title: "Knows the rules" },
+];
+
+/** The list's height in the gallery: its rows, its top inset and its bottom room. */
+const SAMPLE_HEIGHT = 460;
+
+export function BotsTabGallery() {
+  const [order, setOrder] = useState(SAMPLE_ORDER);
+  const [sheet, setSheet] = useState<GroupSheetFor | null>(null);
+  const bots = useMemo(
+    () => new Map(SAMPLE_BOTS.map((bot) => [bot.id, bot])),
+    [],
+  );
+  const rows = orderRows(
+    order,
+    SAMPLE_BOTS.map((bot) => bot.id),
+  );
+  const units = topUnits(order);
+  const none = async () => null;
+  return (
+    <View className="-mx-4">
+      <View className="flex-row justify-end gap-1 px-2 pb-1">
+        <IconButton
+          icon={IconFolderPlus}
+          label="New group"
+          onPress={() => setSheet({ kind: "new", botIds: [] })}
+        />
+        <IconButton icon={IconPlus} label="New Bot" />
+      </View>
+      <View style={{ height: SAMPLE_HEIGHT }}>
+        <BotsList
+          rows={rows}
+          bots={bots}
+          needsYou={(botId) => botId === "analyst"}
+          sortable
+          groupsSortable={groupsSortable(order)}
+          refreshing={false}
+          onRefresh={() => {}}
+          onOpen={() => {}}
+          onChat={() => {}}
+          onToggleGroup={(group) =>
+            setOrder({
+              entries: order.entries.map((entry) =>
+                entry.group?.id === group.id
+                  ? { ...entry, group: { ...group, folded: !group.folded } }
+                  : entry,
+              ),
+            })
+          }
+          onGroupChoice={(group, choice) => {
+            if (choice === "edit") setSheet({ kind: "edit", group });
+          }}
+          canMoveGroup={(groupId, direction) => {
+            const i = units.findIndex(
+              (unit) => unit.kind === "group" && unit.id === groupId,
+            );
+            return i >= 0 && units[i + direction] !== undefined;
+          }}
+          onDropBot={() => {}}
+          onDropGroup={() => {}}
+        />
+      </View>
+      <GroupSheet
+        open={sheet}
+        order={order}
+        bots={arranged(order).flatMap((id) => {
+          const bot = bots.get(id);
+          return bot ? [bot] : [];
+        })}
+        onClose={() => setSheet(null)}
+        onCreate={none}
+        onEdit={none}
+      />
+    </View>
+  );
+}

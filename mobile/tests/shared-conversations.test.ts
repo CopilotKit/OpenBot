@@ -21,7 +21,6 @@ import {
   botLineNote,
   emptyLine,
   membershipRuns,
-  membershipSaid,
   mentionQuery,
   namedIn,
   sharedFailureSaid,
@@ -30,6 +29,7 @@ import {
   waitingOnSaid,
   withMention,
 } from "../src/shared-conversation/words";
+import { membershipSaid } from "../src/shared-copy/membership-words";
 
 const system = (
   id: string,
@@ -218,7 +218,7 @@ describe("membership lines", () => {
     );
   });
 
-  // The same cases, and the same words, as the web app's app/tests/shared-membership-lines.test.ts.
+  // The same cases, and the same words, as shared/membership-words.test.ts, read from the phone's own messages.
   test("a hand-over says who made whom the owner, naming the reader you, and stands alone", () => {
     const runs = membershipRuns([
       system(

@@ -35,9 +35,12 @@ import {
 import {
   conversationCalled,
   leaveConfirmation,
+  makeOwnerConfirmation,
   memberStatus,
+  ownerNowSaid,
   peopleInOrder,
   personLine,
+  personRows,
   removeBotConfirmation,
   removePersonConfirmation,
   selectedCount,
@@ -306,10 +309,69 @@ describe("the People sheet asks first, in the design's words", () => {
     expect(personLine(people[1] as never, "pending")).toBe(
       "Hasn't signed in yet",
     );
-    expect(personLine(people[0] as never, "member")).toBe(
-      "Started this conversation",
-    );
+    // The owner, as the web app's new People panel says it: still true once it is handed over, as "started it" isn't.
+    expect(personLine(people[0] as never, "member")).toBe("Owner");
     expect(personLine(people[1] as never, "member")).toBeUndefined();
+  });
+
+  test("Make owner is offered by the owner only, on somebody else who has signed in and can post, and asks first in the web app's words", () => {
+    // The sheet's rows decide by the rule both apps share (shared/people-actions.ts `rowOffers`).
+    const person = (
+      id: string,
+      more: { creator?: boolean; access?: string; status?: string } = {},
+    ) =>
+      ({
+        kind: "person",
+        id,
+        name: id,
+        email: `${id}@example.com`,
+        creator: more.creator ?? false,
+        ...(more.access ? { access: more.access } : {}),
+        ...(more.status ? { status: more.status } : {}),
+      }) as unknown as ConversationMember;
+    const offersOn = (
+      grace: ConversationMember,
+      me: string,
+      busy: readonly string[] = [],
+    ) =>
+      personRows([person("p_ada", { creator: true }), grace], {
+        me,
+        busy: new Set(busy),
+        offered: true,
+      }).find((row) => row.person.userId === "p_grace")?.makeOwner;
+    expect(offersOn(person("p_grace"), "p_ada")).toBe(true);
+    expect(offersOn(person("p_grace", { access: "read_reply" }), "p_ada")).toBe(
+      true,
+    );
+    // Not the owner; pending; read only, or an access the app doesn't know; a write out on the row.
+    expect(offersOn(person("p_grace"), "p_grace")).toBe(false);
+    expect(offersOn(person("p_grace", { status: "pending" }), "p_ada")).toBe(
+      false,
+    );
+    expect(offersOn(person("p_grace", { access: "read" }), "p_ada")).toBe(
+      false,
+    );
+    expect(offersOn(person("p_grace", { access: "comment" }), "p_ada")).toBe(
+      false,
+    );
+    expect(offersOn(person("p_grace"), "p_ada", ["p_grace"])).toBe(false);
+    // Never on the owner's own row, and the owner can't leave while Grace is in it.
+    const own = personRows(
+      [person("p_ada", { creator: true }), person("p_grace")],
+      {
+        me: "p_ada",
+        busy: new Set(),
+        offered: true,
+      },
+    ).find((row) => row.self);
+    expect(own?.makeOwner).toBe(false);
+    expect(own?.action).toBeNull();
+    expect(makeOwnerConfirmation("Grace Hopper")).toEqual({
+      title: "Make Grace Hopper the owner?",
+      body: "They'll decide who is in this conversation, and you'll be able to leave it.",
+      action: "Make owner",
+    });
+    expect(ownerNowSaid("Grace Hopper")).toBe("Grace Hopper is the owner now.");
   });
 
   test("tapping a Bot on the sheet starts a message to it, once", () => {

@@ -47,6 +47,10 @@
  * - feature-gates.ts: shared/feature-gates.ts, word for word, so a feature this OpenBot doesn't have set up
  *   reads on the phone as it does in the web app ("Slack isn't available on this OpenBot yet."), never sending
  *   anybody to an admin who can't turn it on. The phone kept its own sentence, which did.
+ * - membership-words.ts: shared/membership-words.ts, word for word, so a shared conversation's membership lines
+ *   ("You added Grace and Lin", "Lin left", "Ada made Grace the owner", "Ada took over this conversation") read on
+ *   the phone as they do in the web app.
+ *   Each app kept its own copy of these words, and the two drifted.
  * - new-conversation-words.ts: shared/new-conversation-words.ts, word for word, so New chat's note on a shared
  *   conversation and its started-from line read on the phone as in the web app. The phone kept its own copy of the
  *   note, which went stale the day the web's changed.
@@ -88,6 +92,7 @@ export const COPIED = [
   "approval-outcomes.ts",
   "approval-settings-words.ts",
   "feature-gates.ts",
+  "membership-words.ts",
   "new-conversation-words.ts",
   "outside-steps.ts",
   "people-actions.ts",

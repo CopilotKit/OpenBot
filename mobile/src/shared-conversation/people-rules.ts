@@ -2,13 +2,18 @@
  * Who is in a shared conversation, who may take whom out, who may be added, and what New chat sends to start one: the
  * web app's rules and words (app/src/components/channels/group-people.tsx, invite-field.tsx, to-field.tsx,
  * compose-state.ts, app/src/lib/groups.ts, app/src/routes/_authed/_app/channel/new.tsx), kept apart from the screens so
- * a test holds them without a phone. It imports types, and New chat's words from shared/ (the phone's copy).
+ * a test holds them without a phone. Who may do what to whom is the rule both apps share (shared/people-actions.ts),
+ * and New chat's words are shared/'s too (the phone's copies).
  */
 import type {
   ConversationMember,
   CreateConversationRequest,
   OrganizationMember,
 } from "../api/generated/model";
+import {
+  type PersonInConversation,
+  rowOffers,
+} from "../shared-copy/people-actions";
 
 /** The People sheet's title and the line under it, the web app's dialog's. */
 export const PEOPLE_TITLE = "People in this conversation";
@@ -99,17 +104,37 @@ export function iStarted(
   return people.some((person) => person.creator && person.userId === me);
 }
 
+/** A person as the shared people rule reads them (shared/people-actions.ts). */
+export function inConversation(
+  person: PersonInIt,
+  more: { pending?: boolean; access?: string } = {},
+): PersonInConversation {
+  return {
+    id: person.userId,
+    owner: person.creator,
+    pending: more.pending ?? false,
+    ...(more.access === undefined ? {} : { access: more.access }),
+  };
+}
+
 /**
- * What a person's row offers: Leave on the reader's own row, unless they started it (the server keeps the starter
- * while others are in it); Remove on anyone else's, for the starter only; nothing while they are still being added.
+ * What a person's row offers, decided by the rule both apps share (`rowOffers`, shared/people-actions.ts): Leave on
+ * the reader's own row, except the owner's while anybody else is in it; Remove on anyone else's, for the owner only.
+ * Nothing while they are still being added.
  */
 export function personAction(
   person: PersonInIt,
-  who: { me: string | undefined; iCreated: boolean; joining: boolean },
+  people: readonly PersonInIt[],
+  who: { me: string | undefined; joining: boolean },
 ): "Leave" | "Remove" | null {
   if (who.joining) return null;
-  if (person.userId === who.me) return person.creator ? null : "Leave";
-  return who.iCreated ? "Remove" : null;
+  const offers = rowOffers(
+    inConversation(person),
+    people.map((one) => inConversation(one)),
+    who.me,
+  );
+  if (offers.leave) return "Leave";
+  return offers.remove ? "Remove" : null;
 }
 
 /**

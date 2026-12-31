@@ -17,20 +17,18 @@ import { PushRow, usePushSwitch } from "../push-switch";
 import { useAnswering } from "../task-cards";
 import { usePull } from "../use-pull";
 import { useRedesign } from "../use-redesign";
+import { useRedesignColors } from "../use-redesign-colors";
 import {
-  bySpeed,
   canDismiss,
-  EMPTY_TAB,
-  entriesIn,
   historyGroups,
   INBOX_TABS,
   type InboxEntry,
   type InboxTab,
   isTarget,
   placeOf,
-  SPEED_TITLES,
   TARGET_FAILED,
   TARGET_GONE,
+  tabLines,
   tabTotal,
 } from "./inbox-model";
 import { InboxRow } from "./inbox-row";
@@ -135,36 +133,10 @@ export function InboxScreen() {
       entry: one,
       ...(view ? { view } : {}),
     });
-    const out: Row[] = [];
-    if (tab === "review") {
-      for (const group of bySpeed(entriesIn(inbox.entries, "review")))
-        out.push(
-          {
-            kind: "subhead",
-            key: `h:${group.speed}`,
-            text: SPEED_TITLES[group.speed],
-            now: group.speed === "now",
-          },
-          ...group.entries.map((one) => entry(one)),
-        );
-      if (!out.length && inbox.loaded)
-        out.push({ kind: "empty", key: "empty", text: EMPTY_TAB.review });
-      const later = entriesIn(inbox.entries, "later");
-      if (later.length)
-        out.push(
-          {
-            kind: "subhead",
-            key: "h:later",
-            text: `Later · ${inbox.counts?.later ?? later.length}`,
-          },
-          ...later.map((one) => entry(one)),
-        );
-    } else {
-      const here = entriesIn(inbox.entries, tab);
-      out.push(...here.map((one) => entry(one)));
-      if (!here.length && inbox.loaded)
-        out.push({ kind: "empty", key: "empty", text: EMPTY_TAB[tab] });
-    }
+    const out: Row[] = tabLines(inbox.entries, tab, {
+      loaded: inbox.loaded,
+      laterCount: inbox.counts?.later,
+    });
     if (inbox.more) out.push({ kind: "more", key: "more" });
     if (tab === "done")
       for (const view of ["done", "dismissed"] as const) {
@@ -438,8 +410,9 @@ export function InboxScreen() {
 }
 
 /**
- * The three tabs, as the design draws them on a phone: words at 13, spaced, the one chosen underlined (2), For review
- * with its count in a small pill. Tabs to a screen reader, each with whether it is chosen.
+ * The three tabs, as the design draws them on a phone: across the full width, each growing to share what's left and
+ * its words centred (the design's `flex:auto`), 18 apart, words at 13, the one chosen underlined (2), For review with
+ * its count in a small muted pill. Tabs to a screen reader, each with whether it is chosen.
  */
 export function Tabs({
   tab,
@@ -453,7 +426,7 @@ export function Tabs({
   return (
     <View
       accessibilityRole="tablist"
-      className="flex-row gap-5 border-b border-border px-4"
+      className="mx-[18px] flex-row gap-[18px] border-b border-border"
     >
       {INBOX_TABS.map(({ tab: one, label }) => {
         const chosen = one === tab;
@@ -466,7 +439,7 @@ export function Tabs({
             accessibilityLabel={count ? `${label}, ${count}` : label}
             onPress={() => onChange(one)}
             className={cn(
-              "min-h-11 flex-row items-center gap-1.5 border-b-2",
+              "min-h-11 grow flex-row items-center justify-center gap-[5px] border-b-2",
               chosen ? "border-foreground" : "border-transparent",
             )}
           >
@@ -480,7 +453,10 @@ export function Tabs({
             </Text>
             {count ? (
               <View className="min-w-[17px] items-center rounded-full bg-fill px-1">
-                <Text className="text-[11px] leading-[17px]">
+                <Text
+                  tone="muted"
+                  className="font-medium text-[11px] leading-[17px]"
+                >
                   {count > 99 ? "99+" : count}
                 </Text>
               </View>
@@ -492,20 +468,26 @@ export function Tabs({
   );
 }
 
-/** A subhead in the list (Now, Today, Later, a day): 13, quiet; Now with its warning dot. */
-function Subhead({
+/**
+ * A subhead in the list (Now, Today, Later, a day): 13, quiet, in line with the rows' orbs (18 in), 16 above and 2
+ * below as the design spaces it; Now with its 6-point dot.
+ */
+export function Subhead({
   text,
   now = false,
 }: {
   text: string;
   now?: boolean | undefined;
 }) {
+  // The design's subhead colour where the new design's colours are; else the scheme's muted.
+  const muted = useRedesignColors()?.["muted-foreground"];
   return (
-    <View className="mx-4 mt-4 mb-1 flex-row items-center gap-1.5">
+    <View className="mx-[18px] mt-4 mb-0.5 min-h-5 flex-row items-center gap-2">
       {now ? <View className="size-1.5 rounded-full bg-warning" /> : null}
       <Text
         accessibilityRole="header"
-        className="font-medium text-[13px] text-muted"
+        style={muted ? { color: muted } : undefined}
+        className={cn("font-medium text-[13px]", !muted && "text-muted")}
       >
         {text}
       </Text>
