@@ -1,5 +1,6 @@
 import { PHONE } from "@openbot/tokens/redesign";
 import {
+  type FocusEvent,
   type RefObject,
   useCallback,
   useEffect,
@@ -47,7 +48,13 @@ export type ReadingHeader = {
   /** Show the header now. */
   show: () => void;
   /** For the element that holds the header and the transcript. */
-  layerProps: { "data-phone-reading-layer": ""; "data-reading"?: "" };
+  layerProps: {
+    "data-phone-reading-layer": "";
+    "data-reading"?: "";
+    /** React's focus bubbles: any text field in the layer taking the focus shows the header. */
+    onFocus: (event: FocusEvent<HTMLElement>) => void;
+    onSubmitCapture: () => void;
+  };
   /** For the header itself. */
   headerProps: {
     "data-phone-header": "";
@@ -146,23 +153,14 @@ export function useReadingHeader(
       s.travel = 0;
       setReading(next);
     };
-    // The message box taking the focus, and a message sent, bring the header back.
-    const layer = scroller.parentElement;
-    const onFocusIn = (event: FocusEvent) => {
-      if (typesWithKeyboard(event.target as Element)) show();
-    };
     scroller.addEventListener("wheel", engage, { passive: true });
     scroller.addEventListener("touchmove", engage, { passive: true });
     scroller.addEventListener("scroll", onScroll, { passive: true });
-    layer?.addEventListener("focusin", onFocusIn);
-    layer?.addEventListener("submit", show, true);
     win.addEventListener("resize", show, { passive: true });
     return () => {
       scroller.removeEventListener("wheel", engage);
       scroller.removeEventListener("touchmove", engage);
       scroller.removeEventListener("scroll", onScroll);
-      layer?.removeEventListener("focusin", onFocusIn);
-      layer?.removeEventListener("submit", show, true);
       win.removeEventListener("resize", show);
     };
   }, [scrollerRef, enabled, show]);
@@ -175,12 +173,24 @@ export function useReadingHeader(
   const headerRef = useCallback((element: HTMLElement | null) => {
     header.current = element;
   }, []);
+  // Anywhere in the layer (the message box sits outside the transcript's own parent on some
+  // screens), a text field taking the focus, or a message sent, brings the header back.
+  const onLayerFocus = useCallback(
+    (event: FocusEvent<HTMLElement>) => {
+      if (typesWithKeyboard(event.target)) show();
+    },
+    [show],
+  );
+  const onLayerSubmit = useCallback(() => show(), [show]);
+  const layer = {
+    "data-phone-reading-layer": "",
+    onFocus: onLayerFocus,
+    onSubmitCapture: onLayerSubmit,
+  } as const;
   return {
     reading,
     show,
-    layerProps: reading
-      ? { "data-phone-reading-layer": "", "data-reading": "" }
-      : { "data-phone-reading-layer": "" },
+    layerProps: reading ? { ...layer, "data-reading": "" } : layer,
     headerProps: {
       "data-phone-header": "",
       onFocus: onHeaderFocus,

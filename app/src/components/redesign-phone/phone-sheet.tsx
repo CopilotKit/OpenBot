@@ -8,6 +8,16 @@ import {
   useEffect,
   useRef,
 } from "react";
+import {
+  PULL_SPEED_FRESH_MS,
+  PULL_SPRING,
+  pullCloses,
+  pullLimit,
+  pullShade,
+  pullSpringSpeed,
+  pullStart,
+  pullStrays,
+} from "@/lib/phone/sheet-pull";
 import { suppressRelease } from "@/lib/phone/suppress-release";
 import { cn } from "@/lib/utils";
 
@@ -30,26 +40,12 @@ import { cn } from "@/lib/utils";
  *   catches it on the way.
  */
 
-/** How far a pull must go to close a sheet this tall (px). */
-export function pullLimit(height: number): number {
-  return Math.min(122, Math.max(60, height * 0.29));
-}
-
-/** The backdrop's strength at this pull. */
-export function pullShade(position: number, limit: number): number {
-  return Math.min(1, Math.max(0.1, 1 - (position / limit) * 0.45));
-}
-
-/** Whether a pull let go here, at this speed (px/s, down is positive), closes the sheet. */
-export function pullCloses(
-  position: number,
-  limit: number,
-  speed: number,
-): boolean {
-  return (position >= limit || (position > 36 && speed > 640)) && speed > -480;
-}
-
-export const PULL_SPRING = { stiffness: 750, damping: 52, mass: 0.86 };
+export {
+  PULL_SPRING,
+  pullCloses,
+  pullLimit,
+  pullShade,
+} from "@/lib/phone/sheet-pull";
 
 export type PhoneSheetProps = {
   open: boolean;
@@ -153,7 +149,7 @@ export function PhoneSheet({
         const run = animate(from, 0, {
           type: "spring",
           ...PULL_SPRING,
-          velocity: Math.min(320, Math.max(-900, velocity)),
+          velocity: pullSpringSpeed(velocity),
           onUpdate: (value) => {
             if (value < 0.5) return;
             place(value, limit);
@@ -171,7 +167,11 @@ export function PhoneSheet({
           return;
         }
         if (ev?.type === "pointerup") suppressRelease(true);
-        if (ev?.type !== "pointerup" || ev.timeStamp - time > 95) speed = 0;
+        if (
+          ev?.type !== "pointerup" ||
+          ev.timeStamp - time > PULL_SPEED_FRESH_MS
+        )
+          speed = 0;
         const done =
           ev?.type === "pointerup" && pullCloses(position, limit, speed);
         if (done) {
@@ -187,14 +187,14 @@ export function PhoneSheet({
         const d = ev.clientY - y;
         const other = Math.abs(ev.clientX - x);
         if (!active) {
-          if ((other > 8 && other > Math.abs(d)) || (d < -7 && !initial))
-            return finish();
-          if (Math.abs(d) < 7 || Math.abs(d) < other * 1.35) return;
+          const start = pullStart(d, other, initial !== 0);
+          if (start === "cancel") return finish();
+          if (start === "wait") return;
           active = true;
           el.setAttribute("data-pulling", "");
           backdrop.current?.setAttribute("data-pulling", "");
         }
-        if (other > Math.max(72, d)) return finish();
+        if (pullStrays(d, other)) return finish();
         const dt = ev.timeStamp - time;
         if (dt > 0) {
           speed = (1000 * (d - last)) / dt;
