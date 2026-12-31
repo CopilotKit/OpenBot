@@ -9,6 +9,12 @@
  * utility classes on the buttons and switches inside.
  */
 
+/* The design's alert colour (a warning line, Delete), in this one place. Until the new design has a
+   token for it, the destructive colour stands in. */
+:root[data-redesign] {
+  --plan-alert: var(--destructive);
+}
+
 /* ---------- Tabs (.wTabs) ---------- */
 
 :root[data-redesign] .plan-tabs {
@@ -131,7 +137,7 @@
 
 /* A deleted conversation, or a last run that couldn't finish: the line to stop for. */
 :root[data-redesign] .plan-record[data-plan-warning] .plan-row-words > em {
-  color: var(--destructive);
+  color: var(--plan-alert);
 }
 
 /* ---------- Group headings (.subhead, and .pLine with an action) ---------- */
@@ -267,7 +273,7 @@
 
 :root[data-redesign] .plan-act-error,
 :root[data-redesign] .plan-reason[role="alert"] {
-  color: var(--destructive);
+  color: var(--plan-alert);
 }
 
 /* What opens under a row (.pTaskAnswer). */
@@ -435,15 +441,116 @@
   height: 15px;
 }
 
+/* ---------- The head's buttons, and what they open (.planHelp, Give a task) ---------- */
+
+/* The panel's head lays its buttons out; this wrapper only groups them. */
+:root[data-redesign] .plan-head-actions {
+  display: contents;
+}
+
+:root[data-redesign] .plan-about [data-slot="dialog-description"] {
+  font-size: 14px;
+  line-height: 1.58;
+  color: var(--foreground);
+}
+
+:root[data-redesign] .plan-about blockquote {
+  margin: 16px 0;
+  padding: 10px 12px;
+  border-radius: var(--radius-md);
+  background: var(--accent);
+  font-size: 13px;
+  line-height: 1.58;
+  color: var(--muted-foreground);
+}
+
+:root[data-redesign] .plan-about .plan-add {
+  min-height: 38px;
+  margin: 0;
+  padding-inline: 12px;
+}
+
+:root[data-redesign] .plan-about-docs {
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+  margin-right: auto;
+  font-size: 13px;
+  color: var(--muted-foreground);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+:root[data-redesign] .plan-about-docs > svg {
+  width: 14px;
+  height: 14px;
+}
+
+:root[data-redesign] .plan-give-label {
+  display: block;
+  margin: 12px 0 6px;
+  font-size: 13px;
+  font-weight: 510;
+}
+
+:root[data-redesign] .plan-give-field {
+  display: block;
+  width: 100%;
+  padding: 8px 10px;
+  border: 1px solid var(--input);
+  border-radius: var(--radius-md);
+  background: transparent;
+  font-size: 14px;
+  line-height: 1.5;
+  resize: vertical;
+}
+
+:root[data-redesign] .plan-give-field:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 0;
+}
+
+:root[data-redesign] .plan-give [data-slot="dialog-footer"] {
+  margin-top: 14px;
+}
+
+/* A goal's progress strip (.pProgressStrip): 3px under its line, the rule's colour, filled in the
+   design's hero colour. No token reaches the hero colour yet, so the fill is the ink until one does,
+   and the corner is the design's 3px rather than the strip's own 2px. */
+:root[data-redesign] .plan-meter {
+  display: block;
+  width: 100%;
+  height: 3px;
+  margin: 9px 0 3px;
+  overflow: hidden;
+  border-radius: var(--radius-sm);
+  background: var(--border);
+}
+
+:root[data-redesign] .plan-meter > i {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--primary);
+}
+
+:root[data-redesign] .plan-progress {
+  margin: 0 10px;
+}
+
+:root[data-redesign] .plan-progress > .plan-intro {
+  margin-inline: 0;
+}
+
 /* Delete, after the list: an act with no border, in the colour of what can't be undone. */
 :root[data-redesign] .plan-delete {
   padding-inline: 10px;
   border: 0;
-  color: var(--destructive);
+  color: var(--plan-alert);
 }
 
 :root[data-redesign] .plan-delete:hover {
-  color: var(--destructive);
+  color: var(--plan-alert);
 }
 
 /* ---------- Routines for all Bots ---------- */

@@ -3,9 +3,13 @@ import type { Goal, Routine, TaskListEntry } from "@/lib/api/generated/model";
 import { botTaskGroups, rowAnswer } from "@/lib/planning/bot-tasks";
 import {
   activeGoals,
+  goalMeasure,
+  measureFilled,
+  measureLine,
   planRecords,
   recordFact,
   recordWarns,
+  showsMeasure,
 } from "@/lib/planning/records";
 import { scheduleWords } from "@/lib/routines/words";
 
@@ -186,4 +190,53 @@ test("a routine's or a goal's row says the first fact worth knowing", () => {
     scheduleWords(routine({ id: "starts", goalId: "goal" }), "UTC"),
   );
   expect(activeGoals(rows)).toBe(1);
+});
+
+test("a goal draws its numbers and a bar only when the server sends them and it is active", () => {
+  const withMeasure = (measure: unknown, over: Partial<Goal> = {}) =>
+    ({ ...goal({ id: "g", ...over }), measure }) as Goal;
+  const row = (one: Goal) => {
+    const [first] = planRecords({ routines: [], goals: [one] });
+    if (!first) throw new Error("no row");
+    return first;
+  };
+  // An older server sends no measure: no bar, and the row keeps its words.
+  expect(goalMeasure(goal({ id: "g" }))).toBeNull();
+  expect(showsMeasure(row(goal({ id: "g" })))).toBeNull();
+  // A count, with the Bot's unit, and how full its bar is.
+  const count = goalMeasure(
+    withMeasure({ current: 4400, target: 5000, unit: "signups" }),
+  );
+  expect(count).toEqual({ current: 4400, target: 5000, unit: "signups" });
+  if (!count) throw new Error("no measure");
+  expect(measureLine(count, "en-US")).toBe("4,400 of 5,000 signups");
+  expect(measureFilled(count)).toBe(88);
+  // A rate says its target; a bare count says only its numbers.
+  const rate = goalMeasure(
+    withMeasure({ current: 14.2, target: 16, unit: "%" }),
+  );
+  if (!rate) throw new Error("no measure");
+  expect(measureLine(rate, "en-US")).toBe("14.2% · Target 16%");
+  const bare = goalMeasure(withMeasure({ current: 3, target: 10, unit: null }));
+  if (!bare) throw new Error("no measure");
+  expect(measureLine(bare, "en-US")).toBe("3 of 10");
+  // Past the target the bar is full, never wider.
+  const past = goalMeasure(withMeasure({ current: 7, target: 5, unit: null }));
+  if (!past) throw new Error("no measure");
+  expect(measureFilled(past)).toBe(100);
+  // Numbers that can't be drawn are no measure.
+  expect(
+    goalMeasure(withMeasure({ current: 1, target: 0, unit: null })),
+  ).toBeNull();
+  expect(goalMeasure(withMeasure({ current: "1", target: 5 }))).toBeNull();
+  // Only an active goal with nothing else to say draws its bar.
+  const numbers = { current: 1, target: 2, unit: null };
+  expect(showsMeasure(row(withMeasure(numbers)))).not.toBeNull();
+  expect(
+    showsMeasure(row(withMeasure(numbers, { status: "completed" }))),
+  ).toBeNull();
+  expect(
+    showsMeasure(row(withMeasure(numbers, { status: "paused" }))),
+  ).toBeNull();
+  expect(showsMeasure(row(withMeasure(numbers, { running: true })))).toBeNull();
 });

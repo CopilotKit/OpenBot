@@ -183,7 +183,9 @@ const GOALS = [
     instruction: "Grow monthly signups to 5,000.",
     successCriteria: "5,000 signups in a calendar month.",
     status: "active",
-    progress: "4,400 of 5,000 signups",
+    progress: "Up 12% on last month",
+    // As a newer server sends it beside the Bot's words (an older one leaves it out).
+    measure: { current: 4400, target: 5000, unit: "signups" },
     lastResult: null,
     running: false,
     subscriptions: [],

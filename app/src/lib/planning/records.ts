@@ -97,6 +97,56 @@ export function recordWarns(record: PlanRecord): boolean {
   );
 }
 
+/**
+ * A goal's progress as numbers: how far it is (`current`) toward what counts as success (`target`),
+ * in the unit the Bot gave ("%", "signups"; none for a bare count). The goal's `measure`, which a
+ * newer server sends beside `progress` (that stays the Bot's words) and an older one leaves out. A
+ * goal without it, or with numbers that can't be drawn, has no measure: its row says its words and
+ * draws no bar.
+ */
+export type GoalMeasure = {
+  current: number;
+  target: number;
+  unit: string | null;
+};
+
+export function goalMeasure(goal: ResponsibilityRecord): GoalMeasure | null {
+  // Read as unknown: an older server leaves it out, and the app must not trust its shape blindly.
+  const sent: unknown = (goal as { measure?: unknown }).measure;
+  if (!sent || typeof sent !== "object") return null;
+  const { current, target, unit } = sent as Record<string, unknown>;
+  if (typeof current !== "number" || !Number.isFinite(current)) return null;
+  if (typeof target !== "number" || !Number.isFinite(target) || target <= 0)
+    return null;
+  const named = typeof unit === "string" && unit.trim() ? unit.trim() : null;
+  return { current, target, unit: named };
+}
+
+/** How full its bar is, 0 to 100. */
+export function measureFilled(measure: GoalMeasure): number {
+  return Math.max(0, Math.min(100, (measure.current * 100) / measure.target));
+}
+
+/** "14.2% · Target 16%" for a rate; "4,400 of 5,000 signups" for anything counted. */
+export function measureLine(measure: GoalMeasure, locale?: string): string {
+  const number = (value: number) => value.toLocaleString(locale);
+  if (measure.unit === "%")
+    return `${number(measure.current)}% · Target ${number(measure.target)}%`;
+  const counted = `${number(measure.current)} of ${number(measure.target)}`;
+  return measure.unit ? `${counted} ${measure.unit}` : counted;
+}
+
+/**
+ * Whether a goal's row draws its progress: it has a measure and is active, and nothing it says first
+ * (running, completed, paused, a deleted conversation, a last run that couldn't finish) stands in the
+ * way, as the design draws it only for an active goal with nothing else to say.
+ */
+export function showsMeasure(record: PlanRecord): GoalMeasure | null {
+  if (record.kind !== "goal") return null;
+  if (recordMark(record) !== "goal" || recordWarns(record)) return null;
+  return goalMeasure(record.goal);
+}
+
 /** The mark a row starts with. */
 export type RecordMark = "running" | "done" | "paused" | "goal" | "routine";
 

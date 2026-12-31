@@ -43,6 +43,20 @@ export function RowWords({
   );
 }
 
+/**
+ * A goal's progress as a thin bar under its line (the design's progress strip). It sits inside the
+ * row's button, whose name already says the numbers (the line above it), so the bar is a picture of
+ * them and hidden from assistive technology, as the design's is. `data-filled` carries how full it is.
+ */
+export function GoalMeter({ filled }: { /** 0 to 100. */ filled: number }) {
+  const shown = Math.round(filled * 10) / 10;
+  return (
+    <span aria-hidden className="plan-meter" data-filled={shown}>
+      <i style={{ width: `${shown}%` }} />
+    </span>
+  );
+}
+
 /** The chevron at a row's end: it opens something. */
 export function RowChevron() {
   return <IconChevronRight aria-hidden className="plan-row-end" />;

@@ -43,6 +43,9 @@ const TASK_LIST = {
   task: { padTop: 2, padBottom: 9, aboveRow: 212 - 210 },
 };
 
+/** geometry.js, scene `goals`, desktop-light: a goal's row with its progress strip, 75.3px tall. */
+const GOALS_ROW_H = 75.3;
+
 async function bundle(): Promise<string> {
   const built = await browserBuild({
     entrypoints: [join(import.meta.dir, "planning-panel.fixture.tsx")],
@@ -399,6 +402,15 @@ describe.skipIf(!asked)("a Bot's plan in the side panel", () => {
         );
         await panel.locator("#plan-goal-goal_signups").waitFor();
         await style(page);
+        // A goal with numbers draws the design's progress strip under them, filled as far as it is:
+        // 4,400 of 5,000 is 88%, and the row is the design's 75.3px (scene `goals`).
+        await expectSettled(() =>
+          panel
+            .locator("#plan-goal-goal_signups .plan-meter")
+            .getAttribute("data-filled"),
+        ).toBe("88");
+        const goalRow = await measure(page, "#plan-goal-goal_signups");
+        near(goalRow.h, GOALS_ROW_H);
         await save(page, `goals-desktop-light-${engine}`);
       } finally {
         await page.close();

@@ -31,6 +31,9 @@ import { stopIfReadOnly } from "@/lib/licence/read-only";
 import { failureSaid, loadFailure } from "@/lib/load-failure";
 import { stopIfNeedsCard } from "@/lib/plan/queries";
 import {
+  goalMeasure,
+  measureFilled,
+  measureLine,
   type PlanRecord,
   recordFact,
   recordOn,
@@ -53,7 +56,14 @@ import { runSourceLabel } from "@/lib/routines/run-source";
 import { type RunTone, runStatusWords } from "@/lib/routines/words";
 import { queryClient } from "@/query-client";
 import { usePlanRecords } from "./records-view";
-import { AfterList, PlanEmpty, PlanLine, RowChevron, RowWords } from "./rows";
+import {
+  AfterList,
+  GoalMeter,
+  PlanEmpty,
+  PlanLine,
+  RowChevron,
+  RowWords,
+} from "./rows";
 
 /*
  * ONE ROUTINE'S OR GOAL'S VIEW IN THE PANEL: its title, its Bot and its one fact, what it does word for
@@ -110,9 +120,7 @@ export function RecordDetail({
       {record.kind === "goal" && record.goal.successCriteria.trim() ? (
         <p className="plan-intro">Done when {record.goal.successCriteria}</p>
       ) : null}
-      {record.kind === "goal" && record.goal.progress.trim() ? (
-        <p className="plan-intro">{record.goal.progress}</p>
-      ) : null}
+      <GoalProgress record={record} />
       {record.kind === "routine" ? (
         <RoutineActions record={record} title={title} />
       ) : (
@@ -355,6 +363,25 @@ function GoalActions({ record, title }: { record: GoalRow; title: string }) {
   );
 }
 
+/**
+ * A goal's progress: its numbers over a bar where the server sends them (`goalMeasure`), else the
+ * Bot's own words for it, with no bar.
+ */
+function GoalProgress({ record }: { record: PlanRecord }) {
+  if (record.kind !== "goal") return null;
+  const words = record.goal.progress.trim();
+  const measure =
+    record.goal.status === "active" ? goalMeasure(record.goal) : null;
+  if (!measure) return words ? <p className="plan-intro">{words}</p> : null;
+  return (
+    <div className="plan-progress">
+      <p className="plan-intro">{measureLine(measure)}</p>
+      <GoalMeter filled={measureFilled(measure)} />
+      {words ? <p className="plan-intro">{words}</p> : null}
+    </div>
+  );
+}
+
 /** How a run's row starts, by what its status means (`runStatusWords`). */
 const RUN_MARKS: Record<RunTone, typeof IconClock> = {
   queued: IconClock,
@@ -497,7 +524,7 @@ function DeleteRecord({
             </DialogDescription>
           </DialogHeader>
           {remove.error ? (
-            <p className="text-destructive text-sm" role="alert">
+            <p className="plan-reason" role="alert">
               {failureSaid(remove.error)}
             </p>
           ) : null}

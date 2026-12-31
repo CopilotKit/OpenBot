@@ -22,18 +22,22 @@ import { OFF_WHILE_READ_ONLY } from "@/lib/licence/read-only-words";
 import { loadFailure } from "@/lib/load-failure";
 import {
   activeGoals,
+  measureFilled,
+  measureLine,
   type PlanRecord,
   planRecords,
   recordFact,
   recordMark,
   recordTitle,
   recordWarns,
+  showsMeasure,
 } from "@/lib/planning/records";
 import { responsibilitiesQueryOptions } from "@/lib/responsibilities";
 import { routinesQueryOptions } from "@/lib/routines/queries";
 import { type PlanBot, usePlanPanel } from "./openers";
 import {
   AfterList,
+  GoalMeter,
   PlanEmpty,
   PlanLine,
   PlanRowButton,
@@ -79,16 +83,28 @@ const MARKS = {
 export function RecordRow({
   record,
   chat,
-  line,
+  progress = false,
 }: {
   record: PlanRecord;
   chat: string | null;
-  /** In place of its one fact: a goal's progress, where it has one. */
-  line?: string;
+  /**
+   * In place of an active goal's one fact, its progress: its numbers over a bar where the server
+   * sends them (`goalMeasure`), else the Bot's own words for it, and no bar.
+   */
+  progress?: boolean;
 }) {
   const plan = usePlanPanel();
   const mark = recordMark(record);
   const Mark = MARKS[mark];
+  const measure = progress ? showsMeasure(record) : null;
+  const words =
+    progress &&
+    record.kind === "goal" &&
+    mark === "goal" &&
+    !recordWarns(record)
+      ? record.goal.progress.trim()
+      : "";
+  const line = measure ? measureLine(measure) : words || recordFact(record);
   return (
     <div
       className="plan-record"
@@ -110,10 +126,9 @@ export function RecordRow({
             mark === "running" ? "plan-row-icon animate-spin" : "plan-row-icon"
           }
         />
-        <RowWords
-          meta={line ?? recordFact(record)}
-          title={recordTitle(record)}
-        />
+        <RowWords meta={line} title={recordTitle(record)}>
+          {measure ? <GoalMeter filled={measureFilled(measure)} /> : null}
+        </RowWords>
         <RowChevron />
       </PlanRowButton>
     </div>
@@ -265,15 +280,7 @@ function RecordsBody({
         <RecordRow
           chat={chat}
           key={`${record.kind}:${record.id}`}
-          line={
-            progress &&
-            record.kind === "goal" &&
-            recordMark(record) === "goal" &&
-            !recordWarns(record) &&
-            record.goal.progress.trim()
-              ? record.goal.progress.trim()
-              : undefined
-          }
+          progress={progress}
           record={record}
         />
       ))}

@@ -83,7 +83,10 @@ import { AfterList, PlanEmpty, PlanLine, RowWords } from "./rows";
 const settleList = () =>
   inBackground(queryClient.invalidateQueries({ queryKey: tasksListKeys.all }));
 
-/** Where Inbox goes: everything waiting on the person, from every Bot. */
+/**
+ * Where Inbox goes: everything waiting on the person, from every Bot.
+ * TODO(A5): the new design's Inbox screen, once its route lands; the Tasks list until then.
+ */
 const INBOX = "/chief-of-staff/tasks" as const;
 
 export function TasksView({
