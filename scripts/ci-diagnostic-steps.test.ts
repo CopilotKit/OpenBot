@@ -159,6 +159,8 @@ const REQUIRED: Record<string, string> = {
     "the unsigned PE files it signs",
   ".github/workflows/native-part-publish.yml | runtime-windows | actions/download-artifact native-runtime-signed-pe-${{ github.run_id }}-${{ github.run_attempt }}":
     "the signed PE files the runtime's manifest is written over",
+  ".github/workflows/native-input-build.yml | windows | actions/download-artifact native-windows-pgvector":
+    "the pgvector the Windows input is built with",
   ".github/workflows/native-live.yml | proof | Prepare approved native runtime input":
     "the approved native input the live proof's runtime is built from",
   ".github/workflows/native-part-publish.yml | sign | actions/download-artifact native-runtime-${{ inputs.host_target }}-${{ github.run_id }}-${{ github.run_attempt }}":

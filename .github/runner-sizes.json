@@ -91,6 +91,11 @@
       "why": "Depot's macOS 15 runner, its only size: the same input as runtime-windows-stage, built again with its signed files. Run by hand, rarely.",
       "runs": []
     },
+    "native-input-build.yml:mac": {
+      "cores": 8,
+      "why": "Depot's macOS 27 runner, its only size: PostgreSQL and QEMU are built from source for the native Mac input. Not measured yet: no run so far. Run by hand, rarely.",
+      "runs": []
+    },
     "native-live.yml:proof": {
       "cores": 8,
       "why": "Depot's macOS 27 runner, its only size: the native app's live proof needs Apple silicon and its hypervisor for the managed guest. Run by hand or by label, rarely.",

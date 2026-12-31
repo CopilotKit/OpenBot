@@ -3727,9 +3727,11 @@ paths:
         account. An acceptance applies only to the signed-in account, only
         when that account had withdrawn, and only when the request carries
         the website's own cookie for the acceptance. Send choices one at a
-        time, in the order they were made, and send one again with the same
-        body until it is answered 204: a choice sent twice changes nothing
-        more. The answer is 204 whether or not anything matched, and never
+        time, in the order they were made. Send a withdrawal again with the
+        same body until it is answered 204: one sent twice changes nothing
+        more. Send an acceptance once, when the person makes it, with the new
+        `choiceId` made for it, and never again: one with no `choiceId` does
+        nothing. The answer is 204 whether or not anything matched, and never
         says which. Only the website's own origin may send it: any other
         request, one with no Origin included, is refused with 403, and the
         answer carries CORS headers, with credentials allowed, for the
@@ -3776,8 +3778,9 @@ paths:
         '429':
           description: >-
             More choices than this server takes: ten a minute from one address,
-            or 300 a minute from every address together. Try again after the
-            seconds Retry-After gives.
+            or 300 a minute from every address together. Send a withdrawal
+            again after the seconds Retry-After gives, and never an
+            acceptance.
           headers:
             Retry-After:
               description: Whole seconds to wait before trying again.
@@ -5084,9 +5087,9 @@ components:
           pattern: '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$'
           description: >-
             The random (version 4) UUID the website made for the acceptance
-            this choice is about: the new acceptance, or the one withdrawn.
-            Left out when the website has none. Any other UUID version is
-            refused.
+            this choice is about: the new acceptance, or the one withdrawn. A
+            withdrawal leaves it out when the website has none; an acceptance
+            without it does nothing. Any other UUID version is refused.
     FirstTouch:
       type: object
       description: >-

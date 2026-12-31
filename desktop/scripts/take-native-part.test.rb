@@ -1,0 +1,92 @@
+# take-native-part.rb, run as the script itself through scripts/gh.sh, with a `gh` that answers from
+# files as GitHub's API does. A run with one part for the target is taken; two targets, another
+# target, none, another commit and a run that is not green are refused. No output, passing or
+# refused, holds an artifact's name, the repository or the commit.
+#
+#   ruby desktop/scripts/take-native-part.test.rb   (needs bash, zip and unzip)
+require "digest"
+require "fileutils"
+require "json"
+require "open3"
+require "rbconfig"
+require "tmpdir"
+
+TAKE = File.join(__dir__, "take-native-part.rb")
+MAC = "aarch64-apple-darwin"
+WINDOWS = "x86_64-pc-windows-msvc"
+COMMIT = "c0ffee" * 6 + "beef"
+PRIVATE = ["example-owner", "example-private", "example-secret", COMMIT[0, 12]].freeze
+$failures = 0
+
+def check(name, ok, detail = "")
+    puts "#{ok ? 'PASS' : 'FAIL'} #{name}#{ok ? '' : " -- #{detail.to_s.lines.last(4).join.strip}"}"
+    $failures += 1 unless ok
+end
+
+# The artifacts one build of a part leaves: the part, and the Intelligence part's checksums.
+def built(target, commit: COMMIT, sums: true)
+    files = { "part.json" => JSON.generate("target" => target, "commit" => commit), "part.tar.zst" => "archive of #{target}" }
+    lines = files.map { |name, text| "#{Digest::SHA256.hexdigest(text)}  #{name}\n" }.join
+    artifacts = [["example-secret-part-#{target}-7", files]]
+    artifacts << ["example-secret-part-sha256-#{target}-7", { "part.sha256" => "# commit #{commit} #{target}\n#{lines}" }] if sums
+    artifacts
+end
+
+def take(root, artifacts, part: "intelligence", conclusion: "success")
+    dir = Dir.mktmpdir("run-", root)
+    answers = FileUtils.mkdir_p(File.join(dir, "answers")).first
+    listed = artifacts.each_with_index.map do |(name, files), id|
+        folder = FileUtils.mkdir_p(File.join(dir, id.to_s)).first
+        files.each { |file, text| File.write(File.join(folder, file), text) }
+        zip = File.join(answers, "zip-#{id}")
+        system("zip", "-q", "-j", "#{zip}.zip", *files.keys.map { |file| File.join(folder, file) }, exception: true)
+        File.rename("#{zip}.zip", zip)
+        { "id" => id, "name" => name, "digest" => "sha256:#{Digest::SHA256.file(zip).hexdigest}" }
+    end
+    File.write(File.join(answers, "run"), JSON.generate("event" => "workflow_dispatch", "head_branch" => "main", "conclusion" => conclusion))
+    File.write(File.join(answers, "artifacts"), JSON.generate("artifacts" => listed))
+    gh = File.join(dir, "gh")
+    File.write(gh, <<~SH)
+        #!/bin/bash
+        case "$2" in
+          repos/example-owner/example-private/actions/runs/7) cat "#{answers}/run" ;;
+          repos/example-owner/example-private/actions/runs/7/artifacts*) cat "#{answers}/artifacts" ;;
+          repos/example-owner/example-private/actions/artifacts/*/zip) id="${2%/zip}"; cat "#{answers}/zip-${id##*/}" ;;
+          *) echo "gh: Not Found ($2) (HTTP 404)" >&2; exit 1 ;;
+        esac
+    SH
+    File.chmod(0o755, gh)
+    out = File.join(dir, "out")
+    env = { "GH_REAL_BIN" => gh, "RUNNER_TEMP" => dir, "GH_TOKEN" => "none", "PART_REPOSITORY" => "example-owner/example-private",
+            "PART_RUN" => "7", "PART_COMMIT" => COMMIT, "TARGET" => MAC }
+    env = yield(env) if block_given?
+    output, status = Open3.capture2e(env, RbConfig.ruby, TAKE, part, out)
+    shown = PRIVATE.select { |name| output.include?(name) }
+    check("  and its output names nothing private", shown.empty?, shown.join(", "))
+    [status.success?, output, File.directory?(out) ? Dir.children(out).sort : []]
+end
+
+Dir.mktmpdir("take-native-part-") do |root|
+    ok, output, files = take(root, built(MAC))
+    check("one Intelligence part for the target is taken", ok && files == %w[part.json part.tar.zst], output)
+    ok, output, files = take(root, built(MAC, sums: false), part: "backend")
+    check("one server part for the target is taken", ok && files == %w[part.json part.tar.zst], output)
+    {
+        "a run with the parts of two targets is refused" => [built(MAC) + built(WINDOWS), "2 part.json files, not one"],
+        "a part for another target is refused" => [built(WINDOWS), "does not name #{MAC}"],
+        "a run with no part is refused" => [[], "0 part.json files, not one"],
+        "a part of another commit is refused" => [built(MAC, commit: "d" * 40), "the commit asked for"],
+        "an Intelligence part without its checksums is refused" => [built(MAC, sums: false), "0 .sha256 files, not 1"],
+        "checksums of another target are refused" => [[built(MAC).first, built(WINDOWS).last], ".sha256 does not name #{MAC}"],
+    }.each do |name, (artifacts, words)|
+        ok, output, files = take(root, artifacts)
+        check(name, !ok && output.include?(words) && files.empty?, output)
+    end
+    ok, output, = take(root, built(MAC), conclusion: "failure")
+    check("a run that is not green is refused", !ok && output.include?("not a green run"), output)
+    ok, output, = take(root, built(MAC)) { |env| env.merge("PART_RUN" => "8") }
+    check("a run GitHub does not have is refused", !ok && output.include?("did not answer"), output)
+end
+
+abort "#{$failures} native part test(s) FAILED" unless $failures.zero?
+puts "Native part tests passed"
