@@ -1555,6 +1555,10 @@ zip file as it came. In the team edition, an admin can bring everyone's Claude E
 Enterprise history in, and keep it up to date every hour, under Admin → Enterprise history. Each
 person sees only their own.
 
+In the team edition, each Bot an import makes (one for each project, and a General Assistant if you
+had no Bot) starts with no connected accounts. To give one a connector, open its **Connectors** tab
+and press **Add connector**, or ask any of your Bots.
+
 Once a source is connected, an admin can also ask their Bot to sync it now, pause or resume the
 hourly sync, or disconnect it. Each change waits for the admin to approve it on a card, and only
 happens when an admin asked for it in a conversation, never from a routine or a hand-off.
