@@ -1,4 +1,8 @@
-import { hashKey, type QueryClient, type QueryKey } from "@tanstack/react-query";
+import {
+  hashKey,
+  type QueryClient,
+  type QueryKey,
+} from "@tanstack/react-query";
 import { inBackground } from "@/lib/in-background";
 
 /** One press drawn into one read: the change it makes to what the read holds. */
@@ -37,7 +41,12 @@ function replayed(base: unknown, presses: Press[]): unknown {
 }
 
 /** Put `data` in the read and keep what the cache stored (it shares what didn't change). */
-function put(queryClient: QueryClient, drawing: Drawing, key: QueryKey, data: unknown) {
+function put(
+  queryClient: QueryClient,
+  drawing: Drawing,
+  key: QueryKey,
+  data: unknown,
+) {
   queryClient.setQueryData(key, data);
   drawing.drawn = queryClient.getQueryData(key);
 }
@@ -104,7 +113,8 @@ export function takeBackPress(queryClient: QueryClient, drawn: Drawn) {
 /** The server took a press: it stays drawn, and a refusal of another press keeps it. */
 export function pressTaken(drawn: Drawn) {
   if (withoutPress(drawn))
-    drawn.drawing.base = drawn.press.apply(drawn.drawing.base) ?? drawn.drawing.base;
+    drawn.drawing.base =
+      drawn.press.apply(drawn.drawing.base) ?? drawn.drawing.base;
 }
 
 /**

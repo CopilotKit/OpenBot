@@ -279,7 +279,10 @@ function preferenceWrite<Variables>(
   queryClient: QueryClient,
   queryKey: QueryKey,
   mutationKey: QueryKey,
-  apply: (preferences: UserPreferences, variables: Variables) => UserPreferences,
+  apply: (
+    preferences: UserPreferences,
+    variables: Variables,
+  ) => UserPreferences,
 ) {
   return {
     mutationKey,

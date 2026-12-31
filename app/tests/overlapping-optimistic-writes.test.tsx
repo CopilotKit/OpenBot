@@ -11,7 +11,10 @@ import { authKeys } from "@/lib/auth/queries";
 import { botLifecycleKeys } from "@/lib/bot-lifecycle/queries";
 import { deploymentKeys } from "@/lib/deployment/queries";
 import { queryClient } from "@/query-client";
-import { NOTIFICATION_SETTINGS_PATH, TRANSPORTS_PATH } from "./notifications-api";
+import {
+  NOTIFICATION_SETTINGS_PATH,
+  TRANSPORTS_PATH,
+} from "./notifications-api";
 import { settleReactWork } from "./settle-react-work";
 
 /**
@@ -113,7 +116,8 @@ function servingAsTheServer() {
         { add?: string[]; remove?: string[] }
       >,
     )) {
-      const every = kind === "appAccessRequest" ? EVERY_CHANNEL : EVERY_TRANSPORT;
+      const every =
+        kind === "appAccessRequest" ? EVERY_CHANNEL : EVERY_TRANSPORT;
       const route = stored[kind] ?? "all";
       const now = (route === "all" ? every : route)
         .filter((way) => !change.remove?.includes(way))
@@ -147,9 +151,11 @@ function openNotifications() {
   );
 }
 
-const cached = () =>
-  queryClient.getQueryData<NotificationSettings>(botLifecycleKeys.routing)
-    ?.routing;
+/** Each kind's route as the read now holds it. */
+const cached = (): Record<string, unknown> | undefined => ({
+  ...queryClient.getQueryData<NotificationSettings>(botLifecycleKeys.routing)
+    ?.routing,
+});
 
 const checked = (element: HTMLElement) => element.getAttribute("aria-checked");
 

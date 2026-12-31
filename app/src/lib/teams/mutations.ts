@@ -313,7 +313,6 @@ export const removeTeamMemberKey = ["teams", "remove-member"] as const;
  */
 export function removeTeamMemberMutationOptions(queryClient: QueryClient) {
   return mutationOptions({
-    mutationKey: removeTeamMemberKey,
     mutationFn: async (variables: {
       teamId: string;
       memberId: string;
