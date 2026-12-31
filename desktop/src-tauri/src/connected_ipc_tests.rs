@@ -3124,6 +3124,9 @@ fn remove_on_an_engine_holding_none_of_it_says_data_may_remain() {
         let opened = shell.ask(RELAY, "plugin:openbot-desktop|open_earlier");
         let written = settings_of(&source);
         let start_asked = crate::take_start_asked(shell.handle().clone());
+        // Open is one flag for the whole app run (`held_by_move_in`): this look ends here, so the
+        // next one starts from an earlier OpenBot that is stopped.
+        let ended = desktop_move::end_kept_session(shell.handle());
         let _ = std::fs::remove_dir_all(&source);
         drop(shell);
 
@@ -3157,6 +3160,7 @@ fn remove_on_an_engine_holding_none_of_it_says_data_may_remain() {
             "{written:?}"
         );
         assert!(start_asked, "Open didn't ask setup to start it");
+        assert_eq!(ended, Ok(()));
         assert!(
             refused
                 .as_ref()

@@ -498,8 +498,15 @@ fn natives_database_ran_since_is_read_from_its_own_files() {
         written
     );
     assert_eq!(postgres_ran_since(&data, second - 10, &mark), Ok(true));
-    // Written again with nothing changed in it: its time alone says it ran.
+    // Written again a second later with nothing changed in it: its time alone says it ran. The time
+    // is set, as two writes this close can get the same one (Linux counts it in clock ticks).
     std::fs::write(&control, b"control as stopped").unwrap();
+    std::fs::File::options()
+        .write(true)
+        .open(&control)
+        .unwrap()
+        .set_modified(written + std::time::Duration::from_secs(1))
+        .unwrap();
     assert_eq!(postgres_ran_since(&data, second - 10, &mark), Ok(true));
     let mark = postgres_stop_mark(&data).unwrap();
     // Running, started in the second of the pause.

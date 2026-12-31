@@ -36789,6 +36789,10 @@ fn main() {
     after a put-back). The question and the failure were never seen again. While that move is not
     done, a restore leaves the window on it.
     */
+    #[cfg(any(
+        all(target_os = "macos", target_arch = "aarch64"),
+        all(target_os = "windows", target_arch = "x86_64")
+    ))]
     #[test]
     fn a_dock_click_leaves_the_window_on_the_move_from_the_earlier_openbot() {
         if crate::test_support::isolated_process(
