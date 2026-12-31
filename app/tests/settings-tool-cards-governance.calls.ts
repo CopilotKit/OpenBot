@@ -14,6 +14,7 @@
 
 export type Scene =
   | "approvals"
+  | "read-only"
   | "allows"
   | "skip"
   | "boundaries"
@@ -762,6 +763,37 @@ const BUG_REPORTS = {
   screens: [{ label: "Bug reports", path: "/admin/bug-reports" }],
 };
 
+// ——— Read only for a connector: one card for 26 actions ———
+
+/**
+ * Google Calendar made read-only for everyone's Bots, as the reported conversation had it: 50
+ * actions, 22 reads, 2 of the 28 changes already blocked, so 26 more are blocked. One change whose
+ * rows are every action it blocks.
+ */
+export const READ_ONLY_CHANGE = {
+  before: { readOnly: false },
+  after: { readOnly: true },
+  summary: `26 more actions will be blocked. 2 are already blocked. 22 read permissions stay as they are. New and unknown actions are blocked unless confirmed read-only.${TIGHTENS}`,
+  changes: Array.from({ length: 26 }, (_, index) => ({
+    label: `Change calendar thing ${index + 3} on Google Calendar`,
+    before: "Members choose",
+    after: "Blocked by Read only",
+  })),
+  protection: {
+    direction: "tightens",
+    reasons: [
+      "Everyone's Bots will be stopped from 26 more Google Calendar actions.",
+    ],
+  },
+};
+
+const READ_ONLY_ARGS = {
+  scope: "organization",
+  action: "set_read_only",
+  connector: "Google Calendar",
+  readOnly: true,
+};
+
 const ran = (call: Omit<Call, "state" | "result">): Call => ({
   ...call,
   state: "done",
@@ -1159,6 +1191,32 @@ export const CALLS: Call[] = [
     tool: "search_activity",
     args: { action: "bug_reports" },
     output: BUG_REPORTS,
+  }),
+  // Read only for a connector: one card, waiting, then the card it leaves.
+  {
+    id: "call-read-only-waiting",
+    scene: "read-only",
+    ask: "Make Google Calendar read-only for everyone's Bots.",
+    tool: "manage_approval_rules",
+    args: READ_ONLY_ARGS,
+    change: READ_ONLY_CHANGE,
+    state: "waiting",
+  },
+  ran({
+    id: "call-read-only-done",
+    scene: "read-only",
+    ask: "Allowed.",
+    tool: "manage_approval_rules",
+    args: READ_ONLY_ARGS,
+    change: READ_ONLY_CHANGE,
+    output: {
+      kind: "approval_rules",
+      scope: "organization",
+      action: "set_read_only",
+      screens: [
+        { label: "Google Calendar", path: "/admin/plugins/googlecalendar" },
+      ],
+    },
   }),
 ];
 

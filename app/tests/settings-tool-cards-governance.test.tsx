@@ -11,6 +11,7 @@ import {
   RouterProvider,
 } from "@tanstack/react-router";
 import { cleanup, render, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
 import { ChatTranscript } from "@/components/channels/chat-transcript";
 import { governanceResultOf } from "@/components/settings-tools/governance-tool-results";
@@ -664,4 +665,76 @@ test("an approval for a governance change says what it does in a person's words"
   expect(asks("manage_boundaries", { action: "network_policy" })).toBe(
     "change where Bot computers can connect",
   );
+  expect(
+    asks("manage_approval_rules", {
+      scope: "organization",
+      action: "set_read_only",
+      readOnly: true,
+    }),
+  ).toBe("make a connector read-only for everyone's Bots");
+  expect(
+    asks("manage_approval_rules", {
+      scope: "organization",
+      action: "set_read_only",
+      readOnly: false,
+    }),
+  ).toBe("turn off read-only for a connector");
+  expect(
+    asks("manage_approval_rules", { action: "set_tool_permissions" }),
+  ).toBe("change several action permissions for your Bots");
+});
+
+test("making a connector read-only asks once, on one card whose 26 changes start closed and open in place", async () => {
+  const view = draw("read-only");
+  const user = userEvent.setup({ document });
+  const waiting = await view.findByRole("region", {
+    name: "Waiting for your approval",
+  });
+  // One card for the whole change, never one per action.
+  expect(
+    view.getAllByRole("region", { name: "Waiting for your approval" }).length,
+  ).toBe(1);
+  expect(
+    waiting.querySelector("[data-protection]")?.getAttribute("data-protection"),
+  ).toBe("tightens");
+  // The summary first, then one closed list of every action it changes.
+  const review = within(waiting).getByRole("button", {
+    name: "Review 26 changes",
+  });
+  expect(review.getAttribute("aria-expanded")).toBe("false");
+  expect(waiting.querySelectorAll("[data-testid=before-after]").length).toBe(0);
+  await user.click(review);
+  expect(review.getAttribute("aria-expanded")).toBe("true");
+  await waitFor(() =>
+    expect(waiting.querySelectorAll("[data-testid=before-after]").length).toBe(
+      26,
+    ),
+  );
+
+  // The card it leaves: made, its rows closed again behind the same press, and the connector one press away.
+  const done = [
+    ...view.container.querySelectorAll<HTMLElement>(
+      "[data-slot=admin-change-card]",
+    ),
+  ].find((card) => card.dataset.state === "done");
+  if (!done) throw new Error("no card for the change made");
+  const left = within(done);
+  expect(left.getByRole("button", { name: "Review 26 changes" })).toBeTruthy();
+  expect(done.querySelectorAll("[data-testid=before-after]").length).toBe(0);
+  const link = left.getByRole("link", { name: "Open Google Calendar" });
+  expect(link.getAttribute("href")).toBe("/admin/plugins/googlecalendar");
+});
+
+test("a change to approval rules this app doesn't know yet still draws as a change, its many rows closed", async () => {
+  const unknown: Call = {
+    ...call("call-read-only-done"),
+    id: "call-unknown-bulk",
+    args: { scope: "organization", action: "set_something_new" },
+  };
+  const view = await drawCall(unknown);
+  const drawn = cardOf(view);
+  expect(drawn.dataset.state).toBe("done");
+  expect(
+    within(drawn).getByRole("button", { name: "Review 26 changes" }),
+  ).toBeTruthy();
 });

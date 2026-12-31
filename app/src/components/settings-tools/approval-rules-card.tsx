@@ -85,8 +85,34 @@ const ASKED_TITLES: Record<string, string> = {
   reset_shared_bot_answers: "Make shared Bots ask again",
   remove_conversation_allow: "Turn off an allow in a conversation",
   set_tool_permission: "Change what an action does",
+  set_tool_permissions: "Change several action permissions",
+  set_read_only: "Make a connector read-only",
   skip_approvals: "Change Skip approvals",
 };
+
+/**
+ * Changes to many of one connector's actions at once, asked for and saved as one: Read only for
+ * everyone's Bots, or several actions' levels. One card whose summary is the decision, and whose rows
+ * (often dozens) start closed behind "Review N changes".
+ */
+const BULK = new Set(["set_read_only", "set_tool_permissions"]);
+
+/** What a bulk change is called before there is a result: Read only can be turned off as well as on. */
+function askedTitle(action: string, asked: Record<string, unknown>): string {
+  if (action === "set_read_only" && asked.readOnly === false)
+    return "Turn off read-only for a connector";
+  return ASKED_TITLES[action] ?? "Change approval rules";
+}
+
+/** Where a change is set on the screens: the connector's page for the per-action ones. */
+function changeCaption(action: string, organization: boolean): string | null {
+  if (action === "set_read_only") return "Admin · Connectors";
+  if (action === "set_tool_permissions")
+    return organization
+      ? "Admin · Connectors"
+      : "Connectors · Tool permissions";
+  return null;
+}
 
 const READS = new Set([
   "list",
@@ -528,6 +554,7 @@ export function ApprovalRulesCard({
     (typeof asked.action === "string" ? asked.action : "list");
   const organization =
     (result?.scope ?? asked.scope) === "organization" ||
+    action === "set_read_only" ||
     action === "describe" ||
     action === "check_guidance" ||
     action === "settings" ||
@@ -609,23 +636,27 @@ export function ApprovalRulesCard({
   }
 
   // Turned off: the before/after row says it once, with its conversation one press away.
+  const bulk = BULK.has(action);
   return (
     <GovernanceChangeCard
       caption={
-        action === "remove_conversation_allow"
+        changeCaption(action, organization) ??
+        (action === "remove_conversation_allow"
           ? "Approvals · Conversations"
           : action === "set_tool_permission"
             ? "Connectors · Tool permissions"
             : action === "skip_approvals"
               ? "Approvals"
-              : caption
+              : caption)
       }
       change={result?.change ?? null}
+      collapse={bulk}
       icon={IconChecks}
       message={message}
       screens={result?.screens}
       state={state as AdminCardState}
-      title={ASKED_TITLES[action] ?? "Change approval rules"}
+      summaryInBody={bulk}
+      title={askedTitle(action, asked)}
     />
   );
 }
@@ -642,6 +673,7 @@ export function ApprovalRulesApproval({
     <div className="space-y-3">
       <GovernanceChangeDetails
         change={change}
+        collapse={typeof asked.action === "string" && BULK.has(asked.action)}
         headline
         icon={IconChecks}
         made={false}

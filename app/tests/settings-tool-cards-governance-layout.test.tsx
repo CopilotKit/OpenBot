@@ -411,6 +411,12 @@ const WAITING: Record<string, { title: string; protection: string }[]> = {
     },
   ],
   skip: [{ title: "Turn on Skip approvals", protection: "loosens" }],
+  "read-only": [
+    {
+      title: "Make a connector read-only for everyone's Bots",
+      protection: "tightens",
+    },
+  ],
   boundaries: [
     { title: "Add a boundary", protection: "tightens" },
     { title: "Turn on trial mode for boundaries", protection: "loosens" },
@@ -441,6 +447,7 @@ const SCREENS: Screen[] = [
   ),
   scene("what-if", "It asks first: Approvals decides."),
   scene("activity", "Report #41 · Sam Ortiz · Nov 30, 2026"),
+  scene("read-only", "Make Google Calendar read-only for everyone's Bots."),
   {
     name: "admin-approvals",
     path: "/admin/approvals",

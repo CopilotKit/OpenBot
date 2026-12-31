@@ -669,6 +669,15 @@ export function settingsAsk(
           reset_shared_bot_answers: "make shared Bots ask again",
           remove_conversation_allow:
             "turn off something you allowed in a conversation",
+          set_read_only:
+            args &&
+            typeof args === "object" &&
+            (args as { readOnly?: unknown }).readOnly === false
+              ? "turn off read-only for a connector"
+              : "make a connector read-only for everyone's Bots",
+          set_tool_permissions: organization
+            ? "change several action permissions for everyone's Bots"
+            : "change several action permissions for your Bots",
         }[String(asked)] ?? "change approval rules"
       );
     }
