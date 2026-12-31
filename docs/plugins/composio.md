@@ -201,7 +201,10 @@ email" and the connectors with a matching action are listed, each naming the act
 category narrows the list to the connectors in it. The API takes `matchActions` (search actions too;
 each entry then carries `matchedAction`, or null where it matched by name) and `category`, and lists
 every category in `categories`. Where the vendor can't be asked about actions just then, the search
-still finds connectors by name.
+still finds connectors by name. Small words no action's name holds ("an", "the", "for") are left out
+of the comparison, so "send an email" finds Gmail's send email action. Any Bot, a connected one too,
+searches the same directory when asked "which connector can send an email?", with
+`find_connectors`; it adds nothing, and offers the one you want to connect.
 
 ### 2. Enable the connector
 
