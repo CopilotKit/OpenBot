@@ -99,6 +99,7 @@ let creates: Record<string, unknown>[] = [];
 let given: string[] = [];
 let takenBack: string[] = [];
 let duplicated: string[] = [];
+let duplicateBodies: unknown[] = [];
 let changes: { path: string; body: Record<string, unknown> }[] = [];
 
 beforeEach(() => {
@@ -109,6 +110,7 @@ beforeEach(() => {
   given = [];
   takenBack = [];
   duplicated = [];
+  duplicateBodies = [];
   changes = [];
   global.fetch = Object.assign(
     async (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
@@ -138,6 +140,7 @@ beforeEach(() => {
       );
       if (source && method === "POST") {
         duplicated.push(source.id);
+        duplicateBodies.push(body);
         // The server names the copy its own way; the dialog renames it to what the person chose.
         return botResponse(
           botOf("agent_copy", `${source.name} (copy)`, {
@@ -314,7 +317,7 @@ test("a colour the person chose stays through a template and is the one the Bot 
   expect(creates[0]?.finish).toBe("teal");
 });
 
-test("connectors start off, and each left off is taken back once the Bot exists", async () => {
+test("connectors start off, the Bot is made with none of them, and only the ones turned on are given", async () => {
   giveable = [
     { key: "gmail", displayName: "Gmail", logo: null, account: "personal" },
     { key: "slack", displayName: "Slack", logo: null, account: "personal" },
@@ -340,9 +343,11 @@ test("connectors start off, and each left off is taken back once the Bot exists"
 
   await user.type(view.getByLabelText("Name"), "Inbox Helper");
   await user.click(view.getByRole("button", { name: "Create Bot" }));
-  await waitFor(() => expect(takenBack).toHaveLength(1));
-  expect(takenBack[0]).toContain("gmail");
-  expect(given.some((path) => path.includes("slack"))).toBe(true);
+  await waitFor(() => expect(given).toHaveLength(1));
+  expect(given[0]).toContain("slack");
+  // Made with none of the person's apps, so an app left off needs no take-back of its own.
+  expect(creates[0]?.connectedApps).toBe("none");
+  expect(takenBack).toEqual([]);
 });
 
 test("a duplicate is named as a copy, made by the server, then changed to what the dialog says", async () => {
@@ -385,10 +390,9 @@ test("a duplicate is named as a copy, made by the server, then changed to what t
 
   await user.click(view.getByRole("button", { name: "Create Bot" }));
   await waitFor(() => expect(created).toEqual(["agent_copy"]));
-  // The server's duplicate keeps the source's accounts, so each is settled on the copy, as on create.
-  expect(takenBack).toHaveLength(1);
-  expect(takenBack[0]).toContain("agent_copy");
-  expect(takenBack[0]).toContain("gmail");
+  // The copy is made with none of the person's apps; the one turned on is given to it.
+  expect(duplicateBodies).toEqual([{ connectedApps: "none" }]);
+  expect(takenBack).toEqual([]);
   expect(given).toHaveLength(1);
   expect(given[0]).toContain("agent_copy");
   expect(given[0]).toContain("slack");

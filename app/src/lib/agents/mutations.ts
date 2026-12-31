@@ -304,13 +304,21 @@ export function setAgentFinishMutationOptions(
   });
 }
 
+/**
+ * A private copy of a Bot. It starts with none of the person's connected apps (`connectedApps:
+ * "none"`, kept as their decision on the server); New Bot then gives it the ones they ticked.
+ */
 export function duplicateAgentMutationOptions(queryClient: QueryClient) {
   return mutationOptions({
     mutationFn: async (agentId: string): Promise<AgentProfile> =>
       (
-        await duplicateBot(organizationId(), agentId, once(), {
-          fallback: FALLBACK,
-        })
+        await duplicateBot(
+          organizationId(),
+          agentId,
+          once(),
+          { connectedApps: "none" },
+          { fallback: FALLBACK },
+        )
       ).bot,
     onSuccess: (bot) => {
       putNewBot(queryClient, bot);
