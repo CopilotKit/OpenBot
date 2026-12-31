@@ -140,9 +140,9 @@ import {
 } from "@/lib/plugins/shared-use";
 import {
   byToolMatch,
+  listedToolName,
   toolInWords,
   toolMatches,
-  toolName,
 } from "@/lib/plugins/tool-words";
 import {
   listsToolsOnceConnected,
@@ -185,7 +185,12 @@ function GrantToolChecks({
   onToggle,
 }: {
   app: string;
-  tools: readonly { name: string; ref: string; description: string }[];
+  tools: readonly {
+    name: string;
+    title?: string;
+    ref: string;
+    description: string;
+  }[];
   selected: ReadonlySet<string>;
   onToggle: (ref: string) => void;
 }) {
@@ -284,12 +289,12 @@ function BotApprovalText({
  * IMAP settings" under G), not by the stored names they arrive sorted by, which put it under S as
  * `GMAIL_SETTINGS_GET_IMAP`.
  */
-function listedTools<T extends { name: string }>(
+function listedTools<T extends { name: string; title?: string }>(
   tools: readonly T[],
   app: string,
 ): readonly T[] {
   return tools
-    .map((tool) => ({ tool, name: toolName(app, tool.name) }))
+    .map((tool) => ({ tool, name: listedToolName(app, tool) }))
     .sort((a, b) => a.name.localeCompare(b.name))
     .map(({ tool }) => tool);
 }

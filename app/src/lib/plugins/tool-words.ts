@@ -1,6 +1,14 @@
 import { appToolName } from "@openbot/shared/tool-name";
 import { TOOL_VERBS as VERBS } from "@openbot/shared/tool-name-words";
 
+/** What a list says a tool by: its stored name, the app's own title for it where it has one, and what it does. */
+type ListedTool = {
+  name: string;
+  /** The app's own title ("Query Calendar Availability"). Missing from an app or a server without one. */
+  title?: string;
+  description: string;
+};
+
 /**
  * One of an app's tools as a person reads it in a list of tools, on the app's page and on a Bot's
  * What it can do: what it does, in words ("Add label to email", not `GMAIL_ADD_LABEL_TO_EMAIL`), and
@@ -13,10 +21,10 @@ import { TOOL_VERBS as VERBS } from "@openbot/shared/tool-name-words";
  */
 export function toolInWords(
   serverId: string,
-  tool: { name: string; description: string },
+  tool: ListedTool,
 ): { label: string; summary: string | null } {
   return {
-    label: toolName(serverId, tool.name),
+    label: listedToolName(serverId, tool),
     summary: toolSummary(tool.description),
   };
 }
@@ -33,7 +41,7 @@ export function toolInWords(
  */
 export function toolMatches(
   serverId: string,
-  tool: { name: string; description: string },
+  tool: ListedTool,
   typed: string,
 ): boolean {
   const phrase = typed.trim().toLowerCase().replace(/\s+/g, " ");
@@ -42,6 +50,8 @@ export function toolMatches(
   const { label, summary } = toolInWords(serverId, tool);
   const haystack = [
     label,
+    // Titled by its app, it is still found by the words Activity says for it.
+    toolName(serverId, tool.name),
     summary ?? "",
     tool.name,
     storedNameInWords(tool.name),
@@ -61,7 +71,7 @@ export function toolMatches(
  */
 export function toolMatchRank(
   serverId: string,
-  tool: { name: string; description: string },
+  tool: ListedTool,
   typed: string,
 ): number {
   const words = typed.trim().toLowerCase().split(/\s+/).filter(Boolean);
@@ -75,7 +85,7 @@ export function toolMatchRank(
 }
 
 /** What a search found among an app's tools, those it finds by name first, in their order otherwise. */
-export function byToolMatch<T extends { name: string; description: string }>(
+export function byToolMatch<T extends ListedTool>(
   serverId: string,
   found: readonly T[],
   typed: string,
@@ -106,6 +116,18 @@ function storedNameInWords(name: string): string {
  */
 export function toolName(serverId: string, name: string): string {
   return appToolName(serverId, name).label;
+}
+
+/**
+ * A tool's name in a list, from the tool itself: the app's own title for it where it has one, and
+ * otherwise the words made from its stored name ({@link toolName}). Every list and the tool's own page
+ * use this, so an action reads the same on each.
+ */
+export function listedToolName(
+  serverId: string,
+  tool: { name: string; title?: string },
+): string {
+  return tool.title?.trim() || toolName(serverId, tool.name);
 }
 
 /**

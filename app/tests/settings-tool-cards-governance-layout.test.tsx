@@ -732,17 +732,16 @@ describe.skipIf(!asked)(
             await expectSettled(() => choices.count()).toBeGreaterThan(1);
             const everyChoice = async () => {
               // In no folded box, and on top where each is drawn.
-              expect(
-                await card.locator("[data-folded] input[type=radio]").count(),
+              await expectSettled(() =>
+                card.locator("[data-folded] input[type=radio]").count(),
               ).toBe(0);
-              for (const choice of await choices.all())
-                expect({
-                  choice: await choice.textContent(),
+              for (const choice of await choices.all()) {
+                const name = await choice.textContent();
+                await expectSettled(async () => ({
+                  choice: name,
                   reachable: await reachable(choice),
-                }).toEqual({
-                  choice: await choice.textContent(),
-                  reachable: true,
-                });
+                })).toEqual({ choice: name, reachable: true });
+              }
             };
             await everyChoice();
 
@@ -768,8 +767,8 @@ describe.skipIf(!asked)(
             await expectSettled(() =>
               card.locator("[data-folded]").count(),
             ).toBe(0);
-            expect(
-              await card.getByRole("button", { name: "Show all" }).count(),
+            await expectSettled(() =>
+              card.getByRole("button", { name: "Show all" }).count(),
             ).toBe(0);
             expect(
               await reachable(

@@ -139,8 +139,8 @@ describe.skipIf(!asked)("an approval card's answers", () => {
           await expectSettled(() =>
             change.locator("[data-folded]").count(),
           ).toBe(0);
-          expect(
-            await change.getByRole("button", { name: "Show all" }).count(),
+          await expectSettled(() =>
+            change.getByRole("button", { name: "Show all" }).count(),
           ).toBe(0);
           expect(
             await reachable(

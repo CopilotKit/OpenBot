@@ -18,6 +18,7 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 import { BotListScopeProvider } from "@/lib/agents/list-scope";
 import { setCurrentOrganization } from "@/lib/organizations/current";
 import { queryClient } from "@/query-client";
+import { listedBot } from "./bots-list-server";
 import { connectorPageAnswer } from "./connector-read-only-page";
 import { googleCalendar } from "./tool-permissions-api";
 
@@ -32,7 +33,10 @@ import { googleCalendar } from "./tool-permissions-api";
  *   member.
  *
  * Its changes are sorted into kinds as the server sorts them: three deletes, two shares, 23 others.
- * `?theme=dark` draws it dark; `?readOnly=on` starts with the connector read-only.
+ * `?theme=dark` draws it dark; `?readOnly=on` starts with the connector read-only. `?bots=7` has seven
+ * Bots, one of them given each change, so every row counts "1 of 7 Bots".
+ *
+ * Two changes carry the app's own title, and two are named only as Google's API names them.
  */
 setCurrentOrganization("default");
 const params = new URLSearchParams(location.search);
@@ -57,6 +61,38 @@ for (const tool of state.app.tools ?? []) {
         ? "sharing"
         : "other_change";
 }
+const NAMED: Record<
+  string,
+  { name?: string; title?: string; description: string }
+> = {
+  "06": {
+    name: "GOOGLECALENDAR_ACL_INSERT",
+    description: "Creates an access control rule for a calendar.",
+  },
+  "07": {
+    name: "GOOGLECALENDAR_ACL_PATCH",
+    description: "Updates an existing access control rule for a calendar.",
+  },
+  "08": {
+    title: "Clear Calendar",
+    description: "Clears a primary calendar of all its events.",
+  },
+  "09": {
+    title: "Move Event To Another Calendar",
+    description: "Moves an event to another calendar, changing its organizer.",
+  },
+};
+for (const tool of state.app.tools ?? []) {
+  const named = tool.name.includes("CHANGE")
+    ? NAMED[tool.name.slice(-2)]
+    : undefined;
+  if (named) Object.assign(tool, named);
+}
+const bots = Array.from({ length: Number(params.get("bots") ?? 0) }, (_, at) =>
+  listedBot(`bot-${at}`, { name: `Bot ${at + 1}` }),
+);
+for (const tool of state.app.tools ?? [])
+  if (bots[0] && tool.effect === "write") tool.grantedTo = [bots[0].id];
 const member = location.pathname.startsWith("/mine/");
 (window as unknown as { readOnlyState: typeof state }).readOnlyState = state;
 
@@ -65,6 +101,7 @@ window.fetch = (async (input: RequestInfo | URL, init?: RequestInit) =>
     state,
     new Request(new URL(String(input), location.origin), init),
     member ? "member" : "admin",
+    bots,
   )) as typeof fetch;
 
 /** The connector's key, from whichever of the two addresses is open. */

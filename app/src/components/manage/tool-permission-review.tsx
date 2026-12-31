@@ -107,6 +107,7 @@ function ReviewRow({
 }) {
   const { label } = toolInWords(appId, {
     name: row.toolName,
+    title: row.title,
     description: row.description,
   });
   return (

@@ -405,6 +405,84 @@ describe.skipIf(!asked)("A switch per kind of action", () => {
       }
 });
 
+/**
+ * What a Tools row says beside its setting ("1 of 7 Bots", "deletes things") reads whole at every
+ * width: each on one line, none over another, over the setting or past the row. On a phone the count
+ * broke into "1 of 7" over "Bots" and ran into what the row said next (31 Dec 2026).
+ */
+describe.skipIf(!asked)("A row of the Tools list", () => {
+  for (const engine of engines)
+    for (const theme of THEMES)
+      for (const window of WINDOWS) {
+        const at = `${engine}-${theme}-${window.width}`;
+
+        test(`its count, its kind and its setting each read whole, in ${engine}, ${theme}, ${window.width}px`, async () => {
+          const browser = await launch(engine);
+          const page = await open(
+            browser,
+            theme,
+            window,
+            "/admin/plugins/googlecalendar?bots=7&kinds=",
+          );
+          const count = page.getByText("1 of 7 Bots").first();
+          await count.waitFor();
+          await styled(page);
+          const rows = page
+            .locator("[data-slot=item]")
+            .filter({ hasText: "1 of 7 Bots" });
+          await toTop(page, rows.first());
+          await fits(page);
+          await shoot(page, `tools-${at}.png`);
+          await toTop(page, rows.last());
+          await shoot(page, `tools-end-${at}.png`);
+          const broken = await page.evaluate(() => {
+            const found: string[] = [];
+            const rows = [
+              ...document.querySelectorAll("[data-slot=item]"),
+            ].filter((row) => row.textContent?.includes("1 of 7 Bots"));
+            if (rows.length === 0) return ["no rows"];
+            for (const row of rows) {
+              const edge = row.getBoundingClientRect();
+              const parts = [
+                ...row.querySelectorAll(
+                  "[data-slot=item-actions] span.text-xs, [data-slot=item-actions] [data-slot=select-trigger]",
+                ),
+              ].map((part) => ({
+                said: part.textContent ?? "",
+                lines: Math.round(
+                  part.getBoundingClientRect().height /
+                    Number.parseFloat(getComputedStyle(part).lineHeight),
+                ),
+                trigger: part.matches("[data-slot=select-trigger]"),
+                box: part.getBoundingClientRect(),
+              }));
+              for (const part of parts) {
+                if (!part.trigger && part.lines > 1)
+                  found.push(`${part.said}: ${part.lines} lines`);
+                if (part.box.right > edge.right || part.box.left < edge.left)
+                  found.push(`${part.said}: past the row`);
+                for (const other of parts)
+                  if (
+                    other !== part &&
+                    part.box.left < other.box.right - 1 &&
+                    other.box.left < part.box.right - 1 &&
+                    part.box.top < other.box.bottom - 1 &&
+                    other.box.top < part.box.bottom - 1
+                  )
+                    found.push(`${part.said} over ${other.said}`);
+              }
+              const value = row.querySelector("[data-slot=select-value]");
+              if (value && value.scrollWidth > value.clientWidth + 1)
+                found.push(`${value.textContent}: cut short`);
+            }
+            return [...new Set(found)];
+          });
+          expect(broken).toEqual([]);
+          await page.close();
+        }, 120_000);
+      }
+});
+
 /** The control's whole box is inside the window: nothing pushed it off the row's right side. */
 async function inside(page: Page, locator: Locator) {
   const box = await locator.boundingBox();

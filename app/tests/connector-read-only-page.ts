@@ -1,4 +1,5 @@
 import { getResponse, HttpResponse } from "msw";
+import type { Bot } from "@/lib/api/generated/model";
 import { ME_PATH, meResponse } from "./accounts-api";
 import { DEPLOYMENT_PATH, deploymentResponse } from "./admin-settings-api";
 import { approvalInboxResponse, approvalWriteResponse } from "./approvals-api";
@@ -24,6 +25,8 @@ export async function connectorPageAnswer(
   state: ToolPermissionsServer,
   request: Request,
   role: "admin" | "member",
+  /** The Bots a grant's count is out of. */
+  bots: readonly Bot[] = [],
 ): Promise<Response> {
   const handled = await getResponse(toolPermissionsHandlers(state), request);
   if (handled) return handled;
@@ -62,7 +65,7 @@ export async function connectorPageAnswer(
   return (
     approvalWriteResponse(request.url, init, inbox) ??
     approvalInboxResponse(request.url, inbox) ??
-    answerBotsList(request.url, init, { visible: [], hidden: [] }) ??
+    answerBotsList(request.url, init, { visible: bots, hidden: [] }) ??
     answerAppsApi(request.url, init, {
       catalogue: [],
       servers: [state.app],

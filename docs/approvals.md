@@ -224,7 +224,11 @@ with a switch: **Reads**, **Deleting**, **Sending**, **Sharing**, **Publishing**
 **Sign-in details**, **Security settings** and **Other changes**. A connector with no action of a
 kind has no row for it. Each row says how many actions it covers. OpenBot sorts actions into kinds
 from what the connector says about each one, the same way Read only and the Bot's changes do, never
-from an action's name on screen. It can miss a case: an action it can't place is an Other change.
+from an action's name on screen.
+
+An action OpenBot can't place is an **Other change**. Read only blocks it, and so does turning **Other
+changes** off. Turning off only another kind, such as **Deleting**, doesn't block it, because OpenBot
+can't tell that it deletes. To be sure nothing changes, use Read only.
 
 On **Admin → Connectors**, for everyone's Bots, the switch is a setting of the kind itself:
 
@@ -232,6 +236,12 @@ On **Admin → Connectors**, for everyone's Bots, the switch is a setting of the
   action of that kind the connector adds later. Each row says so: **Covers actions added later**.
 - **On** turns the kind back on. Each action of that kind follows its own setting under **Tools**
   again, as it was set before.
+
+A kind that is off also stops a call that does that kind of thing, whatever kind its action is listed
+under. Creating a calendar event is an Other change, but with guests it sends them invitations. With
+**Sending** off, a Bot can still create an event for you alone, and can't create one that invites
+people. OpenBot checks each call as it is made, so a change that was already waiting for approval when
+the kind was turned off isn't made either, even if someone allows it afterwards.
 
 Turning a kind off doesn't change any action's own setting, as Read only doesn't. Under **Tools**,
 each action it blocks says **Blocked: Deleting is off** (or whichever kind), beside its own setting,

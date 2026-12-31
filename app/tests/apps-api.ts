@@ -82,6 +82,8 @@ export type TodayServer = {
   tools?: {
     name: string;
     ref?: string;
+    /** The app's own title for the action, left out where it gives none. */
+    title?: string;
     description?: string;
     effect?: "read" | "write";
     destructive?: boolean;
@@ -253,6 +255,7 @@ export function appBody(server: TodayServer): App {
     tools: (server.tools ?? []).map((tool) => ({
       name: tool.name,
       ref: tool.ref ?? `${server.id}/${tool.name}`,
+      ...(tool.title ? { title: tool.title } : {}),
       description: tool.description ?? "",
       effect: tool.effect ?? "write",
       destructive: tool.destructive ?? false,

@@ -32,7 +32,9 @@ export function nameInWords(label: string): string {
     TOOL_VERBS.has(words[1] ?? "")
   )
     words = ["stop", ing(words[1] as string)];
-  const said = words.map((word) => NAMES[word] ?? word).join(" ");
+  const said = inPlainWords(words)
+    .map((word) => NAMES[word] ?? word)
+    .join(" ");
   return said.charAt(0).toUpperCase() + said.slice(1);
 }
 
@@ -98,6 +100,28 @@ function withoutFindingByName(words: string[]): string[] {
   ];
 }
 
+/**
+ * A vendor's API words said the way a person would. "Insert" and "patch" are what an API calls adding
+ * a thing and changing part of it, and an ACL is the list of rules for who may use something, so
+ * `GOOGLECALENDAR_ACL_INSERT` reads "Add access rule" where it read "Insert ACL". Only the verb a name
+ * opens on: a patch it gets is still a patch.
+ */
+function inPlainWords(words: readonly string[]): string[] {
+  const [verb = "", ...rest] = words;
+  const many = verb === "list" || verb === "watch";
+  return [PLAIN_VERBS[verb] ?? verb, ...rest].flatMap((word) =>
+    word === "acl"
+      ? ["access", many ? "rules" : "rule"]
+      : word === "acls"
+        ? ["access", "rules"]
+        : [word],
+  );
+}
+const PLAIN_VERBS: Readonly<Record<string, string>> = {
+  insert: "add",
+  patch: "change",
+};
+
 /** A verb's -ing form: "watch" as "watching", "update" as "updating". */
 function ing(verb: string): string {
   return /[^e]e$/.test(verb) ? `${verb.slice(0, -1)}ing` : `${verb}ing`;
@@ -109,7 +133,6 @@ function ing(verb: string): string {
  */
 const NAMES: Readonly<Record<string, string>> = {
   "a/b": "A/B",
-  acl: "ACL",
   ai: "AI",
   api: "API",
   apis: "APIs",

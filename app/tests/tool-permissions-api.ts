@@ -148,6 +148,7 @@ export function reviewOf(
       return {
         toolName: tool.name,
         ref: `${state.app.id}/${tool.name}`,
+        ...(tool.title ? { title: tool.title } : {}),
         description: tool.description ?? "",
         group,
         before: was,
@@ -270,6 +271,7 @@ export function reviewMineOf(
     rows.push({
       toolName: tool.name,
       ref: `${state.app.id}/${tool.name}`,
+      ...(tool.title ? { title: tool.title } : {}),
       description: tool.description ?? "",
       group,
       before: was,

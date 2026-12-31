@@ -67,6 +67,7 @@ import { queryClient } from "@/query-client";
 /** What a row of the Tools list shows of one tool. */
 type ToolRow = {
   name: string;
+  title?: string;
   ref: string;
   description: string;
   effect: string;
@@ -249,12 +250,18 @@ function TeamTools({
                 ) : null}
               </ItemContent>
               <ItemActions>
-                {countPending ? null : (
-                  <span className="text-muted-foreground text-xs">
-                    {reachWords(tool.grantedTo.length, botCount ?? null)}
-                  </span>
-                )}
-                <ToolKindLabel tool={tool} />
+                {/*
+                 * Each fact on one line, and on a phone one under the other: squeezed beside the
+                 * setting they broke into "1 of 7" over "Bots", and the setting read "Members cho…".
+                 */}
+                <span className="flex min-w-0 flex-wrap items-center gap-x-2 whitespace-nowrap">
+                  {countPending ? null : (
+                    <span className="text-muted-foreground text-xs">
+                      {reachWords(tool.grantedTo.length, botCount ?? null)}
+                    </span>
+                  )}
+                  <ToolKindLabel tool={tool} />
+                </span>
                 <ToolLevelSelect appId={appId} label={label} tool={tool} />
                 <IconChevronRight className="size-4 shrink-0 text-muted-foreground" />
               </ItemActions>
@@ -533,7 +540,7 @@ function ToolLevelSelect({
     return (
       <LabelSelect
         // Above the row's stretched link, so pressing it opens the select and not the tool's page.
-        className="relative z-10"
+        className="relative z-10 shrink-0"
         label={`${label}: permission for everybody`}
         labels={TEAM_TOOL_LEVEL_LABELS}
         onChange={(level) =>
@@ -549,7 +556,7 @@ function ToolLevelSelect({
     blockingGroup(tool),
   );
   return (
-    <span className="relative z-10 flex items-center gap-2">
+    <span className="relative z-10 flex min-w-0 items-center gap-2">
       {adminHolds ? (
         <span
           className="text-muted-foreground text-xs"
@@ -560,6 +567,7 @@ function ToolLevelSelect({
         </span>
       ) : null}
       <LabelSelect
+        className="shrink-0"
         disabled={levels.locked || adminHolds}
         label={`${label}: permission`}
         labels={TOOL_LEVEL_LABELS}
@@ -629,7 +637,7 @@ export function ToolKindLabel({
 }) {
   const kind = toolKind(tool);
   return (
-    <span className={cn("text-xs", TOOL_KIND_INK[kind])}>
+    <span className={cn("whitespace-nowrap text-xs", TOOL_KIND_INK[kind])}>
       {TOOL_KIND_LABEL[kind]}
     </span>
   );
