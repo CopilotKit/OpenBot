@@ -1,4 +1,4 @@
-import { useLocalSearchParams } from "expo-router";
+import { router, Stack, useLocalSearchParams } from "expo-router";
 import { Button } from "heroui-native/button";
 import { useEffect, useRef, useState } from "react";
 import { Pressable, View } from "react-native";
@@ -26,6 +26,8 @@ import {
   IconRobot,
   IconUsersGroup,
 } from "../src/icons";
+import { mainChatsOffered } from "../src/main-chat/api";
+import { newSubthreadHref } from "../src/main-chat/new-subthread";
 import { openConversationWith, openMade } from "../src/open-conversation";
 import { queries } from "../src/queries";
 import { useSharedOffered } from "../src/shared-conversation/offered";
@@ -63,7 +65,11 @@ import { useLoad } from "../src/use-load";
  * ChatGPT start a new group chat from one. Nobody offered them sees the sheet as it has always been.
  */
 export default function NewConversation() {
-  const { from } = useLocalSearchParams<{ from?: string }>();
+  const { from, subthread } = useLocalSearchParams<{
+    from?: string;
+    /** "1" where it was opened as New subthread (src/main-chat/new-subthread.ts). */
+    subthread?: string;
+  }>();
   const { data: session } = authClient.useSession();
   const me = session?.user.id;
   const insets = useSafeAreaInsets();
@@ -147,6 +153,13 @@ export default function NewConversation() {
   const offeredPeople = found.people.filter((person) => person.id !== me);
 
   function start(botIds: string[]) {
+    // Opened as New subthread: one Bot picked opens a blank subthread with it, made on its first send.
+    const only = botIds.length === 1 ? botIds[0] : undefined;
+    if (subthread === "1" && only && mainChatsOffered()) {
+      router.dismiss();
+      router.push(newSubthreadHref(only));
+      return;
+    }
     setBusy(true);
     setError("");
     openConversationWith(botIds.length === 1 ? (botIds[0] ?? "") : botIds, true)
@@ -199,6 +212,9 @@ export default function NewConversation() {
       : "New group";
   return (
     <Screen>
+      {subthread === "1" ? (
+        <Stack.Screen options={{ title: "New subthread" }} />
+      ) : null}
       <ScreenList
         className="flex-1"
         data={shown}

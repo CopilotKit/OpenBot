@@ -235,6 +235,11 @@ function Layout() {
             <Stack.Screen name="bot" options={{ title: "" }} />
             {/* One Bot's subthreads, in the new design: the Subthreads button on a row in the Bots tab. */}
             <Stack.Screen name="bot-subthreads" options={{ title: "" }} />
+            {/* A blank subthread, made on its first send: New subthread (src/main-chat/new-subthread.ts). */}
+            <Stack.Screen
+              name="new-subthread"
+              options={{ title: "New subthread" }}
+            />
             <Stack.Screen
               name="new-conversation"
               options={{
