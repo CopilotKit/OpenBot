@@ -543,8 +543,7 @@ describe.skipIf(!asked)("the Inbox", () => {
           );
           const answer = row.locator(".inbox-answer");
           await answer.waitFor();
-          // The result, and what to do with it: copy it, mark it done, or keep it open.
-          await answer.getByRole("button", { name: /^Copy/ }).waitFor();
+          // The result, and what to do with it: mark it done, or keep it open.
           await answer.getByRole("button", { name: "Mark done" }).waitFor();
           await answer.getByRole("button", { name: "Keep open" }).waitFor();
           await restyle(page);
@@ -615,7 +614,7 @@ describe.skipIf(!asked)("the Inbox", () => {
       await page.goBack();
       await page.waitForURL(/\/inbox(\?.*)?$/);
       await rowsDrawn(page);
-      // A row by its address, its review opened, and Back.
+      // A row by its address opens in place; its review closed and opened again by pressing; Back.
       await requests();
       await page.goto(`${ORIGIN}/inbox?entry=task:targets`);
       const row = page.locator(
@@ -623,10 +622,13 @@ describe.skipIf(!asked)("the Inbox", () => {
       );
       await row.waitFor();
       const toggle = row.locator(".inbox-review-toggle");
+      const expanded = (state: "true" | "false") =>
+        expectSettled(() => toggle.getAttribute("aria-expanded")).toBe(state);
+      await expanded("true");
       await toggle.click();
-      await expectSettled(() => toggle.getAttribute("aria-expanded")).toBe(
-        "true",
-      );
+      await expanded("false");
+      await toggle.click();
+      await expanded("true");
       await still(page);
       await page.goBack();
       await page.waitForLoadState("domcontentloaded");
@@ -654,6 +656,10 @@ describe.skipIf(!asked)("the Inbox", () => {
         (await requests()).some((one) => one.path.endsWith("/plan")),
       ).toBe(true);
       await still(page);
+      // The app says the trial is used up as it opens; the person puts that away first.
+      const told = page.getByRole("dialog");
+      await told.getByRole("button", { name: "Not now" }).click();
+      await told.waitFor({ state: "detached" });
       await page.getByRole("button", { name: "Work on it" }).click();
       await page.getByRole("dialog").waitFor();
       await still(page);

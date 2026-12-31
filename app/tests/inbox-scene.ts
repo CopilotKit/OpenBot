@@ -352,7 +352,13 @@ export const WORK: CheckInItemWork = {
 };
 
 /** One request the page made, as the server saw it. */
-export type Asked = { method: string; path: string; search: string };
+export type Asked = {
+  method: string;
+  path: string;
+  search: string;
+  /** The body as sent, where it was text. */
+  body?: string;
+};
 
 /**
  * What starts a run, paid for by the person, or changes anything: setUpChiefOfStaff (its first
@@ -360,6 +366,19 @@ export type Asked = { method: string; path: string; search: string };
  * readBots is a read sent as a POST (`/bots/read`), and the only one.
  */
 const READS_SENT_AS_POST = [/\/bots\/read$/];
+/**
+ * What the app's frame records on every page, whatever the page: that the app was opened, and the
+ * product's usage events and errors. Each is a count, never a run, and none is the Inbox's.
+ */
+const FRAME_RECORDS = [
+  /^\/api\/v2\/people\/me\/app-opens$/,
+  // The chat gallery this build ships, told to the server so a Bot may draw it.
+  /\/components\/announce$/,
+  /\/product-events$/,
+  /\/app-errors$/,
+  /\/nudge-events$/,
+  /\/onboarding-events$/,
+];
 const PAID = [
   [/\/chief-of-staff\/set-up$/, "setUpChiefOfStaff"],
   [/\/check-ins\/[^/]+\/run$/, "runCheckIn"],
@@ -369,6 +388,19 @@ const PAID = [
   [/\/goals\/[^/]+\/run$/, "runGoal"],
 ] as const;
 
+/**
+ * The chat runtime's own "what do you run" read: CopilotKit sends it as a POST to its one endpoint,
+ * `{"method":"info"}`, and it runs nothing. Any other POST there (a run, a connect) is a write.
+ */
+function chatRuntimeInfo(one: Asked): boolean {
+  if (one.path !== "/api/copilotkit") return false;
+  try {
+    return (JSON.parse(one.body ?? "") as { method?: unknown }).method === "info";
+  } catch {
+    return false;
+  }
+}
+
 /** Each request in `asked` that starts a run or writes, named by what it is. */
 export function writesIn(asked: Asked[]): string[] {
   return asked
@@ -376,7 +408,9 @@ export function writesIn(asked: Asked[]): string[] {
       (one) =>
         one.method !== "GET" &&
         one.method !== "HEAD" &&
-        !READS_SENT_AS_POST.some((read) => read.test(one.path)),
+        !READS_SENT_AS_POST.some((read) => read.test(one.path)) &&
+        !FRAME_RECORDS.some((record) => record.test(one.path)) &&
+        !chatRuntimeInfo(one),
     )
     .map((one) => {
       const paid = PAID.find(([pattern]) => pattern.test(one.path));
@@ -471,6 +505,12 @@ export function answerFrame(
   init?: RequestInit,
 ): Response | undefined {
   const path = url.pathname;
+  if (path === `${PEOPLE}/app-opens` && method === "POST")
+    return new Response(null, { status: 204 });
+  if (path.endsWith("/components/announce") && method === "POST")
+    return Response.json({ added: [] });
+  // No chat runtime here: the frame's chat says so and goes on.
+  if (path.startsWith("/api/copilotkit")) return problem(404, "NOT_FOUND");
   if (path === `${ORGANIZATION}/deployment`)
     return Response.json({
       ...getGetDeploymentResponseMock(),
@@ -483,7 +523,10 @@ export function answerFrame(
       selfHostBanner: false,
       localEvaluation: false,
       redesign: world.redesign,
+      // The server serves the Inbox, requests (Later) and a personal order: all of the page.
       inbox: true,
+      requests: true,
+      personalOrder: true,
     });
   if (path === `${PEOPLE}/organizations`)
     return Response.json({
@@ -548,7 +591,18 @@ export async function answerServer(
   const method = (
     init?.method ?? (input instanceof Request ? input.method : "GET")
   ).toUpperCase();
-  log.asked.push({ method, path: url.pathname, search: url.search });
+  const body =
+    typeof init?.body === "string"
+      ? init.body
+      : input instanceof Request && method !== "GET" && method !== "HEAD"
+        ? await input.clone().text()
+        : undefined;
+  log.asked.push({
+    method,
+    path: url.pathname,
+    search: url.search,
+    ...(body === undefined ? {} : { body }),
+  });
   const answered =
     answerInbox(world, method, url) ?? answerFrame(world, method, url, init);
   if (answered) return answered;
