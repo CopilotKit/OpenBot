@@ -372,7 +372,9 @@ describe("Browse apps, for somebody who connects as they add", () => {
     await waitFor(() =>
       expect(history.location.pathname).toBe(`/connections/${KEY_APP}`),
     );
-    expect(history.location.search).toContain("connect=true");
+    // The press goes on in router state, never the address a link could carry.
+    expect(history.location.state.connectPressed).toBe(true);
+    expect(history.location.search).not.toContain("connect");
     expect(adds).toEqual([
       {
         from: "directory",
@@ -411,11 +413,12 @@ describe("Browse apps, for somebody who connects as they add", () => {
     expect(within(row).getByTestId("key-version").textContent).toBe(
       "Also added with a key as PostHog (key).",
     );
-    // Not connected yet, so its page opens on the key form.
+    /*
+     * Not connected yet, so its page opens on the key form: the press goes on in router state, so
+     * the address is the plain page, which a copied link opens with nothing started.
+     */
     await waitFor(() =>
-      expect(link.getAttribute("href")).toBe(
-        `/connections/${KEY_APP}?connect=true`,
-      ),
+      expect(link.getAttribute("href")).toBe(`/connections/${KEY_APP}`),
     );
     expect(
       within(row).queryByRole("button", { name: /with a key instead/ }),
@@ -445,7 +448,9 @@ describe("Admin's directory", () => {
     await waitFor(() =>
       expect(history.location.pathname).toBe(`/connections/${KEY_APP}`),
     );
-    expect(history.location.search).toContain("connect=true");
+    // The press goes on in router state, never the address a link could carry.
+    expect(history.location.state.connectPressed).toBe(true);
+    expect(history.location.search).not.toContain("connect");
     expect(adds).toEqual([
       {
         from: "directory",
@@ -507,7 +512,9 @@ describe("the sign-in version's own page", () => {
     await waitFor(() =>
       expect(history.location.pathname).toBe(`/connections/${KEY_APP}`),
     );
-    expect(history.location.search).toContain("connect=true");
+    // The press goes on in router state, never the address a link could carry.
+    expect(history.location.state.connectPressed).toBe(true);
+    expect(history.location.search).not.toContain("connect");
     expect(adds).toEqual([
       {
         from: "directory",
