@@ -122,6 +122,7 @@ import { Route as AuthedAdminBoundariesNewRouteImport } from './routes/_authed/a
 import { Route as AuthedAdminComponentsIndexRouteImport } from './routes/_authed/admin/components/index'
 import { Route as AuthedAdminComponentsNameRouteImport } from './routes/_authed/admin/components/$name'
 import { Route as AuthedAdminComponentsNewRouteImport } from './routes/_authed/admin/components/new'
+import { Route as AuthedAdminComputersComputerRouteImport } from './routes/_authed/admin/computers_.$computer'
 import { Route as AuthedAdminCredentialsNewRouteImport } from './routes/_authed/admin/credentials_.new'
 import { Route as AuthedAdminHistorySyncSourceRouteImport } from './routes/_authed/admin/history-sync_.$source'
 import { Route as AuthedAdminPermissionsDescribeRouteImport } from './routes/_authed/admin/permissions_.describe'
@@ -189,6 +190,7 @@ import { Route as AuthedAppRoutinesCheckInsCheckInIdRouteImport } from './routes
 import { Route as AuthedAppRoutinesGoalsGoalIdRouteImport } from './routes/_authed/_app/routines_.goals.$goalId'
 import { Route as AuthedAppRoutinesSchedulesRoutineIdRouteImport } from './routes/_authed/_app/routines_.schedules.$routineId'
 import { Route as AuthedAdminComponentsNameBotsRouteImport } from './routes/_authed/admin/components/$name_.bots'
+import { Route as AuthedAdminComputersComputerChangeRouteImport } from './routes/_authed/admin/computers_.$computer_.$change'
 import { Route as AuthedAdminPluginsKeyHostTokenRouteImport } from './routes/_authed/admin/plugins/$key_.host-token'
 import { Route as AuthedAdminProvidersProviderChangeRouteImport } from './routes/_authed/admin/providers_.$provider_.change'
 import { Route as AuthedSettingsPersonalPluginsSplatRouteImport } from './routes/_authed/settings/_personal/plugins.$'
@@ -801,6 +803,12 @@ const AuthedAdminComponentsNewRoute =
     path: '/components/new',
     getParentRoute: () => AuthedAdminRouteRoute,
   } as any)
+const AuthedAdminComputersComputerRoute =
+  AuthedAdminComputersComputerRouteImport.update({
+    id: '/computers_/$computer',
+    path: '/computers/$computer',
+    getParentRoute: () => AuthedAdminRouteRoute,
+  } as any)
 const AuthedAdminCredentialsNewRoute =
   AuthedAdminCredentialsNewRouteImport.update({
     id: '/credentials_/new',
@@ -1194,6 +1202,12 @@ const AuthedAdminComponentsNameBotsRoute =
     path: '/components/$name/bots',
     getParentRoute: () => AuthedAdminRouteRoute,
   } as any)
+const AuthedAdminComputersComputerChangeRoute =
+  AuthedAdminComputersComputerChangeRouteImport.update({
+    id: '/computers_/$computer_/$change',
+    path: '/computers/$computer/$change',
+    getParentRoute: () => AuthedAdminRouteRoute,
+  } as any)
 const AuthedAdminPluginsKeyHostTokenRoute =
   AuthedAdminPluginsKeyHostTokenRouteImport.update({
     id: '/plugins/$key_/host-token',
@@ -1430,6 +1444,7 @@ export interface FileRoutesByFullPath {
   '/admin/boundaries/new': typeof AuthedAdminBoundariesNewRoute
   '/admin/components/$name': typeof AuthedAdminComponentsNameRoute
   '/admin/components/new': typeof AuthedAdminComponentsNewRoute
+  '/admin/computers/$computer': typeof AuthedAdminComputersComputerRoute
   '/admin/credentials/new': typeof AuthedAdminCredentialsNewRoute
   '/admin/history-sync/$source': typeof AuthedAdminHistorySyncSourceRoute
   '/admin/permissions/describe': typeof AuthedAdminPermissionsDescribeRoute
@@ -1501,6 +1516,7 @@ export interface FileRoutesByFullPath {
   '/routines/goals/$goalId': typeof AuthedAppRoutinesGoalsGoalIdRoute
   '/routines/schedules/$routineId': typeof AuthedAppRoutinesSchedulesRoutineIdRoute
   '/admin/components/$name/bots': typeof AuthedAdminComponentsNameBotsRoute
+  '/admin/computers/$computer/$change': typeof AuthedAdminComputersComputerChangeRoute
   '/admin/plugins/$key/host-token': typeof AuthedAdminPluginsKeyHostTokenRoute
   '/admin/providers/$provider/change': typeof AuthedAdminProvidersProviderChangeRoute
   '/settings/plugins/$': typeof AuthedSettingsPersonalPluginsSplatRoute
@@ -1627,6 +1643,7 @@ export interface FileRoutesByTo {
   '/admin/boundaries/new': typeof AuthedAdminBoundariesNewRoute
   '/admin/components/$name': typeof AuthedAdminComponentsNameRoute
   '/admin/components/new': typeof AuthedAdminComponentsNewRoute
+  '/admin/computers/$computer': typeof AuthedAdminComputersComputerRoute
   '/admin/credentials/new': typeof AuthedAdminCredentialsNewRoute
   '/admin/history-sync/$source': typeof AuthedAdminHistorySyncSourceRoute
   '/admin/permissions/describe': typeof AuthedAdminPermissionsDescribeRoute
@@ -1698,6 +1715,7 @@ export interface FileRoutesByTo {
   '/routines/goals/$goalId': typeof AuthedAppRoutinesGoalsGoalIdRoute
   '/routines/schedules/$routineId': typeof AuthedAppRoutinesSchedulesRoutineIdRoute
   '/admin/components/$name/bots': typeof AuthedAdminComponentsNameBotsRoute
+  '/admin/computers/$computer/$change': typeof AuthedAdminComputersComputerChangeRoute
   '/admin/plugins/$key/host-token': typeof AuthedAdminPluginsKeyHostTokenRoute
   '/admin/providers/$provider/change': typeof AuthedAdminProvidersProviderChangeRoute
   '/settings/plugins/$': typeof AuthedSettingsPersonalPluginsSplatRoute
@@ -1832,6 +1850,7 @@ export interface FileRoutesById {
   '/_authed/admin/boundaries_/new': typeof AuthedAdminBoundariesNewRoute
   '/_authed/admin/components/$name': typeof AuthedAdminComponentsNameRoute
   '/_authed/admin/components/new': typeof AuthedAdminComponentsNewRoute
+  '/_authed/admin/computers_/$computer': typeof AuthedAdminComputersComputerRoute
   '/_authed/admin/credentials_/new': typeof AuthedAdminCredentialsNewRoute
   '/_authed/admin/history-sync_/$source': typeof AuthedAdminHistorySyncSourceRoute
   '/_authed/admin/permissions_/describe': typeof AuthedAdminPermissionsDescribeRoute
@@ -1903,6 +1922,7 @@ export interface FileRoutesById {
   '/_authed/_app/routines_/goals/$goalId': typeof AuthedAppRoutinesGoalsGoalIdRoute
   '/_authed/_app/routines_/schedules/$routineId': typeof AuthedAppRoutinesSchedulesRoutineIdRoute
   '/_authed/admin/components/$name_/bots': typeof AuthedAdminComponentsNameBotsRoute
+  '/_authed/admin/computers_/$computer_/$change': typeof AuthedAdminComputersComputerChangeRoute
   '/_authed/admin/plugins/$key_/host-token': typeof AuthedAdminPluginsKeyHostTokenRoute
   '/_authed/admin/providers_/$provider_/change': typeof AuthedAdminProvidersProviderChangeRoute
   '/_authed/settings/_personal/plugins/$': typeof AuthedSettingsPersonalPluginsSplatRoute
@@ -2035,6 +2055,7 @@ export interface FileRouteTypes {
     | '/admin/boundaries/new'
     | '/admin/components/$name'
     | '/admin/components/new'
+    | '/admin/computers/$computer'
     | '/admin/credentials/new'
     | '/admin/history-sync/$source'
     | '/admin/permissions/describe'
@@ -2106,6 +2127,7 @@ export interface FileRouteTypes {
     | '/routines/goals/$goalId'
     | '/routines/schedules/$routineId'
     | '/admin/components/$name/bots'
+    | '/admin/computers/$computer/$change'
     | '/admin/plugins/$key/host-token'
     | '/admin/providers/$provider/change'
     | '/settings/plugins/$'
@@ -2232,6 +2254,7 @@ export interface FileRouteTypes {
     | '/admin/boundaries/new'
     | '/admin/components/$name'
     | '/admin/components/new'
+    | '/admin/computers/$computer'
     | '/admin/credentials/new'
     | '/admin/history-sync/$source'
     | '/admin/permissions/describe'
@@ -2303,6 +2326,7 @@ export interface FileRouteTypes {
     | '/routines/goals/$goalId'
     | '/routines/schedules/$routineId'
     | '/admin/components/$name/bots'
+    | '/admin/computers/$computer/$change'
     | '/admin/plugins/$key/host-token'
     | '/admin/providers/$provider/change'
     | '/settings/plugins/$'
@@ -2436,6 +2460,7 @@ export interface FileRouteTypes {
     | '/_authed/admin/boundaries_/new'
     | '/_authed/admin/components/$name'
     | '/_authed/admin/components/new'
+    | '/_authed/admin/computers_/$computer'
     | '/_authed/admin/credentials_/new'
     | '/_authed/admin/history-sync_/$source'
     | '/_authed/admin/permissions_/describe'
@@ -2507,6 +2532,7 @@ export interface FileRouteTypes {
     | '/_authed/_app/routines_/goals/$goalId'
     | '/_authed/_app/routines_/schedules/$routineId'
     | '/_authed/admin/components/$name_/bots'
+    | '/_authed/admin/computers_/$computer_/$change'
     | '/_authed/admin/plugins/$key_/host-token'
     | '/_authed/admin/providers_/$provider_/change'
     | '/_authed/settings/_personal/plugins/$'
@@ -3339,6 +3365,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthedAdminComponentsNewRouteImport
       parentRoute: typeof AuthedAdminRouteRoute
     }
+    '/_authed/admin/computers_/$computer': {
+      id: '/_authed/admin/computers_/$computer'
+      path: '/computers/$computer'
+      fullPath: '/admin/computers/$computer'
+      preLoaderRoute: typeof AuthedAdminComputersComputerRouteImport
+      parentRoute: typeof AuthedAdminRouteRoute
+    }
     '/_authed/admin/credentials_/new': {
       id: '/_authed/admin/credentials_/new'
       path: '/credentials/new'
@@ -3808,6 +3841,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthedAdminComponentsNameBotsRouteImport
       parentRoute: typeof AuthedAdminRouteRoute
     }
+    '/_authed/admin/computers_/$computer_/$change': {
+      id: '/_authed/admin/computers_/$computer_/$change'
+      path: '/computers/$computer/$change'
+      fullPath: '/admin/computers/$computer/$change'
+      preLoaderRoute: typeof AuthedAdminComputersComputerChangeRouteImport
+      parentRoute: typeof AuthedAdminRouteRoute
+    }
     '/_authed/admin/plugins/$key_/host-token': {
       id: '/_authed/admin/plugins/$key_/host-token'
       path: '/plugins/$key/host-token'
@@ -3996,6 +4036,7 @@ interface AuthedAdminRouteRouteChildren {
   AuthedAdminBoundariesNewRoute: typeof AuthedAdminBoundariesNewRoute
   AuthedAdminComponentsNameRoute: typeof AuthedAdminComponentsNameRoute
   AuthedAdminComponentsNewRoute: typeof AuthedAdminComponentsNewRoute
+  AuthedAdminComputersComputerRoute: typeof AuthedAdminComputersComputerRoute
   AuthedAdminCredentialsNewRoute: typeof AuthedAdminCredentialsNewRoute
   AuthedAdminHistorySyncSourceRoute: typeof AuthedAdminHistorySyncSourceRoute
   AuthedAdminPermissionsDescribeRoute: typeof AuthedAdminPermissionsDescribeRoute
@@ -4012,6 +4053,7 @@ interface AuthedAdminRouteRouteChildren {
   AuthedAdminComponentsIndexRoute: typeof AuthedAdminComponentsIndexRoute
   AuthedAdminPluginsIndexRoute: typeof AuthedAdminPluginsIndexRoute
   AuthedAdminComponentsNameBotsRoute: typeof AuthedAdminComponentsNameBotsRoute
+  AuthedAdminComputersComputerChangeRoute: typeof AuthedAdminComputersComputerChangeRoute
   AuthedAdminPluginsKeyHostTokenRoute: typeof AuthedAdminPluginsKeyHostTokenRoute
   AuthedAdminProvidersProviderChangeRoute: typeof AuthedAdminProvidersProviderChangeRoute
   AuthedAdminPluginsKeyBotsAgentIdRoute: typeof AuthedAdminPluginsKeyBotsAgentIdRoute
@@ -4049,6 +4091,7 @@ const AuthedAdminRouteRouteChildren: AuthedAdminRouteRouteChildren = {
   AuthedAdminBoundariesNewRoute: AuthedAdminBoundariesNewRoute,
   AuthedAdminComponentsNameRoute: AuthedAdminComponentsNameRoute,
   AuthedAdminComponentsNewRoute: AuthedAdminComponentsNewRoute,
+  AuthedAdminComputersComputerRoute: AuthedAdminComputersComputerRoute,
   AuthedAdminCredentialsNewRoute: AuthedAdminCredentialsNewRoute,
   AuthedAdminHistorySyncSourceRoute: AuthedAdminHistorySyncSourceRoute,
   AuthedAdminPermissionsDescribeRoute: AuthedAdminPermissionsDescribeRoute,
@@ -4065,6 +4108,8 @@ const AuthedAdminRouteRouteChildren: AuthedAdminRouteRouteChildren = {
   AuthedAdminComponentsIndexRoute: AuthedAdminComponentsIndexRoute,
   AuthedAdminPluginsIndexRoute: AuthedAdminPluginsIndexRoute,
   AuthedAdminComponentsNameBotsRoute: AuthedAdminComponentsNameBotsRoute,
+  AuthedAdminComputersComputerChangeRoute:
+    AuthedAdminComputersComputerChangeRoute,
   AuthedAdminPluginsKeyHostTokenRoute: AuthedAdminPluginsKeyHostTokenRoute,
   AuthedAdminProvidersProviderChangeRoute:
     AuthedAdminProvidersProviderChangeRoute,
