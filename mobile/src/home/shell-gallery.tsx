@@ -7,21 +7,14 @@ import {
   AccountPerson,
   AccountRow,
 } from "../account/account-list";
+import { EVERY_BOT_PAGE, YOUR_BOTS } from "../account/every-bot";
 import { botFinish, finishPaint } from "../bot-finish";
 import { fieldOpacity, fieldTint } from "../home";
 import {
   IconBell,
-  IconBook,
-  IconBrain,
   IconBug,
   IconBuilding,
-  IconChecks,
-  IconClock,
-  IconHierarchy2,
   IconLogout,
-  IconPlug,
-  IconSettings,
-  IconSparkles,
   IconTrash,
 } from "../icons";
 import { type HomeChoice, HomeComposer } from "./home-composer";
@@ -117,29 +110,20 @@ export function ShellGallery({
             onPress={() => {}}
           />
           <AccountHeading title="Preferences" />
-          <AccountRow icon={IconSettings} title="General" onPress={() => {}} />
           <AccountRow
             icon={IconBell}
             title="Notifications"
             onPress={() => {}}
           />
-          <AccountRow
-            icon={IconHierarchy2}
-            title="Chief of Staff"
-            value="Set up"
-            onPress={() => {}}
-          />
           <AccountHeading title="Your Bots" />
-          <AccountRow
-            icon={IconSparkles}
-            title="AI providers"
-            onPress={() => {}}
-          />
-          <AccountRow icon={IconChecks} title="Approvals" onPress={() => {}} />
-          <AccountRow icon={IconClock} title="Routines" onPress={() => {}} />
-          <AccountRow icon={IconBrain} title="Memory" onPress={() => {}} />
-          <AccountRow icon={IconBook} title="Skills" onPress={() => {}} />
-          <AccountRow icon={IconPlug} title="Connectors" onPress={() => {}} />
+          {YOUR_BOTS.map((part) => (
+            <AccountRow
+              key={part.title}
+              icon={part.icon}
+              title={part.title}
+              onPress={() => {}}
+            />
+          ))}
           <AccountHeading title="Northstar" />
           <AccountRow
             icon={IconBuilding}
@@ -169,6 +153,18 @@ export function ShellGallery({
               onPress={() => {}}
             />
           </View>
+        </View>
+      </Part>
+      <Part only={only} title="Every Bot (new design)">
+        <View className="-mx-4">
+          {EVERY_BOT_PAGE.map((part) => (
+            <AccountRow
+              key={part.title}
+              icon={part.icon}
+              title={part.title}
+              onPress={() => {}}
+            />
+          ))}
         </View>
       </Part>
     </>

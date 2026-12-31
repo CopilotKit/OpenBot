@@ -337,6 +337,8 @@ function Layout() {
             <Stack.Screen name="general" options={{ title: "General" }} />
             {/* Help, in the new design: opened from Account. */}
             <Stack.Screen name="help" options={{ title: "Help" }} />
+            {/* Every Bot, in the new design: opened from Account's Your Bots. */}
+            <Stack.Screen name="every-bot" options={{ title: "Every Bot" }} />
             <Stack.Screen
               name="notification-settings"
               options={{ title: "Notifications" }}

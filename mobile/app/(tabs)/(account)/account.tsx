@@ -7,6 +7,7 @@ import {
   AccountRow,
 } from "../../../src/account/account-list";
 import { AccountAppearance } from "../../../src/account/appearance-row";
+import { YOUR_BOTS } from "../../../src/account/every-bot";
 import { getAccountDeletion } from "../../../src/api/generated/people/people";
 import { authClient, serverUrl } from "../../../src/auth";
 import { offersBugReports } from "../../../src/bug-reports";
@@ -126,9 +127,10 @@ export default function Account() {
   const server = serverUrl.replace(/^https?:\/\//, "").replace(/\/$/, "");
   if (redesign.on) {
     /*
-     * The new design: the same rows, every one of them, drawn as the design's phone settings. Who is signed in is a
-     * row that opens General, where their name is set; the rest sit under Preferences, Your Bots and the
-     * organization's own name.
+     * The new design: the design's phone settings, with every screen today's list opens still reachable
+     * (tests/with-packages/account-reachable.check.ts). Who is signed in is a row that opens General, where their
+     * name is set; the rest sit under Preferences, Your Bots (Every Bot's page holds the rest of today's Every Bot)
+     * and the organization's own name.
      */
     const redesignRow = (part: Part) => (
       <AccountRow
@@ -155,23 +157,20 @@ export default function Account() {
         <AccountHeading title="Preferences" />
         {/* Appearance, first in Preferences: Light, Dark or System, on this phone (src/account/appearance-row.tsx). */}
         <AccountAppearance />
-        {YOU.map(redesignRow)}
-        {chiefOfStaff.data ? (
-          <AccountRow
-            icon={IconHierarchy2}
-            title="Chief of Staff"
-            {...(chiefOfStaff.data.chiefOfStaff ? {} : { value: "Set up" })}
-            onPress={() => router.push("/chief-of-staff")}
-          />
-        ) : null}
+        {/*
+         * General is the person's own row above. Chief of Staff's settings are the Inbox's, beside its conversation
+         * (app/(tabs)/(notifications)/_layout.tsx), as the web app's new design keeps them on its page.
+         */}
+        {YOU.filter((part) => part.href !== "/general").map(redesignRow)}
         {/* Help, last in Preferences: the web app's Help, the phone's way (src/account/help-list.tsx). */}
         <AccountRow
           icon={IconHelpCircle}
           title="Help"
           onPress={() => router.push("/help")}
         />
+        {/* Every Bot opens its own page with the rest of today's Every Bot (app/every-bot.tsx), as the web's does. */}
         <AccountHeading title="Your Bots" />
-        {EVERY_BOT.map(redesignRow)}
+        {YOUR_BOTS.map(redesignRow)}
         {listed.length > 0 ? (
           <>
             <AccountHeading title={current?.name || "Organization"} />
