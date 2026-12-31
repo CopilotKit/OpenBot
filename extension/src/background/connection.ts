@@ -167,8 +167,29 @@ function serially<T>(work: () => Promise<T>): Promise<T> {
   return run;
 }
 
-export function installConnection(deps?: Partial<ConnectionDeps>): void {
+export type ConnectionController = {
+  /** Resolves once every startup, keep-alive and policy-change task started so far has finished. */
+  settled(): Promise<void>;
+};
+
+export function installConnection(
+  deps?: Partial<ConnectionDeps>,
+): ConnectionController {
   const resolved = withDefaults(deps);
+  const pending = new Set<Promise<unknown>>();
+  let failed: { error: unknown } | null = null;
+  const track = (work: Promise<unknown>) => {
+    pending.add(work);
+    work.then(
+      () => {
+        pending.delete(work);
+      },
+      (error) => {
+        pending.delete(work);
+        failed ??= { error };
+      },
+    );
+  };
   chrome.runtime.onInstalled.addListener(async (details) => {
     if (details.reason !== "install") return;
     await installSecret();
@@ -182,11 +203,29 @@ export function installConnection(deps?: Partial<ConnectionDeps>): void {
         );
   });
   chrome.alarms.onAlarm.addListener((alarm) => {
-    if (alarm.name === KEEP_ALIVE_ALARM) void keepAlive(resolved);
+    if (alarm.name === KEEP_ALIVE_ALARM) track(keepAlive(resolved));
   });
-  void reconcilePolicy(resolved);
-  onPolicyChanged(() => void reconcilePolicy(resolved), resolved.readPolicy);
-  void scheduleKeepAlive(resolved);
+  track(reconcilePolicy(resolved));
+  onPolicyChanged(
+    (policy) => reconcilePolicy(resolved, policy),
+    resolved.readPolicy,
+    track,
+  );
+  track(scheduleKeepAlive(resolved));
+  return {
+    async settled() {
+      while (pending.size > 0) {
+        await Promise.all(
+          [...pending].map((work) => work.catch(() => undefined)),
+        );
+      }
+      if (failed) {
+        const { error } = failed;
+        failed = null;
+        throw error;
+      }
+    },
+  };
 }
 
 /** Alarms can be cleared by a browser restart or an update, so every start makes sure it exists. */
@@ -835,11 +874,14 @@ async function revoke(connection: ConnectionRecord): Promise<void> {
  * still has running (the live recording, and whatever the document sends with its token; everything recorded is kept
  * for its person) and revokes the token. Called at every start and on every managed-storage change. The token check
  * keeps a reconnect that lands meanwhile. */
-async function reconcilePolicy(deps: ConnectionDeps): Promise<void> {
-  const policy = await deps.readPolicy();
+async function reconcilePolicy(
+  deps: ConnectionDeps,
+  policy?: RecorderPolicy,
+): Promise<void> {
+  const current = policy ?? (await deps.readPolicy());
   const connection = await currentConnection();
-  if (!connection || allowsOpenBot(policy, connection.openbotUrl)) return;
-  const moved = policy.openbotUrlInvalid ? "" : (policy.openbotUrl ?? "");
+  if (!connection || allowsOpenBot(current, connection.openbotUrl)) return;
+  const moved = current.openbotUrlInvalid ? "" : (current.openbotUrl ?? "");
   if (!(await forgetConnection("disconnected", connection.token))) return;
   await writeLocal("notice", {
     kind: "policy-moved",

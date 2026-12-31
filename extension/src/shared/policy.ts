@@ -56,12 +56,17 @@ export function allowsOpenBot(policy: RecorderPolicy, origin: string): boolean {
 }
 
 export function onPolicyChanged(
-  listener: (policy: RecorderPolicy) => void,
+  listener: (policy: RecorderPolicy) => unknown,
   read: () => Promise<RecorderPolicy> = readPolicy,
+  onWork?: (work: Promise<unknown>) => void,
 ): () => void {
   const onChanged = (_changes: unknown, area: string) => {
     if (area !== "managed") return;
-    void read().then(listener);
+    const work = Promise.resolve()
+      .then(read)
+      .then((policy) => listener(policy));
+    onWork?.(work);
+    void work;
   };
   chrome.storage.onChanged.addListener(onChanged);
   return () => chrome.storage.onChanged.removeListener(onChanged);

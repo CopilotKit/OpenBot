@@ -27,6 +27,7 @@ import {
 } from "../src/shared/storage";
 import { reservePort } from "../../tests/support/reserved-port";
 import { type ChromeFake, installChromeFake } from "./support/chrome-fake";
+import { until } from "./support/until";
 
 type Exchange = { code: string; label: string; installId: string };
 const user = { id: "u1", name: "Ada", email: "ada@example.test" };
@@ -193,7 +194,6 @@ function desktopAnswers(openbotUrl: string | null): void {
           : { ok: false, error: "unknown-message" }
     : null;
 }
-const settle = () => new Promise((resolve) => setTimeout(resolve, 20));
 
 beforeEach(() => {
   reachWebOpenBot();
@@ -750,19 +750,47 @@ test("an approve still exchanging when another origin replaces the stale pending
 
 test("a web Connect's cancel that waited behind Desktop's connect leaves the connection Desktop made alone", async () => {
   await connect("obc_w", "https://a.example.test");
+  const askReached = Promise.withResolvers<void>();
   const handoff = Promise.withResolvers<{ openbotUrl: string; code: string }>();
   const connecting = connectThroughDesktop({
-    askDesktop: () => handoff.promise,
+    askDesktop: () => {
+      askReached.resolve();
+      return handoff.promise;
+    },
     openTab,
     readPolicy: async () => policy,
   });
-  const cancelling = handleConnectionMessage({
-    type: "page.connect.decide",
-    approve: false,
-    label: "x",
-    origin: "https://a.example.test",
+  await askReached.promise;
+  const session = chrome.storage.session;
+  const getSession = session.get;
+  const pendingRead = Promise.withResolvers<void>();
+  Object.assign(session, {
+    get: (keys: string | string[]) => {
+      const result = Reflect.apply(getSession, session, [keys]);
+      if ([keys].flat().includes("pendingConnect")) {
+        return Promise.resolve(result).then((value) => {
+          pendingRead.resolve();
+          return value;
+        });
+      }
+      return result;
+    },
   });
-  await settle();
+  let cancelling: ReturnType<typeof handleConnectionMessage>;
+  try {
+    cancelling = handleConnectionMessage({
+      type: "page.connect.decide",
+      approve: false,
+      label: "x",
+      origin: "https://a.example.test",
+    });
+    await pendingRead.promise;
+    await Promise.resolve();
+    await Promise.resolve();
+    await Promise.resolve();
+  } finally {
+    Object.assign(session, { get: getSession });
+  }
   handoff.resolve({ openbotUrl: loopback, code: "obc_d" });
   expect(await connecting).toEqual({ connected: true });
   expect(await cancelling).toEqual({ ok: true });
@@ -1035,7 +1063,8 @@ test("a fresh install creates its secret and connects through OpenBot Desktop wi
   const exchange = holdAnswer(
     "/api/v2/organizations/default/recorder-connections",
   );
-  void exchange.arrived.then(settle).then(exchange.release);
+  const serverDelay = () => new Promise((resolve) => setTimeout(resolve, 20));
+  void exchange.arrived.then(serverDelay).then(exchange.release);
   await fake.fireInstalled("install");
   expect(await readLocal("installSecret")).toBeTruthy();
   expect(await currentConnection()).toMatchObject({ via: "desktop" });
@@ -1356,15 +1385,15 @@ async function connected(token = "obr_fixture") {
 test("the keep-alive uses the organization session twice a day and forgets only a signed-out connection", async () => {
   await connected();
   await writeLocal("lastKeepAliveAt", clock);
-  installConnection();
-  await settle();
+  const connection = installConnection();
+  await connection.settled();
   expect(fake.alarms.created.get("recorder-session-keepalive")).toEqual({
     periodInMinutes: 720,
   });
   expect(hits.filter((hit) => hit.includes("/me"))).toEqual([]);
 
   fake.alarms.fire("recorder-session-keepalive");
-  await settle();
+  await connection.settled();
   expect(hits.filter((hit) => hit.includes("/me"))).toEqual([
     "GET /api/v2/organizations/default/recorder/me Bearer obr_fixture",
   ]);
@@ -1376,7 +1405,7 @@ test("the keep-alive uses the organization session twice a day and forgets only 
     body: { detail: "Try again.", code: "RECORDER_AUTHORITY_UNAVAILABLE" },
   };
   fake.alarms.fire("recorder-session-keepalive");
-  await settle();
+  await connection.settled();
   expect(await currentConnection()).not.toBeNull();
   expect(await readLocal("lastKeepAliveAt")).toBe(clock - 1000);
 
@@ -1389,7 +1418,7 @@ test("the keep-alive uses the organization session twice a day and forgets only 
     },
   };
   fake.alarms.fire("recorder-session-keepalive");
-  await settle();
+  await connection.settled();
   expect(await currentConnection()).toBeNull();
   expect(await readLocal("notice")).toMatchObject({
     kind: "signed-out",
@@ -1400,8 +1429,8 @@ test("the keep-alive uses the organization session twice a day and forgets only 
 test("a service-worker start checks at once when the last check is over twelve hours old", async () => {
   await connected();
   await writeLocal("lastKeepAliveAt", clock - 13 * 60 * 60 * 1000);
-  installConnection();
-  await settle();
+  const connection = installConnection();
+  await connection.settled();
   expect(hits.filter((hit) => hit.includes("/me"))).toHaveLength(1);
   expect(await readLocal("lastKeepAliveAt")).toBe(clock);
 });
@@ -1409,8 +1438,8 @@ test("a service-worker start checks at once when the last check is over twelve h
 test("a signed-out answer to a keep-alive sent with the old token leaves a reconnect's new connection alone", async () => {
   await connected("obr_old");
   await writeLocal("lastKeepAliveAt", clock);
-  installConnection();
-  await settle();
+  const connection = installConnection();
+  await connection.settled();
   const me = holdAnswer("/api/v2/organizations/default/recorder/me");
   fake.alarms.fire("recorder-session-keepalive");
   await me.arrived;
@@ -1434,7 +1463,7 @@ test("a signed-out answer to a keep-alive sent with the old token leaves a recon
     },
   };
   me.release();
-  await settle();
+  await connection.settled();
   expect(hits).toContain(
     "GET /api/v2/organizations/default/recorder/me Bearer obr_old",
   );
@@ -1445,8 +1474,8 @@ test("a signed-out answer to a keep-alive sent with the old token leaves a recon
 test("a signed-out answer to a held keep-alive still forgets the connection that asked, with a notice", async () => {
   await connected();
   await writeLocal("lastKeepAliveAt", clock);
-  installConnection();
-  await settle();
+  const connection = installConnection();
+  await connection.settled();
   const me = holdAnswer("/api/v2/organizations/default/recorder/me");
   fake.alarms.fire("recorder-session-keepalive");
   await me.arrived;
@@ -1459,7 +1488,7 @@ test("a signed-out answer to a held keep-alive still forgets the connection that
     },
   };
   me.release();
-  await settle();
+  await connection.settled();
   expect(await currentConnection()).toBeNull();
   expect(await readLocal("notice")).toEqual({
     kind: "signed-out",
@@ -1476,8 +1505,8 @@ const signedOut = (reason: "revoked" | "removed" | "organization") => ({
 test("a reconnect approved while a signed-out forget is removing the old connection waits for it, and stands", async () => {
   await connected("obr_old");
   await writeLocal("lastKeepAliveAt", clock);
-  installConnection();
-  await settle();
+  const connection = installConnection();
+  await connection.settled();
   await connect("obc_abc");
   const local = chrome.storage.local;
   const remove = local.remove;
@@ -1503,10 +1532,11 @@ test("a reconnect approved while a signed-out forget is removing the old connect
       label: "x",
       origin,
     });
-    await settle();
+    await until(() => exchanges.length === 1, "the reconnect exchange");
     expect(exchanges.map((e) => e.code)).toEqual(["obc_abc"]);
     go.resolve();
     expect(await approving).toEqual({ ok: true });
+    await connection.settled();
   } finally {
     go.resolve();
     Object.assign(local, { remove });
@@ -1518,8 +1548,8 @@ test("a reconnect approved while a signed-out forget is removing the old connect
 test("a stale signed-out keep-alive answer after a deliberate Disconnect leaves no signed-out notice", async () => {
   await connected();
   await writeLocal("lastKeepAliveAt", clock);
-  installConnection();
-  await settle();
+  const connection = installConnection();
+  await connection.settled();
   const me = holdAnswer("/api/v2/organizations/default/recorder/me");
   fake.alarms.fire("recorder-session-keepalive");
   await me.arrived;
@@ -1528,7 +1558,7 @@ test("a stale signed-out keep-alive answer after a deliberate Disconnect leaves 
   });
   meAnswer = signedOut("revoked");
   me.release();
-  await settle();
+  await connection.settled();
   expect(await currentConnection()).toBeNull();
   expect(await readLocal("notice")).toBeUndefined();
 });
@@ -1537,15 +1567,15 @@ test("a keep-alive's signed-out answer goes to the recording controller with the
   await connected();
   await writeLocal("lastKeepAliveAt", clock);
   const lost: ConnectionLoss[] = [];
-  installConnection({
+  const connection = installConnection({
     connectionLost: async (loss) => {
       lost.push(loss);
     },
   });
-  await settle();
+  await connection.settled();
   meAnswer = signedOut("organization");
   fake.alarms.fire("recorder-session-keepalive");
-  await settle();
+  await connection.settled();
   expect(lost).toEqual([
     {
       kind: "signed-out",
@@ -1559,7 +1589,7 @@ test("a policy that moves the Recorder away tells the recording controller, then
   await connected();
   await writeLocal("lastKeepAliveAt", clock);
   const lost: ConnectionLoss[] = [];
-  installConnection({
+  const connection = installConnection({
     readPolicy: async () => policy,
     connectionLost: async (loss) => {
       lost.push(loss);
@@ -1567,10 +1597,10 @@ test("a policy that moves the Recorder away tells the recording controller, then
       expect(hits.some((hit) => hit.startsWith("DELETE"))).toBe(false);
     },
   });
-  await settle();
+  await connection.settled();
   policy = { ...policy, openbotUrl: "https://moved.example.test" };
   fake.storage.setManaged({ OpenBotUrl: "https://moved.example.test" });
-  await settle();
+  await connection.settled();
   expect(await currentConnection()).toBeNull();
   expect(lost).toEqual([
     {
@@ -1581,6 +1611,63 @@ test("a policy that moves the Recorder away tells the recording controller, then
   expect(hits).toContain(
     "DELETE /api/v2/organizations/default/recorder-connections/current Bearer obr_fixture",
   );
+});
+
+test("settled waits for a held policy-move revocation and surfaces a connectionLost failure", async () => {
+  await connected();
+  await writeLocal("lastKeepAliveAt", clock);
+  const revocation = holdAnswer(
+    "/api/v2/organizations/default/recorder-connections/current",
+  );
+  const connection = installConnection({
+    readPolicy: async () => policy,
+  });
+  await connection.settled();
+  policy = { ...policy, openbotUrl: "https://moved.example.test" };
+  fake.storage.setManaged({ OpenBotUrl: "https://moved.example.test" });
+  let done = false;
+  const settled = connection.settled().then(() => {
+    done = true;
+  });
+  await revocation.arrived;
+  expect(done).toBe(false);
+  revocation.release();
+  await settled;
+  expect(done).toBe(true);
+  expect(await currentConnection()).toBeNull();
+
+  await connected("obr_second");
+  const failing = installConnection({
+    readPolicy: async () => policy,
+    connectionLost: async () => {
+      throw new Error("controller failed");
+    },
+  });
+  await expect(failing.settled()).rejects.toThrow("controller failed");
+});
+
+test("settled waits for a held keep-alive response including non-signed-out 503", async () => {
+  await connected();
+  await writeLocal("lastKeepAliveAt", clock);
+  const connection = installConnection();
+  await connection.settled();
+  meAnswer = {
+    status: 503,
+    body: { detail: "Try again.", code: "RECORDER_AUTHORITY_UNAVAILABLE" },
+  };
+  const me = holdAnswer("/api/v2/organizations/default/recorder/me");
+  fake.alarms.fire("recorder-session-keepalive");
+  let done = false;
+  const settled = connection.settled().then(() => {
+    done = true;
+  });
+  await me.arrived;
+  expect(done).toBe(false);
+  me.release();
+  await settled;
+  expect(done).toBe(true);
+  expect(await currentConnection()).not.toBeNull();
+  expect(await readLocal("lastKeepAliveAt")).toBe(clock);
 });
 
 test("a connect page opened before a pin elsewhere cannot connect once the policy moved", async () => {

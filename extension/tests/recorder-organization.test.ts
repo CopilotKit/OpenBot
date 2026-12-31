@@ -80,8 +80,6 @@ const deps = {
   openTab: async () => 41,
   readPolicy: async () => policy,
 };
-const settle = () => new Promise((resolve) => setTimeout(resolve, 20));
-
 beforeEach(() => {
   fake = installChromeFake({ manifestVersion: "0.2.0" });
   hits.length = 0;
@@ -93,10 +91,10 @@ afterEach(() => {
 /** The requests after the connect: the keep-alive's identity check, then the person's Disconnect. */
 async function keepAliveThenDisconnect(): Promise<string[]> {
   hits.length = 0;
-  installConnection(deps);
-  await settle();
+  const connection = installConnection(deps);
+  await connection.settled();
   fake.alarms.fire("recorder-session-keepalive");
-  await settle();
+  await connection.settled();
   await handleConnectionMessage({ type: "page.disconnect" });
   return hits.filter((hit) => !hit.endsWith("/recorder-connections"));
 }
