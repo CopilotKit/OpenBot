@@ -130,5 +130,6 @@ export const EVENTS = [
   "quit:progress",
   "status:refresh",
   "scv1:reconnect",
+  "update:data-kept",
 ] as const;
 export type EventName = (typeof EVENTS)[number];
