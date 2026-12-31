@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Browser, Page } from "playwright-core";
 import { compile } from "tailwindcss";
+import { expectSettled } from "../../tests/support/settled-read";
 import { browserBuild } from "./browser-bundle";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
@@ -311,8 +312,8 @@ describe.skipIf(!asked)(
               if (phone)
                 expect(seen.smallestPanelButton).toBeGreaterThanOrEqual(44);
               if (screen === "handed")
-                expect(
-                  await page
+                await expectSettled(() =>
+                  page
                     .locator('[data-person-id="marcus"]')
                     .getAttribute("data-owner"),
                 ).toBe("");

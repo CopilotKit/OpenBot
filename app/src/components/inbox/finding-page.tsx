@@ -158,13 +158,19 @@ export function FindingPage({ itemId }: { itemId: string }) {
   return (
     <Frame botId={item.botId}>
       <article
-        {...finishAttributes(seed)}
+        {...finishAttributes(seed, bot?.finish)}
         aria-labelledby="inbox-finding-title"
         className="inbox-finding"
       >
         <div className="inbox-finding-lead">
           <span aria-hidden="true" className="inbox-orb">
-            <BotOrb name={botName} seed={seed} size={28} />
+            {/* The Bot's saved finish, from the roster; null where the Bot isn't one the person has. */}
+            <BotOrb
+              finish={bot?.finish ?? null}
+              name={botName}
+              seed={seed}
+              size={28}
+            />
           </span>
           <span className="inbox-finding-who">
             <b>{botName}</b>

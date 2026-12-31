@@ -7,6 +7,7 @@ import {
   IconUserCircle02,
 } from "@/components/icons";
 import { useBotAttention } from "@/lib/channels/unread";
+import { useInboxCount } from "@/lib/inbox/queries";
 
 /**
  * THE PHONE'S BOTTOM TAB BAR: Subthreads, Bots, Inbox and Account, the same four places the desktop's
@@ -29,7 +30,11 @@ export type PhoneTab = "subthreads" | "bots" | "inbox" | "account";
 
 /** The number of things waiting for the person's review, across every Bot: what Inbox's badge says. */
 export function useForReview(): number {
+  // The number Inbox's For review tab shows, so the badge and the page agree; the Bots' asks stand
+  // in only until the list has been read.
+  const inbox = useInboxCount();
   const attention = useBotAttention();
+  if (inbox !== undefined) return inbox;
   let count = 0;
   for (const bot of attention ?? []) count += asksOf(bot);
   return count;
