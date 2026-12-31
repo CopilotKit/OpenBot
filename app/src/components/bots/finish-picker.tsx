@@ -7,8 +7,6 @@ import {
 import { animate } from "motion";
 import { useReducedMotion } from "motion/react";
 import {
-  type ComponentProps,
-  type ComponentType,
   type KeyboardEvent,
   type Ref,
   useLayoutEffect,
@@ -39,14 +37,6 @@ import { cn } from "@/lib/utils";
 export function finishPickerLabel(finish: Finish): string {
   return `Choose orb color, ${finish.label}`;
 }
-
-/*
- * The orb in a finish. BotOrb takes the finish to draw from the new design's orbs (A1); this reads
- * the prop until that lands everywhere.
- */
-const Orb = BotOrb as ComponentType<
-  ComponentProps<typeof BotOrb> & { finish?: string | null }
->;
 
 /** The swatch's own seed: a chosen finish is drawn the same whatever the seed. */
 const swatchSeed = (name: FinishName) => `finish:${name}`;
@@ -97,7 +87,7 @@ export function FinishPickerTrigger({
       title="Choose orb color"
       type="button"
     >
-      <Orb finish={finish} name={name} seed={seed} size={size} />
+      <BotOrb finish={finish} name={name} seed={seed} size={size} />
       <span aria-hidden="true" className="finish-drop">
         <IconChevronDown />
       </span>
@@ -232,7 +222,7 @@ export function FinishPicker({
             tabIndex={finish.name === tabStop ? 0 : -1}
             type="button"
           >
-            <Orb
+            <BotOrb
               finish={finish.name}
               name={finish.label}
               seed={swatchSeed(finish.name)}

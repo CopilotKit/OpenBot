@@ -32,4 +32,7 @@ export const WHOLE_FILES = [
   // The 16 finishes for OpenBot Mobile, which can't import this package, so every Bot keeps one
   // colour on every device.
   "mobile/src/finishes.ts",
+  // How a material's orb (Marble and the metals) is lit, for OpenBot Mobile's orb, from the same
+  // values as the web app's.
+  "mobile/src/finish-lighting.ts",
 ] as const;

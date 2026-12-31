@@ -1,6 +1,5 @@
-import type { Finish, FinishPaint } from "@openbot/tokens/finishes";
-import type { Rgb } from "@openbot/shared/orb";
-import { BotOrbArt } from "@/components/agents/bot-orb";
+import type { Finish } from "@openbot/tokens/finishes";
+import { FinishOrbArt } from "@/components/agents/bot-orb";
 import { IconArrowRight } from "@/components/icons";
 import { botFinish } from "@/lib/finish";
 import { cn } from "@/lib/utils";
@@ -22,44 +21,30 @@ import type { SettingsChange, SettingsChangeRow } from "./settings-change-card";
 /** The row the server words a finish change with (personal-bot.ts `rowsOf`). */
 export const FINISH_ROW = "Finish";
 
-const hexRgb = (hex: string): Rgb => {
-  const value = Number.parseInt(hex.replace("#", "").slice(0, 6), 16);
-  return [(value >> 16) & 255, (value >> 8) & 255, value & 255];
-};
-
 /**
- * One theme's orb of a finish, from its sphere paint: the one place this card draws a finish.
- *
- * STAND-IN UNTIL THE FINISH ORB LANDS. The orb renderer is gaining its own drawing of a named finish
- * (`FinishOrbArt` in components/agents/bot-orb.tsx: the sphere paint's light strength, and the
- * metals' lighting). Until it does, the finish's colours are drawn on today's orb; when it lands,
- * this function becomes that one call.
+ * One theme's orb of a finish: the one place this card draws a finish, with the orb renderer's own
+ * drawing of a named finish (its sphere paint's light strength, and the metals' lighting).
  */
 function PaintedOrb({
-  paint,
+  finish,
+  dark,
   tilt,
   size,
   className,
 }: {
-  paint: FinishPaint;
+  finish: Finish;
+  dark: boolean;
   tilt: number;
   size: number;
   className?: string;
 }) {
-  const { from, to, hot, rim, glow } = paint.sphere;
-  const silk = {
-    from: hexRgb(from),
-    to: hexRgb(to),
-    hot: hexRgb(hot),
-    rim: hexRgb(rim),
-    glow: hexRgb(glow),
-  };
   return (
-    <BotOrbArt
+    <FinishOrbArt
       className={cn("size-full", className)}
-      // Today's orb reads only its colours and its turn.
-      look={{ name: "periwinkle", silk, mesh: [], deep: silk.to, tilt }}
+      dark={dark}
+      finish={finish}
       size={size}
+      tilt={tilt}
     />
   );
 }
@@ -83,13 +68,15 @@ export function FinishOrb({
     >
       <PaintedOrb
         className="dark:hidden"
-        paint={finish.light}
+        dark={false}
+        finish={finish}
         size={size}
         tilt={tilt}
       />
       <PaintedOrb
         className="hidden dark:block"
-        paint={finish.dark}
+        dark
+        finish={finish}
         size={size}
         tilt={tilt}
       />

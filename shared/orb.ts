@@ -213,7 +213,11 @@ export function fadeToWhiteStops([r, g, b]: Rgb): {
  * The one color an orb reads as from a step back: halfway between its ground's two colors, the
  * sweep from the top left to the foot that the rest of the drawing lights.
  */
-export function orbColor({ silk: { from, to } }: OrbPalette): string {
+export function orbColor({
+  silk: { from, to },
+}: {
+  silk: Pick<OrbSilk, "from" | "to">;
+}): string {
   const half = (at: 0 | 1 | 2) => Math.round((from[at] + to[at]) / 2);
   return orbRgb([half(0), half(1), half(2)]);
 }
