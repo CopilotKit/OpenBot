@@ -18,6 +18,7 @@ import {
 } from "../src/approval-words";
 import { chatModelOptions } from "../src/chat-model";
 import { ItemCard } from "../src/check-ins";
+import { InboxGallery } from "../src/inbox/inbox-gallery";
 import {
   AccessLost,
   BotOrb,
@@ -1153,6 +1154,10 @@ export default function Gallery() {
         </Part>
         {/* The new design's shell: Home and Account (src/home/shell-gallery.tsx). */}
         <ShellGallery only={params.only} Part={Part} />
+
+        <Part only={params.only} title="Inbox">
+          <InboxGallery />
+        </Part>
       </ScrollScreen>
       <SearchBar
         value={query}
