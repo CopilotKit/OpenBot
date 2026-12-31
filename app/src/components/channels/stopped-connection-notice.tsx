@@ -43,7 +43,11 @@ import {
   GOOGLE_SIGN_IN_ENDED,
   PROVIDER_RETIRED,
 } from "@/lib/ai-connection/providers";
-import { refusalOf, SAID_BY_OPENBOT } from "@/lib/ai-connection/refusal-of";
+import {
+  connectionSaysItBetter,
+  refusalOf,
+  SAID_BY_OPENBOT,
+} from "@/lib/ai-connection/refusal-of";
 import type { AiConnectionProblem } from "@/lib/api/generated/model";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
 import { isOrganizationAdmin } from "@/lib/auth/roles";
@@ -417,7 +421,11 @@ export function StoppedConnectionNotice({
     takes || !said.includes(problem.detail) || answer !== undefined;
   // The row's own line while nothing newer is known: it has the provider's words.
   const line =
-    takes && slot && sameTrouble && answer === undefined
+    takes &&
+    slot &&
+    sameTrouble &&
+    answer === undefined &&
+    !connectionSaysItBetter(problem.code, slot.kind)
       ? slot.line
       : problem.detail;
   // What the row offered for the turn itself, kept while the card stands in its place.

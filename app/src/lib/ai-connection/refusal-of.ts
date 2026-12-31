@@ -1,3 +1,6 @@
+/** Refused for the size of what was sent, told as the message's or the conversation's. */
+const SIZE = ["message_too_long", "too_long", "too_large"] as const;
+
 /**
  * Whether a run ended for the very reason its AI connection can't run now.
  *
@@ -20,7 +23,7 @@ const KINDS: ReadonlyMap<string, ReadonlySet<string>> = new Map([
     new Set(["model", "model_unavailable", "provider_refuses_runs"]),
   ],
   ["refuses-runs", new Set(["provider_refuses_runs"])],
-  ["limit-too-small", new Set(["window_too_small"])],
+  ["limit-too-small", new Set(["window_too_small", ...SIZE])],
   [
     "unreachable",
     new Set([
@@ -47,3 +50,16 @@ export const SAID_BY_OPENBOT: ReadonlySet<string> = new Set([
   "provider_refuses_runs",
   "no_end",
 ]);
+
+/**
+ * Whether the connection's sentence is the true one of the two: on a connection too small for any Bot,
+ * a run told as too long a message asks the person to shorten it, which can't help.
+ */
+export function connectionSaysItBetter(
+  problem: string,
+  kind: string | undefined,
+): boolean {
+  return (
+    problem === "limit-too-small" && SIZE.some((refused) => refused === kind)
+  );
+}

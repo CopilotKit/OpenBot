@@ -1052,6 +1052,40 @@ test("a run that ended for the connection's own reason is said once, with the pr
   }
 });
 
+/*
+ * FOUND 30 DEC 2026, live, on a server started with an 8,192-token window: "What is on my list today?"
+ * was "too long for the model. Shorten it", over a card saying no Bot fits. A shorter message can't help.
+ */
+test("a run refused for its size on a connection too small for any Bot is said once, in the connection's words", async () => {
+  for (const kind of ["message_too_long", "too_long", "too_large"]) {
+    const detail =
+      "Your own AI server can't take requests as big as a Bot needs.";
+    serveStopped({
+      listed: OPENAI_KEY,
+      problem: { code: "limit-too-small", detail },
+    });
+    const view = transcript(kind);
+    await view.findByText(problemTitle("limit-too-small"));
+    expect([kind, view.queryByTestId("transcript-stopped")]).toEqual([
+      kind,
+      null,
+    ]);
+    expect(view.getAllByText(detail)).toHaveLength(1);
+    expect(view.queryByText(FROM_THE_RUN)).toBeNull();
+    cleanup();
+  }
+});
+
+test("out of credit, a message too long is another matter: both are said", async () => {
+  serveStopped({
+    listed: OPENAI_KEY,
+    problem: { code: "out-of-credit", detail: "Out of credit, it says." },
+  });
+  const view = transcript("message_too_long");
+  await view.findByText("Out of credit, it says.");
+  expect(view.getByTestId("transcript-stopped")).toBeTruthy();
+});
+
 test("a run that ended for another reason, a rate limit or one not named, keeps its own row", async () => {
   for (const kind of ["rate_limit", "declined", undefined]) {
     serveStopped({
