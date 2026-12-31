@@ -1,8 +1,13 @@
 use super::*;
-use crate::move_to_cloud::THIS_COMPUTERS_ORGANIZATION;
+use crate::move_to_cloud::{Estimate, Export, Local, THIS_COMPUTERS_ORGANIZATION};
+use crate::scv1_computer_files::Tap;
+use crate::scv1_tables::WithRegularRows;
+use std::collections::HashMap;
+use std::io::{Read, Write};
 use std::net::TcpListener;
 use std::path::PathBuf;
 use std::process::Command;
+use std::sync::{Arc, Mutex};
 
 /// A PostgreSQL of its own, in a folder of its own, stopped and removed when dropped.
 pub(crate) struct Scratch {
@@ -158,6 +163,254 @@ fn a_native_move_says_files_of_skills_outside_bots_stay_only_where_its_server_ha
     // Named, as the server reads the list: Bot Admin is on, every moved skill's files go.
     assert_eq!(left(Some(" org_other , default ,")), none_stay);
     assert!(!bot_admin_on(Some("system"), "system"));
+}
+
+/// Regular's two tables, as a move into native reads them: the person's own skill with a script and a
+/// picture, one with no owner, a Bot's own, one OpenBot ships, and somebody else's.
+const REGULAR: &str = "
+    create table skills (id text primary key, owner_user_id text, bot_id text, origin text not null);
+    create table skill_files (skill_id text not null references skills(id), path text not null,
+        bytes bytea not null, size_bytes integer not null,
+        created_at timestamptz not null default now(), primary key (skill_id, path));
+    create table agent_profiles (agent_id text primary key, deleted_at timestamptz);
+    insert into agent_profiles values ('bot_1', null), ('bot_2', now());
+    insert into skills values ('mine', 'ada', null, 'yours'), ('nobodys', null, null, 'yours'),
+        ('bots', 'ada', 'bot_1', 'yours'), ('shipped', null, null, 'catalogue'),
+        ('bobs', 'bob', null, 'yours');
+    insert into skill_files (skill_id, path, bytes, size_bytes) values
+        ('mine', 'SKILL.md', convert_to('# Report', 'UTF8'), 8),
+        ('mine', 'scripts/run.sh', convert_to(E'echo \"hi\"\\necho ''\u{fc}''\\n', 'UTF8'), 20),
+        ('mine', 'assets/chart.png', decode(repeat('00ff0a0d', 300), 'hex'), 1200),
+        ('nobodys', 'SKILL.md', convert_to('# Note', 'UTF8'), 6),
+        ('bots', 'SKILL.md', '', 0), ('shipped', 'tool.py', '', 0), ('bobs', 'SKILL.md', '', 0);
+";
+
+/**
+The files of the person's own skills are read whole for a move into native, whatever their bytes: a
+Bot's own come with the export, OpenBot's are there already, and somebody else's aren't theirs. A
+database from before skill files or before a Bot's own skills has the rest; one that can't be asked is
+the error, never none.
+*/
+#[test]
+fn the_files_of_a_persons_own_skills_are_read_whole() {
+    use base64::Engine as _;
+    let Some(regular) = Scratch::start() else {
+        return;
+    };
+    assert_eq!(
+        own_skill_files("ada", &mut |sql| regular.ask(sql)),
+        Ok(vec![])
+    );
+    regular.ask(REGULAR).unwrap();
+    let read = || {
+        let mut files: Vec<(String, String, Vec<u8>)> =
+            own_skill_files("ada", &mut |sql| regular.ask(sql))
+                .unwrap()
+                .iter()
+                .map(|record| {
+                    assert_eq!(
+                        (&record["t"], &record["table"]),
+                        (&"row".into(), &SKILL_FILES.into())
+                    );
+                    let row = &record["row"];
+                    assert!(row["createdAt"]["$date"].is_string(), "{row}");
+                    let bytes = base64::engine::general_purpose::STANDARD
+                        .decode(row["bytes"]["$bytes"].as_str().unwrap())
+                        .unwrap();
+                    let text = |name: &str| row[name].as_str().unwrap().to_owned();
+                    (text("skillId"), text("path"), bytes)
+                })
+                .collect();
+        files.sort();
+        files
+    };
+    let whole = vec![
+        ("mine".into(), "SKILL.md".into(), b"# Report".to_vec()),
+        (
+            "mine".into(),
+            "assets/chart.png".into(),
+            [0, 255, 10, 13].repeat(300),
+        ),
+        (
+            "mine".into(),
+            "scripts/run.sh".into(),
+            "echo \"hi\"\necho '\u{fc}'\n".into(),
+        ),
+        ("nobodys".into(), "SKILL.md".into(), b"# Note".to_vec()),
+    ];
+    assert_eq!(read(), whole);
+    // From before a Bot had skills of its own.
+    regular
+        .ask("delete from skill_files where skill_id = 'bots'; alter table skills drop column bot_id")
+        .unwrap();
+    assert_eq!(read(), whole);
+
+    let unread = own_skill_files("ada", &mut |_| Err("psql: connection refused".into()));
+    assert!(unread.is_err(), "a failed query read as no files");
+    let odd = own_skill_files("ada", &mut |sql| {
+        Ok(if sql.contains("to_regclass") {
+            "t"
+        } else {
+            "{\"skill_id\":"
+        }
+        .into())
+    });
+    assert!(odd.is_err(), "a row that can't be read went missing");
+    assert!(own_skill_files("ada'; drop table skills; --", &mut |sql| regular.ask(sql)).is_err());
+}
+
+/// Regular's export as its server serves it: the manifest, then one data part, a few bytes at a time.
+struct Regular(HashMap<u32, Vec<u8>>);
+
+impl Regular {
+    fn exporting(records: &[Value]) -> Self {
+        let mut gzip = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
+        for record in records {
+            serde_json::to_writer(&mut gzip, record).unwrap();
+            gzip.write_all(b"\n").unwrap();
+        }
+        let data = gzip.finish().unwrap();
+        let manifest = json!({"sourcePersonId": "ada", "counts": [], "dataParts": [
+            {"number": 2, "bytes": data.len(), "sha256": sha256(&data)}]});
+        Self(HashMap::from([(1, manifest.to_string().into()), (2, data)]))
+    }
+}
+
+fn sha256(bytes: &[u8]) -> String {
+    use sha2::{Digest, Sha256};
+    let digest = Sha256::digest(bytes);
+    digest.iter().map(|byte| format!("{byte:02x}")).collect()
+}
+
+impl Local for Regular {
+    fn estimate(&mut self) -> Result<Estimate, String> {
+        unreachable!()
+    }
+    fn create_export(&mut self, _: Option<&Value>, _: bool) -> Result<Export, String> {
+        unreachable!()
+    }
+    fn export(&mut self, id: &str) -> Result<Export, String> {
+        let parts: Vec<Value> = [1, 2]
+            .iter()
+            .map(|number| (number, &self.0[number]))
+            .map(|(number, it)| json!({"number": number, "bytes": it.len(), "sha256": sha256(it)}))
+            .collect();
+        Ok(serde_json::from_value(json!({"id": id, "status": "ready", "parts": parts})).unwrap())
+    }
+    fn download(&mut self, _: &str, part: u32, from: u64) -> Result<Vec<u8>, String> {
+        let left = &self.0[&part][from as usize..];
+        Ok(left[..left.len().min(100)].to_vec())
+    }
+}
+
+/**
+A move into native from Regular, whose export carries the person's skills and none of their files but
+a Bot's own: the bundle has each file once, with its bytes, and none of OpenBot's own skills. Any that
+the check doesn't show arrived keeps the earlier OpenBot. A database that can't be asked ends the
+move. Files whose skill the export doesn't have, a deleted Bot's too, stay and never end it: each
+skill is named for the person to confirm.
+*/
+#[test]
+fn a_move_into_native_brings_the_files_of_the_persons_own_skills() {
+    let Some(regular) = Scratch::start() else {
+        return;
+    };
+    regular.ask(REGULAR).unwrap();
+    let skill = |id: &str| json!({"t": "row", "table": "skills", "row": {"id": id}});
+    let of_bot = json!({"t": "row", "table": "skill_files",
+        "row": {"skillId": "bots", "path": "SKILL.md", "bytes": {"$bytes": ""}}});
+    let end = json!({"t": "end", "counts": []});
+    let export = [
+        skill("mine"),
+        skill("nobodys"),
+        skill("bots"),
+        of_bot.clone(),
+        end.clone(),
+    ];
+    let mut local = Tap::new(WithRegularRows::new(
+        Regular::exporting(&export),
+        |person: &str| own_skill_files(person, &mut |sql| regular.ask(sql)),
+    ));
+    let mut stream = Vec::new();
+    for part in local.export("e").unwrap().parts {
+        let mut bytes = Vec::new();
+        while (bytes.len() as u64) < part.bytes {
+            bytes.extend(
+                local
+                    .download("e", part.number, bytes.len() as u64)
+                    .unwrap(),
+            );
+        }
+        if part.number > 1 {
+            stream.extend(bytes);
+        }
+    }
+    let mut text = String::new();
+    flate2::read::MultiGzDecoder::new(&stream[..])
+        .read_to_string(&mut text)
+        .unwrap();
+    let files: Vec<Value> = text
+        .lines()
+        .map(|line| serde_json::from_str::<Value>(line).unwrap())
+        .filter(|record| record["table"] == "skill_files")
+        .collect();
+    let named: Vec<String> = files
+        .iter()
+        .map(|file| [&file["row"]["skillId"], &file["row"]["path"]].map(|it| it.as_str().unwrap()))
+        .map(|file| file.join("/"))
+        .collect();
+    let left = local.reading().lock().unwrap().carried().unwrap().rows;
+    let keeps = |arrived: usize| {
+        let check = json!({"matches": true, "kinds": [
+            {"kind": "rows:skills", "expected": 3, "found": 3},
+            {"kind": "rows:skill_files", "expected": arrived, "found": arrived}]});
+        let check = serde_json::from_value(check).unwrap();
+        crate::scv1_tables::keeps(&Default::default(), Some(&left), &check)
+    };
+    println!(
+        "in the bundle: {named:?}; one arrived, what keeps the old one: {:?}",
+        keeps(1)
+    );
+    assert_eq!(
+        named,
+        [
+            "bots/SKILL.md",
+            "mine/SKILL.md",
+            "mine/assets/chart.png",
+            "mine/scripts/run.sh",
+            "nobodys/SKILL.md"
+        ]
+    );
+    // Their bytes are held by the test above.
+    assert_eq!(files[1]["row"]["bytes"], json!({"$bytes": "IyBSZXBvcnQ="}));
+    assert!(files.iter().all(|file| file.get(SKILL_NAMED).is_none()));
+    assert_eq!(keeps(5), Vec::<String>::new());
+    assert_eq!(keeps(4), ["your skills' files"]);
+    let named = |rows: Arc<Mutex<Vec<String>>>| rows.lock().unwrap().clone();
+    assert_eq!(named(local.inner.left()), Vec::<String>::new());
+
+    let mut unread = WithRegularRows::new(Regular::exporting(&export), |person: &str| {
+        own_skill_files(person, &mut |_| Err("psql: connection refused".into()))
+    });
+    assert!(
+        unread.export("e").is_err(),
+        "files that can't be read went missing"
+    );
+    regular
+        .ask(
+            "insert into skills values ('deleted', 'ada', 'bot_2', 'yours'); insert into skill_files \
+             (skill_id, path, bytes, size_bytes) values ('deleted', 'SKILL.md', '', 0)",
+        )
+        .unwrap();
+    let mut without = WithRegularRows::new(
+        Regular::exporting(&[skill("nobodys"), of_bot, end]),
+        |person: &str| own_skill_files(person, &mut |sql| regular.ask(sql)),
+    );
+    assert_eq!(without.export("e").unwrap().status, "ready");
+    assert_eq!(
+        named(without.left()),
+        [files_stay_of("deleted"), files_stay_of("mine")]
+    );
 }
 
 /**

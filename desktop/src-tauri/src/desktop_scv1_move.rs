@@ -37,8 +37,8 @@ use openbot_desktop_lib::{
     stack, uninstall, upgrade,
 };
 use openbot_desktop_lib::{
-    move_earlier, move_waiting, scv1_computer_files, scv1_delivery, scv1_learning, scv1_profiles,
-    scv1_secrets, scv1_set_aside, scv1_tables,
+    move_earlier, move_skills_left, move_waiting, scv1_computer_files, scv1_delivery,
+    scv1_learning, scv1_profiles, scv1_secrets, scv1_set_aside, scv1_tables,
 };
 use serde::Serialize;
 use std::path::{Path, PathBuf};
@@ -2888,31 +2888,31 @@ fn move_into_native(
     // (`scv1_tables::WithRegularRows`), after its browser sign-ins (`scv1_profiles`).
     // Its text kept too, for the person to read while the removal waits, with each workspace file
     // that can't be shown, for Save a copy to write (`move_earlier`).
-    let mut local = move_earlier::Keep::new(scv1_computer_files::Tap::new(
-        scv1_tables::WithRegularRows::new(
-            scv1_profiles::WithProfiles::new(api, move || {
-                stack::shared_computer_profiles(&engine, &profiles_of)
-            }),
-            move |person: &str| {
-                if let Ok(mut exported) = exported.lock() {
-                    *exported = Some(person.to_owned());
-                }
-                let records = regular_rows(
-                    &rows_from,
-                    &rows_of,
-                    &native_root,
-                    person,
-                    &signing_in,
-                    &opening,
-                )?;
-                if let Ok(mut read) = learning.lock() {
-                    *read = Some(scv1_learning::containers(&records));
-                }
-                Ok(records)
-            },
-        ),
-    ))
-    .storing_in(&folder);
+    let rows = scv1_tables::WithRegularRows::new(
+        scv1_profiles::WithProfiles::new(api, move || {
+            stack::shared_computer_profiles(&engine, &profiles_of)
+        }),
+        move |person: &str| {
+            if let Ok(mut exported) = exported.lock() {
+                *exported = Some(person.to_owned());
+            }
+            let records = regular_rows(
+                &rows_from,
+                &rows_of,
+                &native_root,
+                person,
+                &signing_in,
+                &opening,
+            )?;
+            if let Ok(mut read) = learning.lock() {
+                *read = Some(scv1_learning::containers(&records));
+            }
+            Ok(records)
+        },
+    );
+    let rows_left = rows.left();
+    let mut local =
+        move_earlier::Keep::new(scv1_computer_files::Tap::new(rows)).storing_in(&folder);
     let reading = local.inner.reading();
     let mut into = crate::desktop_move::local_api(app)?;
     let mut here = Scv1Here {
@@ -2929,6 +2929,7 @@ fn move_into_native(
         quarantine: None,
         found: None,
         left_here: Vec::new(),
+        rows_left,
         learning_spaces: None,
         learned_from,
         person,
@@ -2970,6 +2971,13 @@ fn move_into_native(
                 detail,
             } if platform_writers::refusal(detail).is_some() => {
                 Problem::plain(platform_writers::refusal(detail).unwrap_or_default())
+            }
+            // The files of the person's skills couldn't be read.
+            moving::Failure::Failed {
+                stage: moving::Stage::Export,
+                detail,
+            } if move_skills_left::files_refusal(detail).is_some() => {
+                Problem::plain(move_skills_left::FILES_NOT_READ)
             }
             _ => Problem::with(here_said(&failure), failure.shown().to_owned()),
         };
@@ -3121,6 +3129,8 @@ struct Scv1Here {
     found: Option<openbot_desktop_lib::platform_contents::Found>,
     /// What its own database holds that the export leaves out, a line each (`export_starting`).
     left_here: Vec<String>,
+    /// What was read of its database for the bundle and can't go, a line each (`WithRegularRows`).
+    rows_left: Arc<Mutex<Vec<String>>>,
     /// Each person's Learning container and whose it is, read as the export starts. None: not read.
     learning_spaces: Option<Vec<(String, String)>>,
     /// The containers the move read learned skills from (`regular_rows`). None until then.
@@ -3693,6 +3703,16 @@ fn regular_rows(
         let answer = stack::database_answer(engine, root, &query, DATABASE_WITHIN)?;
         sealed_rows(table, &answer, &keys, &mut records)?;
     }
+    // The files of the person's own skills, which the export leaves out where Bot Admin is off.
+    let files = move_skills_left::own_skill_files(person, &mut |query| {
+        stack::database_answer(engine, root, query, DATABASE_WITHIN)
+    })
+    .map_err(|detail| format!("{} {detail}", move_skills_left::FILES_NOT_READ))?;
+    log::info!(
+        "[scv1 move] files of the person's own skills read for the move: {}",
+        files.len()
+    );
+    records.extend(files);
     let (resealed, unreadable) = keys.counts();
     log::info!(
         "[scv1 move] read from the earlier OpenBot's database for the move: {} rows, {resealed} \
@@ -4094,7 +4114,12 @@ impl moving::Here for Scv1Here {
 
     /// What goes with it, a line each: the removal waits for the person to confirm them.
     fn stays_in_platform(&mut self) -> Vec<String> {
-        goes_with_it(self.found.as_ref(), &self.left_here)
+        let rows_left = self
+            .rows_left
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let left = [self.left_here.as_slice(), rows_left.as_slice()].concat();
+        goes_with_it(self.found.as_ref(), &left)
     }
 
     /// The files on its computer that changed after they were copied, as the last look at it, once
