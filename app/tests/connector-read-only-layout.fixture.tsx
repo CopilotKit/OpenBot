@@ -48,7 +48,7 @@ window.fetch = (async (input: RequestInfo | URL, init?: RequestInit) =>
   )) as typeof fetch;
 
 /** The connector's key, from whichever of the two addresses is open. */
-function keyParam(): string {
+function useKeyParam(): string {
   return (useParams({ strict: false }) as { key: string }).key;
 }
 
@@ -64,14 +64,14 @@ const page = createRoute({
   getParentRoute: () => root,
   path: "/admin/plugins/$key",
   component: function Page() {
-    return <PluginPage pluginKey={keyParam()} />;
+    return <PluginPage pluginKey={useKeyParam()} />;
   },
 });
 const review = createRoute({
   getParentRoute: () => root,
   path: "/admin/plugins/$key/read-only",
   component: function Review() {
-    return <ReadOnlyReviewPage pluginKey={keyParam()} />;
+    return <ReadOnlyReviewPage pluginKey={useKeyParam()} />;
   },
 });
 const router = createRouter({
