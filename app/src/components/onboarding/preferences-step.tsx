@@ -52,7 +52,7 @@ export function PreferencesStep({
       <div className="flex flex-col gap-6">
         <StepHeading
           lead="Choose how to stay in the loop. You can change this in Settings."
-          title="Your preferences"
+          title="When should I ask?"
         />
         <div className="flex flex-col gap-3">
           {vigilant && (

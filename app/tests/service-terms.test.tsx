@@ -674,7 +674,7 @@ describe.concurrent.skipIf(!asked)("The terms on OpenBot Cloud", () => {
         });
         await primary(page).click();
         await page
-          .getByRole("heading", { name: "Tell us about yourself." })
+          .getByRole("heading", { name: "What should we call you?" })
           .waitFor();
         const reports = () =>
           server.onboardingEvents.filter(
@@ -1137,14 +1137,14 @@ describe.skipIf(!asked)("Onboarding after accepting terms", () => {
           window,
         );
         try {
-          await heading(page, "Connect your accounts");
+          await heading(page, "Connect your apps");
           await expectSettled(() =>
             page.locator("[data-app]").allTextContents(),
           ).toEqual(popularCloudApps.map(({ name }) => name));
           expect((await measured(page)).sideways).toBe(false);
           await shoot(page, "apps", engine, "light", window);
           await page.getByRole("button", { name: "Continue" }).click();
-          await heading(page, "Your preferences");
+          await heading(page, "When should I ask?");
           await expectSettled(() =>
             page
               .getByRole("switch", { name: "Ask before every change" })
@@ -1403,7 +1403,7 @@ describe.skipIf(!asked)("The page's Sign out", () => {
             "About you",
             "toAgree",
             "/onboarding?step=about",
-            "Tell us about yourself.",
+            "What should we call you?",
           ],
         ] as const)
           test(`sits clear of ${where}'s heading, ${theme} at ${window.width}, in ${engine}`, async () => {

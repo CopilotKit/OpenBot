@@ -13,19 +13,19 @@ set them up. The dashes show your progress through the screens that apply to you
 1. **Welcome.** See examples of work Bots can do, then press **Get started**. On OpenBot Cloud,
    agree to the Terms of Service and Acceptable Use Policy to continue. When the terms change, you
    see the updated agreement on its own.
-2. **Tell us about yourself.** Choose your name and, if you're setting it up, your organization's
+2. **What should we call you?** Choose your name and, if you're setting it up, your organization's
    name. If you were invited, you'll see the organization you're joining.
 3. **Choose your AI.** If your Bots need AI, choose a provider and connect it with an available sign-in
    method or an API key. If you can set up a connection for the organization, choose **Just me** or
    **Everyone at [organization name]**. After connecting, choose **Continue** or **Add more** where
    your OpenBot supports several providers. OpenBot Cloud requires a working AI to continue. Other
    installations may offer **Skip for now**.
-4. **Connectors.** Connect accounts for the services you want your Bots to use. Sign-in opens in a new
+4. **Connect your apps.** Connect accounts for the services you want your Bots to use. Sign-in opens in a new
    tab when possible. On OpenBot Cloud, setup offers up to ten popular connectors available here. If you
    can add connectors to your organization, you can add a connector and sign in with one press. In an
    organization with locked-down connectors, members can connect accounts for connectors an admin has already
    added. You can also connect accounts later in Connectors in the sidebar.
-5. **Preferences.** Set **Ask before** to **Every change** to approve every change a Bot makes to
+5. **When should I ask?** Set **Ask before** to **Every change** to approve every change a Bot makes to
    your connectors, websites and files, routine edits included. Turn on notifications to hear when a Bot finishes or needs
    your approval. The controls OpenBot can offer are also in Settings.
 6. **OpenBot for Business.** Explore running OpenBot for your organization. Choose **Book a demo**

@@ -75,7 +75,7 @@ export function AppsStep({ next, back }: StepProps) {
               ? "Connect your account now or later in Connectors in the sidebar."
               : "Choose which accounts to connect so your Bots can use them. Connect more anytime in Connectors in the sidebar."
           }
-          title="Connect your accounts"
+          title="Connect your apps"
         />
         {apps.data ? (
           <ul

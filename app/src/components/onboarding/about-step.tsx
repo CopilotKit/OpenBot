@@ -125,7 +125,7 @@ export function AboutStep({ next, back }: StepProps) {
                 ? undefined
                 : "Choose the name your Bots will use in this organization."
           }
-          title="Tell us about yourself."
+          title="What should we call you?"
         />
         <form
           className="contents"
