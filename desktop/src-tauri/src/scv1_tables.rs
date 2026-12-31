@@ -38,7 +38,7 @@ use serde::Deserialize;
 use serde_json::{json, Map, Value};
 use sha2::{Digest, Sha256};
 
-use crate::move_skills_left::{files_stay_of, SKILL_FILES, SKILL_NAMED};
+use crate::move_skills_left::{files_stay_of, GRANTS, SKILL_FILES, SKILL_NAMED, STAYS};
 use crate::move_to_cloud::{Estimate, Export, Local, Part, Verification};
 /// The secrets among the rows, sealed again for native as they are read.
 pub use crate::scv1_secrets::{sealed_row_of, Keys};
@@ -1854,21 +1854,26 @@ impl Write for NameSeen {
     }
 }
 
-/// What the export's own gzip stream carries of skills, a line at a time: each skill's id, and each
-/// skill file by its skill and path.
+/// What the export's own gzip stream carries of skills, a line at a time: each skill's id, each skill
+/// file by its skill and path, each Bot's id, and each skill a Bot has, by the Bot and the skill.
 #[derive(Default)]
 struct SkillsSeen {
     pending: Vec<u8>,
     skills: HashSet<String>,
     files: HashSet<(String, String)>,
+    bots: HashSet<String>,
+    grants: HashSet<(String, String)>,
 }
 
 impl SkillsSeen {
     fn line(&mut self, line: &[u8]) {
-        // Every record begins with its `t` and `table`: only one of these two tables is parsed. A
+        // Every record begins with its `t` and `table`: only one of these four tables is parsed. A
         // skill not found here is named to the person, so nothing goes missing for it.
         let head = &line[..line.len().min(200)];
-        if !head.windows(6).any(|window| window == b"\"skill") {
+        let one_of_these = [&b"\"skill"[..], b"\"agents\"", b"\"plugin_grants\""]
+            .iter()
+            .any(|name| head.windows(name.len()).any(|window| window == *name));
+        if !one_of_these {
             return;
         }
         let Ok(record) = serde_json::from_slice::<Value>(line) else {
@@ -1881,6 +1886,12 @@ impl SkillsSeen {
             }
             Some(SKILL_FILES) => {
                 self.files.insert((text("skillId"), text("path")));
+            }
+            Some("agents") => {
+                self.bots.insert(text("id"));
+            }
+            Some(GRANTS) if record["row"]["kind"] == "skill" => {
+                self.grants.insert((text("agentId"), text("ref")));
             }
             _ => {}
         }
@@ -1978,10 +1989,15 @@ impl<L: Local, R: FnMut(&str) -> Result<Vec<Value>, String>> WithRegularRows<L, 
     /**
     The skill files among `records` (`move_skills_left::own_skill_files`) as they go in the bundle:
     one the export carries itself goes once, and one whose skill the export doesn't carry would be
-    dropped where it lands, so it stays, its skill named (`left`).
+    dropped where it lands, so it stays, its skill named (`left`). So the skills its Bots have
+    (`move_skills_left::shipped_skills`): once, only for a Bot the export carries, and what can't go
+    named.
     */
-    fn own_skill_files(&mut self, export: &Export, records: &mut Vec<Value>) -> Result<(), String> {
-        if !records.iter().any(|record| record["table"] == SKILL_FILES) {
+    fn skills(&mut self, export: &Export, records: &mut Vec<Value>) -> Result<(), String> {
+        if !records
+            .iter()
+            .any(|record| record["table"] == SKILL_FILES || record["table"] == GRANTS)
+        {
             return Ok(());
         }
         let mut data: Vec<Part> = export
@@ -2004,6 +2020,18 @@ impl<L: Local, R: FnMut(&str) -> Result<Vec<Value>, String>> WithRegularRows<L, 
         let seen = decoder.get_ref();
         let mut without = BTreeSet::new();
         records.retain_mut(|record| {
+            if record["table"] == GRANTS {
+                let text = |name: &str| record["row"][name].as_str().unwrap_or_default().to_owned();
+                let bot = text("agentId");
+                if !seen.bots.contains(&bot) {
+                    return false;
+                }
+                if let Some(line) = record[STAYS].as_str() {
+                    without.insert(line.to_owned());
+                    return false;
+                }
+                return !seen.grants.contains(&(bot, text("ref")));
+            }
             if record["table"] != SKILL_FILES {
                 return true;
             }
@@ -2045,7 +2073,7 @@ impl<L: Local, R: FnMut(&str) -> Result<Vec<Value>, String>> WithRegularRows<L, 
         if records.iter().any(|record| record["t"] == PERSON_NAME) && self.names_person(export)? {
             records.retain(|record| record["t"] != PERSON_NAME);
         }
-        self.own_skill_files(export, &mut records)?;
+        self.skills(export, &mut records)?;
         let extended = extend(&manifest, &records)?;
         let mut parts: Vec<Part> = export
             .parts

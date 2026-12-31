@@ -2973,12 +2973,12 @@ fn move_into_native(
             } if platform_writers::refusal(detail).is_some() => {
                 Problem::plain(platform_writers::refusal(detail).unwrap_or_default())
             }
-            // The files of the person's skills couldn't be read.
+            // The files of the person's skills, or which skills their Bots have, couldn't be read.
             moving::Failure::Failed {
                 stage: moving::Stage::Export,
                 detail,
-            } if move_skills_left::files_refusal(detail).is_some() => {
-                Problem::plain(move_skills_left::FILES_NOT_READ)
+            } if move_skills_left::skills_refusal(detail).is_some() => {
+                Problem::plain(move_skills_left::skills_refusal(detail).unwrap_or_default())
             }
             _ => Problem::with(here_said(&failure), failure.shown().to_owned()),
         };
@@ -3716,6 +3716,16 @@ fn regular_rows(
         files.len()
     );
     records.extend(files);
+    // Which of OpenBot's own skills each Bot has, which the export leaves out there too.
+    let shipped = move_skills_left::shipped_skills(person, &mut |query| {
+        stack::database_answer(engine, root, query, DATABASE_WITHIN)
+    })
+    .map_err(|detail| format!("{} {detail}", move_skills_left::GRANTS_NOT_READ))?;
+    log::info!(
+        "[scv1 move] OpenBot's own skills on the person's Bots read for the move: {}",
+        shipped.len()
+    );
+    records.extend(shipped);
     let (resealed, unreadable) = keys.counts();
     log::info!(
         "[scv1 move] read from the earlier OpenBot's database for the move: {} rows, {resealed} \

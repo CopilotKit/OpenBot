@@ -413,6 +413,113 @@ fn a_move_into_native_brings_the_files_of_the_persons_own_skills() {
     );
 }
 
+/// Regular's tables a Bot's skills are in: the person's Bot with one of OpenBot's skills switched off, one
+/// it no longer ships, and a skill of the person's own; one with every skill switched off; one never
+/// given its skills; a deleted one; somebody else's; and OpenBot's own, which no export carries.
+const BOTS_SKILLS: &str = "
+    create table agents (id text primary key, name text not null);
+    create table agent_profiles (agent_id text primary key, owner_user_id text, deleted_at timestamptz);
+    create table enterprise_settings (key text primary key);
+    create table skills (slug text primary key, title text not null, origin text not null);
+    create table plugin_grants (kind text not null, ref text not null, agent_id text not null,
+        granted_by text, granted_as text);
+    insert into agents values ('bot_1', 'Errands'), ('bot_2', 'Quiet'), ('bot_3', 'New one'),
+        ('bot_4', 'Deleted'), ('bot_5', 'Bob''s'), ('bot_6', 'OpenBot');
+    insert into agent_profiles values ('bot_1', 'ada', null), ('bot_2', null, null),
+        ('bot_3', 'ada', null), ('bot_4', 'ada', now()), ('bot_5', 'bob', null), ('bot_6', null, null);
+    insert into enterprise_settings values ('personal_skills_given:bot_1'),
+        ('personal_skills_given:bot_2'), ('personal_skills_given:bot_4'),
+        ('personal_skills_given:bot_5');
+    insert into skills values ('skill-creator', 'Write a skill', 'catalogue'),
+        ('bot-creator', 'Make a Bot', 'catalogue'), ('tidy-up', 'Tidy \"up\"', 'catalogue'),
+        ('mine', 'Mine', 'yours');
+    insert into plugin_grants values ('skill', 'skill-creator', 'bot_1', 'ada', 'admin'),
+        ('skill', 'tidy-up', 'bot_1', null, null), ('skill', 'mine', 'bot_1', 'ada', null),
+        ('mcp', 'skill-creator', 'bot_1', 'ada', null),
+        ('skill', 'skill-creator', 'bot_3', 'ada', null),
+        ('skill', 'bot-creator', 'bot_4', 'ada', null),
+        ('skill', 'bot-creator', 'bot_5', 'bob', null),
+        ('skill', 'bot-creator', 'bot_6', null, null);
+";
+
+/**
+A move into native from Regular with Bot Admin off, whose export says nothing of OpenBot's own skills:
+each Bot the export carries comes with exactly those it had, so one switched off isn't among them. One
+OpenBot no longer ships, and a Bot nobody decided on, are named for the person to confirm and never
+end the move. With Bot Admin on the export has them, and they go once. A database that can't be asked
+ends the move, with its own sentence.
+*/
+#[test]
+fn a_move_into_native_brings_exactly_the_shipped_skills_each_bot_had() {
+    let Some(regular) = Scratch::start() else {
+        return;
+    };
+    regular.ask(BOTS_SKILLS).unwrap();
+    let bot = |id: &str| json!({"t": "row", "table": "agents", "row": {"id": id}});
+    let bots = [bot("bot_1"), bot("bot_2"), bot("bot_3")];
+    let has = |bot: &str| {
+        json!({"t": "row", "table": "plugin_grants",
+        "row": {"kind": "skill", "ref": "skill-creator", "agentId": bot}})
+    };
+    let moved = |export: &[Value]| {
+        let mut local = WithRegularRows::new(Regular::exporting(export), |person: &str| {
+            shipped_skills(person, &mut |sql| regular.ask(sql))
+        });
+        let mut stream = Vec::new();
+        for part in local.export("e").unwrap().parts {
+            let mut bytes = Vec::new();
+            while (bytes.len() as u64) < part.bytes {
+                bytes.extend(
+                    local
+                        .download("e", part.number, bytes.len() as u64)
+                        .unwrap(),
+                );
+            }
+            if part.number > 1 {
+                stream.extend(bytes);
+            }
+        }
+        let mut text = String::new();
+        flate2::read::MultiGzDecoder::new(&stream[..])
+            .read_to_string(&mut text)
+            .unwrap();
+        let grants: Vec<Value> = text
+            .lines()
+            .map(|line| serde_json::from_str::<Value>(line).unwrap())
+            .filter(|record| record["table"] == "plugin_grants")
+            .collect();
+        let left = local.left().lock().unwrap().clone();
+        (grants, left)
+    };
+    let (grants, left) = moved(&bots);
+    println!("in the bundle: {grants:?}; named: {left:?}");
+    assert_eq!(
+        grants,
+        [
+            json!({"t": "row", "table": "plugin_grants", "row": {"kind": "skill",
+                "ref": "skill-creator", "agentId": "bot_1", "grantedBy": "ada", "grantedAs": "admin"}}),
+            json!({"t": "row", "table": "plugin_grants", "row": {"kind": "skill",
+                "ref": "skill-creator", "agentId": "bot_3", "grantedBy": "ada", "grantedAs": null}}),
+        ]
+    );
+    let named = [
+        not_shipped_here("Tidy \"up\"", "Errands"),
+        skills_unknown_of("New one"),
+    ];
+    assert_eq!(left, named);
+
+    let with_admin = [&bots[..], &[has("bot_1"), has("bot_3")]].concat();
+    assert_eq!(moved(&with_admin).0.len(), 2, "a skill went twice");
+
+    let unread = shipped_skills("ada", &mut |_| Err("psql: connection refused".into()));
+    assert!(unread.is_err(), "a failed query read as no skills");
+    assert!(shipped_skills("ada", &mut |_| Ok("{\"bot\":".into())).is_err());
+    for said in [FILES_NOT_READ, GRANTS_NOT_READ] {
+        assert_eq!(skills_refusal(&format!("x: {said} psql")), Some(said));
+    }
+    assert_eq!(skills_refusal("psql: connection refused"), None);
+}
+
 /**
 A Bot Admin setting that can't be read, or a database that can't be asked about skill files, is
 never read as "Bot Admin on" or "no files stay": what of skills the move leaves is the error, and

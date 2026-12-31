@@ -153,13 +153,113 @@ pub fn files_stay_of(named: &str) -> String {
     format!("Files of your Skill \"{named}\"")
 }
 
+/// The table a Bot's skills are on record in.
+pub const GRANTS: &str = "plugin_grants";
+
+/// On a record of `shipped_skills` that can't go: the line that says so to the person instead.
+pub const STAYS: &str = "stays";
+
+/// The skills OpenBot ships for the personal OpenBot, those this release's Self-Contained has.
+const SHIPPED: &str = include_str!("../../../examples/personal/skills.yaml");
+
+fn shipped_here(slug: &str) -> bool {
+    SHIPPED
+        .lines()
+        .filter_map(|line| line.trim().strip_prefix("- slug: "))
+        .any(|here| here.trim() == slug)
+}
+
+/// One Bot, as `shipped_skills` asks for it.
+#[derive(serde::Deserialize)]
+struct BotsSkills {
+    bot: String,
+    named: String,
+    given: bool,
+    grants: Vec<ShippedGrant>,
+}
+
+#[derive(serde::Deserialize)]
+struct ShippedGrant {
+    slug: String,
+    titled: String,
+    by: Option<String>,
+    #[serde(rename = "as")]
+    given_as: Option<String>,
+}
+
+/**
+Which of OpenBot's own skills each Bot of `person` has, as the bundle's `row` records of `GRANTS`,
+for a move into native: Regular's export leaves them out where Bot Admin is off, and the import takes
+a moved Bot's skills to be all it had. Exactly those on record, so one the person switched off stays
+off. A line for the person instead (`STAYS`) for a skill this OpenBot no longer ships, and for a Bot
+the server never gave its skills to (`personal_skills_given:`), whose skills nobody decided on. A
+database that can't be asked, or an answer that can't be read, is the error, and nothing moves.
+*/
+pub fn shipped_skills(
+    person: &str,
+    ask: &mut dyn FnMut(&str) -> Result<String, String>,
+) -> Result<Vec<Value>, String> {
+    if !plain_person(person) {
+        return Err("the export names its person oddly".to_owned());
+    }
+    let answer = ask(&format!(
+        "select json_build_object('bot', a.id, 'named', a.name, 'given', exists (select 1 from \
+         enterprise_settings e where e.key = 'personal_skills_given:' || a.id), 'grants', \
+         coalesce((select json_agg(json_build_object('slug', s.slug, 'titled', s.title, 'by', \
+         g.granted_by, 'as', to_jsonb(g)->>'granted_as') order by s.slug) from plugin_grants g \
+         join skills s on s.slug = g.ref where g.kind = 'skill' and g.agent_id = a.id and \
+         s.origin = 'catalogue'), '[]'::json))::text from agents a join agent_profiles p on \
+         p.agent_id = a.id where p.deleted_at is null and (p.owner_user_id = {} or \
+         p.owner_user_id is null) order by a.id",
+        literal(person)
+    ))?;
+    let mut records = Vec::new();
+    for line in answer
+        .lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty())
+    {
+        let bot: BotsSkills = serde_json::from_str(line)
+            .map_err(|_| "its database answered a Bot's skills oddly".to_owned())?;
+        let stays = |line: String| json!({ "t": "row", "table": GRANTS, "row": { "agentId": bot.bot }, STAYS: line });
+        if !bot.given {
+            records.push(stays(skills_unknown_of(&bot.named)));
+        }
+        for grant in &bot.grants {
+            records.push(if shipped_here(&grant.slug) {
+                json!({ "t": "row", "table": GRANTS, "row": { "kind": "skill", "ref": grant.slug,
+                    "agentId": bot.bot, "grantedBy": grant.by, "grantedAs": grant.given_as } })
+            } else {
+                stays(not_shipped_here(&grant.titled, &bot.named))
+            });
+        }
+    }
+    Ok(records)
+}
+
+/// The line for a Bot whose skills nobody decided on: it comes with those on record and no others.
+pub fn skills_unknown_of(bot: &str) -> String {
+    format!("Which of OpenBot's Skills \"{bot}\" uses. Check its Skills after the move")
+}
+
+/// The line for a skill of OpenBot's that a Bot had and this OpenBot doesn't ship any more.
+pub fn not_shipped_here(skill: &str, bot: &str) -> String {
+    format!("OpenBot's Skill \"{skill}\" on \"{bot}\", which OpenBot no longer includes")
+}
+
 /// Said when the files can't be read: the move ends there, and the earlier OpenBot stays.
 pub const FILES_NOT_READ: &str = "OpenBot couldn't read the files of your Skills. Nothing was \
      deleted. Select Retry to try again.";
 
-/// `FILES_NOT_READ`, when that is what ended the move.
-pub fn files_refusal(error: &str) -> Option<&'static str> {
-    error.contains(FILES_NOT_READ).then_some(FILES_NOT_READ)
+/// The same, for the skills its Bots have.
+pub const GRANTS_NOT_READ: &str = "OpenBot couldn't read which Skills your Bots have. Nothing was \
+     deleted. Select Retry to try again.";
+
+/// Which of the two ended the move, when one did.
+pub fn skills_refusal(error: &str) -> Option<&'static str> {
+    [FILES_NOT_READ, GRANTS_NOT_READ]
+        .into_iter()
+        .find(|said| error.contains(said))
 }
 
 #[cfg(test)]
