@@ -462,6 +462,10 @@ export const deploymentKeys = {
     ["deployment", "shared-conversations", organizationId ?? null] as const,
   botAdmin: (organizationId: string | undefined) =>
     ["deployment", "bot-admin", organizationId ?? null] as const,
+  redesign: (organizationId: string | undefined) =>
+    ["deployment", "redesign", organizationId ?? null] as const,
+  personalOrder: (organizationId: string | undefined) =>
+    ["deployment", "personal-order", organizationId ?? null] as const,
   desktopSignIns: () => ["deployment", "desktop-sign-ins"] as const,
   servedPage: () => ["deployment", "served-page"] as const,
   compatibility: (app: CompatibleApp) =>
@@ -589,6 +593,60 @@ export function botAdminQueryOptions() {
         })
       ).botAdmin === true,
   });
+}
+
+/**
+ * Whether the server offers the new design to the person signed in (`redesign` on getDeployment):
+ * true only in the organizations the deployment names for trying it. Its own read for the reason Bot
+ * Admin has one: it is the organization's and can change while the tab stays open. Absent is no, and
+ * today's design stays exactly as it is.
+ */
+export function redesignQueryOptions() {
+  const organization = currentOrganizationId();
+  return queryOptions({
+    queryKey: deploymentKeys.redesign(organization),
+    staleTime: 60_000,
+    refetchOnWindowFocus: true,
+    enabled: organization !== undefined,
+    queryFn: async ({ signal }): Promise<boolean> =>
+      (
+        await readDeployment({
+          signal,
+          fallback: "Couldn't load what OpenBot offers you.",
+        })
+      ).redesign === true,
+  });
+}
+
+/** Whether to draw the new design: true only once the server has said so, false while it is asked. */
+export function useRedesign(): boolean {
+  return useQuery(redesignQueryOptions()).data === true;
+}
+
+/**
+ * Whether the server keeps each person's own order (`personalOrder` on getDeployment): their Bot
+ * order and groups, the order of their pins, archive, and the driver filter. Absent is no: the
+ * sidebar keeps today's order and offers none of those.
+ */
+export function personalOrderQueryOptions() {
+  const organization = currentOrganizationId();
+  return queryOptions({
+    queryKey: deploymentKeys.personalOrder(organization),
+    staleTime: 60_000,
+    refetchOnWindowFocus: true,
+    enabled: organization !== undefined,
+    queryFn: async ({ signal }): Promise<boolean> =>
+      (
+        await readDeployment({
+          signal,
+          fallback: "Couldn't load what OpenBot offers you.",
+        })
+      ).personalOrder === true,
+  });
+}
+
+export function usePersonalOrder(): boolean {
+  return useQuery(personalOrderQueryOptions()).data === true;
 }
 
 /**
