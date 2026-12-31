@@ -62,10 +62,16 @@ const TAKEN_OVER: AgentChannel = {
   run: 4,
 };
 
+/** `?place=driven`: a subthread its Bot drives, with the bar in place of the box. */
+const DRIVEN: AgentChannel = {
+  ...TAKEN_OVER,
+  driver: "bot",
+  tookOver: false,
+};
+
+const PLACE = new URLSearchParams(window.location.search).get("place");
 const SHOWN =
-  new URLSearchParams(window.location.search).get("place") === "taken"
-    ? TAKEN_OVER
-    : MAIN_CHAT;
+  PLACE === "taken" ? TAKEN_OVER : PLACE === "driven" ? DRIVEN : MAIN_CHAT;
 
 /** The conversation screen's frame as the route draws it: its header steps aside while reading. */
 function Conversation() {

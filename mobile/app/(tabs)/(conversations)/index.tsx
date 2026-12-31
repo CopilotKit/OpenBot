@@ -408,6 +408,7 @@ export default function Conversations() {
             id,
             name: bot?.name ?? "Bot",
             seed: bot?.avatarSeed ?? id,
+            finish: bot?.finish,
           };
         });
         // The one rule every app keeps (shared-copy/unread.ts); the conversation open beside the list never is.

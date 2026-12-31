@@ -310,6 +310,7 @@ describe.skipIf(!asked)("the Bot rail", () => {
             .locator('[data-bot-row="ledger"]')
             .getAttribute("aria-description"),
         ).toBeTruthy();
+        // A Bot opens to its main chat with you.
         await rail.getByRole("button", { name: "Scout" }).click();
         // Its main chat, the one conversation with it from every app.
         await page.waitForURL(`${ORIGIN}/channel/main-scout`);

@@ -200,19 +200,21 @@ function CoverageRow({
   bot,
   enabled,
   seed,
+  finish,
   disabled,
   onEnabled,
 }: {
   bot: ChiefOfStaffCoveredBot;
   enabled: boolean;
   seed: string;
+  finish: string | null | undefined;
   disabled: boolean;
   onEnabled: (enabled: boolean) => void;
 }) {
   return (
     <View className="min-h-14 flex-row items-center gap-3 px-3 py-2.5">
       <View className="size-8 items-center justify-center">
-        <BotOrb seed={seed} name={bot.name} size={28} />
+        <BotOrb seed={seed} finish={finish} name={bot.name} size={28} />
       </View>
       <View className="flex-1 gap-1">
         <Text variant="label" numberOfLines={1} className="shrink">
@@ -261,6 +263,7 @@ export function CoverageRows({
               bot={bot}
               enabled={shown.enabled}
               seed={seed}
+              finish={seeds?.find((one) => one.id === bot.botId)?.finish}
               disabled={disabled}
               onEnabled={(next) => onEnabled(bot, next)}
             />

@@ -1,0 +1,211 @@
+import type { LinkOptions } from "@tanstack/react-router";
+
+/**
+ * WHERE SETTINGS' PAGES SIT, in the new design: the sections its navigation lists, and the page each
+ * other page goes back to. One list, so the navigation, a page's Back and the Settings search agree.
+ *
+ * A section names the addresses it may be drawn at, first one that exists wins: the new design's
+ * own address where a group has built it, else today's page for the same thing. A section with no
+ * page yet is left out of the navigation rather than linked to nowhere.
+ */
+
+export type SettingsSection = {
+  id:
+    | "general"
+    | "notifications"
+    | "every-bot"
+    | "connectors"
+    | "organization"
+    | "billing"
+    | "usage"
+    | "admin";
+  title: string;
+  /** The addresses, best first. */
+  to: readonly string[];
+  /** In the organization's half of the navigation, under its name. */
+  organization?: boolean;
+  /** Only for an admin of the organization. */
+  admin?: boolean;
+};
+
+export const SETTINGS_SECTIONS: readonly SettingsSection[] = [
+  { id: "general", title: "General", to: ["/settings"] },
+  {
+    id: "notifications",
+    title: "Notifications",
+    to: ["/settings/notifications"],
+  },
+  { id: "every-bot", title: "Every Bot", to: ["/settings/every-bot"] },
+  {
+    id: "connectors",
+    title: "Connectors",
+    to: ["/settings/connectors", "/connections"],
+  },
+  {
+    id: "organization",
+    title: "Organization",
+    to: ["/settings/organization"],
+    organization: true,
+  },
+  {
+    id: "billing",
+    title: "Billing",
+    to: ["/settings/billing"],
+    organization: true,
+  },
+  {
+    id: "usage",
+    title: "Usage",
+    to: ["/settings/usage", "/admin/usage"],
+    organization: true,
+  },
+  {
+    id: "admin",
+    title: "Admin settings",
+    to: ["/admin"],
+    organization: true,
+    admin: true,
+  },
+];
+
+/** The section's address that this app has a page for, or none. */
+export function sectionAddress(
+  section: SettingsSection,
+  exists: (path: string) => boolean,
+): string | undefined {
+  return section.to.find(exists);
+}
+
+/**
+ * The section a page belongs to, by its address: the one whose address is the longest prefix, so
+ * an Admin settings page is Admin settings' and /admin/usage is Usage's. General's /settings is a
+ * prefix of every Settings page, so it counts only for itself and for the pages opened from it
+ * (Your profile, Help, Import, Account access: their parent, below).
+ */
+export function sectionOf(
+  pathname: string,
+  exists: (path: string) => boolean,
+): SettingsSection | undefined {
+  let best: { section: SettingsSection; length: number } | undefined;
+  for (const section of SETTINGS_SECTIONS) {
+    for (const to of section.to) {
+      if (!exists(to)) continue;
+      const inside =
+        to === "/settings"
+          ? pathname === "/settings" || pathname === "/settings/"
+          : pathname === to || pathname.startsWith(`${to}/`);
+      if (inside && (!best || to.length > best.length))
+        best = { section, length: to.length };
+    }
+  }
+  if (best) return best.section;
+  const parent = settingsParent(pathname)?.linkProps.to;
+  return typeof parent === "string" && parent !== pathname
+    ? sectionOf(parent, exists)
+    : undefined;
+}
+
+/**
+ * A page's parent, for its Back, where the page gives none of its own (`PageShell`'s
+ * `backButton` wins): the page it is opened from in Settings. Longest prefix first. A section's own
+ * page has none: its Back leaves Settings ("‹ Home").
+ */
+const PARENTS: readonly { under: string; back: Back }[] = [
+  {
+    under: "/admin/",
+    back: { label: "Admin settings", linkProps: { to: "/admin" } },
+  },
+  {
+    under: "/settings/profile",
+    back: { label: "General", linkProps: { to: "/settings" } },
+  },
+  {
+    under: "/settings/help",
+    back: { label: "General", linkProps: { to: "/settings" } },
+  },
+  {
+    under: "/settings/import",
+    back: { label: "General", linkProps: { to: "/settings" } },
+  },
+  {
+    under: "/settings/account-access",
+    back: { label: "General", linkProps: { to: "/settings" } },
+  },
+  // Account access's pages.
+  ...each(["/settings/vault", "/settings/sessions", "/settings/api-keys"], {
+    label: "Account access",
+    linkProps: { to: "/settings/account-access" },
+  }),
+  // A kind of update's channels, under Notifications.
+  ...each(["/settings/notifications/"], {
+    label: "Notifications",
+    linkProps: { to: "/settings/notifications" },
+  }),
+  // Coding agents before Computer, which its address starts with.
+  ...each(["/settings/computer/coding-agents"], {
+    label: "Computer",
+    linkProps: { to: "/settings/computer" },
+  }),
+  // Every Bot's pages.
+  ...each(
+    [
+      "/settings/providers",
+      "/settings/computer",
+      "/settings/approvals",
+      "/settings/activity",
+    ],
+    { label: "Every Bot", linkProps: { to: "/settings/every-bot" } },
+  ),
+];
+
+/** Several pages with one parent. */
+function each(unders: readonly string[], back: Back) {
+  return unders.map((under) => ({ under, back }));
+}
+
+type Back = { label: string; linkProps: LinkOptions };
+
+export function settingsParent(pathname: string): Back | undefined {
+  return PARENTS.find(({ under }) =>
+    under.endsWith("/")
+      ? pathname.startsWith(under)
+      : pathname === under || pathname.startsWith(`${under}/`),
+  )?.back;
+}
+
+/** Settings and Admin: the pages the new design draws in Settings' frame. */
+export function inSettings(pathname: string): boolean {
+  return /^\/(?:settings|admin)(?:\/|$)/.test(pathname);
+}
+
+/**
+ * Admin settings' search: what each row is also found by, beyond its section and its words. The
+ * design's list, by the row's address under /admin.
+ */
+export const ADMIN_SYNONYMS: Readonly<Record<string, string>> = {
+  plugins: "mcp custom app integration arcade composio",
+  approvals: "ask every time policy what would happen rules guidance",
+  "identity-providers": "saml oidc scim sso sign in",
+  computers: "computer browser restore",
+  enterprise: "import sync",
+  "history-sync": "import sync",
+  skills: "slash commands library",
+  permissions: "custom roles",
+  boundaries: "block rules actions",
+  providers: "model ai provider",
+  components: "generative ui",
+  credentials: "credentials keys tokens",
+  management: "updates deployment",
+  people: "people invitation",
+  usage: "budget spending",
+};
+
+/**
+ * Whether a row matches a search, as the design matches it: every word typed is somewhere in the
+ * section's name, the row's words or the row's synonyms, case aside.
+ */
+export function matchesSearch(query: string, haystack: string): boolean {
+  const words = query.toLowerCase().split(/\s+/).filter(Boolean);
+  const text = haystack.toLowerCase();
+  return words.every((word) => text.includes(word));
+}

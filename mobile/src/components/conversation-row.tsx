@@ -8,7 +8,13 @@ import { Icon } from "./icon";
 import { MentionCount, mentionsLabel } from "./mention-count";
 import { Text } from "./text";
 
-export type ConversationRowBot = { id: string; name: string; seed: string };
+export type ConversationRowBot = {
+  id: string;
+  name: string;
+  seed: string;
+  /** The finish somebody chose for the Bot, drawn with its seed. */
+  finish: string | null | undefined;
+};
 
 /**
  * A conversation in a list: the Bot it is with, as its orb, the Bots' names, the conversation's
@@ -69,6 +75,7 @@ export function ConversationRow({
           <View className="absolute top-0 left-0">
             <BotOrb
               seed={lead?.seed ?? ""}
+              finish={lead?.finish}
               name={lead?.name ?? name}
               size={28}
             />
@@ -76,6 +83,7 @@ export function ConversationRow({
           <View className="absolute right-0 bottom-0 rounded-full border-2 border-background">
             <BotOrb
               seed={bots[1]?.seed ?? ""}
+              finish={bots[1]?.finish}
               name={bots[1]?.name ?? name}
               size={26}
               state={working ? "working" : "idle"}
@@ -86,6 +94,7 @@ export function ConversationRow({
         <View className="pt-0.5">
           <BotOrb
             seed={lead?.seed ?? ""}
+            finish={lead?.finish}
             name={lead?.name ?? name}
             size={40}
             state={working ? "working" : "idle"}

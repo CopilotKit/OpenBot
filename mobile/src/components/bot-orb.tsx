@@ -70,8 +70,11 @@ export function BotOrb({
   state = "idle",
 }: {
   seed: string;
-  /** The finish the Bot saved, if any: a name this app may not know, drawn as its seed's then. */
-  finish?: string | null;
+  /**
+   * The finish the Bot saved (null: none, or no Bot record yet): a name this app may not know, drawn
+   * as its seed's then. Always passed, so no place draws a Bot from its seed alone.
+   */
+  finish: string | null | undefined;
   name: string;
   size?: number;
   state?: "idle" | "working";

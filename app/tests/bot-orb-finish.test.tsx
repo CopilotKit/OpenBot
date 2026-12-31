@@ -77,7 +77,9 @@ async function mark(on: { dark?: boolean; redesign?: boolean; skin?: string }) {
 
 describe("a Bot's orb and its finish", () => {
   test("without the new design it is drawn as today, from its seed's palette", async () => {
-    const { container } = render(<BotOrb name="Travel" seed={SEED} />);
+    const { container } = render(
+      <BotOrb finish={null} name="Travel" seed={SEED} />,
+    );
     const orb = drawn(container);
     const look = orbLook(SEED);
     expect(orb.palette).toBe(look.name);
@@ -91,7 +93,9 @@ describe("a Bot's orb and its finish", () => {
 
   test("in the new design a Bot nobody chose for wears its seed's finish, in light and in dark", async () => {
     await mark({ redesign: true });
-    const { container } = render(<BotOrb name="Travel" seed={SEED} />);
+    const { container } = render(
+      <BotOrb finish={null} name="Travel" seed={SEED} />,
+    );
     const finish = finishNamed(orbLook(SEED).name);
     if (!finish) throw new Error("no finish for the seed");
     const light = drawn(container);

@@ -2162,7 +2162,7 @@ describe.skipIf(!asked)("Connect your AI on OpenBot Cloud", () => {
       try {
         await page.getByRole("button", { name: "Get started" }).press("Enter");
         const about = page.getByRole("heading", {
-          name: "Tell us about yourself.",
+          name: "What should we call you?",
         });
         await expectSettled(() =>
           about.evaluate((node) => node === document.activeElement),
@@ -3145,7 +3145,7 @@ describe.skipIf(!asked)("Connect your AI on OpenBot Cloud", () => {
         await heading(page, YOUR_AI);
         await expectSettled(() =>
           page
-            .getByRole("heading", { name: "Tell us about yourself." })
+            .getByRole("heading", { name: "What should we call you?" })
             .count(),
         ).toBe(0);
         expect(server.active).toBe("globex");

@@ -127,14 +127,16 @@ import { typingLine } from "../src/shared-conversation/words";
 import type { MembershipEvent } from "../src/shared-copy/membership-words";
 import { SubthreadsGallery } from "../src/subthreads/gallery";
 
+// Sample Bots with no Bot record behind them, so no saved finish: every orb here passes finish null.
 const BOTS = [
-  { id: "research", name: "Research", seed: "research" },
-  { id: "analyst", name: "Analyst", seed: "analyst" },
-  { id: "engineer", name: "Engineer", seed: "engineer" },
+  { id: "research", name: "Research", seed: "research", finish: null },
+  { id: "analyst", name: "Analyst", seed: "analyst", finish: null },
+  { id: "engineer", name: "Engineer", seed: "engineer", finish: null },
   {
     id: "general-assistant",
     name: "General Assistant",
     seed: "general-assistant",
+    finish: null,
   },
 ];
 
@@ -387,10 +389,22 @@ export default function Gallery() {
               "h",
               ...BOTS.map((b) => b.seed),
             ].map((seed) => (
-              <BotOrb key={seed} seed={seed} name={seed} size={36} />
+              <BotOrb
+                key={seed}
+                finish={null}
+                seed={seed}
+                name={seed}
+                size={36}
+              />
             ))}
-            <BotOrb seed="research" name="Working" size={36} state="working" />
-            <BotOrb seed="openbot" name="OpenBot" size={72} />
+            <BotOrb
+              finish={null}
+              seed="research"
+              name="Working"
+              size={36}
+              state="working"
+            />
+            <BotOrb finish={null} seed="openbot" name="OpenBot" size={72} />
           </View>
         </Part>
 
@@ -556,12 +570,18 @@ export default function Gallery() {
         <Part only={params.only} title="Bot rows">
           <View className="-mx-4">
             <BotTile
+              finish={null}
               name="Research"
               seed="research"
               title="Finds things out, reads the sources, and writes up what it found with links."
               onPress={() => {}}
             />
-            <BotTile name="Analyst" seed="analyst" onPress={() => {}} />
+            <BotTile
+              finish={null}
+              name="Analyst"
+              seed="analyst"
+              onPress={() => {}}
+            />
           </View>
         </Part>
         <Part only={params.only} title="Bots tab (new design)">
@@ -642,7 +662,12 @@ export default function Gallery() {
               }
             />
             <Message from="person" text="Sending…" pending />
-            <MessageWorking seed="research" name="Research" label="Working…" />
+            <MessageWorking
+              finish={null}
+              seed="research"
+              name="Research"
+              label="Working…"
+            />
             <Notice
               tone="warning"
               message="Waiting for your approval to pay $24.00 on tonys.com."
@@ -943,7 +968,14 @@ export default function Gallery() {
                 description="Adding…"
               />
               <Row
-                leading={<BotOrb seed="research" name="Research" size={32} />}
+                leading={
+                  <BotOrb
+                    finish={null}
+                    seed="research"
+                    name="Research"
+                    size={32}
+                  />
+                }
                 title="Research"
                 description="Bot"
                 trailing={
@@ -965,7 +997,14 @@ export default function Gallery() {
               To:
             </Text>
             <RecipientChip
-              leading={<BotOrb seed="research" name="Research" size={20} />}
+              leading={
+                <BotOrb
+                  finish={null}
+                  seed="research"
+                  name="Research"
+                  size={20}
+                />
+              }
               name="Research"
               onRemove={() => {}}
             />
@@ -1389,7 +1428,9 @@ const GALLERY_HAND_OFF = {
 };
 
 /** A shared conversation's lines, as the person "p_me" reads them, with Ada and Grace and the Bot Planner. */
-const SHARED_BOTS = [{ id: "b_plan", name: "Planner", seed: "planner" }];
+const SHARED_BOTS = [
+  { id: "b_plan", name: "Planner", seed: "planner", finish: null },
+];
 const SHARED_NAMES = {
   me: "p_me",
   people: new Map([

@@ -9,7 +9,13 @@ export function GroupStart({
   bots,
   children,
 }: {
-  bots: readonly { id: string; name: string; seed: string }[];
+  bots: readonly {
+    id: string;
+    name: string;
+    seed: string;
+    /** The finish the Bot saved, so its orb is the one it has everywhere. */
+    finish: string | null;
+  }[];
   /** What the empty conversation says: "Use @ to ask a Bot in this group." */
   children: string;
 }) {
@@ -31,7 +37,12 @@ export function GroupStart({
               key={bot.id}
               style={{ zIndex: index === 0 ? 2 : 1 }}
             >
-              <BotOrb name={bot.name} seed={bot.seed} size={28} />
+              <BotOrb
+                finish={bot.finish}
+                name={bot.name}
+                seed={bot.seed}
+                size={28}
+              />
             </span>
           ))}
         </span>

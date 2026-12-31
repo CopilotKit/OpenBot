@@ -124,6 +124,8 @@ function TasksScreen() {
   const botName = (id: string) => bots.data?.find((bot) => bot.id === id)?.name;
   const botSeed = (id: string) =>
     bots.data?.find((bot) => bot.id === id)?.avatarSeed || id;
+  const botFinishOf = (id: string) =>
+    bots.data?.find((bot) => bot.id === id)?.finish;
 
   // An item swiped away is gone from the list at once, and sent once Undo has gone (../src/pending-hide.ts).
   const { hides, waiting, hidden } = usePendingHides(
@@ -214,6 +216,7 @@ function TasksScreen() {
           first={first}
           highlighted={request.id === requestId}
           seed={botSeed(request.action.botId)}
+          finish={botFinishOf(request.action.botId)}
           name={name ?? "Bot"}
         >
           {entry.speed === "now" ? <NowMark /> : null}
@@ -232,6 +235,7 @@ function TasksScreen() {
           first={first}
           highlighted={question.id === requestId}
           seed={botSeed(question.botId)}
+          finish={botFinishOf(question.botId)}
           name={botName(question.botId) ?? "Bot"}
         >
           {entry.speed === "now" ? <NowMark /> : null}
@@ -258,7 +262,9 @@ function TasksScreen() {
               item={item}
               botName={botName(item.botId) ?? "A Bot"}
               seed={botSeed(item.botId)}
+              finish={botFinishOf(item.botId)}
               seedOf={botSeed}
+              finishOf={botFinishOf}
               now={entry.speed === "now"}
               onHide={() => hides.hide({ id: item.id, title: item.title })}
             />
@@ -277,6 +283,7 @@ function TasksScreen() {
           first={first}
           highlighted={said.sourceId === itemId}
           seed={holder?.avatarSeed || holder?.id || said.sourceId}
+          finish={botFinishOf(holder?.id || said.sourceId)}
           name={holder?.name ?? "Bot"}
         >
           {entry.speed === "now" ? <NowMark /> : null}
@@ -296,6 +303,7 @@ function TasksScreen() {
           task={task}
           botName={botName(task.botId) ?? "A Bot"}
           seed={botSeed(task.botId)}
+          finish={botFinishOf(task.botId)}
         />
       </View>
     );
@@ -387,12 +395,15 @@ function NowMark() {
  */
 function Item({
   seed,
+  finish,
   name,
   first,
   highlighted,
   children,
 }: {
   seed: string;
+  /** The finish the Bot saved, drawn with `seed`. */
+  finish: string | null | undefined;
   name: string;
   first: boolean;
   highlighted: boolean;
@@ -407,7 +418,7 @@ function Item({
           highlighted && "mx-2 rounded-lg border-2 border-focus px-2",
         )}
       >
-        <BotOrb seed={seed} name={name} size={40} />
+        <BotOrb seed={seed} finish={finish} name={name} size={40} />
         <View className="flex-1 gap-1">{children}</View>
       </View>
     </View>

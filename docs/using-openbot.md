@@ -13,19 +13,19 @@ set them up. The dashes show your progress through the screens that apply to you
 1. **Welcome.** See examples of work Bots can do, then press **Get started**. On OpenBot Cloud,
    agree to the Terms of Service and Acceptable Use Policy to continue. When the terms change, you
    see the updated agreement on its own.
-2. **Tell us about yourself.** Choose your name and, if you're setting it up, your organization's
+2. **What should we call you?** Choose your name and, if you're setting it up, your organization's
    name. If you were invited, you'll see the organization you're joining.
 3. **Choose your AI.** If your Bots need AI, choose a provider and connect it with an available sign-in
    method or an API key. If you can set up a connection for the organization, choose **Just me** or
    **Everyone at [organization name]**. After connecting, choose **Continue** or **Add more** where
    your OpenBot supports several providers. OpenBot Cloud requires a working AI to continue. Other
    installations may offer **Skip for now**.
-4. **Connectors.** Connect accounts for the services you want your Bots to use. Sign-in opens in a new
+4. **Connect your apps.** Connect accounts for the services you want your Bots to use. Sign-in opens in a new
    tab when possible. On OpenBot Cloud, setup offers up to ten popular connectors available here. If you
    can add connectors to your organization, you can add a connector and sign in with one press. In an
    organization with locked-down connectors, members can connect accounts for connectors an admin has already
    added. You can also connect accounts later in Connectors in the sidebar.
-5. **Preferences.** Set **Ask before** to **Every change** to approve every change a Bot makes to
+5. **When should I ask?** Set **Ask before** to **Every change** to approve every change a Bot makes to
    your connectors, websites and files, routine edits included. Turn on notifications to hear when a Bot finishes or needs
    your approval. The controls OpenBot can offer are also in Settings.
 6. **OpenBot for Business.** Explore running OpenBot for your organization. Choose **Book a demo**
@@ -39,6 +39,12 @@ set them up. The dashes show your progress through the screens that apply to you
 When you move between setup screens with the keyboard, focus follows the new screen. On OpenBot
 Cloud, **Back** from the agreement returns focus to **Get started**. You can sign out during setup
 and resume where you left off.
+
+Where your OpenBot offers the new design, setup is one card: OpenBot and what you've set up so far
+on the left, the screen you're on at the right, with **Back** (the arrow) and the dashes at its top
+and the screen's buttons at its foot. **Welcome** shows the Bots already in your workspace and how
+many there are. **Sign out** is at the card's top right. The demo calendar for OpenBot for
+Business opens in the card, under the offer. On a phone the card fills the screen.
 
 ## Home
 
@@ -155,7 +161,7 @@ ask a Bot: "archive this conversation" or "unarchive the launch plan".
 
 Your Bots are in the order you choose, on every device you use: the web app, OpenBot Desktop and
 OpenBot Mobile. Drag a Bot to move it. Pinned Bots stay at the top. A Bot you haven't placed yet,
-such as one you just made or one someone just shared with you, shows above the ones you placed,
+such as one you just made or one someone just shared with you, shows below the ones you placed,
 newest first, until you move it.
 
 Put Bots that belong together in a group: drag one Bot onto another, then name the group. A group
@@ -198,6 +204,23 @@ Home.
 - On a phone or a small window, the button at the top left opens your Bots and subthreads over the
   page. Press outside them, or Escape, to close them.
 
+### On a phone
+
+- The bar at the bottom has four tabs: **Subthreads**, **Bots**, **Inbox** and **Account**.
+- Swipe a subthread left to show **Pin** or **Unpin**, then tap it. A swipe only shows the button,
+  so a slip of the finger changes nothing.
+- Hold a subthread to see its options. The top of the sheet shows the Bot, the subthread's title
+  and how it starts: tap it to open the subthread. Below are **Pin**, **Rename**, **Archive**,
+  **Delete** and the rest. On a keyboard, the menu key or Shift+F10 opens the same sheet.
+- In a subthread, swipe right from a little way in from the left edge to go back to the Bot's
+  chat. The arrow that appears fills with the Bot's colour once letting go will go back. The very
+  edge of the screen is left to your phone's own Back.
+- Pull a sheet down by its top to close it.
+- While you read down a conversation, its header slides out of the way. Scroll up a little, or tap
+  the box to type, to bring it back.
+- On a phone the message box shows the model and approvals, not the Bot. To hand a conversation to
+  another Bot, open it in a wider window, or ask a Bot to move it.
+
 ### The side panel
 
 Settings for a Bot, its files and other details open in a panel beside the conversation. A panel
@@ -205,6 +228,42 @@ opened from inside another has a **Back** button that returns to the panel you c
 where you left it. **Close panel**, or Escape, closes it. On a wide screen, drag the panel's edge to
 make it wider or narrower, or press the edge to switch between wide and the usual width. On a
 smaller window the panel opens over the conversation.
+
+### Bot settings
+
+Press the sliders beside a conversation's Bot to open **Bot settings** in the side panel. At the
+top are the Bot's orb, its name and what it does. Under them:
+
+- **Active** pauses the Bot's work for you, and starts it again. Nobody else's Bot is paused.
+- **Routines**, **Proactivity**, **Plugins**, **Artifacts**, **Memory**, **Skills** and
+  **Activity** each say what the Bot has, and open it.
+- **Setup**, **Computer**, **Approvals**, **Sharing** and **Notifications** say how the Bot is set
+  up, and open the page that changes each.
+- **Hide from my list** takes the Bot off your list of Bots, and **Show in my list** brings it back.
+  **Explore Bots** opens every Bot you can use.
+
+**Pin Bot**, beside **Close panel**, keeps the Bot at the top of your Bots. Only your list changes.
+
+**Choose a Bot's orb color.** If you may change the Bot, press its orb at the top of Bot settings.
+Sixteen finishes open under it: twelve colors, Marble, and three metals. Pick one and the Bot is
+drawn in it at once, for everybody who sees it. Only this Bot changes. If OpenBot can't save it, the
+orb goes back to its color and the panel says why. Press the orb again, or Escape, to close the
+colors.
+
+**Duplicate a Bot.** In Bot settings, open **Setup**, then **Duplicate Bot**. New Bot opens with a
+private copy of the Bot, with its instructions and color, without its conversations or keys. It
+starts with none of your connectors: turn on the ones it needs in New Bot, then create it. A
+connector you connect after that goes to all your Bots, the copy included. The copy is yours and private, whoever the Bot is shared
+with. Duplicate Bot is there for a Bot you may change that runs on OpenBot; a Bot connected from
+outside OpenBot can't be copied this way.
+
+**Setup** also shows the Bot's instructions, **Edit setup** for its name, title and instructions,
+its default model (or the agent it's connected to), who it's shared with, and, if you may change
+it, the **Isolated computer** switch: the Bot gets a computer of its own, at extra cost, and
+everybody who uses it shares that computer's files and sign-ins.
+
+You can also ask a Bot to do these: "draw Scout in Gold" or "duplicate Scout". It asks before it
+changes anything.
 
 You can also ask a Bot: "show how my Bots are arranged", "move Atlas under Ledger", "group Scout and
 Atlas as Sales", "rename the Sales group to Revenue", "fold Sales", "archive this subthread",
@@ -216,6 +275,10 @@ with the order as it is afterwards.
 Where your organization has the new design, each Bot has one chat with you: **Chat with** the Bot.
 It's the same chat on every device, and what you and the Bot said there stays. Open a Bot and you're
 in it.
+
+Before anything is said in it, the chat opens on the Bot: its name, what it does, and three ways to
+start. Choose the first to send it as your first message, **Work with another Bot** to tag one with
+`@`, or **Open computer** to watch the Bot's computer.
 
 - **Start a subthread.** Tag another Bot with `@` in your chat with a Bot, and the top line of the
   message box says **New Subthread with** that Bot. Send, and the message starts a subthread of its
@@ -235,10 +298,16 @@ in it.
   above the message box, everything its work is waiting on you for, its subthreads' included. Beside
   a question from a subthread the Bot is driving, **Take over** takes that subthread over and opens
   it.
+- **Review.** When the Bot is waiting on you in a subthread it's driving, the line that says it
+  **is driving** names what it waits for instead: **Review approval** for an action it needs you to
+  allow, **Review pause** for work that stopped at its limit, and **Review request** for something
+  you need to do yourself. Press it to bring that request forward in the list above the message
+  box, ready to answer.
 - **Hand back.** In a subthread you took over, the message box's **+** menu has **Hand back to** the
   Bot. Say what it should do next if you want to (up to 2,000 characters), and the Bot carries on and
-  reports back in your chat. You can't hand back during a call, or while a message of yours is still
-  queued: send it or remove it first. Anything you typed and haven't sent stays in the message box.
+  reports back in your chat. You can't hand back during a call, while a message of yours is still
+  queued (send it or remove it first), or while a message is still sending or a file is still
+  uploading. Anything you typed and haven't sent stays in the message box.
 
 You can also ask a Bot: "take over the pricing subthread" or "hand it back to Ledger and tell it to
 send the draft". The Bot shows who drives the subthread now on a card.
@@ -873,6 +942,29 @@ to and waits for you to allow it, every time. A Bot never restores a computer on
 routine, a goal or a hand-off. Only an admin, or the person whose computer it is when they own the
 Bot, can restore it.
 
+## See whether a Bot's computer is in use
+
+A computer is in use while a Bot is working on it, while a Bot waits for a person to take over, or
+while a person holds control. Open the Bot's page, and on its **Settings** tab open **Computer**: its
+status says which, and since when, or that it's ready. Where you're in the conversation using it, the
+page links to that conversation. Admins see the same for every computer under **Computers** in Admin
+settings; the conversation shows only to people who are in it.
+
+You can also ask a Bot: "Is your computer busy?" Any Bot answers, a connected one too, from the same
+status.
+
+## Clear a Bot's browser (admins)
+
+An admin can sign one Bot out of every site at once by clearing its browser: open **Computers** in
+Admin settings, open the computer, and clear the Bot's browser data. Only that Bot's browser is
+cleared. The computer's files, the other Bots' browsers, saved logins and conversations stay. It
+can't be cleared while the computer is in use: wait for the Bot to finish, or for the person holding
+control to hand it back.
+
+You can also ask a Bot to do it, as an admin. It shows you the computer and the Bot whose browser
+goes, and waits for you to allow it, every time. A Bot never clears a browser on its own in a
+routine, a goal or a hand-off. Each clear is in the audit log under the admin who allowed it.
+
 ## Stop a task a Bot handed to another Bot
 
 When a Bot hands part of your work to another Bot, the task shows on the Bot's **Activity** tab
@@ -1114,6 +1206,49 @@ The menu under your name lists **Settings** once, for an admin too. An
 admin sees a **Personal** and **Admin** switch at the top of the Settings and Admin sidebars, and
 reaches Admin by choosing **Settings**, then **Admin**. Personal is your own settings; Admin is the
 organization's.
+
+### Settings in the new design
+
+Where your organization has the new design, Settings opens beside the Bot rail with its own list:
+**General**, **Notifications**, **Every Bot** and **Connectors** for you, then, under your
+organization's name, **Organization**, **Billing**, **Usage** and, for an admin, **Admin settings**.
+On a phone, General is the whole list. **Admin settings** has a search at the top that finds a page
+by its name or by what it's about: "sso" finds Identity providers, "mcp" finds Connectors.
+
+General starts with your own row: your name and email. Choose it to open **Your profile**, where you
+change your name and the standing instructions every Bot follows. **Help**, under Preferences, has
+**Report a bug**, **Get troubleshooting logs**, the keyboard shortcuts and which version of OpenBot
+you're on. ⌘/ or Ctrl+/ opens it at the shortcuts. When someone invites you to another
+organization, a number beside **Organization** shows how many invitations are waiting for your
+answer.
+
+**Every Bot** lists what you set once for all your Bots, each with what it holds now: **AI
+providers**, **Routines**, **Memory** (the facts every Bot shares), **Skills**, **Connectors**,
+**Computer**, **Approvals** (your approval mode) and, in the personal edition, **Activity**. Then
+**Explore Bots**, with how many you have. **Memory** and **Skills** end with **By Bot**: each Bot
+that keeps facts or skills of its own, opening that Bot's page.
+
+**Account access**, under General's Preferences, holds your **Vault** (with how many logins it
+keeps), **Sessions** (where you're signed in) and **API keys**.
+
+**Notifications** starts with **Proactivity**, **Morning brief** and **Checks across Bots**, each
+saying where it stands and opening your Chief of Staff's settings, where you change them. Under
+**Where updates go**, each kind of update (Progress, Decisions, Questions, Something needs you) says
+the channels it goes to, or "OpenBot only". Open one to switch each channel on or off for it. An
+admin also has **Connector requests** there.
+
+**Approvals** starts with **Approval mode**: **Default** (your organization's mode), **Manual**
+(review each request yourself) or **Auto** (OpenBot's safety check answers ordinary changes). Where
+an admin turned Auto off, only Manual is there. **Connector permissions**, under **Actions**, opens
+Connectors, where you choose when each action asks.
+
+**Connectors** lists your connected accounts as rows, with **Add connector** above them to find
+another.
+
+Press Esc to clear a search, then to go up a level (from an Admin page to Admin settings), then to
+leave Settings and go back to where you were. When you leave Settings, the button or box you opened
+it from has the focus again, so you can carry on with the keyboard. The search button at the top
+right opens the command palette. A page you go back to opens where you left it.
 
 ### Switch organization
 
@@ -1634,6 +1769,10 @@ Choose the assistant under **Import from**, follow its steps to ask it for your 
 zip file as it came. In the team edition, an admin can bring everyone's Claude Enterprise or ChatGPT
 Enterprise history in, and keep it up to date every hour, under Admin → Enterprise history. Each
 person sees only their own.
+
+In the team edition, each Bot an import makes (one for each project, and a General Assistant if you
+had no Bot) starts with no connected accounts. To give one a connector, open its **Connectors** tab
+and press **Add connector**, or ask any of your Bots.
 
 Once a source is connected, an admin can also ask their Bot to sync it now, pause or resume the
 hourly sync, or disconnect it. Each change waits for the admin to approve it on a card, and only

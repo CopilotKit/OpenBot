@@ -166,8 +166,8 @@ type Bot = {
   id: string;
   name: string;
   seed: string;
-  /** Its finish (the new design's orb colour); null where the server names none. */
-  finish?: FinishedBot["finish"];
+  /** Its finish (its orb's colour); null where the server names none. */
+  finish: FinishedBot["finish"] | undefined;
 };
 type Pick = { kind: "bot" | "person"; id: string; name: string };
 
@@ -206,6 +206,7 @@ function BotMark({
   return (
     <BotOrb
       seed={bot?.seed ?? id}
+      finish={bot?.finish ?? null}
       name={name}
       size={size}
       state={working ? "working" : "idle"}

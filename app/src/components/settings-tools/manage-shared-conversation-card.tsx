@@ -29,6 +29,7 @@ import {
 import { useRedesign } from "@/lib/deployment/queries";
 import { AdminChangeCard, CardLabel, CardRows } from "./admin-card-parts";
 import { type ChangeView, changeViewOf } from "./admin-tool-results";
+import { type CardBot, CardBotOrb, cardBotOf, namedBotOf } from "./card-bot";
 import { ListRows, OrgChangeBody } from "./organization-card-parts";
 import { type SettingsToolCardProps, spokenName } from "./registry";
 
@@ -59,7 +60,8 @@ type Person = {
   pending?: boolean;
   owner?: boolean;
 };
-type Bot = { id: string; name: string };
+/** A Bot, with its seed and saved finish where the server sends them (`card-bot.tsx`). */
+type Bot = CardBot;
 type Conversation = {
   id: string;
   title: string;
@@ -77,13 +79,21 @@ export type SharedConversationResult = {
   people?: Person[];
   bot?: Bot;
   bots?: Bot[];
-  stopped?: { messageId: string; botId: string; botName: string };
-  question?: { id: string; botId: string; botName: string; question: string };
+  /** Each names its Bot (`bot`: its id, name, seed and saved finish, as `botId`, `botName`, ...). */
+  stopped?: { messageId: string; botId: string; botName: string; bot: Bot };
+  question?: {
+    id: string;
+    botId: string;
+    botName: string;
+    bot: Bot;
+    question: string;
+  };
   answered?: boolean;
   approval?: {
     id: string;
     botId: string;
     botName: string;
+    bot: Bot;
     summary: string;
     status: string;
   };
@@ -113,7 +123,22 @@ function personOf(value: unknown): Person | undefined {
 
 function botOf(value: unknown): Bot | undefined {
   if (!isObject(value) || !text(value.id)) return undefined;
-  return { id: text(value.id), name: text(value.name) || "A Bot" };
+  return cardBotOf({
+    ...value,
+    id: text(value.id),
+    name: text(value.name) || "A Bot",
+  });
+}
+
+/** The Bot something names (`botId`, `botName`, `botAvatarSeed`, `botFinish`), named `fallback`. */
+function namedBot(value: Record<string, unknown>, fallback: string): Bot {
+  const botName = text(value.botName) || fallback;
+  return (
+    namedBotOf({ ...value, botId: text(value.botId), botName }) ?? {
+      id: text(value.botId),
+      name: botName,
+    }
+  );
 }
 
 const listOf = <T,>(value: unknown, read: (one: unknown) => T | undefined) =>
@@ -146,6 +171,7 @@ export function sharedConversationResultOf(
         messageId: text(output.stopped.messageId),
         botId: text(output.stopped.botId),
         botName: text(output.stopped.botName) || "the Bot",
+        bot: namedBot(output.stopped, "the Bot"),
       }
     : undefined;
   const question = isObject(output.question)
@@ -153,6 +179,7 @@ export function sharedConversationResultOf(
         id: text(output.question.id),
         botId: text(output.question.botId),
         botName: text(output.question.botName) || "The Bot",
+        bot: namedBot(output.question, "The Bot"),
         question: text(output.question.question),
       }
     : undefined;
@@ -161,6 +188,7 @@ export function sharedConversationResultOf(
         id: text(output.approval.id),
         botId: text(output.approval.botId),
         botName: text(output.approval.botName) || "The Bot",
+        bot: namedBot(output.approval, "The Bot"),
         summary: text(output.approval.summary),
         status: text(output.approval.status),
       }
@@ -410,7 +438,7 @@ function AfterRows({
           {(bot) => (
             <Item data-bot={bot.id} size="sm">
               <ItemMedia>
-                <ChannelAvatar participantIds={[bot.id]} size={24} />
+                <CardBotOrb bot={bot} size={24} />
               </ItemMedia>
               <ItemContent className="min-w-0">
                 <ItemTitle className="w-auto min-w-0">
@@ -429,20 +457,23 @@ function AfterRows({
    */
   if (action === "stop" && result.stopped)
     return (
-      <OutcomeLine icon={IconHandStop}>
+      <OutcomeLine bot={result.stopped.bot} icon={IconHandStop}>
         What {result.stopped.botName} wrote so far stays.
       </OutcomeLine>
     );
   if (action === "answer" && result.question && result.answered)
     return (
-      <OutcomeLine icon={IconCircleCheck}>
+      <OutcomeLine bot={result.question.bot} icon={IconCircleCheck}>
         {result.question.botName} carries on with your answer.
       </OutcomeLine>
     );
   if (action === "approve" && result.approval) {
     const decided = decisionOf(result.approval.status);
     return decided ? (
-      <OutcomeLine icon={decided === "denied" ? IconHandStop : IconCircleCheck}>
+      <OutcomeLine
+        bot={result.approval.bot}
+        icon={decided === "denied" ? IconHandStop : IconCircleCheck}
+      >
         {decided === "denied"
           ? `Denied. ${result.approval.botName} won't do it.`
           : `Allowed once. ${result.approval.botName} carries on.`}
@@ -464,11 +495,14 @@ function decisionOf(status: string): "allowed" | "denied" | undefined {
   return undefined;
 }
 
+/** What comes of it, beside its mark and the orb of the Bot it names, where it names one. */
 function OutcomeLine({
   icon: Icon,
+  bot,
   children,
 }: {
   icon: IconLike;
+  bot?: Bot;
   children: React.ReactNode;
 }) {
   return (
@@ -477,6 +511,7 @@ function OutcomeLine({
       role="status"
     >
       <Icon className="size-4 shrink-0" />
+      {bot ? <CardBotOrb bot={bot} size={18} /> : null}
       <span>{children}</span>
     </p>
   );

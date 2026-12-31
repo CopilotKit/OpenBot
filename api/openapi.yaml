@@ -5000,7 +5000,7 @@ paths:
         - Conversations
       operationId: addConversationMember
       summary: Add a person to a group conversation
-      description: 'Add somebody who has signed in to this OpenBot to a group conversation the caller is in, by their email address. They see the whole transcript. Adding somebody already in it changes nothing. A shared conversation takes people whatever its number of Bots, and only from a caller shared conversations are offered to (sharedConversations in getDeployment): anyone else is refused with 403 SHARED_CONVERSATIONS_OFF. A person they aren''t offered to can''t be added to one: 409 SHARED_CONVERSATION_PERSON_UNAVAILABLE, and nobody is added. In a shared conversation, somebody the organization lets in who hasn''t signed in to it yet (a pending invitation to the organization) is added as pending: they are listed with status pending, count toward the conversation''s people, see nothing of it, and join it when they first sign in to the organization. An address that isn''t a member of the organization, or invited to it, is answered exactly as an address nobody has: 400 VALIDATION_ERROR. A shared conversation holds at most 50 people, pending ones included: one more is refused with 409 CONVERSATION_PEOPLE_LIMIT, and nobody is added. Adding somebody to a group conversation adds them to the group, exactly as before: a group is never made shared in place. To bring a group''s people and Bots into a shared conversation, start a new one with createConversation, naming them, with startedFrom naming the group; the group stays as it was.'
+      description: 'Add somebody who has signed in to this OpenBot to a group conversation the caller is in, by their email address. They see the whole transcript. Adding somebody already in it changes nothing. A shared conversation takes people whatever its number of Bots, and only from a caller shared conversations are offered to (sharedConversations in getDeployment): anyone else is refused with 403 SHARED_CONVERSATIONS_OFF. In a shared conversation, somebody the organization lets in who hasn''t signed in to it yet (a pending invitation to the organization) is added as pending: they are listed with status pending, count toward the conversation''s people, see nothing of it, and join it when they first sign in to the organization. An address that isn''t a member of the organization, or invited to it, is answered exactly as an address nobody has: 400 VALIDATION_ERROR. A shared conversation holds at most 50 people, pending ones included: one more is refused with 409 CONVERSATION_PEOPLE_LIMIT, and nobody is added. Adding somebody to a group conversation adds them to the group, exactly as before: a group is never made shared in place. To bring a group''s people and Bots into a shared conversation, start a new one with createConversation, naming them, with startedFrom naming the group; the group stays as it was.'
       security:
         - webSession: []
         - appOAuth:
@@ -8885,7 +8885,7 @@ paths:
         - Apps
       operationId: listAppDirectory
       summary: List the apps that can be added
-      description: 'Return one page of what can be added with createApp: the apps in OpenBot''s own catalogue (source catalogue) in the catalogue''s own order, then apps from the wider directory (source directory), the ones a person signs in to before the ones that take a key, each by title, ignoring case, and then by id. So a screen can show the pages as they arrive, in the order it shows them. appId names the app an entry was added as, or is null. An app that connects with a key but signs in through its vendor is listed once, as the sign-in, with keyVersion naming the same app connected with its key. search narrows the list to entries whose name or description holds it, ignoring case. source narrows it to one kind. Anybody signed in may read it, the wider directory included. While the organization''s apps are open (getAppsSetting), anybody may add what they find (createApp); where they''re locked down an administrator adds it, and anybody else asks for it (createAppAccessRequest). Where no directory is set up, the list holds the catalogue only and source=directory is unavailable. In the personal edition the catalogue leaves out entries meant for a team, unless they''re already added. A missing cursor starts at the first page and nextCursor null ends the list. A cursor belongs to the search and source that made it, so changing either starts again without one.'
+      description: 'Return one page of what can be added with createApp: the apps in OpenBot''s own catalogue (source catalogue) in the catalogue''s own order, then apps from the wider directory (source directory), the ones a person signs in to before the ones that take a key, each by title, ignoring case, and then by id. So a screen can show the pages as they arrive, in the order it shows them. appId names the app an entry was added as, or is null. An app that connects with a key but signs in through its vendor is listed once, as the sign-in, with keyVersion naming the same app connected with its key. search narrows the list to entries whose name or description holds it, ignoring case. source narrows it to one kind. Anybody signed in may read it, the wider directory included. While the organization''s apps are open (getAppsSetting), anybody may add what they find (createApp); where they''re locked down an administrator adds it, and anybody else asks for it (createAppAccessRequest). Where no directory is set up, the list holds the catalogue only and source=directory is unavailable. In the personal edition the catalogue leaves out entries meant for a team, unless they''re already added. A missing cursor starts at the first page and nextCursor null ends the list. A cursor belongs to the search and source that made it, so changing either starts again without one. With matchActions, search also matches each entry''s categories and the names of its actions, compared in lowercase letters and digits only, and each entry names the first action that matched (matchedAction). category narrows the list to entries in that category; catalogue entries have none, so it lists directory entries only. A cursor belongs to category and matchActions too. categories names every category the source holds, whatever the search and category.'
       security:
         - webSession: []
         - appOAuth:
@@ -8910,6 +8910,20 @@ paths:
           schema:
             type: boolean
             default: false
+        - name: matchActions
+          in: query
+          description: Also match search against each entry's categories and the names of its actions, in lowercase letters and digits only, and name the action that matched (matchedAction). Left out, search matches name or description, as before.
+          schema:
+            type: boolean
+            default: false
+        - name: category
+          in: query
+          description: Only the entries in this category, as categories names it, matched without regard to case.
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 200
+            pattern: ^[^\x00]*$
         - $ref: '#/components/parameters/Limit'
         - $ref: '#/components/parameters/Cursor'
       responses:
@@ -18415,7 +18429,7 @@ paths:
         - Requests
       operationId: answerRequest
       summary: Answer a request
-      description: 'Answer one request at the version the person saw: a question with the person''s words (response), an approval with one of its allowedDecisions (decision), a run paused at its limit with keep_going or stop (choice). It is the same answer, under the same rules, as the operation of its kind (respondToQuestion, decideApproval, respondToConversationQuestion, decideConversationApproval, answerPausedRun): what an approval may be allowed for, and who may answer, are those rules. The answer goes to that version only. A request that changed since (a new version: what it asks, its answers or whom it waits on) is refused with 409 REQUEST_CHANGED, carrying the request as it stands now and the answer that was not sent (unsent), so the person reviews the new version; nothing is applied to it. A request no longer waiting (answered here or elsewhere, from Slack, Teams or another tab; out of time; withdrawn because its work stopped or the conversation moved on) is refused with 409 REQUEST_CLOSED, carrying the request and its receipt, and unsent. The first answer wins. Nothing a person types in a conversation ever answers an approval: only this operation and the operations of its kind do. Sending again with the same Idempotency-Key answers once. Recorded on the audit trail. Only the person themselves may answer it.'
+      description: 'Answer one request at the version the person saw: a question with the person''s words (response), an approval with one of its allowedDecisions (decision), a run paused at its limit with keep_going or stop (choice). It is the same answer, under the same rules, as the operation of its kind (respondToQuestion, decideApproval, respondToConversationQuestion, decideConversationApproval, answerPausedRun): what an approval may be allowed for, and who may answer, are those rules. The answer goes to that version only. A request that changed since (a new version: what it asks, its answers or whom it waits on) is refused with 409 REQUEST_CHANGED, carrying the request as it stands now and the answer that was not sent (unsent), so the person reviews the new version; nothing is applied to it. A request no longer waiting (answered here or elsewhere, from Slack, Teams or another tab; out of time; withdrawn because its work stopped or the conversation moved on) is refused with 409 REQUEST_CLOSED, carrying the request and its receipt, and unsent. The first answer wins. Nothing a person types in a conversation ever answers an approval: only this operation and the operations of its kind do. Sending again with the same Idempotency-Key answers once. Every answer is recorded on the audit trail. Only the person themselves may answer it.'
       security:
         - webSession: []
         - appOAuth:
@@ -18483,7 +18497,7 @@ paths:
         - Requests
       operationId: deferRequest
       summary: Put a request off until later
-      description: 'Mark one waiting request Later for the person, at the version they saw, on every device they use. Later changes only where the request sits: it goes behind the others and stops counting as waiting on the person (counts.later), and it stays open, unanswered, at its source. Nothing is decided, dismissed or stopped, and the Bot is told nothing. Later holds for that version only: when the request changes (a new version) it comes back by itself. A request no longer waiting is refused with 409 REQUEST_CLOSED, and one that changed since with 409 REQUEST_CHANGED. Asking twice is harmless. Only the person themselves may put it off.'
+      description: 'Mark one waiting request Later for the person, at the version they saw, on every device they use. Later changes only how the request is listed: it carries later and stops counting as waiting on the person (counts.later), and it stays open, unanswered, at its source. Nothing is decided, dismissed or stopped, and the Bot is told nothing. Later holds for that version only: when the request changes (a new version) it comes back by itself. A request no longer waiting is refused with 409 REQUEST_CLOSED, and one that changed since with 409 REQUEST_CHANGED. Asking twice is harmless. Only the person themselves may put it off.'
       security:
         - webSession: []
         - appOAuth:
@@ -23800,6 +23814,66 @@ paths:
           $ref: '#/components/responses/OrganizationComputerNotFound'
         '409':
           $ref: '#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        '503':
+          $ref: '#/components/responses/ComputerUnavailable'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/computers/clear-browser:
+    parameters:
+      - $ref: '#/components/parameters/OrganizationId'
+    post:
+      tags:
+        - Computers
+      operationId: clearComputerBrowser
+      summary: Clear a Bot's browser on a computer
+      description: 'Clear one Bot''s browser on one of the organization''s computers: its cookies, site storage and history, which signs that Bot out of every site. Its files, the person''s saved logins and conversations stay, and no other Bot''s browser is touched. Recorded on the audit trail. The computer is named by whose it is, person:<id> or bot:<id>; botId names the Bot on a person''s computer. A computer in use (its activity working, waiting or held) is refused, so a session is never cut off part way. A computer that is not one of the organization''s is not found. Only an administrator of the organization may do this.'
+      security:
+        - webSession: []
+        - appOAuth:
+            - computers:write
+        - apiKey: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ComputerTarget'
+            examples:
+              request:
+                value:
+                  computer: person:user_2b8kq4
+                  botId: research-assistant
+      responses:
+        '200':
+          description: Whether there was a browser to clear.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ComputerBrowserCleared'
+              examples:
+                answer:
+                  $ref: '#/components/examples/ComputerBrowserClearedExample'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/AdminOnly'
+        '404':
+          $ref: '#/components/responses/OrganizationComputerNotFound'
+        '409':
+          $ref: '#/components/responses/ComputerInUseConflict'
         '429':
           $ref: '#/components/responses/TooManyRequests'
         '500':
@@ -32173,7 +32247,7 @@ paths:
         - Support access
       operationId: turnOnSupportAccess
       summary: Let support enter the organization until a time the admin picks
-      description: 'Turn support access on until expiresAt, a time the admin picks: at least 5 minutes from now and at most 90 days from now. An app from before expiresAt sends duration instead (4 hours, 24 hours or 7 days from now), which is still served. Send one of the two; both, neither, or an end outside those bounds is 400 VALIDATION_ERROR. While it is on, OpenBot by CopilotKit support staff can enter the organization from support''s console and set up Bots: create them, change their settings and share them. They can''t read conversations, credentials or traces, and can''t turn support access on themselves. Already on, its end moves to the new one, earlier or later. It ends by itself at expiresAt, and an admin can turn it off before then. Every admin of the organization is told, and it is recorded on the audit trail with its end. Only an admin of the organization may turn it on, never a support session. Where Bot Admin isn''t offered to the caller, 403 BOT_ADMIN_OFF.'
+      description: 'Turn support access on until expiresAt, a time the admin picks: at least 5 minutes from now and at most 90 days from now. An app from before expiresAt sends duration instead (4 hours, 24 hours or 7 days from now), which is still served. Send one of the two; both, neither, or an end outside those bounds is 400 VALIDATION_ERROR. While it is on, OpenBot by CopilotKit support staff can enter the organization from support''s console and set up Bots: create them, change their settings and share them. They can''t read conversations, credentials or traces, and can''t turn support access on themselves. Already on, its end moves to the new one, earlier or later. It ends by itself at expiresAt, and an admin can turn it off before then. It is recorded on the audit trail with its end. Only an admin of the organization may turn it on, never a support session. Where Bot Admin isn''t offered to the caller, 403 BOT_ADMIN_OFF.'
       security:
         - webSession: []
       parameters:
@@ -41470,7 +41544,7 @@ paths:
         - Personal order
       operationId: getBotOrder
       summary: Read the caller's Bot order
-      description: 'Return the caller''s own sidebar order of the Bots they can see, top to bottom: the Bots and groups at the top level, and inside each group its Bots. It holds every Bot listBots lists for the caller (their own, the ones shared with them, the ones assigned to them and the ones that come with OpenBot), and none they hid. Within the top level and within each group, pinned Bots come first (a Bot an administrator assigned to the caller counts as pinned), then the Bots they haven''t placed yet by newest activity, then the placed Bots and the groups by the place the caller gave them. A group with no Bot the caller can see is left out. One answer, never paged.'
+      description: 'Return the caller''s own sidebar order of the Bots they can see, top to bottom: the Bots and groups at the top level, and inside each group its Bots. It holds every Bot listBots lists for the caller (their own, the ones shared with them, the ones assigned to them and the ones that come with OpenBot), and none they hid. Within the top level and within each group, pinned Bots come first (a Bot an administrator assigned to the caller counts as pinned), then the placed Bots and the groups by the place the caller gave them, then the Bots they haven''t placed yet by newest activity. A group with no Bot the caller can see is left out. One answer, never paged.'
       x-openbot-singleton: true
       security:
         - webSession: []
@@ -49585,7 +49659,7 @@ components:
           description: The message's id.
         queued:
           type: boolean
-          description: 'True when the message is waiting for its answer. False when the same message was already accepted, and in a shared conversation when no Bot answers it: it named no Bot, and the conversation is not one person''s alone with one Bot.'
+          description: 'True when the message is waiting for its answer. False in a shared conversation when no Bot answers it: it named no Bot, and the conversation is not one person''s alone with one Bot. The same message sent again is answered exactly as its first send was, id and queued alike.'
     RefusedTurnMessage:
       type: object
       description: The message a refused turn was for.
@@ -51535,6 +51609,11 @@ components:
         - catalogue
         - directory
       description: OpenBot's own catalogue, or the wider app directory.
+    DirectoryMatchedAction:
+      type:
+        - string
+        - 'null'
+      description: 'Set only when the list was asked for with matchActions: the name of the first of the app''s actions whose name holds the search, compared in lowercase letters and digits only, for a screen to show beside the app. Null when the search matched the app''s name, description or a category instead, when there was no search, or when the app''s actions aren''t known before it is added. Absent means null.'
     CatalogueAppEntry:
       type: object
       description: An app in OpenBot's own catalogue.
@@ -51586,6 +51665,8 @@ components:
         oneStep:
           type: boolean
           description: 'Whether connecting needs nothing typed first: no account at all, or a vendor OpenBot registers itself with.'
+        matchedAction:
+          $ref: '#/components/schemas/DirectoryMatchedAction'
     DirectoryKeyVersion:
       type: object
       description: The same app connected with a key, for an app the directory offers as a sign-in in place of its key. Add it with createApp and connectsWith key. Absent for any other app.
@@ -51684,6 +51765,8 @@ components:
           description: How a person connects the app once it is added.
         keyVersion:
           $ref: '#/components/schemas/DirectoryKeyVersion'
+        matchedAction:
+          $ref: '#/components/schemas/DirectoryMatchedAction'
     AppDirectoryEntry:
       description: One app that can be added, by where it comes from.
       oneOf:
@@ -51716,6 +51799,11 @@ components:
           type: integer
           minimum: 0
           description: How many entries the whole list holds for this search and source, across every page, so a screen can say how many there are while it reads only the first page.
+        categories:
+          type: array
+          description: 'Every category the list holds for the source asked, whatever the search and category, each once, by name ignoring case: what a screen offers to narrow the list by (the category parameter). Absent from a server that doesn''t say.'
+          items:
+            type: string
     AppSetup:
       type: object
       description: How apps are set up on this OpenBot. Never a key.
@@ -51821,6 +51909,16 @@ components:
         canAddAccount:
           type: boolean
           description: Whether the person can connect a second account at this app beside this one, with connectApp's anotherAccount.
+        accountName:
+          type:
+            - string
+            - 'null'
+          description: 'Who the person''s default account is at the app, such as an email address: the identity listConnectedAccounts gives that account. Null where the app didn''t say. Absent from a server that doesn''t say.'
+        botIds:
+          type: array
+          description: 'The Bots the person can use that can use this connection now: each given at least one of the app''s actions (grantedTo of the app''s tools), by id. Absent from a server that doesn''t say.'
+          items:
+            type: string
     ConnectionPage:
       type: object
       required:
@@ -56136,6 +56234,27 @@ components:
                 - number
                 - 'null'
               description: Items per notice, or null when none was sent.
+    GoalMeasure:
+      type: object
+      description: 'A goal''s progress as a number: current of target, in unit. A screen draws current / target, kept between 0 and 1.'
+      required:
+        - current
+        - target
+        - unit
+      properties:
+        current:
+          type: number
+          description: How far along it is.
+        target:
+          type: number
+          exclusiveMinimum: 0
+          description: What reaching the goal means, in the same unit.
+        unit:
+          type:
+            - string
+            - 'null'
+          maxLength: 40
+          description: What both count, such as "%" or "signups". Null for a bare count.
     GoalSubscription:
       type: object
       additionalProperties: false
@@ -56213,6 +56332,11 @@ components:
         progress:
           type: string
           description: Where it stands, as the Bot last recorded it.
+        measure:
+          description: 'Where it stands as a number, as the Bot last recorded it with its progress: how far along (current) toward what (target), for a screen that draws a bar. Null when the Bot recorded no number. Absent from a server that doesn''t say.'
+          oneOf:
+            - $ref: '#/components/schemas/GoalMeasure'
+            - type: 'null'
         lastResult:
           type:
             - string
@@ -62564,6 +62688,51 @@ components:
           minLength: 1
           maxLength: 200
           description: The new owner, by their user id. A member of this organization; anybody else is not found.
+    ComputerActivityState:
+      type: string
+      x-extensible-enum:
+        - idle
+        - working
+        - waiting
+        - held
+      description: 'What is happening on a computer now. idle: nothing is using it. working: a Bot''s run is taking steps on it. waiting: a Bot asked the person to take over and waits for them. held: a person holds control of it. Read a value you don''t know as working.'
+    ComputerActivityConversation:
+      type: object
+      required:
+        - id
+        - threadId
+        - title
+      properties:
+        id:
+          type: string
+          description: The conversation.
+        threadId:
+          type: string
+          description: The thread in it whose run uses the computer.
+        title:
+          type: string
+          description: The conversation's title.
+    ComputerActivity:
+      type: object
+      description: Whether a computer is in use now, and by what.
+      required:
+        - state
+        - since
+        - conversation
+      properties:
+        state:
+          $ref: '#/components/schemas/ComputerActivityState'
+        since:
+          type:
+            - string
+            - 'null'
+          format: date-time
+          description: When that began. Null when idle.
+        conversation:
+          description: The conversation the computer is in use for, only where the reader may read it. Null when idle, or when the reader may not read it.
+          oneOf:
+            - $ref: '#/components/schemas/ComputerActivityConversation'
+            - type: 'null'
     Computer:
       type: object
       description: 'One of the organization''s computers as its administrator sees it: a person''s, or an isolated Bot''s. Where every person''s Bots share one computer, one person''s seat on one Bot there.'
@@ -62617,6 +62786,10 @@ components:
         updateAvailable:
           type: boolean
           description: True when it runs an older image than a new computer would. Absent where that cannot be told.
+        activity:
+          description: 'Whether it is in use now, and by what. A computer in use is not changed: clearComputerBrowser refuses it. Absent from a server that doesn''t say.'
+          allOf:
+            - $ref: '#/components/schemas/ComputerActivity'
     ComputerPage:
       type: object
       required:
@@ -62782,6 +62955,14 @@ components:
         cleared:
           type: boolean
           description: False when there was no profile to delete.
+    ComputerBrowserCleared:
+      type: object
+      required:
+        - cleared
+      properties:
+        cleared:
+          type: boolean
+          description: False when the Bot's browser had nothing to clear.
     ComputerUpdated:
       type: object
       required:
@@ -62819,6 +63000,10 @@ components:
         recoverable:
           type: boolean
           description: Set when state is failed. True when starting it again may work (wakeComputer starts it afresh). False when it would fail the same way, until something about the computer changes.
+        activity:
+          description: Whether it is in use now, and by what. Absent from a server that doesn't say.
+          allOf:
+            - $ref: '#/components/schemas/ComputerActivity'
     WorkspaceSnapshotKind:
       type: string
       x-extensible-enum:
@@ -76288,7 +76473,7 @@ components:
           description: 'Whether it heads its section: the caller pinned it (pinBot), or an administrator assigned it to them.'
         placed:
           type: boolean
-          description: Whether the caller gave it a place. False for a Bot nobody placed yet, which sits by its newest activity.
+          description: Whether the caller gave it a place. False for a Bot nobody placed yet, which sits after the placed ones by its newest activity, so a Bot just made or just shared shows where the caller will see it.
     BotGroup:
       type: object
       description: One of the caller's own Bot groups.
@@ -82892,6 +83077,38 @@ components:
                 detail: Couldn't find that organization.
                 code: ORGANIZATION_NOT_FOUND
                 category: not_found
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+    ComputerInUseConflict:
+      description: The computer is in use, or the Idempotency-Key was used for a different request.
+      headers:
+        X-Request-Id:
+          $ref: '#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ComputerProblem'
+          examples:
+            inUse:
+              value:
+                type: https://open.bot/errors/computer-in-use
+                title: This computer is in use.
+                status: 409
+                detail: Finish the current session before changing this computer.
+                code: COMPUTER_IN_USE
+                category: conflict
+                retryable: true
+                requestId: req_example
+                traceId: trace_example
+            reused:
+              value:
+                type: https://open.bot/errors/idempotency-key-conflict
+                title: That Idempotency-Key was used for a different request.
+                status: 409
+                detail: That Idempotency-Key was used for a different request.
+                code: IDEMPOTENCY_KEY_CONFLICT
+                category: conflict
                 retryable: false
                 requestId: req_example
                 traceId: trace_example
@@ -93509,6 +93726,10 @@ components:
       summary: A profile deleted.
       value:
         cleared: true
+    ComputerBrowserClearedExample:
+      summary: A Bot's browser, cleared.
+      value:
+        cleared: true
     ComputerUpdatedExample:
       summary: A running computer moved onto the current image.
       value:
@@ -97756,11 +97977,6 @@ components:
               botId: general-assistant
               pinned: true
               placed: true
-          - kind: bot
-            bot:
-              botId: agent_5e1f0a7c-3b2d-4c9e-8f6a-1d2c3b4a5e6f
-              pinned: false
-              placed: false
           - kind: group
             group:
               id: bgr_6Ys2Kd9Vb4Np1Xc7Lm3Qt8Wr
@@ -97775,6 +97991,11 @@ components:
                   placed: true
               createdAt: '2026-12-31T10:01:15.000Z'
               updatedAt: '2026-12-31T10:01:15.000Z'
+          - kind: bot
+            bot:
+              botId: agent_5e1f0a7c-3b2d-4c9e-8f6a-1d2c3b4a5e6f
+              pinned: false
+              placed: false
     BotGroupChangeExample:
       summary: A group just made from two Bots.
       value:

@@ -254,7 +254,12 @@ function BotRow({
       )}
       render={<button onClick={onChoose} type="button" />}
     >
-      <AbstractAvatar name={agent.name} seed={agent.avatarSeed} size={44} />
+      <AbstractAvatar
+        finish={agent.finish}
+        name={agent.name}
+        seed={agent.avatarSeed}
+        size={44}
+      />
       <ItemContent className="min-w-0 gap-0.5">
         <ItemTitle className={cn(fuseText.body, "font-medium")}>
           {agent.name}

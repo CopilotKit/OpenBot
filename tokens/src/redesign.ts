@@ -58,6 +58,10 @@ export const ADDED: Record<string, Pair> = {
   rail: { light: "#F8F9FA", dark: "#111114" },
   /** A switch that is on. */
   enabled: { light: "#515DCE", dark: "#6976DB" },
+  /** Delete and other destructive actions in a menu or a row, and what went wrong in a field. */
+  alert: { light: "oklch(0.477 0.143 44)", dark: "oklch(0.783 0.156 60.7)" },
+  /** A settings page's filled Delete button, and a settings field's error. */
+  "page-danger": { light: "#B22636", dark: "#FF98A4" },
   /** The message box's solid face, and what it shows where glass isn't drawn. */
   "composer-face": { light: "#FFFFFF", dark: "#262626" },
   /** The request dock above the message box: its fill, the canvas with a little text colour in it. */

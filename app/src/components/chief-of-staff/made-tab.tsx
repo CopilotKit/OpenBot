@@ -26,7 +26,7 @@ import {
 import { ClientError } from "@/lib/client";
 import { loadFailure } from "@/lib/load-failure";
 import { relativeTime } from "@/lib/relative-time";
-import { useBotNames, useBotSeeds } from "./coverage-rows";
+import { useBotFinishes, useBotNames, useBotSeeds } from "./coverage-rows";
 import { ChiefOfStaffFrame, RoutineRunsAreOnRoutines } from "./page-frame";
 
 /** What the Made tab says while there is nothing on it. */
@@ -60,6 +60,7 @@ function Made() {
   const made = useInfiniteQuery(chiefOfStaffMadeQueryOptions());
   const names = useBotNames();
   const seeds = useBotSeeds();
+  const finishes = useBotFinishes();
   const entries = made.data?.pages.flatMap((page) => page.made) ?? [];
   // A server from before Made has no list to read: the tab is empty, not broken.
   const older = made.error instanceof ClientError && made.error.status === 404;
@@ -87,6 +88,7 @@ function Made() {
                 {index > 0 ? <Separator /> : null}
                 <MadeRow
                   entry={entry}
+                  finish={finishes?.get(entry.botId)}
                   name={names?.get(entry.botId) ?? "Your Bot"}
                   seed={seeds?.get(entry.botId) || entry.botId}
                 />
@@ -116,10 +118,12 @@ function Made() {
  */
 function MadeRow({
   entry,
+  finish,
   name,
   seed,
 }: {
   entry: MadeEntry;
+  finish: string | null | undefined;
   name: string;
   seed: string;
 }) {
@@ -150,7 +154,7 @@ function MadeRow({
           <span className="truncate">{entry.title}</span>
         </ItemTitle>
         <ItemDescription className="flex items-center gap-1.5">
-          <AbstractAvatar name={name} seed={seed} size={14} />
+          <AbstractAvatar finish={finish} name={name} seed={seed} size={14} />
           <span className="truncate">
             {name} · {relativeTime(entry.madeAt)}
           </span>

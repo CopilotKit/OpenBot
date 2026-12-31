@@ -102,6 +102,11 @@ export function isUnread(
   return channel.id !== openChannelId && hasUnseenActivity(channel);
 }
 
+/** A count as a pill says it: 99+ past 99. */
+export function countSaid(count: number): string {
+  return count > 99 ? "99+" : String(count);
+}
+
 type ChannelCache = { pages: ChannelPage[] };
 
 /** Every cached list a conversation's row can be in: Chats, each Bot's, each search. */

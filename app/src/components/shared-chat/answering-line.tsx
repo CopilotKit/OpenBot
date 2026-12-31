@@ -1,5 +1,6 @@
 import { useId } from "react";
 import { BotOrb } from "@/components/agents/bot-orb";
+import { type Failure, failureSaid } from "@/lib/load-failure";
 import { PersonFace } from "./person-face";
 
 /**
@@ -17,7 +18,8 @@ export function AnsweringLine({
   onTakeOver,
   pending = false,
 }: {
-  bot: { name: string; seed: string };
+  /** `finish`: the one the Bot saved, so its orb is the one it has everywhere. */
+  bot: { name: string; seed: string; finish: string | null };
   /** The person the Bot is working for: the one driving it. */
   person: { id: string; name: string };
   onTakeOver?: () => void;
@@ -37,7 +39,12 @@ export function AnsweringLine({
           className="flex min-w-0 items-center gap-2.5 text-driver text-muted-foreground @max-[490px]/composer:gap-2 @max-[490px]/composer:text-driver-narrow phone:text-driver"
           id={labelId}
         >
-          <BotOrb name={bot.name} seed={bot.seed} size={24} />
+          <BotOrb
+            finish={bot.finish}
+            name={bot.name}
+            seed={bot.seed}
+            size={24}
+          />
           <span className="min-w-0 truncate @max-[370px]/composer:text-driver-name">
             <bdi className="font-[535] text-foreground">{bot.name}</bdi> is
             answering{" "}
@@ -96,8 +103,11 @@ export function DrivingLine({
   person: { id: string; name: string };
   onTakeOver?: () => void;
   pending?: boolean;
-  /** Why the last Take over didn't go through, in the server's words. */
-  error?: string;
+  /**
+   * Why the last Take over didn't go through: said through `failureSaid`, in the server's words for a
+   * refusal and calm for a hold that says when to come back.
+   */
+  error?: Failure | null;
 }) {
   const labelId = useId();
   return (
@@ -132,7 +142,7 @@ export function DrivingLine({
           data-slot="take-over-error"
           role="alert"
         >
-          {error}
+          {failureSaid(error)}
         </p>
       ) : null}
     </div>

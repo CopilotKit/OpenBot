@@ -944,6 +944,7 @@ function PlainConversation({
           id,
           name: bot?.name ?? "Bot",
           seed: bot?.avatarSeed || id,
+          finish: bot?.finish,
           // What the Bot does, as the web app's introduction says it.
           about:
             [bot?.title, bot?.roleDescription]
@@ -958,7 +959,10 @@ function PlainConversation({
   const speakers = useMemo(
     () =>
       new Map<string, Speaker>(
-        botsHere.map((bot) => [bot.id, { seed: bot.seed, name: bot.name }]),
+        botsHere.map((bot) => [
+          bot.id,
+          { seed: bot.seed, finish: bot.finish, name: bot.name },
+        ]),
       ),
     [botsHere],
   );
@@ -1311,6 +1315,7 @@ function PlainConversation({
           {current && !flying ? (
             <MessageWorking
               seed={current.seed}
+              finish={current.finish}
               name={current.name}
               label="Thinking…"
             />
@@ -1321,6 +1326,7 @@ function PlainConversation({
         // person has just sent it something.
         <MessageWorking
           seed={current.seed}
+          finish={current.finish}
           name={current.name}
           label="Thinking…"
         />
@@ -1457,12 +1463,16 @@ function PlainConversation({
       ]);
       if (from && to) {
         setFlying(true);
-        void fly({ seed: current.seed, name: current.name, from, to }).then(
-          () => {
-            setRevealed(true);
-            setFlying(false);
-          },
-        );
+        void fly({
+          seed: current.seed,
+          finish: current.finish,
+          name: current.name,
+          from,
+          to,
+        }).then(() => {
+          setRevealed(true);
+          setFlying(false);
+        });
       } else setRevealed(true);
     }
     setSending(pendingText);
@@ -1602,7 +1612,12 @@ function PlainConversation({
                     collapsable={false}
                     style={{ opacity: flying ? 0 : 1 }}
                   >
-                    <BotOrb seed={current.seed} name={current.name} size={88} />
+                    <BotOrb
+                      seed={current.seed}
+                      finish={current.finish}
+                      name={current.name}
+                      size={88}
+                    />
                   </View>
                   {/* A group shows up to four of its Bots, the one the flight carries up first. */}
                   {isGroup
@@ -1611,7 +1626,12 @@ function PlainConversation({
                         .slice(0, 3)
                         .map((bot) => (
                           <View key={bot.id} className="-ml-6">
-                            <BotOrb seed={bot.seed} name={bot.name} size={88} />
+                            <BotOrb
+                              seed={bot.seed}
+                              finish={bot.finish}
+                              name={bot.name}
+                              size={88}
+                            />
                           </View>
                         ))
                     : null}
@@ -1934,6 +1954,7 @@ const Transcript = memo(function Transcript({
         return (
           <MessageWorking
             seed={speaker.seed}
+            finish={speaker.finish}
             name={speaker.name}
             label={`${item.going}…`}
           />
@@ -2108,8 +2129,13 @@ function StoppedNote({ message }: { message: ConversationMessage }) {
 }
 
 /** The Bot a line of the conversation is from, for its orb while it works. */
-type Speaker = { seed: string; name: string };
-const NO_SPEAKER: Speaker = { seed: "", name: "Bot" };
+type Speaker = {
+  seed: string;
+  finish: string | null | undefined;
+  name: string;
+};
+// No Bot record to read a finish from: drawn from the empty seed, as before.
+const NO_SPEAKER: Speaker = { seed: "", finish: null, name: "Bot" };
 
 /**
  * One line of the conversation, by who said it. A role this app doesn't know reads as an event. A
@@ -2182,6 +2208,7 @@ const MessageLine = memo(function MessageLine({
       return (
         <MessageWorking
           seed={bot.seed}
+          finish={bot.finish}
           name={bot.name}
           label={message.status === "queued" ? "Starting…" : "Thinking…"}
         />
@@ -2207,7 +2234,12 @@ const MessageLine = memo(function MessageLine({
       named ? (
         <View className="gap-1">
           <View className="flex-row items-center gap-2">
-            <BotOrb seed={bot.seed} name={bot.name} size={20} />
+            <BotOrb
+              seed={bot.seed}
+              finish={bot.finish}
+              name={bot.name}
+              size={20}
+            />
             <Text variant="caption" tone="muted" className="font-medium">
               {bot.name}
             </Text>
@@ -2261,7 +2293,12 @@ const MessageLine = memo(function MessageLine({
       return (
         <View className="gap-2">
           <View className="flex-row items-center gap-2">
-            <BotOrb seed={bot.seed} name={bot.name} size={20} />
+            <BotOrb
+              seed={bot.seed}
+              finish={bot.finish}
+              name={bot.name}
+              size={20}
+            />
             <Text variant="caption" tone="muted" className="font-medium">
               {bot.name}
             </Text>
@@ -2497,7 +2534,12 @@ function ConversationHeading({
 }: {
   /** Opens who the conversation is with: the Bot's page, or a group's details. */
   onPress: () => void;
-  bots: { id: string; name: string; seed: string }[];
+  bots: {
+    id: string;
+    name: string;
+    seed: string;
+    finish: string | null | undefined;
+  }[];
   current: string;
   working: boolean;
   conversationName?: string;
@@ -2538,6 +2580,7 @@ function ConversationHeading({
           >
             <BotOrb
               seed={bot.seed}
+              finish={bot.finish}
               name={bot.name}
               size={22}
               state={working && index === 0 ? "working" : "idle"}

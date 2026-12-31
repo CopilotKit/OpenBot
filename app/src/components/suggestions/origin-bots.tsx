@@ -25,6 +25,11 @@ export function OriginBots({
     enabled: Boolean(bots?.length),
     select: (list) => new Map(list.map((bot) => [bot.id, bot.avatarSeed])),
   }).data;
+  const finishes = useQuery({
+    ...agentListQueryOptions(),
+    enabled: Boolean(bots?.length),
+    select: (list) => new Map(list.map((bot) => [bot.id, bot.finish])),
+  }).data;
   if (!bots?.length) return null;
   return (
     <span
@@ -35,6 +40,7 @@ export function OriginBots({
         {bots.map((bot) => (
           <span className="rounded-full ring-2 ring-card" key={bot.id}>
             <AbstractAvatar
+              finish={finishes?.get(bot.id)}
               name={bot.name}
               seed={seeds?.get(bot.id) || bot.id}
               size={16}

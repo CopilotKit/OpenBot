@@ -29,15 +29,6 @@ export default function Bots() {
 function TodaysBots() {
   const { data: session } = authClient.useSession();
   const bots = useLoad(queries.bots(), Boolean(session));
-  // With the new design off, today's header exactly.
-  const header = useTabRoot("(bots)", [
-    {
-      label: "New Bot",
-      sf: "plus",
-      icon: IconPlus,
-      onPress: () => router.push("/new-bot"),
-    },
-  ]);
   const deployment = useLoad(queries.deployment(), Boolean(session));
   // The order the person arranged on any device, where this OpenBot keeps one.
   const order = useLoad(
@@ -52,6 +43,15 @@ function TodaysBots() {
     (bots.data ?? []).filter((bot) => !bot.hidden),
     order.data,
   );
+  // With the new design off, today's header exactly.
+  const header = useTabRoot("(bots)", [
+    {
+      label: "New Bot",
+      sf: "plus",
+      icon: IconPlus,
+      onPress: () => router.push("/new-bot"),
+    },
+  ]);
   return (
     <Screen>
       <Stack.Screen options={header} />
@@ -75,6 +75,7 @@ function TodaysBots() {
           <BotTile
             name={bot.name}
             seed={bot.avatarSeed || bot.id}
+            finish={bot.finish}
             title={bot.title}
             onPress={() =>
               router.push({ pathname: "/bot", params: { botId: bot.id } })

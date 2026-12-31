@@ -29,6 +29,7 @@ export type InvitableBot = {
   id: string;
   name: string;
   avatarSeed?: string;
+  finish?: string | null;
   /** Connected from outside OpenBot: what is said to it here is sent there too. */
   endpoint?: string | null;
 };
@@ -232,6 +233,7 @@ function InviteOption({
         <PersonAvatar className="size-6" person={choice.person} />
       ) : (
         <BotOrb
+          finish={choice.bot.finish}
           name={choice.bot.name}
           seed={choice.bot.avatarSeed ?? choice.bot.id}
           size={24}

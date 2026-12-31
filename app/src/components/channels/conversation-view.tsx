@@ -139,6 +139,7 @@ export function ConversationView({
   older,
   newer,
   intro,
+  firstView,
   starterSuggestions,
   onSubmit,
   onStop,
@@ -341,6 +342,11 @@ export function ConversationView({
    * where Bots are orbs (`useBotLook`); elsewhere the transcript starts at its first message.
    */
   intro?: ReactNode;
+  /**
+   * A Bot's first view in its empty main chat (`FirstGreeting`), in place of `intro` whatever the
+   * Bots look like. It carries the Bot's starter, so the starter suggestions aren't drawn with it.
+   */
+  firstView?: ReactNode;
   /**
    * One-time starter tasks, separate from the Bot introduction and its attribution. Directly above
    * the composer, and not drawn while `attached` is out.
@@ -1113,7 +1119,11 @@ export function ConversationView({
             {...(channelId ? { conversationId: channelId } : {})}
             busy={busy}
             commandLabels={skillLabels(commands ?? [])}
-            {...(orbs && intro ? { intro } : {})}
+            {...(firstView
+              ? { intro: firstView }
+              : orbs && intro
+                ? { intro }
+                : {})}
             messages={messages}
             onRemoveQueued={removeQueued}
             onSendQueuedNow={disabled ? undefined : sendQueuedNow}
@@ -1183,7 +1193,7 @@ export function ConversationView({
           <Card className="mb-2 rounded-xl" data-slot="composer-drawer">
             {attached}
           </Card>
-        ) : answerPrompt || dock ? null : (
+        ) : answerPrompt || dock || firstView ? null : (
           starterSuggestions
         )}
         {/* The design's order: the dock, then the box, whose own top line says what Send will do. */}

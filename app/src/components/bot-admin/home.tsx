@@ -251,6 +251,7 @@ function BotRow({
   const identity = (
     <>
       <AbstractAvatar
+        finish={profile?.finish}
         name={name || bot.botId}
         seed={profile?.avatarSeed ?? bot.botId}
         size={28}

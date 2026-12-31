@@ -54,7 +54,8 @@ export function TermsStep({
       at={0}
       of={1}
       exit={{ label: out.label, onPress: out.signOut, disabled: out.busy }}
-      hero={<BotOrb seed="openbot" name="OpenBot" size={96} />}
+      // OpenBot's own orb, not a Bot the person has: no record, so no saved finish.
+      hero={<BotOrb seed="openbot" finish={null} name="OpenBot" size={96} />}
       title={changed ? "The terms have changed" : "Agree to the terms"}
       notice={
         error ||

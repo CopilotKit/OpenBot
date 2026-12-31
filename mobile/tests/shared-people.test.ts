@@ -28,7 +28,6 @@ import {
   peopleOf,
   personAction,
   personAddedLine,
-  SHARED_NOTE,
   startedFromLine,
   startedFromOf,
   startPlan,
@@ -57,7 +56,7 @@ const MEMBERS: ConversationMember[] = [
   { kind: "bot", id: "writer", name: "Writer" },
 ];
 
-const bot = (id: string): ToBot => ({ id, name: id, seed: id });
+const bot = (id: string): ToBot => ({ id, name: id, seed: id, finish: null });
 
 test("the owner can take anyone out but not leave while others are in it; anyone else can only leave; nobody acts on a row being added", () => {
   const people = peopleOf(MEMBERS);
@@ -282,12 +281,15 @@ test("the words are the web app's", () => {
   expect(personAddedLine({ name: null, email: "grace@example.com" })).toBe(
     "grace@example.com was added.",
   );
+  // New chat's note and started-from line are one file in shared/, which the web app draws and the phone copies
+  // (mobile/tests/ai-providers-copy.test.ts holds the copy to it), so neither keeps words of its own.
   const start = webSaid("routes", "_authed", "_app", "channel", "new.tsx");
-  expect(start).toContain(SHARED_NOTE);
   expect(start).toContain(
-    "A new shared conversation with the people and Bots from",
+    'import { SHARED_NOTE, startedFromLine, } from "@openbot/shared/new-conversation-words";',
   );
-  expect(start).toContain("stays as it is, and nothing said there is copied.");
+  expect(start).toContain("{SHARED_NOTE}");
+  expect(start).toContain("{startedFromLine({");
+  expect(start).not.toContain("nothing said there is copied");
   expect(webSaid("lib", "organizations", "words.ts")).toContain(
     `DEACTIVATED = "${DEACTIVATED}"`,
   );

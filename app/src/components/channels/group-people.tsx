@@ -286,6 +286,8 @@ function SharedPeople({ channelId }: { channelId: string }) {
   const invitable = mine.filter((bot) => !botsIn.has(bot.id));
   const seedOf = (botId: string) =>
     mine.find((bot) => bot.id === botId)?.avatarSeed ?? botId;
+  const finishOf = (botId: string) =>
+    mine.find((bot) => bot.id === botId)?.finish;
   // The server's own rule: the starter or the Bot's owner, and one Bot always stays.
   const mayRemoveBot = (botId: string) =>
     bots.length > 1 &&
@@ -360,7 +362,12 @@ function SharedPeople({ channelId }: { channelId: string }) {
               <Separator />
               <Item size="sm" variant="muted">
                 <ItemMedia>
-                  <BotOrb name={bot.name} seed={seedOf(bot.id)} size={32} />
+                  <BotOrb
+                    finish={finishOf(bot.id)}
+                    name={bot.name}
+                    seed={seedOf(bot.id)}
+                    size={32}
+                  />
                 </ItemMedia>
                 <ItemContent>
                   <ItemTitle>{bot.name}</ItemTitle>

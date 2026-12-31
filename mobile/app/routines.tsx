@@ -95,6 +95,7 @@ export default function Routines() {
               leading={
                 <BotOrb
                   seed={bot?.avatarSeed || section.botId}
+                  finish={bot?.finish}
                   name={bot?.name ?? "Bot"}
                   size={16}
                 />
