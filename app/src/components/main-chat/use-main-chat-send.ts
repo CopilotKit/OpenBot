@@ -56,6 +56,7 @@ export function useMainChatSend() {
       text,
       messageId = newId(),
       adding,
+      starting,
     }: {
       scope: SendScope | null;
       /** The main chat, or the subthread, the message was typed in. */
@@ -67,21 +68,24 @@ export function useMainChatSend() {
       messageId?: string;
       /** The box before its model or open question was checked. */
       adding?: ReturnType<typeof keepWhileAddingBots> | undefined;
+      /** New Subthread owns its draft and the key of the conversation it is starting. */
+      starting?: {
+        signal: AbortSignal;
+        key: string;
+        opening: () => void;
+        discarded: () => void;
+      };
     }): Promise<boolean> => {
       if (!scope || scope.action === "message" || scope.action === "hand-off")
         return false;
-      const visit = adding?.visit ?? organizationSignal();
+      const visit = starting?.signal ?? adding?.visit ?? organizationSignal();
       if (visit.aborted) return true;
       // It runs Bots at once: while a plan stops that, the dialog says why and nothing is sent.
       if (stopIfNeedsCard()) return true;
       const send = (channelId: string) =>
         new MutationObserver(
           queryClient,
-          sendGroupMessageMutationOptions(
-            queryClient,
-            channelId,
-            scope.action === "add" ? visit : undefined,
-          ),
+          sendGroupMessageMutationOptions(queryClient, channelId, visit),
         )
           .mutate({
             id: messageId,
@@ -96,6 +100,7 @@ export function useMainChatSend() {
         if (!here || visit.aborted) return;
         await queryClient.prefetchQuery(groupQueryOptions(channelId));
         if (!here || visit.aborted) return;
+        starting?.opening();
         await navigate({
           params: { channelId },
           to: "/group/$channelId",
@@ -104,16 +109,25 @@ export function useMainChatSend() {
         });
       };
       if (scope.action === "new-subthread") {
+        const failed = failedStart(queryClient, messageId, visit);
         await startGroupWith({
           agentIds: [...scope.botIds],
           text,
           create: (botIds) =>
             new MutationObserver(
               queryClient,
-              createSubthreadMutationOptions(queryClient),
-            ).mutate({ mainId: conversationId, botIds }),
+              createSubthreadMutationOptions(queryClient, visit),
+            ).mutate({
+              mainId: conversationId,
+              botIds,
+              ...(starting ? { key: starting.key } : {}),
+            }),
           send: (channelId) => send(channelId),
-          ...failedStart(queryClient, messageId),
+          arrived: failed.arrived,
+          discard: async (channelId) => {
+            await failed.discard(channelId);
+            if (!visit.aborted) starting?.discarded();
+          },
           open,
         });
         return true;

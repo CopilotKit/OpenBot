@@ -4,6 +4,7 @@ import { uploadHeldFiles } from "@/components/channels/composer/attachments";
 import { stashFirstMessage } from "@/components/channels/transcript-messages";
 import type { AgentChannel } from "@/lib/channels/queries";
 import type { ConversationModelInput } from "@/lib/models/queries";
+import { organizationSignal } from "@/lib/organizations/current";
 import { carryHomePicks } from "./home-send";
 import { createSubthreadMutationOptions, openMainChatNow } from "./mutations";
 import { mainChatKeys } from "./queries";
@@ -44,16 +45,21 @@ export async function sendNewSubthread(
     pick?: ConversationModelInput | null;
     skipApprovals?: boolean | null;
   },
+  signal = organizationSignal(),
 ): Promise<AgentChannel> {
-  const subthread = await startNewSubthread(queryClient, input);
-  await openWithMessage(subthread, {
-    text: input.text,
-    ...(input.attachments ? { attachments: input.attachments } : {}),
-    ...(input.pick !== undefined ? { pick: input.pick } : {}),
-    ...(input.skipApprovals !== undefined
-      ? { skipApprovals: input.skipApprovals }
-      : {}),
-  });
+  const subthread = await startNewSubthread(queryClient, input, signal);
+  await openWithMessage(
+    subthread,
+    {
+      text: input.text,
+      ...(input.attachments ? { attachments: input.attachments } : {}),
+      ...(input.pick !== undefined ? { pick: input.pick } : {}),
+      ...(input.skipApprovals !== undefined
+        ? { skipApprovals: input.skipApprovals }
+        : {}),
+    },
+    signal,
+  );
   return subthread;
 }
 
@@ -64,15 +70,18 @@ export async function sendNewSubthread(
 export async function startNewSubthread(
   queryClient: QueryClient,
   input: { botId: string; startKey: string },
+  signal = organizationSignal(),
 ): Promise<AgentChannel> {
+  signal.throwIfAborted();
   const known = queryClient.getQueryData<string>(
     mainChatKeys.main(input.botId),
   );
   const mainId =
-    known ?? (await openMainChatNow(queryClient, input.botId)).channel.id;
+    known ??
+    (await openMainChatNow(queryClient, input.botId, signal)).channel.id;
   return new MutationObserver(
     queryClient,
-    createSubthreadMutationOptions(queryClient),
+    createSubthreadMutationOptions(queryClient, signal),
   ).mutate({ mainId, key: input.startKey });
 }
 

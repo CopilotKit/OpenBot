@@ -75,7 +75,10 @@ export async function openMainChatNow(
  * Start a subthread from a main chat, with its Bot and any other Bots tagged in the message that
  * starts it. The person drives it. It is listed under its main chat, not in the conversation list.
  */
-export function createSubthreadMutationOptions(queryClient: QueryClient) {
+export function createSubthreadMutationOptions(
+  queryClient: QueryClient,
+  signal = organizationSignal(),
+) {
   return mutationOptions({
     mutationFn: async ({
       mainId,
@@ -93,6 +96,7 @@ export function createSubthreadMutationOptions(queryClient: QueryClient) {
        */
       key?: string;
     }): Promise<AgentChannel> => {
+      signal.throwIfAborted();
       const { conversation } = await createSubthread(
         organizationId(),
         mainId,
@@ -101,11 +105,13 @@ export function createSubthreadMutationOptions(queryClient: QueryClient) {
           ...(botIds?.length ? { botIds: [...botIds] } : {}),
           ...(title ? { title } : {}),
         },
-        { fallback: "Couldn't start a subthread." },
+        { signal, fallback: "Couldn't start a subthread." },
       );
+      signal.throwIfAborted();
       return channelOf(conversation);
     },
     onSuccess: (channel, { mainId }) => {
+      if (signal.aborted) return;
       queryClient.setQueryData(channelKeys.detail(channel.id), channel);
       inBackground(
         queryClient.invalidateQueries({
