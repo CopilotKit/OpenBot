@@ -26,6 +26,7 @@ import {
 } from "@/lib/agents/queries";
 import { BOT_SEARCH_MAX, useBotSearch } from "@/lib/agents/search";
 import { openBotMaker } from "@/lib/bot-maker";
+import { useListedBot } from "@/lib/chief-of-staff/coordinator";
 import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
 import { finishAttributes } from "@/lib/finish";
 import { loadFailure } from "@/lib/load-failure";
@@ -89,8 +90,11 @@ function ExploreList() {
     panel.close({ focus: false });
     void openMainChat.open(botId);
   };
+  // The one rule of which Bots a list shows, as every other list reads it; the list waits for it.
+  const listed = useListedBot();
+  const botsOf = (pages: BotPages) => listedBots(listed.shows, pages);
   const all = Object.values(sections);
-  const loading = all.some((section) => section.isPending);
+  const loading = !listed.ready || all.some((section) => section.isPending);
   const failed = all.find(
     (section) => !section.isPending && section.data === undefined,
   );
@@ -186,8 +190,14 @@ type ExploreGroup = {
   pinned?: boolean;
 };
 
-function botsOf(pages: BotPages): AgentProfile[] {
-  return pages.data?.pages.flatMap((page) => page.bots) ?? [];
+/** Every Bot the pages read so far, in the server's order, that a list shows. */
+function listedBots(
+  shows: (botId: string) => boolean,
+  pages: BotPages,
+): AgentProfile[] {
+  return (pages.data?.pages.flatMap((page) => page.bots) ?? []).filter((bot) =>
+    shows(bot.id),
+  );
 }
 
 /** A section's name, as the design's lists name theirs (12.5px, muted). */
@@ -209,15 +219,16 @@ function Found({
   foundHidden: BotPages;
   onOpen: (botId: string) => void;
 }) {
-  if (found.isPending || foundHidden.isPending) return null;
+  const listed = useListedBot();
+  if (!listed.ready || found.isPending || foundHidden.isPending) return null;
   if (found.error && found.data === undefined)
     return (
       <p className="px-2.5 py-[11px] text-13 text-destructive" role="alert">
         {loadFailure(found.error, "Couldn't search your Bots. Try again.")}
       </p>
     );
-  const shown = botsOf(found);
-  const hidden = botsOf(foundHidden);
+  const shown = listedBots(listed.shows, found);
+  const hidden = listedBots(listed.shows, foundHidden);
   if (shown.length === 0 && hidden.length === 0)
     return (
       <p className="px-2.5 py-[11px] text-13 text-muted-foreground">
