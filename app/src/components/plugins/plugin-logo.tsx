@@ -3,6 +3,7 @@ import type * as React from "react";
 import { useState } from "react";
 import notionLogo from "@/assets/brands/notion.svg";
 import { IconBrandGoogleDrive, IconPlug } from "@/components/icons";
+import { brandMark } from "@/components/onboarding/brand-marks";
 import { cn } from "@/lib/utils";
 
 /**
@@ -62,8 +63,29 @@ export function identityVendorLogo(
 }
 
 /**
+ * The mark the app ships for a service, found by its id or key, else by its name: one of the ten
+ * most used services' own marks (onboarding's `brand-marks.ts`), else Notion's or Google Drive's.
+ */
+export function bundledAppMark(
+  appId: string | undefined,
+  name: string | undefined,
+): string | BundledMark | undefined {
+  return (
+    brandMark({ key: appId ?? "", title: name }) ??
+    (appId ? (appVendorLogo(appId) ?? appVendorMark(appId)) : undefined)
+  );
+}
+
+/**
  * An app's logo, or its initial where it has none. The logo is an address to load, or a mark
  * bundled in the code (`BundledMark`), which draws in the text color with no tile.
+ *
+ * WHERE THE SERVER HAS NO LOGO, THE MARK THE APP SHIPS. The server keeps a logo for an app added
+ * from the directory, and none for OpenBot's own catalogue (Notion added from the catalogue, Linear,
+ * Exa...), so every list that drew only the server's logo showed a column of letters, even for the
+ * services whose marks ship with the app. So the order is: the server's logo, then the bundled mark
+ * for the service (by `appId`, else by `name`), then the caller's `fallback`, then the initial. A
+ * loaded logo that fails to load moves on down the same order.
  *
  * The initial rather than a generic plug because a list of apps that all show the same plug is a
  * column of identical tiles, which tells nobody anything; "T" and "G" at least tell Todoist from
@@ -72,19 +94,25 @@ export function identityVendorLogo(
 export function PluginLogo({
   logo,
   name,
+  appId,
   fallback,
 }: {
   logo?: string | BundledMark | null;
   name?: string;
+  /** The app's id or key, to find its bundled mark where the server has no logo. */
+  appId?: string;
   /** Drawn instead of the initial when there is no logo or it fails: a vendor's own icon. */
   fallback?: React.ReactNode;
 }) {
-  const [failedUrl, setFailedUrl] = useState<string | null>(null);
-  if (typeof logo === "function") {
-    const Mark = logo;
+  const [failed, setFailed] = useState<readonly string[]>([]);
+  const shown = [logo, bundledAppMark(appId, name)].find(
+    (mark) => !!mark && !(typeof mark === "string" && failed.includes(mark)),
+  );
+  if (typeof shown === "function") {
+    const Mark = shown;
     return <Mark className="size-5" />;
   }
-  if (!logo || failedUrl === logo) {
+  if (!shown) {
     if (fallback) return fallback;
     return name ? <AppInitial name={name} /> : <IconPlug className="size-4" />;
   }
@@ -92,13 +120,13 @@ export function PluginLogo({
   return (
     <img
       alt=""
-      src={logo}
+      src={shown}
       className={cn("size-6 object-contain", LOGO_TILE)}
       referrerPolicy="no-referrer"
       // Eager: in WebKit a lazy logo sometimes never starts loading and fires no error, so the
       // tile stayed blank and the fallback never ran. A 24px mark gains nothing from waiting.
       loading="eager"
-      onError={() => setFailedUrl(logo)}
+      onError={() => setFailed((was) => [...was, shown])}
     />
   );
 }

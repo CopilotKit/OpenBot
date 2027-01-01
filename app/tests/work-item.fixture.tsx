@@ -17,6 +17,7 @@ import { createRoot } from "react-dom/client";
 import { ChatTranscript } from "@/components/channels/chat-transcript";
 import { useRequestDock } from "@/components/channels/requests/request-dock";
 import { MainChatHeading } from "@/components/main-chat/main-chat-heading";
+import { RedirectBand } from "@/components/tasks/redirect-band";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import type { AgentChannel } from "@/lib/channels/queries";
 import { ConversationProvider } from "@/lib/copilot/conversation";
@@ -26,6 +27,7 @@ import { finishAttributes } from "@/lib/finish";
 import { setCurrentOrganization } from "@/lib/organizations/current";
 import { useWorkDockValue } from "@/lib/requests/drawn-once";
 import { requestKeys } from "@/lib/requests/queries";
+import { useRedirectScope } from "@/lib/tasks/redirect";
 import { queryClient } from "@/query-client";
 import { MAIN, QUESTION, SUBTHREAD, TASK, TITLE } from "./work-item.data";
 
@@ -40,6 +42,12 @@ import { MAIN, QUESTION, SUBTHREAD, TASK, TITLE } from "./work-item.data";
 setCurrentOrganization("default");
 document.documentElement.dataset.redesign = "";
 
+/**
+ * `?redirect`: the same chat while the work runs and asks nothing, on a server that takes a Redirect,
+ * so its menu offers Redirect and the box turns to the work (lib/tasks/redirect.ts).
+ */
+const REDIRECT = new URLSearchParams(location.search).has("redirect");
+
 queryClient.setDefaultOptions({ queries: { retry: false } });
 queryClient.setQueryData(deploymentKeys.redesign("default"), true);
 queryClient.setQueryData(requestKeys.served("default"), true);
@@ -49,6 +57,7 @@ queryClient.setQueryData(deploymentKeys.capabilities(), {
   localEvaluation: true,
   edition: "team",
   mainConversations: true,
+  taskRedirect: REDIRECT,
 });
 
 const BOT = { id: "ledger", name: "Ledger", seed: "ledger", finish: null };
@@ -98,11 +107,15 @@ const MESSAGES: Message[] = [
     }),
   },
   // What the task posts once it needs the person: the dock asks it, so the chat draws nothing here.
-  {
-    id: taskReportMessageId("needs", TASK, "run-1"),
-    role: "assistant",
-    content: `Waiting for your answer: ${QUESTION}`,
-  },
+  ...(REDIRECT
+    ? []
+    : [
+        {
+          id: taskReportMessageId("needs", TASK, "run-1"),
+          role: "assistant" as const,
+          content: `Waiting for your answer: ${QUESTION}`,
+        },
+      ]),
 ];
 
 function Conversation() {
@@ -115,7 +128,9 @@ function Conversation() {
     allWork: true,
     onReplyMessage: async () => undefined,
   });
-  const workDock = useWorkDockValue(dock);
+  // As channel-chat.tsx: Redirect turns the box to the work, its band in the dock's place.
+  const redirecting = useRedirectScope();
+  const workDock = useWorkDockValue({ ...dock, redirect: redirecting.start });
   return (
     <ConversationProvider ask={null} workDock={workDock}>
       <div
@@ -140,7 +155,14 @@ function Conversation() {
           />
         </div>
         <div className="mx-auto w-full max-w-[896px] px-3 pb-3">
-          {dock.dock}
+          {redirecting.target ? (
+            <RedirectBand
+              onClose={redirecting.close}
+              target={redirecting.target}
+            />
+          ) : (
+            dock.dock
+          )}
           <div
             className="h-[54px] rounded-composer border border-border"
             data-slot="composer-stand-in"

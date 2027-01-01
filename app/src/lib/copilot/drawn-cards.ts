@@ -98,7 +98,7 @@ export type OfferedHere = {
  * today's sidebar, and searching connectors by what they do is the new design's Add connector. Their
  * cards are declared only where the new design is on.
  */
-const REDESIGN_SETTINGS_TOOLS: ReadonlySet<string> = new Set([
+export const REDESIGN_SETTINGS_TOOLS: ReadonlySet<string> = new Set([
   "arrange_my_bots",
   "find_connectors",
 ]);
@@ -150,9 +150,9 @@ const GROUPS = Object.keys(ONLY_WHERE_OFFERED) as (keyof OfferedHere)[];
  * `forwardedProps`, so a card for a tool the server never offers here changes what every Bot is sent
  * for nothing. FOUND IN THE END-TO-END TEST, TWICE: Bot Admin's 20 cards (17 Dec 2026), 788 bytes
  * more to a stock AG-UI agent on each message where Bot Admin is off, and the license's two (22 Dec
- * 2026), 68 bytes more where OpenBot has no license of its own. Where neither is offered, the
- * declaration is today's, byte for byte (`tests/drawn-cards.test.ts` holds it to the one recorded from
- * main). An MCP client likewise declares only the capabilities it has, on every request
+ * 2026), 68 bytes more where OpenBot has no license of its own. Where none is offered, the
+ * declaration names only the cards of tools offered to everyone, byte for byte
+ * (`tests/drawn-cards.test.ts`, against the cards the app draws less each group above). An MCP client likewise declares only the capabilities it has, on every request
  * (modelcontextprotocol.io/seps/2575-stateless-mcp, revision 2026-07-28).
  */
 export function drawnCards(offered: OfferedHere): {

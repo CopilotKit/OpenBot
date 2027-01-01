@@ -26,9 +26,14 @@ import { test } from "./renderer-crash";
  * With OPENBOT_APP_SHOTS=<dir> it also saves each as plan-<scene>-<state>-<width>-<theme>.png.
  */
 const asked = ownBrowsersAsked();
+/** The moment each page is drawn at, on its own clock (browser-clock-pinned.test.ts says why). */
+const DRAWN_AT = "2026-12-10T12:00:00Z";
 const { open } = await withPlanBrowser(
   asked,
   "plan-notices-layout.fixture.tsx",
+  // The fixture's times are made off the page's clock, so the page's Date says one stated moment
+  // (a weekday's midday), never the real one; its timers run as usual.
+  (page) => page.clock.setFixedTime(DRAWN_AT),
 );
 
 // Side by side: each test opens and closes its own page (renderer-crash.ts, `test`).

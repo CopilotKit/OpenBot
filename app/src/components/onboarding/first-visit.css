@@ -433,13 +433,17 @@
   font-weight: 510;
   color: var(--muted-foreground);
 }
-/* A gate's choice of organization: one row each, the one the person is in marked. */
-.fv-choices {
+/*
+ * A gate's choice of organization: one row each, the one the person is in marked. Its own class:
+ * sharing the first task's `.fv-choices` gave those rows this list's rules and padding, which win
+ * on specificity (found on the fused 1.5, 1 Jan 2027: the task row's orb 4 in, not 13).
+ */
+.fv-org-choices {
   display: grid;
   margin-top: 24px;
   border-top: 1px solid var(--border);
 }
-.fv-choices > button {
+.fv-org-choices > button {
   display: flex;
   align-items: center;
   gap: 12px;
@@ -449,19 +453,19 @@
   font-size: 14px;
   text-align: left;
 }
-.fv-choices > button > span:nth-child(2) {
+.fv-org-choices > button > span:nth-child(2) {
   flex: 1;
   min-width: 0;
   overflow-wrap: anywhere;
 }
-.fv-choices small {
+.fv-org-choices small {
   font-size: 12.5px;
   color: var(--muted-foreground);
 }
-.fv-choices > button:disabled {
+.fv-org-choices > button:disabled {
   opacity: 0.5;
 }
-.fv-choices > button:focus-visible {
+.fv-org-choices > button:focus-visible {
   outline: 2px solid var(--ring);
   outline-offset: 2px;
 }
@@ -490,7 +494,7 @@
   .fv-choice:hover:not(:disabled),
   .fv-sign-out:hover,
   .fv-header .fv-gate-close:hover,
-  .fv-choices > button:not(:disabled):hover {
+  .fv-org-choices > button:not(:disabled):hover {
     background: var(--accent);
   }
   .fv-actions [data-first-next]:hover {

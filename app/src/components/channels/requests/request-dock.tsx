@@ -48,7 +48,7 @@ import {
   dockReducer,
   EMPTY_DOCK,
 } from "@/lib/requests/dock-order";
-import { useLiveCard } from "@/lib/requests/live-cards";
+import { liveCardKey, useLiveCard } from "@/lib/requests/live-cards";
 import {
   answerRequestMutationOptions,
   bringBackRequestMutationOptions,
@@ -69,15 +69,23 @@ export const KEYBOARD_SETTLE_MS = 140;
 /** What a Bot says about a request: its own words, never an error's. */
 const questionAsked = (request: BotRequest) => request.message ?? "";
 /**
- * What the phone shell marks on <html>: `data-typing` while the phone's keyboard is up, `data-short`
- * while the window is too short for the dock open. `data-keyboard-open` is the keyboard's mark the
- * app set before the phone shell (lib/visible-screen.ts), read as typing too.
+ * What the phone shell marks on <html>: `data-typing` while the phone's keyboard is up.
+ * `data-keyboard-open` is the keyboard's mark the app set before the phone shell
+ * (lib/visible-screen.ts), read as typing too.
  */
-const PAGE_MARKS = ["data-typing", "data-short", "data-keyboard-open"];
+const PAGE_MARKS = ["data-typing", "data-keyboard-open"];
 const typingNow = () =>
   document.documentElement.hasAttribute("data-typing") ||
   document.documentElement.hasAttribute("data-keyboard-open");
-const shortNow = () => document.documentElement.hasAttribute("data-short");
+/*
+ * A window too short for the dock open: under 500px tall, the design's own query for the dock (its
+ * `shortView`). Not the phone shell's `data-short`, which marks a far shorter window (under 360px)
+ * for the rest of the page: read from that, a phone on its side (390px tall) never folded the dock.
+ */
+const SHORT_WINDOW = "(max-height: 500px)";
+const shortNow = () =>
+  typeof window.matchMedia === "function" &&
+  window.matchMedia(SHORT_WINDOW).matches;
 
 const countWords = (n: number) => (n === 1 ? "1 request" : `${n} requests`);
 
@@ -325,8 +333,9 @@ export function useRequestDock(options: RequestDockOptions): RequestDock {
 
   /*
    * The phone's keyboard folds the list, never a reply; it opens again a moment after it goes down.
-   * A window under 500px tall folds the dock by itself, and opens it again when it grows. Both are
-   * read from the page, as the phone shell marks it on <html> (`data-typing`, `data-short`).
+   * A window under 500px tall folds the dock by itself, and opens it again when it grows: read from
+   * the window's height (`SHORT_WINDOW`). The keyboard is read from the page, as the phone shell
+   * marks it on <html> (`data-typing`).
    */
   useEffect(() => {
     if (!on) return;
@@ -334,18 +343,22 @@ export function useRequestDock(options: RequestDockOptions): RequestDock {
     let timer: ReturnType<typeof setTimeout> | undefined;
     let up = typingNow();
     let short = shortNow();
-    const observer = new MutationObserver(() => {
+    const onHeight = () => {
       const shortened = shortNow();
-      if (shortened !== short) {
-        short = shortened;
-        dispatch({
-          type: "short",
-          short,
-          dockFocused: Boolean(
-            dockRef.current?.contains(document.activeElement),
-          ),
-        });
-      }
+      if (shortened === short) return;
+      short = shortened;
+      dispatch({
+        type: "short",
+        short,
+        dockFocused: Boolean(dockRef.current?.contains(document.activeElement)),
+      });
+    };
+    const height =
+      typeof window.matchMedia === "function"
+        ? window.matchMedia(SHORT_WINDOW)
+        : null;
+    height?.addEventListener("change", onHeight);
+    const observer = new MutationObserver(() => {
       const now = typingNow();
       if (now === up) return;
       up = now;
@@ -361,6 +374,7 @@ export function useRequestDock(options: RequestDockOptions): RequestDock {
     });
     observer.observe(root, { attributes: true, attributeFilter: PAGE_MARKS });
     return () => {
+      height?.removeEventListener("change", onHeight);
       observer.disconnect();
       clearTimeout(timer);
     };
@@ -374,7 +388,7 @@ export function useRequestDock(options: RequestDockOptions): RequestDock {
   const replying = state.replyId ? byId.get(state.replyId) : undefined;
   // A card drawn on this screen that the reply answers, in the person's own words (`live-cards.ts`).
   const replyCard = useLiveCard(
-    replying && replying.answeredIn !== "here" ? replying.toolCallId : null,
+    replying && replying.answeredIn !== "here" ? liveCardKey(replying) : null,
   );
   const navigate = useNavigate();
   /*

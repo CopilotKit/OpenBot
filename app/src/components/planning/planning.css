@@ -651,6 +651,19 @@
   margin: 4px 10px 20px;
 }
 
+/* The empty box's examples, stacked one under another in the narrow panel, each a full-width row. */
+:root[data-redesign] .plan-routine-box [data-slot="routine-examples"] {
+  flex-direction: column;
+  align-items: stretch;
+}
+
+:root[data-redesign] .plan-routine-box [data-slot="routine-examples"] > * {
+  justify-content: flex-start;
+  max-width: none;
+  /* A long example wraps as a line of text does, from its start. */
+  text-align: start;
+}
+
 :root[data-redesign] .plan-routine-box [data-slot="composer"] {
   border: 1px solid var(--draft-edge);
   border-radius: var(--radius-md);

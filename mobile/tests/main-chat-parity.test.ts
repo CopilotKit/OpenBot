@@ -174,6 +174,12 @@ test("what Send does with the tagged Bots, and its words, are the same", () => {
     }
   expect(
     scope.sendScopeWords(
+      { action: "hand-off", botIds: ["sales", "finance"] },
+      (id) => names[id] ?? id,
+    ),
+  ).toBe("Work with Sales and Finance");
+  expect(
+    scope.sendScopeWords(
       { action: "new-subthread", botIds: ["sales", "finance"] },
       (id) => names[id] ?? id,
     ),

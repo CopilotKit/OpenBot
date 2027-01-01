@@ -164,7 +164,7 @@ test("an app the person hasn't connected reads as not connected on Activity, the
     what: ["Fetch emails", "Gmail"],
     decision: [
       "Not connected",
-      "Gmail isn't connected. Connect it in Connectors in the sidebar.",
+      "Gmail isn't connected. Connect it on the Connectors page.",
     ],
   };
   expect(drawn(view.container)).toEqual([
@@ -174,7 +174,7 @@ test("an app the person hasn't connected reads as not connected on Activity, the
       what: ["Fetch emails", "Gmail"],
       decision: [
         "No longer connected",
-        "Gmail is no longer connected. Reconnect it in Connectors in the sidebar.",
+        "Gmail is no longer connected. Reconnect it on the Connectors page.",
       ],
     },
   ]);

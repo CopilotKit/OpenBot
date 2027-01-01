@@ -43,6 +43,36 @@ export function canChoose(catalogue: ModelCatalogue | undefined): boolean {
 }
 
 /**
+ * Nothing to pick, and a default to run: one model (the server says `choosable` only for two or
+ * more), a plan, or a listing that couldn't be read. The new design's model control then says Auto
+ * and offers Auto alone.
+ */
+export function autoAlone(catalogue: ModelCatalogue | undefined): boolean {
+  return (
+    catalogue !== undefined &&
+    !canChoose(catalogue) &&
+    catalogue.models.some((model) => model.id === catalogue.default)
+  );
+}
+
+/**
+ * Whether a message box draws its model control: the one decision every box (Home, a new
+ * conversation, a subthread's draft, a conversation) and its narrow `+` menu share.
+ *
+ * Today's design draws it only where there is something to pick. The new design draws it in every
+ * box, even with one model (prototype `#models`, always in the bar, its menu opening on the Auto
+ * switch): with nothing to pick it says Auto and offers Auto alone (`autoAlone`). Where a Bot runs
+ * on a model of its own (`runsOnOpenBotModel` false) the box passes no catalogue, and nothing is
+ * drawn in either design.
+ */
+export function offersModelControl(
+  catalogue: ModelCatalogue | undefined,
+  redesign: boolean,
+): boolean {
+  return canChoose(catalogue) || (redesign && autoAlone(catalogue));
+}
+
+/**
  * The connection a pick names, or the default one for null or absent. Undefined when it is not in
  * the catalogue: it was removed, or there is no default.
  */

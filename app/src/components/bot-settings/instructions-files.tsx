@@ -33,6 +33,7 @@ import {
 } from "@/components/icons";
 import {
   type SidePanel,
+  type SidePanelPlace,
   useSidePanel,
 } from "@/components/redesign-shell/side-panel/side-panel";
 import { Button } from "@/components/ui/button";
@@ -150,7 +151,7 @@ function useInstructionsMeta(folder: BotDeterminedFolder | undefined): string {
   return ["Applies to every conversation", edited].filter(Boolean).join(" · ");
 }
 
-function panelPlace(at: BotAt, screen: string, arg?: string) {
+function panelPlace(at: BotAt, screen: string, arg?: string): SidePanelPlace {
   return {
     name: BOT_SETTINGS_PANEL,
     view: { screen, arg: arg ?? null },
@@ -187,7 +188,7 @@ export function openSkillFile(
   );
 }
 
-function openNewSkill(panel: SidePanel, at: BotAt) {
+export function openNewSkill(panel: SidePanel, at: BotAt) {
   panel.open(
     panelPlace(at, "botNewSkill"),
     "New skill",
