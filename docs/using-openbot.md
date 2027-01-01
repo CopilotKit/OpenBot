@@ -1271,9 +1271,9 @@ In the new design the canvas opens in the side panel, with two buttons under its
 - **Open artifact** takes its place once the Bot has made that answer into an artifact, and opens
   the artifact beside the conversation. The Bot tells OpenBot which drawing the artifact came from
   when it makes it, so the canvas knows. The button under that drawn answer in the conversation
-  turns into **Open artifact** too. An artifact you can no longer open doesn't count, and
-  **Make this an artifact** comes back. An answer drawn as a web page or by a gallery card has no
-  drawing for OpenBot to remember, so its button stays **Make this an artifact**.
+  turns into **Open artifact** too, whether the Bot drew the answer, wrote it as a web page or
+  showed it as a card or chart. An artifact you can no longer open doesn't count, and
+  **Make this an artifact** comes back.
 - **Show in conversation** takes you to the answer's card in the conversation.
 
 ## Make the canvas wider or narrower
