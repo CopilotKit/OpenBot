@@ -11,7 +11,7 @@ import {
   useRouter,
   useSearch,
 } from "@tanstack/react-router";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { z } from "zod";
 import { AgentCard } from "@/components/agents/agent-card";
 import { OpenBotOrb } from "@/components/agents/openbot-orb";
@@ -33,6 +33,7 @@ import {
   takeDraft,
 } from "@/components/channels/composer/saved-draft";
 import { useDraftPicks } from "@/components/channels/composer/use-draft-picks";
+import { useUnsentNotice } from "@/components/channels/unsent-notice";
 import { WorkingNow } from "@/components/channels/working-now";
 import { BusinessLink } from "@/components/edition/business-link";
 import { HomeDots } from "@/components/home/home-dots";
@@ -60,6 +61,7 @@ import { mentionLabel } from "@/lib/channels/message-box-words";
 import {
   beginPendingStart,
   endPendingStart,
+  type FailedStart,
   notePendingStartBot,
   onFailedStart,
   pendingStartPath,
@@ -330,9 +332,19 @@ function RouteComponent() {
   // Read once, as the box reads its words once: the words a link handed over (`ask`).
   const [asked] = useState(ask);
   const [restores, setRestores] = useState(0);
-  const [error, setError] = useState<Failure | null>(restored?.error ?? null);
-  // A hold is about now: said until the organization answers again, then gone (lib/held-ends.ts).
-  // The words stay in the box to send again.
+  /*
+   * A START THAT FAILED IS SAID AS EVERY SEND THAT FAILED IS (components/channels/unsent-notice.tsx):
+   * the app's notice under the box, the words back in it, and Try again pressing Send once more, which
+   * gets the conversation the first try made if it made one (lib/channels/start-try.ts). It was red
+   * text under the box with nothing to press, the same gap a group's send had.
+   *
+   * A hold stays as it was: said calmly until the organization answers again, then gone
+   * (lib/held-ends.ts), with the words in the box to send again.
+   */
+  const unsent = useUnsentNotice(draftKey);
+  const [error, setError] = useState<Failure | null>(
+    restored && isHeld(restored.caught) ? restored.error : null,
+  );
   useClearWhenHoldEnds(error, () =>
     setError((shown) => (shown === error ? null : shown)),
   );
@@ -357,6 +369,37 @@ function RouteComponent() {
     if (placeholder)
       void router.loadRouteChunk(placeholder)?.catch(() => undefined);
   }, [router]);
+  /** A send or start that failed, said: calmly for a hold, else the notice with its Try again. */
+  const sayFailed = useCallback(
+    (caught: unknown, failure: Failure, again?: () => void) => {
+      if (isHeld(caught)) {
+        unsent.clear();
+        setError(failure);
+        return;
+      }
+      setError(null);
+      unsent.say(caught, failure, again);
+    },
+    [unsent.clear, unsent.say],
+  );
+  /** A failed start's Try again, for a starter task whose words were never in the box. */
+  const sendStarterAgain = useCallback(
+    (failed: FailedStart) =>
+      failed.again
+        ? () => {
+            const { draft, firstTaskRun } = failed.again ?? {};
+            if (draft) void sendLatest.current(draft, true, firstTaskRun);
+          }
+        : undefined,
+    [],
+  );
+  // The start that failed before this page was open, taken as it mounted: said once, as it opens.
+  const openedOn = useRef(restored);
+  useEffect(() => {
+    const failed = openedOn.current;
+    if (failed && !isHeld(failed.caught))
+      unsent.say(failed.caught, failed.error, sendStarterAgain(failed));
+  }, [unsent.say, sendStarterAgain]);
   useEffect(
     () =>
       onFailedStart(() => {
@@ -365,9 +408,9 @@ function RouteComponent() {
         if (!failed) return;
         setRestored(failed);
         setRestores((count) => count + 1);
-        setError(failed.error);
+        sayFailed(failed.caught, failed.error, sendStarterAgain(failed));
       }),
-    [],
+    [sayFailed, sendStarterAgain],
   );
 
   /*
@@ -479,9 +522,13 @@ function RouteComponent() {
           ? {
               text: "",
               error: failureOf(caught, "Couldn't start that task. Try again."),
+              caught,
+              // Its words were never in the box: Try again sends them itself.
+              again: { draft, ...(firstTaskRun ? { firstTaskRun } : {}) },
             }
           : {
               text: [draft.text, after.text].filter(Boolean).join("\n\n"),
+              caught,
               error: failureOf(
                 caught,
                 "Couldn't start the conversation. Try again.",
@@ -517,6 +564,7 @@ function RouteComponent() {
     firstTaskRun?: FirstTaskRun,
   ) => {
     setError(null);
+    unsent.clear();
     if (main.on) {
       // Into the Bot's main chat, which opens once it has the message (`useHomeMainChat`).
       try {
@@ -535,10 +583,16 @@ function RouteComponent() {
             ? "Couldn't start that task. Try again."
             : "Couldn't send your message. Try again.",
         );
-        setError(failure);
+        // A starter task's words were never in the box: Try again sends them itself. Onboarding's
+        // are put in the box below, and Try again sends the box.
+        sayFailed(
+          caught,
+          failure,
+          starter ? () => void send(draft, true, firstTaskRun) : undefined,
+        );
         // Words the box sent come back to it by themselves; onboarding's were never in it.
         if (firstTaskRun) {
-          setRestored({ text: draft.text, error: failure });
+          setRestored({ text: draft.text, error: failure, caught });
           setRestores((count) => count + 1);
         } else if (!starter) throw caught;
       }
@@ -555,6 +609,9 @@ function RouteComponent() {
     });
     void startBehind(pendingId, draft, starter, firstTaskRun);
   };
+  // This render's send, for a Try again said by an effect set up as the page opened.
+  const sendLatest = useRef(send);
+  sendLatest.current = send;
 
   /*
    * The words onboarding's last step handed over in router state (`useFirstTaskHandOff`): sent once,
@@ -811,6 +868,8 @@ function RouteComponent() {
                 // An unsent first message stays in the box when somebody looks elsewhere: each Bot's
                 // box keeps its own.
                 draftKey={draftKey}
+                // Try again on a start that failed presses this box's Send (`useUnsentNotice`).
+                sendAgainKey={draftKey}
                 attachmentLimits={attachmentLimits}
                 onAddressedChange={setMentioned}
                 {...(lockedBot ? {} : { addressedByWords: namedByWords })}
@@ -858,6 +917,9 @@ function RouteComponent() {
                 >
                   {failureSaid(error)}
                 </p>
+              ) : unsent.notice ? (
+                // A start or send that failed: the app's notice, with Try again where it can pass.
+                <div className="mt-2 w-full max-w-3xl">{unsent.notice}</div>
               ) : failed && agents === undefined ? (
                 // The composer above is `disabled={!fallback}`, and a failed query does not by
                 // itself mean `fallback` is undefined: TanStack Query keeps its last good `data`

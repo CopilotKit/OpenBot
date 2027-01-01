@@ -8,6 +8,8 @@ import {
 } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { isRedirect } from "@tanstack/react-router";
+import { getGetDeploymentResponseMock } from "@/lib/api/generated/organization-settings/organization-settings.msw";
+import { GetDeploymentResponse } from "@/lib/api/generated/organization-settings/organization-settings.zod";
 import { ListOrganizationsResponse } from "@/lib/api/generated/organizations/organizations.zod";
 import { configureEmbed, resetEmbedForTests } from "@/lib/embed/config";
 import {
@@ -19,7 +21,7 @@ import {
 } from "@/lib/embed/session";
 import { setCurrentOrganization } from "@/lib/organizations/current";
 import { queryClient } from "@/query-client";
-import { authedGuardDeps, Route as AuthedRoute } from "@/routes/_authed";
+import { Route as AuthedRoute, authedGuardDeps } from "@/routes/_authed";
 import { nativeFetch, pageFetch } from "./page-fetch";
 import { settleReactWork } from "./settle-react-work";
 
@@ -95,6 +97,15 @@ async function answer(request: Request): Promise<Response> {
       },
       openbotVersion: null,
     });
+  // Which design to draw: OpenBot answers the organization's deployment as it always does.
+  if (path === "/api/v2/organizations/org_acme/deployment")
+    return NativeResponse.json(
+      GetDeploymentResponse.parse({
+        ...getGetDeploymentResponseMock(),
+        edition: "team",
+        redesign: false,
+      }),
+    );
   if (path === "/api/v2/organizations/org_acme/shortened-tool-names")
     return NativeResponse.json({ names: {} });
   if (path === "/api/v2/organizations/org_acme/people/me/terms")

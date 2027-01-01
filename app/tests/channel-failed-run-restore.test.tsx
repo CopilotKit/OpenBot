@@ -1172,6 +1172,12 @@ test.each(["intelligence", "sse"] as const)(
     expect(live.queryByText("1223")).not.toBeNull();
     expect(live.queryByText(/quit and reopen/)).toBeNull();
     expect(live.queryByText(/Try again/)).toBeNull();
+    /*
+     * Never lose typed words: Try again can only fail the same way, so the notice offers Dismiss
+     * alone, and the words are back in the box to take elsewhere.
+     */
+    await waitFor(() => expect(typed(live)).toBe("What is 110 plus 707?"));
+    live.getByRole("button", { name: "Dismiss" });
   },
 );
 

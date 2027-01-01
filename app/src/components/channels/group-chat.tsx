@@ -1376,6 +1376,11 @@ export function GroupChat({
                 : {})}
               onSubmit={async (draft) => {
                 if (!draft.text) return;
+                /*
+                 * The id a Try again left is this press's, whichever way it goes: taken here, so a
+                 * press that goes as an answer or a reply never leaves it for the next message.
+                 */
+                const id = nextId();
                 // A reply to one request goes to that request alone, by its id.
                 if (dockReply) {
                   if (dockReply.sendable) await dockReply.send(draft.text);
@@ -1393,7 +1398,7 @@ export function GroupChat({
                   : [];
                 await sendMessage(
                   {
-                    ...sendInputOf(shared, nextId(), draft),
+                    ...sendInputOf(shared, id, draft),
                     ...(files.length ? { files } : {}),
                   },
                   addFirst.length
