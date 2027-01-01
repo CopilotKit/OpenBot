@@ -1762,8 +1762,27 @@ export function ChannelChat({
           const delivered =
             stored.messages.some((message) => message.role === "user") ||
             agent.messages.some((message) => message.role === "user");
-          if (putBackFirstMessage(channel.id, delivered))
-            setComposerOpenings((count) => count + 1);
+          /*
+           * Never one a page still open is sending: a tab closed in the middle leaves it to the next
+           * page, another tab still sending keeps it. One this page waited on is decided on the
+           * thread read again, as the one read here is older than its page going.
+           */
+          const still = () => current;
+          const readAgain = async () => {
+            const again = await readThreadMessages(
+              channel.threadId,
+              runtimeAgentId,
+            );
+            return again.availability === "ready" ? again.messages : null;
+          };
+          void putBackFirstMessage(
+            channel.id,
+            delivered,
+            still,
+            readAgain,
+          ).then((putBack) => {
+            if (putBack && still()) setComposerOpenings((count) => count + 1);
+          });
           /*
            * AND ANY MESSAGE AN EARLIER PAGE DREW AS SENT AND WAS GONE BEFORE IT LEFT (`keepUnsent`):
            * back in the box, said as not sent, unless the thread has it: the message under its own
@@ -1772,14 +1791,18 @@ export function ChannelChat({
           const inThread = new Set(
             [...stored.messages, ...agent.messages].map(({ id }) => id),
           );
-          const unsent = putBackUnsent(channel.id, inThread);
-          if (unsent?.said === "put back")
-            setComposerOpenings((count) => count + 1);
-          if (unsent !== null && turnsRef.current === 0) {
-            // Try again sends it under the id it first went under (`sendUnsentAgain`).
-            setUnsentTurn(unsent.id);
-            setRunError((shown) => shown ?? { message: NOT_SENT });
-          }
+          void putBackUnsent(channel.id, inThread, still, readAgain).then(
+            (unsent) => {
+              if (unsent === null || !still()) return;
+              if (unsent.said === "put back")
+                setComposerOpenings((count) => count + 1);
+              if (turnsRef.current === 0) {
+                // Try again sends it under the id it first went under (`sendUnsentAgain`).
+                setUnsentTurn(unsent.id);
+                setRunError((shown) => shown ?? { message: NOT_SENT });
+              }
+            },
+          );
         }
       } finally {
         // Cleared on failure too: placeholders over an empty transcript promise messages that are

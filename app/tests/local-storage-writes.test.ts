@@ -47,13 +47,9 @@ const WRITERS: Record<string, { calls: number; when: string }> = {
     calls: 1,
     when: "a person queues or sends a message (sessionStorage)",
   },
-  "app/src/components/channels/composer/kept-first-message.ts": {
-    calls: 1,
-    when: "a person sends a message: its id, kept in the tab until the server has it (sessionStorage)",
-  },
   "app/src/components/channels/composer/saved-draft.ts": {
     calls: 4,
-    when: "as the person types, picks a model or a Bot, or sends: their own draft, and a sent message kept in the tab until the server has it (sessionStorage)",
+    when: "as the person types, picks a model or a Bot, or sends: their own draft, and a sent message kept until the server has it (localStorage, or the tab's sessionStorage in a browser without Web Locks)",
   },
   "app/src/components/chief-of-staff/time-zone-notice.tsx": {
     calls: 1,
