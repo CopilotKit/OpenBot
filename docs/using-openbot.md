@@ -512,15 +512,22 @@ it, as if you had sent it there.
   Tasks open again, and what you were writing there is still in the box.
 - **Routines** lists the Bot's routines and goals, each with the one thing worth knowing first:
   waiting for your decision, running now, its conversation deleted, its last run that couldn't
-  finish, completed, paused, or when it runs. **New routine** opens New routine for this Bot.
+  finish, completed, paused, or when it runs. **New routine** opens New routine for this Bot in a
+  window over the panel, with every field of the New routine page. **Create** closes it and shows the
+  Bot's Routines, or its Proactivity for a Bot that only tells you; **Cancel** or Escape closes it and
+  keeps nothing.
 - **Goals** lists the Bot's goals and how many are active. An active goal whose Bot has recorded its
   progress as numbers shows them with a bar, such as "4,400 of 5,000 signups"; otherwise it shows the
-  Bot's own words for it. **Set a goal** opens New routine for this Bot, where what you write makes a
-  goal.
+  Bot's own words for it. **Set a goal** opens New routine for this Bot the same way, with **Advanced
+  settings** open at **Done when**: what you write there makes a goal, and Create shows the Goals list.
 
 Press a routine or a goal to open it in the panel: **Run now**, **Edit**, its switch (**Routine on**
-or **Goal on**), **Complete** for a goal, its conversation, a routine's runs, and **Delete**, which
-asks first. **Back** returns to the list where you left it. Under the Routines and Goals lists,
+or **Goal on**), **Complete** for a goal, its conversation, its runs, and **Delete**, which asks
+first. A routine's **Edit** opens Edit routine in a window over the panel; **Save** changes it and
+closes the window. A goal's **Edit** opens the goal's page. A goal also lists its **Starts**: each
+schedule that runs it, with a switch to turn that schedule off or on. Each run says how it went and
+when, and opens its conversation. **Back** returns to the list where you left it. Under the Routines
+and Goals lists,
 **Proactivity** opens the Bot's Proactivity, and **Routines for all Bots** lists every Bot's routines
 and goals, under the box that writes a routine from a sentence.
 
