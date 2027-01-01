@@ -6,7 +6,8 @@ import { client, REQUESTS_AT_ONCE } from "@/lib/client";
  * However many requests a screen asks for at once, the app has at most `REQUESTS_AT_ONCE` of them in
  * flight to its OpenBot; the rest wait their turn and go out as answers come back.
  *
- * WHY. OpenBot answers a person's requests only so many at once on each server (24 by default) and
+ * WHY. OpenBot answers a person's requests only so many at once on each server (12 on OpenBot
+ * Cloud, 24 on a server of your own unless set) and
  * refuses one more with a 429. The home page asked for every Bot's skills at once, one request a
  * Bot, and in an organization of 50 Bots OpenBot Cloud refused it (2026-12-09). Browsers once held a
  * page to 6 connections to a server, which held such a burst; over HTTP/2 nothing did. This holds it
@@ -72,8 +73,12 @@ test("50 requests asked at once go out a few at a time, never more than the page
   await settle();
   // Only the page's places went out; the rest wait.
   expect(server.held).toHaveLength(REQUESTS_AT_ONCE);
-  // Half of the 24 a person may have in flight on one server, so one page alone is never refused.
-  expect(REQUESTS_AT_ONCE).toBeLessThanOrEqual(12);
+  /*
+   * Half of the 12 a person may have in flight on one OpenBot Cloud server, so one page alone is
+   * never refused and a second tab still fits. At 12 (half of a server of your own's 24) two tabs
+   * were refused on staging (build 332, 1 Jan 2027).
+   */
+  expect(REQUESTS_AT_ONCE).toBeLessThanOrEqual(6);
 
   for (
     let round = 0;

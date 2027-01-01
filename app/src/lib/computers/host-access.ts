@@ -94,10 +94,34 @@ export const revokeHostFolderGrantMutationKey = [
   "revoke",
 ] as const;
 
+/** How often folder access is read while something waits on it (a folder being chosen, a file read). */
+const MOVING_MS = 2_000;
+/** How often while nothing waits: a Bot's new ask for a folder shows within this. */
+const IDLE_MS = 15_000;
+
+/**
+ * How often folder access is read again: every couple of seconds while an operation waits, slowly
+ * while none does, and never where this OpenBot can't open folders on this computer (not OpenBot
+ * Desktop), where nothing it shows can change.
+ *
+ * FOUND ON STAGING (build 333): it was read every two seconds for as long as a Bot's computer page
+ * was open, 30 requests a minute from one idle tab in a browser that can't open a folder at all,
+ * about all the requests that page made. TanStack Query's own polling guide stops a poll once
+ * nothing moves (`refetchInterval` as a function returning `false`).
+ */
+export function hostAccessInterval(
+  status: HostAccessStatus | undefined,
+): number | false {
+  if (status?.desktop === false) return false;
+  return status && status.pending.length > 0 ? MOVING_MS : IDLE_MS;
+}
+
 export function hostAccessQueryOptions() {
-  return queryOptions({
+  return queryOptions<HostAccessStatus>({
     queryKey: hostAccessKeys.status(),
-    refetchInterval: 2_000,
+    refetchInterval: (query) => hostAccessInterval(query.state.data),
+    // Several parts of one page show it: read once for all of them, not once as each appears.
+    staleTime: MOVING_MS,
     queryFn: ({ signal }): Promise<HostAccessStatus> =>
       getHostAccess(organizationId(), ME, {
         signal,
