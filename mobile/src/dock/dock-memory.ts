@@ -24,10 +24,20 @@ export const replyDraftKey = (
 /** Whether a draft key is a reply to a request (`replyDraftKey`). */
 export const isReplyDraftKey = (draftKey: string) => draftKey.startsWith(REPLY);
 
+/**
+ * What a conversation showed the last time it was open, and when the newest request it had counted then was raised:
+ * opening it again, one the chat asked after that comes first (./dock-order.ts), as on the web.
+ */
+export type Remembered = { id: string; seen: number | null };
+
 export type DockMemory = {
-  /** The request `conversationId` had selected the last time it was open. */
-  rememberedSelection(conversationId: string): string | null;
-  rememberSelection(conversationId: string, id: string | null): void;
+  /** What `conversationId` showed the last time it was open. */
+  rememberedSelection(conversationId: string): Remembered | null;
+  rememberSelection(
+    conversationId: string,
+    id: string | null,
+    seen?: number | null,
+  ): void;
   /** The words of a reply begun (`replyDraftKey`), or "". */
   replyText(draftKey: string): string;
   setReplyText(draftKey: string, text: string): void;
@@ -39,7 +49,7 @@ export type DockMemory = {
 };
 
 export function createDockMemory(): DockMemory {
-  const selected = new Map<string, string>();
+  const selected = new Map<string, Remembered>();
   const replies = new Map<string, string>();
   const listeners = new Set<() => void>();
   const told = () => {
@@ -48,9 +58,9 @@ export function createDockMemory(): DockMemory {
   return {
     rememberedSelection: (conversationId) =>
       selected.get(conversationId) ?? null,
-    rememberSelection(conversationId, id) {
+    rememberSelection(conversationId, id, seen = null) {
       if (id === null) selected.delete(conversationId);
-      else selected.set(conversationId, id);
+      else selected.set(conversationId, { id, seen });
     },
     replyText: (draftKey) => replies.get(draftKey) ?? "",
     setReplyText(draftKey, text) {

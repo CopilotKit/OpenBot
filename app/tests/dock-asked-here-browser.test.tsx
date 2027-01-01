@@ -27,9 +27,11 @@ setDefaultTimeout(120_000);
  * build 282, with nine from other places: the dock opened on 3 of 9, the one it remembered.
  *
  * One order, web and phone: what the chat you're in asks, then work a Bot drives (with Take over),
- * then the rest, each newest first. A question the chat you're in just raised goes to the front and
- * the dock moves to it. While a reply is being written, it stays on the question it names, whatever
- * arrives, and its words are kept.
+ * then the rest, each newest first. Opening the chat shows what it asks before a request remembered
+ * from elsewhere. A request that arrives while it is open joins after what is shown and never takes
+ * the selection (the orchestrator design's R46); what the dock remembers is what it last showed.
+ * While a reply is being written, it stays on the question it names, whatever arrives, and its
+ * words are kept.
  *
  * Drawn by the real conversation (`ChannelChat`) and its dock, against a server that keeps the
  * requests and takes each answer by the request's id.
@@ -298,8 +300,14 @@ const at = (page: Page, fraction: string) =>
     .waitFor({ timeout: 20_000 });
 
 describe.skipIf(!asked)("a question the chat you're in just asked", () => {
+  /*
+   * The orchestrator design's R46: a new request joins the group and the count goes up once; what
+   * the person is on stays. What the dock remembers is what it last showed, by id, so opening the
+   * chat again shows the same. Staging build 294: a request the chat raised took the dock live (1 of
+   * 5), and after a reload the dock was on the older one (2 of 5).
+   */
   for (const engine of engines)
-    test(`the dock moves to it, 1 of 10, and the reply goes to it, not an older one, in ${engine}`, async () => {
+    test(`the dock stays on what you're on, counts it, and opens again on what it showed, in ${engine}`, async () => {
       open = [...WORK];
       answers = [];
       listed = [];
@@ -311,12 +319,40 @@ describe.skipIf(!asked)("a question the chat you're in just asked", () => {
       );
       await at(page, "1 / 9");
 
-      // The Bot asks, here in the main chat: the dock shows what it asked, first of ten.
+      // The Bot asks, here in the main chat: counted, one of ten, and the dock stays.
       await asks(page, CITY);
-      await expectSettled(() => heading(page).textContent()).toBe(CITY.subject);
+      await expectSettled(() => listed.includes(CITY.id)).toBe(true);
       await at(page, "1 / 10");
+      await expectSettled(() => heading(page).textContent()).toBe(
+        NEWEST.subject,
+      );
       await styleConversation(page);
       await shoot(page, shots, `dock-asked-here-${engine}`);
+      // Opened again, the dock shows what it showed.
+      await page.reload();
+      await drawn(page);
+      await at(page, "1 / 10");
+      await expectSettled(() => heading(page).textContent()).toBe(
+        NEWEST.subject,
+      );
+      // Paged to the next: opened again, the same.
+      await dock(page).getByRole("button", { name: "Next request" }).click();
+      await at(page, "2 / 10");
+      const paged = await heading(page).textContent();
+      expect(paged).not.toBe(NEWEST.subject);
+      await page.reload();
+      await drawn(page);
+      await at(page, "2 / 10");
+      await expectSettled(() => heading(page).textContent()).toBe(paged);
+      // Reached, and answered, where it is counted: the last of ten.
+      await dock(page)
+        .getByRole("button", { name: "Previous request" })
+        .click();
+      await dock(page)
+        .getByRole("button", { name: "Previous request" })
+        .click();
+      await at(page, "10 / 10");
+      await expectSettled(() => heading(page).textContent()).toBe(CITY.subject);
       await dock(page).getByRole("button", { name: "Write a reply" }).click();
       await expectSettled(() => replying(page).getAttribute("aria-label")).toBe(
         `Reply to ${CITY.subject}`,
@@ -330,9 +366,15 @@ describe.skipIf(!asked)("a question the chat you're in just asked", () => {
       ]);
 
       // A reply being written stays on its question whatever arrives, its words kept.
-      // The answered question leaves; the one in its place, the newest of the work, is shown.
+      // The answered question leaves; the one the dock now shows is what it opens on again.
       await page.evaluate(() => window.readRequestsAgain?.());
+      await at(page, "1 / 9");
       const replyTo = NEWEST;
+      await expectSettled(() => heading(page).textContent()).toBe(
+        replyTo.subject,
+      );
+      await page.reload();
+      await drawn(page);
       await expectSettled(() => heading(page).textContent()).toBe(
         replyTo.subject,
       );
@@ -365,10 +407,11 @@ describe.skipIf(!asked)("a question the chat you're in just asked", () => {
         CITY.id,
         replyTo.id,
       ]);
-      // Then the dock is on what the chat asked meanwhile.
+      // Then the next takes its place (R48); what the chat asked meanwhile stays counted, after it.
       await expectSettled(() => heading(page).textContent()).toBe(
-        UNITS.subject,
+        doors(6).subject,
       );
+      await at(page, "1 / 9");
     });
 
   // Staging build 282: the chat was opened again after it asked, and the dock opened on the request
