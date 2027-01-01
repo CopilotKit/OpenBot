@@ -7,6 +7,8 @@
 @import "./theme.css";
 /* The new design, under data-redesign only; before a customer's theme and the skins, which win over it. */
 @import "./redesign.css";
+/* The glass face every glass surface draws with, and the dim behind a dialog or a sheet. */
+@import "./components/ui/glass.css";
 /* The new design's message box and its glass, under data-redesign only (components/message-box). */
 @import "./components/message-box/message-box.css";
 @import "./lib/generated/tenant-theme.css";

@@ -217,7 +217,7 @@ function Shell({ list }: { list?: ReactNode }) {
       {overlay ? (
         <button
           aria-label="Close navigation"
-          className="fixed inset-0 z-39 bg-black/10 supports-backdrop-filter:backdrop-blur-xs"
+          className="fixed inset-0 z-39 bg-backdrop supports-backdrop-filter:backdrop-blur-xs"
           onClick={() => shell.setRailsOpen(false)}
           tabIndex={-1}
           type="button"
