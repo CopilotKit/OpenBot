@@ -702,6 +702,24 @@ export const CreateConversationResponse = zod.object({
         .describe(
           "When something was last said in it. Null for a conversation nobody has used.",
         ),
+      summary: zod
+        .string()
+        .nullish()
+        .describe(
+          "What the conversation is called, as its row in the list says it (the name its owner gave it, or the few words OpenBot wrote), so a screen opened on it alone is named the same. Null until it has one. Present when the conversation is read by its id; absent from a server that predates it, where an app names it from its row in the list.",
+        ),
+      opening: zod
+        .string()
+        .nullish()
+        .describe(
+          "The person's first words in it, which name it until it has a summary, as its row in the list says them. Present when the conversation is read by its id; absent from a server that predates it.",
+        ),
+      lastMessage: zod
+        .string()
+        .nullish()
+        .describe(
+          "The last thing said in it, as its row in the list says it. Present when the conversation is read by its id; absent from a server that predates it.",
+        ),
       work: zod
         .array(
           zod
@@ -1026,6 +1044,24 @@ export const GetConversationResponse = zod.object({
         .nullable()
         .describe(
           "When something was last said in it. Null for a conversation nobody has used.",
+        ),
+      summary: zod
+        .string()
+        .nullish()
+        .describe(
+          "What the conversation is called, as its row in the list says it (the name its owner gave it, or the few words OpenBot wrote), so a screen opened on it alone is named the same. Null until it has one. Present when the conversation is read by its id; absent from a server that predates it, where an app names it from its row in the list.",
+        ),
+      opening: zod
+        .string()
+        .nullish()
+        .describe(
+          "The person's first words in it, which name it until it has a summary, as its row in the list says them. Present when the conversation is read by its id; absent from a server that predates it.",
+        ),
+      lastMessage: zod
+        .string()
+        .nullish()
+        .describe(
+          "The last thing said in it, as its row in the list says it. Present when the conversation is read by its id; absent from a server that predates it.",
         ),
       work: zod
         .array(
@@ -1499,6 +1535,24 @@ export const OpenMainConversationResponse = zod.object({
         .describe(
           "When something was last said in it. Null for a conversation nobody has used.",
         ),
+      summary: zod
+        .string()
+        .nullish()
+        .describe(
+          "What the conversation is called, as its row in the list says it (the name its owner gave it, or the few words OpenBot wrote), so a screen opened on it alone is named the same. Null until it has one. Present when the conversation is read by its id; absent from a server that predates it, where an app names it from its row in the list.",
+        ),
+      opening: zod
+        .string()
+        .nullish()
+        .describe(
+          "The person's first words in it, which name it until it has a summary, as its row in the list says them. Present when the conversation is read by its id; absent from a server that predates it.",
+        ),
+      lastMessage: zod
+        .string()
+        .nullish()
+        .describe(
+          "The last thing said in it, as its row in the list says it. Present when the conversation is read by its id; absent from a server that predates it.",
+        ),
       work: zod
         .array(
           zod
@@ -1772,6 +1826,24 @@ export const CreateSubthreadResponse = zod.object({
         .nullable()
         .describe(
           "When something was last said in it. Null for a conversation nobody has used.",
+        ),
+      summary: zod
+        .string()
+        .nullish()
+        .describe(
+          "What the conversation is called, as its row in the list says it (the name its owner gave it, or the few words OpenBot wrote), so a screen opened on it alone is named the same. Null until it has one. Present when the conversation is read by its id; absent from a server that predates it, where an app names it from its row in the list.",
+        ),
+      opening: zod
+        .string()
+        .nullish()
+        .describe(
+          "The person's first words in it, which name it until it has a summary, as its row in the list says them. Present when the conversation is read by its id; absent from a server that predates it.",
+        ),
+      lastMessage: zod
+        .string()
+        .nullish()
+        .describe(
+          "The last thing said in it, as its row in the list says it. Present when the conversation is read by its id; absent from a server that predates it.",
         ),
       work: zod
         .array(
