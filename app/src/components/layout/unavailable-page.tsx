@@ -119,7 +119,10 @@ function BackInAMoment({
   onTryAgain?: () => void;
 }) {
   return (
-    <div className="flex min-h-dvh w-full flex-1 flex-col items-center justify-center in-data-[slot=sidebar-inset]:min-h-0">
+    <div
+      className="flex min-h-dvh w-full flex-1 flex-col items-center justify-center in-data-[slot=sidebar-inset]:min-h-0"
+      data-slot="back-in-a-moment"
+    >
       <div className="-mt-12 flex w-full max-w-82 flex-col items-center p-4">
         <OpenBotOrb size="56px" />
         <h1 className="mt-8 text-center font-medium text-2xl tracking-tight">

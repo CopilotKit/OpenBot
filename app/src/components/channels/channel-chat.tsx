@@ -181,7 +181,7 @@ import {
   whileObserved,
 } from "@/lib/copilot/approval-context";
 import { factsFor, offerItsOwnTools } from "@/lib/copilot/bot-offer";
-import type { InterruptAnswer } from "@/lib/copilot/bot-raised-interrupts";
+import type { InterruptRunInput } from "@/lib/copilot/bot-raised-interrupts";
 import { isBrokenStream, STREAM_BROKE } from "@/lib/copilot/broken-stream";
 import {
   awaitHeldTurn,
@@ -4580,7 +4580,7 @@ export function ChannelChat({
    * the agent refused on its own checks reaches no subscriber, and nothing else would say it. One
    * that failed on the way is already said under the transcript, by the same `fail` as any turn.
    */
-  const answerBotWait = (resume: InterruptAnswer[]) =>
+  const answerBotWait = ({ resume, forwardedProps }: InterruptRunInput) =>
     duringTurn(async () => {
       const target = agentRef.current;
       setRunError(null);
@@ -4609,7 +4609,8 @@ export function ChannelChat({
       setRunsInFlight((count) => count + 1);
       try {
         await whileObserved(target, () =>
-          copilotkit.runAgent({ agent: target, resume }),
+          // The versions it answers ride beside the answers, so the server takes them for those only.
+          copilotkit.runAgent({ agent: target, resume, forwardedProps }),
         );
       } finally {
         watching.unsubscribe();

@@ -6,6 +6,7 @@ import {
 } from "prompt-area/helpers";
 import { pageLeaving } from "@/lib/cancelled-reads";
 import { keptByThePage } from "@/lib/page-memory";
+import { wordsToSegments } from "./draft";
 import {
   keptTooLong,
   readSavedDraft,
@@ -210,7 +211,8 @@ export function keepFirstMessage(
   if (!key) return;
   const now = Date.now();
   const draft: SavedDraft = {
-    segments: text ? [{ type: "text", text }] : [],
+    // A Bot tagged by id comes back as its chip (`wordsToSegments`).
+    segments: wordsToSegments(text),
     staged: attachments.flatMap((attachment) => {
       const file = toSavedStagedFile(attachment, now);
       return file ? [file] : [];
@@ -410,7 +412,7 @@ export function keepUnsent(
   const kept: KeptHere = {
     slot,
     message: {
-      segments: text ? [{ type: "text", text }] : [],
+      segments: wordsToSegments(text),
       staged: attachments.flatMap((attachment) => {
         const file = toSavedStagedFile(attachment, now);
         return file ? [file] : [];

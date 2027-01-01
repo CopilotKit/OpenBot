@@ -500,6 +500,91 @@ describe.skipIf(!asked)("the new design's subthread list", () => {
       }
     }, 120_000);
 
+    /*
+     * FOUND ON STAGING (build 293): a phone's All Bots drew For review and nothing under Subthreads,
+     * while a computer listed five. The rows took their scroller from the list's ref, which React
+     * sets only after the rows' own first layout: a list opened with its rows already read bound to
+     * nothing, measured a window 0px tall and never drew. Rows read after it opened hid it, as they
+     * do the first time a list opens. So each list is opened, left, and opened again from what was
+     * read, with nothing read again.
+     */
+    test(`opened again with its rows already read, Subthreads draws them, phone and computer, in ${engine}`, async () => {
+      const recentRows = (page: Page, list: string) =>
+        page.locator(`${list} [data-bucket="recent"] [data-chat-key]`).count();
+      // As staging served it: the list read from the server's subthread listing, For review above.
+      const phone = await open(
+        engine,
+        "/?frame=phone&served=1&review=1",
+        "light",
+        390,
+        "#open-phone-tab",
+      );
+      try {
+        await phone.locator("#open-phone-tab").click();
+        await expectSettled(() => recentRows(phone, "#phoneTopics")).not.toBe(
+          0,
+        );
+        // The Bots in its place (the Subthreads list is gone), then Subthreads again.
+        await phone.evaluate(() =>
+          document.getElementById("open-phone-bots")?.click(),
+        );
+        await phone.locator("#phoneTopics").waitFor({ state: "detached" });
+        const before = (await reads(phone)).length;
+        await phone.evaluate(() =>
+          document.getElementById("open-phone-tab")?.click(),
+        );
+        await phone.locator("#phoneTopics").waitFor();
+        await expectSettled(() => recentRows(phone, "#phoneTopics")).not.toBe(
+          0,
+        );
+        // Drawn from what was read: nothing was read again to draw it.
+        expect((await reads(phone)).length).toBe(before);
+        if (shots) {
+          mkdirSync(shots, { recursive: true });
+          await still(phone);
+          await phone.screenshot({
+            path: join(shots, `list-reopened-${engine}-390.png`),
+          });
+        }
+      } finally {
+        await phone.close();
+      }
+
+      const agent = (page: Page) =>
+        page.evaluate(() => new URLSearchParams(location.search).get("agent"));
+      const computer = await open(engine, `${ATLAS}&served=1&review=1`);
+      try {
+        await expectSettled(() => recentRows(computer, "#topicList")).not.toBe(
+          0,
+        );
+        // Another Bot's list, then Atlas's again, within the app.
+        await computer.evaluate(() =>
+          window.appNavigate?.("/bot?agent=bot_juno"),
+        );
+        await expectSettled(() => agent(computer)).toBe("bot_juno");
+        await expectSettled(() => recentRows(computer, "#topicList")).not.toBe(
+          0,
+        );
+        const before = (await reads(computer)).length;
+        await computer.evaluate(() =>
+          window.appNavigate?.("/bot?agent=bot_atlas"),
+        );
+        await expectSettled(() => agent(computer)).toBe("bot_atlas");
+        await expectSettled(() => rowsOf(computer, "recent")).toContain(
+          "bot_atlas_c0",
+        );
+        expect((await reads(computer)).length).toBe(before);
+        if (shots) {
+          await still(computer);
+          await computer.screenshot({
+            path: join(shots, `list-reopened-${engine}-1440.png`),
+          });
+        }
+      } finally {
+        await computer.close();
+      }
+    }, 120_000);
+
     test(`a row counts the mentions not yet read, 99+ past 99, and reading it clears the count, in ${engine}`, async () => {
       const page = await open(engine, JUNO);
       try {
