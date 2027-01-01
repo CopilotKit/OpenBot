@@ -6965,7 +6965,7 @@ paths:
         - Tasks
       operationId: redirectTask
       summary: Tell a working task something more
-      description: 'Send the caller''s own words to a task that is working, without stopping it, as Cursor''s follow-up reaches a running agent. The task reads them as the caller''s message in its conversation once any turn under way ends, and carries on with them under the same approvals. Its card in the conversation that asked for it says what it was told, and that conversation''s Bot is told of it too. Only a task that is working can be redirected (409 otherwise): one waiting on the caller is answered instead, and in a subthread the caller took over they write there themselves. The same Idempotency-Key sends it once. The answer is the task as it stands now.'
+      description: 'Send the caller''s own words to a task that is working, without stopping it, as Cursor''s follow-up reaches a running agent. The task reads them as the caller''s message at its next step, after the results of the step under way, and carries on with them under the same approvals. When its turn ends before another step, they run as a turn of their own once it has ended. Several sent during one step arrive in the order they were sent. Its card in the conversation that asked for it says what it was told, and that conversation''s Bot is told of it too. Only a task that is working can be redirected (409 otherwise): one waiting on the caller is answered instead, and in a subthread the caller took over they write there themselves. The same Idempotency-Key sends it once. The answer is the task as it stands now.'
       security:
         - webSession: []
         - appOAuth:
@@ -48980,6 +48980,12 @@ components:
         - done
         - idle
       description: 'Where the conversation stands for the caller, as one word, worked out from what the server already keeps: an approval of theirs waits in it (approval); a question of theirs, or a run paused at its limit, waits in it (input); a Bot is working in it (work is not empty) (working); a Bot said the last thing in it (done); anything else, nothing said yet or the caller''s own words last with nothing running (idle). Checked in that order, so a conversation waiting on the caller says so even while something else runs. A request the caller put off with Later doesn''t count. Sent on each conversation a list or a search of listConversations reads. Absent from a server that predates it, and on anything else that carries a conversation. An app reads absence and a value it doesn''t know alike: as nothing known, and draws no state.'
+    ConversationDecision:
+      type: string
+      x-extensible-enum:
+        - approved
+        - declined
+      description: 'How the caller answered the newest approval asked of them in the conversation: approved (any of the allow answers) or declined (deny). Absent while that approval still waits (state says approval), when it closed without an answer (it expired or was withdrawn), when the caller handled the action themselves, and where no approval was ever asked. Sent on each conversation a list or a search of listConversations reads, beside state. Absent from a server that predates it. An app reads absence and a value it doesn''t know alike: as no decision.'
     ImportSource:
       type: string
       x-extensible-enum:
@@ -49186,6 +49192,8 @@ components:
           description: Present and true while a Bot is working in it.
         state:
           $ref: '#/components/schemas/ConversationState'
+        decision:
+          $ref: '#/components/schemas/ConversationDecision'
         importedFrom:
           $ref: '#/components/schemas/ConversationImportedFrom'
         shared:

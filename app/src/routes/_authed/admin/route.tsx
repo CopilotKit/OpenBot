@@ -1,7 +1,10 @@
 import { createFileRoute, Outlet } from "@tanstack/react-router";
 import { AdminSidebar } from "@/components/admin/admin-sidebar";
 import { ConfigurationFrame } from "@/components/layout/configuration-frame";
-import { SettingsFrame } from "@/components/settings-frame/settings-frame";
+import {
+  LazySettingsFrame,
+  preloadNewDesignFrames,
+} from "@/components/settings-frame/lazy";
 import { BotListScopeProvider } from "@/lib/agents/list-scope";
 import { adminGate } from "@/lib/auth/admin-gate";
 import { useRedesign } from "@/lib/deployment/queries";
@@ -17,7 +20,11 @@ export const Route = createFileRoute("/_authed/admin")({
    */
   loader: ({ context }) =>
     context.queryClient
-      ? loadFirstScreen(context.queryClient, [learningOfferedQueryOptions()])
+      ? Promise.all([
+          loadFirstScreen(context.queryClient, [learningOfferedQueryOptions()]),
+          // The new design's frame, fetched before the page where it is on (settings-frame/lazy.ts).
+          preloadNewDesignFrames(context.queryClient),
+        ]).then(() => undefined)
       : undefined,
   component: RouteComponent,
 });
@@ -27,7 +34,7 @@ function RouteComponent() {
   if (useRedesign())
     return (
       <BotListScopeProvider scope="organization">
-        <SettingsFrame />
+        <LazySettingsFrame />
       </BotListScopeProvider>
     );
   return (

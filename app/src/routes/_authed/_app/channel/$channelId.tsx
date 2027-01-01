@@ -728,8 +728,12 @@ function RouteComponent() {
                        * Add people starts a new shared conversation with this Bot and the people picked,
                        * as ChatGPT and Microsoft Teams start a group chat from a one-to-one chat. This one
                        * stays private. Only for a person the server offers shared conversations to.
+                       * On a phone it is Chat options' Start a group, which opens the same dialog.
                        */}
-                      {sharedOffered && channel.data && !task ? (
+                      {sharedOffered &&
+                      channel.data &&
+                      !task &&
+                      !toolsInOptions ? (
                         <Button
                           aria-label="Add people"
                           render={
@@ -804,19 +808,24 @@ function RouteComponent() {
                           onOpenChange={(open) => show(open ? "watch" : null)}
                         />
                       )}
-                      <Button
-                        aria-label="This conversation's Bot"
-                        aria-pressed={isSettingsOpen}
-                        className={
-                          isSettingsOpen ? "bg-foreground/5" : undefined
-                        }
-                        disabled={agentId === undefined}
-                        onClick={() => show(isSettingsOpen ? null : "settings")}
-                        variant="ghost"
-                        size="icon"
-                      >
-                        <IconSettings className="size-4.5" />
-                      </Button>
+                      {/* On a phone, a row in Chat options (`tools.conversationBot`). */}
+                      {toolsInOptions ? null : (
+                        <Button
+                          aria-label="This conversation's Bot"
+                          aria-pressed={isSettingsOpen}
+                          className={
+                            isSettingsOpen ? "bg-foreground/5" : undefined
+                          }
+                          disabled={agentId === undefined}
+                          onClick={() =>
+                            show(isSettingsOpen ? null : "settings")
+                          }
+                          variant="ghost"
+                          size="icon"
+                        >
+                          <IconSettings className="size-4.5" />
+                        </Button>
+                      )}
                       {/* Show work panels: a Bot's main chat, where it is wide enough (planning.css). */}
                       {workPanels ? <WorkPanelsToggle /> : null}
                       {/* Chat options on a main chat, Subthread options on a subthread. */}
@@ -836,6 +845,12 @@ function RouteComponent() {
                                     canvasPanel
                                       ? canvasPanel.setOpen(true)
                                       : void show("canvas"),
+                                  ...(agentId === undefined
+                                    ? {}
+                                    : {
+                                        conversationBot: () =>
+                                          void show("settings"),
+                                      }),
                                   ...(openComputerPanel &&
                                   agentId &&
                                   !noComputers

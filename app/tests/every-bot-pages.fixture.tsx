@@ -2,7 +2,11 @@ import type { BrowserApiState } from "@openbot/shared/openbot-browser";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { RouterProvider } from "@tanstack/react-router";
 import { createRoot } from "react-dom/client";
-import type { Memory, Skill } from "@/lib/api/generated/model";
+import type {
+  ChiefOfStaffState,
+  Memory,
+  Skill,
+} from "@/lib/api/generated/model";
 import { queryClient } from "@/query-client";
 import { router } from "@/router";
 
@@ -13,7 +17,7 @@ import { router } from "@/router";
  * in. It answers what Every Bot's Memory and Skills read in the server's own shapes; anything else is
  * the API's plain not found, its path kept in `window.unanswered`.
  *
- * Two Bots. Research holds two facts of its own that count (on, confirmed) and two that don't (one
+ * Two Bots, and OpenBot's own Chief of Staff, which no list shows. Research holds two facts of its own that count (on, confirmed) and two that don't (one
  * waiting for Tyler to confirm, one paused); Inbox helper holds one. Research has two skills (the
  * organization's and Tyler's), Inbox helper one.
  */
@@ -44,9 +48,36 @@ const BOTS = [
     pinned: false,
     mine: true,
   },
+  // OpenBot's own Chief of Staff, whose work is in the Inbox: no list of the new design shows it.
+  {
+    id: "cos",
+    name: "Chief of Staff",
+    title: "Chief of Staff",
+    roleDescription: "",
+    avatarSeed: "cos",
+    finish: "ink",
+    hidden: false,
+    pinned: false,
+    mine: true,
+  },
 ];
 
 const AT = "2026-12-30T09:00:00.000Z";
+
+const CHIEF_OF_STAFF: ChiefOfStaffState = {
+  chiefOfStaff: {
+    botId: "cos",
+    name: "Chief of Staff",
+    conversationId: "conv_cos",
+    checkInId: "chk_cos",
+    createdAt: AT,
+    lastRun: null,
+    nextSweepAt: null,
+    covered: 2,
+    builtIn: true,
+  },
+  off: null,
+};
 function fact(
   id: string,
   content: string,
@@ -184,6 +215,8 @@ async function answer(
     return Response.json({ skills: SKILLS, nextCursor: null });
   if (method === "GET" && path === `${ORGANIZATION}/people/me/browser`)
     return Response.json(BROWSER);
+  if (method === "GET" && path === `${ORGANIZATION}/people/me/chief-of-staff`)
+    return Response.json(CHIEF_OF_STAFF);
   unanswered.push(`${method} ${path}`);
   return problem(404, "NOT_FOUND");
 }

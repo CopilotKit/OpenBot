@@ -18,6 +18,7 @@ import {
   OpensInNewDesign,
 } from "@/components/bot-settings/bots-address";
 import { ShellProvider } from "@/components/redesign-shell/shell-state";
+import { PANEL_ADDRESSES } from "@/components/redesign-shell/side-panel/panel-addresses";
 import {
   SidePanelHost,
   SidePanelProvider,
@@ -38,12 +39,15 @@ import { settleReactWork } from "./settle-react-work";
  *
  * - a link inside the app to `/routines` opens Routines for all Bots over the screen the person is
  *   on, with the Routines page's controls (the sentence box, its examples while there is nothing
- *   listed, the proactivity rows), and the address doesn't move, so Back still leaves that screen;
+ *   listed, the proactivity rows); the screen's address names the panel, as any panel's does
+ *   (panel-address.ts), so Back closes it and leaves the person on that screen;
  * - a link to a routine's page opens its view in the panel, where its switch, Run now and Edit are;
  * - `/routines/new` opens New routine over the panel, for the Bot the address names;
- * - an address opened from outside (a bookmark, an email, a reload) opens Home with it over Home,
- *   and the address becomes Home's;
+ * - an address opened from outside (a bookmark, an email) opens Home with it over Home, the address
+ *   Home's with the panel in it, so a reload opens it again;
  * - where the new design isn't offered, `/routines` is today's page, as always.
+ *
+ * The frame is the real one's: the side panel with every panel's address (`PANEL_ADDRESSES`).
  */
 
 beforeAll(() => {
@@ -176,7 +180,7 @@ function draw(at: string, { frame = true }: { frame?: boolean } = {}) {
   const root = createRootRoute({
     component: () => (
       <ShellProvider>
-        <SidePanelProvider>
+        <SidePanelProvider addresses={PANEL_ADDRESSES}>
           <main>
             <Outlet />
           </main>
@@ -250,7 +254,6 @@ test("a link inside the app to Routines opens Routines for all Bots over the scr
   const user = userEvent.setup({ document });
   const { view, router, history } = draw("/inbox");
   await view.findByRole("heading", { name: "Inbox" });
-  const before = history.length;
 
   await user.click(view.getByRole("link", { name: "Open Routines" }));
   const panel = await view.findByRole("complementary", { name: "Routines" });
@@ -263,10 +266,20 @@ test("a link inside the app to Routines opens Routines for all Bots over the scr
   // The proactive Bot's row, which opens its Proactivity.
   await within(panel).findByRole("link", { name: /Growth Analyst/ });
 
-  // The screen stays, and the address with it: nothing new for Back to go through.
+  // The screen stays, its address naming the panel.
   expect(view.getByRole("heading", { name: "Inbox" })).toBeTruthy();
+  await waitFor(() =>
+    expect(router.state.location.search).toEqual({ panel: "routines" }),
+  );
   expect(router.state.location.pathname).toBe("/inbox");
-  expect(history.length).toBe(before);
+
+  // Back closes the panel and leaves the person on the Inbox.
+  history.back();
+  await waitFor(() =>
+    expect(view.queryByRole("complementary", { name: "Routines" })).toBeNull(),
+  );
+  expect(router.state.location.pathname).toBe("/inbox");
+  expect(view.getByRole("heading", { name: "Inbox" })).toBeTruthy();
 });
 
 test("a routine's row and a link to its page open its view in the panel, with its switch, Run now and Edit", async () => {
@@ -298,6 +311,13 @@ test("a routine's row and a link to its page open its view in the panel, with it
   expect(within(routine).getByRole("button", { name: "Run now" })).toBeTruthy();
   expect(within(routine).getByRole("button", { name: /Edit/ })).toBeTruthy();
   expect(router.state.location.pathname).toBe("/inbox");
+  await waitFor(() =>
+    expect(router.state.location.search).toMatchObject({
+      panel: "plan-record",
+      panelView: "routine",
+      panelItem: ROUTINE.id,
+    }),
+  );
 });
 
 test("a link to New routine opens its form over Routines for all Bots, for the Bot it names", async () => {
@@ -335,19 +355,41 @@ test("a routine's Edit address opened from outside opens Home, the routine's vie
     view.getByRole("heading", { name: "Home", hidden: true }),
   ).toBeTruthy();
   expect(view.queryByRole("heading", { name: "Edit routine page" })).toBeNull();
+  expect(
+    document.querySelector('#side-panel[data-panel="plan-record"]'),
+  ).not.toBeNull();
 });
 
-test("Routines and its old address opened from outside open Home with Routines for all Bots over it", async () => {
-  for (const address of ["/routines", "/routines/check-ins/gone"]) {
-    serving();
-    document.documentElement.setAttribute("data-redesign", "");
-    const { view, router } = draw(address);
-    await view.findByRole("complementary", { name: "Routines" });
-    await waitFor(() => expect(router.state.location.pathname).toBe("/"));
-    expect(view.getByRole("heading", { name: "Home" })).toBeTruthy();
-    cleanup();
-    queryClient.clear();
-  }
+/**
+ * Each old address opened from outside, then the address it became opened again, as a reload
+ * does: the same panel both times, over Home.
+ */
+async function opensFromOutside(address: string, panel: string) {
+  serving();
+  document.documentElement.setAttribute("data-redesign", "");
+  const first = draw(address);
+  await first.view.findByRole("complementary", { name: panel });
+  await waitFor(() =>
+    expect(first.router.state.location.search).toHaveProperty("panel"),
+  );
+  expect(first.router.state.location.pathname).toBe("/");
+  expect(first.view.getByRole("heading", { name: "Home" })).toBeTruthy();
+  const became = first.router.state.location.href;
+  cleanup();
+  queryClient.clear();
+
+  serving();
+  const reloaded = draw(became);
+  await reloaded.view.findByRole("complementary", { name: panel });
+  expect(reloaded.router.state.location.href).toBe(became);
+  cleanup();
+  queryClient.clear();
+}
+
+test("Routines and its old addresses opened from outside open Home with the panel over it, and a reload keeps it", async () => {
+  await opensFromOutside("/routines", "Routines");
+  await opensFromOutside("/routines/check-ins/gone", "Routines");
+  await opensFromOutside(`/routines/schedules/${ROUTINE.id}`, "Routine");
 });
 
 test("a proactive check's address opens its Bot's Proactivity in the panel", async () => {
@@ -355,7 +397,13 @@ test("a proactive check's address opens its Bot's Proactivity in the panel", asy
   document.documentElement.setAttribute("data-redesign", "");
   const { view, router } = draw(`/routines/check-ins/${CHECK_IN.id}`);
   await view.findByRole("complementary", { name: "Proactivity" });
-  await waitFor(() => expect(router.state.location.pathname).toBe("/"));
+  await waitFor(() =>
+    expect(router.state.location.search).toMatchObject({
+      panel: "proactivity",
+      panelBot: BOT.id,
+    }),
+  );
+  expect(router.state.location.pathname).toBe("/");
 });
 
 test("where the new design isn't offered, Routines is today's page", async () => {
