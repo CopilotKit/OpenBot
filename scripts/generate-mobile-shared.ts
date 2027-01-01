@@ -74,6 +74,9 @@
  *   ("You added Grace and Lin", "Lin left", "Ada made Grace the owner", "Ada took over this conversation") read on
  *   the phone as they do in the web app.
  *   Each app kept its own copy of these words, and the two drifted.
+ * - message-box-words.ts: shared/message-box-words.ts, word for word, so an empty message box reads on the phone
+ *   as in the web app in the new design ("Message…", "Message {Bot}…", "Message the group…"), and a screen reader
+ *   calls it the same words without the ellipsis. The phone kept its own, which left the ellipsis off.
  * - new-bot.ts: shared/new-bot.ts, word for word, so a Bot made on the phone is made as one made on the web: the
  *   subtitle "Powered by OpenBot", OpenBot's own engine, the default instructions when none are written, and the
  *   Name field's words. The phone's New Bot copied What it does into the subtitle and sent its Instructions where the
@@ -143,6 +146,7 @@ export const COPIED = [
   "inbox-words.ts",
   "membership-words.ts",
   "mention-words.ts",
+  "message-box-words.ts",
   "new-bot.ts",
   "new-conversation-words.ts",
   "old-design-words.ts",
