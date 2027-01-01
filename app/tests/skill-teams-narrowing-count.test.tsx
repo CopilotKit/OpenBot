@@ -150,7 +150,7 @@ function changes(): SentWrite[] {
 
 /** What an element says, a no-break space read as a space. */
 function said(element: Element): string {
-  return (element.textContent ?? "").replaceAll(" ", " ");
+  return (element.textContent ?? "").replaceAll(" ", " ");
 }
 
 /** The Teams row, once it has its answer. */
@@ -206,6 +206,10 @@ test("a save that takes teams off a skill says first how many Bots lose it, wait
     ),
   );
   await waitFor(() => expect(save().disabled).toBe(false));
+  // The same words every connector narrowing says: widening again won't give it back.
+  expect(said(dialog)).toContain(
+    "Giving it to those teams again won't give it back.",
+  );
   expect(changes()).toEqual([]);
 
   // Back returns to the teams as ticked.

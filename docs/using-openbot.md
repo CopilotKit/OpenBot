@@ -1661,7 +1661,7 @@ In the team edition an admin can let the people in chosen teams do more without 
 - **A skill:** open Admin → **Skills**, choose the skill, and under **Manage** press **Teams**. Tick
   each team whose people can put it on Bots they own, and press **Save**. Unticking a team closes it
   to them, and takes it off each Bot whose owner put it there through that team and is in no team
-  still ticked. A Bot an admin owns keeps it, and ticking the team again doesn't give it back. So
+  still ticked. A Bot an admin owns keeps it. Undoing the change doesn't give it back. So
   **Take Standup off a team?** asks first and says how many Bots lose it, such as "2 Bots lose access
   to skills their owners can no longer give: Standup (2)." **Back** returns to the teams as you
   ticked them. Deleting a team says the skills it takes too. On an older OpenBot that doesn't say the
