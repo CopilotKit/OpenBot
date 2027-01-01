@@ -3417,6 +3417,10 @@ under **Today**, and what you saved under **Later**), **In progress**, and **Don
 and **Dismissed** going back as far as you like, a page at a time. Tap **Review** or **Answer**, or swipe a row right,
 to open it in place; nothing happens until you tap a choice, and a swipe never starts work, approves or answers. Swipe
 a row left to dismiss it, with **Undo**; dismissing answers nothing. Bring a dismissed row back from **Dismissed**.
+To find a row, tap **Search** (the magnifier at the end of Inbox's bar, or of a finding you opened from it) and type two
+characters or more of its title, in any case: the rows that match are listed under **For review**, **In progress** and
+**Done today**, as Search in the web app finds them. Tap one to open its conversation, or, when it has none, to open it
+in Inbox. **Load more** looks further down a long Inbox.
 What the Chief of Staff did is now **Checks across Bots**: what they find arrives in Inbox as rows, with every other
 Bot's. Their schedule, the Bots they cover, their instructions, and the conversation they report in (**Open
 conversation**) are under **Account**, **Notifications**, **Checks across Bots**. A notification opens Inbox on the
