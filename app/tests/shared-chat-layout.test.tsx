@@ -254,7 +254,21 @@ describe.skipIf(!asked)("a shared conversation in the new design", () => {
 
               // .mainReply: the transcript 688px wide; 18px off each edge on a phone.
               const transcript = await look(page, "[data-transcript-column]");
-              expect(transcript.inner).toBe(phone ? 354 : 688);
+              // A system scrollbar can take space inside the viewport. The 18px
+              // belongs on each side of the readable area, clear of the track.
+              const viewport = await page
+                .locator('[data-slot="message-scroller-viewport"]')
+                .evaluate((el) => ({
+                  width: el.clientWidth,
+                  outer: el.offsetWidth,
+                }));
+              if (phone) {
+                expect(viewport.outer).toBe(size.width);
+                expect(transcript.left).toBe(0);
+                expect(transcript.padding.split(" ")[1]).toBe("18px");
+                expect(transcript.width).toBe(viewport.width);
+              }
+              expect(transcript.inner).toBe(phone ? viewport.width - 36 : 688);
               // #composeStack: the box's column 896px wide; 12px off each edge on a phone.
               const box = await look(page, "[data-slot=composer-column]");
               expect(box.inner).toBe(phone ? 366 : 896);
