@@ -756,8 +756,8 @@ started that has nothing in it yet opens as its draft does (see **Start a subthr
   the work waits on you for forward in the list above the message box, and **Write a reply** opens
   your answer to it in the message box. On work that is running and asks you nothing, **Redirect**
   takes its place: the message box says **Redirecting** and the work's title, and what you send
-  there goes to that work as your own words. It isn't stopped: once it finishes what it's doing now,
-  it carries on with them, and your chat shows what you told it. The close button beside the title turns the box
+  there goes to that work as your own words. It isn't stopped: it reads them as soon as the step it's
+  on finishes, and carries on with them, and your chat shows what you told it. The close button beside the title turns the box
   back to the chat and keeps your draft. **Later** saves that request for later, as the list's own
   **Later** does. **Take over** takes the work's subthread over and opens it, where its Bot drives
   it. **Open subthread** opens it. **Stop** stops the work; it isn't offered on work that waits for
