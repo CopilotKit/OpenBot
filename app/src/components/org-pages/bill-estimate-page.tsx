@@ -1,7 +1,7 @@
 import { Navigate } from "@tanstack/react-router";
 import { IconCreditCard, IconExternalLink } from "@/components/icons";
 import { PageEmpty, PageShell } from "@/components/layout/page-shell";
-import type { PlanStatus } from "@/lib/plan/queries";
+import type { PlanStatus, SeatPrice } from "@/lib/plan/queries";
 import { usePlan, useSeatPrice } from "@/lib/plan/queries";
 import { money, PRICING_URL, SEE_PRICING } from "@/lib/plan/words";
 import { useRedesignDrawn } from "@/lib/redesign-drawn";
@@ -54,31 +54,42 @@ export function BillEstimatePage() {
             What your plan costs each month, as it stands today. Every member
             and every open invitation is a seat.
           </p>
-          <dl className="org-price" data-slot="price-breakdown">
-            <div>
-              <dt>
-                {price.seats === 1
-                  ? "1 seat"
-                  : `${price.seats.toLocaleString()} seats`}
-              </dt>
-              <dd>{money(price.monthlyCents)}</dd>
-            </div>
-            <div>
-              <dt>One more seat</dt>
-              <dd>{`+${money(price.nextSeatCents)}`}</dd>
-            </div>
-            <div data-total="">
-              <dt>Estimated monthly total</dt>
-              <dd>{money(price.monthlyCents)}</dd>
-            </div>
-          </dl>
-          <p className="org-estimate-note">
-            In US dollars, before tax. An estimate doesn't change your
-            organization or your bill.
-          </p>
+          <PriceBreakdown price={price} />
+          <p className="org-estimate-note">{ESTIMATE_NOTE}</p>
           {pricing}
         </>
       )}
     </PageShell>
+  );
+}
+
+/** Under the breakdown, on the page and on get_plan_price's card. */
+export const ESTIMATE_NOTE =
+  "In US dollars, before tax. An estimate doesn't change your organization or your bill.";
+
+/**
+ * The server's three numbers as the design's `priceBreakdown`: the seats and what they cost, what
+ * one more adds, and the month's total. Shared with get_plan_price's card, so the two read the same.
+ */
+export function PriceBreakdown({ price }: { price: SeatPrice }) {
+  return (
+    <dl className="org-price" data-slot="price-breakdown">
+      <div>
+        <dt>
+          {price.seats === 1
+            ? "1 seat"
+            : `${price.seats.toLocaleString()} seats`}
+        </dt>
+        <dd>{money(price.monthlyCents)}</dd>
+      </div>
+      <div>
+        <dt>One more seat</dt>
+        <dd>{`+${money(price.nextSeatCents)}`}</dd>
+      </div>
+      <div data-total="">
+        <dt>Estimated monthly total</dt>
+        <dd>{money(price.monthlyCents)}</dd>
+      </div>
+    </dl>
   );
 }

@@ -12,6 +12,7 @@ import { openInBotAdmin } from "@/lib/bot-admin/redirect";
 import { useRedesign } from "@/lib/deployment/queries";
 import { failureSaid } from "@/lib/load-failure";
 import { openMainChatMutationOptions } from "@/lib/main-chat/mutations";
+import { searchTextEntry } from "@/lib/search-text";
 import { toBotSettings } from "./-bot-settings-address";
 import { redesignOffered } from "./-redesign-old-address";
 
@@ -31,7 +32,7 @@ import { redesignOffered } from "./-redesign-old-address";
 export const Route = createFileRoute("/_authed/_app/bots/$agentId/")({
   validateSearch: (
     search: Record<string, unknown>,
-  ): { settings?: BotSettingsPage; file?: string } => {
+  ): { settings?: BotSettingsPage; file?: string; item?: string } => {
     if (!isBotSettingsPage(search.settings)) return {};
     // A skill's file, on the Bot's files' page (`botFilePath`).
     const file =
@@ -40,9 +41,11 @@ export const Route = createFileRoute("/_authed/_app/bots/$agentId/")({
       skillFileOf(search.file)
         ? search.file
         : undefined;
+    // The one thing the page shows, where it shows one (a run's trace).
+    const item = searchTextEntry("item", search.item);
     return file
-      ? { settings: search.settings, file }
-      : { settings: search.settings };
+      ? { settings: search.settings, file, ...item }
+      : { settings: search.settings, ...item };
   },
   beforeLoad: async ({ context, params, search }) => {
     const page = search.settings;
@@ -67,8 +70,9 @@ export const Route = createFileRoute("/_authed/_app/bots/$agentId/")({
         search: { file: search.file },
         replace: true,
       });
+    // Today's page, with the one thing it shows where it names one (`?trace=<run>`).
     throw redirect({
-      to: todaysBotPagePath(params.agentId, page) as never,
+      href: todaysBotPagePath(params.agentId, page, search.item),
       replace: true,
     });
   },
@@ -77,10 +81,17 @@ export const Route = createFileRoute("/_authed/_app/bots/$agentId/")({
 
 function BotProfilePage() {
   const { agentId } = Route.useParams();
-  const { settings, file } = Route.useSearch();
+  const { settings, file, item } = Route.useSearch();
   const redesign = useRedesign();
   if (settings !== undefined && redesign)
-    return <OpenBotSettings agentId={agentId} file={file} page={settings} />;
+    return (
+      <OpenBotSettings
+        agentId={agentId}
+        file={file}
+        item={item}
+        page={settings}
+      />
+    );
   return <BotProfileRoutePage agentId={agentId} />;
 }
 
@@ -93,11 +104,14 @@ function OpenBotSettings({
   agentId,
   page,
   file,
+  item,
 }: {
   agentId: string;
   page: BotSettingsPage;
   /** A skill's file to open on the Bot's files' page. */
   file?: string;
+  /** The one thing the page shows, where it shows one: a run's trace names its run. */
+  item?: string;
 }) {
   const queryClient = useQueryClient();
   const navigate = useNavigate();
@@ -109,13 +123,15 @@ function OpenBotSettings({
         void navigate({
           to: "/channel/$channelId",
           params: { channelId: channel.id },
-          search: file
-            ? { botSettings: page, botFile: file }
-            : { botSettings: page },
+          search: {
+            botSettings: page,
+            ...(file ? { botFile: file } : {}),
+            ...(item ? { botSettingsItem: item } : {}),
+          },
           replace: true,
         }),
     });
-  }, [agentId, page, file, mutate, navigate]);
+  }, [agentId, page, file, item, mutate, navigate]);
   if (!open.error) return null;
   return (
     <p className="p-8 text-destructive text-sm" role="alert">

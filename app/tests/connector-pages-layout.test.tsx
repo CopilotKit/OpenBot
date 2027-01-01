@@ -37,6 +37,8 @@ const engines = (process.env.OPENBOT_APP_ENGINES ?? "chromium")
 
 const APP = join(import.meta.dir, "..");
 const ORIGIN = "http://openbot.test";
+/** The moment the page's clock is pinned to: a stated midday. */
+const NOW = new Date("2026-12-31T12:00:00Z");
 const WIDE = { width: 1440, height: 900 };
 const PHONE = { width: 390, height: 844 };
 const THEMES = ["light", "dark"] as const;
@@ -127,6 +129,9 @@ async function open(
     reducedMotion: "reduce",
   });
   page.on("pageerror", (error) => console.error(error));
+  // The fixture's last sync is made off the page's clock ("20 minutes ago"): pinned to a stated
+  // midday, the words it draws are the same whenever the test runs (browser-clock-pinned.test.ts).
+  await page.clock.setFixedTime(NOW);
   const inter = join(packageDir("@fontsource-variable/inter"), "files");
   await page.route(`${ORIGIN}/**`, async (route) => {
     const at = new URL(route.request().url()).pathname;

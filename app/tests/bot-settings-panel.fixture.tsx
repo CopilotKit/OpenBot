@@ -437,7 +437,151 @@ async function answer(
       artifacts: url.searchParams.get("botId") === BOT.id ? ARTIFACTS : [],
       nextCursor: null,
     });
+  /*
+   * Activity's usage group, as the server answers getBotActivity (BotActivity): one routine lined
+   * up and one finished, with the reads it is drawn with, the person's tasks, routines and
+   * check-ins, each a whole page.
+   */
+  if (method === "GET" && path === `${org}/bots/${BOT.id}/activity`)
+    return Response.json({
+      inProgress: [],
+      scheduled: [
+        activityItem(
+          "routine:weekly",
+          "routine",
+          "Monday signups digest",
+          "scheduled",
+          "2027-01-04T09:00:00Z",
+        ),
+      ],
+      onDemand: [],
+      completed: [
+        activityItem(
+          "handoff:pipeline",
+          "handoff",
+          "Pipeline review for Sales",
+          "done",
+          "2026-12-30T10:48:00Z",
+          "enterprise",
+        ),
+      ],
+      completedNextCursor: null,
+    });
+  if (method === "GET" && path === `${org}/tasks`)
+    return Response.json({ tasks: [], nextCursor: null });
+  if (method === "GET" && path === `${org}/routines`)
+    return Response.json({ routines: [], nextCursor: null });
+  if (method === "GET" && path === `${org}/check-ins`)
+    return Response.json({ checkIns: [], allowed: true, nextCursor: null });
+  // People and teams' team picker: the organization's two teams, one page (listTeams, a TeamPage).
+  if (method === "GET" && path === `${org}/teams`)
+    return Response.json({
+      teams: [
+        team("team-sales", "Sales", 12, "member"),
+        team("team-growth", "Growth", 5, null),
+      ],
+      canCreate: false,
+      nextCursor: null,
+    });
+  /*
+   * Bot Admin, which the deployment offers: who it is shared with (nobody; its owner, Dana), and
+   * its Share conversations, on, everyone with access at Read (getBotAccess, getBotSharing).
+   */
+  if (method === "GET" && path === `${org}/bots/${BOT.id}/access`)
+    return Response.json({
+      botId: BOT.id,
+      owner: {
+        id: "dana",
+        name: "Dana Fresh",
+        email: "dana@example.com",
+        image: null,
+      },
+      grants: [],
+      openToEveryone: false,
+      shareConversations: true,
+      shareLearning: false,
+      defaultConversationLevel: "read",
+      defaultLearning: { teaches: false, benefits: false },
+      people: [],
+    });
+  if (method === "GET" && path === `${org}/bots/${BOT.id}/sharing`)
+    return Response.json({
+      botId: BOT.id,
+      shareConversations: true,
+      shareLearning: false,
+      conversationAudience: "everyone",
+      defaultConversationLevel: "read",
+      defaultLearning: { teaches: false, benefits: false },
+      principals: [],
+    });
+  // Its audit log's changes, for Activity's Changes: Dana is the organization's admin, who may read it.
+  if (method === "GET" && path === `${org}/bots/${BOT.id}/audit-log`)
+    return Response.json({
+      entries: [
+        ["c2", "team_bot.published", "2026-12-30T10:00:00Z", "Ana Ruiz"],
+        ["c1", "bot.updated", "2026-12-29T09:00:00Z", "Omar Haddad"],
+      ].map(([id, eventType, at, name]) => ({
+        id,
+        kind: "change",
+        eventType,
+        at,
+        actor: { type: "person", id: `user_${id}`, name },
+        runId: null,
+        conversation: null,
+        details: {},
+      })),
+      nextCursor: null,
+      total: 2,
+      totalIsAtLeast: false,
+      retention: { auditDays: 365, conversationDays: 90 },
+    });
   return problem(404, "NOT_FOUND");
+}
+
+/** One of the organization's teams, as a member who manages none of them sees it (Team). */
+function team(
+  id: string,
+  name: string,
+  memberCount: number,
+  role: "member" | "maintainer" | null,
+) {
+  return {
+    id,
+    name,
+    description: null,
+    parentTeamId: null,
+    source: "openbot",
+    memberCount,
+    role,
+    canManage: false,
+    canMove: false,
+    canDelete: false,
+    createdAt: "2026-11-02T09:00:00Z",
+  };
+}
+
+/** One item of a Bot's activity (BotActivityItem). */
+function activityItem(
+  id: string,
+  kind: string,
+  title: string,
+  status: string,
+  at: string,
+  channelId: string | null = null,
+) {
+  return {
+    id,
+    kind,
+    title,
+    detail: null,
+    status,
+    at,
+    channelId,
+    needsYou: false,
+    stoppable: false,
+    cancellable: false,
+    pausedRunId: null,
+  };
 }
 
 /** No socket: nothing here answers one. */
