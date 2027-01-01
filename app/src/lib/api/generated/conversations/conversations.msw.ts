@@ -46,6 +46,7 @@ import type {
   MidTurnMessageResponse,
   QuestionAnswer,
   RefusedTurnPage,
+  ReplyModelPage,
   RespondToConversationQuestionRequest,
   RouteMessageRequest,
   RoutedMessage,
@@ -521,6 +522,29 @@ export const getGetConversationRunResponseMock =
       outcome: "succeeded",
       endedAt: "2026-11-14T12:04:10.000Z",
     },
+  });
+
+export const getListConversationReplyModelsResponseMock =
+  (): ReplyModelPage => ({
+    replyModels: [
+      {
+        runId: "0b1c6f0e-7f0e-4c1e-9d55-2f4a8c1b6e21",
+        askedMessageId: "msg_8a2f",
+        lastMessageId: "msg_9c3d",
+        model: "anthropic/claude-sonnet-4-5",
+        name: "Claude Sonnet 4.5",
+        startedAt: "2026-11-14T12:04:02.000Z",
+      },
+      {
+        runId: "5d2e7a19-4b6c-4f0d-8e3a-1c9b7f2d6e40",
+        askedMessageId: "msg_6b0c",
+        lastMessageId: "msg_7d1e",
+        model: "openai/gpt-4.1",
+        name: "GPT-4.1",
+        startedAt: "2026-11-14T11:58:40.000Z",
+      },
+    ],
+    nextCursor: null,
   });
 
 export const getStopConversationRunResponseMock = () => ({
@@ -2031,6 +2055,39 @@ export const getGetConversationRunMockHandler = (
   );
 };
 
+export const getListConversationReplyModelsMockHandler = (
+  overrideResponse?:
+    | ReplyModelPage
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{
+            organizationId: string;
+            conversationId: string;
+          }>
+        >[0],
+      ) => Promise<ReplyModelPage> | ReplyModelPage),
+  options?: RequestHandlerOptions,
+) => {
+  return http.get<{ organizationId: string; conversationId: string }>(
+    "*/api/v2/organizations/:organizationId/conversations/:conversationId/reply-models",
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ organizationId: string; conversationId: string }>
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === "function"
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getListConversationReplyModelsResponseMock(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
 export const getStopConversationRunMockHandler = (
   overrideResponse?:
     | ConversationRunResponse
@@ -2370,6 +2427,7 @@ export const getConversationsMock = () => [
   getGetConversationThreadMockHandler(),
   getCreateTranscriptionMockHandler(),
   getGetConversationRunMockHandler(),
+  getListConversationReplyModelsMockHandler(),
   getStopConversationRunMockHandler(),
   getCarryOnConversationMockHandler(),
   getSendMidTurnMessageMockHandler(),
