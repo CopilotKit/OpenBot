@@ -58,6 +58,8 @@ export const ADDED: Record<string, Pair> = {
   rail: { light: "#F8F9FA", dark: "#111114" },
   /** A switch that is on. */
   enabled: { light: "#515DCE", dark: "#6976DB" },
+  /** The design's hero colour: what a goal's progress strip fills with. One value in both modes. */
+  hero: { light: "#DB6745", dark: "#DB6745" },
   /** Delete and other destructive actions in a menu or a row, and what went wrong in a field. */
   alert: { light: "oklch(0.477 0.143 44)", dark: "oklch(0.783 0.156 60.7)" },
   /** A settings page's filled Delete button, and a settings field's error. */
