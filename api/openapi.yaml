@@ -2653,7 +2653,7 @@ paths:
         - Organization settings
       operationId: updateAppsSetting
       summary: Open the organization's apps, or lock them down
-      description: Open the organization's apps or lock them down (AppsSetting). Locking down takes an app off every Bot whose owner gave it and, locked down, may no longer give it, in the same change; a Bot an administrator owns keeps it. previewAppsLockDown says which before. takeBackWhatOpenGave also takes back what OpenBot gave by itself. Opening gives nothing back. The change, and anything taken back, is recorded on the audit trail. Only an administrator of the organization may change it.
+      description: Open the organization's apps or lock them down (AppsSetting). Locking down takes an app off every Bot whose owner gave it and, locked down, may no longer give it, in the same change; a Bot an administrator owns keeps it. previewAppsLockDown says which before. The answer to a lock says what it took back (takenBack), counted from what the change removed. takeBackWhatOpenGave also takes back what OpenBot gave by itself. Opening gives nothing back. The change, and anything taken back, is recorded on the audit trail. Only an administrator of the organization may change it.
       security:
         - webSession: []
         - appOAuth:
@@ -2691,6 +2691,12 @@ paths:
                 lockedDown:
                   value:
                     lockedDown: true
+                    takenBack:
+                      bots: 2
+                      apps:
+                        - id: github
+                          name: GitHub
+                          bots: 2
         '400':
           $ref: '#/components/responses/InvalidRequest'
         '401':
@@ -44612,6 +44618,9 @@ components:
         lockedDown:
           type: boolean
           description: 'Whether the organization''s apps are locked down. False, the default, is open: an app a person connects is on for every Bot they own, one press gives a Bot every action of an app, apps are open to Bot owners, the apps that need no sign-in are on for every Bot, any member adds an app the organization hasn''t added in the press that connects it, and a connected shared account is on for every Bot for anybody who can use that Bot. True is locked down: an administrator adds apps and approves access requests and who may use a shared account through a Bot, one press gives an app''s read-only actions, and an app is open to Bot owners only once an administrator opens it. Either way each person''s own account stays theirs, and an administrator connects a shared account. Switching changes what giving does from then on. Locking down also takes an app off every Bot whose owner gave it and may no longer give it (previewAppsLockDown); anything else stays unless takeBackWhatOpenGave is sent too, and opening gives nothing back. Restrictions an administrator sets on one app or one Bot hold either way.'
+        takenBack:
+          $ref: '#/components/schemas/AppsTakenBack'
+          description: 'Only in the answer to updateAppsSetting, and only when that request locked down apps that were open: what the change took back from Bots whose owners may no longer give an app (AppsTakenBack). Absent otherwise.'
     UpdateAppsSettingRequest:
       type: object
       additionalProperties: false
@@ -46549,6 +46558,42 @@ components:
           x-extensible-enum:
             - admin
             - openbot
+    AppsTakenBackApp:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - name
+        - bots
+      properties:
+        id:
+          type: string
+          description: The app's id, as listApps names it.
+        name:
+          type: string
+          description: The app's name, as the app shows it.
+        bots:
+          type: integer
+          minimum: 1
+          description: How many Bots lost this app.
+    AppsTakenBack:
+      type: object
+      description: 'What locking the organization''s apps down took back, counted from what the change itself removed: the apps Bots'' owners gave them that, locked down, the owners may no longer give. It can differ from previewAppsLockDown, which is read before the change, when a Bot was given an app in between. Opening the apps again gives none of it back.'
+      additionalProperties: false
+      required:
+        - bots
+        - apps
+      properties:
+        bots:
+          type: integer
+          minimum: 0
+          description: How many Bots lost at least one app.
+        apps:
+          type: array
+          maxItems: 1000
+          description: Each app taken off at least one Bot, by name.
+          items:
+            $ref: '#/components/schemas/AppsTakenBackApp'
     AppsLockDownPreviewApp:
       type: object
       additionalProperties: false

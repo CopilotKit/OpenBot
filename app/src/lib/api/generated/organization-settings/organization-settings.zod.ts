@@ -1035,6 +1035,12 @@ export const GetAppsSettingParams = zod.object({
     ),
 });
 
+export const getAppsSettingResponseTakenBackBotsMin = 0;
+
+export const getAppsSettingResponseTakenBackAppsItemBotsMin = 1;
+
+export const getAppsSettingResponseTakenBackAppsMax = 1000;
+
 export const GetAppsSettingResponse = zod
   .object({
     lockedDown: zod
@@ -1042,13 +1048,39 @@ export const GetAppsSettingResponse = zod
       .describe(
         "Whether the organization's apps are locked down. False, the default, is open: an app a person connects is on for every Bot they own, one press gives a Bot every action of an app, apps are open to Bot owners, the apps that need no sign-in are on for every Bot, any member adds an app the organization hasn't added in the press that connects it, and a connected shared account is on for every Bot for anybody who can use that Bot. True is locked down: an administrator adds apps and approves access requests and who may use a shared account through a Bot, one press gives an app's read-only actions, and an app is open to Bot owners only once an administrator opens it. Either way each person's own account stays theirs, and an administrator connects a shared account. Switching changes what giving does from then on. Locking down also takes an app off every Bot whose owner gave it and may no longer give it (previewAppsLockDown); anything else stays unless takeBackWhatOpenGave is sent too, and opening gives nothing back. Restrictions an administrator sets on one app or one Bot hold either way.",
       ),
+    takenBack: zod
+      .object({
+        bots: zod
+          .int()
+          .min(getAppsSettingResponseTakenBackBotsMin)
+          .describe("How many Bots lost at least one app."),
+        apps: zod
+          .array(
+            zod.object({
+              id: zod.string().describe("The app's id, as listApps names it."),
+              name: zod
+                .string()
+                .describe("The app's name, as the app shows it."),
+              bots: zod
+                .int()
+                .min(getAppsSettingResponseTakenBackAppsItemBotsMin)
+                .describe("How many Bots lost this app."),
+            }),
+          )
+          .max(getAppsSettingResponseTakenBackAppsMax)
+          .describe("Each app taken off at least one Bot, by name."),
+      })
+      .optional()
+      .describe(
+        "Only in the answer to updateAppsSetting, and only when that request locked down apps that were open: what the change took back from Bots whose owners may no longer give an app (AppsTakenBack). Absent otherwise.",
+      ),
   })
   .describe(
     "Whether the organization's apps are open or locked down. It is kept apart from the organization's other settings so every member can read it.",
   );
 
 /**
- * Open the organization's apps or lock them down (AppsSetting). Locking down takes an app off every Bot whose owner gave it and, locked down, may no longer give it, in the same change; a Bot an administrator owns keeps it. previewAppsLockDown says which before. takeBackWhatOpenGave also takes back what OpenBot gave by itself. Opening gives nothing back. The change, and anything taken back, is recorded on the audit trail. Only an administrator of the organization may change it.
+ * Open the organization's apps or lock them down (AppsSetting). Locking down takes an app off every Bot whose owner gave it and, locked down, may no longer give it, in the same change; a Bot an administrator owns keeps it. previewAppsLockDown says which before. The answer to a lock says what it took back (takenBack), counted from what the change removed. takeBackWhatOpenGave also takes back what OpenBot gave by itself. Opening gives nothing back. The change, and anything taken back, is recorded on the audit trail. Only an administrator of the organization may change it.
  * @summary Open the organization's apps, or lock them down
  */
 export const updateAppsSettingPathOrganizationIdMin = 1;
@@ -1089,12 +1121,44 @@ export const UpdateAppsSettingBody = zod.object({
     ),
 });
 
+export const updateAppsSettingResponseTakenBackBotsMin = 0;
+
+export const updateAppsSettingResponseTakenBackAppsItemBotsMin = 1;
+
+export const updateAppsSettingResponseTakenBackAppsMax = 1000;
+
 export const UpdateAppsSettingResponse = zod
   .object({
     lockedDown: zod
       .boolean()
       .describe(
         "Whether the organization's apps are locked down. False, the default, is open: an app a person connects is on for every Bot they own, one press gives a Bot every action of an app, apps are open to Bot owners, the apps that need no sign-in are on for every Bot, any member adds an app the organization hasn't added in the press that connects it, and a connected shared account is on for every Bot for anybody who can use that Bot. True is locked down: an administrator adds apps and approves access requests and who may use a shared account through a Bot, one press gives an app's read-only actions, and an app is open to Bot owners only once an administrator opens it. Either way each person's own account stays theirs, and an administrator connects a shared account. Switching changes what giving does from then on. Locking down also takes an app off every Bot whose owner gave it and may no longer give it (previewAppsLockDown); anything else stays unless takeBackWhatOpenGave is sent too, and opening gives nothing back. Restrictions an administrator sets on one app or one Bot hold either way.",
+      ),
+    takenBack: zod
+      .object({
+        bots: zod
+          .int()
+          .min(updateAppsSettingResponseTakenBackBotsMin)
+          .describe("How many Bots lost at least one app."),
+        apps: zod
+          .array(
+            zod.object({
+              id: zod.string().describe("The app's id, as listApps names it."),
+              name: zod
+                .string()
+                .describe("The app's name, as the app shows it."),
+              bots: zod
+                .int()
+                .min(updateAppsSettingResponseTakenBackAppsItemBotsMin)
+                .describe("How many Bots lost this app."),
+            }),
+          )
+          .max(updateAppsSettingResponseTakenBackAppsMax)
+          .describe("Each app taken off at least one Bot, by name."),
+      })
+      .optional()
+      .describe(
+        "Only in the answer to updateAppsSetting, and only when that request locked down apps that were open: what the change took back from Bots whose owners may no longer give an app (AppsTakenBack). Absent otherwise.",
       ),
   })
   .describe(
