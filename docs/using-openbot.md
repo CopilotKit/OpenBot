@@ -390,7 +390,21 @@ top are the Bot's orb, its name and what it does. Under them:
   **Show more** under a section lists more of it. The search at the top finds a Bot by name across
   every section, the ones you hid too. Press a Bot to open your chat with it. Bots you hid wait
   under the list, in **Hidden**, each with **Show** to put it back. **New Bot**, at the top of the
-  panel, makes a Bot. On a phone it is the same list as the Bots tab.
+  panel, makes a Bot. On a phone it is the same list as the Bots tab. Under the list, **Memory** and
+  **Skills** open what every one of your Bots learns and knows.
+
+### Workspace, and Explore Bots from anywhere
+
+At Home, **Workspace** (the grid at the top right) opens a panel of the places that aren't one
+Bot's: **Inbox** (with how many wait for review), **Routines**, **Explore Bots**, **Artifacts**,
+**Skills**, **Connectors**, **Billing** and **Global settings**. Explore Bots opens in the panel, with
+**Back** to Workspace; the others open their page.
+
+Explore Bots always opens in the side panel, beside the page you're on: from Workspace, from the
+search's **Explore Bots**, from Bot settings or from Every Bot in Settings. A link to the Bots page,
+in a Bot's answer, a card, an email or a bookmark, opens it too: from inside OpenBot over the page
+you're on, and from outside over Home. A link to the Templates page opens **New Bot** on its
+templates, with what the link searched for, and a link to one template opens its details there.
 
 **Pin Bot**, beside **Close panel**, keeps the Bot at the top of your Bots. Only your list changes.
 

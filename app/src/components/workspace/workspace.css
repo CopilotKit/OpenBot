@@ -1,0 +1,66 @@
+/*
+ * Workspace (workspace.tsx): Home's nine-dot button and the panel it opens. Drawn only under
+ * <html data-redesign>. Sizes are the design's measured ones (prototype `#workspaceButton`,
+ * `.wRow`, `.libraryGap`); colours and corners are the new design's tokens.
+ */
+
+/*
+ * The button at the end of Home's head: 32px, 12px down, 16px in, where the design's head row ends
+ * (`#homeTools`). The design draws a search after it; Home here has none (its search is the menu
+ * under ⌘K), so Workspace closes the row itself.
+ */
+:root[data-redesign] .redesign-shell .shell-workspace {
+  position: absolute;
+  top: 12px;
+  right: 16px;
+  z-index: 5;
+  width: 32px;
+  height: 32px;
+  border-radius: var(--radius-md);
+  color: var(--muted-foreground);
+}
+
+:root[data-redesign] .redesign-shell .shell-workspace svg {
+  width: 18px;
+  height: 18px;
+}
+
+/* On a phone: 44px, 5px down, 8px in (`#homeTools` on a phone). */
+:root[data-redesign] .redesign-shell[data-small] .shell-workspace {
+  top: 5px;
+  right: 8px;
+  width: 44px;
+  height: 44px;
+  padding: 0 6px;
+  color: var(--foreground);
+}
+
+/* Home in focus mode: the plan entry comes before Workspace in the head's row, 6px apart. */
+:root[data-redesign]
+  .redesign-shell:not([data-small]):has(.shell-workspace)
+  .shell-home-billing {
+  right: 54px;
+}
+
+/* ---------- The panel ---------- */
+
+/* Each group's rows run the panel's width; 14px between groups and no rule (`.libraryGap`). */
+:root[data-redesign] .workspace-group + .workspace-group {
+  margin-top: 14px;
+}
+
+/* One line each: 42px, not the 48px of Bot settings' rows (`.wRow` min-height 42px). */
+:root[data-redesign] .workspace .bot-settings-row {
+  min-height: 42px;
+}
+
+/* "7 for review": the row's own muted 12px line at its end. */
+:root[data-redesign] .workspace .bot-settings-value {
+  font-size: 12px;
+}
+
+/* A phone's rows: 15px and 48px high (`#chatApp .wRow` under 700px). */
+:root[data-redesign] .side-panel[data-phone] .workspace .bot-settings-row {
+  min-height: 48px;
+  font-size: 15px;
+}

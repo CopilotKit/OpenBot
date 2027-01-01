@@ -4,6 +4,8 @@ import {
   DuplicateBotProvider,
   openDuplicateInMaker,
 } from "@/components/bot-settings/duplicate-bot";
+import { BotsAddressesOpenHere } from "@/components/bot-settings/bots-address";
+import { BotMakerHost } from "@/components/bots/bot-maker-host";
 import { NeedsYouPanel } from "@/components/chief-of-staff/needs-you-panel";
 import { ItemDialog } from "@/components/items/item-page";
 import { SearchMenuBridge } from "@/components/navigation/search-menu-bridge";
@@ -17,6 +19,7 @@ import {
   pinSwipeAction,
   SwipeRow,
 } from "@/components/redesign-phone";
+import { WorkspaceButton } from "@/components/workspace/workspace";
 import { KeptStateProvider } from "@/lib/kept-state";
 import { useFollowTheKeyboard } from "@/lib/visible-screen";
 import { useActiveSkin } from "@/skins/registry";
@@ -70,6 +73,13 @@ export function RedesignFrame({
               <Shell list={list} />
             </UndoProvider>
             <SearchMenuBridge />
+            {/*
+             * New Bot, opened from anywhere (`openBotMaker`): in every frame of the new design, Settings'
+             * and Bot admin's too, so the rail's + and Explore Bots' New Bot open it wherever they are.
+             */}
+            <BotMakerHost />
+            {/* A link to today's Bots pages opens Explore Bots or New Bot here (bots-address.tsx). */}
+            <BotsAddressesOpenHere />
           </SidePanelProvider>
         </ShellProvider>
       </DuplicateBotProvider>
@@ -235,6 +245,7 @@ function Shell({ list }: { list?: ReactNode }) {
               {/* The page's head draws it in its own row where it has one (`SidebarToggle`). */}
               {shell.toggleInHead ? null : <RailsToggle />}
               <HiddenRailOpeners />
+              <WorkspaceButton />
             </>
           )}
           <div className="flex min-h-0 flex-1">

@@ -5,7 +5,6 @@ import {
   useRouterState,
 } from "@tanstack/react-router";
 import { AppSidebar } from "@/components/app-sidebar/app-sidebar";
-import { BotMakerHost } from "@/components/bots/bot-maker-host";
 import { NeedsYouPanel } from "@/components/chief-of-staff/needs-you-panel";
 import { ImportReminderBanner } from "@/components/imports/import-reminder";
 import { ItemDialog } from "@/components/items/item-page";
@@ -46,8 +45,6 @@ export const Route = createFileRoute("/_authed/_app")({
   component: () => (
     <UnlessOnboarding>
       <RouteComponent />
-      {/* New Bot in the new design, opened from anywhere (`openBotMaker`). */}
-      <BotMakerHost />
       {/* Onboarding's first task just sent: the app fades in through its placeholder. */}
       <FirstTaskArrival />
     </UnlessOnboarding>
