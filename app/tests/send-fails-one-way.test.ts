@@ -28,11 +28,17 @@ const ROOT = join(import.meta.dir, "..", "src");
 /**
  * The calls that send a person's message, or start a conversation with it: a group's or shared
  * conversation's message (`sendGroupMessageMutationOptions`, the one caller of the API's
- * `sendConversationMessage`), the main chat's tagged send, and the starts that send a first message.
+ * `sendConversationMessage`), the main chat's sends, and every start that sends a first message.
  * Their definitions don't count.
+ *
+ * HELD BY THE HOOKS THAT HAND THEM OUT, NOT ONLY THEIR NAMES. This list once named the group's and the
+ * shared conversation's starts and not the one-Bot ones (`startChosen`, `startPicked`), so Home, which
+ * starts a conversation with one Bot, said a failed start as red text with nothing to press and this
+ * passed it. A file that takes the start hook (`useStartChannel`) or a main chat's send
+ * (`useHomeMainChat`, `useMainChatSend`) sends a person's message, whichever of its starts it calls.
  */
 const SENDS =
-  /(?<!function\s)\b(?:sendGroupMessageMutationOptions|useMainChatSend|startGroupWith|startGroup|startShared|sendNewSubthread|sendConversationMessage)\s*\(/;
+  /(?<!function\s)\b(?:sendGroupMessageMutationOptions|useStartChannel|useHomeMainChat|useMainChatSend|startGroupWith|startSharedWith|startGroup|startShared|startChosen|startPicked|sendNewSubthread|sendConversationMessage)\s*\(/;
 /** The one place a send's failure is said, or settled and thrown on to it. */
 const SAYS =
   /\b(?:unsentSaid|settleUnsent|useUnsentNotice|failedStart|sayUnsaid)\b/;
@@ -103,6 +109,12 @@ test("the rule finds a send said another way, and lets one said the one way thro
   expect(
     around(
       'const sendTagged = useMainChatSend();\ntry { await sendTagged(x) } catch (caught) { setError(failureOf(caught, "Couldn\'t start the subthread.")) }',
+    ),
+  ).toEqual(["sends, says not"]);
+  // What Home had before: a one-Bot start's failure as red text under the box.
+  expect(
+    around(
+      'const typedStart = useStartChannel(draftKey);\ntry { await typedStart.startPicked(x) } catch (caught) { setError(failureOf(caught, "Couldn\'t start the conversation.")) }',
     ),
   ).toEqual(["sends, says not"]);
   // Said the one way.

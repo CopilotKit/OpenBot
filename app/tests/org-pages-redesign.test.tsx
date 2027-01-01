@@ -46,6 +46,7 @@ import { planKeys } from "@/lib/plan/queries";
 import { queryClient } from "@/query-client";
 import { Route as Usage } from "@/routes/_authed/settings/usage";
 import { Route as Tokens } from "@/routes/_authed/settings/usage_.tokens";
+import { THREE_SEATS } from "./seat-price-list";
 import { settleReactWork } from "./settle-react-work";
 
 /**
@@ -313,6 +314,43 @@ test("Estimate your bill: where the server shows no price, Billing offers the pr
 
   open(<BillEstimatePage />);
   expect(await page().findByText("No price to show")).toBeTruthy();
+});
+
+test("Estimate your bill: with no payment page yet, the server's price list still shows, and nothing offers to pay", async () => {
+  // Billing isn't switched on for this organization (no `billingUrl`), but the server prices it:
+  // the estimate shows the price the way a pricing page does, before any checkout.
+  plan = { ...trial, billingUrl: null };
+  seatPrice = THREE_SEATS.price;
+  seed();
+  open(<BillingPage />);
+  const estimate = await page().findByRole("link", {
+    name: "Estimate your bill",
+  });
+  expect(estimate.getAttribute("href")).toBe("/settings/billing/estimate");
+  // The trial's price line is the list's first band.
+  expect(
+    document.querySelector('[data-slot="plan-options"]')?.textContent,
+  ).toContain("$5 a seat a month for your first 5 seats");
+  // Paying stays with the payment page: no Set up billing, no Billing details row.
+  expect(page().queryByRole("link", { name: /Set up billing/ })).toBeNull();
+  expect(document.querySelector('[data-row="billing-details"]')).toBeNull();
+  cleanup();
+
+  open(<BillEstimatePage />);
+  const seats = await page().findByRole("spinbutton", { name: "Seats" });
+  expect(seats).toBeInstanceOf(HTMLInputElement);
+  expect(seats instanceof HTMLInputElement && seats.value).toBe("3");
+  const bands = document.querySelectorAll(
+    '[data-slot="price-breakdown"] [data-band]',
+  );
+  expect(bands.length).toBe(1);
+  expect(bands[0]?.querySelector("dd")?.textContent).toBe("$15.00");
+  const rates = [
+    ...document.querySelectorAll('[data-slot="seat-rates"] dl > [data-rate]'),
+  ].map((row) => row.querySelector("dt")?.textContent);
+  expect(rates).toEqual(["1–5", "6–25", "26–100"]);
+  expect(page().queryByRole("link", { name: /Set up billing/ })).toBeNull();
+  expect(page().getByRole("link", { name: "Back to billing" })).toBeTruthy();
 });
 
 function day(start: string, totalTokens: number) {

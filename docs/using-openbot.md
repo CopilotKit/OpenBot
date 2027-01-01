@@ -924,11 +924,13 @@ When a Bot stops to ask you before it uses a tool, see
 ## When your message wasn't sent
 
 A message that didn't send says so under the conversation, and its words go back in the message box.
-This includes a suggestion you pressed, a button a Bot drew, a new conversation's or a new subthread's
-first message, and a message in a group or a shared conversation.
+This includes a suggestion you pressed, a button a Bot drew, a first message from Home, a new
+conversation's or a new subthread's first message, and a message in a group or a shared conversation.
 
 - If sending it again may work (OpenBot couldn't be reached, or was busy), press **Try again**. It
-  sends the message once, even if the first try got further than it seemed.
+  sends the message once, even if the first try got further than it seemed: a first message that
+  already made its conversation opens that conversation, never a second one. When OpenBot gave a
+  reason, the notice says it; when OpenBot is busy, it says so calmly and when to try again.
 - If it can't be sent in this conversation, the notice says why and there is no **Try again**. Where
   it helps, it offers **Start a new conversation with** the Bot, which opens a new conversation with
   your message as its first: when the conversation can't take another Bot, when it's gone, or when
@@ -2160,9 +2162,10 @@ and every open invitation is a seat. Type a number into **Seats** to see what th
 each seat costs the price of its band (the first few seats at one price, the next ones at another),
 and the breakdown lists each band's seats, what one more seat would add, and the monthly total. **All
 seat rates** lists every band. Past the last listed seat you pay for that many until you agree a
-price with sales. On the free trial, **Set up billing** opens the same payment page as **Add a card**,
-and **Back to billing** goes back. Trying numbers changes nothing. Where there's no price to show,
-Billing offers **See pricing** instead.
+price with sales. The prices show even before your organization can pay by card, the way a pricing
+page shows them before you buy. On the free trial, once your organization can pay by card, **Set up
+billing** opens the same payment page as **Add a card**; **Back to billing** goes back. Trying
+numbers changes nothing. Where there's no price to show, Billing offers **See pricing** instead.
 
 You can also ask your Bot, as an owner or an admin, "What does our plan cost?" or "What would one
 more seat add?". It shows the same three numbers as Estimate your bill, with a link to open it. It

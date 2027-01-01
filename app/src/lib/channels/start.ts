@@ -20,6 +20,7 @@ import {
 import { newConversationBot } from "@/lib/agents/default-agent";
 import type { AgentProfile } from "@/lib/agents/queries";
 import { setConversationSkip } from "@/lib/approvals";
+import { ClientError } from "@/lib/client";
 import { factsFor } from "@/lib/copilot/bot-offer";
 import { buildFirstRun, holdFirstRunAnswer } from "@/lib/copilot/first-run";
 import {
@@ -31,7 +32,6 @@ import {
   type DeploymentCapabilities,
   deploymentKeys,
 } from "@/lib/deployment/queries";
-import { ClientError } from "@/lib/client";
 import {
   createGroupMutationOptions,
   createSharedConversationMutationOptions,
@@ -41,14 +41,13 @@ import {
 } from "@/lib/groups";
 import { saveConversationModel } from "@/lib/models/mutations";
 import type { ConversationModelInput } from "@/lib/models/queries";
-import { newId } from "@/lib/new-id";
 import type { FirstTaskRun } from "@/lib/onboarding/first-task";
 import { sharesOnboardingData } from "@/lib/onboarding/telemetry";
+import { addressedByName, severalNamedSaid } from "./addressed-by-name";
 import {
   createChannelMutationOptions,
   deleteChannelMutationOptions,
 } from "./mutations";
-import { addressedByName, severalNamedSaid } from "./addressed-by-name";
 import {
   pendingStartPath,
   settlePendingStart,
@@ -56,6 +55,7 @@ import {
 } from "./pending-start";
 import { channelKeys } from "./queries";
 import { routeMessage } from "./route";
+import { startTry } from "./start-try";
 import { noteStartedOpening } from "./started-openings";
 
 /**
@@ -445,23 +445,40 @@ export function useStartChannel(
      * or more between the conversation opening and its run leaving (`factsFor`).
      */
     if (!withRun) void factsFor(queryClient, agentId);
+    // The same words to the same Bot from the same box, tried again, get the conversation the first
+    // try made (`startTry`).
+    const attempt = startTry(sentFrom ?? "", [
+      "one",
+      agentId,
+      text,
+      files.map((file) => file.id),
+    ]);
     return startWithModel({
       pick: pick ?? null,
       create: async () => {
-        const id = newId();
+        const id = attempt.messageId;
         // A run that can't be built goes as before: the screen sends its own.
         const first =
           withRun && source
-            ? await firstRunFor(
-                source,
-                agentId,
-                seedMessage(text, id),
-                firstTaskRun,
-              ).catch(() => undefined)
+            ? await attempt.body(() =>
+                firstRunFor(
+                  source,
+                  agentId,
+                  seedMessage(text, id),
+                  firstTaskRun,
+                ).catch(() => undefined),
+              )
             : undefined;
-        const { firstRun, ...channel } = await createChannel.mutateAsync(
-          first ? { agentIds: [agentId], run: first.body } : [agentId],
-        );
+        const { firstRun, ...channel } = await createChannel
+          .mutateAsync({
+            agentIds: [agentId],
+            ...(first ? { run: first.body } : {}),
+            key: attempt.key,
+          })
+          .catch((error: unknown) => {
+            attempt.failed(error);
+            throw error;
+          });
         if (first && firstRun) {
           holdFirstRunAnswer(channel.threadId, {
             ...firstRun,
@@ -488,8 +505,10 @@ export function useStartChannel(
         : {}),
       discard: async (channelId) => {
         await discardFailedStart.mutateAsync(channelId);
+        attempt.done();
       },
       open: async (channelId) => {
+        attempt.done();
         // Kept with its conversation from here until the server has it (`kept-first-message.ts`),
         // so the box it was typed in lets it go.
         stashFirstMessage(channelId, text, attachments, firstId, firstTaskRun);
@@ -519,13 +538,26 @@ export function useStartChannel(
     agentId: string | null = null,
   ) => {
     let threadId = "";
+    // Tried again, the same group and the same first message (`startTry`).
+    const attempt = startTry(sentFrom ?? "", [
+      "group",
+      agentIds,
+      text,
+      agentId,
+    ]);
     // The first message's own id, so a send whose answer was lost can be looked for by it.
-    const messageId = newId();
+    const messageId = attempt.messageId;
+    const failed = failedStart(queryClient, messageId);
     return startGroupWith({
       agentIds,
       text,
       create: async (ids) => {
-        const channel = await createGroup.mutateAsync(ids);
+        const channel = await createGroup
+          .mutateAsync({ agentIds: ids, key: attempt.key })
+          .catch((error: unknown) => {
+            attempt.failed(error);
+            throw error;
+          });
         queryClient.setQueryData(channelKeys.detail(channel.id), channel);
         threadId = channel.threadId;
         return channel;
@@ -541,8 +573,13 @@ export function useStartChannel(
           queryClient,
           sendGroupMessageMutationOptions(queryClient, channelId),
         ).mutate({ id: messageId, text: message, agentId }),
-      ...failedStart(queryClient, messageId),
+      arrived: failed.arrived,
+      discard: async (channelId) => {
+        await failed.discard(channelId);
+        attempt.done();
+      },
       open: async (channelId) => {
+        attempt.done();
         // The server has the group's first message: the box it was typed in lets it go.
         if (sentFrom) forgetSavedDraft(sentFrom);
         handOnWhatWasTyped(channelId, sentFrom);
@@ -569,8 +606,18 @@ export function useStartChannel(
     named: string[],
     startedFrom?: string,
   ) => {
+    // Tried again, the same conversation and the same first message (`startTry`).
+    const attempt = startTry(sentFrom ?? "", [
+      "shared",
+      agentIds,
+      people,
+      text,
+      named,
+      startedFrom ?? null,
+    ]);
     // The first message's own id, so a send whose answer was lost can be looked for by it.
-    const messageId = newId();
+    const messageId = attempt.messageId;
+    const failed = failedStart(queryClient, messageId);
     return startSharedWith({
       agentIds,
       people,
@@ -581,7 +628,12 @@ export function useStartChannel(
         const channel = await new MutationObserver(
           queryClient,
           createSharedConversationMutationOptions(queryClient),
-        ).mutate(input);
+        )
+          .mutate({ ...input, key: attempt.key })
+          .catch((error: unknown) => {
+            attempt.failed(error);
+            throw error;
+          });
         queryClient.setQueryData(channelKeys.detail(channel.id), channel);
         return channel;
       },
@@ -595,8 +647,13 @@ export function useStartChannel(
           agentId: null,
           ...(message.agentIds.length ? { agentIds: message.agentIds } : {}),
         }),
-      ...failedStart(queryClient, messageId),
+      arrived: failed.arrived,
+      discard: async (channelId) => {
+        await failed.discard(channelId);
+        attempt.done();
+      },
       open: async (channelId) => {
+        attempt.done();
         if (sentFrom) forgetSavedDraft(sentFrom);
         await queryClient.prefetchQuery(groupQueryOptions(channelId));
         return navigate({

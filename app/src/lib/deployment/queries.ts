@@ -22,6 +22,15 @@ import {
 } from "@/lib/channels/attachments";
 import { askServedBuild, thisBuild } from "@/lib/chunk-recovery";
 import { ClientError } from "@/lib/client";
+import {
+  DesignUnknownError,
+  designAnswered,
+  designOf,
+} from "@/lib/deployment/design-unknown";
+import {
+  rememberDesign,
+  rememberedDesign,
+} from "@/lib/deployment/remembered-design";
 import { desktopShell } from "@/lib/desktop/shell";
 import { inDesktopCookieMode } from "@/lib/desktop/window-sign-in";
 import { noteKindsSent } from "@/lib/live/hinted";
@@ -732,6 +741,11 @@ export function botAdminQueryOptions() {
  * Admin has one: it is the organization's, offered to named organizations first, and can be turned
  * off while the tab stays open. Absent is no: an older server, or a person not offered it, keeps
  * today's design.
+ *
+ * STARTS FROM THE ANSWER THIS BROWSER KEPT for the person in this organization
+ * (lib/deployment/remembered-design.ts), as stale, so it is drawn at once and read again from the
+ * server behind it, as a feature switch service starts from its cached flags. The server's answer
+ * always wins, and is kept for the next visit.
  */
 export function redesignQueryOptions() {
   const organization = currentOrganizationId();
@@ -742,13 +756,22 @@ export function redesignQueryOptions() {
     gcTime: KEPT_WHILE_OPEN,
     refetchOnWindowFocus: true,
     enabled: organization !== undefined,
-    queryFn: async ({ signal }): Promise<boolean> =>
-      (
-        await readDeployment({
-          signal,
-          fallback: "Couldn't load what OpenBot offers you.",
-        })
-      ).redesign === true,
+    initialData: () =>
+      organization === undefined ? undefined : rememberedDesign(organization),
+    // Kept from an earlier visit: read again from the server as soon as anything asks.
+    initialDataUpdatedAt: 0,
+    queryFn: async ({ signal }): Promise<boolean> => {
+      const offered =
+        (
+          await readDeployment({
+            signal,
+            fallback: "Couldn't load what OpenBot offers you.",
+          })
+        ).redesign === true;
+      if (organization !== undefined) rememberDesign(organization, offered);
+      designAnswered();
+      return offered;
+    },
   });
 }
 
@@ -773,10 +796,12 @@ export function useRedesign(): boolean {
  * somewhere else in one design (a page only the new design has, sent to its place in today's): it
  * decides where to go on this, never on `useRedesign` or `useRedesignDrawn`, which both say "no"
  * while the answer is on its way, so a page opened from a link or a reload sent itself away before
- * the answer came. Undefined until the server answers, so the page waits (draws nothing) rather than
- * leave; a read that failed, or none to make (no organization, no query client), is no, as
- * `useRedesign` has it, so the page never waits for ever. The signed-in gate reads it before the
- * first page draws (routes/_authed.tsx), so a page under it has the answer from its first draw.
+ * the answer came. Undefined until the server answers (or while this browser has an answer kept for
+ * the person, that one), so the page waits (draws nothing) rather than leave. A read that failed is
+ * not known either, never no: the frame around the page says OpenBot isn't answering and asks again
+ * (`useFrameDesign`), so no page waits for ever. None to make (no organization, no query client) is
+ * no, as `useRedesign` has it. The signed-in gate reads it before the first page draws
+ * (routes/_authed.tsx), so a page under it has the answer from its first draw.
  *
  * THE FRAME WAITS FOR IT TOO (routes/_authed/_app.tsx), for an answer asked after the gate (another
  * organization's). Drawn in today's frame while it was on its way and then in the new design's,
@@ -788,6 +813,64 @@ export function useRedesign(): boolean {
  * on the answer is drawn before it.
  */
 export function useRedesignAnswer(): boolean | undefined {
+  const { design } = useDesignReads();
+  return design === "waiting" || design === "failed" ? undefined : design;
+}
+
+/**
+ * WHICH DESIGN A WHOLE FRAME IS DRAWN IN: `_app`'s, Admin's and Settings' (their routes). As
+ * `useRedesignAnswer`, undefined while the answer is on its way (draw neither design's frame,
+ * `AppFrameSkeleton`); and where the read failed with no answer kept, it throws
+ * `DesignUnknownError`, so the route's error page says OpenBot isn't answering and asks again by
+ * itself, never today's frame in its place. FOUND ON STAGING BUILD 311, 1 JAN 2027: the deployment
+ * read answered 503, and Admin was drawn whole in today's design and stayed so.
+ */
+export function useFrameDesign(): boolean | undefined {
+  const { design, error, failedAt } = useDesignReads();
+  if (design === "failed") throw new DesignUnknownError(error, failedAt);
+  return design === "waiting" ? undefined : design;
+}
+
+/**
+ * The design, by the one rule (`designOf`, lib/deployment/design-unknown.ts): the server's answer;
+ * else the one this browser kept (lib/deployment/remembered-design.ts: before the organization is
+ * known, the last one kept, for the frame's placeholder while the signed-in check runs); else waiting,
+ * or failed. Nothing to ask (no organization, no query client) is no.
+ */
+function useDesignReads(): {
+  design: boolean | "waiting" | "failed";
+  error: unknown;
+  failedAt: number;
+} {
+  const client = useContext(QueryClientContext);
+  const options = redesignQueryOptions();
+  const query = useQuery(
+    { ...options, enabled: client !== undefined && options.enabled },
+    client ?? NO_CLIENT,
+  );
+  const design = designOf({
+    answer: query.data,
+    kept:
+      client === undefined
+        ? undefined
+        : rememberedDesign(currentOrganizationId()),
+    asked: client !== undefined && options.enabled === true,
+    failed: query.status === "error" && query.fetchStatus === "idle",
+  });
+  return { design, error: query.error, failedAt: query.errorUpdatedAt };
+}
+
+/**
+ * WHICH DESIGN A PLACEHOLDER IS DRAWN IN, BEFORE ANY PAGE IS: the server's answer when it is in, else
+ * the one this browser kept for the person (lib/deployment/remembered-design.ts; before the signed-in
+ * check knows who this is, the last one kept), else undefined: draw neither design's frame.
+ *
+ * Unlike `useRedesignAnswer`, not knowing is never "today's design". FOUND ON STAGING BUILD 305, 1 JAN
+ * 2027, with every answer held for 5 s: a returning person in the new design saw today's frame's
+ * placeholder (its Conversations panel, square strip tiles, avatar rows) for the whole wait, because
+ * the placeholder drew today's frame whenever the answer wasn't a yes.
+ */
+export function useDesignToDraw(): boolean | undefined {
   const client = useContext(QueryClientContext);
   const options = redesignQueryOptions();
   const query = useQuery(
@@ -795,8 +878,8 @@ export function useRedesignAnswer(): boolean | undefined {
     client ?? NO_CLIENT,
   );
   if (query.data !== undefined) return query.data;
-  // Asked and not answered yet (its retries after a failure, or waiting for the network): not decided.
-  return query.fetchStatus === "idle" ? false : undefined;
+  // The browser's own storage: read with no query client around too, as the placeholder may be.
+  return rememberedDesign(currentOrganizationId());
 }
 
 /** For a component drawn with no query client around it: it asks nothing. */
