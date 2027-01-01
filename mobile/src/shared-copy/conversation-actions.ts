@@ -118,3 +118,58 @@ export function moveConversationBusy(botName: string): string {
 
 /** Move to… while the move is on its way. */
 export const MOVING_CONVERSATION = "Moving the conversation…";
+
+/*
+ * THE NEW DESIGN'S WORDS, for a subthread: the design's own titles, buttons and confirmations, where the old design
+ * says "conversation" (above). OpenBot Mobile's subthread menus and the web app's new-design subthread list read them;
+ * the old design keeps its words in both apps.
+ */
+
+/** Rename, in the new design: the design's sheet is a title, the Name field holding the name, and Save. */
+export const RENAME_SUBTHREAD = {
+  title: "Rename subthread",
+  label: "Name",
+  save: "Save",
+} as const;
+
+/** Move to…, in the new design: the design's sheet, its line, and its Bot search. */
+export const MOVE_SUBTHREAD = {
+  title: "Move subthread",
+  description: "The Bot you choose gets this subthread and responds from here.",
+  search: "Search your Bots",
+  placeholder: "Search Bots",
+} as const;
+
+/** Delete, in the new design: the design's question and button. */
+export const DELETE_SUBTHREAD = {
+  title: "Delete subthread?",
+  confirm: "Delete",
+} as const;
+
+/**
+ * What deleting a subthread does, naming it as the design's question does, with what the server really does
+ * (deleteConversation): as `deleteConversationOutcome` says it for the old design.
+ */
+export function deleteSubthreadOutcome(
+  title: string,
+  edition: "team" | "personal" | undefined,
+): string {
+  const trimmed = title.trim();
+  const named = trimmed
+    ? `“${trimmed.length > NAME_LIMIT ? `${openingOf(trimmed, NAME_LIMIT).trimEnd()}…` : trimmed}” and all its messages`
+    : "This subthread and all its messages";
+  return edition === "team"
+    ? `${named} will be deleted. If other people are in it, only you leave, and they keep it. The Bot stays. You can't undo this.`
+    : `${named} will be deleted. The Bot stays. You can't undo this.`;
+}
+
+/** Leave group, in the new design: the design's question, what it does, and its button. */
+export const LEAVE_SUBTHREAD = {
+  title: "Leave this group?",
+  confirm: "Leave",
+} as const;
+
+export function leaveSubthreadOutcome(title: string): string {
+  const trimmed = title.trim();
+  return `You’ll lose access to ${trimmed || "this group"}. Everyone else keeps the conversation.`;
+}

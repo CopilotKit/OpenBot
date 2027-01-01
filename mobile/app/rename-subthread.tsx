@@ -15,6 +15,7 @@ import {
 import {
   MAX_CONVERSATION_NAME,
   RENAME_CONVERSATION,
+  RENAME_SUBTHREAD,
 } from "../src/shared-copy/conversation-actions";
 import { renameSubthread } from "../src/subthreads/writes";
 import { useAction } from "../src/use-action";
@@ -45,22 +46,22 @@ export default function RenameSubthread() {
 
   return (
     <Screen>
-      <SheetTitle title={RENAME_CONVERSATION.title} />
+      <SheetTitle title={RENAME_SUBTHREAD.title} />
       <ScrollScreen className="gap-5">
         <View className="gap-1">
-          <Text variant="heading">{RENAME_CONVERSATION.title}</Text>
+          <Text variant="heading">{RENAME_SUBTHREAD.title}</Text>
+          {/* Not in the design's sheet, kept: what an empty name does (the web app's line). */}
           <Text tone="muted" className="text-sm leading-5">
             {RENAME_CONVERSATION.description}
           </Text>
         </View>
         <TextField isDisabled={Boolean(action.busy)}>
-          <Label>{RENAME_CONVERSATION.label}</Label>
+          <Label>{RENAME_SUBTHREAD.label}</Label>
           <Input
             autoFocus
             selectTextOnFocus
             autoComplete="off"
             returnKeyType="done"
-            placeholder={RENAME_CONVERSATION.placeholder}
             value={draft}
             maxLength={MAX_CONVERSATION_NAME}
             onChangeText={setDraft}
@@ -73,7 +74,7 @@ export default function RenameSubthread() {
             Cancel
           </Button>
           <Button isDisabled={Boolean(action.busy)} onPress={save}>
-            {action.busy ? "Saving…" : "Save"}
+            {action.busy ? "Saving…" : RENAME_SUBTHREAD.save}
           </Button>
         </View>
       </ScrollScreen>
