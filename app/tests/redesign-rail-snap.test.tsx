@@ -7,7 +7,7 @@ import { browserBuild } from "./browser-bundle";
 import { ownBrowsersAsked } from "./browser-engines";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
-import { style } from "./page-style";
+import { drawnBox, style } from "./page-style";
 import { setDefaultTimeout, test } from "./renderer-crash";
 
 // The app's bundle is built in beforeAll, and a browser is started per test.
@@ -151,8 +151,7 @@ const view = (page: Page) =>
 
 /** The pointer over the list, where a wheel or a trackpad scrolls it. */
 async function overList(page: Page) {
-  const box = await page.locator(".rail-list").boundingBox();
-  if (!box) throw new Error("no list");
+  const box = await drawnBox(page.locator(".rail-list"));
   await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
 }
 
