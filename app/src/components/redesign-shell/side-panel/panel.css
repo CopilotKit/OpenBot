@@ -217,7 +217,11 @@
   outline: 0;
 }
 
-:root[data-redesign] .side-panel-title:focus-visible {
+/*
+ * The title takes focus as the panel lands, for a screen reader; its mark shows only for the
+ * keyboard (`data-input`, lib/input-modality.ts), never for the focus a click or an address gave it.
+ */
+:root[data-redesign][data-input="keyboard"] .side-panel-title:focus-visible {
   outline: none;
   text-decoration: underline;
   text-decoration-color: var(--ring);

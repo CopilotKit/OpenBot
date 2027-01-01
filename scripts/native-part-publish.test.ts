@@ -821,6 +821,7 @@ describe("a runtime's input is the one committed, built green by its workflow on
     expect(liveInput?.run).toBe(step?.run);
     expect(liveInput?.env?.TARGET).toBe("aarch64-apple-darwin");
     expect(JSON.stringify(liveInput?.env ?? {})).not.toContain("vars.");
+    // ci-reads: .github/workflows/**
     for (const file of readdirSync(join(root, ".github/workflows")))
       expect(
         readFileSync(join(root, ".github/workflows", file), "utf8"),

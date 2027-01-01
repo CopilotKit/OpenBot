@@ -310,9 +310,7 @@ test("a link to New routine opens its form over Routines for all Bots, for the B
   await user.click(view.getByRole("link", { name: "Make a routine" }));
   const dialog = await view.findByRole("dialog");
   // The New routine form, with Create and Cancel.
-  expect(
-    within(dialog).getByRole("button", { name: /^Create/ }),
-  ).toBeTruthy();
+  expect(within(dialog).getByRole("button", { name: /^Create/ })).toBeTruthy();
   // Over Routines for all Bots, which the open dialog hides from the reader until it closes.
   expect(
     document.querySelector('#side-panel[data-panel="routines"]'),

@@ -266,6 +266,15 @@
   font-weight: 530;
   color: var(--muted-foreground);
 }
+/*
+ * In a group under a rule, its subhead and its words start at the group's edge, where its rows'
+ * icons and words start, not 10px further in (`.afterList :is(.subhead,.emptyWork,.wCopy)`).
+ */
+:root[data-redesign]
+  .bot-settings-group
+  > :is(.bot-settings-subhead, .bot-settings-copy) {
+  margin-inline: 0;
+}
 :root[data-redesign] .bot-settings-copy {
   margin: 8px 10px 14px;
   font-size: 13.5px;
@@ -310,6 +319,17 @@
   margin-inline: 10px;
   font-size: 13px;
   line-height: 1.5;
+}
+/*
+ * An empty state anywhere in the panel sits inside the column, 10px in as the rows' words are, on
+ * every page (Skills, Memory, Plugins, Notifications and the rest). shadcn's Empty is `w-full`: with
+ * 10px beside it, it ran 20px past the panel's edge (found on the staging walk, 31 Dec 2026).
+ */
+:root[data-redesign] .bot-settings [data-slot="empty"] {
+  box-sizing: border-box;
+  width: auto;
+  max-width: 100%;
+  margin-inline: 10px;
 }
 :root[data-redesign] .bot-settings-section [data-slot="page-section-title"] {
   margin: 0 10px 7px;
@@ -793,14 +813,12 @@
 }
 
 /*
- * Activity's Conversations titles, and its Changes, a group under Conversations whose subhead and
- * rows start where Conversations' do. Last, being the most specific rules that place a row.
+ * Activity's Conversations titles, and its Changes, a group under Conversations whose rows start
+ * where Conversations' do (its subhead keeps every group's edge, above). Last, being the most
+ * specific rules that place a row.
  */
 :root[data-redesign] [data-conversations] .bot-settings-text b {
   font-weight: 560;
-}
-:root[data-redesign] .bot-settings-group[data-changes] > .bot-settings-subhead {
-  margin-inline: 0;
 }
 :root[data-redesign]
   .bot-settings-group[data-changes]
@@ -808,6 +826,22 @@
   > .bot-settings-row {
   width: calc(100% + 20px);
   margin-inline: -10px;
+}
+
+/*
+ * A way this OpenBot doesn't offer (Notifications' Slack, Teams, SMS): still its row, said on it, at
+ * the design's .7 for a row that can't be pressed, and no fill on hover. Last: it is the most
+ * particular of the rows' rules.
+ */
+:root[data-redesign]
+  .bot-settings-group[data-destinations]
+  > .bot-settings-row:disabled {
+  opacity: 0.7;
+}
+:root[data-redesign]
+  .bot-settings-group[data-destinations]
+  > .bot-settings-row:disabled:hover {
+  background: none;
 }
 
 /*

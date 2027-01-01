@@ -247,7 +247,19 @@ function pickers(page: Page) {
             .filter((r) => r !== null)
         : [];
     const model = one("composer-model");
-    const name = model?.querySelector(":scope > span") ?? null;
+    const name =
+      model?.querySelector(":scope > [data-slot=composer-model-name]") ?? null;
+    // Everything drawn beside the name, whatever draws it: an icon, or a provider's logo image.
+    const beside = (el: Element | null) =>
+      el
+        ? [
+            ...el.querySelectorAll(
+              ":scope > :not([data-slot=composer-model-name])",
+            ),
+          ]
+            .map((part) => rect(part))
+            .filter((r) => r !== null)
+        : [];
     const approvals = one("composer-approvals");
     return {
       bot: rect(one("composer-bot")),
@@ -256,7 +268,7 @@ function pickers(page: Page) {
       modelSize: model ? getComputedStyle(model).fontSize : null,
       name: rect(name),
       nameCut: name ? name.scrollWidth > name.clientWidth : null,
-      modelIcons: shownIcons(model),
+      modelIcons: beside(model),
       approvals: rect(approvals),
       approvalsIcons: shownIcons(approvals),
       approvalsWords: approvals

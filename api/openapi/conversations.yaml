@@ -556,7 +556,9 @@ paths:
         added, and without their main chats or the conversations of their
         built-in checks across Bots. Its first page also says how many
         conversations that list holds for each driver (driverCounts),
-        counted before driver narrows it."
+        counted before driver narrows it. On that list driver never leaves out
+        a conversation that waits on the caller (as needsInput finds it),
+        whoever drives it, and each driver's count holds those too."
       security:
         - webSession: []
         - appOAuth:
@@ -641,8 +643,10 @@ paths:
           in: query
           description: >-
             Only the conversations a person drives (person) or a Bot drives
-            (bot), as each one's driver says. Absent, both. A client sends it
-            only where getDeployment says personalOrder.
+            (bot), as each one's driver says. Absent, both. With subthreads
+            true, a conversation that waits on the caller (needsInput) is kept
+            whoever drives it. A client sends it only where getDeployment says
+            personalOrder.
           schema:
             $ref: '#/components/schemas/ConversationDriverFilter'
         - name: withSubthreads
@@ -3893,6 +3897,76 @@ paths:
           $ref: '#/components/responses/ServiceUnavailable'
         default:
           $ref: './common.yaml#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/tasks/{taskId}/redirect:
+    parameters:
+      - $ref: './common.yaml#/components/parameters/OrganizationId'
+      - $ref: '#/components/parameters/TaskId'
+    post:
+      tags:
+        - Tasks
+      operationId: redirectTask
+      summary: Tell a working task something more
+      description: >-
+        Send the caller's own words to a task that is working, without
+        stopping it, as Cursor's follow-up reaches a running agent. The task
+        reads them as the caller's message in its conversation once any turn
+        under way ends, and carries on with them under the same approvals. Its
+        card in the conversation that asked for it says what it was told, and
+        that conversation's Bot is told of it too. Only a task that is working
+        can be redirected (409 otherwise): one waiting on the caller is
+        answered instead, and in a subthread the caller took over they write
+        there themselves. The same Idempotency-Key sends it once. The answer is
+        the task as it stands now.
+      security:
+        - webSession: []
+        - appOAuth:
+            - tasks:write
+        - apiKey: []
+      parameters:
+        - $ref: './common.yaml#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RedirectTaskRequest'
+            examples:
+              direction:
+                value:
+                  text: Check Friday's listings too, not just tonight's.
+      responses:
+        '200':
+          description: The task as it stands now.
+          headers:
+            Cache-Control:
+              $ref: './common.yaml#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TaskResponse'
+              examples:
+                example:
+                  $ref: '#/components/examples/TaskResponseExample'
+        '400':
+          $ref: './common.yaml#/components/responses/InvalidRequest'
+        '401':
+          $ref: './common.yaml#/components/responses/Unauthenticated'
+        '403':
+          $ref: './common.yaml#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/TaskNotFound'
+        '409':
+          $ref: '#/components/responses/TaskConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
+        '500':
+          $ref: './common.yaml#/components/responses/ServerError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+        default:
+          $ref: './common.yaml#/components/responses/UnexpectedError'
   /api/v2/organizations/{organizationId}/transcriptions:
     parameters:
       - $ref: './common.yaml#/components/parameters/OrganizationId'
@@ -4800,6 +4874,17 @@ components:
       properties:
         run:
           $ref: '#/components/schemas/ConversationRun'
+    RedirectTaskRequest:
+      type: object
+      required: [text]
+      additionalProperties: false
+      properties:
+        text:
+          type: string
+          description: What the task is told, in the caller's words.
+          minLength: 1
+          maxLength: 16000
+          pattern: \S
     SendMidTurnMessageRequest:
       type: object
       required: [id, text]
@@ -5528,11 +5613,13 @@ components:
         person:
           type: integer
           minimum: 0
-          description: The conversations a person drives (driver person).
+          description: The conversations a person drives (driver person), and
+            those waiting on the caller whoever drives them.
         bot:
           type: integer
           minimum: 0
-          description: The conversations a Bot drives (driver bot).
+          description: The conversations a Bot drives (driver bot), and those
+            waiting on the caller whoever drives them.
         all:
           type: integer
           minimum: 0

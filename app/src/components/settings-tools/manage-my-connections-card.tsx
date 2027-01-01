@@ -1,3 +1,4 @@
+import { CONNECTORS_PAGE } from "@openbot/shared/connectors-page";
 import { dateTimeFormat, formatDate } from "@openbot/shared/time-text";
 import {
   type Icon,
@@ -379,7 +380,7 @@ function ConnectionsList({
                 description={
                   app.needsReconnect ? (
                     <span className="text-warning">
-                      Reconnect {app.name} in Connectors in the sidebar.
+                      Reconnect {app.name} on {CONNECTORS_PAGE}.
                     </span>
                   ) : onDay(app.connectedAt) ? (
                     `Connected ${onDay(app.connectedAt)}`
@@ -659,7 +660,7 @@ function KeyVerdict({ check }: { check: KeyCheck }) {
     ? `Your key works. ${app.name} answered one read-only call just now.`
     : check.checkedWith === null
       ? `Nothing was called: ${app.name} offers no read-only call to check a key with.`
-      : `Your key didn't pass the check. Reconnect ${app.name} with a new key in Connectors in the sidebar.`;
+      : `Your key didn't pass the check. Reconnect ${app.name} with a new key on ${CONNECTORS_PAGE}.`;
   const last = onDay(check.verifiedAt);
   // The app's row as its own list draws it (`OwnRow`): its mark on a tile, then what the check found.
   return (

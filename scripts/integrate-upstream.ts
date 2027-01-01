@@ -532,6 +532,7 @@ export function verifyCandidateBundle(
     throw new Error(
       `Candidate may only add ${UPSTREAM_RECORD} after the merge`,
     );
+  // ci-reads: none (ls-tree asks a commit for one file it names)
   const entry = git(root, "ls-tree", commit, "--", UPSTREAM_RECORD).split(/\s/);
   if (entry[0] !== "100644" || entry[1] !== "blob")
     throw new Error(`${UPSTREAM_RECORD} must be a regular file`);
