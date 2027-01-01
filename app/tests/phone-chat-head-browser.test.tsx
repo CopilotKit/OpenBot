@@ -309,6 +309,51 @@ describe.skipIf(!asked)("a chat's head on a phone", () => {
         }
       });
 
+  // 380px is the narrowest head with Call alongside the name, and the first at 16px.
+  for (const engine of engines)
+    test(`a two-line Bot name fits beside Call in the app's font at 380px in ${engine}`, async () => {
+      botName = "Engineering Coordinator";
+      const page = await open(engine, "light", 380, CONVERSATION);
+      // The test stylesheet's ./files/ URLs resolve inside /channel/. The fixture serves the
+      // bundled Inter files at /files/. Also exercise this face, alongside the fallback cases above.
+      await page.route("**/channel/files/*.woff2", (route) =>
+        route.continue({
+          url: route.request().url().replace("/channel/files/", "/files/"),
+        }),
+      );
+      await page
+        .getByRole("heading", { name: `Chat with ${botName}` })
+        .waitFor();
+      await styleConversation(page);
+      await page.getByRole("button", { name: "Call", exact: true }).waitFor();
+      expect(
+        await page.evaluate(
+          async () =>
+            (await document.fonts.load('590 16px "Inter Variable"')).length,
+        ),
+      ).toBeGreaterThan(0);
+      await expectSettled(() => headingAsSeen(page, BOT_NAME)).toEqual({
+        text: botName,
+        cut: false,
+        width: expect.any(Number),
+        offScreen: false,
+        overlaps: false,
+        sideways: false,
+        atEdge: true,
+      });
+      await shoot(page, shots, `main-two-lines-380-light-${engine}`);
+      // Chromium can clip the top without adding it to scrollHeight. Check both edges of each line.
+      const lines = await page.locator(BOT_NAME).evaluate((name) => {
+        const box = name.getBoundingClientRect();
+        return [...(name.querySelector("bdi")?.getClientRects() ?? [])].map(
+          (line) => line.top >= box.top && line.bottom <= box.bottom,
+        );
+      });
+      expect(lines).toEqual([true, true]);
+      await page.close();
+      botName = NORMAL;
+    });
+
   for (const engine of engines)
     test(`a truly long name is cut at the end of its room, nothing pushed off, in ${engine}`, async () => {
       botName = LONG;

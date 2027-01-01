@@ -332,11 +332,11 @@
     display: -webkit-box;
     overflow: hidden;
     /*
-     * A line a whole number of pixels tall. Safari floors a fractional line (1.16 x 15px = 17.4px)
-     * inside a clamped box, so the box came out a fraction shorter than its text and clipped the
-     * name's foot (WebKit bug 261463); Chrome keeps the fraction. Rounded up, both draw it the same.
+     * Give the name the same line as a subthread title. At 16px, Inter and some system fonts need
+     * 20px. A 19px line clipped the name even on one line. Round up to whole pixels because Safari
+     * floors a fractional line inside a clamped box (WebKit bug 261463).
      */
-    line-height: round(up, 1.16em, 1px);
+    line-height: round(up, 1.23em, 1px);
     text-align: start;
     white-space: normal;
     text-wrap: balance;
