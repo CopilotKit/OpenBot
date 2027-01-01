@@ -30,6 +30,7 @@ import {
 import { AdminSettingsIndex } from "@/components/settings-frame/admin-index";
 import { GeneralRows } from "@/components/settings-frame/general-rows";
 import { SettingsFrame } from "@/components/settings-frame/settings-frame";
+import { SwitchOrganizationPage } from "@/components/settings-frame/switch-organization-page";
 import { ThemeProvider } from "@/components/theme-provider";
 import { Button } from "@/components/ui/button";
 import { Field, FieldError, FieldLabel } from "@/components/ui/field";
@@ -51,6 +52,7 @@ import { type BotAdminSummary, botAdminKeys } from "@/lib/bot-admin/queries";
 import { deploymentKeys } from "@/lib/deployment/queries";
 import { setCurrentOrganization } from "@/lib/organizations/current";
 import {
+  type OwnOrganizations,
   organizationKeys,
   type ReceivedInvitation,
 } from "@/lib/organizations/queries";
@@ -97,16 +99,34 @@ queryClient.setQueryData(authKeys.currentUser(), {
   email: "avery@northstar.example",
   role: as === "alone" ? "member" : "admin",
 });
+/*
+ * The person's organizations: Northstar, where they're an admin and work to start with, and their
+ * own. The server's list names the one it works in, which a switch changes (below).
+ */
+let workingIn = "default";
+const organizations = () =>
+  as === "personal"
+    ? []
+    : [
+        {
+          id: "default",
+          name: "Northstar",
+          role: "admin",
+          active: workingIn === "default",
+        },
+        {
+          id: "own",
+          name: "Avery's organization",
+          personal: true,
+          role: "owner",
+          active: workingIn === "own",
+        },
+      ];
 queryClient.setQueryData(organizationKeys.mine(), {
-  currentId: "default",
-  organizations:
-    as === "personal"
-      ? []
-      : [
-          { id: "default", name: "Northstar" },
-          { id: "own", name: "Avery's organization", personal: true },
-        ],
-});
+  currentId: workingIn,
+  canCreate: false,
+  organizations: organizations(),
+} as OwnOrganizations);
 
 // Setup: two rows that need setup and say how, one ready. Two to fix.
 const setupRow = (
@@ -191,6 +211,19 @@ window.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
     location.origin,
   );
   if (!url.pathname.startsWith("/api/")) return original(input, init);
+  // Switching organization: the server works in the one asked for, and its list says so.
+  if (url.pathname === "/api/auth/organization/set-active") {
+    const body =
+      input instanceof Request ? await input.text() : String(init?.body ?? "");
+    workingIn = JSON.parse(body).organizationId;
+    return Response.json({});
+  }
+  if (url.pathname === "/api/v2/people/me/organizations")
+    return Response.json({
+      organizations: organizations(),
+      canCreate: false,
+      nextCursor: null,
+    });
   return Response.json({ detail: "Not found." }, { status: 404 });
 }) as typeof fetch;
 
@@ -426,6 +459,7 @@ const router = createRouter({
       page("/settings/vault"),
       page("/settings/organization"),
       page("/settings/usage", UsageWithAction),
+      page("/settings/organizations", SwitchOrganizationPage),
       page("/settings/billing"),
       page("/settings/setup"),
       page("/settings/components-gallery"),
