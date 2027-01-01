@@ -712,7 +712,8 @@ Routines and Goals step aside, since each summary's title opens the same panel o
   on. Something the Bot found opens for you to review, and a task it is working on opens where it
   works. Anything else opens the Bot's Tasks with that task brought forward and its answer open.
 - **Routines** shows up to three of the Bot's routines with when each runs, and **Run now** on one
-  that can start now.
+  that can start now. When OpenBot is [read-only](#while-openbot-is-read-only), you can still read
+  the routine. Pressing **Run now** explains the restriction and leaves the routine alone.
 - **Goals** shows up to two of the Bot's goals, with their numbers and a bar when the Bot has recorded
   them.
 
@@ -1029,7 +1030,8 @@ conversation's or a new subthread's first message, and a message in a group or a
 - If it can't be sent in this conversation, the notice says why and there is no **Try again**. Where
   it helps, it offers **Start a new conversation with** the Bot, which opens a new conversation with
   your message as its first: when the conversation can't take another Bot, when it's gone, or when
-  shared conversations aren't available to you.
+  shared conversations aren't available to you. If OpenBot is [read-only](#while-openbot-is-read-only),
+  the button explains why. Your words stay in the box and no new conversation starts.
 
 Press **Dismiss** (or Escape) to put the notice away. Your words stay in the box.
 
