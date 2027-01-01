@@ -228,7 +228,7 @@ function FixedConnectionRow({
       <ProviderTile provider={providerById(connection.provider)} />
       <ItemContent>
         <ItemTitle>
-          {described?.provider ??
+          {described?.name ??
             (noKey ? "No AI connected yet" : "Not chosen yet")}
         </ItemTitle>
         <ItemDescription>
