@@ -41,12 +41,7 @@ export function SubthreadScopeGallery() {
             onPress: () => setChosen(null),
           }}
         />
-        <ScopeChoices
-          bots={BOTS}
-          order={undefined}
-          chosen={chosen}
-          onPick={setChosen}
-        />
+        <ScopeChoices bots={BOTS} chosen={chosen} onPick={setChosen} />
       </View>
       {/* One Bot shown: its name in the title, and the head of its list. */}
       {one ? (
