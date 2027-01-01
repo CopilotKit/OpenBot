@@ -250,8 +250,7 @@ function withoutLeading(
 ): SavedDraft["segments"] | null {
   const [first, ...rest] = segments;
   if (!words) return segments;
-  if (first?.type !== "text" || !first.text.startsWith(words))
-    return null;
+  if (first?.type !== "text" || !first.text.startsWith(words)) return null;
   const after = first.text.slice(words.length);
   if (after === "") {
     if (rest.length === 0) return [];
