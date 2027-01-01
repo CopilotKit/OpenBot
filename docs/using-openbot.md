@@ -171,7 +171,10 @@ you're looking at, **New Subthread**, **Inbox**, **All routines**, **Explore Bot
 settings**, and that Bot's tasks and routines. Type two characters or more and it finds Bots, your
 conversations (each naming its Bot and where the words were), files in your conversations by name,
 where your OpenBot offers it, and the pages and actions whose name matches. Use the arrow keys and
-Enter, or press a row. **Show more conversations** lists more.
+Enter, or press a row. **Show more conversations** lists more. A conversation found by its first
+message or its last one quotes the words it found ("Research · Last message · …the launch numbers")
+and, where your OpenBot offers it, opens at that message, marked. One found by its name opens as
+usual.
 
 Search looks through everything your sidebar lists (your subthreads, the work your Bots handed out,
 group and shared conversations, and your chat with each Bot), and finds each one by the title the
@@ -181,7 +184,9 @@ has named yet is **New subthread**.
 The filter button beside the search box narrows the conversations, where your OpenBot offers it:
 
 - **All Bots**, or one Bot: only conversations with it.
-- **Led by**: **You** (the default), **Bot** (subthreads a Bot started for you), or **All**.
+- **Led by**: **You** (the default), **Bot** (subthreads a Bot started for you), or **All**. Once
+  you type, the words search every conversation whoever leads it, and no choice is marked; pick one
+  to narrow them.
 - **Unread**, **For review** (waiting on you), **Pinned**, **Shared** (with another person, or with
   more than one Bot) and **Archived**.
 
@@ -789,14 +794,30 @@ started that has nothing in it yet opens as its draft does (see **Start a subthr
   above the message box, never again as a line in the chat.
 - **Follow a piece of work.** The line under the Bot's reply shows both Bots' pictures and the
   work's title, with three dots while it's working; point at it to see who's on it and where it
-  stands. Press the title to open its subthread. Once the work is done or stopped, the line turns
+  stands. Work you stopped reads **Stopped**. Where the Bot said what the work should achieve when it
+  handed it out, a line starting **Goal:** says it. Work OpenBot holds to a limit shows it beside its
+  title, and on that line: **Draft only** work may read and draft, but never sends, shares,
+  publishes or pays, and **Read only** work changes nothing. Press the title to open its subthread. Once the work is done or stopped, the line turns
   quiet and has no menu. When the work made an artifact, the artifact's card shows with the result
   in your chat, as well as in the work's subthread.
+- **Answer a Bot that's driving.** In a subthread the Bot drives, the message box is locked, but you
+  can still answer what it asks: press **Write a reply** on its request above the box, and the box
+  opens for that answer only. Send it, or press Escape to close it and keep what you wrote; the lock
+  comes back, and the Bot keeps driving.
 - **Hand back.** In a subthread you took over, the message box's **+** menu has **Hand back to** the
-  Bot. Say what it should do next if you want to (up to 2,000 characters), and the Bot carries on and
-  reports back in your chat. You can't hand back during a call, while a message of yours is still
+  Bot. The box that opens names the work and the Bot ("Hand back Pricing page draft to Ledger?").
+  Say what it should do next if you want to (up to 2,000 characters), and the Bot carries on and
+  reports back in your chat. Handing back decides nothing: an approval still waits for you, a
+  question stays open, and if the work waits on you at the Bot's computer, who controls the computer
+  stays the same. You can't hand back during a call, while a message of yours is still
   queued (send it or remove it first), or while a message is still sending or a file is still
   uploading. Anything you typed and haven't sent stays in the message box.
+- **Requests above the message box.** When you answer one, the next takes its place, ready for the
+  keyboard; after the last, the keyboard goes back to the message box. Writing "yes" in the message
+  box never allows anything: it's a message to the Bot, and an approval still waiting comes forward
+  above the box for you to decide there. If OpenBot couldn't load the list, it says "Couldn't load
+  all requests", keeps the ones it already had, and offers **Retry**. An answer you give in Inbox
+  closes the same request in the Bot's chat too.
 
 You can also ask a Bot: "take over the pricing subthread" or "hand it back to Ledger and tell it to
 send the draft". The Bot shows who drives the subthread now on a card.
@@ -917,8 +938,14 @@ A Bot can put a question in the conversation: something to approve, a choice, a 
 skill to create. If the question ends before you answer it, its card says **Not answered**, whatever
 Bot asked:
 
-- **The conversation went on without an answer.** The Bot withdrew the question, its turn failed, or
-  someone pressed **Stop**.
+- **The conversation went on without an answer.** You sent something else in that conversation, the
+  Bot withdrew the question, its turn failed, or someone pressed **Stop**. A question closes only
+  when you go on in its own conversation: a routine running there, or another Bot's answer coming
+  back to it, leaves it, and one from another
+  chat, another Bot or a routine waits until you answer it. A question from a job a Bot handed to a
+  helper stays open while you talk about something else in the main chat; allow it later and the
+  helper does it in its own conversation. A closed question leaves everything that lists what waits on you at
+  once, the dock above the message box included.
 - **The Bot didn't take your answer.** You answered, and the Bot turned the answer down.
 
 If the Bot had already stopped waiting when you pressed the button, the card says it couldn't send
@@ -1039,10 +1066,12 @@ choose, the new design starts on Auto and today's design on Simplified. Once you
 keeps your choice on your account, so it's the same on every device. In the new design the button
 is in every message box, on Home, in a conversation and in a new subthread, even where there is
 only one model you can use: it then says **Auto**, and Auto stays on, because there is nothing else
-to pick. A Bot that hands its work out (the General Assistant, unless you set it otherwise) answers
-on its own default, so its box says **Auto** too, held on. On a narrow window, Home's **+** opens it
-under **Model**. A Bot connected from outside
-OpenBot runs its own model, so its box has no model button.
+to pick. A Bot that hands its work out to agents (the General Assistant, unless you set it
+otherwise) takes your choice too: the model you pick is the one it answers you on in its chat and
+its subthreads, and the agents it hands work to keep their own models. With no choice, it answers on
+the model set under how it works, or the Bot's default. On a narrow window, Home's **+** opens it
+under **Model**. A Bot connected from outside OpenBot runs its own model, so its box has no model
+button, unless it hands its work out: OpenBot then answers you for it, on the model you pick.
 
 ## When the model declines to answer
 
@@ -3230,8 +3259,10 @@ To have it work with other Bots, tap **@** in the message box and pick them: the
 do, such as "Work with Sales and Finance", and Send goes to the Bot, which hands the work to them and reports back in
 its chat while you stay there. In a subthread, tagging a Bot adds it. A subthread a Bot started for you shows "Research is driving" in place of the message box; tap **Take over**
 to write in it yourself, and **+**, then **Hand back to Research**, to give it back, with what it should do next if
-you like. Taking over answers nothing: an approval or a question stays open on its own card. When you come back, a
-line marks what's new.
+you like; the sheet names the work and the Bot. Taking over or handing back answers nothing: an approval or a question
+stays open on its own card, and who controls the Bot's computer stays the same. When you come back, a line marks
+what's new. If the list of what a Bot waits on couldn't load, it says so above the message box, keeps what it had,
+and offers **Retry**.
 
 **What a Bot is waiting on you for** sits just above the message box in its chat: a question, an approval, or work
 that paused at its limit. It shows one at a time; tap "2 / 3" to see them all. Answer right there, or tap **Write a

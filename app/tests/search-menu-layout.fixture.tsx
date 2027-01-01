@@ -11,6 +11,7 @@ import { createRoot } from "react-dom/client";
 import { CommandMenu } from "@/components/navigation/command-menu";
 import { HeadSearchButton } from "@/components/navigation/head-search-button";
 import { TooltipProvider } from "@/components/ui/tooltip";
+import type { ConversationMatchedMessage } from "@/lib/api/generated/model";
 import { authKeys } from "@/lib/auth/queries";
 import { deploymentKeys } from "@/lib/deployment/queries";
 import { setCurrentOrganization } from "@/lib/organizations/current";
@@ -42,6 +43,8 @@ queryClient.setQueryData(deploymentKeys.capabilities(), {
   // The new design's server: its list of subthreads, and a search of it (listConversations).
   subthreadList: true,
   subthreadSearch: true,
+  // It names the message a search found (`matchedMessage`).
+  conversationActivityMessageId: true,
 });
 queryClient.setQueryData(authKeys.currentUser(), {
   id: "u1",
@@ -88,9 +91,14 @@ const conversation = (
 });
 type Row = ReturnType<typeof conversation>;
 
+/** The Growth Analyst's last message, where the words "cohort numbers" are and the title is not. */
+const COHORT = "The cohort numbers are in: signups rose 18% the week after.";
+
 const CONVERSATIONS = [
   conversation("c1", "Integration test results", "engineering"),
-  conversation("c2", "Signups after the pricing launch", "growth"),
+  conversation("c2", "Signups after the pricing launch", "growth", {
+    lastMessage: COHORT,
+  }),
   conversation("c3", "Quarterly pipeline review", "sales"),
   conversation("c4", "At-risk accounts", "success"),
   conversation("c5", "West Coast accounts", "sales"),
@@ -109,6 +117,16 @@ const SUBTHREADS = [
     lastMessage: "Which day should I check the venues?",
   }),
   conversation("s-venues", "Compare the venues", "sales", { driver: "bot" }),
+  // Work the Growth Analyst handed out, and a thread its routine began: both its to drive.
+  conversation("s-rename", "Rename the launch planning channel", "growth", {
+    driver: "bot",
+  }),
+  conversation(
+    "s-routine",
+    "E2E routine psct9: summarise yesterday's leads",
+    "growth",
+    { driver: "bot" },
+  ),
 ];
 
 /**
@@ -135,7 +153,9 @@ const sidebarTitle = (row: Row) =>
  * summaries and no subthread; with it the sidebar's list, less the main chats, and with q the main
  * chats too. Words match every word, in the title (the sidebar's, with `subthreads`) or a message.
  */
-function listed(params: URLSearchParams): Row[] {
+function listed(
+  params: URLSearchParams,
+): (Row & { matchedMessage?: ConversationMatchedMessage })[] {
   const sidebar = params.get("subthreads") === "true";
   const q = params.get("q")?.toLowerCase();
   const botId = params.get("botId");
@@ -143,14 +163,32 @@ function listed(params: URLSearchParams): Row[] {
   const rows = sidebar
     ? [...CONVERSATIONS, ...SUBTHREADS, ...(q ? MAIN_CHATS : [])]
     : [...CONVERSATIONS, ...MAIN_CHATS];
-  return rows.filter((row) => {
-    if (botId && !row.agentIds.includes(botId)) return false;
-    if (driver && !row.main && row.driver !== driver) return false;
-    if (!q) return true;
-    const title = sidebar ? sidebarTitle(row) : (row.summary ?? "");
-    const words = [title, row.opening, row.lastMessage].join(" ").toLowerCase();
-    return q.split(/\s+/).every((word) => words.includes(word));
-  });
+  const holds = (text: string | null) =>
+    q
+      ?.split(/\s+/)
+      .every((word) => (text ?? "").toLowerCase().includes(word)) === true;
+  return rows
+    .filter((row) => {
+      if (botId && !row.agentIds.includes(botId)) return false;
+      if (driver && !row.main && row.driver !== driver) return false;
+      if (!q) return true;
+      const title = sidebar ? sidebarTitle(row) : (row.summary ?? "");
+      return holds([title, row.opening, row.lastMessage].join(" "));
+    })
+    .map((row) => {
+      // Found in its last message and not in what it is called: the server names that message.
+      const title = sidebar ? sidebarTitle(row) : (row.summary ?? "");
+      return q && !holds(title) && holds(row.lastMessage) && row.lastMessage
+        ? {
+            ...row,
+            matchedMessage: {
+              id: `m-${row.id}`,
+              text: row.lastMessage,
+              part: "last",
+            },
+          }
+        : row;
+    });
 }
 
 const original = window.fetch.bind(window);

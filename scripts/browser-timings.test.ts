@@ -16,8 +16,12 @@ import {
   JOB_BUDGET_MINUTES,
   LONG_BY_DESIGN,
   longestShardMinutes,
+  lostFromRecord,
   MAX_FILE_MINUTES,
+  REFRESHED,
   recordMinutes,
+  recordsFromRun,
+  refreshedFiles,
 } from "./browser-timings";
 import { browserFilesAt, discoveryLine } from "./browser-files";
 import { browserEngines, WEBKIT_SHARDS } from "./ci-changes";
@@ -79,6 +83,40 @@ describe("refreshing an engine's record from a run", () => {
     expect(() => engineRecord(at, "chromium", 3)).toThrow(
       "not one from each of its 3 shards",
     );
+  });
+
+  test("a refresh names its run and every file it ran; a file lost since fails, one added since waits", () => {
+    const at = downloaded({
+      "browser-timings-chromium-1": { "scripts/browser-timings.ts": 2000 },
+      "browser-timings-chromium-2": { "scripts/ci-changes.ts": 3000 },
+      "browser-timings-webkit-1": { "scripts/browser-timings.ts": 2500 },
+      "browser-timings-webkit-2": { "scripts/ci-changes.ts": 3500 },
+    });
+    const records = new Map(recordsFromRun(at, "53161895038", 2, ROOT));
+    const refreshed = JSON.parse(records.get(REFRESHED) ?? "{}") as {
+      run: string;
+      files: string[];
+    };
+    expect(refreshed).toEqual({
+      run: "53161895038",
+      files: ["scripts/browser-timings.ts", "scripts/ci-changes.ts"],
+    });
+    const chromium = JSON.parse(
+      records.get(browserTimingsFile("chromium")) ?? "{}",
+    ) as { files: Record<string, number> };
+    expect(chromium.files["scripts/ci-changes.ts"]).toBe(3000);
+    // The refresh's own record loses nothing it ran.
+    const record = new Map(
+      Object.entries(chromium.files).map(([file, ms]) => [file, ms / 60000]),
+    );
+    const ran = new Set(refreshed.files);
+    const list = [...refreshed.files, "app/tests/added-since.test.tsx"];
+    expect(lostFromRecord(list, record, ran)).toEqual([]);
+    // A file that run ran, gone from the record since, fails; the one added since waits.
+    record.delete("scripts/ci-changes.ts");
+    expect(lostFromRecord(list, record, ran)).toEqual([
+      "scripts/ci-changes.ts",
+    ]);
   });
 
   test("a run with as many shards as WEBKIT_SHARDS refreshes by default, and one with fewer is refused", () => {
@@ -213,14 +251,26 @@ describe("ci.yml's cross-browser shards", () => {
   });
 
   for (const engine of ENGINES)
-    test(`${engine}'s record names at least nine in ten of the list's files`, () => {
-      // A file the record does not name is cut as the median, so a record that misses many cuts the
-      // shards by guesses and no prediction above holds: on 10 December it missed 99 of 242. Refresh
-      // it from a recent run: bun scripts/browser-timings.ts <run id>.
+    test(`${engine}'s record names every listed file the run it was refreshed from ran`, () => {
+      // A file the record does not name is cut as the median. A file added since the last refresh's
+      // run has had no run to be measured in and waits on the median for the next refresh; one that
+      // run ran was measured, and missing now it was lost. Refresh from a recent run:
+      // bun scripts/browser-timings.ts <run id>. Before, this allowed a tenth of the list missing,
+      // however new: redesign-1.5, whose browser files run in no CI job, went red at 80 of 415.
       const record = recordMinutes(engine, ROOT);
-      const missing = list.filter((file) => !record.has(file));
-      expect(missing.length).toBeLessThanOrEqual(Math.floor(list.length / 10));
+      expect(lostFromRecord(list, record, refreshedFiles(ROOT))).toEqual([]);
     });
+
+  test("the last refresh's run is named, with the files it ran, once a refresh has written it", () => {
+    // Written by every refresh (recordsFromRun); absent only before the first one.
+    if (!existsSync(join(ROOT, REFRESHED))) return;
+    const refreshed = JSON.parse(
+      readFileSync(join(ROOT, REFRESHED), "utf8"),
+    ) as { run: string; files: string[] };
+    expect(refreshed.run).toMatch(/^\d+$/);
+    expect(refreshed.files.length).toBeGreaterThan(100);
+    expect([...refreshed.files].sort()).toEqual(refreshed.files);
+  });
 
   test("the prediction errs long against what CI measured with six shards", () => {
     // Run 48866454335 (11 December), six shards, a long file's tests side by side: WebKit's

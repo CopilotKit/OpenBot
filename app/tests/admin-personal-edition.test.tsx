@@ -4,7 +4,6 @@ import {
   beforeAll,
   beforeEach,
   expect,
-  mock,
   setDefaultTimeout,
   test,
 } from "bun:test";
@@ -30,6 +29,7 @@ import {
 } from "./admin-settings-api";
 import { answerBotsList } from "./bots-api";
 import { MODEL_CATALOGUE_PATH } from "./models-api";
+import { mockModuleForThisFile } from "./module-mock";
 import { CHECK_IN_USAGE_PATH } from "./schedules-api";
 import { settleReactWork } from "./settle-react-work";
 import { vendoredMarkFor } from "./vendored-marks";
@@ -45,7 +45,9 @@ setDefaultTimeout(15_000);
  * The server is faked at the fetch boundary, and every request a page makes is kept, so a page
  * that asked for a closed API fails here the way it would show an error in the product.
  */
-mock.module("@/lib/marks", () => ({ markFor: vendoredMarkFor }));
+await mockModuleForThisFile("@/lib/marks", () => ({
+  markFor: vendoredMarkFor,
+}));
 
 const { Route: PeopleRoute } = await import("@/routes/_authed/admin/people");
 // Admin's Teams: the pages everybody opens at /teams, drawn inside Admin.

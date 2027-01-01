@@ -9,7 +9,8 @@ import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { stylesheet as appStylesheet } from "./page-style";
 import { setDefaultTimeout, test } from "./renderer-crash";
 
-setDefaultTimeout(30_000);
+// It reads a directory tree: 5x its slowest test, at least 15 s, not bun's default 5 s (scripts/test-timeouts.ts).
+setDefaultTimeout(15_000);
 
 /**
  * THE SCREEN BEFORE THE APP: NEVER A BLANK WHITE PAGE.

@@ -41,6 +41,7 @@ import { helperSender } from "@/lib/tasks/opened-by";
 import {
   type BotTask,
   failureSentence,
+  jobStateOf,
   type Reaction,
   reactionsQueryOptions,
   stoppedByOpenBot,
@@ -85,8 +86,32 @@ export type CardState =
  * finished (`stopped`: the step limit, or a Bot that kept repeating) is neither: it waits on a reply.
  */
 export function cardState(
-  task: { status?: TaskStatus; stoppedAt?: string | null } | undefined,
+  task:
+    | {
+        status?: TaskStatus;
+        stoppedAt?: string | null;
+        jobState?: string;
+      }
+    | undefined,
 ): CardState {
+  /*
+   * A server that says the job's state is read by it first: it is the one word for where the job
+   * stands, and says Stopped for the person's own stop. An older server, or a state this app doesn't
+   * know, is read by its status, as before.
+   */
+  switch (jobStateOf(task)) {
+    case "accepted":
+    case "at_work":
+      return "working";
+    case "waiting_for_you":
+      return "needs";
+    case "succeeded":
+      return "done";
+    case "failed":
+      return "failed";
+    case "stopped":
+      return stoppedByYou(task) ? "stopped" : "stopped_short";
+  }
   const status = task?.status;
   if (status === "needs_input") return "needs";
   if (status === "failed") return stoppedByYou(task) ? "stopped" : "failed";

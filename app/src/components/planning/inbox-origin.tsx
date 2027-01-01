@@ -64,6 +64,7 @@ export function InboxOrigin() {
       aria-label={name}
       className="inbox-glyph"
       data-inbox-origin=""
+      data-page-back=""
       onClick={(event) => {
         if (!isPlainClick(event)) return;
         backTo?.(event);

@@ -130,7 +130,7 @@ function finding(overrides: Partial<CheckInItem> = {}): CheckInItem {
     detail: "Dana asked whether Friday's review still stands.",
     status: "open",
     sourceApp: "Gmail",
-    sourceRef: "Re: Friday review",
+    sourceRef: "gmail/search",
     sourceLink: "https://mail.example.test/m/1",
     excerpt: null,
     openedAt: null,
@@ -160,7 +160,7 @@ test("a finding's source row opens its preview with what the Bot read, and its p
   });
   const view = await draw(<Opening id="item-1" />);
 
-  const row = await view.findByRole("button", { name: /Re: Friday review/ });
+  const row = await view.findByRole("button", { name: /Gmail/ });
   expect(row.getAttribute("aria-haspopup")).toBe("dialog");
   fireEvent.click(row);
   const preview = await view.findByRole("dialog", { name: "Gmail preview" });
@@ -195,12 +195,57 @@ test("a finding with nothing quoted opens its source in the app, and one already
       : null,
   );
   const view = await draw(<Opening id="item-1" />);
-  const link = await view.findByRole("link", { name: /Re: Friday review/ });
+  const link = await view.findByRole("link", { name: /Gmail/ });
   expect(link.getAttribute("href")).toBe("https://mail.example.test/m/1");
   expect(link.getAttribute("target")).toBe("_blank");
-  expect(view.queryByRole("button", { name: /Re: Friday review/ })).toBeNull();
+  expect(view.queryByRole("button", { name: /Gmail/ })).toBeNull();
   await settleReactWork();
   expect(sent.filter((call) => call.method === "POST")).toEqual([]);
+});
+
+/*
+ * FOUND ON STAGING (1.5, E2E 297): the source row drew `sourceRef` as its title, and a seeded finding
+ * read "openbot-staging-seed:inbox:open" over "notion". `sourceRef` is what the Bot read it with, never
+ * a name: a real check-in writes the tool's ref, an event's id or a tool's name there
+ * (proactive/engine.ts on the server). Every value below is one a server has written.
+ */
+test("a finding's source row names the app and the site, never what the Bot read it with", async () => {
+  const refs = [
+    "openbot-staging-seed:inbox:open",
+    "gmail/search",
+    "event:check-1",
+    "openbot_read_bot_findings",
+    "composio-notion/notion_fetch",
+  ];
+  const apps: [string | null, string][] = [
+    ["notion", "Notion"],
+    ["composio-googledocs", "Google Docs"],
+    ["Gmail", "Gmail"],
+    [null, "notion.so"],
+  ];
+  for (const sourceRef of refs)
+    for (const [sourceApp, named] of apps) {
+      serving((path) =>
+        path === `${CHECK_IN_ITEMS_PATH}/item-1`
+          ? Response.json({
+              checkInItem: finding({
+                sourceApp,
+                sourceRef,
+                sourceLink: "https://www.notion.so/Launch-email-0001",
+                openedAt: at,
+              }),
+            })
+          : null,
+      );
+      queryClient.clear();
+      const view = await draw(<Opening id="item-1" />);
+      const row = await view.findByRole("link");
+      expect(row.querySelector(".inbox-finding-where b")?.textContent).toBe(
+        named,
+      );
+      expect(row.textContent).not.toContain(sourceRef);
+      view.unmount();
+    }
 });
 
 const BOT = "sheets-desk";

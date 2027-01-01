@@ -63,11 +63,11 @@ import {
   sentUnderOf,
   takeBackDelivered,
 } from "@/components/channels/composer/kept-first-message";
-import { sendBoxAgain } from "@/components/channels/composer/send-on-open";
 import { ModelPicker } from "@/components/channels/composer/model-picker";
 import { StillWorkingError } from "@/components/channels/composer/queue";
 import { conversationQueueKey } from "@/components/channels/composer/queue-store";
 import { conversationDraftKey } from "@/components/channels/composer/saved-draft";
+import { sendBoxAgain } from "@/components/channels/composer/send-on-open";
 import { ConversationIntro } from "@/components/channels/conversation-intro";
 import {
   ConversationView,
@@ -77,6 +77,7 @@ import { LostBotNotice } from "@/components/channels/lost-bot-notice";
 import { ProgressRow } from "@/components/channels/progress-row";
 import { useRequestDock } from "@/components/channels/requests/request-dock";
 import { useRunStatus } from "@/components/channels/run-status";
+import { StartElsewhereButton } from "@/components/channels/start-elsewhere-button";
 import {
   openComposerModelPicker,
   StoppedConnectionNotice,
@@ -92,7 +93,6 @@ import {
   VoiceCallSlot,
 } from "@/components/channels/voice-call-slot";
 import { VoiceCallWidget } from "@/components/channels/voice-call-widget";
-import { StartElsewhereButton } from "@/components/channels/start-elsewhere-button";
 import { HandoffResumeNotice } from "@/components/computer/handoff-resume-notice";
 import { SubthreadFirstView } from "@/components/main-chat/subthread-first-view";
 import { useDockTakeOver } from "@/components/main-chat/use-dock-take-over";
@@ -309,6 +309,7 @@ import { useClearWhenHoldEnds } from "@/lib/held-ends";
 import { writeInMessageBox } from "@/lib/hotkeys/type-to-focus";
 import { stopIfReadOnly } from "@/lib/licence/read-only";
 import { type Failure, failureSaid, loadFailure } from "@/lib/load-failure";
+import { useComputerStepHere } from "@/lib/main-chat/computer-step";
 import { waitingFrom } from "@/lib/main-chat/driver";
 import { useBoxModelControl } from "@/lib/models/model-control";
 import { conversationModelQueryOptions } from "@/lib/models/queries";
@@ -1924,8 +1925,27 @@ export function ChannelChat({
           const delivered =
             stored.messages.some((message) => message.role === "user") ||
             agent.messages.some((message) => message.role === "user");
-          if (putBackFirstMessage(channel.id, delivered))
-            setComposerOpenings((count) => count + 1);
+          /*
+           * Never one a page still open is sending: a tab closed in the middle leaves it to the next
+           * page, another tab still sending keeps it. One this page waited on is decided on the
+           * thread read again, as the one read here is older than its page going.
+           */
+          const still = () => current;
+          const readAgain = async () => {
+            const again = await readThreadMessages(
+              channel.threadId,
+              runtimeAgentId,
+            );
+            return again.availability === "ready" ? again.messages : null;
+          };
+          void putBackFirstMessage(
+            channel.id,
+            delivered,
+            still,
+            readAgain,
+          ).then((putBack) => {
+            if (putBack && still()) setComposerOpenings((count) => count + 1);
+          });
           /*
            * AND ANY MESSAGE AN EARLIER PAGE DREW AS SENT AND WAS GONE BEFORE IT LEFT (`keepUnsent`):
            * back in the box, said as not sent, unless the thread has it: the message under its own
@@ -1935,17 +1955,25 @@ export function ChannelChat({
             [...stored.messages, ...agent.messages].map(({ id }) => id),
           );
           // What a failed send put in the box while its page went away, when the server had the
-          // message after all: out of the box again, by its id (`takeBackDelivered`).
-          if (takeBackDelivered(channel.id, inThread))
-            setComposerOpenings((count) => count + 1);
-          const unsent = putBackUnsent(channel.id, inThread);
-          if (unsent?.said === "put back")
-            setComposerOpenings((count) => count + 1);
-          if (unsent !== null && turnsRef.current === 0) {
-            // Try again sends it under the id it first went under (`sendUnsentAgain`).
-            setUnsentTurn(unsent.id);
-            setRunError((shown) => shown ?? { message: NOT_SENT });
-          }
+          // message after all: out of the box again, by its id (`takeBackDelivered`). Never while
+          // the page that put it there is still open, as above.
+          void takeBackDelivered(channel.id, inThread, still, readAgain).then(
+            (changed) => {
+              if (changed && still()) setComposerOpenings((count) => count + 1);
+            },
+          );
+          void putBackUnsent(channel.id, inThread, still, readAgain).then(
+            (unsent) => {
+              if (unsent === null || !still()) return;
+              if (unsent.said === "put back")
+                setComposerOpenings((count) => count + 1);
+              if (turnsRef.current === 0) {
+                // Try again sends it under the id it first went under (`sendUnsentAgain`).
+                setUnsentTurn(unsent.id);
+                setRunError((shown) => shown ?? { message: NOT_SENT });
+              }
+            },
+          );
         }
       } finally {
         // Cleared on failure too: placeholders over an empty transcript promise messages that are
@@ -2591,13 +2619,9 @@ export function ChannelChat({
    * The model this conversation's Bot answers on. Only a Bot that runs inside OpenBot uses OpenBot's
    * model, so only it gets a picker; a Bot on its own framework picks its own model.
    */
-  /*
-   * Not a Bot that hands work out either (while that is offered at all): it answers on its own
-   * model.
-   */
   // This conversation's list: only what its Bot allows, where Bot Admin narrows it. The box's control
-  // is the one rule every box shares (`useBoxModelControl`): in the new design a Bot that hands work
-  // out says Auto, held on.
+  // is the one rule every box shares (`useBoxModelControl`): a Bot that hands work out takes the pick
+  // for its own turn, as any Bot inside OpenBot does.
   const modelControl = useBoxModelControl(botProfile, {
     conversationId: channel.id,
   });
@@ -3228,7 +3252,15 @@ export function ChannelChat({
   const recordActivity = useMutation(recordChannelActivityMutationOptions());
   const selfReportedBotActivity = useRef<ChannelActivitySignature | null>(null);
 
-  const report = (text: string, agentId: string | null) => {
+  // Whether the server keeps which message each line is, so a search that finds it opens there.
+  const namesActivityMessage =
+    capabilities?.conversationActivityMessageId === true;
+  const report = (
+    text: string,
+    agentId: string | null,
+    /** The message said, as the conversation's messages name it. */
+    messageId?: string,
+  ) => {
     const trimmed = text.trim();
     if (!trimmed) return;
     const at = new Date().toISOString();
@@ -3240,6 +3272,7 @@ export function ChannelChat({
       at,
       channelId: channel.id,
       text: trimmed,
+      ...(messageId && namesActivityMessage ? { messageId } : {}),
     });
   };
   const reportRef = useRef(report);
@@ -3353,7 +3386,7 @@ export function ChannelChat({
       if (now && now.text !== reported) {
         reported = now.text;
         reportedReply.current = now.id;
-        reportRef.current(now.text, runtimeAgentId);
+        reportRef.current(now.text, runtimeAgentId, now.messageId);
       }
       if (read === null) {
         last = null;
@@ -3404,7 +3437,7 @@ export function ChannelChat({
     );
     if (!reply || reply.id === reportedReply.current) return;
     reportedReply.current = reply.id;
-    reportRef.current(reply.text, runtimeAgentId);
+    reportRef.current(reply.text, runtimeAgentId, reply.messageId);
   };
 
   /**
@@ -3558,7 +3591,7 @@ export function ChannelChat({
     target.addMessage(turnMessage);
     // The agent draws it from here on (`outgoing`).
     setOutgoing((drawn) => (drawn?.id === turnMessage.id ? null : drawn));
-    report(trimmed || describeAttachments(attachments), null);
+    report(trimmed || describeAttachments(attachments), null, turnMessage.id);
 
     // Providers reject later turns if prior tool calls have no result; repair before sending.
     const repaired = repairUnansweredToolCalls(
@@ -4333,7 +4366,11 @@ export function ChannelChat({
           assistantMessagesBeforeRun.current,
           authoredComponents(),
         );
-        reportRef.current(reply || (drawn?.text ?? ""), runtimeAgentId);
+        reportRef.current(
+          reply || (drawn?.text ?? ""),
+          runtimeAgentId,
+          drawn?.messageId,
+        );
       }
       return reply;
     }, noLongerOutgoing);
@@ -4786,7 +4823,7 @@ export function ChannelChat({
         );
         if (!reply || reply.id === reportedReply.current) return;
         reportedReply.current = reply.id;
-        reportRef.current(reply.text, runtimeAgentId);
+        reportRef.current(reply.text, runtimeAgentId, reply.messageId);
       },
     });
     return () => subscription?.unsubscribe();
@@ -5445,6 +5482,11 @@ export function ChannelChat({
       : null;
   // The screen's canvas, when it has one: the Bot's analysis drawn beside the conversation.
   const canvas = useContext(CanvasContext);
+  // A subthread's work waiting on the person at its Bot's computer (`useComputerStepHere`).
+  const computerStepHere = useComputerStepHere(
+    channel.originConversationId ? channel.agentIds[0] : undefined,
+    transcript,
+  );
   /*
    * A Bot's main chat or one of its subthreads, in the redesign: what it leaves out, its unread line,
    * the stack above the box and, in a subthread its Bot drives, the bar in place of the box. Nothing
@@ -5463,6 +5505,10 @@ export function ChannelChat({
         : { kind: "none" },
     // Review brings the waiting request forward in the dock, where it is decided.
     ...(requestDock.on ? { onReview: requestDock.review } : {}),
+    // A reply to one request is open: the box is that reply's, even where the Bot drives (R58).
+    replying: dockReply !== null,
+    // The work waits on the person at its Bot's computer: Hand back leaves that alone, and says so (R60).
+    computerStep: computerStepHere,
     inCall: call.active,
   });
   const sendFromMainChat = useMainChatSend();
@@ -5486,12 +5532,13 @@ export function ChannelChat({
    * headed by the finding all the same, from its task's own link to it, never by a new subthread's
    * starter (`FindingHead`). Found on staging (1.5, E2E 277).
    */
-  const findingHead = useFindingHead(
+  const finding = useFindingHead(
     channel.id,
     transcript,
     redesign && chatPlace?.kind === "subthread",
     historyLoading,
   );
+  const findingHead = finding.head;
   const introduces =
     findingHead === null && (head === "bot-intro" || head === "bot-first-view");
   // A new subthread's first view opens the Bot's pages in the side panel, where the new design has one.
@@ -5840,6 +5887,8 @@ export function ChannelChat({
                  * it — and they are independent, so neither is an `else` for the other.
                  */
                 <>
+                  {/* A finding's task that couldn't finish, with Try again, read from the task itself. */}
+                  {finding.failure}
                   {/*
                    * The new design says a paused Bot here, first in the notice zone, with Resume;
                    * the old one has its banner under the header (channel route).
@@ -5978,6 +6027,8 @@ export function ChannelChat({
                     return;
                   }
                   mainChat.onSent?.();
+                  // An approval still waiting comes forward in the dock: a "yes" here grants nothing.
+                  requestDock.messageSent();
                   // In a subthread, tagged Bots join this one. In a main chat they go on to its Bot,
                   // sent below as any message is, which works with them and reports back here. Under
                   // Try again's id when it is Try again (`sendAgainAs`); `say` takes it otherwise.

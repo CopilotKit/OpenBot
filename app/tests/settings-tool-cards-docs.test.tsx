@@ -11,7 +11,8 @@ import { setDefaultTimeout, test } from "./renderer-crash";
 import { screenLinkLooks } from "./screen-link-style";
 import ANSWERS from "./settings-tool-cards-docs.answers.json";
 
-setDefaultTimeout(30_000);
+// It reads a directory tree: 5x its slowest test, at least 15 s, not bun's default 5 s (scripts/test-timeouts.ts).
+setDefaultTimeout(15_000);
 
 /**
  * The card `search_openbot_docs` draws in a conversation, in a real browser: the passages OpenBot's
