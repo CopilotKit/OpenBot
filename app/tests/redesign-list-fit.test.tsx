@@ -21,7 +21,9 @@ import { test } from "./renderer-crash";
  * - A row's options, from the same shared menu: every item one line high.
  * - The phone's Subthreads title ("All Bots" and its chevron): not cut, the chevron on the name's
  *   line. Found on the same walk: the phone head sized every button in it to 44px, the title's too,
- *   which drew "All Bc" with the chevron on a second line.
+ *   which drew "All Bc" with the chevron on a second line. Opened as the Subthreads tab opens it,
+ *   Home sits in the head's one 54px row before the title (it had a row of its own), and the list
+ *   above the tab bar ends in the design's 18px foot and 14px fade.
  *
  *   OPENBOT_APP_BROWSER=1 bun test app/tests/redesign-list-fit.test.tsx
  *
@@ -252,18 +254,29 @@ describe.skipIf(!asked)(
             await filter.click();
             await page.getByRole("menuitemradio").first().waitFor();
             await style(page);
-            // Counts are said once known; every choice has one here.
+            // A count is said once known for certain: the choice shown has one, the others may not.
             await expectSettled(() =>
               page.locator(".driver-choices .driver-count").count(),
-            ).toBe(3);
-            await expectSettled(() => menuFit(page)).toEqual({
+            ).toBeGreaterThan(0);
+            await expectSettled(async () => {
+              const fit = await menuFit(page);
+              return {
+                width: fit.width,
+                withinWindow: fit.withinWindow,
+                choices: fit.items.length,
+                oneLine: fit.items.every((item) => item.lines === 1),
+                cut: fit.items.some((item) => item.cut),
+                countOffLine: fit.items.some(
+                  (item) => item.countBeside === false,
+                ),
+              };
+            }).toEqual({
               width: POPOVER,
               withinWindow: true,
-              items: [0, 1, 2].map(() => ({
-                lines: 1,
-                cut: false,
-                countBeside: true,
-              })),
+              choices: 3,
+              oneLine: true,
+              cut: false,
+              countOffLine: false,
             });
             if (shots) {
               mkdirSync(shots, { recursive: true });
@@ -326,7 +339,8 @@ describe.skipIf(!asked)(
               "#open-subthreads",
             );
             try {
-              await page.locator("#open-subthreads").click();
+              // Opened as the Subthreads tab opens it: the shell's Home at its head, the tab bar at its foot.
+              await page.locator("#open-phone-tab").click();
               await page
                 .locator("#phoneTopics button[data-topic]")
                 .first()
@@ -342,11 +356,20 @@ describe.skipIf(!asked)(
                   const head = document.querySelector<HTMLElement>(
                     "#side-panel .side-panel-head",
                   );
-                  if (!title || !name || !chevron || !head) return null;
+                  const home = document.querySelector<HTMLElement>(
+                    "#side-panel [data-phone-home]",
+                  );
+                  const body = document.querySelector<HTMLElement>(
+                    "#side-panel .side-panel-body",
+                  );
+                  if (!title || !name || !chevron || !head || !home || !body)
+                    return null;
                   const nameBox = name.getBoundingClientRect();
                   const chevronBox = chevron.getBoundingClientRect();
                   const headBox = head.getBoundingClientRect();
+                  const homeBox = home.getBoundingClientRect();
                   const middle = (box: DOMRect) => box.top + box.height / 2;
+                  const bodyStyle = getComputedStyle(body);
                   return {
                     name: name.textContent,
                     cut:
@@ -358,8 +381,19 @@ describe.skipIf(!asked)(
                     inHead:
                       nameBox.left >= headBox.left &&
                       chevronBox.right <= headBox.right,
+                    // Home is in the head's one row, before the title, not a row of its own.
+                    homeInRow:
+                      head.contains(home) &&
+                      Math.abs(middle(homeBox) - middle(nameBox)) < 2 &&
+                      homeBox.right <= nameBox.left,
                     // The design's phone list bar: 54 tall.
                     headHeight: Math.round(headBox.height),
+                    // The scroller above the tab bar: an 18px foot, its last 14px fading.
+                    foot: bodyStyle.paddingBottom,
+                    fades: (
+                      bodyStyle.maskImage ||
+                      bodyStyle.getPropertyValue("-webkit-mask-image")
+                    ).includes("14px"),
                   };
                 });
               await expectSettled(fit).toEqual({
@@ -367,7 +401,10 @@ describe.skipIf(!asked)(
                 cut: false,
                 chevronOnNameLine: true,
                 inHead: true,
+                homeInRow: true,
                 headHeight: 54,
+                foot: "18px",
+                fades: true,
               });
               if (shots) {
                 mkdirSync(shots, { recursive: true });

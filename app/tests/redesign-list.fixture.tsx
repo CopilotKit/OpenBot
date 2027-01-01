@@ -6,6 +6,8 @@ import {
   RouterProvider,
 } from "@tanstack/react-router";
 import { createRoot } from "react-dom/client";
+import { IconHome } from "@/components/icons";
+import { PhoneTabBar } from "@/components/redesign-phone/tab-bar";
 import { RedesignFrame, swipeToPin } from "@/components/redesign-shell/frame";
 import { useOpenPhoneList } from "@/components/redesign-shell/side-panel/phone-list";
 import type { WrapRow } from "@/components/redesign-shell/subthread-list/row";
@@ -459,6 +461,28 @@ function PhonePage() {
         type="button"
       >
         Subthreads, as the phone shell opens them
+      </button>
+      <button
+        id="open-phone-tab"
+        onClick={() =>
+          openPhoneList("chats", {
+            // The phone shell's head and foot: its Home button and the tab bar.
+            phoneHeader: (
+              <button
+                aria-label="Home"
+                className="phone-home"
+                data-phone-home=""
+                type="button"
+              >
+                <IconHome aria-hidden="true" />
+              </button>
+            ),
+            phoneFooter: <PhoneTabBar current="subthreads" onTab={() => {}} />,
+          })
+        }
+        type="button"
+      >
+        Subthreads, from the phone's tab bar
       </button>
     </main>
   );

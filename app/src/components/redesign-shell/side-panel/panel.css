@@ -319,12 +319,17 @@
   letter-spacing: -0.03em;
 }
 
-/* The phone's two lists, Subthreads and Bots: the design's shorter bar and larger title. */
+/*
+ * The phone's two lists, Subthreads and Bots: the design's one 54px bar (Home or Back, the title, its
+ * controls), below the phone's own top area, and the larger title.
+ */
 :root[data-redesign]
   .side-panel[data-phone]:is([data-panel="chats"], [data-panel="bots"])
   .side-panel-head {
+  box-sizing: content-box;
   height: 54px;
   min-height: 54px;
+  padding-top: var(--phone-top-area, 0px);
   padding-inline: 4px 8px;
 }
 
