@@ -1,6 +1,5 @@
 import { createFileRoute, Outlet } from "@tanstack/react-router";
 import { AdminSidebar } from "@/components/admin/admin-sidebar";
-import "@/components/admin/admin-danger.css";
 import { ConfigurationFrame } from "@/components/layout/configuration-frame";
 import { SettingsFrame } from "@/components/settings-frame/settings-frame";
 import { BotListScopeProvider } from "@/lib/agents/list-scope";

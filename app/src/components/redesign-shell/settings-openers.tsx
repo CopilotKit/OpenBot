@@ -32,8 +32,7 @@ const BILLING = SETTINGS_SECTIONS.find((section) => section.id === "billing");
 export function useBillingAddress(): string {
   const router = useRouter();
   return (
-    (BILLING &&
-      sectionAddress(BILLING, (path) => routeExists(router, path))) ??
+    (BILLING && sectionAddress(BILLING, (path) => routeExists(router, path))) ??
     PLAN_PAGE
   );
 }

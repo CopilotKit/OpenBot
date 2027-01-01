@@ -19,12 +19,20 @@
   color: var(--background);
 }
 
-:root[data-redesign] [data-admin-pages] [data-slot="button"].text-destructive:hover {
-  background-color: color-mix(in oklab, var(--page-danger) 88%, var(--foreground));
+:root[data-redesign]
+  [data-admin-pages]
+  [data-slot="button"].text-destructive:hover {
+  background-color: color-mix(
+    in oklab,
+    var(--page-danger) 88%,
+    var(--foreground)
+  );
 }
 
 /* What went wrong, said on the page: the words and the edge of the box they sit in. */
-:root[data-redesign] [data-admin-pages] :not([data-slot="button"]).text-destructive {
+:root[data-redesign]
+  [data-admin-pages]
+  :not([data-slot="button"]).text-destructive {
   color: var(--page-danger);
 }
 

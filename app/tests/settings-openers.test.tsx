@@ -16,7 +16,10 @@ import {
   BillingEntry,
   HiddenRailOpeners,
 } from "@/components/redesign-shell/settings-openers";
-import { ShellProvider, useShell } from "@/components/redesign-shell/shell-state";
+import {
+  ShellProvider,
+  useShell,
+} from "@/components/redesign-shell/shell-state";
 import { followHistory, goBackToApp } from "@/lib/history-trail";
 import { settleReactWork } from "./settle-react-work";
 

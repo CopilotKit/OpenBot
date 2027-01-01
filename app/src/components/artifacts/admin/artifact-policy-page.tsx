@@ -48,7 +48,6 @@ import {
 } from "@/lib/artifacts/sharing/queries";
 import { useRedesign } from "@/lib/deployment/queries";
 import { failureSaid, loadFailure } from "@/lib/load-failure";
-import { cn } from "@/lib/utils";
 import { queryClient } from "@/query-client";
 
 const TITLE = "Artifacts";
@@ -437,25 +436,16 @@ export function guardedOf(path: string): Guarded | null {
   return null;
 }
 
-/** The settings page's danger colours in the new design, beside today's `destructive`. */
-const PAGE_DANGER_BUTTON = "border-page-danger bg-page-danger text-background";
-const PAGE_DANGER_TEXT = "text-page-danger";
-
 /** Policy loaded, or what a page says instead while it isn't. */
 function usePolicy() {
   return useQuery(artifactPolicyQueryOptions());
 }
 
+// Errors and the turn-off button are today's `destructive`: on Admin's pages in the new design they
+// take the settings page's danger colour from one rule (admin-danger.css).
 function PolicyUnread({ error }: { error: unknown }) {
-  const redesign = useRedesign();
   return (
-    <p
-      className={cn(
-        "mt-4 text-sm",
-        redesign ? PAGE_DANGER_TEXT : "text-destructive",
-      )}
-      role="alert"
-    >
+    <p className="mt-4 text-destructive text-sm" role="alert">
       {loadFailure(
         error,
         "Couldn't load the artifact settings. Try again in a moment.",
@@ -492,7 +482,7 @@ export function ArtifactTurnOffPage({ setting }: { setting: Guarded }) {
             {on ? confirm.description : confirm.alreadyOff}
           </p>
           {update.error ? (
-            <p className={cn("mt-4 text-sm", PAGE_DANGER_TEXT)} role="alert">
+            <p className="mt-4 text-destructive text-sm" role="alert">
               {failureSaid(update.error)}
             </p>
           ) : null}
@@ -506,7 +496,6 @@ export function ArtifactTurnOffPage({ setting }: { setting: Guarded }) {
             </Button>
             {on ? (
               <Button
-                className={PAGE_DANGER_BUTTON}
                 disabled={update.isPending}
                 onClick={() =>
                   update.mutate(guardedChange(setting, false), {
@@ -565,7 +554,7 @@ function VersionsForm({ initial }: { initial: number | null }) {
     >
       <RetentionFields choice={choice} />
       {update.error ? (
-        <p className={cn("text-sm", PAGE_DANGER_TEXT)} role="alert">
+        <p className="text-destructive text-sm" role="alert">
           {failureSaid(update.error)}
         </p>
       ) : null}
