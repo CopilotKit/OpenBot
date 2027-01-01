@@ -98,6 +98,8 @@
  *   trial in the web app's words ("212 of 500 Bot runs used", "42% used"), from what the server sent.
  * - retry-wait.ts: shared/retry-wait.ts, word for word, so every retry and poll on the phone waits a
  *   random time drawn as the web app draws it (full, equal or poll jitter), never on a fixed beat.
+ * - search-words.ts: shared/search-words.ts, word for word, so the phone's Inbox search finds a row by its title by the
+ *   rule the web app's search finds it by (trimmed, lower-cased, anywhere in the title), never a matcher of its own.
  * - sign-in-wait.ts: shared/sign-in-wait.ts, word for word, so a sign-in to an AI provider that is waiting for
  *   the person outlasts a dropped connection on the phone as it does in the web app.
  * - transcript-head.ts: shared/transcript-head.ts, word for word, so what heads a conversation (a Bot's first view, its
@@ -162,6 +164,7 @@ export const COPIED = [
   "people-actions.ts",
   "plan-meter-words.ts",
   "retry-wait.ts",
+  "search-words.ts",
   "sign-in-wait.ts",
   "template-skills.ts",
   "transcript-head.ts",
