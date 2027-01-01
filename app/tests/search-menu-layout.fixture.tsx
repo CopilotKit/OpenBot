@@ -64,7 +64,7 @@ const conversation = (
   id: string,
   summary: string | null,
   botId: string,
-  more: { main?: boolean; driver?: "person" | "bot" } = {},
+  more: { main?: boolean; driver?: "person" | "bot"; lastMessage?: string } = {},
 ) => ({
   id,
   name: botNameOf(botId),
@@ -74,7 +74,7 @@ const conversation = (
   lastMessageAt: now,
   summary,
   opening: null,
-  lastMessage: null,
+  lastMessage: more.lastMessage ?? null,
   lastMessageAgentId: null,
   createdAt: now,
   pinned: false,
@@ -100,7 +100,10 @@ const CONVERSATIONS = [
 const SUBTHREADS = [
   conversation("s-canvas", "e2e canvas s9r8b", "engineering"),
   conversation("s-launch", "Write the launch note", "sales"),
-  conversation("s-blank", null, "sales"),
+  // Nobody named it; its Bot's question is its last message, which is never its title.
+  conversation("s-blank", null, "sales", {
+    lastMessage: "Which day should I check the venues?",
+  }),
   conversation("s-venues", "Compare the venues", "sales", { driver: "bot" }),
 ];
 
@@ -114,11 +117,14 @@ const MAIN_CHATS = [
   }),
 ];
 
-/** What the sidebar calls a row, which the server's search of it matches by (shownTitle). */
+/**
+ * What the sidebar calls a row, which the server's search of it matches by: a main chat by its Bot,
+ * any other by its name, else the person's first words, else "New subthread"; never a message.
+ */
 const sidebarTitle = (row: Row) =>
   row.main
     ? `Chat with ${row.name}`
-    : (row.summary ?? row.opening ?? row.lastMessage ?? "");
+    : row.summary || row.opening || "New subthread";
 
 /**
  * The list as the server answers it: without `subthreads` the old roster, main chats under their
