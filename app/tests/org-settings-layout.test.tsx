@@ -380,4 +380,71 @@ describe.skipIf(!asked)("The organization group in the new design", () => {
               await page.close();
             }
           }, 60_000);
+
+  for (const engine of engines)
+    for (const theme of THEMES)
+      test(`the rail's runs ring says the used count in ${engine}, ${theme}`, async () => {
+        const page = await open(
+          SCENES.members,
+          engine,
+          theme,
+          WIDE,
+          READY.members,
+        );
+        try {
+          const count = page.locator(".bot-rail .rail-usage .runs-ring text");
+          await expectSettled(() => count.textContent()).toBe("212");
+          // `#usageShortcut .miniMeter text`: 6.25 of the ring's 20, at 600 (prototype 4918), in
+          // the middle of the ring.
+          const look = await count.evaluate((text) => {
+            const style = getComputedStyle(text);
+            const ring = text.closest("svg")?.getBoundingClientRect();
+            const box = text.getBoundingClientRect();
+            return {
+              fontSize: style.fontSize,
+              fontWeight: style.fontWeight,
+              off: ring
+                ? Math.round(
+                    Math.abs(
+                      box.left + box.width / 2 - (ring.left + ring.width / 2),
+                    ),
+                  )
+                : -1,
+            };
+          });
+          expect(look).toEqual({
+            fontSize: "6.25px",
+            fontWeight: "600",
+            off: 0,
+          });
+          if (shots) {
+            mkdirSync(shots, { recursive: true });
+            await page
+              .locator(".bot-rail .rail-bottom")
+              .screenshot({ path: join(shots, `ring-${engine}-${theme}.png`) });
+          }
+        } finally {
+          await page.close();
+        }
+      }, 60_000);
+
+  for (const engine of engines)
+    test(`the rail's plan entry says no number when the server sends no count in ${engine}`, async () => {
+      const page = await open(
+        `${SCENES.members}?no-runs-count`,
+        engine,
+        "light",
+        WIDE,
+        READY.members,
+      );
+      try {
+        const entry = page.locator(".bot-rail [data-settings-opener=billing]");
+        await expectSettled(() => entry.count()).toBe(1);
+        expect(await entry.locator(".runs-ring").count()).toBe(0);
+        expect(await entry.getAttribute("aria-description")).toBeNull();
+        expect((await entry.textContent())?.trim()).toBe("Billing");
+      } finally {
+        await page.close();
+      }
+    }, 60_000);
 });
