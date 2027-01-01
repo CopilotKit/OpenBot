@@ -39,6 +39,8 @@ export interface Deployment {
   inbox?: boolean;
   /** Whether search and lists can be narrowed on the server: listConversations takes q and botId together, the unread, needsInput, pinned and shared filters and order title-first, and listArtifacts takes botId, a Bot's own artifacts, with each artifact's source naming the message that made it. Absent from a server older than it, which refuses q with botId and lists every artifact for botId. */
   listFilters?: boolean;
+  /** Whether an artifact keeps the drawing it was made from: its source's surfaceId, set by createArtifact and by a Bot's artifact_create, and listArtifacts narrowed by conversationId and surfaceId, so a canvas opens the artifact its drawing became. Absent from a server older than it, which keeps no drawing and lists every artifact for them. */
+  artifactsFromDrawings?: boolean;
   /** Whether searchConversationFiles answers: the files and artifacts of every conversation the caller is in, found by their names. Absent from a server older than it, which doesn't serve it. */
   fileSearch?: boolean;
   /** Whether a list can be changed an entry at a time, every entry not named kept as it is stored: updateTeamModels, updateAppTeamGrants, updateSkillTeamGrants, updateModelAllowlist, updateMcpAllowlist, and routingChanges on updateNotificationSettings. Absent from a server older than it, where an app sends the whole list as it last read it. */

@@ -1200,6 +1200,10 @@ In the new design the canvas opens in the side panel, with two buttons under its
 
 - **Make this an artifact** asks the Bot to keep the answer as an artifact, as the same button under
   a drawn answer does. It's there while you can write in the conversation.
+- **Open artifact** takes its place once the Bot has made that answer into an artifact, and opens
+  the artifact beside the conversation. The Bot tells OpenBot which drawing the artifact came from
+  when it makes it, so the canvas knows. An artifact you can no longer open doesn't count, and
+  **Make this an artifact** comes back.
 - **Show in conversation** takes you to the answer's card in the conversation.
 
 ## Make the canvas wider or narrower
