@@ -1,5 +1,6 @@
 import type { QueryClient } from "@tanstack/react-query";
 import { redesignQueryOptions } from "@/lib/deployment/queries";
+import { rememberedDesign } from "@/lib/deployment/remembered-design";
 import { currentOrganizationId } from "@/lib/organizations/current";
 
 /**
@@ -17,13 +18,47 @@ import { currentOrganizationId } from "@/lib/organizations/current";
  * Closed when unsure, as Bot Admin's offer is (`botAdminOffered`): no organization yet, an older
  * server that says nothing, or a failed read are all no, and today's pages open as they always have.
  * A cached answer is used as it stands, so a second visit asks nothing.
+ *
+ * THE SERVER'S ANSWER, NEVER ONLY THE ONE THIS BROWSER KEPT (lib/deployment/remembered-design.ts):
+ * where a page goes, and whether the Chief of Staff's page may start a look, is decided on what the
+ * server says now. A kept answer not yet read again waits for the server's.
  */
 export async function redesignOffered(
   client: QueryClient | undefined,
 ): Promise<boolean> {
   if (!client || currentOrganizationId() === undefined) return false;
   try {
-    return await client.ensureQueryData(redesignQueryOptions());
+    const options = redesignQueryOptions();
+    const answer = await client.ensureQueryData(options);
+    // Kept from an earlier visit is stamped at 0 (`initialDataUpdatedAt`): not the server's yet.
+    if (client.getQueryState(options.queryKey)?.dataUpdatedAt !== 0)
+      return answer;
+    return await client.fetchQuery(options);
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * WHICH DESIGN TO DRAW, FOR THE SIGNED-IN GATE: the server's answer when it is in, else the one this
+ * browser kept for the person in this organization (lib/deployment/remembered-design.ts), drawn at
+ * once while the server is asked again behind it, as a feature switch service starts from its cached
+ * flags. With nothing kept it waits for the server, as it always did. Never throws: a failed read is no.
+ *
+ * The kept answer is put in the cache here as well as by the read's own `initialData`: the frame's
+ * placeholder may have built the read before the gate knew who is signed in, with nothing in it.
+ */
+export async function redesignToDraw(
+  client: QueryClient | undefined,
+): Promise<boolean> {
+  const organization = currentOrganizationId();
+  if (!client || organization === undefined) return false;
+  try {
+    const options = redesignQueryOptions();
+    const kept = rememberedDesign(organization);
+    if (kept !== undefined && client.getQueryData(options.queryKey) === undefined)
+      client.setQueryData(options.queryKey, kept, { updatedAt: 0 });
+    return await client.ensureQueryData({ ...options, revalidateIfStale: true });
   } catch {
     return false;
   }

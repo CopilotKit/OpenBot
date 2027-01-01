@@ -7,6 +7,7 @@
  */
 
 import { localStore } from "@openbot/shared/browser-storage";
+import { forgetRememberedDesigns } from "@/lib/deployment/remembered-design";
 
 const KEY = "openbot-was-signed-in";
 
@@ -28,8 +29,13 @@ export function rememberSignedIn(): void {
   }
 }
 
-/** Forget it, once nobody is signed in any more. */
+/**
+ * Forget it, once nobody is signed in any more: signing out, a sign-in that ended, an account
+ * deleted, or a page the frame isn't drawn on. And the design answers kept to draw the frame in
+ * (lib/deployment/remembered-design.ts), so the next person here waits for their own.
+ */
 export function forgetSignedIn(): void {
+  forgetRememberedDesigns();
   try {
     localStore().removeItem(KEY);
   } catch {

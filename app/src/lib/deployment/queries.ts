@@ -22,6 +22,10 @@ import {
 } from "@/lib/channels/attachments";
 import { askServedBuild, thisBuild } from "@/lib/chunk-recovery";
 import { ClientError } from "@/lib/client";
+import {
+  rememberDesign,
+  rememberedDesign,
+} from "@/lib/deployment/remembered-design";
 import { desktopShell } from "@/lib/desktop/shell";
 import { inDesktopCookieMode } from "@/lib/desktop/window-sign-in";
 import { noteKindsSent } from "@/lib/live/hinted";
@@ -725,6 +729,11 @@ export function botAdminQueryOptions() {
  * Admin has one: it is the organization's, offered to named organizations first, and can be turned
  * off while the tab stays open. Absent is no: an older server, or a person not offered it, keeps
  * today's design.
+ *
+ * STARTS FROM THE ANSWER THIS BROWSER KEPT for the person in this organization
+ * (lib/deployment/remembered-design.ts), as stale, so it is drawn at once and read again from the
+ * server behind it, as a feature switch service starts from its cached flags. The server's answer
+ * always wins, and is kept for the next visit.
  */
 export function redesignQueryOptions() {
   const organization = currentOrganizationId();
@@ -735,13 +744,21 @@ export function redesignQueryOptions() {
     gcTime: KEPT_WHILE_OPEN,
     refetchOnWindowFocus: true,
     enabled: organization !== undefined,
-    queryFn: async ({ signal }): Promise<boolean> =>
-      (
-        await readDeployment({
-          signal,
-          fallback: "Couldn't load what OpenBot offers you.",
-        })
-      ).redesign === true,
+    initialData: () =>
+      organization === undefined ? undefined : rememberedDesign(organization),
+    // Kept from an earlier visit: read again from the server as soon as anything asks.
+    initialDataUpdatedAt: 0,
+    queryFn: async ({ signal }): Promise<boolean> => {
+      const offered =
+        (
+          await readDeployment({
+            signal,
+            fallback: "Couldn't load what OpenBot offers you.",
+          })
+        ).redesign === true;
+      if (organization !== undefined) rememberDesign(organization, offered);
+      return offered;
+    },
   });
 }
 
@@ -788,8 +805,40 @@ export function useRedesignAnswer(): boolean | undefined {
     client ?? NO_CLIENT,
   );
   if (query.data !== undefined) return query.data;
+  /*
+   * Not in yet: the answer this browser kept, if there is one (lib/deployment/remembered-design.ts).
+   * Before the organization is known, that is the frame's placeholder while the signed-in check runs,
+   * drawn from the last answer kept; once it is known, the one kept for it.
+   */
+  if (client !== undefined) {
+    const remembered = rememberedDesign(currentOrganizationId());
+    if (remembered !== undefined) return remembered;
+  }
   // Asked and not answered yet (its retries after a failure, or waiting for the network): not decided.
   return query.fetchStatus === "idle" ? false : undefined;
+}
+
+/**
+ * WHICH DESIGN A PLACEHOLDER IS DRAWN IN, BEFORE ANY PAGE IS: the server's answer when it is in, else
+ * the one this browser kept for the person (lib/deployment/remembered-design.ts; before the signed-in
+ * check knows who this is, the last one kept), else undefined: draw neither design's frame.
+ *
+ * Unlike `useRedesignAnswer`, not knowing is never "today's design". FOUND ON STAGING BUILD 305, 1 JAN
+ * 2027, with every answer held for 5 s: a returning person in the new design saw today's frame's
+ * placeholder (its Conversations panel, square strip tiles, avatar rows) for the whole wait, because
+ * the placeholder drew today's frame whenever the answer wasn't a yes.
+ */
+export function useDesignToDraw(): boolean | undefined {
+  const client = useContext(QueryClientContext);
+  const options = redesignQueryOptions();
+  const query = useQuery(
+    { ...options, enabled: client !== undefined && options.enabled },
+    client ?? NO_CLIENT,
+  );
+  if (query.data !== undefined) return query.data;
+  return client === undefined
+    ? undefined
+    : rememberedDesign(currentOrganizationId());
 }
 
 /** For a component drawn with no query client around it: it asks nothing. */
