@@ -1344,8 +1344,9 @@ organization's.
 Where your organization has the new design, Settings opens beside the Bot rail with its own list:
 **General**, **Notifications**, **Every Bot** and **Connectors** for you, then, under your
 organization's name, **Organization**, **Billing**, **Usage** and, for an admin, **Admin settings**.
-A section you can't open isn't listed: in the personal edition there's no Organization or Billing,
-and Usage shows only where OpenBot keeps token counts. On a phone, General is the whole list.
+A section you can't open isn't listed: in the personal edition there's no Organization or Billing.
+**Usage** is always there, as every OpenBot counts runs; its **Tokens** row shows only where
+OpenBot keeps token counts. On a phone, General is the whole list.
 **Admin settings** has a search at the top that finds a page by its name or by what it's about:
 "sso" finds Identity providers, "mcp" finds Connectors. **Bots** there shows how many Bots there
 are, **Connectors** how many requests are waiting, and **Setup**, under Controls, how many things
@@ -1426,9 +1427,10 @@ offers **See pricing** instead.
 request or a scheduled task; approvals inside a run don't count again, and days start at midnight
 UTC. Point at a bar, or Tab to the chart and use the arrow keys, Home and End, to read that day's
 count above it. **Runs by Bot** lists each Bot's runs, most first. An owner or an admin sees the
-whole organization's runs, and their own with **Just me**; everyone else sees their own. **Tokens**,
-under the chart, opens how many tokens your Bots used over the last 7, 30 or 90 days or 12 months,
-by Bot or by model, with **Export CSV**.
+whole organization's runs, and their own with **Just me**; everyone else sees their own. Usage is
+there on every OpenBot. **Tokens**, under the chart where OpenBot keeps token counts, opens how many
+tokens your Bots used over the last 7, 30 or 90 days or 12 months, by Bot or by model, with
+**Export CSV**.
 
 In **Admin settings**, **Monthly spend** (under Controls, where Bot admin is on) lists every Bot with
 its estimated spend this month against its limit, and **At limit** on a Bot that can't start anything

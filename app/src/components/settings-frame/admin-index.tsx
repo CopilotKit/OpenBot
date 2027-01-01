@@ -96,9 +96,7 @@ type IndexEntry =
   | (Omit<AdminEntry, "linkOptions"> & { to: string });
 
 const addressOf = (entry: IndexEntry): string =>
-  "to" in entry
-    ? entry.to
-    : ((entry.linkOptions as { to?: string }).to ?? "");
+  "to" in entry ? entry.to : ((entry.linkOptions as { to?: string }).to ?? "");
 
 /**
  * What a row counts at its end, by its key, as the design's rows do: how many Bots there are, how

@@ -11,6 +11,7 @@ import {
 import { useEffect } from "react";
 import { createRoot } from "react-dom/client";
 import type { AdminSection } from "@/components/admin/admin-sections";
+import { NotificationsChecksRows } from "@/components/checks-across-bots/notifications-rows";
 import {
   IconBolt,
   IconBrain,
@@ -58,7 +59,6 @@ import {
   setupKeys,
 } from "@/lib/setup/queries";
 import { queryClient } from "@/query-client";
-import { NotificationsChecksRows } from "@/components/checks-across-bots/notifications-rows";
 import { Route as Help } from "@/routes/_authed/settings/help";
 
 /**

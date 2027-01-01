@@ -28,9 +28,9 @@ export type SettingsSection = {
   admin?: boolean;
   /**
    * What the section's page needs, or it sends you back to General (`sectionShown`): an organization
-   * the person is in (none in the personal edition), or token counts kept by the server.
+   * the person is in (none in the personal edition).
    */
-  needs?: "organization" | "token-usage";
+  needs?: "organization";
 };
 
 /** What decides whether a section is there for this person, as today's Settings sidebar decides it. */
@@ -38,14 +38,13 @@ export type SectionFacts = {
   admin: boolean;
   /** The person is in at least one organization OpenBot lists (never in the personal edition). */
   inOrganization: boolean;
-  /** The server keeps token counts (`tokenUsage` on the deployment). */
-  tokenUsage: boolean;
 };
 
 /**
  * Whether the navigation and General's list show a section: only where its page would open rather
- * than send the person back to General. Organization and Billing need an organization, Usage needs
- * token counts, Admin settings an admin: the same checks as those pages' own (and today's sidebar).
+ * than send the person back to General. Organization and Billing need an organization, Admin settings
+ * an admin: the same checks as those pages' own. Usage is everywhere, as every OpenBot counts runs;
+ * only its Tokens page needs the server's token counts, and its row says so.
  */
 export function sectionShown(
   section: SettingsSection,
@@ -53,7 +52,6 @@ export function sectionShown(
 ): boolean {
   if (section.admin && !facts.admin) return false;
   if (section.needs === "organization") return facts.inOrganization;
-  if (section.needs === "token-usage") return facts.tokenUsage;
   return true;
 }
 
@@ -89,7 +87,6 @@ export const SETTINGS_SECTIONS: readonly SettingsSection[] = [
     title: "Usage",
     to: ["/settings/usage", "/admin/usage"],
     organization: true,
-    needs: "token-usage",
   },
   {
     id: "admin",

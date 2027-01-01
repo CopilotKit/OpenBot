@@ -542,14 +542,14 @@ describe.skipIf(!asked)("Settings in the new design", () => {
   for (const engine of engines)
     for (const size of [WIDE, PHONE])
       test(`no section is offered that would send you back, in ${engine}, ${size.width}px`, async () => {
-        // As today's sidebar: Organization and Billing need an organization (none in the personal
-        // edition), Usage needs token counts, Admin settings an admin. Each page sends anybody else
-        // back to General, so offering it would bounce.
+        // Organization and Billing need an organization (none in the personal edition), Admin
+        // settings an admin: each page sends anybody else back to General, so offering it would
+        // bounce. Usage counts runs on every OpenBot, token counts or not.
         const phone = size.width === PHONE.width;
         const cases: [string, string[]][] = [
           ["", ["organization", "billing", "usage", "admin"]],
           ["personal", ["usage", "admin"]],
-          ["no-tokens", ["organization", "billing", "admin"]],
+          ["no-tokens", ["organization", "billing", "usage", "admin"]],
           ["alone", ["organization", "billing", "usage"]],
         ];
         for (const [as, sections] of cases) {

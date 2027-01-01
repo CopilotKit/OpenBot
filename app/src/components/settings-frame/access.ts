@@ -8,17 +8,15 @@ import type { SectionFacts } from "./places";
 
 /**
  * What decides which Settings sections this person has (`sectionShown`), from what the browser
- * already holds: their role, whether they are in an organization, and whether the server keeps token
- * counts. Until an answer arrives, the section it decides stays out, so nothing shows and then bounces.
+ * already holds: their role, and whether they are in an organization. Until an answer arrives, the
+ * section it decides stays out, so nothing shows and then bounces.
  */
 export function useSectionFacts(): SectionFacts {
   const user = useQuery(currentUserQueryOptions()).data;
-  const capabilities = useQuery(deploymentCapabilitiesQueryOptions()).data;
   const organizations = useQuery(ownOrganizationsQueryOptions()).data;
   return {
     admin: isOrganizationAdmin(user?.role),
     inOrganization: (organizations?.organizations.length ?? 0) > 0,
-    tokenUsage: capabilities?.tokenUsage === true,
   };
 }
 

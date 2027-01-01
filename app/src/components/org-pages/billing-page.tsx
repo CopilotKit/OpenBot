@@ -31,8 +31,8 @@ import {
 import { Separator } from "@/components/ui/separator";
 import { isOrganizationAdmin } from "@/lib/auth/roles";
 import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
-import { addSeatAddress } from "@/lib/organizations/seat";
 import { useOrganizationChoices } from "@/lib/organizations/queries";
+import { addSeatAddress } from "@/lib/organizations/seat";
 import { adminsToAsk, askHref } from "@/lib/plan/people";
 import {
   organizationNeedsCard,
@@ -136,8 +136,6 @@ const money = new Intl.NumberFormat("en-US", {
 function BillHero({ plan }: { plan: PlanStatus }) {
   const capabilities = useQuery(deploymentCapabilitiesQueryOptions()).data;
   const hosted = capabilities?.hostedSignIn === true;
-  // Usage is there only where the server keeps the counts.
-  const usage = capabilities?.tokenUsage === true;
   const price = useSeatPrice(plan);
   const trial = trialCount(plan);
   // Used up, the server sends only the allowance: every ray lit.
@@ -187,11 +185,9 @@ function BillHero({ plan }: { plan: PlanStatus }) {
                 : `${left.toLocaleString()} runs left`
               : planSummary(plan)}
           </span>
-          {usage ? (
-            <Link className="org-link" to="/settings/usage">
-              View usage
-            </Link>
-          ) : null}
+          <Link className="org-link" to="/settings/usage">
+            View usage
+          </Link>
         </div>
       </div>
       <RunGauge share={share} />
@@ -409,8 +405,6 @@ function MemberBilling({
   const ask = adminsToAsk(plan)[0];
   // The design's "Estimate your bill" row, where the server prices the plan for a member too.
   const price = useSeatPrice(plan);
-  const usage =
-    useQuery(deploymentCapabilitiesQueryOptions()).data?.tokenUsage === true;
   return (
     <>
       <PageSection className="mt-6">
@@ -440,27 +434,25 @@ function MemberBilling({
           </Item>
         </PageRows>
       </PageSection>
-      {usage || price ? (
-        <PageSection>
-          <PageRows>
-            {usage ? (
-              <SettingsLinkRow
-                icon={IconAnalytics}
-                link={{ to: "/settings/usage" }}
-                title="Your usage"
-              />
-            ) : null}
-            {usage && price ? <Separator /> : null}
-            {price ? (
+      <PageSection>
+        <PageRows>
+          <SettingsLinkRow
+            icon={IconAnalytics}
+            link={{ to: "/settings/usage" }}
+            title="Your usage"
+          />
+          {price ? (
+            <>
+              <Separator />
               <SettingsLinkRow
                 icon={IconCoins}
                 link={{ to: "/settings/billing/estimate" }}
                 title={estimateTitle(plan)}
               />
-            ) : null}
-          </PageRows>
-        </PageSection>
-      ) : null}
+            </>
+          ) : null}
+        </PageRows>
+      </PageSection>
     </>
   );
 }
