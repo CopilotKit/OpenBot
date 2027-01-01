@@ -767,5 +767,90 @@ describe.skipIf(!asked)("the new design's subthread list", () => {
         await page.close();
       }
     }, 120_000);
+
+    test(`holding a phone's row shows its options under a preview, and only those, in ${engine}`, async () => {
+      const page = await open(
+        engine,
+        "/?frame=phone",
+        "light",
+        390,
+        "#open-phone-rows",
+      );
+      try {
+        await page.locator("#open-phone-rows").click();
+        const panel = page.locator("#side-panel");
+        await panel
+          .locator("#phoneTopics button[data-topic]")
+          .first()
+          .waitFor();
+        await style(page);
+        await still(page);
+        await panel.locator("[data-choose-scope]").click();
+        const atlas = page.locator('[data-bot-choice="bot_atlas"]');
+        await atlas.waitFor();
+        await style(page);
+        await still(page);
+        await atlas.click();
+        const [a, b] = PINS;
+        const row = (id: string | undefined) =>
+          panel.locator(`#phoneTopics button[data-topic][data-ref="${id}"]`);
+        await row(a).waitFor();
+        await style(page);
+        await still(page);
+
+        // The menu key on the first pin: its options, under the subthread and the Bot that owns it.
+        await row(a).focus();
+        await page.keyboard.press("Shift+F10");
+        const sheet = page.locator(".phone-row-preview");
+        await sheet.waitFor();
+        await style(page);
+        await still(page);
+        expect(
+          await sheet
+            .locator("[data-phone-preview-open]")
+            .getAttribute("aria-label"),
+        ).toBe("Open subthread, Atlas subthread 100");
+        expect(
+          await sheet.locator("[data-phone-preview-owner] bdi").textContent(),
+        ).toBe("Atlas");
+        // The row's options, the menu's own list, less Open subthread: the preview is that.
+        expect(
+          await sheet
+            .locator("[data-action]")
+            .evaluateAll((items) =>
+              items.map((item) => item.getAttribute("data-action")),
+            ),
+        ).toEqual(["pin", "rename", "down", "options", "archive", "remove"]);
+        // Only the preview: the row's other menu stays shut.
+        expect(await page.locator(".row-menu").count()).toBe(0);
+        if (shots && engine === "chromium") {
+          mkdirSync(shots, { recursive: true });
+          await page.screenshot({
+            path: join(shots, "list-phone-row-preview-light-390.png"),
+          });
+        }
+
+        // An option does what the menu's does, and the sheet closes.
+        await sheet.locator('[data-action="pin"]').click();
+        await expectSettled(() => writes(page)).toContainEqual({
+          method: "PATCH",
+          path: `/api/v2/organizations/org_acme/conversations/${a}`,
+          body: { pinned: false },
+        });
+        await sheet.waitFor({ state: "detached" });
+
+        // Showing a preview reads nothing; its subthread opens only from it.
+        await row(b).focus();
+        await page.keyboard.press("Shift+F10");
+        await sheet.waitFor();
+        expect(
+          (await writes(page)).filter((write) => write.path.includes(b ?? "")),
+        ).toEqual([]);
+        await sheet.locator("[data-phone-preview-open]").click();
+        await page.waitForURL(`${ORIGIN}/channel/${b}`);
+      } finally {
+        await page.close();
+      }
+    }, 120_000);
   }
 });

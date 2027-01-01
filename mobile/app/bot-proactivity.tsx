@@ -47,12 +47,11 @@ import {
 } from "../src/proactivity";
 import { KINDS, queries } from "../src/queries";
 import { readAgain } from "../src/query-client";
-import { checksWords } from "../src/shared-copy/inbox-words";
 import { useAction } from "../src/use-action";
+import { useChecksWords } from "../src/use-checks-words";
 import { useLoad } from "../src/use-load";
 import { usePendingHides } from "../src/use-pending-hides";
 import { usePull } from "../src/use-pull";
-import { useRedesign } from "../src/use-redesign";
 
 /** How often a Bot with no check yet looks once turned on: the server's own default, once a day. */
 const FIRST_INTERVAL = 1440;
@@ -84,6 +83,7 @@ export default function BotProactivityScreen() {
   const closed = useLoad(queries.closedItems(botId), signedIn);
   const checks = useLoad(queries.proactiveChecks(), signedIn);
   const chiefOfStaff = useLoad(queries.chiefOfStaff(), signedIn);
+  const words = useChecksWords(Boolean(session));
   const coverage = useLoad(
     queries.chiefOfStaffCoverage(),
     signedIn && Boolean(chiefOfStaff.data?.chiefOfStaff),
@@ -91,8 +91,6 @@ export default function BotProactivityScreen() {
   const deployment = useLoad(queries.deployment(), signedIn);
   // What it closed, on the person's own kept clock, named when the phone keeps another.
   const zone = usePersonZone();
-  // Whose schedule it looks on and where it reports, in the words of the design that is on.
-  const words = checksWords(useRedesign(signedIn).on);
   const pull = usePull(
     bot.refresh,
     pause.refresh,
@@ -205,7 +203,7 @@ export default function BotProactivityScreen() {
           <Rows iconless>
             <Row
               title="Proactive"
-              description={proactiveLine(on, follows, interval, words)}
+              description={proactiveLine(on, follows, words, interval)}
               trailing={
                 <Toggle
                   label="Proactive"
@@ -360,7 +358,7 @@ export default function BotProactivityScreen() {
                     closedItem.outcome === "raised" ? IconCheck : IconEyeOff
                   }
                   title={closedItem.item.title}
-                  description={`Your Chief of Staff · ${closedLine(closedItem, new Date(), zone)}`}
+                  description={`${words.closedBy} · ${closedLine(closedItem, new Date(), zone)}`}
                   onPress={
                     closedItem.raisedAsItemId
                       ? () =>

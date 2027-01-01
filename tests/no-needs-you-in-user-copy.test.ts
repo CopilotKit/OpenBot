@@ -49,6 +49,8 @@ export const OLD_DESIGN: Record<string, string> = {
     "the old words both apps show only while the switch is off, the one source of them",
   "mobile/src/shared-copy/old-design-words.ts":
     "the phone's copy of shared/old-design-words.ts, written by scripts/generate-mobile-shared.ts",
+  "mobile/src/old-design-words.ts":
+    "the phone's old names, picked through checksWords(false) only while the switch is off (mobile/tests/inbox-words.test.ts exempts it too)",
   "app/src/components/app-sidebar/chief-of-staff-row.tsx":
     "the old sidebar's Needs you and Chief of Staff rows (app-sidebar's conversations panel); the new design's rail has Inbox",
   "app/src/components/chief-of-staff/tasks-tab.tsx":

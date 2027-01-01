@@ -5,7 +5,6 @@ import { Alert, View } from "react-native";
 import { ME, ORGANIZATION_ID, type Routine } from "../src/api";
 import {
   deleteBot,
-  duplicateBot,
   hideBot,
   pauseBot,
   pinBot,
@@ -74,18 +73,19 @@ import {
   IconUsersGroup,
 } from "../src/icons";
 import { MenuRow } from "../src/menu-row";
+import { duplicateNewBot } from "../src/new-bot-apps";
 import { openConversationWith } from "../src/open-conversation";
 import { followsChiefOfStaff, proactiveLine } from "../src/proactivity";
 import { queries } from "../src/queries";
 import { routineLines } from "../src/routines";
-import { checksWords, listWords } from "../src/shared-copy/inbox-words";
+import { INBOX_WORDS } from "../src/shared-copy/inbox-words";
 import { useAction } from "../src/use-action";
 import { useBotActivity } from "../src/use-bot-activity";
 import { useBotContext } from "../src/use-bot-context";
+import { useChecksWords } from "../src/use-checks-words";
 import { useLoad } from "../src/use-load";
 import { useNewestPages } from "../src/use-newest-pages";
 import { usePull } from "../src/use-pull";
-import { useRedesign } from "../src/use-redesign";
 import { dayHeading, timeOfDay } from "../src/when";
 
 type Showing = "conversations" | "settings";
@@ -116,6 +116,7 @@ export default function BotScreen() {
   // from before them.
   const proactivityPause = useLoad(queries.checkInPause(botId), signedIn);
   const chiefOfStaff = useLoad(queries.chiefOfStaff(), signedIn);
+  const checks = useChecksWords(signedIn);
   // The person's checks, shared with the Proactivity screen, so its row says whether this Bot looks and how often.
   const proactiveChecks = useLoad(
     queries.proactiveChecks(),
@@ -123,10 +124,6 @@ export default function BotScreen() {
   );
   const activity = useBotActivity(botId, signedIn);
   const context = useBotContext(signedIn);
-  // Where things stand, whose schedule it looks on: in the words of the design that is on.
-  const newDesign = useRedesign(signedIn).on;
-  const list = listWords(newDesign);
-  const checks = checksWords(newDesign);
   const published = useLoad(
     queries.botPublication(botId),
     signedIn && !context.personal,
@@ -172,10 +169,7 @@ export default function BotScreen() {
   // Said only where somebody else has a Bots list of their own.
   const onlyYours = context.personal ? "" : " Only your list changes.";
   const doing = activity.data
-    ? activitySummary(
-        activity.data.activity,
-        groupActivity(activity.data, list),
-      )
+    ? activitySummary(activity.data.activity, groupActivity(activity.data))
     : undefined;
 
   async function setPaused(next: boolean) {
@@ -218,7 +212,8 @@ export default function BotScreen() {
   const duplicate = () => {
     if (action.busy) return;
     void action.run("duplicate", async () => {
-      const copy = await duplicateBot(ORGANIZATION_ID, botId);
+      // The copy starts with none of the person's apps (src/new-bot-apps.ts).
+      const copy = await duplicateNewBot(botId);
       router.replace({ pathname: "/bot", params: { botId: copy.bot.id } });
     });
   };
@@ -428,7 +423,7 @@ export default function BotScreen() {
           ) : (
             <View className="gap-6">
               {found?.length ? (
-                <Section title={list.review}>
+                <Section title={INBOX_WORDS.review}>
                   <Rows iconless>
                     {found.map((item) => (
                       <ItemRow
@@ -502,7 +497,7 @@ export default function BotScreen() {
                   {chiefOfStaff.data?.chiefOfStaff?.botId === botId ? (
                     <Row
                       icon={IconHierarchy2}
-                      title="Chief of Staff"
+                      title={checks.title}
                       description="Which Bots it covers, its instructions, and its last look"
                       onPress={() => router.push("/chief-of-staff")}
                     />
@@ -525,10 +520,10 @@ export default function BotScreen() {
                                   proactiveChecks.data,
                                   botId,
                                 ),
+                                checks,
                                 proactiveChecks.data.find(
                                   (check) => check.botId === botId,
                                 )?.intervalMinutes,
-                                checks,
                               )
                             : "What it watches, when it looks, and what it raised"
                       }

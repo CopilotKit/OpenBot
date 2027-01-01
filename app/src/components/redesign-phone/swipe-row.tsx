@@ -555,7 +555,10 @@ export function SwipeRow(props: SwipeRowProps) {
         return;
       const target = event.target as Element;
       if (!body.contains(target)) return;
+      // Heard on the way down: on a phone the preview is the row's menu, so the row's own control
+      // never opens its other one as well.
       event.preventDefault();
+      event.stopPropagation();
       cancel();
       closeShown();
       onPreview(rowTarget(body, target));
@@ -563,7 +566,8 @@ export function SwipeRow(props: SwipeRowProps) {
     [cancel],
   );
 
-  // A phone's long press would open the browser's own menu over the row's.
+  // A phone's long press would open the browser's own menu, or the row's other one, over the
+  // preview: heard on the way down and stopped there.
   const onContextMenu = useCallback(
     (event: ReactMouseEvent<HTMLDivElement>) => {
       const body = content.current;
@@ -571,8 +575,10 @@ export function SwipeRow(props: SwipeRowProps) {
         latest.current.enabled &&
         latest.current.onPreview &&
         body?.contains(event.target as Node)
-      )
+      ) {
         event.preventDefault();
+        event.stopPropagation();
+      }
     },
     [],
   );
@@ -645,8 +651,8 @@ export function SwipeRow(props: SwipeRowProps) {
       data-kind={kind}
       data-enabled={enabled ? "" : undefined}
       onPointerDown={enabled ? onPointerDown : undefined}
-      onKeyDown={enabled ? onKeyDown : undefined}
-      onContextMenu={enabled ? onContextMenu : undefined}
+      onKeyDownCapture={enabled ? onKeyDown : undefined}
+      onContextMenuCapture={enabled ? onContextMenu : undefined}
     >
       {enabled && start ? (
         <button

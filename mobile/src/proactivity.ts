@@ -23,12 +23,11 @@ import type {
   ProactivityLook,
   ProactivityWake,
 } from "./api/generated/model";
-import type { ChecksWords } from "./shared-copy/inbox-words";
+import type { ChecksWords } from "./checks-words";
 import {
   activityLookRun,
   CHIEF_OF_STAFF_DEFAULT,
   CHIEF_OF_STAFF_SCHEDULES,
-  CHIEF_OF_STAFF_WHAT_IT_IS,
   formatDate,
   formatTime,
   lookSentences,
@@ -186,8 +185,8 @@ export function itemOutcome(
       ? { text: "Marked not useful.", done: false }
       : { text: "Hidden. It won't be raised again for 30 days.", done: false };
   if (item.status === "superseded")
-    return { text: "Cleared. This no longer needs you.", done: false };
-  return { text: "This no longer needs you.", done: false };
+    return { text: "Cleared. This is no longer for review.", done: false };
+  return { text: "This is no longer for review.", done: false };
 }
 
 /**
@@ -203,11 +202,13 @@ export function itemConversationToOpen(
   return item.conversationId === here ? null : item.conversationId;
 }
 
-/** Where a covered Bot's items go: the two a person can pick. A route the server names that this app doesn't know is "other". */
+/**
+ * Where a covered Bot's items go: the two a person can pick, in the words of the design they see (./checks-words.ts).
+ * A route the server names that this app doesn't know is "other".
+ */
 export type Route = "reports" | "direct";
-/** The two, in the words of the design that is on (`checksWords`, ./shared-copy/inbox-words.ts). */
 export function routes(
-  words: Pick<ChecksWords, "reportsTo">,
+  words: ChecksWords,
 ): readonly { value: Route; label: string }[] {
   return [
     { value: "reports", label: words.reportsTo },
@@ -217,10 +218,7 @@ export function routes(
 export function routeOf(route: string): Route | "other" {
   return route === "reports" || route === "direct" ? route : "other";
 }
-export function routeLabel(
-  route: string,
-  words: Pick<ChecksWords, "reportsTo">,
-): string {
+export function routeLabel(route: string, words: ChecksWords): string {
   return (
     routes(words).find((each) => each.value === route)?.label ??
     "Set on the web app"
@@ -273,7 +271,10 @@ export function coveredCount(draft: CoverageDraft): number {
  * Who turned proactivity off, as the web app's notice says it: the Chief of Staff doesn't run, and can't be set up,
  * until it is back on. An admin's choice is only said; the person's own has the way back beside it.
  */
-export function offLine(off: ChiefOfStaffOffBy | string): {
+export function offLine(
+  off: ChiefOfStaffOffBy | string,
+  words: ChecksWords,
+): {
   title: string;
   detail: string;
   mine: boolean;
@@ -281,24 +282,15 @@ export function offLine(off: ChiefOfStaffOffBy | string): {
   return off === "admin"
     ? {
         title: "Your admin turned off proactivity for you.",
-        detail: "Your Chief of Staff can't run until they turn it back on.",
+        detail: words.adminOff,
         mine: false,
       }
     : {
         title: "You turned off proactivity.",
-        detail:
-          "Turn it back on in Notifications for your Chief of Staff to run.",
+        detail: words.personOff,
         mine: true,
       };
 }
-
-/**
- * What a Chief of Staff is, said on its page before it is set up and after, as on the web app, with its default
- * timing from the one place every surface reads it (shared/chief-of-staff-schedule.ts, through ./shared-copy).
- */
-export const WHAT_IT_IS = CHIEF_OF_STAFF_WHAT_IT_IS;
-export const WHAT_IT_DOES =
-  "On its schedule it has the Bots it covers look, drops what doesn't need you, and raises the rest in one place. The Bots that report to it look on its schedule, not their own. A Bot that reaches you directly keeps its own schedule and still tells you itself. It never acts for you: anything it suggests asks you first.";
 
 /** How often the Chief of Staff looks, as the web app offers it: the four a check-in's how often has. */
 export const SCHEDULES = CHIEF_OF_STAFF_SCHEDULES;
@@ -366,21 +358,22 @@ export const NEW_BOTS_JOIN = "New Bots you start using join switched on.";
 
 /**
  * A Bot's Proactivity switch, said in the present tense as the web app's tab says it: how often it looks while it is
- * on, on the schedule of the checks across Bots (`words`, the design's) or its own.
+ * on, on the Chief of Staff's schedule or its own.
  */
 export function proactiveLine(
   on: boolean,
   follows: boolean,
-  intervalMinutes: number | undefined,
-  words: Pick<ChecksWords, "looksOnSchedule">,
+  words: ChecksWords,
+  intervalMinutes?: number,
 ): string {
   if (!on) return "Off. It doesn't look until you turn it on.";
+  // On the shared schedule it says what the web app's Proactivity tab says, in either design.
   if (follows) return words.looksOnSchedule;
   const when =
     intervalMinutes === undefined
       ? "on its schedule"
       : scheduleLabel(intervalMinutes).toLowerCase();
-  return `Looks ${when} and tells you when something needs you.`;
+  return `Looks ${when} and tells you when something needs your input.`;
 }
 
 /** What a check watches, as its row says it: its subject, or everything the Bot reads. */

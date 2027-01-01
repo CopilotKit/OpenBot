@@ -29,11 +29,13 @@ import { IconCheck, IconMessages, IconSearch } from "../icons";
 import { KINDS, queries } from "../queries";
 import { readAgain, writePinned } from "../query-client";
 import type { RedesignOffer } from "../redesign";
+import { INBOX_WORDS } from "../shared-copy/inbox-words";
 import { mentionsUnread, unseen } from "../shared-copy/unread";
 import { useLoad } from "../use-load";
 import { useLoadPages } from "../use-load-pages";
 import { useNewestPages } from "../use-newest-pages";
 import { usePull } from "../use-pull";
+import { rowPaint } from "./paint";
 import {
   NoHits,
   type PinDrag,
@@ -64,7 +66,7 @@ type Line =
 
 const TITLES: Record<Group, string> = {
   pinned: "Pinned",
-  review: "For review",
+  review: INBOX_WORDS.review,
   rest: "Subthreads",
 };
 
@@ -342,8 +344,7 @@ export function SubthreadList({
   const paintOf = (row: ListRow): RowPaint | undefined => {
     const bot = row.botId ? byId.get(row.botId) : undefined;
     if (!bot) return undefined;
-    const paint = finishPaint(finishOf(bot).finish, scheme);
-    return { badge: paint.badge, selected: paint.selected };
+    return rowPaint(finishPaint(finishOf(bot).finish, scheme));
   };
 
   const drawRow = (

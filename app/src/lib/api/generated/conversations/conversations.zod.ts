@@ -4944,6 +4944,285 @@ export const ListConversationFilesResponse = zod.object({
 });
 
 /**
+ * Return one page of the files and artifacts, in every conversation the caller is in, whose name holds q, newest first, each with the conversation it is in. A file matches by its name and an artifact by its title, in any case. Each is listed only where listConversationFiles lists it for the caller: in a group conversation everything said there, in any other conversation the caller's own exchanges with its Bots; an artifact only when the caller may open it; never a file still held for a message not yet sent, nor one of another member's private session. A deleted conversation's are not listed. botId narrows the page to the conversations that Bot takes part in, and kind to those kinds. A missing cursor starts at the newest page and nextCursor null ends the list. A cursor belongs to the q, botId and kinds that made it. A client calls it only where getDeployment says fileSearch.
+ * @summary Find files and artifacts across the caller's conversations
+ */
+export const searchConversationFilesPathOrganizationIdMin = 1;
+
+export const SearchConversationFilesParams = zod.object({
+  organizationId: zod
+    .string()
+    .min(searchConversationFilesPathOrganizationIdMin)
+    .describe(
+      "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
+    ),
+});
+
+export const searchConversationFilesQueryQMin = 2;
+export const searchConversationFilesQueryQMax = 200;
+
+export const searchConversationFilesQueryBotIdMin = 1;
+export const searchConversationFilesQueryBotIdMax = 200;
+
+export const searchConversationFilesQueryKindMax = 2;
+
+export const searchConversationFilesQueryLimitDefault = 50;
+export const searchConversationFilesQueryLimitMin = 1;
+export const searchConversationFilesQueryLimitMax = 100;
+
+export const searchConversationFilesQueryCursorMin = 1;
+export const searchConversationFilesQueryCursorMax = 4096;
+
+export const searchConversationFilesQueryCursorRegExp = new RegExp(
+  "^[A-Za-z0-9_-]+$",
+);
+
+export const SearchConversationFilesQueryParams = zod.object({
+  q: zod
+    .string()
+    .min(searchConversationFilesQueryQMin)
+    .max(searchConversationFilesQueryQMax)
+    .describe(
+      "The words to find in a file's name or an artifact's title, as typed: at least two characters.",
+    ),
+  botId: zod
+    .string()
+    .min(searchConversationFilesQueryBotIdMin)
+    .max(searchConversationFilesQueryBotIdMax)
+    .optional()
+    .describe(
+      "Only the files and artifacts of the conversations this Bot takes part in, one-Bot and group alike.",
+    ),
+  kind: zod
+    .array(
+      zod
+        .enum(["file", "artifact"])
+        .describe(
+          "What searchConversationFiles finds. file: a file a person attached or a Bot sent. artifact: an artifact a Bot made in a conversation.",
+        ),
+    )
+    .max(searchConversationFilesQueryKindMax)
+    .optional()
+    .describe("Only items of these kinds. Both when absent."),
+  limit: zod
+    .int()
+    .min(searchConversationFilesQueryLimitMin)
+    .max(searchConversationFilesQueryLimitMax)
+    .default(searchConversationFilesQueryLimitDefault)
+    .describe("Most items in one page."),
+  cursor: zod
+    .string()
+    .min(searchConversationFilesQueryCursorMin)
+    .max(searchConversationFilesQueryCursorMax)
+    .regex(searchConversationFilesQueryCursorRegExp)
+    .optional()
+    .describe(
+      "Opaque continuation from the previous page's nextCursor, bound to the organization and the filters that made it. The server only ever issues cursors written in URL-safe base64 (letters, digits, - and _, no padding) and refuses anything else, so the pattern says so. A cursor that fits the pattern can still be refused: one this list never gave out, or one made for another organization or other filters.",
+    ),
+});
+
+export const searchConversationFilesResponseItemsItemOneFileSizeBytesMin = 0;
+
+export const searchConversationFilesResponseItemsItemOneLinkUrlMax = 4096;
+
+export const searchConversationFilesResponseItemsItemOneLinkCountMin = 1;
+
+export const searchConversationFilesResponseItemsItemOneSourcePageCountMin = 1;
+
+export const searchConversationFilesResponseItemsItemOneSourcePagesItemUrlMax = 4096;
+
+export const searchConversationFilesResponseItemsItemOneSourcePagesMax = 20;
+
+export const searchConversationFilesResponseNextCursorMax = 4096;
+
+export const searchConversationFilesResponseNextCursorRegExp = new RegExp(
+  "^[A-Za-z0-9_-]+$",
+);
+
+export const SearchConversationFilesResponse = zod.object({
+  items: zod
+    .array(
+      zod
+        .object({
+          id: zod
+            .string()
+            .describe(
+              "The item's id, unique among the conversation's items: the attachment's id for a file, the artifact's id for an artifact, the link's own id for a link, the site's own id for a source.",
+            ),
+          kind: zod
+            .string()
+            .describe(
+              "What one of a conversation's items is, as the server answers it (see ConversationFileKind). A later OpenBot may add a kind; skip one you don't know.",
+            ),
+          title: zod
+            .string()
+            .describe(
+              "What to call it in a list: the file's name, the artifact's title, a link's words as its message said them ([words](address)), or the address itself where the message gave only the address, or a source's site (its host).",
+            ),
+          createdAt: zod.iso
+            .datetime({ offset: true })
+            .describe(
+              "When it appeared in the conversation: the message a file was sent with, the artifact made, the link first said, or the newest page a Bot read on a source's site (so a site read again comes back to the top).",
+            ),
+          messageId: zod
+            .string()
+            .nullable()
+            .describe(
+              "The message it appeared in, as listConversationMessages names it, so a client can show it in the transcript. Null where the server doesn't know the message: a client then finds the item in the transcript by its own id (a file's attachment, an artifact's card), or offers only to open it.",
+            ),
+          botId: zod
+            .string()
+            .nullable()
+            .describe(
+              "The Bot whose exchange it belongs to: the Bot that sent the file, made the artifact or said the link, or that the person was talking to. Null where no one Bot is (a group conversation's person's message).",
+            ),
+          file: zod
+            .object({
+              attachmentId: zod
+                .string()
+                .describe("The attachment's id (getAttachment)."),
+              name: zod.string().describe("The file's name."),
+              mimeType: zod
+                .string()
+                .describe("The type OpenBot recognised it as."),
+              sizeBytes: zod
+                .int()
+                .min(
+                  searchConversationFilesResponseItemsItemOneFileSizeBytesMin,
+                ),
+              producer: zod
+                .string()
+                .describe(
+                  "Who put a file in the conversation. person: a person attached it to their message. bot: a Bot sent it. A later OpenBot may add one; show one you don't know as a file in the conversation.",
+                ),
+              url: zod
+                .string()
+                .describe(
+                  "Where the file is read, on this server (getAttachment), the same address the transcript's own tile or card uses.",
+                ),
+            })
+            .optional()
+            .describe("A file a person attached or a Bot sent."),
+          artifact: zod
+            .object({
+              artifactId: zod
+                .string()
+                .describe("The artifact's id (getArtifact)."),
+              kind: zod
+                .string()
+                .describe(
+                  "What an artifact is, as the server answers it (see ArtifactKind). A later OpenBot may add a kind; show one you don't know as a page you can't open here.",
+                ),
+              title: zod
+                .string()
+                .describe("The artifact's title as it stands now."),
+            })
+            .optional()
+            .describe("An artifact a Bot made in the conversation."),
+          link: zod
+            .object({
+              url: zod
+                .string()
+                .max(searchConversationFilesResponseItemsItemOneLinkUrlMax)
+                .describe("The address, as it was said (http or https only)."),
+              host: zod
+                .string()
+                .describe("The address's host, without a leading www."),
+              count: zod
+                .int()
+                .min(searchConversationFilesResponseItemsItemOneLinkCountMin)
+                .describe("How many messages said it."),
+              lastSeenAt: zod.iso
+                .datetime({ offset: true })
+                .describe("When a message last said it."),
+            })
+            .optional()
+            .describe("A web address said in the conversation's messages."),
+          source: zod
+            .object({
+              host: zod
+                .string()
+                .describe("The site's host, without a leading www."),
+              pageCount: zod
+                .int()
+                .min(
+                  searchConversationFilesResponseItemsItemOneSourcePageCountMin,
+                )
+                .describe("How many of the site's pages the Bot read."),
+              pages: zod
+                .array(
+                  zod
+                    .object({
+                      url: zod
+                        .string()
+                        .max(
+                          searchConversationFilesResponseItemsItemOneSourcePagesItemUrlMax,
+                        )
+                        .describe("The page's address (http or https only)."),
+                      title: zod
+                        .string()
+                        .nullable()
+                        .describe(
+                          "The page's title, as the search or fetch answered it, when it did.",
+                        ),
+                      via: zod
+                        .string()
+                        .describe(
+                          "How a Bot came to a page. search: a web search answered with it. fetch: the Bot read the page itself. A later OpenBot may add one; show one you don't know as a page read.",
+                        ),
+                      readAt: zod.iso
+                        .datetime({ offset: true })
+                        .describe("When the Bot read it."),
+                      messageId: zod
+                        .string()
+                        .nullable()
+                        .describe(
+                          "The Bot's message the search or fetch belonged to, when known, so a client can show it in the transcript.",
+                        ),
+                    })
+                    .describe("One page a Bot read."),
+                )
+                .max(searchConversationFilesResponseItemsItemOneSourcePagesMax)
+                .describe(
+                  "The site's pages the Bot read, newest first, at most 20 (pageCount says how many in all).",
+                ),
+            })
+            .optional()
+            .describe(
+              "A website a Bot read in the conversation, with a web search or fetch tool (any provider's: web_search, web_fetch and the rest of shared/research.ts), recorded as the tool answered, the way Claude's \"Used in this session\" lists the sites it searched.",
+            ),
+        })
+        .describe(
+          "One file, artifact, link or source of a conversation. kind says which, and the object of that name says what it is: file for a file, artifact for an artifact, link for a link, source for a website a Bot read.",
+        )
+        .and(
+          zod.object({
+            conversationId: zod
+              .string()
+              .describe("The conversation it is in (getConversation)."),
+            conversationTitle: zod
+              .string()
+              .describe(
+                "What the conversation is called in the caller's list, as listConversations names it.",
+              ),
+          }),
+        )
+        .describe(
+          "One file or artifact searchConversationFiles found, as listConversationFiles lists it in its conversation, with that conversation.",
+        ),
+    )
+    .describe("Newest first."),
+  nextCursor: zod
+    .string()
+    .max(searchConversationFilesResponseNextCursorMax)
+    .regex(searchConversationFilesResponseNextCursorRegExp)
+    .nullable()
+    .describe(
+      "Pass as cursor for the next page. Null ends the list. Written in URL-safe base64, the only form the cursor parameter accepts.",
+    ),
+});
+
+/**
  * Upload one file to send with the caller's next message in the conversation. The file is held until that message is sent, or removed, or a day has passed. Any file can be attached but these, which are refused: an empty file (400); a picture OpenBot can't show: AVIF, BMP, HEIC, HEIF, ICO, JPEG 2000, SVG or TIFF (415); a file named as a picture OpenBot shows (PNG, JPEG, GIF or WebP) or as a PDF that isn't one (415); a file named .docx, .xlsx or .pptx that OpenBot can't open as one, such as an older Office file renamed, one with a password or macros, a template or a slide show (415), or one too large once it's unpacked (413); and a file larger than the deployment's attachmentLimits take for its kind (413). A file no Bot reads, also one some programs call an image, such as a DWG drawing or a Photoshop file, is kept as a download, and a Bot is told its name, type and size; one whose contents are text, such as a DXF drawing, is read as text. A message takes up to 8 files.
  * @summary Attach a file to the next message
  */

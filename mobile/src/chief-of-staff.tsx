@@ -16,16 +16,15 @@ import {
   SCHEDULES,
   scheduleLabel,
   usedLine,
-  WHAT_IT_IS,
 } from "./proactivity";
 import { queries } from "./queries";
-import { checksWords } from "./shared-copy/inbox-words";
 import {
   deviceTimeZone,
   deviceZoneDiffers,
   scheduleChoiceLabel,
   zoneName,
 } from "./shared-copy/tool-name";
+import { useChecksWords } from "./use-checks-words";
 import { useLoad } from "./use-load";
 import { useRedesign } from "./use-redesign";
 
@@ -41,21 +40,25 @@ import { useRedesign } from "./use-redesign";
  */
 export function ChiefOfStaffSection() {
   const { data: state, error } = useLoad(queries.chiefOfStaff());
+  // In the new design it is Checks across Bots, a row of Notifications' own (as the web app's): no heading of its own,
+  // and its name whatever its Bot is called.
+  const redesign = useRedesign().on;
+  const words = useChecksWords();
   if (!state && !error) return null;
   const set = state?.chiefOfStaff;
   const covered = set?.covered ?? 0;
   return (
-    <Section title="Chief of Staff">
+    <Section title={redesign ? undefined : words.title}>
       <Rows>
         <Row
           icon={IconHierarchy2}
-          title={set ? set.name || "Chief of Staff" : "Set up a Chief of Staff"}
+          title={set ? (!redesign && set.name) || words.title : words.setUp}
           description={
             error
               ? error
               : set
                 ? coversLine(covered, set.intervalMinutes)
-                : WHAT_IT_IS
+                : words.whatItIs
           }
           onPress={() => router.push("/chief-of-staff")}
         />
@@ -106,8 +109,9 @@ export function ScheduleRow({
  * The person's own choice has the way back beside it.
  */
 export function ProactivityOffNotice({ off }: { off: string | null }) {
+  const words = useChecksWords();
   if (off === null) return null;
-  const said = offLine(off);
+  const said = offLine(off, words);
   return (
     <View
       accessibilityRole="alert"
@@ -246,7 +250,7 @@ export function CoverageRows({
   onRoute: (bot: ChiefOfStaffCoveredBot, route: "reports" | "direct") => void;
 }) {
   const seeds = useLoad(queries.bots()).data;
-  const words = checksWords(useRedesign().on);
+  const words = useChecksWords();
   return (
     <Rows>
       {bots.flatMap((bot) => {

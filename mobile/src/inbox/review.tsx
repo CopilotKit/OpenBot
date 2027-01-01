@@ -3,6 +3,7 @@ import { View } from "react-native";
 import type { ApprovalInbox, CheckInItem } from "../api";
 import { ItemReview } from "../check-ins";
 import { Text } from "../components";
+import { INBOX_WORDS } from "../shared-copy/inbox-words";
 import {
   type Answering,
   ApprovalCard,
@@ -124,7 +125,7 @@ export function InboxReview({
           className="self-start"
           onPress={later.onPress}
         >
-          {later.saved ? "Bring back" : "Later"}
+          {later.saved ? "Bring back" : INBOX_WORDS.later}
         </Button>
       ) : null}
     </View>

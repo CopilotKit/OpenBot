@@ -20,6 +20,7 @@ export const OLD_CHECKS_WORDS = {
   reportsTo: "Reports to your Chief of Staff",
   notIn: "Your Chief of Staff doesn't hear from it",
   onSchedule: "On your Chief of Staff's schedule",
+  onScheduleInLine: "on your Chief of Staff's schedule",
   checksOnSchedule: "Checks on your Chief of Staff's schedule",
   looksOnSchedule:
     "Looks on your Chief of Staff's schedule and tells you when something needs you.",

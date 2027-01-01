@@ -19,10 +19,6 @@ import {
   taskGroup,
   taskLabel,
 } from "../src/bot-activity";
-import { listWords } from "../src/shared-copy/inbox-words";
-
-const OLD = listWords(false);
-const NEW = listWords(true);
 
 const item = (change: Partial<BotActivityItem>): BotActivityItem => ({
   id: "i1",
@@ -74,19 +70,16 @@ test("a task status the phone doesn't know is not waiting on the person, and has
 });
 
 test("an approval inside a task's conversation is listed once, as the task", () => {
-  const groups = groupActivity(
-    {
-      activity: {
-        ...empty,
-        inProgress: [
-          item({ id: "a1", kind: "approval", channelId: "c1", needsYou: true }),
-          item({ id: "h1", kind: "handoff" }),
-        ],
-      },
-      tasks: [task({ status: "needs_input" })],
+  const groups = groupActivity({
+    activity: {
+      ...empty,
+      inProgress: [
+        item({ id: "a1", kind: "approval", channelId: "c1", needsYou: true }),
+        item({ id: "h1", kind: "handoff" }),
+      ],
     },
-    OLD,
-  );
+    tasks: [task({ status: "needs_input" })],
+  });
   expect(
     groups.map((group) => [group.id, group.entries.map((one) => one.key)]),
   ).toEqual([
@@ -96,33 +89,22 @@ test("an approval inside a task's conversation is listed once, as the task", () 
 });
 
 test("routines recur, other lined-up work is scheduled soonest first, and finished work is done or failed", () => {
-  const groups = groupActivity(
-    {
-      activity: {
-        inProgress: [],
-        scheduled: [
-          item({
-            id: "follow:2",
-            kind: "follow_up",
-            at: "2026-11-22T00:00:00Z",
-          }),
-          item({ id: "routine:r1", kind: "routine" }),
-          item({
-            id: "follow:1",
-            kind: "follow_up",
-            at: "2026-11-21T00:00:00Z",
-          }),
-        ],
-        onDemand: [item({ id: "g1", kind: "responsibility" })],
-        completed: [
-          item({ id: "d1", status: "done" }),
-          item({ id: "f1", status: "failed" }),
-        ],
-      },
-      tasks: [],
+  const groups = groupActivity({
+    activity: {
+      inProgress: [],
+      scheduled: [
+        item({ id: "follow:2", kind: "follow_up", at: "2026-11-22T00:00:00Z" }),
+        item({ id: "routine:r1", kind: "routine" }),
+        item({ id: "follow:1", kind: "follow_up", at: "2026-11-21T00:00:00Z" }),
+      ],
+      onDemand: [item({ id: "g1", kind: "responsibility" })],
+      completed: [
+        item({ id: "d1", status: "done" }),
+        item({ id: "f1", status: "failed" }),
+      ],
     },
-    OLD,
-  );
+    tasks: [],
+  });
   expect(
     groups.map((group) => [group.id, group.entries.map((one) => one.key)]),
   ).toEqual([
@@ -135,16 +117,12 @@ test("routines recur, other lined-up work is scheduled soonest first, and finish
 
 test("an item's line leaves out a kind the phone doesn't know", () => {
   expect(kindLabel("handoff")).toBe("Delegated task");
-  expect(itemLine(item({ detail: "Grace" }), "Yesterday", OLD)).toBe(
+  expect(itemLine(item({ detail: "Grace" }), "Yesterday")).toBe(
     "Delegated task · running · Yesterday · Grace",
   );
-  expect(
-    itemLine(item({ kind: "meeting" as never, needsYou: true }), "", OLD),
-  ).toBe("needs you");
-  // The new design says the Inbox's words: For review over the group, needs your input on the row.
-  expect(
-    itemLine(item({ kind: "meeting" as never, needsYou: true }), "", NEW),
-  ).toBe("needs your input");
+  expect(itemLine(item({ kind: "meeting" as never, needsYou: true }), "")).toBe(
+    "for review",
+  );
   expect(routineIdOf(item({ id: "routine:r9", kind: "routine" }))).toBe("r9");
   expect(routineIdOf(item({ id: "h1" }))).toBeUndefined();
 });
@@ -155,12 +133,12 @@ test("the Activity row counts what the screen lists", () => {
     scheduled: [item({ id: "routine:r1", kind: "routine" })],
   };
   const tasks = [task({})];
-  expect(
-    activitySummary(activity, groupActivity({ activity, tasks }, OLD)),
-  ).toBe("1 in progress · 1 scheduled");
+  expect(activitySummary(activity, groupActivity({ activity, tasks }))).toBe(
+    "1 in progress · 1 scheduled",
+  );
   const done = { ...empty, completed: [item({ status: "done" })] };
   expect(
-    activitySummary(done, groupActivity({ activity: done, tasks: [] }, OLD)),
+    activitySummary(done, groupActivity({ activity: done, tasks: [] })),
   ).toBe("Nothing running or scheduled");
   expect(activitySummary(empty, [])).toBe("No tasks, routines or goals yet");
 });

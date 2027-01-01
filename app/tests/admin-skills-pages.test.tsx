@@ -241,6 +241,37 @@ describe("writing a skill", () => {
   });
 });
 
+describe("typing a skill's command", () => {
+  /*
+   * Lower-cased as typed. Rewriting a controlled field's value put the caret at its end, so a capital
+   * typed in the middle sent the next letter to the end; and an input method's open composition was
+   * rewritten under it. Every field that rewrites text as it is typed has this shape.
+   */
+  test("a capital typed in the middle is lower-cased and the caret stays after it", async () => {
+    const { view } = renderAt("/admin/skills/new");
+    const user = userEvent.setup({ document });
+    const command = (await view.findByLabelText("Command")) as HTMLInputElement;
+    await user.type(command, "standup");
+    await user.type(command, "X", {
+      initialSelectionStart: 5,
+      initialSelectionEnd: 5,
+    });
+    expect(command.value).toBe("standxup");
+    expect(command.selectionStart).toBe(6);
+    expect(command.selectionEnd).toBe(6);
+  });
+
+  test("an input method's composition is left as typed until it ends", async () => {
+    const { view } = renderAt("/admin/skills/new");
+    const command = (await view.findByLabelText("Command")) as HTMLInputElement;
+    fireEvent.compositionStart(command);
+    fireEvent.input(command, { target: { value: "Ka" }, isComposing: true });
+    expect(command.value).toBe("Ka");
+    fireEvent.compositionEnd(command);
+    expect(command.value).toBe("ka");
+  });
+});
+
 describe("choosing a skill's tools", () => {
   test("each app is one row, and its tools are ticked in a dialog", async () => {
     const { view } = renderAt("/admin/skills/new");

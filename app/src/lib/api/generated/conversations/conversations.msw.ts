@@ -38,6 +38,7 @@ import type {
   CreateSubthreadRequest,
   CreatedConversation,
   DecideConversationApprovalRequest,
+  FoundConversationFilePage,
   HandBackConversationRequest,
   MainConversation,
   MarkConversationReadRequest,
@@ -432,6 +433,47 @@ export const getListConversationFilesResponseMock =
           producer: "person",
           url: "/api/v2/organizations/org_example/attachments/8e1a3c5d-7b2f-4a90-8c6e-0d4f2b1a9e37",
         },
+      },
+    ],
+    nextCursor: null,
+  });
+
+export const getSearchConversationFilesResponseMock =
+  (): FoundConversationFilePage => ({
+    items: [
+      {
+        id: "0d6c4a8e-5f21-4b7a-9c3e-2a1f8b6d4e90",
+        kind: "file",
+        title: "Q3 budget.xlsx",
+        createdAt: "2026-12-30T15:02:11.000Z",
+        messageId: null,
+        botId: "research-assistant",
+        file: {
+          attachmentId: "0d6c4a8e-5f21-4b7a-9c3e-2a1f8b6d4e90",
+          name: "Q3 budget.xlsx",
+          mimeType:
+            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+          sizeBytes: 48211,
+          producer: "person",
+          url: "/api/v2/organizations/default/attachments/0d6c4a8e-5f21-4b7a-9c3e-2a1f8b6d4e90",
+        },
+        conversationId: "channel_3b8e",
+        conversationTitle: "Planning the quarter",
+      },
+      {
+        id: "art_7f2c9d1e",
+        kind: "artifact",
+        title: "Budget summary",
+        createdAt: "2026-12-28T10:44:02.000Z",
+        messageId: "msg_5e2a",
+        botId: "research-assistant",
+        artifact: {
+          artifactId: "art_7f2c9d1e",
+          kind: "document",
+          title: "Budget summary",
+        },
+        conversationId: "channel_9a41",
+        conversationTitle: "Finance questions",
       },
     ],
     nextCursor: null,
@@ -1698,6 +1740,32 @@ export const getListConversationFilesMockHandler = (
   );
 };
 
+export const getSearchConversationFilesMockHandler = (
+  overrideResponse?:
+    | FoundConversationFilePage
+    | ((
+        info: Parameters<HttpResponseResolver<{ organizationId: string }>>[0],
+      ) => Promise<FoundConversationFilePage> | FoundConversationFilePage),
+  options?: RequestHandlerOptions,
+) => {
+  return http.get<{ organizationId: string }>(
+    "*/api/v2/organizations/:organizationId/conversation-files",
+    async (
+      info: Parameters<HttpResponseResolver<{ organizationId: string }>>[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === "function"
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getSearchConversationFilesResponseMock(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
 export const getUploadConversationAttachmentMockHandler = (
   overrideResponse?:
     | Attachment
@@ -2249,6 +2317,7 @@ export const getConversationsMock = () => [
   getSendConversationMessageMockHandler(),
   getListRefusedTurnsMockHandler(),
   getListConversationFilesMockHandler(),
+  getSearchConversationFilesMockHandler(),
   getUploadConversationAttachmentMockHandler(),
   getGetAttachmentMockHandler(),
   getDeleteAttachmentMockHandler(),

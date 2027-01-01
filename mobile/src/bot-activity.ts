@@ -5,9 +5,10 @@
  * entry lands in one group by where it stands, and a group with nothing in it is left out. It imports
  * nothing that needs a phone, so it can be tested.
  */
+
 import type { BotActivity, BotActivityItem, Task } from "./api/generated/model";
 import { stoppedLabel } from "./routines";
-import { INBOX_WORDS, type ListWords } from "./shared-copy/inbox-words";
+import { INBOX_WORDS } from "./shared-copy/inbox-words";
 
 export type ActivityGroupId =
   | "needs_you"
@@ -135,17 +136,13 @@ const at = (entry: ActivityEntry) =>
  * listed once, as the task. Newest first in each group, scheduled runs soonest first, and Recurring keeps
  * routines, then the goals that run only when asked.
  */
-export function groupActivity(
-  {
-    activity,
-    tasks,
-  }: {
-    activity: BotActivity;
-    tasks: readonly Task[];
-  },
-  /** The design's words: needs_you's heading is For review in the new design, Needs you in the old. */
-  words: Pick<ListWords, "review">,
-): ActivityGroup[] {
+export function groupActivity({
+  activity,
+  tasks,
+}: {
+  activity: BotActivity;
+  tasks: readonly Task[];
+}): ActivityGroup[] {
   const groups: Record<ActivityGroupId, ActivityEntry[]> = {
     needs_you: [],
     working: [],
@@ -208,20 +205,16 @@ export function groupActivity(
 
   return ACTIVITY_GROUPS.map(({ id, title }) => ({
     id,
-    title: id === "needs_you" ? words.review : title,
+    title,
     entries: groups[id],
   })).filter((group) => group.entries.length > 0);
 }
 
-/** An item's second line: its kind, where it stands (or that it needs the person, in the design's words), when, and its detail. */
-export function itemLine(
-  item: BotActivityItem,
-  when: string,
-  words: Pick<ListWords, "input">,
-): string {
+/** An item's second line: its kind, where it stands (or that it needs you), when, and its detail. */
+export function itemLine(item: BotActivityItem, when: string): string {
   return [
     kindLabel(item.kind),
-    item.needsYou ? words.input.toLowerCase() : item.status,
+    item.needsYou ? "for review" : item.status,
     when,
     item.detail,
   ]

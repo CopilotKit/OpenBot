@@ -44,6 +44,8 @@ export const CHECKS_WORDS = {
   notIn: "Not in your checks across Bots",
   /** How often it looks, while it follows their schedule (`followsChiefOfStaff`). */
   onSchedule: "On your checks across Bots' schedule",
+  /** The same, inside a sentence. */
+  onScheduleInLine: "on your checks across Bots' schedule",
   /** The same, as a Routines row says how often a check looks. */
   checksOnSchedule: "On your checks across Bots' schedule",
   /** Its Proactivity status line, while it is on and follows their schedule. */

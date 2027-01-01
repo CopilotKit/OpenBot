@@ -56,7 +56,7 @@ export function PushRow({
     <ListRow
       leading={<RowGlyph icon={IconBell} />}
       title={title}
-      description="Get told when a Bot finishes or needs you."
+      description="Get told when a Bot finishes or needs your input."
       trailing={
         <Toggle
           value={push.turningOn}

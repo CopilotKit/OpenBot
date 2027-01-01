@@ -8,6 +8,7 @@ import type {
   UpdateBotGroupRequest,
 } from "../api/generated/model";
 import { type OrderedBot, orderBots } from "../bot-order";
+import { INBOX_WORDS } from "../shared-copy/inbox-words";
 
 /**
  * THE PERSON'S OWN BOT ORDER, AND THEIR GROUPS, ON THE PHONE: pure rules, no React, no server call.
@@ -354,7 +355,7 @@ export type RailSignal = "input" | "unread" | "idle";
 /** What a signal reads as, under the Bot's name. */
 export function railSignalLabel(signal: RailSignal): string {
   return signal === "input"
-    ? "Needs your input"
+    ? INBOX_WORDS.input
     : signal === "unread"
       ? "Unread messages"
       : "";

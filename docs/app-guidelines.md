@@ -344,13 +344,33 @@ getDeployment, and each part that needs the server shows only where its own capa
 - **The same rules as the web app.** Where a phone part follows a rule the web app also follows (the work shown in a
   main chat, the dock's order, the Bot order and its moves, the Subthreads sections), the phone keeps its own copy and
   a parity test in `mobile/tests` holds it to the web app's answers.
+- **The Inbox's words.** What waits on the person is For review, what a Bot is on is In progress, what finished today is
+  Done today, and a row that waits on the person says "Needs your input"; the values (`needs_you`, `being_handled`,
+  `done`) keep their names. The Chief of Staff is no longer a place: what it did across Bots is Checks across Bots,
+  under Account, Notifications. A screen shown in both designs takes those words from `checksWords(on)`
+  (`mobile/src/checks-words.ts`); the old design's own names are only in `mobile/src/old-design-words.ts`, which goes
+  with the switch. The words both apps say (the Inbox's, whose schedule a Bot looks on, where it reports) come from
+  `shared/inbox-words.ts` and `shared/old-design-words.ts`, through `mobile/src/shared-copy`, never typed again on the
+  phone. `mobile/tests/inbox-words.test.ts` fails on the old design's names anywhere else in the phone's code.
 - **A Bot's colour is its finish.** A Bot is drawn by `BotOrb` with its saved finish; anything else coloured by the Bot
   (Send, a sent message, an unread dot) takes `finishPaint` from `mobile/src/bot-finish.ts`. These are the only colours
-  a screen sets by style.
+  a screen sets by style, with one exception:
+- **The new design's neutrals come from `useRedesignColors()`.** Its six colours (`mobile/src/redesign-colors.ts`,
+  picked from the generated `mobile/src/redesign-palette.ts`) may be set by style, only through that hook, which gives
+  nothing with the new design off.
 - **Swipes only show or dismiss.** A swipe reveals an action that needs a tap, opens something to look at, or
   dismisses with Undo. It never starts work, answers, approves, sends, deletes or takes over.
 - **Nothing is dragged with a library.** Reordering is a grip (gesture handler and Reanimated), and every move is also
   a menu item (Move up, Move down, Move to group) for a screen reader and for anyone who doesn't drag.
+- **Appearance is the device's.** Account's Appearance (Light, Dark, System, the platform's segmented control) is kept
+  in the phone's secure store and drawn through `Uniwind.setTheme`, which also sets React Native's colour scheme, so
+  the native chrome follows (`mobile/src/use-appearance.ts`, its rule in `mobile/src/appearance.ts`, held to the web
+  app's `app/src/lib/theme.ts` by `mobile/tests/appearance.test.ts`). It is drawn only where this OpenBot offers the
+  new design; elsewhere the phone follows the system, as today. Help (`mobile/app/help.tsx`) holds Ask a Bot,
+  Get the desktop app (OpenBot Cloud only, as the web app's Help) and About.
+- **A new Bot starts with no apps.** New Bot and Duplicate send `connectedApps: "none"` in the one create
+  (`mobile/src/new-bot-apps.ts`), only to a server that answers `redesign`, since createBot's body is closed. The
+  person gives apps afterwards on the Bot's page; the phone never takes one back.
 - Each new part is in the development gallery (`/gallery`): Home, Account rows, Bots tab (new design), Subthreads in
   the new design, Main chat (new design), Decision dock, Inbox, and Shared, new design.
 

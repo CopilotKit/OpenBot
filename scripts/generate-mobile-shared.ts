@@ -52,6 +52,10 @@
  *   words in either design: For review and "On your checks across Bots' schedule" in the new one, Needs you and "On
  *   your Chief of Staff's schedule" in the old. The phone kept its own copies of these lines, which said the Chief of
  *   Staff in the new design too. inbox-words.ts imports only old-design-words.ts, copied beside it.
+ * - membership-words.ts: shared/membership-words.ts, word for word, so a shared conversation's membership lines
+ *   ("You added Grace and Lin", "Lin left", "Ada made Grace the owner", "Ada took over this conversation") read on
+ *   the phone as they do in the web app.
+ *   Each app kept its own copy of these words, and the two drifted.
  * - new-conversation-words.ts: shared/new-conversation-words.ts, word for word, so New chat's note on a shared
  *   conversation and its started-from line read on the phone as in the web app. The phone kept its own copy of the
  *   note, which went stale the day the web's changed.
@@ -94,6 +98,7 @@ export const COPIED = [
   "approval-settings-words.ts",
   "feature-gates.ts",
   "inbox-words.ts",
+  "membership-words.ts",
   "new-conversation-words.ts",
   "old-design-words.ts",
   "outside-steps.ts",

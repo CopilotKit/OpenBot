@@ -13,11 +13,13 @@
  *   a Bot is on; Done today is what was finished on the person's business day, the server's day, never the device's.
  * - Swipes only look or dismiss (./sweep.ts): no swipe starts work, answers, approves or takes over.
  */
+
 import type {
   TaskListCounts,
   TaskListDay,
   TaskListEntry,
 } from "../api/generated/model";
+import { INBOX_WORDS } from "../shared-copy/inbox-words";
 import { formatDate, formatTime } from "../shared-copy/tool-name";
 
 /** What of an entry the Inbox reads. Every enum is open: a value it doesn't know reads as the nearest it does. */
@@ -60,9 +62,9 @@ export const INBOX_TITLE = "Inbox";
 /** The three tabs, in order, and their names. */
 export type InboxTab = "review" | "progress" | "done";
 export const INBOX_TABS: readonly { tab: InboxTab; label: string }[] = [
-  { tab: "review", label: "For review" },
-  { tab: "progress", label: "In progress" },
-  { tab: "done", label: "Done today" },
+  { tab: "review", label: INBOX_WORDS.review },
+  { tab: "progress", label: INBOX_WORDS.progress },
+  { tab: "done", label: INBOX_WORDS.doneToday },
 ];
 
 /** Where an entry is drawn: one of the tabs, the Later list under For review, or nowhere (dismissed). */
@@ -135,6 +137,61 @@ export function bySpeed<T extends Pick<InboxEntry, "speed">>(
 }
 
 export const SPEED_TITLES = { now: "Now", today: "Today" } as const;
+
+/** A line of a tab's list: a subhead (Now with its dot), an entry, or what an empty tab says. */
+export type InboxLine<T extends InboxEntry = InboxEntry> =
+  | { kind: "subhead"; key: string; text: string; now?: boolean }
+  | { kind: "entry"; key: string; entry: T }
+  | { kind: "empty"; key: string; text: string };
+
+/**
+ * A tab's lines, in the order the screen draws them, and the one place they are built: the screen and the
+ * development gallery both draw from here, so the gallery shows what the screen ships. For review is Now, then Today,
+ * each under its subhead, then what was saved for Later under "Later · n"; the other tabs are their entries alone. An
+ * empty tab says so once the list has loaded.
+ */
+export function tabLines<T extends InboxEntry>(
+  entries: readonly T[],
+  tab: InboxTab,
+  { loaded, laterCount }: { loaded: boolean; laterCount?: number | null },
+): InboxLine<T>[] {
+  const entry = (one: T): InboxLine<T> => ({
+    kind: "entry",
+    key: `list:${one.id}`,
+    entry: one,
+  });
+  const out: InboxLine<T>[] = [];
+  if (tab !== "review") {
+    const here = entriesIn(entries, tab);
+    out.push(...here.map(entry));
+    if (!here.length && loaded)
+      out.push({ kind: "empty", key: "empty", text: EMPTY_TAB[tab] });
+    return out;
+  }
+  for (const group of bySpeed(entriesIn(entries, "review")))
+    out.push(
+      {
+        kind: "subhead",
+        key: `h:${group.speed}`,
+        text: SPEED_TITLES[group.speed],
+        now: group.speed === "now",
+      },
+      ...group.entries.map(entry),
+    );
+  if (!out.length && loaded)
+    out.push({ kind: "empty", key: "empty", text: EMPTY_TAB.review });
+  const later = entriesIn(entries, "later");
+  if (later.length)
+    out.push(
+      {
+        kind: "subhead",
+        key: "h:later",
+        text: `Later · ${laterCount ?? later.length}`,
+      },
+      ...later.map(entry),
+    );
+  return out;
+}
 
 /** The word on a row's review button: Answer where a Bot asked a question, else Review. */
 export function reviewVerb(entry: Pick<InboxEntry, "kind" | "ask">): string {

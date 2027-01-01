@@ -125,7 +125,8 @@ test("a screen that uses the header's own search shows everything again once it 
     if (at < 0) continue;
     const options = source.slice(at, source.indexOf("},", at));
     expect(options).toContain("onChangeText:");
-    expect(options).toMatch(/onCancelButtonPress: \(\) => \w+\(""\)/);
+    // Cancel empties the query, alone or first in a block that also closes the search.
+    expect(options).toMatch(/onCancelButtonPress: \(\) => (?:\{\s*)?\w+\(""\)/);
   }
 });
 

@@ -1075,8 +1075,21 @@ function PlainConversation({
    * tagging, who drives. With the new design off, nothing: `mainChat.on` is false and every part below is today's.
    */
   const redesign = useRedesign(Boolean(session));
+  // A task's own conversation, by the Tasks list the phone holds (never read just for this).
+  const aTasksOwn = Boolean(
+    queryClient
+      .getQueryData<Task[]>(queries.tasks().queryKey)
+      ?.some((task) => task.conversationId === channelId),
+  );
+  /*
+   * Add people starts a new shared conversation with this Bot and the people picked, as ChatGPT and Teams start a
+   * group chat from a one-to-one chat; this one stays private. Only for a person the server offers shared
+   * conversations to, and not on a task's own conversation, as the web app's.
+   */
+  const addPeople = Boolean(offered && conversation && !isGroup && !aTasksOwn);
   const mainChat = useMainChat({
     look: redesign.on,
+    addPeople,
     mainChats: redesign.mainConversations,
     channelId: channelId ?? "",
     conversation,
@@ -1373,12 +1386,6 @@ function PlainConversation({
       orbRef={headerOrb}
     />
   ) : null;
-  // A task's own conversation, by the Tasks list the phone holds (never read just for this).
-  const aTasksOwn = Boolean(
-    queryClient
-      .getQueryData<Task[]>(queries.tasks().queryKey)
-      ?.some((task) => task.conversationId === channelId),
-  );
   // The Bot at work here, owed a reply, or Continue on its way: OpenBot's note on a stopped run offers nothing then.
   const continueBusy = continuing || working || owed;
   const canSend = Boolean(conversation?.active && (agentId || isGroup));
@@ -1484,7 +1491,10 @@ function PlainConversation({
           conversationId: channelId,
           members: conversation?.botIds ?? NO_BOTS,
           text: pendingText,
+          // The files held here go with it, to the subthread it starts.
+          files: chatFiles.held(),
         });
+        chatFiles.sent();
         mainChat.onSent();
         if (target !== channelId)
           router.push({
@@ -1739,31 +1749,38 @@ function PlainConversation({
             </View>
           </KeyboardBar>
         </Animated.View>
-        <HidingHeader shown={hiding.shown} back={!inPane && !mainChat.back}>
-          {mainChat.title ?? heading}
-          {mainChat.back ? (
-            <View className="absolute left-4">{mainChat.back}</View>
-          ) : null}
-          {/*
-           * Add people starts a new shared conversation with this Bot and the people picked, as ChatGPT and Teams
-           * start a group chat from a one-to-one chat; this one stays private. Only for a person the server offers
-           * shared conversations to, and not on a task's own conversation, as the web app's.
-           */}
-          {offered && conversation && !isGroup && !aTasksOwn ? (
-            <View className="absolute right-4">
-              <IconButton
-                icon={IconUserPlus}
-                label="Add people"
-                onPress={() =>
-                  router.push({
-                    pathname: "/new-conversation",
-                    params: { from: channelId },
-                  })
-                }
-              />
-            </View>
-          ) : null}
-        </HidingHeader>
+        {mainChat.actions ? (
+          // The new design's chat bar: the way back, the title after it, and its more menu (Add people among it).
+          <HidingHeader
+            shown={hiding.shown}
+            back={!inPane}
+            leading={inPane ? null : mainChat.back}
+            trailing={mainChat.actions}
+          >
+            {mainChat.title}
+          </HidingHeader>
+        ) : (
+          <HidingHeader shown={hiding.shown} back={!inPane && !mainChat.back}>
+            {mainChat.title ?? heading}
+            {mainChat.back ? (
+              <View className="absolute left-4">{mainChat.back}</View>
+            ) : null}
+            {addPeople ? (
+              <View className="absolute right-4">
+                <IconButton
+                  icon={IconUserPlus}
+                  label="Add people"
+                  onPress={() =>
+                    router.push({
+                      pathname: "/new-conversation",
+                      params: { from: channelId },
+                    })
+                  }
+                />
+              </View>
+            ) : null}
+          </HidingHeader>
+        )}
       </SideSafe>
     </Screen>
   );
@@ -2168,7 +2185,7 @@ const MessageLine = memo(function MessageLine({
     return (
       <MessageEvent
         icon={IconRadar}
-        text="Looking across your connectors and Bots for what needs you."
+        text="Looking across your connectors and Bots for what needs your input."
       />
     );
   if (message.role === "person")

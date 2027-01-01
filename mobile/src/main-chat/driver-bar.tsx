@@ -22,7 +22,7 @@ export function DriverBar({
   onTakeOver,
   onReview,
 }: {
-  bot: { name: string; seed: string };
+  bot: { name: string; seed: string; finish: string | null | undefined };
   waiting: Waiting;
   /** The Bot is working on its computer: the bar names the subthread, which is all Take over takes. */
   computerStep?: boolean;
@@ -43,7 +43,7 @@ export function DriverBar({
       accessibilityLabel={label}
     >
       <View className="min-h-11 min-w-0 shrink flex-row items-center gap-2.5">
-        <BotOrb seed={bot.seed} name={bot.name} size={24} />
+        <BotOrb seed={bot.seed} finish={bot.finish} name={bot.name} size={24} />
         <Text
           numberOfLines={2}
           className="shrink text-[14px] leading-[19px] tracking-[-0.18px] text-muted"

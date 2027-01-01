@@ -23,11 +23,9 @@ import {
   Section,
 } from "../src/components";
 import { IconHistory } from "../src/icons";
-import { listWords } from "../src/shared-copy/inbox-words";
 import { useAction } from "../src/use-action";
 import { useBotActivity } from "../src/use-bot-activity";
 import { usePull } from "../src/use-pull";
-import { useRedesign } from "../src/use-redesign";
 import { shortWhen } from "../src/when";
 
 /**
@@ -42,9 +40,8 @@ export default function BotActivityScreen() {
   const action = useAction();
   const read = useBotActivity(botId, Boolean(session && botId));
   const pull = usePull(read.refresh);
-  const words = listWords(useRedesign(Boolean(session)).on);
   if (!session && !isPending) return <Redirect href="/" />;
-  const groups = read.data ? groupActivity(read.data, words) : [];
+  const groups = read.data ? groupActivity(read.data) : [];
 
   const open = (channelId: string) =>
     router.push({
@@ -93,7 +90,7 @@ export default function BotActivityScreen() {
       <Row
         key={`item:${item.id}`}
         title={item.title}
-        description={itemLine(item, shortWhen(item.at), words)}
+        description={itemLine(item, shortWhen(item.at))}
         trailing={
           item.stoppable
             ? stopButton(`handoff:${item.id}`, () =>
