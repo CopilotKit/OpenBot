@@ -18,11 +18,9 @@
   background: var(--background);
   color: var(--foreground);
 
-  /* A finding's page: a narrower sheet, and its title tracked as the design's sub-page titles are. */
+  /* A finding uses the same heading as Inbox on a narrower sheet. */
   &[data-finding] {
     --sheet: 676px;
-    --title-track: -0.015em;
-    --title-track-phone: -0.008em;
   }
 
   /* The bar above the title: 56px, where the shell's controls sit over it, or the page's own Back. */
@@ -46,7 +44,7 @@
     min-width: 0;
     font-size: 28px;
     line-height: 1.18;
-    letter-spacing: var(--title-track, -0.044em);
+    letter-spacing: -0.044em;
     font-weight: 615;
     outline: none;
   }
@@ -713,7 +711,7 @@
     }
     & .inbox-heading h1 {
       font-size: 20px;
-      letter-spacing: var(--title-track-phone, -0.034em);
+      letter-spacing: -0.034em;
     }
     & .inbox-glyph {
       width: 44px;

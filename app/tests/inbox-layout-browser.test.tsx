@@ -217,7 +217,9 @@ async function open(
     if (at === "/app.js")
       return route.fulfill({ contentType: "text/javascript", body: script });
     const font = join(inter, at.split("/").pop() ?? "");
-    if (at.startsWith("/files/") && existsSync(font))
+    // The injected stylesheet's ./files/ resolves under the current page, including
+    // /inbox/findings/. Measure headings in the shipped typeface at every depth.
+    if (/\/files\/inter-[\w-]+\.woff2$/.test(at) && existsSync(font))
       return route.fulfill({ path: font });
     if (at.includes(".")) return route.fulfill({ status: 404, body: "" });
     return route.fulfill({
@@ -888,6 +890,15 @@ describe.skipIf(!asked)("the Inbox", () => {
           await page.locator(`${REGION} .inbox-finding`).waitFor();
           await page.locator(`${REGION} .inbox-finding-source`).waitFor();
           await restyle(page);
+          expect(
+            await page.evaluate(() =>
+              [...document.fonts].some(
+                (face) =>
+                  face.family.includes("Inter Variable") &&
+                  face.status === "loaded",
+              ),
+            ),
+          ).toBe(true);
           const handoff = SCENES.finding?.[key] ?? {};
           const got = await measure(
             page,
