@@ -4317,8 +4317,17 @@ export function ChannelChat({
      * NOR A TURN THE SERVER REFUSED FOR THE PERSON. See `turnRefused`: the notice under it says
      * why and who can change it, and the same words sent again are refused again.
      */
+    /*
+     * NOR ANY TURN THE SERVER BEGAN (RUN_STARTED heard). The server took the message and keeps it in
+     * the conversation, whatever the run came to after, so the box empties and nothing is kept to
+     * send again (`forgetUnsent` ran as it began). FOUND ON STAGING (1 Jan 2027): a run began, then
+     * ended in a RUN_ERROR before it did anything, and its words went back in the box; sent again,
+     * the conversation held the message twice. Claude and ChatGPT keep a message they accepted in the
+     * conversation when its answer fails, with the box empty, and offer a retry under it.
+     */
     if (
       turnFailure.current !== null &&
+      !began &&
       !turnRefused.current &&
       !carriesOn(turnFailure.current) &&
       !turnDidWork(target.messages, existingMessageIds)
@@ -4328,7 +4337,7 @@ export function ChannelChat({
        * (its runtime down, the request lost). The notice offers Try again, which sends the words
        * from the box once and takes this copy of the message off the screen (`sendUnsentAgain`).
        */
-      if (!began) setUnsentTurn(turnMessage.id);
+      setUnsentTurn(turnMessage.id);
       // Said already: `runError` was set by the same `fail` that set `turnFailure`.
       throw markSaid(new Error(turnFailure.current));
     }
