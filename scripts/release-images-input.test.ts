@@ -93,10 +93,7 @@ test("a list of another release, another commit or other images is refused, and 
   const other = `sha256:${"b".repeat(64)}`;
   for (const [text, words] of [
     ["", "No image list was given"],
-    [
-      JSON.stringify(list({ version: "v1.4.9" })),
-      "is for v1.4.9, not v1.5.0",
-    ],
+    [JSON.stringify(list({ version: "v1.4.9" })), "is for v1.4.9, not v1.5.0"],
     [
       JSON.stringify(list({ commit: "c".repeat(40) })),
       `was built from ${"c".repeat(40)}`,

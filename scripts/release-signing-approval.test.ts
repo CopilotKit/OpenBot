@@ -254,9 +254,7 @@ test("the guest test and both native builds use the draft's image list only once
     expect(steps[build]?.env?.OPENBOT_RELEASE_IMAGES, file).toBe(
       expression("steps.images.outputs.file"),
     );
-    expect(called.on.workflow_call?.inputs?.images?.type, file).toBe(
-      "string",
-    );
+    expect(called.on.workflow_call?.inputs?.images?.type, file).toBe("string");
     expect(job.permissions?.contents, file).toBe("read");
   }
   const guest = workflow("release-guest-test.yml").jobs.test as Job;

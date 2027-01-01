@@ -689,13 +689,7 @@ describe("a release that carries the native app", () => {
   test("which app a release carries is the committed file's, and a candidate's is always the regular one", () => {
     const fake = nativeRelease();
     const app = (tag: string, env: Record<string, string> = {}) =>
-      runScript(
-        join(root, "scripts/release-app.sh"),
-        [tag],
-        fake,
-        env,
-        root,
-      );
+      runScript(join(root, "scripts/release-app.sh"), [tag], fake, env, root);
     expect(app("v0.3.0").out).toBe("native\n");
     expect(app("v0.3.0-rc.1").out).toBe("regular\n");
     expect(
