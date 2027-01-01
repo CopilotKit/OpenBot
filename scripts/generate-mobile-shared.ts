@@ -39,6 +39,9 @@
  *   same rows first, presets, AWS Regions, names and marks as the web app and OpenBot Desktop.
  * - app-note.ts: shared/app-note.ts, word for word, so a message OpenBot made for a Bot's model is never drawn
  *   on the phone as the person's own, as the web app never draws it.
+ * - person-answer.ts: shared/person-answer.ts, word for word, so a person's answer to a Bot's question shows on the
+ *   phone as in the web app: only their words, never the question it quotes or the line naming a file, which are
+ *   for the Bot. The phone drew the quoted question on every answer (1 Jan 2027).
  * - approval-choices.ts: shared/approval-choices.ts, word for word, so an approval's answers on the phone name
  *   how far each reaches in the web app's words ("Always allow for this Bot").
  * - approval-outcomes.ts: shared/approval-outcomes.ts, word for word, so a step the person declined, or one
@@ -95,6 +98,8 @@
  *   trial in the web app's words ("212 of 500 Bot runs used", "42% used"), from what the server sent.
  * - retry-wait.ts: shared/retry-wait.ts, word for word, so every retry and poll on the phone waits a
  *   random time drawn as the web app draws it (full, equal or poll jitter), never on a fixed beat.
+ * - search-words.ts: shared/search-words.ts, word for word, so the phone's Inbox search finds a row by its title by the
+ *   rule the web app's search finds it by (trimmed, lower-cased, anywhere in the title), never a matcher of its own.
  * - sign-in-wait.ts: shared/sign-in-wait.ts, word for word, so a sign-in to an AI provider that is waiting for
  *   the person outlasts a dropped connection on the phone as it does in the web app.
  * - transcript-head.ts: shared/transcript-head.ts, word for word, so what heads a conversation (a Bot's first view, its
@@ -125,6 +130,7 @@ const TOOL_NAME_HEADER = `/**
 export const COPIED = [
   "account-places.ts",
   "app-note.ts",
+  "person-answer.ts",
   "ai-providers.ts",
   "ai-provider-brands.ts",
   "approval-choices.ts",
@@ -158,6 +164,7 @@ export const COPIED = [
   "people-actions.ts",
   "plan-meter-words.ts",
   "retry-wait.ts",
+  "search-words.ts",
   "sign-in-wait.ts",
   "template-skills.ts",
   "transcript-head.ts",

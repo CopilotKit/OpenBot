@@ -24,6 +24,7 @@ import { refreshConversations } from "@/lib/channels/roster-head";
 import { ClientError } from "@/lib/client";
 import { groupKeys } from "@/lib/groups";
 import { inBackground } from "@/lib/in-background";
+import { taskKeys } from "@/lib/tasks/queries";
 import { HAND_BACK_NOTE_MAX } from "./driver";
 import { mainChatKeys } from "./queries";
 
@@ -163,6 +164,12 @@ function applyDriverChange(
       queryKey: groupKeys.detail(change.conversationId),
     }),
   );
+  /*
+   * AND THE WORK READS AS IT IS NOW. A take over stops the Bot's turn there, so its task no longer
+   * works: on staging the subthread's work still read "Working" after Take over, from the task this
+   * tab last read. Read again, it says stopped by you; a hand back reads it working again.
+   */
+  inBackground(queryClient.invalidateQueries({ queryKey: taskKeys.all }));
 }
 
 /**

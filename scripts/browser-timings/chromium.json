@@ -283,7 +283,7 @@
     "app/tests/shared-chart-browser.test.tsx": 10327,
     "app/tests/shared-own-apps-browser.test.tsx": 6376,
     "app/tests/sidebar-current-row.test.tsx": 45550,
-    "app/tests/sidebar-long-roster.test.tsx": 19837,
+    "app/tests/sidebar-long-roster.test.tsx": 22000,
     "app/tests/sidebar-window-buttons.test.tsx": 18415,
     "app/tests/sidebar-zoom-drag.test.tsx": 11107,
     "app/tests/sign-in-app-disconnect-layout.test.tsx": 5661,
