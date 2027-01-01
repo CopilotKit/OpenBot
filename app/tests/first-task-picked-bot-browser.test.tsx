@@ -235,6 +235,16 @@ async function server(request: Request): Promise<Response | undefined> {
     headers: request.headers,
     body,
   });
+  /*
+   * Onboarding's fake answers what it doesn't know with an empty object, which no list of the app's
+   * reads as a list; left to the scene, such an address is answered as the server answers an
+   * address it doesn't have.
+   */
+  if (
+    path !== DEPLOYMENT_PATH &&
+    (await answered.clone().text()).trim() === "{}"
+  )
+    return undefined;
   if (path !== DEPLOYMENT_PATH) return answered;
   // The new design, with main chats, offered to the person signed in.
   return json({
@@ -377,13 +387,21 @@ describe.skipIf(!asked)(
           await box(page).click();
           await page.keyboard.type("What's on today?");
           await page.getByRole("button", { name: "Send message" }).click();
+          // Into the picked Bot's main chat, the conversation only it has: the chat runs it there, or
+          // the message is posted to it for that Bot.
           await page.waitForURL(new RegExp(`/channel/${CONVERSATION}`));
           await expectSettled(() =>
-            sent.find((one) => one.body.text === "What's on today?"),
-          ).toMatchObject({
-            path: `${ORGANIZATION}/conversations/${CONVERSATION}/messages`,
-            body: { botId: BOT_ID },
-          });
+            [...scene.scene().runs, ...sent.map((one) => one.body.text)].some(
+              (said) => JSON.stringify(said ?? "").includes("What's on today?"),
+            ),
+          ).toBe(true);
+          for (const one of sent.filter(
+            (posted) => posted.body.text === "What's on today?",
+          ))
+            expect(one).toMatchObject({
+              path: `${ORGANIZATION}/conversations/${CONVERSATION}/messages`,
+              body: { botId: BOT_ID },
+            });
           expect(opened.every((id) => id === BOT_ID)).toBe(true);
           await expectSettled(() => coordinatorShown(page)).toBe(false);
         });

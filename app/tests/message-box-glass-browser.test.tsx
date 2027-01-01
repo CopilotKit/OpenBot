@@ -764,11 +764,34 @@ describe.skipIf(!asked)("the new design's message box", () => {
         page.locator("[data-slot=composer][data-glass]"),
       );
       if (!form) throw new Error("no box");
-      // The empty middle of the box, between its placeholder and its pickers.
+      /*
+       * The empty middle of the box, between its placeholder and its pickers: found where the page
+       * draws them, so the strip holds neither, whatever the placeholder says (it is named for the Bot).
+       */
+      const gap = await page
+        .locator("[data-slot=composer][data-glass]")
+        .evaluate((one) => {
+          const words = one.querySelector(
+            '[data-slot="composer-input"] .prompt-area-editor ~ div[aria-hidden="true"]',
+          );
+          if (!words) return null;
+          const range = document.createRange();
+          range.selectNodeContents(words);
+          const end = Math.max(
+            ...[...range.getClientRects()].map((line) => line.right),
+          );
+          const next = [...one.querySelectorAll("button")]
+            .map((button) => button.getBoundingClientRect())
+            .filter((rect) => rect.width > 0 && rect.left > end)
+            .map((rect) => rect.left);
+          return { from: end + 8, to: Math.min(...next) - 8 };
+        });
+      if (!gap) throw new Error("no placeholder");
+      expect(gap.to - gap.from).toBeGreaterThan(60);
       const clip = {
-        x: form.x + 180,
+        x: gap.from,
         y: form.y + 3,
-        width: 180,
+        width: gap.to - gap.from,
         height: form.height - 6,
       };
       const strip = pngPixels(await page.screenshot({ clip }));

@@ -33,6 +33,39 @@ function drawn(state: unknown, when: string | null) {
   return said;
 }
 
+function decided(state: unknown, decision: unknown) {
+  const { container } = render(
+    <ConversationStateLine decision={decision} state={state} when="10:18 AM" />,
+  );
+  const line = container.firstElementChild as HTMLElement | null;
+  const said = {
+    decision: line?.dataset.conversationDecision ?? null,
+    text: line?.textContent ?? null,
+  };
+  cleanup();
+  return said;
+}
+
+test("how the person answered the newest approval (listConversations `decision`) stands in the state's place once nothing is live", () => {
+  expect(decided("done", "approved")).toEqual({
+    decision: "approved",
+    text: "Approved · 10:18 AM",
+  });
+  expect(decided("idle", "declined")).toEqual({
+    decision: "declined",
+    text: "Declined · 10:18 AM",
+  });
+  // What is live now is never hidden: a wait on the person, or a Bot at work.
+  for (const state of ["approval", "input", "working"])
+    expect(decided(state, "approved").decision).toBeNull();
+  // A decision this app doesn't know, or none, leaves the state's word.
+  expect(decided("done", "escalated")).toEqual({
+    decision: null,
+    text: "Done · 10:18 AM",
+  });
+  expect(decided("done", undefined).text).toBe("Done · 10:18 AM");
+});
+
 test("each state the server says reads in the design's words, before the row's time", () => {
   expect(CONVERSATION_STATES.map((state) => drawn(state, "10:48 AM"))).toEqual([
     { state: "approval", text: "Approval · 10:48 AM" },

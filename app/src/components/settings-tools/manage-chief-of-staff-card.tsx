@@ -1,3 +1,4 @@
+import { CONNECTORS_PAGE } from "@openbot/shared/connectors-page";
 import { diffLines } from "diff";
 import type { ReactNode } from "react";
 import {
@@ -561,7 +562,7 @@ function AppsSection({ apps }: { apps: readonly ReadApp[] }) {
         <OwnRow
           description={
             app.needsReconnect
-              ? `Reconnect ${app.name} in Connectors in the sidebar.`
+              ? `Reconnect ${app.name} on ${CONNECTORS_PAGE}.`
               : app.enabled
                 ? "It reads through this connector."
                 : "It doesn't read through this connector."

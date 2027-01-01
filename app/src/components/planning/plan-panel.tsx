@@ -1,6 +1,7 @@
-import { type KeyboardEvent, useRef } from "react";
+import { type KeyboardEvent, useEffect, useRef } from "react";
+import { useSidePanelIfAny } from "@/components/redesign-shell/side-panel/side-panel";
 import { PLAN_TABS, setPlanTab, usePlanTab } from "@/lib/planning/plan-tab";
-import type { PlanBot } from "./openers";
+import { PLAN_PANEL, type PlanBot } from "./openers";
 import { GoalsTabView, RoutinesTabView } from "./records-view";
 import { TasksView } from "./tasks-view";
 
@@ -20,6 +21,15 @@ export function PlanPanel({
   chat: string | null;
 }) {
   const { tab } = usePlanTab(bot.id);
+  // The tab shown is in the panel's address, so a reload or a link opens this tab.
+  // Only the side panel's plan of this Bot: the plan is drawn beside a main chat too.
+  const sidePanel = useSidePanelIfAny();
+  const shown = sidePanel?.current;
+  const inPanel = shown?.name === PLAN_PANEL && shown.bot === bot.id;
+  const setPanelTab = sidePanel?.setTab;
+  useEffect(() => {
+    if (inPanel) setPanelTab?.(tab);
+  }, [inPanel, setPanelTab, tab]);
   const tabs = useRef<(HTMLButtonElement | null)[]>([]);
   const index = PLAN_TABS.findIndex((one) => one.tab === tab);
 

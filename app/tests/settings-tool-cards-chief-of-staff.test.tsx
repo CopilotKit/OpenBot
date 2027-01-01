@@ -171,7 +171,7 @@ test("its status, what it closed and its instructions read as its pages do", asy
     ["slack", "Needs reconnecting"],
   ]);
   expect(apps?.querySelector('[data-own="slack"]')?.textContent).toContain(
-    "Reconnect Slack in Connectors in the sidebar.",
+    "Reconnect Slack on the Connectors page.",
   );
   page.getByText("Checked 2 hours ago. Found 3 things for you.");
   page.getByText(/^Tomorrow at /);

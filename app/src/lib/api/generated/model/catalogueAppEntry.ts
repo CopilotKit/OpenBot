@@ -22,6 +22,11 @@ export interface CatalogueAppEntry {
   appId: string | null;
   /** Who makes the app. */
   vendor: string;
+  /**
+   * The address of the vendor's logo, as a data address holding its SVG. Null for OpenBot's own apps. Absent from an older server.
+   * @nullable
+   */
+  logo?: string | null;
   /** The vendor's documentation. */
   docsUrl: string;
   /** How the app is reached: needing nothing, with a key an administrator gives for everybody, as each person through their own sign-in, or inside OpenBot itself. */

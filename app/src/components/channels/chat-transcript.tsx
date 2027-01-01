@@ -58,7 +58,6 @@ import {
 import { InlineApproval } from "@/components/approvals/inline-approval";
 import { useOpenArtifact } from "@/components/artifacts/artifact-tool-cards";
 import { AddModelKeyLink } from "@/components/channels/add-model-key-link";
-import { useArtifactFromDrawing } from "@/lib/artifacts/from-drawing";
 import {
   BrowserWaitContext,
   BrowserWaitFor,
@@ -149,6 +148,7 @@ import {
 } from "@/components/ui/message-scroller";
 import { Skeleton } from "@/components/ui/skeleton";
 import { agentListQueryOptions } from "@/lib/agents/queries";
+import { useArtifactFromDrawing } from "@/lib/artifacts/from-drawing";
 import {
   attachmentAddress,
   attachmentUrl,
@@ -278,6 +278,7 @@ import { transcriptColumn } from "./conversation-columns";
 import { drawnSurfaceIds, makeArtifactAsks } from "./drawn-answers";
 import { FileTypeIcon } from "./file-icon";
 import { FileViewer } from "./file-viewer";
+import { FindingOrigin } from "./finding-origin";
 import { FollowScroll, RESUME_PX, useFollowIntent } from "./follow-intent";
 import { useLandingMessage } from "./landing-message";
 import { LateRenderersContext, LateRenderersWatch } from "./late-renderers";
@@ -1744,6 +1745,9 @@ function TurnOriginLine({ origin }: { origin: TurnOrigin }) {
    * under it, so it reads as the Bot's and never as the person's. Only where the task names its Bot.
    */
   const redesign = useRedesign();
+  // Something a Bot found, worked on: the design's finding subthread (`FindingOrigin`).
+  if (redesign && origin.kind === "item")
+    return <FindingOrigin origin={origin} />;
   if (
     redesign &&
     (origin.kind === "task" || origin.kind === "passed-on") &&
@@ -2286,6 +2290,32 @@ const TranscriptMessage = memo(function TranscriptMessage({
               // A task's report keeps its own card's frame; a reply not yet begun, no empty pill.
               bare={report !== null || revealed.trim() === ""}
               contentClassName="text-(length:--text-conversation)/(--text-conversation--line-height)"
+              /*
+               * The Bot chat page's own toolbar, under a finished reply: Copy, as it has there, and
+               * as far below the last line as it sits there (a paragraph's space). In the new
+               * design, on the bubble's line instead: beside it, or floating over it to a finger.
+               *
+               * Its room is kept while the reply is still being written, unseen and out of reach,
+               * so the reply does not move when its turn ends and the toolbar shows: the
+               * transcript holds a reply still at that moment (transcript-room.test.tsx).
+               *
+               * ONLY WHILE IT IS THE NEWEST ROW. A line the Bot says on the way, with a step drawn
+               * after it, is the last words of the reply so far too, and kept the room: the step
+               * under way sat about 80 pixels under it, three times the gap between any other two
+               * rows, until the Bot said its next line (step-rows-layout.test.tsx).
+               */
+              tools={
+                copy !== undefined && (settled || streaming) ? (
+                  <ReplyActions
+                    copy={copy}
+                    messageId={messageId}
+                    newestReply={newestReply}
+                    settled={settled}
+                    threadId={threadId}
+                    writtenAt={writtenAt}
+                  />
+                ) : undefined
+              }
             >
               {
                 /*
@@ -2361,29 +2391,6 @@ const TranscriptMessage = memo(function TranscriptMessage({
                 <ReplyToolbar messageId={messageId} text={said} />
               </div>
             )
-          ) : null}
-          {/*
-           * The Bot chat page's own toolbar, under a finished reply: Copy, as it has there, and as
-           * far below the last line as it sits there (a paragraph's space).
-           *
-           * Its room is kept while the reply is still being written, unseen and out of reach, so the
-           * reply does not move when its turn ends and the toolbar shows: the transcript holds a
-           * reply still at that moment (transcript-room.test.tsx).
-           *
-           * ONLY WHILE IT IS THE NEWEST ROW. A line the Bot says on the way, with a step drawn after
-           * it, is the last words of the reply so far too, and kept the room: the step under way sat
-           * about 80 pixels under it, three times the gap between any other two rows, until the
-           * Bot said its next line (step-rows-layout.test.tsx).
-           */}
-          {!isUser && copy !== undefined && (settled || streaming) ? (
-            <ReplyActions
-              copy={copy}
-              messageId={messageId}
-              newestReply={newestReply}
-              settled={settled}
-              threadId={threadId}
-              writtenAt={writtenAt}
-            />
           ) : null}
           {isUser && threadId ? (
             <MessageReactions messageId={messageId} threadId={threadId} />
@@ -4627,30 +4634,35 @@ export function ChatTranscript({
    * The row a message is drawn in: its own, or, where its turn's steps are folded into the turn's
    * line or a list of subtasks, that line or list. So a message the address names is found
    * wherever the transcript drew it, not only when it has a row of its own.
+   *
+   * A MESSAGE THAT ONLY CALLED TOOLS HAS NO ROW OF ITS OWN: each call is a row named by the call's
+   * id (or its group's), and carries the message it came in (`messageId`). The server names that
+   * message as an artifact's source (the Bot's message that called the tool), so it is found
+   * through its calls. Before, it was looked for by its own id, never found, and said to be gone
+   * while its artifact card was on screen.
    */
   const drawnPlace = (place: ChatPlace): ChatPlace => {
     const id = place.messageId;
     if (id === null) return place;
-    const ofIt = (itemId: string) =>
-      itemId === id || itemId.startsWith(`${id}:`);
-    const item = items.find((one) => ofIt(one.id));
+    const draws = (one: TranscriptItem) =>
+      one.id === id ||
+      one.id.startsWith(`${id}:`) ||
+      (one.kind === "tool" && one.messageId === id) ||
+      (one.kind === "tools" && one.steps.some((step) => step.messageId === id));
+    const item = items.find(draws);
     if (item === undefined) return place;
     for (const [atId, work] of taskWork.folds.at)
-      if (ofIt(atId) || work.rows.some((row) => ofIt(row.item.id)))
+      if (atId === item.id || work.rows.some((row) => draws(row.item)))
         return { ...place, messageId: work.id };
-    if (inSubtaskList.has(item.id))
+    if (inSubtaskList.has(item.id) && item.kind === "tools")
       for (const [firstId, list] of subtaskLists)
         if (
           list.kind === "tools" &&
-          items.some(
-            (one) =>
-              ofIt(one.id) &&
-              one.kind === "tools" &&
-              one.steps.some((step) => list.steps.includes(step)),
-          )
+          item.steps.some((step) => list.steps.includes(step))
         )
           return { ...place, messageId: firstId };
-    return place;
+    // Its first row, by the id the row is drawn with.
+    return { ...place, messageId: item.id };
   };
 
   /*
@@ -4701,6 +4713,12 @@ export function ChatTranscript({
         if (!older.reading) older.load();
         return;
       }
+      /*
+       * Only the conversation's own history says a message is gone. What was kept from the last
+       * time it was open (`kept`) is drawn while that history is read, and can end before the
+       * message: looked for again once the history is in.
+       */
+      if (kept) return;
       // Not in this conversation's transcript any more: said, and the view stays where it is.
       showingRef.current = null;
       sayPlaceGone();
@@ -4711,6 +4729,7 @@ export function ChatTranscript({
     items.length,
     pagesFrom,
     restoring,
+    kept,
     olderLoading,
     olderFailedNow,
   ]);

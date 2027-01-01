@@ -194,7 +194,7 @@ function WaitBody({ entry }: { entry: TaskListEntry }) {
       ) : null}
       {request ? (
         <>
-          <ApprovalDetails action={request.action} />
+          <ApprovalDetails request={request} />
           <div className="inbox-answer-actions">
             <RequestAnswers onAnswered={settle} request={request} />
           </div>

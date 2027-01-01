@@ -68,3 +68,63 @@ export function conversationStateLine(
   const word = state ? CONVERSATION_STATE_WORDS[state] : null;
   return [word, when].filter((part) => part).join(" · ");
 }
+
+/*
+ * HOW THE PERSON ANSWERED THE CONVERSATION'S NEWEST APPROVAL (listConversations' `decision`, ConversationDecision
+ * in the API), said by the server as the state is: approved (any allow answer) or declined (deny). Absent while
+ * that approval waits, and where none was answered.
+ *
+ * The design's Activity says it in place of the state's word ("Approved · 10:18 AM", its `t.decision||state`),
+ * as it draws it the moment the approval is answered and the run settles. A row whose state waits on the person
+ * (approval, input) or has a Bot working keeps that word: the decision never hides what is live now.
+ */
+
+/** The decisions the server says. */
+export const CONVERSATION_DECISIONS = ["approved", "declined"] as const;
+
+export type ConversationDecisionKey = (typeof CONVERSATION_DECISIONS)[number];
+
+/** Each decision in the design's words. */
+export const CONVERSATION_DECISION_WORDS: Record<
+  ConversationDecisionKey,
+  string
+> = {
+  approved: "Approved",
+  declined: "Declined",
+};
+
+/** The decision the server said, or null for none or a word this app doesn't know. */
+export function conversationDecision(
+  value: unknown,
+): ConversationDecisionKey | null {
+  return typeof value === "string" &&
+    (CONVERSATION_DECISIONS as readonly string[]).includes(value)
+    ? (value as ConversationDecisionKey)
+    : null;
+}
+
+/**
+ * The decision a row shows in place of its state's word: the server's decision, unless the state waits on the
+ * person or a Bot is working there now.
+ */
+export function shownDecision(
+  state: unknown,
+  decision: unknown,
+): ConversationDecisionKey | null {
+  const known = conversationState(state);
+  if (waitsOnPerson(known) || known === "working") return null;
+  return conversationDecision(decision);
+}
+
+/** A row's line with its decision: the decision's word in place of the state's, where it shows (`shownDecision`). */
+export function conversationDecisionLine(
+  state: unknown,
+  decision: unknown,
+  when: string | null,
+): string {
+  const shown = shownDecision(state, decision);
+  if (!shown) return conversationStateLine(state, when);
+  return [CONVERSATION_DECISION_WORDS[shown], when]
+    .filter((part) => part)
+    .join(" · ");
+}

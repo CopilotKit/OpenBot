@@ -1,12 +1,13 @@
 {
   "$schema": "./shared/release-policy.schema.json",
-  "version": "v1.4.6",
+  "version": "v1.4.7",
   "compatibility": {
     "launcherApi": 1,
     "configSchema": 1,
     "extensionApi": 1,
     "database": {
       "from": [
+        "0356_attachments_private_session_backfill_again",
         "0353_attachments_private_session_backfill",
         "0338_plan_holds",
         "0334_leases",
@@ -54,6 +55,7 @@
   },
   "upgrade": {
     "fromVersions": [
+      "v1.4.6",
       "v1.4.5",
       "v1.4.3",
       "v1.4.2",

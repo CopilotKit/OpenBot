@@ -150,7 +150,7 @@ describe.skipIf(!asked)("the move from the earlier OpenBot", () => {
   // Every failure before anything moved: nothing was deleted, and Retry is all there is.
   for (const said of [
     "The earlier OpenBot has no local Platform to move from.",
-    "Your earlier OpenBot didn't start, so OpenBot moved nothing; its data is still there, updated for this version of OpenBot.",
+    "Your earlier OpenBot didn't start, so OpenBot moved nothing; its data is still there.",
     "The software your earlier OpenBot ran on is missing or won't start, so OpenBot can't move it yet. Nothing was deleted.",
     "Some things couldn't be moved yet: files on your Bots' own computers. Nothing was deleted. Select Retry to try again.",
   ]) {
@@ -644,7 +644,7 @@ describe.skipIf(!asked)("the move from the earlier OpenBot", () => {
               next.setAnswer("scv1_move_run", {
                 mode: "fail",
                 problem: {
-                  said: "Your earlier OpenBot didn't start, so OpenBot moved nothing; its data is still there, updated for this version of OpenBot.",
+                  said: "Your earlier OpenBot didn't start, so OpenBot moved nothing; its data is still there.",
                 },
               });
               ${

@@ -48,6 +48,23 @@ const ME = "me";
  */
 export type MemoryRecord = Memory;
 /**
+ * The facts one Bot holds of its own, as that Bot's Memory page lists them: formed for that Bot, on,
+ * and not waiting for the person to confirm. One rule, so Every Bot → Memory's By Bot count and the
+ * Bot's own page never disagree.
+ */
+export function botOwnFacts(
+  memories: readonly MemoryRecord[],
+  botId: string,
+): MemoryRecord[] {
+  return memories.filter(
+    (memory) =>
+      memory.enabled &&
+      memory.reviewState !== "unreviewed" &&
+      memory.formedByBotId === botId,
+  );
+}
+
+/**
  * The assistant a memory was brought over from (ChatGPT, Claude, Gemini, Grok), or null for one that
  * wasn't. An import keeps every memory as "Imported from <assistant>", with the assistant as its app
  * (the backend's imports/apply-memories.ts), whether it is the person's or one Bot's own. One Bot's

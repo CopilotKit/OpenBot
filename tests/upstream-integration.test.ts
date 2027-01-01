@@ -126,6 +126,7 @@ describe("isolated upstream integration", () => {
     expect(readFileSync(join(repo.output, "core.txt"), "utf8")).toContain(
       "<<<<<<<",
     );
+    // ci-reads: none (a repository it made)
     expect(git(repo.output, "ls-files", "--unmerged")).not.toBe("");
     expect(git(repo.root, "rev-parse", "HEAD")).toBe(head);
     expect(readFileSync(join(repo.root, "core.txt"), "utf8")).toBe(

@@ -10,7 +10,8 @@ import type { Message } from "@ag-ui/core";
 import { CopilotKitProvider } from "@copilotkit/react-core/v2";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { type InfiniteData, QueryClientProvider } from "@tanstack/react-query";
-import { act, cleanup, render, waitFor } from "@testing-library/react";
+import { act, cleanup, render, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { ChannelChat } from "@/components/channels/channel-chat";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import {
@@ -41,11 +42,15 @@ import { settleReactWork } from "./settle-react-work";
  *   "Mention a Bot" in a subthread; the box says who the message goes to ("Message {Bot}");
  * - the Bot switcher is "Move subthread to another Bot" in a subthread the person drives, and is not
  *   in a main chat, a shared conversation or a subthread its Bot drives;
- * - a paused Bot is said in the box's notice zone, with Resume, which resumes it.
+ * - a paused Bot is said in the box's notice zone, with Resume, which resumes it;
+ * - the list `@` opens is headed with the same words as the @ (the design's `.pickHead`).
  */
 
 const BOT = "ledger";
 const BOT_NAME = "Ledger";
+/** Another Bot of the person's, for a main chat's @ to offer. */
+const OTHER = "atlas";
+const OTHER_NAME = "Atlas";
 const SINCE = "2026-12-20T00:00:00.000Z";
 const LIFECYCLE = `/api/v2/organizations/default/bots/${BOT}/lifecycle`;
 const RESUME = `/api/v2/organizations/default/bots/${BOT}/resume`;
@@ -57,6 +62,7 @@ let paused = false;
 let asked: string[] = [];
 let originalFetch: typeof fetch;
 let originalSocket: typeof WebSocket;
+let originalRect: typeof Range.prototype.getBoundingClientRect;
 
 class QuietSocket {
   static readonly OPEN = 1;
@@ -85,6 +91,15 @@ const lifecycle = () => ({
 
 beforeAll(() => {
   GlobalRegistrator.register();
+  /*
+   * The `@` list opens at the caret: prompt-area measures the caret's range and draws no list for a
+   * range with no box. happy-dom lays nothing out, so every range measures empty; a browser's caret
+   * is a line tall. This is that line, and nothing else about layout is assumed.
+   */
+  originalRect = Range.prototype.getBoundingClientRect;
+  const caret = { x: 8, y: 8, top: 8, left: 8, width: 1, height: 16 };
+  Range.prototype.getBoundingClientRect = () =>
+    ({ ...caret, right: 9, bottom: 24, toJSON: () => caret }) as DOMRect;
   originalFetch = globalThis.fetch;
   originalSocket = globalThis.WebSocket;
   globalThis.WebSocket = QuietSocket as unknown as typeof WebSocket;
@@ -127,7 +142,10 @@ beforeAll(() => {
       if (url.pathname.match(/\/threads\/[^/]+\/messages$/))
         return NativeResponse.json({ messages: stored });
       const bots = answerBotsList(url, init, {
-        visible: [{ id: BOT, name: BOT_NAME, avatarSeed: BOT, mine: true }],
+        visible: [
+          { id: BOT, name: BOT_NAME, avatarSeed: BOT, mine: true },
+          { id: OTHER, name: OTHER_NAME, avatarSeed: OTHER, mine: true },
+        ],
       });
       if (bots) return bots;
       if (url.pathname === botPath(BOT))
@@ -186,6 +204,7 @@ afterAll(async () => {
   queryClient.clear();
   globalThis.fetch = originalFetch;
   globalThis.WebSocket = originalSocket;
+  Range.prototype.getBoundingClientRect = originalRect;
   GlobalRegistrator.unregister();
 });
 
@@ -258,6 +277,43 @@ test("in a Bot's main chat the box messages the Bot, its @ is Work with another 
   expect(view.queryByRole("button", { name: "Mention a Bot" })).toBeNull();
   // A main chat is never moved to another Bot (settled: no Move on a main chat).
   expect(view.queryByRole("button", { name: MOVE })).toBeNull();
+}, 20_000);
+
+/** Type `@` in the box, as a person does, and find the list it opens. */
+async function openAtList(view: Awaited<ReturnType<typeof open>>) {
+  const editor = await view.findByRole("textbox", {
+    name: `Message ${BOT_NAME}`,
+  });
+  const user = userEvent.setup({ document });
+  await user.click(editor);
+  await user.keyboard("@");
+  return view.findByRole("listbox", { hidden: true, name: "@ suggestions" });
+}
+
+test("a main chat's @ list is headed Work with another Bot, over its Bots", async () => {
+  const view = await open(conversation({ main: true, name: BOT_NAME }));
+
+  const list = await openAtList(view);
+  // The design's head over the list (`.pickHead`): the Bots it offers sit under it, by its name.
+  const section = await within(list).findByRole("group", {
+    hidden: true,
+    name: "Work with another Bot",
+  });
+  expect(
+    within(section).getAllByRole("option", { hidden: true }).length,
+  ).toBeGreaterThan(0);
+}, 20_000);
+
+test("a subthread's @ list is headed Mention a Bot", async () => {
+  const view = await open(
+    conversation({ originConversationId: "ledger-main", driver: "person" }),
+  );
+
+  const list = await openAtList(view);
+  await within(list).findByRole("group", {
+    hidden: true,
+    name: "Mention a Bot",
+  });
 }, 20_000);
 
 test("in a subthread the person drives, the @ is Mention a Bot and the switcher moves the subthread", async () => {

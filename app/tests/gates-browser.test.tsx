@@ -306,8 +306,8 @@ describe.skipIf(!asked)("the pages before the app, in the new design", () => {
           await expectSettled(() => choices.getByRole("button").count()).toBe(
             2,
           );
-          expect(
-            await choices
+          await expectSettled(() =>
+            choices
               .locator(`[data-organization-choice="${NORTHWIND.id}"]`)
               .getAttribute("aria-current"),
           ).toBe("true");

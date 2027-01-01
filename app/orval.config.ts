@@ -80,6 +80,8 @@ export default defineConfig({
           downloadArtifactExport: { mock: { data: new Blob([]) } },
           // A frame of a Bot's screen as a picture is bytes as well.
           getComputerScreenshotImage: { mock: { data: new Blob([]) } },
+          // So is a screenshot a waiting approval would send.
+          getApprovalPicture: { mock: { data: new Blob([]) } },
           // Two answers (200 and 202, both the computer) would be picked between at random, with a
           // package the app doesn't install: the one a test of Wake reads, a computer starting.
           wakeWindowsComputer: {

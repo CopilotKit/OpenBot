@@ -22,7 +22,6 @@ import {
   useRef,
   useState,
 } from "react";
-import { flushSync } from "react-dom";
 import { BotOrb } from "@/components/agents/bot-orb";
 import {
   FRAMEWORKS_SENTENCE,
@@ -38,6 +37,7 @@ import {
   FinishPickerTrigger,
   firstFreeFinish,
 } from "@/components/bots/finish-picker";
+import { ConnectorsPageLink } from "@/components/connections/connectors-page-link";
 import {
   IconAiMagic,
   IconCheck,
@@ -54,7 +54,7 @@ import {
   IconX,
 } from "@/components/icons";
 import { ReadOnlyNotice } from "@/components/licence/read-only";
-import { PluginLogo } from "@/components/plugins/plugin-logo";
+import { ConnectorTile } from "@/components/plugins/connector-tile";
 import { RoutinesAppHint } from "@/components/routines/routines-app-hint";
 import { RadioGroup } from "@/components/ui/radio-group";
 import { SearchInput } from "@/components/ui/search-input";
@@ -118,6 +118,11 @@ import {
   placeTemplateSkills,
 } from "@/lib/skills/mutations";
 import { skillListQueryOptions } from "@/lib/skills/queries";
+import {
+  changeView,
+  motionQuiet,
+  viewTransitions,
+} from "@/lib/view-transition";
 import { queryClient } from "@/query-client";
 
 /*
@@ -1340,9 +1345,22 @@ function MakerFlow({
     content = (
       <>
         <p className="mk-explanation">
-          {personal
-            ? "Every connector you turn on is available to every Bot. Manage them in Connectors in the sidebar."
-            : "Choose which accounts this Bot can use. Add accounts in Connectors in the sidebar."}
+          {/* The Connectors page linked, closing New Bot so it shows: never where it sits. */}
+          {personal ? (
+            <>
+              Every connector you turn on is available to every Bot. Manage them
+              on <ConnectorsPageLink onFollow={onClose} />.
+            </>
+          ) : (
+            <>
+              Choose which accounts this Bot can use. Add accounts in Settings
+              under{" "}
+              <ConnectorsPageLink onFollow={onClose}>
+                Connectors
+              </ConnectorsPageLink>
+              .
+            </>
+          )}
           {personal ? null : (
             // Today's line, kept: a connector never carries the account of whoever set it up.
             <span className="block" data-note="asker-account">
@@ -1354,7 +1372,12 @@ function MakerFlow({
           <ul aria-label="Connectors it can use" className="mk-every">
             {(turnedOn.data ?? []).map((server) => (
               <li className="mk-switch" key={server.id}>
-                <PluginLogo logo={server.logo} />
+                <ConnectorTile
+                  appId={server.id}
+                  logo={server.logo}
+                  look="glyph"
+                  name={server.title}
+                />
                 <span>
                   <b>{server.title}</b>
                   {server.id === ALWAYS_ON_APP ? (
@@ -1373,7 +1396,14 @@ function MakerFlow({
               detail={
                 app.key === ALWAYS_ON_APP ? <RoutinesAppHint /> : undefined
               }
-              icon={<PluginLogo logo={app.logo} />}
+              icon={
+                <ConnectorTile
+                  appId={app.key}
+                  logo={app.logo}
+                  look="glyph"
+                  name={app.displayName}
+                />
+              }
               id={`mkApp-${app.key}`}
               key={app.key}
               label={app.displayName}
@@ -1738,35 +1768,20 @@ function Toggle({
 
 /* ---------- Birth ---------- */
 
-/** Whether the arrival may move: never with reduced motion, in a hidden tab, or from the keyboard. */
-function quiet(): boolean {
-  return (
-    document.hidden ||
-    document.documentElement.hasAttribute("data-keys") ||
-    window.matchMedia?.("(prefers-reduced-motion: reduce)").matches === true
-  );
-}
-
 /**
  * The new Bot's orb travels from the dialog to its first view (a view transition named
  * `chosen-orb`, bot-maker.css), the rest of the view fading in after it. Where view transitions
  * aren't there, the change is made and the first view's orb rises the last 8px (`data-birth=arrive`).
- * The change itself is never held up by the motion.
+ * The change itself is never held up by the motion: a first view not drawn within the transition's
+ * short wait isn't animated to (`changeView`, lib/view-transition.ts).
  */
 function birth(commit: () => void) {
   const root = document.documentElement;
-  const start = (
-    document as Document & {
-      startViewTransition?: (update: () => Promise<void> | void) => {
-        finished: Promise<void>;
-      };
-    }
-  ).startViewTransition?.bind(document);
-  if (quiet()) {
+  if (motionQuiet()) {
     commit();
     return;
   }
-  if (!start) {
+  if (!viewTransitions()) {
     root.dataset.birth = "arrive";
     commit();
     window.setTimeout(() => {
@@ -1775,27 +1790,15 @@ function birth(commit: () => void) {
     return;
   }
   root.dataset.birth = "from";
-  const transition = start(async () => {
-    flushSync(commit);
-    root.dataset.birth = "to";
-    await greetingDrawn();
-  });
-  void transition.finished.finally(() => {
-    delete root.dataset.birth;
-  });
-}
-
-/** Waits a few frames for the first view's greeting to be drawn, never long. */
-function greetingDrawn(): Promise<void> {
-  return new Promise((resolve) => {
-    let frames = 0;
-    const look = () => {
-      if (document.querySelector(".first-greeting") || frames > 12)
-        return resolve();
-      frames += 1;
-      window.requestAnimationFrame(look);
-    };
-    look();
+  changeView({
+    commit: () => {
+      commit();
+      root.dataset.birth = "to";
+    },
+    drawn: () => document.querySelector(".first-greeting") !== null,
+    ended: () => {
+      delete root.dataset.birth;
+    },
   });
 }
 

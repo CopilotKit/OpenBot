@@ -161,6 +161,11 @@ const PARENTS: readonly { under: string; back: Back }[] = [
     under: "/settings/import",
     back: { label: "General", linkProps: { to: "/settings" } },
   },
+  // One import made, and its projects: listed on Import.
+  {
+    under: "/settings/imports",
+    back: { label: "Import", linkProps: { to: "/settings/import" } },
+  },
   {
     under: "/settings/account-access",
     back: { label: "General", linkProps: { to: "/settings" } },
@@ -209,8 +214,8 @@ const PARENTS: readonly { under: string; back: Back }[] = [
     label: "Usage",
     linkProps: { to: "/settings/usage" },
   }),
-  // The organization's pages: Invite a member, a member's page, and Teams.
-  ...each(["/settings/organization/", "/settings/teams"], {
+  // The organization's pages: Invite a member, a member's page, Teams, and Your invitations.
+  ...each(["/settings/organization/", "/settings/teams", "/invitations"], {
     label: "Organization",
     linkProps: { to: "/settings/organization" },
   }),
@@ -219,13 +224,18 @@ const PARENTS: readonly { under: string; back: Back }[] = [
     label: "Connectors",
     linkProps: { to: "/connections" },
   }),
-  // Every Bot's pages.
+  // Memory's and Skills' own pages (Import facts, a skill, New skill), before the two themselves.
+  ...each(["/memory/"], { label: "Memory", linkProps: { to: "/memory" } }),
+  ...each(["/skills/"], { label: "Skills", linkProps: { to: "/skills" } }),
+  // Every Bot's pages. Memory and Skills live outside /settings but are Every Bot's in Settings.
   ...each(
     [
       "/settings/providers",
       "/settings/computer",
       "/settings/approvals",
       "/settings/activity",
+      "/memory",
+      "/skills",
     ],
     { label: "Every Bot", linkProps: { to: "/settings/every-bot" } },
   ),
