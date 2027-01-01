@@ -1123,7 +1123,9 @@ console.log(JSON.stringify({ reads, bad: [...bad] }));
     mobile: { in: "others", runs: "npm run --prefix mobile test:packages" },
     "langgraph-ts": { in: "others", runs: "-- npm test" },
     "python-harness": { in: "others", runs: "scripts/date-bomb-harnesses.sh" },
-    api: { files: ["api/asyncapi-diff.test.ts"] },
+    api: {
+      files: ["api/asyncapi-diff.test.ts", "api/openapi-paths-listed.test.ts"],
+    },
     startup: { files: ["app/tests/build-cache.test.ts"] },
     "python-harness-compose": { files: ["tests/compose.test.ts"] },
     "changed-tests": {

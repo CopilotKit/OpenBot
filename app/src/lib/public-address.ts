@@ -149,3 +149,36 @@ export function addressForOutside(
   if (publicAddress === null) return path;
   return `${publicAddress}${path}`;
 }
+
+/**
+ * The page of the app a link opens, as a path to open in the app, or null for another site's link.
+ * A path, a link on the page's own address, and a link on this OpenBot's public address (the one the
+ * server writes links with, which OpenBot Desktop's window is not served from) all open here.
+ * Components ask this instead of reading the window's address themselves.
+ */
+export function appPathOf(
+  href: string,
+  publicAddress: string | null,
+  page: string = typeof window === "undefined"
+    ? "http://openbot.invalid/"
+    : document.baseURI,
+): string | null {
+  let url: URL;
+  let here: string;
+  try {
+    url = new URL(href, page);
+    here = new URL(page).origin;
+  } catch {
+    return null;
+  }
+  const onPublic = (() => {
+    if (publicAddress === null) return false;
+    try {
+      return new URL(publicAddress).origin === url.origin;
+    } catch {
+      return false;
+    }
+  })();
+  if (url.origin !== here && !onPublic) return null;
+  return `${url.pathname}${url.search}${url.hash}`;
+}

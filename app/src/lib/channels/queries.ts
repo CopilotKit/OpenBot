@@ -743,7 +743,7 @@ export function channelSummaryOf({
  * A page of the roster as the server answered it, with the turns the server can't see kept: a row it
  * says nothing of busy in stays busy while a turn is known to be running there (`held-busy.ts`).
  */
-function channelPageOf(page: {
+export function channelPageOf(page: {
   conversations: ConversationSummary[];
   nextCursor: string | null;
 }): ChannelPage {

@@ -4,4 +4,10 @@
  * Needs you and Being handled stay in shared/old-design-words.ts, behind the redesign switch
  * (tests/no-needs-you-in-user-copy.test.ts).
  */
-export { CHECKS_WORDS, INBOX_WORDS } from "@openbot/shared/inbox-words";
+export {
+  ASK_WORDS,
+  CHECKS_WORDS,
+  HISTORY_WORDS,
+  INBOX_WORDS,
+  WAITING_WORDS,
+} from "@openbot/shared/inbox-words";

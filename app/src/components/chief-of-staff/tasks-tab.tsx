@@ -56,6 +56,7 @@ import {
 } from "@/lib/chief-of-staff/queries";
 import { useItemConversations } from "@/lib/deployment/queries";
 import { inBackground } from "@/lib/in-background";
+import { ASK_WORDS, WAITING_WORDS } from "@/lib/inbox/words";
 import { openWaitDialog } from "@/lib/item-dialog";
 import { failureSaid, loadFailure } from "@/lib/load-failure";
 import { stopIfNeedsCard } from "@/lib/plan/queries";
@@ -255,26 +256,6 @@ function DoneSection({
     </PageSection>
   );
 }
-
-/** What an entry asks of the person, as its badge says it. Unknown asks say nothing. */
-const ASK_WORDS: Record<string, string> = {
-  decision: "Decision",
-  action: "Action",
-  information: "For information",
-  approval: "Approve",
-  question: "Answer",
-  review: "Review",
-  input: "Give input",
-  retry: "Try again",
-};
-
-/** What an entry being handled is on. Unknown values say nothing. */
-const WAITING_WORDS: Record<string, string> = {
-  working: "Working on it",
-  app: "Waiting on a connector",
-  bot: "Waiting on another Bot",
-  approval: "Finishing the rest, approval set aside",
-};
 
 /**
  * What an entry that stops a Bot asks of the person, or null for one that doesn't: an approval, a

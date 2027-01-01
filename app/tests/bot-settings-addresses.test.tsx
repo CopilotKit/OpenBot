@@ -10,6 +10,7 @@ import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import {
   BOT_SETTINGS_PAGES,
   type BotSettingsPage,
+  botFilePath,
   botSettingsPath,
   TODAYS_BOT_PAGES,
   todaysBotPagePath,
@@ -31,6 +32,8 @@ import {
 import { ScreenLink } from "@/components/settings-tools/screen-link";
 import { WhereDoIChangeCard } from "@/components/settings-tools/where-do-i-change-card";
 import type { AgentProfile } from "@/lib/agents/queries";
+import { getGetBotDeterminedResponseMock } from "@/lib/api/generated/bot-instructions-and-skills/bot-instructions-and-skills.msw";
+import { getGetBotRunTraceResponseMock } from "@/lib/api/generated/bot-admin-audit/bot-admin-audit.msw";
 import { ReportedErrorComponent } from "@/lib/error-reporting";
 import { setCurrentOrganization } from "@/lib/organizations/current";
 import { queryClient } from "@/query-client";
@@ -91,6 +94,13 @@ const GROWTH: AgentProfile = {
   mine: true,
 };
 
+/** The Bot's skill in the spec's example of its files. */
+const SKILL = (() => {
+  const skill = getGetBotDeterminedResponseMock().skills[0];
+  if (!skill) throw new Error("the spec's example has a skill");
+  return skill;
+})();
+
 const CONVERSATION = {
   id: MAIN_CHAT,
   name: GROWTH.name,
@@ -137,6 +147,16 @@ async function answer(
     asked.push({ method, path: url.pathname, search: url.search });
     return botResponse(GROWTH);
   }
+  // The Bot's files (Bot Admin's determined/ folder), as the spec's example gives them.
+  if (url.pathname === `${botPath(BOT)}/determined` && method === "GET")
+    return Response.json({ ...getGetBotDeterminedResponseMock(), botId: BOT });
+  if (
+    url.pathname === `${botPath(BOT)}/determined/skills/${SKILL.slug}/file` &&
+    method === "GET"
+  )
+    return new Response("---\nname: Redline review\n---\nCompare it.\n", {
+      headers: { "content-type": "text/markdown" },
+    });
   // Reset Bot's page counts what a reset would delete: the reset, asked only to count.
   if (url.pathname === `${botPath(BOT)}/reset` && method === "POST") {
     const body =
@@ -159,6 +179,11 @@ async function answer(
   ) {
     asked.push({ method, path: url.pathname, search: url.search });
     return Response.json({ conversation: CONVERSATION });
+  }
+  // A run's trace, as the spec's own example.
+  if (url.pathname.startsWith(`${botPath(BOT)}/runs/`) && method === "GET") {
+    asked.push({ method, path: url.pathname, search: url.search });
+    return Response.json(getGetBotRunTraceResponseMock());
   }
   const served = await answerServer(world, input, init, { asked, unanswered });
   // Bot Admin is its own carve-out (lib/bot-admin/redirect.ts), off but in the test of its pages, so
@@ -371,6 +396,48 @@ test("Bot Admin's Instructions & skills tab opens INSTRUCTIONS.md in Bot setting
   expect(where(today.router).search.settings).toBeUndefined();
 }, 60_000);
 
+test("a skill's file has an address: it opens the file, Back walks to its skill, then Setup; the tab's link to the file lands there, and today's tab opens it without the new design", async () => {
+  botAdminOn = true;
+  const file = `determined/skills/${SKILL.slug}/SKILL.md`;
+  for (const from of [
+    botFilePath(BOT, file),
+    `/bot-admin/${BOT}/skills?file=${encodeURIComponent(file)}`,
+  ]) {
+    const { view, router } = openApp(from);
+    let panel = await panelTitled(view, "SKILL.md");
+    await waitFor(() => {
+      expect(where(router).path).toBe(`/channel/${MAIN_CHAT}`);
+      expect(where(router).search.botSettings).toBeUndefined();
+      expect(where(router).search.botFile).toBeUndefined();
+    }, LONG);
+    await waitFor(
+      () =>
+        expect(
+          panel.querySelector('[data-determined-file="text"]'),
+        ).not.toBeNull(),
+      LONG,
+    );
+    for (const next of [SKILL.title, "Setup", "Bot settings"]) {
+      fireEvent.click(within(panel).getByRole("button", { name: "Back" }));
+      panel = await panelTitled(view, next);
+    }
+    cleanup();
+    queryClient.clear();
+  }
+
+  // INSTRUCTIONS.md's address is the files page's own.
+  expect(botFilePath(BOT, "determined/INSTRUCTIONS.md")).toBe(
+    botSettingsPath(BOT, "instructionsFile"),
+  );
+
+  world.redesign = false;
+  const { router } = openApp(botFilePath(BOT, file));
+  await waitFor(() => {
+    expect(where(router).path).toBe(`/bot-admin/${BOT}/skills`);
+    expect(where(router).search.file).toBe(file);
+  }, LONG);
+}, 90_000);
+
 test("without the new design, old addresses open today's pages, and a page's address opens today's page", async () => {
   world.redesign = false;
   for (const [from] of OLD_ADDRESSES.filter(
@@ -388,11 +455,14 @@ test("without the new design, old addresses open today's pages, and a page's add
   for (const page of Object.keys(BOT_SETTINGS_PAGES) as BotSettingsPage[]) {
     const { router } = openApp(botSettingsPath(BOT, page));
     // INSTRUCTIONS.md's page today is Bot Admin's Instructions & skills, which gives way to the
-    // Bot's page where Bot Admin isn't offered, as it is here.
+    // Bot's page where Bot Admin isn't offered, as it is here. A run's trace is Bot Admin's
+    // Activity, which gives way to Bots.
     const today =
       page === "instructionsFile"
         ? `/bots/${BOT}`
-        : todaysBotPagePath(BOT, page);
+        : page === "trace"
+          ? "/bots"
+          : todaysBotPagePath(BOT, page);
     await waitFor(
       () => expect(where(router).path).toBe(today.replace(/\/$/, "")),
       LONG,
@@ -404,14 +474,15 @@ test("without the new design, old addresses open today's pages, and a page's add
 }, 120_000);
 
 /**
- * Bot Admin's pages of one Bot whose content Bot settings holds, and its page there. Its Overview,
- * Skills, Activity and Routines hold what Bot settings doesn't (INSTRUCTIONS.md, the spend limit,
- * usage, routine triggers) and stay.
+ * Bot Admin's pages of one Bot whose content Bot settings holds, and its page there (Instructions &
+ * skills has its own test above). Its Overview holds what Bot settings doesn't (the spend limit)
+ * and stays.
  */
 const BOT_ADMIN_MOVED: [string, BotSettingsPage][] = [
   [`/bot-admin/${BOT}/connectors`, "connectors"],
   [`/bot-admin/${BOT}/connectors/new`, "connectors"],
   [`/bot-admin/${BOT}/sharing`, "sharing"],
+  [`/bot-admin/${BOT}/activity`, "activity"],
   // The plan panel's Routines & triggers, under the Bot's Routines.
   [`/bot-admin/${BOT}/routines`, "adminRoutines"],
   [`/bots/${BOT}/connectors/new`, "connectors"],
@@ -430,7 +501,7 @@ test("Bot Admin's pages that Bot settings holds land on its page's address with 
     letHeldGo();
     queryClient.clear();
   }
-  const stays = `/bot-admin/${BOT}/skills`;
+  const stays = `/bot-admin/${BOT}`;
   const { router: admin } = openApp(stays);
   await settleReactWork();
   await waitFor(() => expect(where(admin).path).toBe(stays), LONG);
@@ -443,6 +514,55 @@ test("Bot Admin's pages that Bot settings holds land on its page's address with 
     await settleReactWork();
     await waitFor(() => expect(where(router).path).toBe(from), LONG);
     expect(where(router).search.settings).toBeUndefined();
+    cleanup();
+    queryClient.clear();
+  }
+}, 120_000);
+
+/**
+ * A link to one run's trace (an email, a card, Bot Admin's Activity with `?trace=<run>`) opens that
+ * run's Agent trace in Bot settings with the new design, Back walking up through Activity, and today's
+ * Activity tab with the trace open without it. Its address names the run (`&item=<run>`).
+ */
+test("a link to one run's trace opens its Agent trace in Bot settings with the new design, and today's tab without it", async () => {
+  botAdminOn = true;
+  const RUN = "run_8f2c";
+  const timeline = `${botPath(BOT)}/runs/${RUN}/timeline`;
+  for (const from of [
+    `/bot-admin/${BOT}/activity?trace=${RUN}`,
+    botSettingsPath(BOT, "trace", undefined, RUN),
+  ]) {
+    asked = [];
+    const { view, router } = openApp(from);
+    let panel = await panelTitled(view, "Agent trace");
+    await within(panel).findByRole("list", { name: "Steps" }, LONG);
+    expect(asked.map((one) => `${one.method} ${one.path}`)).toContain(
+      `GET ${timeline}`,
+    );
+    await waitFor(() => {
+      expect(where(router).path).toBe(`/channel/${MAIN_CHAT}`);
+      expect(where(router).search.botSettings).toBeUndefined();
+      expect(where(router).search.botSettingsItem).toBeUndefined();
+    }, LONG);
+    for (const next of ["Activity", "Bot settings"]) {
+      fireEvent.click(within(panel).getByRole("button", { name: "Back" }));
+      panel = await panelTitled(view, next);
+    }
+    cleanup();
+    queryClient.clear();
+  }
+
+  world.redesign = false;
+  for (const from of [
+    `/bot-admin/${BOT}/activity?trace=${RUN}`,
+    botSettingsPath(BOT, "trace", undefined, RUN),
+  ]) {
+    const { router } = openApp(from);
+    await settleReactWork();
+    await waitFor(() => {
+      expect(where(router).path).toBe(`/bot-admin/${BOT}/activity`);
+      expect(where(router).search.trace).toBe(RUN);
+    }, LONG);
     cleanup();
     queryClient.clear();
   }

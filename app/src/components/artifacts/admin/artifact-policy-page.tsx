@@ -441,8 +441,8 @@ function usePolicy() {
   return useQuery(artifactPolicyQueryOptions());
 }
 
-// Errors and the turn-off button are today's `destructive`: on Admin's pages in the new design they
-// take the settings page's danger colour from one rule (admin-danger.css).
+// Errors and the turn-off button are today's `destructive`: on a page of the new design they take the
+// settings page's danger colour from the page's own rule (components/layout/redesign-page.css).
 function PolicyUnread({ error }: { error: unknown }) {
   return (
     <p className="mt-4 text-destructive text-sm" role="alert">

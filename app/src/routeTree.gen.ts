@@ -31,6 +31,7 @@ import { Route as AuthedAppBotAdminRouteImport } from './routes/_authed/_app/bot
 import { Route as AuthedAppBrowserRouteImport } from './routes/_authed/_app/browser'
 import { Route as AuthedAppInboxRouteImport } from './routes/_authed/_app/inbox'
 import { Route as AuthedAppMemoryRouteImport } from './routes/_authed/_app/memory'
+import { Route as AuthedAppNewSubthreadRouteImport } from './routes/_authed/_app/new-subthread'
 import { Route as AuthedAppReachabilityRouteImport } from './routes/_authed/_app/reachability'
 import { Route as AuthedAppReconnectRouteImport } from './routes/_authed/_app/reconnect'
 import { Route as AuthedAppReportABugRouteImport } from './routes/_authed/_app/report-a-bug'
@@ -144,6 +145,7 @@ import { Route as AuthedAdminProvidersProviderRouteImport } from './routes/_auth
 import { Route as AuthedAdminProvidersNewRouteImport } from './routes/_authed/admin/providers_.new'
 import { Route as AuthedAdminSkillsSlugRouteImport } from './routes/_authed/admin/skills_.$slug'
 import { Route as AuthedAdminSkillsNewRouteImport } from './routes/_authed/admin/skills_.new'
+import { Route as AuthedAdminSpendBotIdRouteImport } from './routes/_authed/admin/spend_.$botId'
 import { Route as AuthedAdminTeamsTeamIdRouteImport } from './routes/_authed/admin/teams_.$teamId'
 import { Route as AuthedAdminTeamsNewRouteImport } from './routes/_authed/admin/teams_.new'
 import { Route as AuthedSettingsPersonalActivityRouteImport } from './routes/_authed/settings/_personal/activity'
@@ -345,6 +347,11 @@ const AuthedAppInboxRoute = AuthedAppInboxRouteImport.update({
 const AuthedAppMemoryRoute = AuthedAppMemoryRouteImport.update({
   id: '/memory',
   path: '/memory',
+  getParentRoute: () => AuthedAppRoute,
+} as any)
+const AuthedAppNewSubthreadRoute = AuthedAppNewSubthreadRouteImport.update({
+  id: '/new-subthread',
+  path: '/new-subthread',
   getParentRoute: () => AuthedAppRoute,
 } as any)
 const AuthedAppReachabilityRoute = AuthedAppReachabilityRouteImport.update({
@@ -947,6 +954,11 @@ const AuthedAdminSkillsNewRoute = AuthedAdminSkillsNewRouteImport.update({
   path: '/skills/new',
   getParentRoute: () => AuthedAdminRouteRoute,
 } as any)
+const AuthedAdminSpendBotIdRoute = AuthedAdminSpendBotIdRouteImport.update({
+  id: '/spend_/$botId',
+  path: '/spend/$botId',
+  getParentRoute: () => AuthedAdminRouteRoute,
+} as any)
 const AuthedAdminTeamsTeamIdRoute = AuthedAdminTeamsTeamIdRouteImport.update({
   id: '/teams_/$teamId',
   path: '/teams/$teamId',
@@ -1530,6 +1542,7 @@ export interface FileRoutesByFullPath {
   '/browser': typeof AuthedAppBrowserRoute
   '/inbox': typeof AuthedAppInboxRoute
   '/memory': typeof AuthedAppMemoryRoute
+  '/new-subthread': typeof AuthedAppNewSubthreadRoute
   '/reachability': typeof AuthedAppReachabilityRoute
   '/reconnect': typeof AuthedAppReconnectRoute
   '/report-a-bug': typeof AuthedAppReportABugRoute
@@ -1633,6 +1646,7 @@ export interface FileRoutesByFullPath {
   '/admin/providers/new': typeof AuthedAdminProvidersNewRoute
   '/admin/skills/$slug': typeof AuthedAdminSkillsSlugRoute
   '/admin/skills/new': typeof AuthedAdminSkillsNewRoute
+  '/admin/spend/$botId': typeof AuthedAdminSpendBotIdRoute
   '/admin/teams/$teamId': typeof AuthedAdminTeamsTeamIdRoute
   '/admin/teams/new': typeof AuthedAdminTeamsNewRoute
   '/settings/activity': typeof AuthedSettingsPersonalActivityRoute
@@ -1755,6 +1769,7 @@ export interface FileRoutesByTo {
   '/browser': typeof AuthedAppBrowserRoute
   '/inbox': typeof AuthedAppInboxRoute
   '/memory': typeof AuthedAppMemoryRoute
+  '/new-subthread': typeof AuthedAppNewSubthreadRoute
   '/reachability': typeof AuthedAppReachabilityRoute
   '/reconnect': typeof AuthedAppReconnectRoute
   '/report-a-bug': typeof AuthedAppReportABugRoute
@@ -1857,6 +1872,7 @@ export interface FileRoutesByTo {
   '/admin/providers/new': typeof AuthedAdminProvidersNewRoute
   '/admin/skills/$slug': typeof AuthedAdminSkillsSlugRoute
   '/admin/skills/new': typeof AuthedAdminSkillsNewRoute
+  '/admin/spend/$botId': typeof AuthedAdminSpendBotIdRoute
   '/admin/teams/$teamId': typeof AuthedAdminTeamsTeamIdRoute
   '/admin/teams/new': typeof AuthedAdminTeamsNewRoute
   '/settings/activity': typeof AuthedSettingsPersonalActivityRoute
@@ -1984,6 +2000,7 @@ export interface FileRoutesById {
   '/_authed/_app/browser': typeof AuthedAppBrowserRoute
   '/_authed/_app/inbox': typeof AuthedAppInboxRoute
   '/_authed/_app/memory': typeof AuthedAppMemoryRoute
+  '/_authed/_app/new-subthread': typeof AuthedAppNewSubthreadRoute
   '/_authed/_app/reachability': typeof AuthedAppReachabilityRoute
   '/_authed/_app/reconnect': typeof AuthedAppReconnectRoute
   '/_authed/_app/report-a-bug': typeof AuthedAppReportABugRoute
@@ -2089,6 +2106,7 @@ export interface FileRoutesById {
   '/_authed/admin/providers_/new': typeof AuthedAdminProvidersNewRoute
   '/_authed/admin/skills_/$slug': typeof AuthedAdminSkillsSlugRoute
   '/_authed/admin/skills_/new': typeof AuthedAdminSkillsNewRoute
+  '/_authed/admin/spend_/$botId': typeof AuthedAdminSpendBotIdRoute
   '/_authed/admin/teams_/$teamId': typeof AuthedAdminTeamsTeamIdRoute
   '/_authed/admin/teams_/new': typeof AuthedAdminTeamsNewRoute
   '/_authed/settings/_personal/activity': typeof AuthedSettingsPersonalActivityRoute
@@ -2216,6 +2234,7 @@ export interface FileRouteTypes {
     | '/browser'
     | '/inbox'
     | '/memory'
+    | '/new-subthread'
     | '/reachability'
     | '/reconnect'
     | '/report-a-bug'
@@ -2319,6 +2338,7 @@ export interface FileRouteTypes {
     | '/admin/providers/new'
     | '/admin/skills/$slug'
     | '/admin/skills/new'
+    | '/admin/spend/$botId'
     | '/admin/teams/$teamId'
     | '/admin/teams/new'
     | '/settings/activity'
@@ -2441,6 +2461,7 @@ export interface FileRouteTypes {
     | '/browser'
     | '/inbox'
     | '/memory'
+    | '/new-subthread'
     | '/reachability'
     | '/reconnect'
     | '/report-a-bug'
@@ -2543,6 +2564,7 @@ export interface FileRouteTypes {
     | '/admin/providers/new'
     | '/admin/skills/$slug'
     | '/admin/skills/new'
+    | '/admin/spend/$botId'
     | '/admin/teams/$teamId'
     | '/admin/teams/new'
     | '/settings/activity'
@@ -2669,6 +2691,7 @@ export interface FileRouteTypes {
     | '/_authed/_app/browser'
     | '/_authed/_app/inbox'
     | '/_authed/_app/memory'
+    | '/_authed/_app/new-subthread'
     | '/_authed/_app/reachability'
     | '/_authed/_app/reconnect'
     | '/_authed/_app/report-a-bug'
@@ -2774,6 +2797,7 @@ export interface FileRouteTypes {
     | '/_authed/admin/providers_/new'
     | '/_authed/admin/skills_/$slug'
     | '/_authed/admin/skills_/new'
+    | '/_authed/admin/spend_/$botId'
     | '/_authed/admin/teams_/$teamId'
     | '/_authed/admin/teams_/new'
     | '/_authed/settings/_personal/activity'
@@ -3044,6 +3068,13 @@ declare module '@tanstack/react-router' {
       path: '/memory'
       fullPath: '/memory'
       preLoaderRoute: typeof AuthedAppMemoryRouteImport
+      parentRoute: typeof AuthedAppRoute
+    }
+    '/_authed/_app/new-subthread': {
+      id: '/_authed/_app/new-subthread'
+      path: '/new-subthread'
+      fullPath: '/new-subthread'
+      preLoaderRoute: typeof AuthedAppNewSubthreadRouteImport
       parentRoute: typeof AuthedAppRoute
     }
     '/_authed/_app/reachability': {
@@ -3837,6 +3868,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthedAdminSkillsNewRouteImport
       parentRoute: typeof AuthedAdminRouteRoute
     }
+    '/_authed/admin/spend_/$botId': {
+      id: '/_authed/admin/spend_/$botId'
+      path: '/spend/$botId'
+      fullPath: '/admin/spend/$botId'
+      preLoaderRoute: typeof AuthedAdminSpendBotIdRouteImport
+      parentRoute: typeof AuthedAdminRouteRoute
+    }
     '/_authed/admin/teams_/$teamId': {
       id: '/_authed/admin/teams_/$teamId'
       path: '/teams/$teamId'
@@ -4543,6 +4581,7 @@ interface AuthedAdminRouteRouteChildren {
   AuthedAdminProvidersNewRoute: typeof AuthedAdminProvidersNewRoute
   AuthedAdminSkillsSlugRoute: typeof AuthedAdminSkillsSlugRoute
   AuthedAdminSkillsNewRoute: typeof AuthedAdminSkillsNewRoute
+  AuthedAdminSpendBotIdRoute: typeof AuthedAdminSpendBotIdRoute
   AuthedAdminTeamsTeamIdRoute: typeof AuthedAdminTeamsTeamIdRoute
   AuthedAdminTeamsNewRoute: typeof AuthedAdminTeamsNewRoute
   AuthedAdminComponentsIndexRoute: typeof AuthedAdminComponentsIndexRoute
@@ -4601,6 +4640,7 @@ const AuthedAdminRouteRouteChildren: AuthedAdminRouteRouteChildren = {
   AuthedAdminProvidersNewRoute: AuthedAdminProvidersNewRoute,
   AuthedAdminSkillsSlugRoute: AuthedAdminSkillsSlugRoute,
   AuthedAdminSkillsNewRoute: AuthedAdminSkillsNewRoute,
+  AuthedAdminSpendBotIdRoute: AuthedAdminSpendBotIdRoute,
   AuthedAdminTeamsTeamIdRoute: AuthedAdminTeamsTeamIdRoute,
   AuthedAdminTeamsNewRoute: AuthedAdminTeamsNewRoute,
   AuthedAdminComponentsIndexRoute: AuthedAdminComponentsIndexRoute,
@@ -4832,6 +4872,7 @@ interface AuthedAppRouteChildren {
   AuthedAppBrowserRoute: typeof AuthedAppBrowserRoute
   AuthedAppInboxRoute: typeof AuthedAppInboxRoute
   AuthedAppMemoryRoute: typeof AuthedAppMemoryRoute
+  AuthedAppNewSubthreadRoute: typeof AuthedAppNewSubthreadRoute
   AuthedAppReachabilityRoute: typeof AuthedAppReachabilityRoute
   AuthedAppReconnectRoute: typeof AuthedAppReconnectRoute
   AuthedAppReportABugRoute: typeof AuthedAppReportABugRoute
@@ -4925,6 +4966,7 @@ const AuthedAppRouteChildren: AuthedAppRouteChildren = {
   AuthedAppBrowserRoute: AuthedAppBrowserRoute,
   AuthedAppInboxRoute: AuthedAppInboxRoute,
   AuthedAppMemoryRoute: AuthedAppMemoryRoute,
+  AuthedAppNewSubthreadRoute: AuthedAppNewSubthreadRoute,
   AuthedAppReachabilityRoute: AuthedAppReachabilityRoute,
   AuthedAppReconnectRoute: AuthedAppReconnectRoute,
   AuthedAppReportABugRoute: AuthedAppReportABugRoute,

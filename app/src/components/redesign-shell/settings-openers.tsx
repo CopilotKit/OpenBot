@@ -71,8 +71,16 @@ export function runsWords({ used, limit }: RunsMeter): string {
   return `${used} / ${limit} runs`;
 }
 
-/** The ring: the share of the free runs used, drawn from the top, clockwise. */
-function RunsRing({ used, limit }: RunsMeter) {
+/**
+ * The ring: the share of the free runs used, drawn from the top, clockwise. In the rail it also
+ * says how many are used, in its middle (prototype 16731); the count is the plan's own, so where
+ * the server sends none there is no ring at all (`runsMeter`), never a made-up 0.
+ */
+function RunsRing({
+  used,
+  limit,
+  count = false,
+}: RunsMeter & { count?: boolean }) {
   const share = Math.min(100, (used * 100) / limit);
   return (
     <svg aria-hidden="true" className="runs-ring" viewBox="0 0 20 20">
@@ -85,6 +93,11 @@ function RunsRing({ used, limit }: RunsMeter) {
         strokeDasharray={`${share} 100`}
         transform="rotate(-90 10 10)"
       />
+      {count ? (
+        <text textAnchor="middle" x="10" y="12.2">
+          {used}
+        </text>
+      ) : null}
     </svg>
   );
 }
@@ -111,13 +124,17 @@ export function BillingHint() {
 
 /**
  * The plan entry: Settings, at Billing. On the free runs it draws the design's ring, how much of
- * them is used, in the alert colour once 50 or fewer are left; anywhere else today's card.
+ * them is used, in the alert colour once 50 or fewer are left; anywhere else today's card. Where
+ * the server sends no count, that card too: no ring and no number.
  */
 export function BillingEntry({
   className,
+  count = false,
   labelClassName,
 }: {
   className?: string;
+  /** Say the used count inside the ring, as the rail's entry does (prototype 16731). */
+  count?: boolean;
   labelClassName?: string;
 }) {
   const to = useBillingAddress();
@@ -140,7 +157,7 @@ export function BillingEntry({
       to={to}
     >
       {meter ? (
-        <RunsRing limit={meter.limit} used={meter.used} />
+        <RunsRing count={count} limit={meter.limit} used={meter.used} />
       ) : (
         <IconCreditCard aria-hidden="true" />
       )}

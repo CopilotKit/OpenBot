@@ -1,5 +1,5 @@
-import { Badge } from "@/components/gallery/frame";
 import { CopyButton } from "@/components/copy-button";
+import { Badge } from "@/components/gallery/frame";
 import { IconBrain, IconListCheck } from "@/components/icons";
 import { PromptBlock } from "@/components/imports/prompt-block";
 import {

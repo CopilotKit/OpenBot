@@ -119,6 +119,14 @@ test("an old manage_bot_folders move draws the moved Bot from the person's list"
   ]);
 });
 
+test("get_run_usage draws each Bot in its saved finish, one with no look from the person's list, and a stranger neutral", async () => {
+  expect(await orbs(draw(call("get-run-usage")))).toEqual([
+    ["bot-ruby", "ruby"],
+    ["bot-listed", "cobalt"],
+    ["unknown", null],
+  ]);
+});
+
 test("set_bot_models draws its Bot in the card's header in its seed's finish", async () => {
   expect(await orbs(draw(call("set-bot-models")))).toEqual([
     ["bot-auto", seedFinish("inbox-helper-seed")],

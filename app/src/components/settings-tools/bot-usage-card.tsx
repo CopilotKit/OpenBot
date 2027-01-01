@@ -6,6 +6,7 @@ import {
   UsageTiles,
   useModelName,
 } from "@/components/bot-admin/usage-parts";
+import { UsageFigures } from "@/components/bot-settings/bot-usage";
 import { IconChartBar } from "@/components/icons";
 import { PageRows } from "@/components/layout/page-parts";
 import {
@@ -25,6 +26,7 @@ import {
   periodLabel,
   usd,
 } from "@/lib/bot-usage/words";
+import { useRedesign } from "@/lib/deployment/queries";
 import { CardLabel } from "./admin-card-parts";
 import type { BotUsageResult } from "./bot-usage-tool-results";
 import { CardBotOrb } from "./card-bot";
@@ -51,6 +53,27 @@ function BotPart({
   days: number;
 }) {
   const modelName = useModelName();
+  const redesign = useRedesign();
+  // The new design draws it as the Bot's Usage page in Bot settings draws it.
+  if (redesign)
+    return (
+      <div className="bot-settings" data-card-usage="">
+        <div className="org-usage-top" data-slot="usage-top">
+          <div>
+            <strong>
+              {count(bot.conversations.value)}{" "}
+              <span>
+                {bot.conversations.value === 1
+                  ? "conversation"
+                  : "conversations"}
+              </span>
+            </strong>
+            <span>{periodLabel(days)}</span>
+          </div>
+        </div>
+        <UsageFigures days={days} usage={bot} version={String(days)} />
+      </div>
+    );
   return (
     <>
       <div className="flex flex-col gap-3">

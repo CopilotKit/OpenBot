@@ -171,17 +171,32 @@ describe("a message's tools", () => {
     expect(view.queryByRole("button", { name: "Copy" })).toBeNull();
     expect(view.queryByRole("button", { name: "Response options" })).toBeNull();
 
-    // An earlier reply's tools show on hover, or when the keyboard is in them, and keep their room.
-    const earlier = copyReply[0]?.closest("[data-reply-actions]");
-    expect(earlier?.className).toContain("group-hover/message:opacity-100");
-    expect(earlier?.className).toContain("focus-within:opacity-100");
-    // The newest reply's stay shown (Atai, 2026-11-25).
-    const latest = copyReply[1]?.closest("[data-reply-actions]");
-    expect(latest?.className).not.toContain("group-hover/message:opacity-100");
+    /*
+     * As the design shows them: every reply's tools, the newest's too, show under a mouse, for the
+     * keyboard, or after a tap on a touch screen, and keep their room while hidden. The browser test
+     * (message-tools-layout.test.tsx) shows each one happening.
+     */
+    const rows = copyReply.map((button) =>
+      button.closest("[data-reply-actions]"),
+    );
+    for (const row of rows) {
+      expect(row?.className).toContain("opacity-0");
+      expect(row?.className).toContain(
+        "[@media(hover:hover)_and_(pointer:fine)]:group-hover/message:opacity-100",
+      );
+      expect(row?.className).toContain(
+        "group-data-[tools-open]/message:opacity-100",
+      );
+      expect(row?.className).toContain("has-focus-visible:opacity-100");
+    }
+    expect(rows[1]?.className).toBe(rows[0]?.className);
     const own = view
       .getAllByRole("button", { name: "Copy your message" })[0]
       ?.closest('[data-slot="own-message-copy"]');
-    expect(own?.className).toContain("group-hover/message:opacity-100");
+    expect(own?.className).toContain("opacity-0");
+    expect(own?.className).toContain(
+      "group-data-[tools-open]/message:opacity-100",
+    );
     expect(own?.className).toContain("focus-within:opacity-100");
 
     // More reply options holds the report, as Response options did.
@@ -225,7 +240,7 @@ describe("a message's tools", () => {
     expect(events).toHaveLength(1);
   });
 
-  test("Quote reply puts the reply in the message box as a quote, the caret after it", async () => {
+  test("Quote reply puts the reply's first line in the message box as a quote, the caret after it", async () => {
     const view = render(
       inApp(
         <>
@@ -239,20 +254,16 @@ describe("a message's tools", () => {
     fireEvent.click(quote[0] as HTMLElement);
     await flush();
     const written = box(view.container);
-    // Every line of the reply is quoted, the blank line between its paragraphs too.
-    for (const line of [
-      "> You have nothing booked today.",
-      ">",
-      "> Enjoy the quiet.",
-    ])
-      expect(written.textContent).toContain(line);
+    // The reply's first line, as the design quotes it; the rest stays in the conversation.
+    expect(written.textContent).toContain("> You have nothing booked today.");
+    expect(written.textContent).not.toContain("Enjoy the quiet.");
     expect(document.activeElement).toBe(written);
     // A second quote goes after what is there, on its own line.
     fireEvent.click(quote[1] as HTMLElement);
     await flush();
     const text = written.textContent ?? "";
     expect(text.indexOf("> Tomorrow is free.")).toBeGreaterThan(
-      text.indexOf("> Enjoy the quiet."),
+      text.indexOf("> You have nothing booked today."),
     );
   });
 
@@ -278,8 +289,10 @@ describe("a message's tools", () => {
     expect(driven.queryByRole("button", { name: "Quote reply" })).toBeNull();
   });
 
-  test("a quote marks every line of what it quotes, and leaves a line for the answer", () => {
-    expect(quoted("One.\n\nTwo.\n")).toBe("> One.\n>\n> Two.\n\n");
+  test("a quote is the first line with words, marked, and leaves a line for the answer", () => {
+    expect(quoted("One.\nMore.\n\nTwo.\n")).toBe("> One.\n\n");
+    expect(quoted("\n\n  Here it is.  \nAnd more.")).toBe("> Here it is.\n\n");
+    expect(quoted("Just this.")).toBe("> Just this.\n\n");
   });
 });
 

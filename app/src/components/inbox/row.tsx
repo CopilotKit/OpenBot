@@ -14,6 +14,7 @@ import {
 } from "@/components/icons";
 import { PlaceLink } from "@/components/tasks-list/place-link";
 import type { TaskListDay, TaskListEntry } from "@/lib/api/generated/model";
+import { useListedBot } from "@/lib/chief-of-staff/coordinator";
 import { finishAttributes } from "@/lib/finish";
 import { pressedKey } from "@/lib/hotkeys/hotkeys";
 import {
@@ -25,6 +26,7 @@ import {
 } from "@/lib/inbox/model";
 import { entryPlace } from "@/lib/tasks-list/place";
 import { InboxAnswer } from "./answer";
+import { ActivityLink, handoffBot } from "./row-acts";
 import { usePhone } from "./use-phone";
 
 /** What a phone's swipe row is handed: the row's own actions, kept here with their mutations. */
@@ -70,7 +72,13 @@ export function InboxRow({
   onLater,
   frame,
   day,
+  act,
 }: {
+  /**
+   * What the row takes on its own line, in place of its button: Reopen on a task done, Stop on one
+   * worked on, Bring back to review on one dismissed. Its title still opens where it is worked on.
+   */
+  act?: ReactNode;
   /** The person's business day, from the list: what "today" means on the row's second line. */
   day?: TaskListDay | null | undefined;
   /** Later, where a request stands behind the row: saved at the version the person saw. */
@@ -86,17 +94,36 @@ export function InboxRow({
   frame?: (row: ReactNode, actions: InboxSwipeActions) => ReactNode;
 }) {
   const action = rowAction(entry);
-  const bot = rowBot(entry);
+  const holder = rowBot(entry);
+  // Who it is from, by the one rule every list reads: what the coordinator's Bot found is from the
+  // checks across Bots in the new design, drawn with no Bot and opening the finding, never the Bot.
+  // Until the rule is known, no name is said, so "Chief of Staff" is never drawn and then taken away.
+  const listed = useListedBot();
+  const said =
+    holder && listed.ready ? listed.from(holder.id, holder.name) : undefined;
+  const fromChecks = holder !== undefined && said !== holder.name;
+  const bot = fromChecks ? undefined : holder;
+  const from = said;
   const orbSize = usePhone() ? 22 : 28;
   const answerId = useId();
   const Mark = MARKS[action.mark];
   // "Bot · 10:51 AM", or the state where it is the news: "Bot · Ready for review".
-  const meta = [bot?.name, rowNote(entry) || rowWhen(entry, day)]
+  // A dismissed one (in the history) says when it was dismissed.
+  const when =
+    entry.state === "dismissed" && entry.dismissedAt
+      ? { doneAt: entry.dismissedAt, updatedAt: entry.updatedAt }
+      : entry;
+  const meta = [from, rowNote(entry) || rowWhen(when, day)]
     .filter(Boolean)
     .join(" · ");
   const findingHref =
-    entry.kind === "item" && entry.state === "needs_you" && entry.sourceId;
-  const place = entryPlace(entry);
+    entry.kind === "item" &&
+    (entry.state === "needs_you" || (listed.ready && fromChecks)) &&
+    entry.sourceId;
+  // On Inbox, what is answered on its row opens here, never at a link back to this row.
+  const found = entryPlace(entry);
+  const place = found?.kind === "answer" ? null : found;
+  const handoff = handoffBot(entry);
 
   const words = (
     <>
@@ -181,6 +208,22 @@ export function InboxRow({
         <IconChevronDown aria-hidden="true" className="inbox-toggle-chevron" />
       </button>
     );
+  } else if (handoff) {
+    // A stalled hand-off, with no conversation: its Bot's Activity, where it is carried on.
+    main = (
+      <ActivityLink botId={handoff.id} className="inbox-row-main">
+        {words}
+      </ActivityLink>
+    );
+    toggle = (
+      <ActivityLink
+        botId={handoff.id}
+        className="inbox-review-toggle"
+        label={`${action.label} · ${entry.title}`}
+      >
+        {toggleBody}
+      </ActivityLink>
+    );
   } else if (place) {
     main = (
       <PlaceLink className="inbox-row-main" place={place}>
@@ -217,7 +260,7 @@ export function InboxRow({
           opens under it across the row, then (on a phone, under an open row) dismiss in words. The
           order is the reading order: title, action, what opened, dismiss. */}
       {main}
-      <div className="inbox-row-actions">{toggle}</div>
+      <div className="inbox-row-actions">{act ?? toggle}</div>
       {expanded ? (
         // biome-ignore lint/a11y/useSemanticElements: what opens under a row is a named group of its answers, not a form's fieldset; Escape here closes it.
         <div

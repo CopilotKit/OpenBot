@@ -32,8 +32,8 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { toast } from "@/components/ui/toast";
-import { conversationTitle } from "@/lib/channels/label";
 import { mayDeleteConversation } from "@/lib/channels/delete";
+import { conversationTitle } from "@/lib/channels/label";
 import { maySubthreadMove } from "@/lib/channels/move";
 import { setChannelPinnedMutationOptions } from "@/lib/channels/mutations";
 import type { AgentChannel, ChannelSummary } from "@/lib/channels/queries";
@@ -44,12 +44,11 @@ import {
   useSharedConversations,
 } from "@/lib/deployment/queries";
 import { failureToastType, loadFailureText } from "@/lib/load-failure";
-import { createSubthreadMutationOptions } from "@/lib/main-chat/mutations";
-import { stopIfNeedsCard } from "@/lib/plan/queries";
 import { routinesQueryOptions } from "@/lib/routines/queries";
 import { queryClient as appQueryClient } from "@/query-client";
 import { takeOptionsAsk } from "./conversation-options-request";
 import { chatPlaceOf } from "./use-main-chat-view";
+import { useStartSubthread } from "./use-start-subthread";
 
 /**
  * A CONVERSATION'S OPTIONS, at the end of its head in the new design: **Chat options** on a Bot's
@@ -188,9 +187,8 @@ export function ConversationOptions({
   useEffect(() => {
     if (takeOptionsAsk(channel.id)) setOpen(true);
   }, [channel.id]);
-  const newSubthread = useMutation(
-    createSubthreadMutationOptions(appQueryClient),
-  );
+  // A draft, made on its first send (`useStartSubthread`).
+  const newSubthread = useStartSubthread();
   const setPinned = useMutation(
     setChannelPinnedMutationOptions(appQueryClient),
   );
@@ -290,21 +288,7 @@ export function ConversationOptions({
           key: "new",
           label: "New Subthread",
           icon: <ChatIcon.newSubthread />,
-          run: () => {
-            // Bots can't run until a card is added: the dialog says why, in place of a subthread.
-            if (stopIfNeedsCard()) return;
-            newSubthread.mutate(
-              { mainId: channel.id },
-              {
-                onSuccess: (made) =>
-                  void navigate({
-                    to: "/channel/$channelId",
-                    params: { channelId: made.id },
-                  }),
-                onError: said,
-              },
-            );
-          },
+          run: () => void newSubthread.start(bot.id),
         },
         ...people,
         ...toolRows,

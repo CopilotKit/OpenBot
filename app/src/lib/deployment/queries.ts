@@ -128,6 +128,12 @@ export type DeploymentCapabilities = {
    */
   listFilters?: boolean;
   /**
+   * Whether searchConversationFiles answers: the files and artifacts of every conversation the
+   * caller is in, found by their names (the search menu's Files and artifacts). Absent from a server
+   * older than it, which is never asked.
+   */
+  fileSearch?: boolean;
+  /**
    * Whether the audit trail's list and export take `search`, so the Activity page's search box asks
    * the server over the whole trail and Export CSV holds what the table shows. Absent from a server
    * older than it, which ignores `search`: there the box narrows only the rows already loaded.
@@ -974,6 +980,7 @@ export function deploymentCapabilitiesQueryOptions() {
         itemConversations: body.itemConversations === true,
         mainConversations: body.mainConversations === true,
         listFilters: body.listFilters === true,
+        fileSearch: body.fileSearch === true,
         auditSearch: body.auditSearch === true,
         auditFacets: body.auditFacets === true,
         tokenUsage: body.tokenUsage === true,

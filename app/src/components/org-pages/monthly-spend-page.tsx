@@ -26,8 +26,8 @@ export const MONTHLY_SPEND_SENTENCE =
  * ADMIN SETTINGS, MONTHLY SPEND, in the new design (the design's `limits`, prototype 14303): every
  * Bot in the organization with its estimated spend this calendar month against its limit
  * (`getBotSpendLimit`, the figure the Bot's Overview in Bot admin shows), "At limit" on a Bot that can
- * start nothing new until the month turns. A row opens the Bot in Bot admin, where an admin sets,
- * changes or removes its limit.
+ * start nothing new until the month turns. A row opens the Bot's own page here (bot-spend-limit-page),
+ * where an admin sets, changes or removes its limit.
  *
  * Only where Bot admin is offered (`useBotAdmin`): anywhere else the server answers 403
  * BOT_ADMIN_OFF, so the page says it isn't available without asking. The new design only: with it
@@ -91,7 +91,7 @@ function SpendRows({ bots }: { bots: readonly AgentProfile[] }) {
               {index > 0 ? <Separator /> : null}
               <SettingsLinkRow
                 {...(said ? { description: said } : {})}
-                link={{ to: "/bot-admin/$botId", params: { botId: bot.id } }}
+                link={{ to: "/admin/spend/$botId", params: { botId: bot.id } }}
                 media={
                   <BotOrb
                     finish={bot.finish ?? null}
