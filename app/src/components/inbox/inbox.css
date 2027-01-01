@@ -349,20 +349,6 @@
     white-space: pre-wrap;
     overflow-wrap: anywhere;
   }
-  & .inbox-answer .inbox-suggestions {
-    margin: 0 0 10px;
-  }
-  & .inbox-answer .inbox-suggestions button {
-    min-height: 34px;
-    height: auto;
-    padding-block: 6px;
-    color: var(--muted-foreground);
-    font-weight: 510;
-    white-space: normal;
-  }
-  & .inbox-answer .inbox-suggestions button:hover {
-    color: var(--foreground);
-  }
   & .inbox-answer-summary {
     margin: 0 0 10px;
     font-size: 14px;
@@ -578,6 +564,25 @@
     font-size: 13px;
     text-align: start;
   }
+  /*
+   * Under a question's row, the same chips sit close under the question, muted (the design's `.act`).
+   * `:where` keeps these at the finding's weight, so they win by coming after it, not by outweighing
+   * every later button rule.
+   */
+  & :where(.inbox-answer) .inbox-suggestions {
+    margin: 0 0 10px;
+  }
+  & :where(.inbox-answer) .inbox-suggestions button {
+    min-height: 34px;
+    height: auto;
+    padding-block: 6px;
+    color: var(--muted-foreground);
+    font-weight: 510;
+    white-space: normal;
+  }
+  & :where(.inbox-answer) .inbox-suggestions button:where(:hover) {
+    color: var(--foreground);
+  }
   & .inbox-reply {
     display: flex;
     align-items: flex-end;
@@ -689,7 +694,10 @@
       min-height: 44px;
     }
     /* Answers under a row are thumb-sized. */
-    & .inbox-answer :is(.inbox-act, .inbox-suggestions button) {
+    & .inbox-answer .inbox-act {
+      min-height: 44px;
+    }
+    & :where(.inbox-answer) .inbox-suggestions button {
       min-height: 44px;
     }
     & .inbox-count {

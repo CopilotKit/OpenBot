@@ -200,7 +200,9 @@ function WaitBody({ entry }: { entry: TaskListEntry }) {
           </div>
         </>
       ) : null}
-      {!request && !waiting.loading ? <AnsweredElsewhere entry={entry} /> : null}
+      {!request && !waiting.loading ? (
+        <AnsweredElsewhere entry={entry} />
+      ) : null}
     </>
   );
 }
@@ -215,7 +217,9 @@ function AnsweredElsewhere({ entry }: { entry: TaskListEntry }) {
           Open the conversation
         </PlaceLink>
       ) : (
-        <p className="inbox-answer-summary">This was answered somewhere else.</p>
+        <p className="inbox-answer-summary">
+          This was answered somewhere else.
+        </p>
       )}
     </div>
   );
@@ -253,11 +257,10 @@ function QuestionBody({
   const sending = viaRequest.isPending || viaQuestion.isPending;
   const error = viaRequest.error ?? viaQuestion.error;
   const conflict = conflictOf(viaRequest.error);
-  const kept = error
-    ? (viaRequest.variables?.answer.response ??
-      viaQuestion.variables?.response ??
-      undefined)
-    : undefined;
+  // What was written stays in the box when it wasn't taken; a chip's or a part's answer isn't words.
+  const written =
+    viaRequest.variables?.answer.response ?? viaQuestion.variables?.response;
+  const kept = error && typeof written === "string" ? written : undefined;
 
   const answerable = request
     ? request.state === "open" &&
@@ -279,8 +282,7 @@ function QuestionBody({
     if (sending) return;
     // An answer sends the Bot on with its work, which a read-only licence can't.
     if (stopIfReadOnly()) return;
-    if (request)
-      viaRequest.mutate({ request, answer: { response: text } });
+    if (request) viaRequest.mutate({ request, answer: { response: text } });
     else if (question) viaQuestion.mutate({ id: question.id, response: text });
   };
 

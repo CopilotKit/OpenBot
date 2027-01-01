@@ -290,10 +290,7 @@ const DONE: TaskListEntry[] = [
 export function taskListPage(
   scene: Scene,
   url: URL,
-  world?: Pick<
-    World,
-    "more" | "restored" | "reopened" | "served" | "answered"
-  >,
+  world?: Pick<World, "more" | "restored" | "reopened" | "served" | "answered">,
 ): TaskListPage {
   // What was brought back from Dismissed, or reopened, stands for review again.
   const back = [

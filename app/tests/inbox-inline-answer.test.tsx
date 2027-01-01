@@ -145,10 +145,7 @@ async function openQuestion() {
     return found;
   }, LONG);
   // Its request is read before it is opened, so it answers the way the dock does.
-  await waitFor(
-    () => expect(queryClient.isFetching()).toBe(0),
-    LONG,
-  );
+  await waitFor(() => expect(queryClient.isFetching()).toBe(0), LONG);
   const toggle = row.querySelector<HTMLElement>(".inbox-review-toggle");
   if (!toggle) throw new Error("no Answer toggle");
   fireEvent.click(toggle);
@@ -203,9 +200,9 @@ test("a question opens in place with the question once, its chips and a reply bo
   const { row, group } = await openQuestion();
   // The question, once: not as a heading and again as a line, nor in a dialog behind a button.
   expect(timesSaid(row, QUESTION_ASKED)).toBe(1);
-  expect(
-    group.querySelector('[data-slot="question-asked"]')?.textContent,
-  ).toBe(QUESTION_ASKED);
+  expect(group.querySelector('[data-slot="question-asked"]')?.textContent).toBe(
+    QUESTION_ASKED,
+  );
   // Its own answers as chips, in the server's order.
   const chips = within(
     within(group).getByRole("group", { name: "Suggested replies" }),

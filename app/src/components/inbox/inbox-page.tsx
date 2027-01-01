@@ -268,8 +268,7 @@ export function InboxPage({
     !failed &&
     rows.length === 0 &&
     !(tab === "review" && laterRows.length > 0);
-  const actionError =
-    dismiss.error ?? restore.error ?? bringBack.error;
+  const actionError = dismiss.error ?? restore.error ?? bringBack.error;
 
   return (
     <main
