@@ -231,10 +231,6 @@ const WRITERS: Record<string, { calls: number; when: string }> = {
     calls: 1,
     when: "a conversation opens and its path differs from the last one saved for this account and organization (sessionStorage)",
   },
-  "app/src/lib/planning/work-panels.ts": {
-    calls: 1,
-    when: "a person shows or hides a Bot's work panels, one word for this browser",
-  },
   "app/src/lib/settings/conversation-view.ts": {
     calls: 1,
     when: "a person picks a conversation view",

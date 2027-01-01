@@ -339,9 +339,10 @@ function SearchRow({
           render={(props) => {
             // A row of the list, not the popover's own trigger: the trigger's slot is left out, so
             // the row keeps the Item's own and the page draws it as its rows.
-            const { "data-slot": _triggerSlot, ...row } = props as typeof props & {
-              "data-slot"?: string;
-            };
+            const { "data-slot": _triggerSlot, ...row } =
+              props as typeof props & {
+                "data-slot"?: string;
+              };
             return (
               <Item
                 {...row}

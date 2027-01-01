@@ -6,7 +6,7 @@ import { browserBuild } from "./browser-bundle";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { apiTask, DONE, JOBS, PARTIAL, STOPPED } from "./job-reports.data";
 import { still } from "./page-still";
-import { style } from "./page-style";
+import { drawnBox, style } from "./page-style";
 import { setDefaultTimeout, test } from "./renderer-crash";
 
 setDefaultTimeout(30_000);
@@ -153,8 +153,8 @@ async function opacityIs(tray: Locator, value: "0" | "1") {
 async function shootAround(page: Page, target: Locator, name: string) {
   if (!shots) return;
   mkdirSync(shots, { recursive: true });
-  const box = await target.boundingBox();
-  if (!box) throw new Error(`no box for ${name}`);
+  // Styled and drawn, or it throws naming the element: a picture of the region it takes.
+  const box = await drawnBox(target);
   const viewport = page.viewportSize() ?? { width: 0, height: 0 };
   const top = Math.max(0, box.y - 70);
   await page.screenshot({
