@@ -381,9 +381,12 @@ describe.skipIf(!asked)("a chat's head on a phone", () => {
         await expectSettled(async () => {
           const seen = await headingAsSeen(page, BACK_NAME);
           const share = await wayBack(page);
+          // Its whole name, where the link is cut, on a pointer's hover.
+          const title = await back.getAttribute("title");
           return (
             seen && {
               ...seen,
+              title,
               width: seen.width > 60,
               // Cut only once it has all the room it is allowed.
               atItsRoom: cut ? share !== null && share > 0.375 : null,
@@ -391,6 +394,7 @@ describe.skipIf(!asked)("a chat's head on a phone", () => {
           );
         }).toEqual({
           text: name,
+          title: `Back to ${name}`,
           cut,
           width: true,
           offScreen: false,
@@ -399,7 +403,6 @@ describe.skipIf(!asked)("a chat's head on a phone", () => {
           atEdge: true,
           atItsRoom: cut ? true : null,
         });
-        expect(await back.getAttribute("title")).toBe(`Back to ${name}`);
         await shoot(
           page,
           shots,
