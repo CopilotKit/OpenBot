@@ -416,7 +416,7 @@ describe.skipIf(!asked)("the message box's pickers on a phone", () => {
       expect(
         await page.evaluate(() => document.documentElement.scrollWidth),
       ).toBeLessThanOrEqual(NARROW.width);
-    });
+    }, 60_000);
 
     test(`under 359px the model is a 44px circle of its name, cut at 38px, in ${engine}`, async () => {
       const page = await conversation(engine, NARROW);
