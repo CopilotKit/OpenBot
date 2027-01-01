@@ -214,7 +214,7 @@ async function look(page: Page, selector: string) {
 }
 
 /** Where an element is on the page, to the tenth of a pixel. */
-async function box(page: Page, selector: string) {
+async function place(page: Page, selector: string) {
   return page
     .locator(selector)
     .first()
@@ -264,17 +264,17 @@ describe.skipIf(!asked)("a shared conversation in the new design", () => {
                * with it. On a phone the 44px toggle is 8px in and 5px down, and #location starts at
                * 52px. The title is never drawn under the toggle.
                */
-              const toggle = await box(page, ".shell-rails-toggle");
+              const toggle = await place(page, ".shell-rails-toggle");
               expect(toggle).toEqual(
                 phone
                   ? { x: 8, y: 5, w: 44, h: 44 }
                   : { x: 16, y: 12, w: 32, h: 32 },
               );
-              const back = await box(page, "[aria-label='Back to Courier']");
+              const back = await place(page, "[aria-label='Back to Courier']");
               expect([back.x, back.y, back.h]).toEqual(
                 phone ? [52, 5, 44] : [54, 12, 32],
               );
-              const title = await box(page, "#pageHeading");
+              const title = await place(page, "#pageHeading");
               expect(title.x).toBeGreaterThanOrEqual(toggle.x + toggle.w);
 
               // .mainReply: the transcript 688px wide; 18px off each edge on a phone.
