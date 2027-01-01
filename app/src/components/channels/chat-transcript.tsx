@@ -4627,30 +4627,35 @@ export function ChatTranscript({
    * The row a message is drawn in: its own, or, where its turn's steps are folded into the turn's
    * line or a list of subtasks, that line or list. So a message the address names is found
    * wherever the transcript drew it, not only when it has a row of its own.
+   *
+   * A MESSAGE THAT ONLY CALLED TOOLS HAS NO ROW OF ITS OWN: each call is a row named by the call's
+   * id (or its group's), and carries the message it came in (`messageId`). The server names that
+   * message as an artifact's source (the Bot's message that called the tool), so it is found
+   * through its calls. Before, it was looked for by its own id, never found, and said to be gone
+   * while its artifact card was on screen.
    */
   const drawnPlace = (place: ChatPlace): ChatPlace => {
     const id = place.messageId;
     if (id === null) return place;
-    const ofIt = (itemId: string) =>
-      itemId === id || itemId.startsWith(`${id}:`);
-    const item = items.find((one) => ofIt(one.id));
+    const draws = (one: TranscriptItem) =>
+      one.id === id ||
+      one.id.startsWith(`${id}:`) ||
+      (one.kind === "tool" && one.messageId === id) ||
+      (one.kind === "tools" && one.steps.some((step) => step.messageId === id));
+    const item = items.find(draws);
     if (item === undefined) return place;
     for (const [atId, work] of taskWork.folds.at)
-      if (ofIt(atId) || work.rows.some((row) => ofIt(row.item.id)))
+      if (atId === item.id || work.rows.some((row) => draws(row.item)))
         return { ...place, messageId: work.id };
-    if (inSubtaskList.has(item.id))
+    if (inSubtaskList.has(item.id) && item.kind === "tools")
       for (const [firstId, list] of subtaskLists)
         if (
           list.kind === "tools" &&
-          items.some(
-            (one) =>
-              ofIt(one.id) &&
-              one.kind === "tools" &&
-              one.steps.some((step) => list.steps.includes(step)),
-          )
+          item.steps.some((step) => list.steps.includes(step))
         )
           return { ...place, messageId: firstId };
-    return place;
+    // Its first row, by the id the row is drawn with.
+    return { ...place, messageId: item.id };
   };
 
   /*
@@ -4701,6 +4706,12 @@ export function ChatTranscript({
         if (!older.reading) older.load();
         return;
       }
+      /*
+       * Only the conversation's own history says a message is gone. What was kept from the last
+       * time it was open (`kept`) is drawn while that history is read, and can end before the
+       * message: looked for again once the history is in.
+       */
+      if (kept) return;
       // Not in this conversation's transcript any more: said, and the view stays where it is.
       showingRef.current = null;
       sayPlaceGone();
@@ -4711,6 +4722,7 @@ export function ChatTranscript({
     items.length,
     pagesFrom,
     restoring,
+    kept,
     olderLoading,
     olderFailedNow,
   ]);

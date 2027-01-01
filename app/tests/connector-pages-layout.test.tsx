@@ -259,18 +259,51 @@ describe.skipIf(!asked)("The personal group's connector pages", () => {
               expect(await broken(page)).toEqual({ sideways: false, cut: [] });
 
               if (scene === "plugins") {
-                // The Bot's own connectors under its name, then the rest, each with its next step.
-                for (const [name, step] of [
-                  ["Notion", "avery@northstar.example"],
-                  ["Gmail", "Allow access"],
-                  ["Linear", "Connect account"],
-                  ["Salesforce", "Request access"],
+                // The Bot's own connectors under its name, each opening its page with its account.
+                await expectSettled(() =>
+                  page.getByRole("link", { name: /^Notion/ }).textContent(),
+                ).toContain("avery@northstar.example");
+                // Then the organization's other connectors, each with its next step and its button.
+                for (const [key, step] of [
+                  ["composio-gmail", "Allow access"],
+                  ["linear", "Connect account"],
+                  ["salesforce", "Request access"],
                 ])
                   await expectSettled(() =>
                     page
-                      .getByRole("link", { name: new RegExp(`^${name}`) })
+                      .locator(`[data-add-connector="${key}"] [data-next-step]`)
                       .textContent(),
-                  ).toContain(step);
+                  ).toBe(step);
+                // A service whose mark ships in the app shows it, though the server sent no logo.
+                for (const key of ["composio-gmail", "linear"])
+                  await expectSettled(() =>
+                    page
+                      .locator(
+                        `[data-add-connector="${key}"] [data-connector-tile] img`,
+                      )
+                      .count(),
+                  ).toBe(1);
+                // Every mark sits in the one tile, centred on its row's words.
+                const off = await page.evaluate(() =>
+                  [
+                    ...document.querySelectorAll(
+                      "[data-add-connector], a[href^='/connections/']",
+                    ),
+                  ]
+                    .map((row) => {
+                      const tile = row.querySelector("[data-connector-tile]");
+                      const title = row.querySelector(
+                        "[data-slot=item-content]",
+                      );
+                      if (!tile || !title) return row.textContent ?? "";
+                      const a = tile.getBoundingClientRect();
+                      const b = title.getBoundingClientRect();
+                      const gap = a.top + a.height / 2 - (b.top + b.height / 2);
+                      return Math.abs(gap) > 1.5 ? (row.textContent ?? "") : "";
+                    })
+                    .filter(Boolean),
+                );
+                expect(off).toEqual([]);
                 return;
               }
 

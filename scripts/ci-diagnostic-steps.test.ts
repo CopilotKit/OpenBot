@@ -61,6 +61,7 @@ const label = (step: Step) =>
 function workflowFiles(): string[] {
   const files: string[] = [];
   const workflows = join(ROOT, ".github", "workflows");
+  // ci-reads: .github/workflows/** .github/actions/**
   for (const file of readdirSync(workflows))
     if (/\.ya?ml$/.test(file)) files.push(join(".github", "workflows", file));
   const actions = join(ROOT, ".github", "actions");

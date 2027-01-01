@@ -353,7 +353,9 @@
 .bot-maker .mk-switch[data-disabled]:hover {
   background: none;
 }
+/* `flex: none`: the switch's root is a span, which the row's words rule above would stretch. */
 .bot-maker .mk-switch .mk-switch-control {
+  flex: none;
   width: 32px;
   height: 19px;
   padding: 2px;
@@ -405,6 +407,16 @@
   line-height: 1.56;
   color: var(--muted-foreground);
   text-wrap: pretty;
+}
+/* The Connectors page, linked in the line: in the text's own colour, so it reads as the way there. */
+.bot-maker .mk-explanation a {
+  color: var(--foreground);
+  border-radius: var(--radius-sm);
+  outline: none;
+}
+.bot-maker .mk-explanation a:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
 }
 
 /*
