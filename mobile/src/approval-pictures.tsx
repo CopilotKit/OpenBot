@@ -4,14 +4,15 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { ME, ORGANIZATION_ID } from "./api";
 import { getGetApprovalPictureUrl } from "./api/generated/approvals/approvals";
 import type { ApprovalPicture } from "./api/generated/model";
-import { type SignedInSource, signedInSource } from "./api/request";
+import { signedInPicture } from "./api/request";
 import { Icon, IconButton, Text } from "./components";
 import { IconPhoto, IconX } from "./icons";
 
 /**
  * The screenshots a waiting request would send, on its card, as the web card shows them
  * (app/src/components/approvals/approval-pictures.tsx): the width of the card, and the whole screen on a tap, where
- * they zoom. The server holds them only while the request waits, and only its own person can read them.
+ * they zoom (on an iPhone; Android shows them whole). The server holds them only while the request waits, and only its
+ * own person can read them. The phone holds them in memory only (`signedInPicture`).
  */
 export function ApprovalPictures({
   approvalId,
@@ -38,16 +39,16 @@ function Picture({
   picture: ApprovalPicture;
 }) {
   const insets = useSafeAreaInsets();
-  const [source, setSource] = useState<SignedInSource>();
+  const [source, setSource] = useState<{ uri: string }>();
   const [failed, setFailed] = useState(false);
   const [open, setOpen] = useState(false);
   useEffect(() => {
     let left = false;
-    signedInSource(
+    signedInPicture(
       getGetApprovalPictureUrl(ORGANIZATION_ID, ME, approvalId, picture.id),
     ).then(
-      (found) => {
-        if (!left) setSource(found);
+      (uri) => {
+        if (!left) setSource({ uri });
       },
       () => {
         if (!left) setFailed(true);

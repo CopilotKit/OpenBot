@@ -15,6 +15,7 @@ import {
   phoneUpdateDetail,
   reportUpdateRequired,
 } from "../client-version";
+import { base64 } from "../oauth";
 import {
   createOrganizationChoice,
   IN_NO_ORGANIZATION,
@@ -32,6 +33,7 @@ import {
   reportRenewalNeedsClick,
   reportRenewed,
 } from "../renewal";
+import { frameUri } from "../screenshot-ask";
 import { reportSessionRefused } from "../session-refused";
 import type { Deployment } from "./generated/model";
 import { getDeployment } from "./generated/organization-settings/organization-settings";
@@ -216,23 +218,13 @@ export async function organizationAddress(rest: string): Promise<string> {
   );
 }
 
-/** Where a picture only the signed-in person may read is, and what its request carries, for an `Image`. */
-export type SignedInSource = { uri: string; headers: Record<string, string> };
-
-/** A generated address (`get…Url`) as an `Image` loads it: signed in and in the person's organization, as a call is. */
-export async function signedInSource(url: string): Promise<SignedInSource> {
-  const token = await authClient.getAccessToken();
-  const address = await inOrganization(url, token);
-  const organization = await organizationFor(address, token);
-  return {
-    uri: `${serverUrl}${address}`,
-    headers: {
-      ...clientHeaders(),
-      ...(token ? { authorization: `Bearer ${token}` } : {}),
-      ...(organization ? { [ORGANIZATION_HEADER]: organization } : {}),
-    },
-  };
-}
+/**
+ * A picture only the signed-in person may read (a generated `get…Url`), for an `Image`: the picture itself as a `data:`
+ * address, never where it is. An `Image` given a web address keeps a copy on an Android phone's disk, whatever the
+ * server says about keeping it, and it would still be there after the server deleted the picture.
+ */
+export const signedInPicture = (url: string): Promise<string> =>
+  apiRequest<string>(url);
 
 /**
  * What the deployment offers (how people sign in, which apps it serves), read in the organization the person works in
@@ -406,6 +398,12 @@ export async function apiRequest<T>(
   });
   if (response.status !== 429) hold.answered();
   if (response.status === 204) return undefined as T;
+  const mediaType = response.headers.get("content-type") ?? "";
+  if (response.ok && mediaType.startsWith("image/"))
+    return frameUri({
+      mediaType,
+      base64: base64(new Uint8Array(await response.arrayBuffer())),
+    }) as T;
   const body: unknown = await response.json().catch(() => null);
   if (!response.ok) {
     const { said, code, minimumVersion, security } = refusal(body);
