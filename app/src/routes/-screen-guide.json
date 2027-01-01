@@ -258,6 +258,10 @@
     "_authed/_app/memory_.import.tsx": {
       "screen": "memory_import"
     },
+    "_authed/_app/new-subthread.tsx": {
+      "partOf": "conversation",
+      "why": "A new subthread's draft, until its first message is sent."
+    },
     "_authed/_app/reachability.tsx": {
       "oldAddress": true
     },

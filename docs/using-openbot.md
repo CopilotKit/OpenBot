@@ -503,11 +503,16 @@ start. Choose the first to send it as your first message, **Work with another Bo
   Home remembers the Bot you last sent to on this device. A link that names a Bot (`/?bot=`) picks
   it, and words that start with a Bot's name ("Chief of Staff, plan my week") pick that Bot unless
   you chose one. Tag another Bot with `@` on Home, and Send starts a subthread of your chat with
-  the Bot in the box, with them.
-- **Start a subthread.** Press **New Subthread** in a Bot's list of subthreads, and a new subthread of
-  your chat with that Bot opens, with **Back to** the Bot at its top. You drive it, so **Take over**
-  and **Hand back** work in it as in any subthread. From the list of every Bot's subthreads, pick the
-  Bot first. Or tag another Bot with `@` in your chat with a Bot, and the top line of the message box
+  the Bot in the box, with them. On a phone or in a narrow window there is no room in the box for
+  the model and approvals: press **+** (**Message options**) and choose **Model** or **Approvals**.
+- **Start a subthread.** Press **New Subthread** in a Bot's list of subthreads, or in your chat's
+  options, and a new subthread opens as a draft: **Back to** the Bot at its top, then the Bot with its
+  starter, **Use a skill** (the Bot's skills) and **Explore Bots**. Nothing is made until you send
+  your first message, as a new chat in Claude or ChatGPT: leave the draft without sending and it
+  leaves nothing in your list. Send, and the subthread of your chat with that Bot is made with your
+  message in it, and opens in the draft's place. You can choose another Bot in the box before you
+  send. You drive a subthread, so **Take over** and **Hand back** work in it as in any subthread.
+  From the list of every Bot's subthreads, pick the Bot first. Or tag another Bot with `@` in your chat with a Bot, and the top line of the message box
   says **New Subthread with** that Bot. Send, and the message starts a subthread of its own, so your
   chat stays between you and the Bot. In a subthread, tagging a Bot that isn't there yet says **Add
   to this subthread**, and Send adds it. From anywhere, ⌘N or Ctrl+N in OpenBot Desktop (**File →

@@ -29,9 +29,9 @@ import {
   savedDraftKey,
 } from "@/components/channels/composer/saved-draft";
 import { DeleteConversationDialog } from "@/components/channels/delete-conversation-dialog";
-import { MoveConversationDialog } from "@/components/channels/move-conversation-dialog";
 import { DeleteForEveryoneDialog } from "@/components/channels/delete-for-everyone-dialog";
 import { LeaveConversationDialog } from "@/components/channels/leave-conversation-dialog";
+import { MoveConversationDialog } from "@/components/channels/move-conversation-dialog";
 import { RenameConversationDialog } from "@/components/channels/rename-conversation-dialog";
 import { askForOptions } from "@/components/main-chat/conversation-options-request";
 import { useStartSubthread } from "@/components/main-chat/use-start-subthread";
@@ -41,11 +41,11 @@ import { type AgentProfile, agentListQueryOptions } from "@/lib/agents/queries";
 import { mayDeleteConversation } from "@/lib/channels/delete";
 import { opensAsGroup } from "@/lib/channels/kind";
 import { maySubthreadMove } from "@/lib/channels/move";
-import { channelQueryOptions } from "@/lib/channels/queries";
 import {
   setChannelArchivedMutationOptions,
   setChannelPinnedMutationOptions,
 } from "@/lib/channels/mutations";
+import { channelQueryOptions } from "@/lib/channels/queries";
 import { isUnread, mentionCount } from "@/lib/channels/unread";
 import { useChangesConversationBots } from "@/lib/deployment/queries";
 import { INBOX_WORDS } from "@/lib/inbox/words";
@@ -123,6 +123,55 @@ function useMainChatOpen(botId: string): boolean {
       channel?.id === open &&
       channel?.main === true &&
       channel.agentIds.includes(botId))
+  );
+}
+
+/** Whether a new subthread's draft for this Bot is the page open (`/new-subthread`). */
+function useDraftOpen(botId: string | undefined): boolean {
+  return useRouterState({
+    select: (state) =>
+      botId !== undefined &&
+      state.location.pathname === "/new-subthread" &&
+      (state.location.search as { agent?: unknown }).agent === botId,
+  });
+}
+
+/**
+ * THE DRAFT'S ROW, as the design lists a new subthread while it is open: "New Subthread", selected,
+ * at the top of Subthreads. It is drawn from the page alone, not from the server, which has nothing
+ * until the first send: leave the draft and the row is gone. Pressing it puts the caret in the draft.
+ */
+function DraftRow({
+  seed,
+  finish,
+}: {
+  seed: string | undefined;
+  finish: string | null | undefined;
+}) {
+  return (
+    <div
+      className="railItem"
+      data-chat-key="new-subthread"
+      data-draft=""
+      data-group="rest"
+      {...rowFinish(seed, finish)}
+    >
+      <button
+        aria-current="page"
+        data-topic=""
+        onClick={() =>
+          document
+            .querySelector<HTMLElement>(
+              "[data-slot='composer'] [contenteditable]",
+            )
+            ?.focus()
+        }
+        title="New Subthread"
+        type="button"
+      >
+        <span className="topic-title">New Subthread</span>
+      </button>
+    </div>
   );
 }
 
@@ -237,6 +286,9 @@ export function ScopedList({
   const { personalOrder } = subthreads;
   const shownFilter: DriverFilter = personalOrder ? filter : "all";
   const openId = useOpenSubthread();
+  const draftOpen = useDraftOpen(
+    scope.kind === "bot" ? scope.botId : undefined,
+  );
   const delegating =
     useQuery(delegatingConversationsQueryOptions()).data ?? NONE_DELEGATING;
   const list = useRef<HTMLDivElement>(null);
@@ -585,6 +637,9 @@ export function ScopedList({
         section="recent"
         title="Subthreads"
       >
+        {draftOpen ? (
+          <DraftRow finish={bot?.finish} seed={bot?.avatarSeed} />
+        ) : null}
         {sections.rest.length > 0 ? (
           <VirtualRows
             loadingMore={subthreads.loadingMore}
@@ -594,7 +649,7 @@ export function ScopedList({
           >
             {(row, i) => rowFor(row, "rest", i)}
           </VirtualRows>
-        ) : (
+        ) : draftOpen ? null : (
           nothing
         )}
       </Section>

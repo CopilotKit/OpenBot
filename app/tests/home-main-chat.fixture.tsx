@@ -27,6 +27,7 @@ import {
 import { setCurrentOrganization } from "@/lib/organizations/current";
 import { queryClient } from "@/query-client";
 import { Route as HomeRoute } from "@/routes/_authed/_app/index";
+import { Route as NewSubthreadRoute } from "@/routes/_authed/_app/new-subthread";
 
 /**
  * Home and a Bot's chats in the new design's frame, for home-main-chat-browser.test.tsx to bundle
@@ -99,6 +100,12 @@ const router = createRouter({
       getParentRoute: () => rootRoute,
       path: "channel/$channelId",
       component: Conversation,
+    }),
+    createRoute({
+      getParentRoute: () => rootRoute,
+      path: "new-subthread",
+      validateSearch: NewSubthreadRoute.options.validateSearch,
+      component: NewSubthreadRoute.options.component,
     }),
     createRoute({
       getParentRoute: () => rootRoute,

@@ -106,7 +106,12 @@ function useScopeFromUrl(): ShellScope {
   const agent = (location.search as { agent?: unknown }).agent;
   if (location.pathname === "/bot" && typeof agent === "string")
     return { kind: "bot", botId: agent };
-  if (location.pathname === "/channel/new" && typeof agent === "string")
+  // A new conversation, or a new subthread's draft, for a Bot: that Bot's list.
+  if (
+    (location.pathname === "/channel/new" ||
+      location.pathname === "/new-subthread") &&
+    typeof agent === "string"
+  )
     return { kind: "bot", botId: agent };
   const lead = leadBotOf(channel?.agentIds ?? [], mine);
   if (lead) return { kind: "bot", botId: lead };
