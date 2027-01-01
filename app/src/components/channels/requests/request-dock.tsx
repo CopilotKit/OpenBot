@@ -38,9 +38,15 @@ import { type AgentChannel, channelQueryOptions } from "@/lib/channels/queries";
 import { showInChat } from "@/lib/channels/show-in-chat";
 import { useRedesign } from "@/lib/deployment/queries";
 import { finishAttributes } from "@/lib/finish";
+import {
+  answeredHere,
+  noteAnsweredHere,
+  requestNames,
+} from "@/lib/requests/answered-here";
 import { failureSaid } from "@/lib/load-failure";
 import { offersTakeOver } from "@/lib/main-chat/driver";
 import {
+  newestCounted,
   rememberedSelection,
   rememberSelection,
   replyDraftKey,
@@ -61,10 +67,16 @@ import {
 import {
   type BotRequest,
   openRequestsQueryOptions,
+  requestQueryOptions,
   useRequestsServed,
 } from "@/lib/requests/queries";
+import { receiptWords } from "@/lib/requests/receipt";
 import { queryClient } from "@/query-client";
 import { RequestCard, RequestMark } from "./request-card";
+import { RequestReceipt } from "./request-receipt";
+
+/** The most receipts the dock holds at once: the newest, so a stop that closes many can't fill it. */
+const RECEIPTS_SHOWN = 3;
 
 /** How long after the phone's keyboard goes down the dock opens again, so it doesn't jump mid-gesture. */
 export const KEYBOARD_SETTLE_MS = 140;
@@ -281,6 +293,55 @@ export function useRequestDock(options: RequestDockOptions): RequestDock {
   );
   const [state, dispatch] = useReducer(dockReducer, EMPTY_DOCK);
   const [orphan, setOrphan] = useState<Orphan | null>(null);
+
+  /*
+   * CLOSED SOMEWHERE ELSE, SAID HERE. A request that leaves the list without this tab answering it was
+   * answered on a phone, in another tab, in Slack or by a rule, or closed by the server (its work
+   * stopped, its time ran out). It never just vanishes: the dock reads it by its id and draws the
+   * receipt the server wrote on it (who, where, when, what came of it) until the person puts it away.
+   * Compared list to list of the same conversation only, so opening another one closes nothing.
+   */
+  const listKey = `${options.botId ?? ""}\u0000${options.allWork ? "" : conversationId}`;
+  const [closedIds, setClosedIds] = useState<string[]>([]);
+  const before = useRef<{
+    key: string;
+    byId: ReadonlyMap<string, BotRequest>;
+  } | null>(null);
+  useEffect(() => {
+    if (!on || !open.data) return;
+    const previous = before.current;
+    before.current = { key: listKey, byId };
+    if (previous?.key !== listKey) {
+      if (previous) setClosedIds([]);
+      return;
+    }
+    const gone = [...previous.byId.values()].flatMap((request) =>
+      byId.has(request.id) || answeredHere(request) ? [] : [request.id],
+    );
+    if (gone.length > 0)
+      setClosedIds((shown) =>
+        [...gone, ...shown.filter((id) => !gone.includes(id))].slice(
+          0,
+          RECEIPTS_SHOWN,
+        ),
+      );
+  }, [on, open.data, byId, listKey]);
+  const closedReads = useQueries({
+    queries: closedIds.map((id) => ({
+      ...requestQueryOptions(id),
+      enabled: on,
+    })),
+  });
+  // Only what the server says is closed, with its receipt: one read again since is dropped.
+  const closed = closedReads.flatMap((read) =>
+    read.data && read.data.state !== "open" && read.data.receipt
+      ? [read.data]
+      : [],
+  );
+  const newestClosed = closed[0];
+  const newestClosedSaid = newestClosed?.receipt
+    ? `${newestClosed.subject}: ${receiptWords(newestClosed, newestClosed.receipt).headline}.`
+    : "";
   const [news, setNews] = useState("");
   // Each Review lights the request again: counted, so the same one asked twice lights twice.
   const [spotlit, setSpotlit] = useState(0);
@@ -359,10 +420,12 @@ export function useRequestDock(options: RequestDockOptions): RequestDock {
         dispatch({ type: "closeReply" });
       }
     }
+    const memory = rememberedSelection(conversationId);
     dispatch({
       type: "sync",
       items,
-      remembered: rememberedSelection(conversationId),
+      remembered: memory?.id ?? null,
+      rememberedSeen: memory?.seen ?? null,
       short: shortNow(),
     });
   }, [on, reading, items, byId, botId, conversationId]);
@@ -383,6 +446,11 @@ export function useRequestDock(options: RequestDockOptions): RequestDock {
     );
   }, [state.order.length, state.selectedId, byId]);
 
+  // A request closed somewhere else is said once too, by what it was about and how it closed.
+  useEffect(() => {
+    if (newestClosedSaid) setNews(newestClosedSaid);
+  }, [newestClosedSaid]);
+
   // Brought forward by Review: in view, and lit again from the start (the attribute is the page's).
   useEffect(() => {
     if (spotlit === 0) return;
@@ -394,10 +462,19 @@ export function useRequestDock(options: RequestDockOptions): RequestDock {
     dock.setAttribute("data-spotlight", "");
   }, [spotlit]);
 
-  // Each conversation remembers the request it had selected.
+  /*
+   * Each conversation remembers the request it showed, and the newest it had counted then, through
+   * this one path: whatever changes what is shown (paging, an answer, Later) or what is counted.
+   */
   useEffect(() => {
-    if (state.selectedId) rememberSelection(conversationId, state.selectedId);
-  }, [conversationId, state.selectedId]);
+    if (!state.selectedId) return;
+    const counted = new Set(state.order);
+    rememberSelection(
+      conversationId,
+      state.selectedId,
+      newestCounted(items, counted),
+    );
+  }, [conversationId, state.selectedId, state.order, items]);
 
   /*
    * The person moved: the heading of what they opened takes the focus, never its first answer. The
@@ -653,6 +730,8 @@ export function useRequestDock(options: RequestDockOptions): RequestDock {
               sentRef.current = replying.id;
               try {
                 if (replying.answeredIn !== "here") {
+                  // Answered from this tab, the card's way or by the conversation's next message.
+                  noteAnsweredHere(...requestNames(replying));
                   // A card drawn here takes the words as its own answer, the card's way.
                   if (replyCard?.takesWords) replyCard.submit({ words: text });
                   // A Bot that paused its own run: the conversation's next message is its answer.
@@ -730,10 +809,23 @@ export function useRequestDock(options: RequestDockOptions): RequestDock {
     dispatch({ type: "later", id: request.id });
   };
 
+  // The receipts the dock shows on their own: the one a reply band shows is said there instead.
+  const receipts = closed.filter(
+    (request) => request.id !== orphan?.request.id,
+  );
+  const orphanClosed =
+    orphan?.why === "closed"
+      ? (closed.find((request) => request.id === orphan.request.id) ??
+        (orphan.request.receipt ? orphan.request : undefined))
+      : undefined;
+
   if (
     !on ||
     !options.active ||
-    (state.order.length === 0 && !orphan && !loadFailed)
+    (state.order.length === 0 &&
+      !orphan &&
+      receipts.length === 0 &&
+      !loadFailed)
   )
     return {
       on,
@@ -1055,6 +1147,9 @@ export function useRequestDock(options: RequestDockOptions): RequestDock {
               ? "The Bot changed this request. Your reply wasn't sent."
               : "This request was answered or closed. Your reply wasn't sent."}
           </p>
+          {orphanClosed ? (
+            <RequestReceipt className="rd-receipt" request={orphanClosed} />
+          ) : null}
           <div className="rd-orphan">
             <button
               onClick={() => {
@@ -1126,6 +1221,35 @@ export function useRequestDock(options: RequestDockOptions): RequestDock {
         ref={dockRef}
       >
         {loadProblem}
+        {!writing && receipts.length > 0 ? (
+          // What closed somewhere else while it waited here: how it closed, until put away.
+          <div className="rd-receipts" data-slot="request-receipts">
+            <div className="rd-receipts-list">
+              {receipts.map((request) => (
+                <RequestReceipt
+                  className="rd-receipt"
+                  key={request.id}
+                  request={request}
+                  subject={request.subject}
+                />
+              ))}
+            </div>
+            <button
+              aria-label={
+                receipts.length === 1 ? "Dismiss receipt" : "Dismiss receipts"
+              }
+              className="rd-receipts-dismiss"
+              onClick={() => {
+                setClosedIds([]);
+                focusNext.current = true;
+              }}
+              title="Dismiss"
+              type="button"
+            >
+              <IconX aria-hidden />
+            </button>
+          </div>
+        ) : null}
         <div
           className="rd-contents"
           hidden={!writing && state.view === "folded"}
@@ -1160,7 +1284,9 @@ export function useRequestDock(options: RequestDockOptions): RequestDock {
             />
           ) : null}
         </div>
-        {writing || top === null ? null : <div className="rd-top">{top}</div>}
+        {writing || state.order.length === 0 || top === null ? null : (
+          <div className="rd-top">{top}</div>
+        )}
       </section>
       <span aria-atomic="true" className="sr-only" role="status">
         {news}

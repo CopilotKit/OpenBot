@@ -528,6 +528,8 @@ export const TASK_REFUSAL_WORDS: Readonly<Record<string, string>> = {
   words_fit_other:
     "The person's words fit a different task, so nothing was stopped.",
   already_over: "The task had already ended.",
+  tag_unclear:
+    "More than one of the person's Bots has the name they tagged, so the Bot asked which one.",
 };
 
 /** A refused task action's reason in words, or nothing for a code this has no words for. */

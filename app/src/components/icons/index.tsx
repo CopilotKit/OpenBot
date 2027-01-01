@@ -986,6 +986,8 @@ export const MessageToolIcon = /* @__PURE__ */ (() => ({
   quote: defineIcon("arrow-turn-backward", ArrowTurnBackwardIcon),
   more: defineIcon("more-horizontal", MoreHorizontalIcon),
   latest: defineIcon("arrow-down-02", ArrowDown02Icon),
+  /** A finished job's Inspect work, the design's quiet Subthread action (its Message01). */
+  subthread: ListIcon.chat,
 }))();
 
 /**

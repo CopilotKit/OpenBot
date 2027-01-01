@@ -614,6 +614,14 @@ and the button that takes it:
 Where nobody can connect a connector on this OpenBot, the row says why and offers nothing to press.
 **All connectors** opens every connector.
 
+On your own Bot, each of your connectors it uses has a switch, **Let {Bot} use {connector}**, and
+the arrow beside it opens that connector. Turn the switch off and the Bot stops using your account
+there; the row stays where it is until you leave, so you can turn it straight back on. Next time,
+the connector is under **Add connector** with **Allow access**. A connector an admin gave the Bot is
+switched on and locked: only an admin can take it away. In the personal edition there are no
+switches, since every Bot uses every connector you connect. The connector's **Bot access** page
+makes the same choice from the connector's side.
+
 **Continue a conversation outside OpenBot.** Open **Notifications** in Bot settings. Under
 **Continue a conversation** is a row for each way: **Slack**, **Microsoft Teams** and **SMS**.
 
@@ -771,15 +779,20 @@ latest message**) above the message box to return to the newest reply.
   there. A Bot or person you tag shows in your sent message as it did in the box, with its picture
   and name, in your chats, subthreads and groups, on a computer and on a phone. A Bot you can't use
   shows as plain words, and nothing is handed to it: your Bot says so and does the work itself.
+  A Bot you pick from the `@` list is the one reached, even when two of your Bots have the same
+  name or it is renamed later. If you type a name two of your Bots share instead of picking it,
+  your Bot asks which one you meant. Click a Bot's name in a message to open your chat with it.
   From anywhere, ⌘N or Ctrl+N in OpenBot Desktop (**File → New Subthread** in a Mac's menu bar), or
   ⌘K or Ctrl+K and **New Subthread** in a browser, starts one where you choose the Bot.
 - **Work the Bot does for you.** When a Bot works on something you asked, it says so in your chat and
   links to the work. Only its latest word on a piece of work is a live link: an older progress line
   is left out once a newer one arrives, and a question it moved past without your answer is left out
-  too. A question you answered stays, as what was asked. When one message of yours started several
-  pieces of work, the Bot reports once, when all of them are done. A piece of work waiting on your
-  answer doesn't hold the others back: the report names it as waiting, and its own result comes
-  later, on its own.
+  too. A question you answered stays, as what was asked. Each piece of work reports on its own, in a
+  reply of its own, as soon as it's done or can't go on; when other work of the chat ran at the same
+  time, the reply starts with the work's title. A result that could only be done in part says what's
+  done and what's on hold, and what you can do to let the rest go ahead. When you stop a piece of
+  work, the Bot says at once that it got your Stop, then, in another reply, what stopped and what had
+  already happened before it did.
 - **What's new.** Come back to the chat and a line marks **New since you left**. Something that arrives
   while you read further up is marked **New messages**. The line stays until you send. A Bot saying
   it has started, or how far it has got, doesn't count as new.
@@ -813,9 +826,12 @@ latest message**) above the message box to return to the newest reply.
   stands. Work you stopped reads **Stopped**. Where the Bot said what the work should achieve when it
   handed it out, a line starting **Goal:** says it. Work OpenBot holds to a limit shows it beside its
   title, and on that line: **Draft only** work may read and draft, but never sends, shares,
-  publishes or pays, and **Read only** work changes nothing. Press the title to open its subthread. Once the work is done or stopped, the line turns
-  quiet and has no menu. When the work made an artifact, the artifact's card shows with the result
-  in your chat, as well as in the work's subthread.
+  publishes or pays, and **Read only** work changes nothing. Press the title to open its subthread.
+  Once the work is stopped, the line turns quiet and has no menu. Once it's done, the line goes, and
+  the work's result in your chat carries **Inspect work** among its reply's buttons (point at the
+  reply, tab to it, or tap it on a phone, where it reads **Subthread**), which opens the work's
+  subthread. When the work made an artifact, the artifact's card shows with the result in your chat,
+  as well as in the work's subthread.
 - **Answer a Bot that's driving.** In a subthread the Bot drives, the message box is locked, but you
   can still answer what it asks: press **Write a reply** on its request above the box, and the box
   opens for that answer only. Send it, or press Escape to close it and keep what you wrote; the lock
@@ -3290,7 +3306,19 @@ that paused at its limit. It shows one at a time; tap "2 / 3" to see them all. A
 reply** to answer a question in your own words in the message box. **Later** puts a request behind the others without
 deciding anything, and **Bring back** returns it. The dock folds to one line while you type. If a request changed or
 was answered elsewhere before your answer arrived, it says so and shows it as it is now; what you wrote can be copied
-or discarded, and is never sent to the changed request.
+or discarded, and is never sent to the changed request. Something new the Bot asks while you're there never takes
+the place of what you're looking at: the count goes up, and the new one waits after it, one tap away. Open the chat
+again and the dock shows what it showed last, unless it was something from elsewhere and the chat itself asked you
+something: that comes first.
+
+**When a request closes somewhere else**, it leaves the dock with a short line that says how it closed: what was
+decided ("Allowed once", "Denied", or that it ran out of time or closed when its work was stopped), who answered and
+where ("By you in Slack", "By someone else in Teams", "By a standing rule"), when, and what came of it: **Done**,
+**Not done**, **Nothing was done**, **Still in progress** or **Outcome unknown**. Press the **×** beside it to put it
+away. Inbox shows the same line under a row that closed, and, opened, says so and offers no answer. An approval's card
+in a subthread shows it under its answer. When the work was stopped while an allowed action ran, and the app that ran
+it later said what happened, the line says the outcome was corrected and when. A request you answer in this window
+folds away on its own, without a line.
 
 **Subthreads** lists your subthreads in three parts: **Pinned**, **For review** (where a Bot waits on you) and
 **Subthreads**, with **You're driving**, **Bots are driving** or **All subthreads** at its heading. That choice never

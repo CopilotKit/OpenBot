@@ -54,6 +54,7 @@ import { GroupStart } from "@/components/shared-chat/group-start";
 import {
   type Mentionable,
   MentionText,
+  OpensBots,
 } from "@/components/shared-chat/mention-text";
 import {
   PersonMessage,
@@ -210,7 +211,16 @@ export const OLDER_LINES_MARGIN_PX = 800;
 /** Where a line a group opens on sits under the top of the view: the lines' own top padding (`py-6`). */
 const LINE_INSET_PX = 24;
 
-export function GroupChat({
+/** A group or a shared conversation, where a Bot's chip opens that Bot (`OpensBots`). */
+export function GroupChat(props: Parameters<typeof GroupChatHere>[0]) {
+  return (
+    <OpensBots>
+      <GroupChatHere {...props} />
+    </OpensBots>
+  );
+}
+
+function GroupChatHere({
   channelId,
   threadId,
   shared = false,
