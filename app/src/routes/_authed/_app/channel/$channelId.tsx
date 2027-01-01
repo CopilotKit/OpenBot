@@ -937,10 +937,15 @@ function RouteComponent() {
                 {chief && channel.data ? (
                   <ChiefOfStaffOverConversation />
                 ) : null}
-                {workPanels && leadBot ? (
-                  // The chat, and its work panels in a lane beside it while they show.
+                {redesign && channel.data?.main ? (
+                  // Keep the chat mounted while the Bot list arrives or the
+                  // window changes width. Only the panels come and go.
                   <WorkLane
-                    bot={{ id: leadBot.id, name: leadBot.name }}
+                    bot={
+                      workPanels && leadBot
+                        ? { id: leadBot.id, name: leadBot.name }
+                        : null
+                    }
                     chat={channelId}
                   >
                     {body}

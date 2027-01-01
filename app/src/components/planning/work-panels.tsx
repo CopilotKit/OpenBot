@@ -146,7 +146,8 @@ export function WorkLane({
   chat,
   children,
 }: {
-  bot: PlanBot;
+  /** A phone or a Bot that hasn't loaded yet has no panels. */
+  bot: PlanBot | null;
   chat: string;
   children: ReactNode;
 }) {
@@ -154,7 +155,7 @@ export function WorkLane({
   return (
     <div className="work-lane">
       <div className="work-lane-chat">{children}</div>
-      {drawn ? <WorkPanels bot={bot} chat={chat} /> : null}
+      {bot && drawn ? <WorkPanels bot={bot} chat={chat} /> : null}
     </div>
   );
 }

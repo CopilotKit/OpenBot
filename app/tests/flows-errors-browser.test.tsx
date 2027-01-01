@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect } from "bun:test";
 import type { AGUIMock } from "@copilotkit/aimock";
 import type { Page } from "playwright-core";
 import { expectSettled } from "../../tests/support/settled-read";
-import { ownBrowsersAsked, selectedEngines } from "./browser-engines";
+import { selectedEngines } from "./browser-engines";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import {
   appOnSlowServer,
@@ -17,7 +17,7 @@ import { startStandInAgent } from "./stand-in-agent";
 import { ASKED, BUDGET_ID, BUDGET_TITLE } from "./stand-in-agent-words";
 
 /**
- * Two whole ways through the new design, on a slow server, raise no error: no uncaught error or
+ * Whole ways through the new design, on a slow server, raise no error: no uncaught error or
  * rejection in the page, nothing logged as an error, and no request the server refuses. The whole
  * app, on its real route tree and in the new design's frame (nav-errors.fixture.tsx), with a stock
  * AG-UI agent that knows nothing about OpenBot as the Bot (stand-in-agent.ts, aimock's AG-UI mock),
@@ -31,13 +31,17 @@ import { ASKED, BUDGET_ID, BUDGET_TITLE } from "./stand-in-agent-words";
  * `artifact_create`, whose card is drawn; the person opens the artifact from the card, which puts
  * `?artifact=` on the conversation's address, and the conversation's screen draws it.
  *
+ * A DRAFT WHILE RESIZING. A Bot loaded after the first Send added the work panels' wrapper around
+ * the chat, replacing it and losing the send that should open the canvas. Resizing across the phone
+ * width did the same to the cursor in an unsent message. Keep typing before the final full stop.
+ *
  * NEW BOT OVER A STOCK AG-UI AGENT. Found on staging, build 261: a 409 as the new Bot's first view
  * opened (whether it was working was asked by making a join token), and "View transition update
  * callback timed out" (its birth waited for the first view inside the transition's update). New Bot,
  * Connect an agent, the agent's address, Use agent (the server's connection test reaches it), Create
  * Bot, and the new Bot's first view. The same as a built-in Bot gets: nothing here is OpenBot's own.
  *
- * DRAWN IN THE NEW DESIGN FROM THE FIRST FRAME, ONCE. Both ways first drew today's frame while the
+ * DRAWN IN THE NEW DESIGN FROM THE FIRST FRAME, ONCE. The app first drew today's frame while the
  * server's answer on the design was on its way, then the new design's in its place: the page was
  * built twice. New Bot's name, typed into the first, was gone, a press landed on the first one's
  * layer as it left, and parts drawn in both designs asked for the new frame's side panel outside it,
@@ -46,7 +50,7 @@ import { ASKED, BUDGET_ID, BUDGET_TITLE } from "./stand-in-agent-words";
  *
  *   OPENBOT_APP_BROWSER=1 OPENBOT_APP_ENGINES=chromium,webkit bun test app/tests/flows-errors-browser.test.tsx
  */
-const asked = ownBrowsersAsked();
+const asked = process.env.OPENBOT_APP_BROWSER === "1";
 /** Later than a view transition's update may wait for its new view, as a loaded server is. */
 const SLOW_MS = 700;
 /** Long enough for a slow server's several answers in a row. */
@@ -154,6 +158,32 @@ describe.skipIf(!asked)(
             .first()
             .waitFor({ timeout: STEP_MS });
         });
+      }, 180_000);
+
+      test(`a main chat keeps the draft and the cursor as its work panels come and go, in ${engine}`, async () => {
+        await walk(
+          engine,
+          `/channel/main-ledger?slow=${SLOW_MS}`,
+          async (page) => {
+            const box = messageBox(page);
+            const toggle = page.locator("[data-slot=work-panels-toggle]");
+            await toggle.waitFor({ timeout: STEP_MS });
+            await styled(page);
+            await box.click();
+            await page.keyboard.type("Plan.");
+            await page.keyboard.press("ArrowLeft");
+
+            // Keep typing before the full stop, without focusing the box again.
+            await page.setViewportSize({ width: 390, height: 844 });
+            await toggle.waitFor({ state: "detached", timeout: STEP_MS });
+            await page.keyboard.type(" a");
+            await expectSettled(() => box.innerText()).toBe("Plan a.");
+            await page.setViewportSize({ width: 1440, height: 900 });
+            await toggle.waitFor({ timeout: STEP_MS });
+            await page.keyboard.type(" trip");
+            await expectSettled(() => box.innerText()).toBe("Plan a trip.");
+          },
+        );
       }, 180_000);
 
       test(`New Bot over a stock AG-UI agent reaches the Bot's first view with no error, in ${engine}`, async () => {
