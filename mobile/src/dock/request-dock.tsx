@@ -11,6 +11,7 @@
  * The phone's keyboard folds it, unless a reply is open; it opens again 140 ms after the keyboard goes down. A short
  * window (landscape, 500 points or less) starts it folded. A change in how many wait is said to a screen reader once.
  */
+
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import * as Clipboard from "expo-clipboard";
 import { router } from "expo-router";
@@ -66,6 +67,7 @@ import { takeOver as takeOverSubthread } from "../main-chat/api";
 import { offersTakeOver } from "../main-chat/driver";
 import { KINDS, queries } from "../queries";
 import { readAgain } from "../query-client";
+import { INBOX_WORDS } from "../shared-copy/inbox-words";
 import { useLoad } from "../use-load";
 import { useRedesign } from "../use-redesign";
 import { useRedesignColors } from "../use-redesign-colors";
@@ -728,7 +730,7 @@ export function RequestDockShown({
               />
             )}
             <Text tone="muted" className="font-medium text-[13px]">
-              {inLater ? "Bring back" : "Later"}
+              {inLater ? "Bring back" : INBOX_WORDS.later}
             </Text>
           </Pressable>
           {canTakeOver ? (

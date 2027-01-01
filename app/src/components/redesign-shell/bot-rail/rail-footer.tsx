@@ -4,7 +4,6 @@ import { useState } from "react";
 import { AccountRow } from "@/components/app-sidebar/account-label";
 import { useSignOut } from "@/components/app-sidebar/use-sign-out";
 import {
-  IconCreditCard,
   IconLogout,
   IconSettings,
   IconShieldLock,
@@ -29,6 +28,7 @@ import {
   useOrganizationChoices,
   useWaitingInvitationCount,
 } from "@/lib/organizations/queries";
+import { BillingEntry } from "../settings-openers";
 import { RailHint } from "./rail-hint";
 
 /**
@@ -43,16 +43,9 @@ export function RailFooter() {
   const settingsKeys = formatHotkey({ key: ",", mod: true }).join("");
   return (
     <div className="rail-bottom">
-      <RailHint label="Usage">
-        <Link
-          aria-current={pathname === "/settings/usage" ? "page" : undefined}
-          aria-label="Usage"
-          className="rail-usage"
-          to="/settings/usage"
-        >
-          <IconCreditCard aria-hidden="true" />
-          <span className="rail-label">Usage</span>
-        </Link>
+      {/* The plan entry opens Settings at Billing, as the design's does (data-do="billing"). */}
+      <RailHint label="Billing">
+        <BillingEntry className="rail-usage" labelClassName="rail-label" />
       </RailHint>
       <RailHint label={`Global settings  ${settingsKeys}`}>
         <Link

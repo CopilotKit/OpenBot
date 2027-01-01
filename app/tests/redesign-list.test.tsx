@@ -805,13 +805,11 @@ describe.skipIf(!asked)("the new design's subthread list", () => {
         await sheet.waitFor();
         await style(page);
         await still(page);
-        expect(
-          await sheet
-            .locator("[data-phone-preview-open]")
-            .getAttribute("aria-label"),
+        await expectSettled(() =>
+          sheet.locator("[data-phone-preview-open]").getAttribute("aria-label"),
         ).toBe("Open subthread, Atlas subthread 100");
-        expect(
-          await sheet.locator("[data-phone-preview-owner] bdi").textContent(),
+        await expectSettled(() =>
+          sheet.locator("[data-phone-preview-owner] bdi").textContent(),
         ).toBe("Atlas");
         // The row's options, the menu's own list, less Open subthread: the preview is that.
         expect(
@@ -822,7 +820,7 @@ describe.skipIf(!asked)("the new design's subthread list", () => {
             ),
         ).toEqual(["pin", "rename", "down", "options", "archive", "remove"]);
         // Only the preview: the row's other menu stays shut.
-        expect(await page.locator(".row-menu").count()).toBe(0);
+        await expectSettled(() => page.locator(".row-menu").count()).toBe(0);
         if (shots && engine === "chromium") {
           mkdirSync(shots, { recursive: true });
           await page.screenshot({

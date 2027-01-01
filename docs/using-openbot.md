@@ -240,16 +240,20 @@ top are the Bot's orb, its name and what it does. Under them:
   **Activity** each say what the Bot has, and open it.
 - **Setup**, **Computer**, **Approvals**, **Sharing** and **Notifications** say how the Bot is set
   up, and open the page that changes each.
-- **Plugins**, **Memory**, **Skills**, **Activity**, **Setup**, **Approvals**, **Sharing** and
-  **Notifications** open their page in the panel itself. **Back**, at the top of the panel, returns
-  to Bot settings. Routines, Proactivity, Artifacts, Computer and Explore Bots open their own page.
+- **Plugins**, **Memory**, **Skills**, **Activity**, **Setup**, **Approvals**, **Sharing**,
+  **Notifications** and **Explore Bots** open their page in the panel itself. **Back**, at the top
+  of the panel, returns to Bot settings. Routines, Proactivity, Artifacts and Computer open their
+  own page.
 - **Notifications** sets how much of the Bot's work reaches you: everything, only when it needs
   you, or nothing but badges. Under it are where updates go for every Bot, and the places outside
   OpenBot where you can continue a conversation with the Bot.
 - **Approvals** has your rules for this Bot, **Approval mode** for every Bot, and **Connector
   actions**, which opens Plugins.
 - **Hide from my list** takes the Bot off your list of Bots, and **Show in my list** brings it back.
-  **Explore Bots** opens every Bot you can use.
+- **Explore Bots** lists your Bots in your own order, each with what it does, and a pin on the ones
+  you pinned. Press a Bot to open your chat with it. Bots you hid wait under the list, in
+  **Hidden**, each with **Show** to put it back. **New Bot**, at the top of the panel, makes a Bot.
+  On a phone it is the same list as the Bots tab.
 
 **Pin Bot**, beside **Close panel**, keeps the Bot at the top of your Bots. Only your list changes.
 
@@ -280,6 +284,34 @@ You can also ask a Bot: "show how my Bots are arranged", "move Atlas under Ledge
 Atlas as Sales", "rename the Sales group to Revenue", "fold Sales", "archive this subthread",
 "unarchive the invoices one" or "move this pin to the top". The Bot shows each change on a card,
 with the order as it is afterwards.
+
+### A Bot's tasks, routines and goals
+
+In the new design, a conversation's heading has **Tasks**, **Routines** and **Goals**. Each opens the
+same panel for that conversation's Bot, on that tab; switching tabs keeps you in the one panel. The
+panel's head has **About**, which says what the tab is for with an example, and on Tasks, **Give a
+task**: write what to ask the Bot and press **Start task**, and it goes to the Bot in your chat with
+it, as if you had sent it there.
+
+- **Tasks** lists what the Bot holds on your Tasks list. **For review** is what waits on you, with its
+  answer on the row: **Mark done** or **Keep open** for a task the Bot says looks finished, **Try
+  again** for one that couldn't finish, **Review** for an approval and **Answer** for a question, which
+  open under the row so you can answer there. A card asked in a conversation opens that conversation.
+  **In progress** is what the Bot is working on, with **Stop**. **Done** is folded; open it to
+  **Reopen** a task. **Inbox**, under the list, has what waits on you from every Bot.
+- **Routines** lists the Bot's routines and goals, each with the one thing worth knowing first:
+  waiting for your decision, running now, its conversation deleted, its last run that couldn't
+  finish, completed, paused, or when it runs. **New routine** opens New routine for this Bot.
+- **Goals** lists the Bot's goals and how many are active. An active goal whose Bot has recorded its
+  progress as numbers shows them with a bar, such as "4,400 of 5,000 signups"; otherwise it shows the
+  Bot's own words for it. **Set a goal** opens New routine for this Bot, where what you write makes a
+  goal.
+
+Press a routine or a goal to open it in the panel: **Run now**, **Edit**, its switch (**Routine on**
+or **Goal on**), **Complete** for a goal, its conversation, a routine's runs, and **Delete**, which
+asks first. **Back** returns to the list where you left it. Under the Routines and Goals lists,
+**Proactivity** opens the Bot's Proactivity, and **Routines for all Bots** lists every Bot's routines
+and goals, under the box that writes a routine from a sentence.
 
 ## Your chat with a Bot, and its subthreads
 
@@ -925,7 +957,14 @@ Where your organization has the new design, the card shows a picture of the Bot'
 - **The Computer panel** opens beside the conversation when you press one of those, never by
   itself. When the Bot needs you, the **Computer** button shows a dot. The panel has **Screen** and
   **Terminal**, then a line that says who has control, and **Activity** under it. Choose a tab and
-  the panel stays on it. Press **Follow Bot** to show what the Bot is doing again.
+  the panel stays on it. Press **Follow Bot** to show what the Bot is doing again. Press the
+  **Computer** button again to close the panel.
+- **The full-size screen.** **Open computer** or **Expand** opens the Bot's screen over the app. Its
+  top bar has the Bot's name, **Screen** and **Terminal** to switch between its browser and its
+  terminal, and **Close**. Where your organization has Learning, **Record** is there too, and works
+  once you have control.
+- **The canvas.** When a Bot draws an analysis, the **Canvas** button at the top of the
+  conversation opens it in the side panel. Press it again to close it.
 - **Leaving while you have control.** Close the Bot's screen while you have control, by **Close**,
   Escape or a click outside it, and OpenBot asks **Hand the computer back?** Press **Hand back** to
   let the Bot carry on, **Keep control** to close the screen and come back later (the Bot waits), or
@@ -1003,6 +1042,28 @@ settings; the conversation shows only to people who are in it.
 
 You can also ask a Bot: "Is your computer busy?" Any Bot answers, a connected one too, from the same
 status.
+
+## Pause a Bot's computer
+
+To stop a Bot using its computer for you, open the Bot's page, and on its **Settings** tab open
+**Computer**, then press **Pause computer**. The Bot's browser there closes, and the Bot does nothing
+on the computer for you until you press **Resume computer**: a routine or a task that needs it stops
+and says the computer is paused. Its files and sign-ins stay, and your other Bots, and other people,
+carry on. Pause shows only while nothing is using the computer.
+
+An isolated Bot's computer is shared by everyone who uses the Bot, so nobody can pause it for
+themselves; an admin can stop it under **Computers** in Admin settings.
+
+You can also ask a Bot: "Pause your computer" or "Resume your computer." It shows you what changes
+and waits for you to allow it.
+
+## See a Bot's saved login
+
+When you sign a Bot in to a site and tick **Save to Vault**, the Bot's **Computer** page lists that
+login, by site and username, never its password. Press **Forget** beside it to remove it from your
+Vault: the Bot's browser stays signed in, and the next time it needs to sign in there, it asks you.
+Your Vault
+under **Account access** lists every login you've saved, for all your Bots.
 
 ## Clear a Bot's browser (admins)
 
@@ -1268,6 +1329,12 @@ organization's name, **Organization**, **Billing**, **Usage** and, for an admin,
 On a phone, General is the whole list. **Admin settings** has a search at the top that finds a page
 by its name or by what it's about: "sso" finds Identity providers, "mcp" finds Connectors.
 
+**Usage** shows how many runs your Bots started over the last **7 days** or **30 days**: the total,
+a bar for each day (choose a bar, or move between days with the arrow keys, to read its count), and
+**Runs by Bot**, most first. A new request or a scheduled task starts a run; an approval inside a
+run doesn't count again. Days are in UTC. You see your own runs; an admin can also read the
+organization's, everybody's together.
+
 General starts with your own row: your name and email. Choose it to open **Your profile**, where you
 change your name and the standing instructions every Bot follows. **Help**, under Preferences, has
 **Report a bug**, **Get troubleshooting logs**, the keyboard shortcuts and which version of OpenBot
@@ -1497,8 +1564,12 @@ along, your earlier OpenBot stays on this computer. The move's screen lists your
 didn't move by name, and gives only a number for any others. To remove your earlier OpenBot anyway,
 tick the box that removes it together with those skills, then choose **Remove earlier OpenBot**. This
 can't be undone. Without the tick, choose **Finish the move**: nothing of your earlier OpenBot is
-removed. If OpenBot can't check that everything came along, the screen says so, there is no box, and
-your earlier OpenBot stays. The screen also lists how many things of each kind didn't move, are here
+removed. Beside a skill this OpenBot didn't take, the list says why: this account can't have a shared
+space, this OpenBot already has a skill with the same name, the skill is too large or there is no
+room left for it, or this OpenBot can't read it. If a skill didn't arrive and OpenBot couldn't find
+out why, the move stops, names the skill, and offers **Retry**, and your earlier OpenBot stays. If
+OpenBot can't check that everything came along, the screen says so, there is no box, and your earlier
+OpenBot stays. The screen also lists how many things of each kind didn't move, are here
 without their latest changes, or are no longer here. Check-ins you paused stay paused. Your conversations themselves move. If parts of
 recent conversations or recordings never reached your earlier OpenBot's database, the app says so
 before it asks to remove it.

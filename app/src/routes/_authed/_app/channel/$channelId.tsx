@@ -20,6 +20,7 @@ import {
   CanvasTitle,
 } from "@/components/channels/canvas";
 import { CanvasPanel } from "@/components/channels/canvas-panel";
+import { useCanvasSidePanel } from "@/components/channels/canvas-side-panel";
 import { ChannelChat } from "@/components/channels/channel-chat";
 import {
   conversationDraftKey,
@@ -45,6 +46,10 @@ import {
 } from "@/components/chief-of-staff/in-conversation";
 import { ComputerChatControls } from "@/components/computer/computer-controls";
 import { ComputerViewPanel } from "@/components/computer/computer-panel";
+import {
+  ComputerPanelButton,
+  useComputerPanelOpener,
+} from "@/components/computer/redesign-computer";
 import { useCardsFirst } from "@/components/computer/use-cards-first";
 import {
   IconListDetails,
@@ -59,6 +64,7 @@ import {
 import { SidebarToggle } from "@/components/layout/sidebar-toggle";
 import { MainChatHeading } from "@/components/main-chat/main-chat-heading";
 import { chatPlaceOf } from "@/components/main-chat/use-main-chat-view";
+import { PlanHeadingButtons } from "@/components/planning/plan-heading";
 import { TaskDetails } from "@/components/tasks/task-details";
 import { Button } from "@/components/ui/button";
 import { agentListQueryOptions, agentQueryOptions } from "@/lib/agents/queries";
@@ -275,8 +281,21 @@ function RouteComponent() {
    * (`ComputerChatControls`), and the person opens it to watch.
    */
 
+  /*
+   * In the new design the conversation head's Computer and Canvas open in place in the side panel (`#openComputer`,
+   * `#openCanvas`), and a second press closes them; null in today's frame, where they open this screen's own pane.
+   */
+  const openComputerPanel = useComputerPanelOpener();
   // A command in the chat clicked opens the Computer on its terminal.
-  useOpenComputerOnRequest(agentId, () => show("watch"));
+  useOpenComputerOnRequest(agentId, () =>
+    openComputerPanel && agentId
+      ? openComputerPanel({
+          botId: agentId,
+          name: channel?.data?.name,
+          chat: channelId,
+        })
+      : show("watch"),
+  );
 
   // On a phone, under the new design, the header steps aside while the person reads down.
   const reading = useConversationReading();
@@ -285,6 +304,7 @@ function RouteComponent() {
   const isShowingArtifact = artifact !== undefined;
   // The Bot's drawn analysis, beside the conversation; an artifact opened over it wins the pane.
   const threadId = channel.data?.threadId;
+  const canvasPanel = useCanvasSidePanel(threadId, channelId, agentId ?? null);
   const isShowingCanvas =
     canvas === true && !isShowingArtifact && threadId !== undefined;
   // The conversation's Files and links, beside it; an artifact or the canvas wins the pane.
@@ -334,8 +354,11 @@ function RouteComponent() {
   // One object while the router is the same, so the cards that open the canvas don't draw again.
   // biome-ignore lint/correctness/useExhaustiveDependencies: `show` reads the newest search when called.
   const canvasControls = useMemo(
-    () => ({ open: () => void show("canvas") }),
-    [navigate],
+    () => ({
+      open: () =>
+        canvasPanel ? canvasPanel.setOpen(true) : void show("canvas"),
+    }),
+    [navigate, canvasPanel?.setOpen],
   );
 
   return (
@@ -514,6 +537,12 @@ function RouteComponent() {
                     ) : null}
                   </div>
                   <div className="flex shrink-0 flex-row gap-1.5">
+                    {mainHeading && leadBot ? (
+                      <PlanHeadingButtons
+                        bot={{ id: leadBot.id, name: leadBot.name }}
+                        chat={channelId}
+                      />
+                    ) : null}
                     {chief ? <ChiefOfStaffActions /> : null}
                     {task ? (
                       <Button
@@ -560,16 +589,28 @@ function RouteComponent() {
                     />
                     <CanvasButton
                       threadId={threadId}
-                      open={isShowingCanvas}
-                      onOpenChange={(open) => show(open ? "canvas" : null)}
+                      open={canvasPanel ? canvasPanel.open : isShowingCanvas}
+                      onOpenChange={(open) =>
+                        canvasPanel
+                          ? canvasPanel.setOpen(open)
+                          : show(open ? "canvas" : null)
+                      }
                     />
-                    <ComputerChatControls
-                      computerId={agentId}
-                      noComputers={noComputers}
-                      fitsBeside={computerFits}
-                      open={isWatching}
-                      onOpenChange={(open) => show(open ? "watch" : null)}
-                    />
+                    {openComputerPanel && agentId && !noComputers ? (
+                      <ComputerPanelButton
+                        botId={agentId}
+                        chat={channelId}
+                        name={channel?.data?.name}
+                      />
+                    ) : (
+                      <ComputerChatControls
+                        computerId={agentId}
+                        noComputers={noComputers}
+                        fitsBeside={computerFits}
+                        open={isWatching}
+                        onOpenChange={(open) => show(open ? "watch" : null)}
+                      />
+                    )}
                     <Button
                       aria-label="This conversation's Bot"
                       aria-pressed={isSettingsOpen}

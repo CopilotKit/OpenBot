@@ -203,10 +203,9 @@ export function SubthreadListRow({
           <View className="min-w-0 flex-1">
             <Text
               numberOfLines={1}
-              className={cn(
-                "text-[15px] leading-[22px] tracking-[-0.27px]",
-                (unread || selected) && "font-semibold",
-              )}
+              // The design's recent-chat title: 450, and 620 while unread or open.
+              weight={unread || selected ? 620 : 450}
+              className="text-[15px] leading-[22px] tracking-[-0.27px]"
             >
               {row.title}
             </Text>

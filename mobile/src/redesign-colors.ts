@@ -7,7 +7,8 @@
  * - `soft`: the quietest words: a Bot group's heading in the Bots tab, "Later" in the dock, a day over a chat's messages.
  * - `muted-foreground`: a section's subhead: Subthreads' Pinned, For review and Subthreads, and Inbox's Now, Today,
  *   Later and each day.
- * - `accent`: the room a swiped row leaves, under its action.
+ * - `sweep`: the room a swiped row leaves, under its action (the design's `.sweepAction`: the text colour at 9% over
+ *   the page, made opaque).
  * - `dock-fill` and `dock-edge`: the request dock's face and its edge.
  * - `composer-face`: the message box's opaque face.
  *
@@ -20,7 +21,7 @@ import { REDESIGN_PALETTE } from "./redesign-palette";
 export const PHONE_REDESIGN_COLORS = [
   "soft",
   "muted-foreground",
-  "accent",
+  "sweep",
   "dock-fill",
   "dock-edge",
   "composer-face",

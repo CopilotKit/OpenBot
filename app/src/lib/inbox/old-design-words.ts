@@ -1,14 +1,15 @@
 /**
  * The old design's words, for a screen or card both designs share that shows them only while the
  * redesign switch is off. They go with the switch, in 1.5. The new design's are in ./words.ts and
- * ./design-words.ts. Exempt from tests/no-needs-you-in-user-copy.test.ts for that reason.
+ * ./design-words.ts. Exempt from tests/no-needs-you-in-user-copy.test.ts for that reason. The list,
+ * schedule and coverage words are the ones the phone reads too (shared/old-design-words.ts).
  */
-export const OLD_TASKS_WORDS = {
-  needsYou: "Needs you",
-  beingHandled: "Being handled",
-  neededYou: "Needed you",
-  openNeedsYou: "Open Needs you",
-} as const;
+import {
+  OLD_CHECKS_WORDS,
+  OLD_INBOX_WORDS,
+} from "@openbot/shared/old-design-words";
+
+export const OLD_TASKS_WORDS = OLD_INBOX_WORDS;
 
 /** The Chief of Staff, as a Bot's proactivity named it before 1.5. */
 export const OLD_COORDINATOR_WORDS = {
@@ -34,10 +35,5 @@ export const OLD_COORDINATOR_WORDS = {
     "A Chief of Staff's round counts once, with every Bot that looks in it.",
   openLabel: "Open Chief of Staff",
   openPath: "/settings/chief-of-staff",
-  reportsTo: "Reports to your Chief of Staff",
-  notIn: "Your Chief of Staff doesn't hear from it",
-  onSchedule: "On your Chief of Staff's schedule",
-  checksOnSchedule: "Checks on your Chief of Staff's schedule",
-  looksOnSchedule:
-    "Looks on your Chief of Staff's schedule and tells you when something needs you.",
+  ...OLD_CHECKS_WORDS,
 } as const;

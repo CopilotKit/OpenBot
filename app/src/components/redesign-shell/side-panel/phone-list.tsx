@@ -57,13 +57,15 @@ function openList(
   );
 }
 
+/** Open one of the lists; the Subthreads on one Bot when `botId` is given. */
 export function useOpenPhoneList(): (
   kind: PhoneList,
   options?: PhoneListOptions,
+  botId?: string,
 ) => void {
   const panel = useSidePanel();
   return useCallback(
-    (kind, options = {}) => openList(panel, kind, options),
+    (kind, options = {}, botId) => openList(panel, kind, options, botId),
     [panel],
   );
 }

@@ -85,9 +85,12 @@ test("the switch picks the words: the new design's say none of the old, and off 
     whatItDoes:
       "On its schedule it has the Bots it covers look, drops what doesn't need you, and raises the rest in one place. The Bots that report to it look on its schedule, not their own. A Bot that reaches you directly keeps its own schedule and still tells you itself. It never acts for you: anything it suggests asks you first.",
     setUp: "Set up a Chief of Staff",
-    reportsTo: "Reports to Chief of Staff",
+    // The web app's old words, from shared/old-design-words.ts: one source for both apps.
+    reportsTo: "Reports to your Chief of Staff",
     onSchedule: "On your Chief of Staff's schedule",
     onScheduleInLine: "on your Chief of Staff's schedule",
+    looksOnSchedule:
+      "Looks on your Chief of Staff's schedule and tells you when something needs you.",
     closedBy: "Your Chief of Staff",
     adminOff: "Your Chief of Staff can't run until they turn it back on.",
     personOff:

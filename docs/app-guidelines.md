@@ -349,8 +349,9 @@ getDeployment, and each part that needs the server shows only where its own capa
   `done`) keep their names. The Chief of Staff is no longer a place: what it did across Bots is Checks across Bots,
   under Account, Notifications. A screen shown in both designs takes those words from `checksWords(on)`
   (`mobile/src/checks-words.ts`); the old design's own names are only in `mobile/src/old-design-words.ts`, which goes
-  with the switch. `mobile/tests/inbox-words.test.ts` fails on "Needs you", "Being handled" or "Chief of Staff"
-  anywhere else in the phone's code.
+  with the switch. The words both apps say (the Inbox's, whose schedule a Bot looks on, where it reports) come from
+  `shared/inbox-words.ts` and `shared/old-design-words.ts`, through `mobile/src/shared-copy`, never typed again on the
+  phone. `mobile/tests/inbox-words.test.ts` fails on the old design's names anywhere else in the phone's code.
 - **A Bot's colour is its finish.** A Bot is drawn by `BotOrb` with its saved finish; anything else coloured by the Bot
   (Send, a sent message, an unread dot) takes `finishPaint` from `mobile/src/bot-finish.ts`. These are the only colours
   a screen sets by style, with one exception:

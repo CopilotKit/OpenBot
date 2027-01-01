@@ -220,8 +220,8 @@ export function SweepRow({
 }
 
 /**
- * An action in the room the row leaves: 98 points wide, its glyph and word at 13 points, on the row tint (`accent`),
- * and in the text colour, inverted, once letting go would do it.
+ * An action in the room the row leaves: 98 points wide, its glyph and word at 13 points, on the design's sweep colour
+ * (`sweep`), and in the text colour, inverted, once letting go would do it.
  */
 function Behind({
   action,
@@ -234,8 +234,8 @@ function Behind({
   start?: boolean;
   onPress: () => void;
 }) {
-  // At rest, the design's row tint where the new design's colours are; ready or pressed, the text colour.
-  const room = useRedesignColors()?.accent;
+  // At rest, the design's sweep where the new design's colours are; ready or pressed, the text colour.
+  const room = useRedesignColors()?.sweep;
   return (
     <Pressable
       accessibilityRole="button"
@@ -259,8 +259,10 @@ function Behind({
         color={ready ? "accent-background" : "accent-foreground"}
       />
       <Text
+        // The design's `.sweepAction`: 550.
+        weight={550}
         className={cn(
-          "font-medium text-[13px] leading-[13px] tracking-[-0.16px]",
+          "text-[13px] leading-[13px] tracking-[-0.16px]",
           ready ? "text-background" : "text-foreground",
         )}
       >

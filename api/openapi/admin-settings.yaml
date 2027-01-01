@@ -2059,6 +2059,14 @@ components:
             so an app sends just what the person changed. Absent from a server
             older than it, which needs title and url on every replaceApp: an
             app there sends them as it last read them.
+        replaceAppVisibility:
+          type: boolean
+          description: >-
+            Whether replaceApp takes visibility, so a server added at a new id
+            is for whoever it names from the one write that adds it. Absent
+            from a server older than it, which refuses visibility on
+            replaceApp: an app there adds the server, then says who it is for
+            with updateApp.
         partialNetworkPolicyChanges:
           type: boolean
           description: >-

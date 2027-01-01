@@ -367,9 +367,10 @@ export function proactiveLine(
   intervalMinutes?: number,
 ): string {
   if (!on) return "Off. It doesn't look until you turn it on.";
-  const when = follows
-    ? words.onScheduleInLine
-    : intervalMinutes === undefined
+  // On the shared schedule it says what the web app's Proactivity tab says, in either design.
+  if (follows) return words.looksOnSchedule;
+  const when =
+    intervalMinutes === undefined
       ? "on its schedule"
       : scheduleLabel(intervalMinutes).toLowerCase();
   return `Looks ${when} and tells you when something needs your input.`;

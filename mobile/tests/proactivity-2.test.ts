@@ -606,11 +606,15 @@ describe("a Bot's Proactivity at a phone's size", () => {
     expect(proactiveLine(false, false, checksWords(true), 60)).toBe(
       "Off. It doesn't look until you turn it on.",
     );
+    // On the shared schedule, the web app's own sentence in either design (shared/inbox-words.ts).
     expect(proactiveLine(true, true, checksWords(true))).toBe(
-      "Looks on the Checks across Bots schedule and tells you when something needs your input.",
+      "Looks on your checks across Bots' schedule and tells you when something needs your attention.",
     );
     expect(proactiveLine(true, true, checksWords(false))).toBe(
-      "Looks on your Chief of Staff's schedule and tells you when something needs your input.",
+      "Looks on your Chief of Staff's schedule and tells you when something needs you.",
+    );
+    expect(proactiveLine(true, false, checksWords(true), 60)).toBe(
+      "Looks every hour and tells you when something needs your input.",
     );
     expect(watchesLine({ subject: " ", focus: "" })).toEqual({
       title: "Everything it can read",
