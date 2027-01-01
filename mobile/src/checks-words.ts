@@ -66,6 +66,22 @@ export const NEW_CHECKS_WORDS: ChecksWords = {
   instructionsRow: "How it decides what's for review",
 };
 
+/**
+ * The parts of Checks across Bots in the new design, in the order the handoff's phone draws them
+ * (check-settings-phone): the schedule, what is checked, then what the checks did. No part picks which Bot runs them.
+ */
+export const CHECKS_PARTS = {
+  schedule: "Schedule",
+  frequency: "Check frequency",
+  whatToCheck: "What to check",
+  bots: "Bots to include",
+  connections: "Connections to read",
+  instructions: "What matters to you",
+  instructionsLine: "Private instructions and previous versions.",
+  recent: "Recent checks",
+  heldBack: "Held back",
+} as const;
+
 /** The words for the design the person is offered: the new design's with the switch on, today's with it off. */
 export function checksWords(on: boolean): ChecksWords {
   return on ? NEW_CHECKS_WORDS : OLD_CHECKS_WORDS;

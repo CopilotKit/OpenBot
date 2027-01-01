@@ -52,7 +52,10 @@ export function ChiefOfStaffSection() {
       <Rows>
         <Row
           icon={IconHierarchy2}
-          title={set ? (!redesign && set.name) || words.title : words.setUp}
+          // The new design's row is the setting's name, set up or not: setup is offered only on its page, never here.
+          title={
+            redesign ? words.title : set ? set.name || words.title : words.setUp
+          }
           description={
             error
               ? error
@@ -75,16 +78,19 @@ export function ScheduleRow({
   minutes,
   disabled,
   onPick,
+  title = "How often it looks",
 }: {
   minutes: number;
   disabled?: boolean;
   onPick: (minutes: number) => void;
+  /** The row's name: today's "How often it looks", or the new design's Check frequency. */
+  title?: string;
 }) {
   return (
     <MenuRow
-      title="How often it looks"
+      title={title}
       description={`${scheduleLabel(minutes)}. ${SCHEDULE_REACHES}`}
-      menuTitle="How often it looks"
+      menuTitle={title}
       disabled={disabled}
       groups={[
         {

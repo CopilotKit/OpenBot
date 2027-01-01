@@ -12,15 +12,16 @@ import { authClient } from "../src/auth";
 import { finishOf, finishPaint } from "../src/bot-finish";
 import { orderBots } from "../src/bot-order";
 import { Notice, Screen, Text } from "../src/components";
+import { attachingOffered } from "../src/held-files";
 import { fieldOpacity, fieldSize, fieldTint, homeRecipient } from "../src/home";
 import { type HomeChoice, HomeComposer } from "../src/home/home-composer";
 import { HomeField } from "../src/home/home-field";
 import { useHomeBox } from "../src/home/use-home-box";
-import { attachingOffered } from "../src/held-files";
 import { keepHomeRecipient, readHomeRecipient } from "../src/home-recipient";
 import { sendFromHome } from "../src/home-send";
 import { queries } from "../src/queries";
 import { redesignOffer } from "../src/redesign";
+import { useListedBots } from "../src/use-listed-bots";
 import { useLoad } from "../src/use-load";
 
 /** OpenBot's own orb, as the app icon draws it. */
@@ -71,7 +72,9 @@ export default function Home() {
     };
   }, [person]);
 
-  const offered = orderBots((bots.data ?? []).filter((bot) => !bot.hidden));
+  // Home is the new design's: its Bots are every list's (../src/coordinator.ts), the coordinator's left out.
+  const shown = useListedBots(bots.data, offer.on, Boolean(session));
+  const offered = orderBots(shown ?? []);
   const bot = homeRecipient(offered, remembered);
   const choices: HomeChoice[] = offered.map((one) => ({
     id: one.id,
@@ -81,7 +84,7 @@ export default function Home() {
   }));
   const picked = choices.find((choice) => choice.id === bot?.id) ?? null;
   const paint = bot ? finishPaint(finishOf(bot)?.finish, scheme) : null;
-  const none = Boolean(bots.data) && offered.length === 0;
+  const none = Boolean(shown) && offered.length === 0;
   const unusable = !bot || Boolean(bots.error && !bots.data);
   // What goes with the message beside its words: files and tags, with the box's +, @ and microphone.
   const homeBox = useHomeBox({

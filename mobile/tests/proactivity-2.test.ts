@@ -661,7 +661,7 @@ describe("the Chief of Staff on the phone", () => {
     expect(screen).toContain("<BriefAndApps");
     // An OpenBot from before either answers null for it, and its section is left off.
     expect(screen).toContain("{brief ? (");
-    expect(screen).toContain("{apps ? (");
+    expect(screen).toContain("if (!apps) return");
     expect(screen).toContain('pathname: "/learned-note"');
   });
 });
