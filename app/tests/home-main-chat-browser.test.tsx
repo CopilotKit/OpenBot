@@ -274,6 +274,31 @@ async function open(
   return page;
 }
 
+/**
+ * Until the box's button `slot` is open, and the popup it names (when it names one) is drawn and
+ * done moving: the moment a picture of the open picker shows it whole. Only the popup's own
+ * animations count; Home's backdrop may move for as long as it is shown.
+ */
+async function openAndStill(page: Page, slot: string): Promise<void> {
+  await page.waitForFunction((name) => {
+    const trigger = document.querySelector(
+      `[data-slot="${name}"][aria-expanded="true"]`,
+    );
+    if (!trigger) return false;
+    const controls = trigger.getAttribute("aria-controls");
+    // The popup it names, or else the one popup open on the page.
+    const popup = controls
+      ? document.getElementById(controls)
+      : document.querySelector(
+          '[role="menu"], [role="dialog"], [role="listbox"]',
+        );
+    if (!popup || popup.getBoundingClientRect().height === 0) return false;
+    return popup
+      .getAnimations({ subtree: true })
+      .every((animation) => animation.playState !== "running");
+  }, slot);
+}
+
 describe.skipIf(!asked)("Home and a Bot's main chat, in the new design", () => {
   for (const engine of engines)
     for (const [size, window] of [
@@ -379,7 +404,7 @@ describe.skipIf(!asked)("Home and a Bot's main chat, in the new design", () => {
           '[data-slot="composer-model"][aria-expanded="true"]',
         );
         await modelOpen.waitFor({ state: "attached" });
-        await page.waitForTimeout(400);
+        await openAndStill(page, "composer-model");
         await shoot(page, shots, `home-narrow-model-phone-${theme}-${engine}`);
         await page.keyboard.press("Escape");
         await modelOpen.waitFor({ state: "detached" });
@@ -391,7 +416,7 @@ describe.skipIf(!asked)("Home and a Bot's main chat, in the new design", () => {
         await page
           .locator('[data-slot="composer-approvals"][aria-expanded="true"]')
           .waitFor({ state: "attached" });
-        await page.waitForTimeout(400);
+        await openAndStill(page, "composer-approvals");
         await shoot(
           page,
           shots,
