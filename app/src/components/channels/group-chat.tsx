@@ -88,6 +88,8 @@ import {
   type ChatPlace,
   findChatPlace,
   landOn,
+  sayPlaceGone,
+  useShowAddressedMessage,
   useShowInChat,
 } from "@/lib/channels/show-in-chat";
 import { ClientError } from "@/lib/client";
@@ -703,24 +705,40 @@ export function GroupChat({
     showingRef.current = place;
     setShowAsked((asked) => asked + 1);
   });
+  // An address that names a line (`#message-<id>`, `conversationAt`) lands on it by the same path.
+  useShowAddressedMessage(channelId);
   // biome-ignore lint/correctness/useExhaustiveDependencies: looked for again as each older page lands.
   useLayoutEffect(() => {
     const place = showingRef.current;
     const element = viewportRef.current;
-    if (place === null || element === null) return;
+    if (place === null || element === null || group.data === undefined) return;
     const found = findChatPlace(element, place);
     if (found) {
       showingRef.current = null;
+      // Landed here, not on the first unread line the group opened on.
+      releaseRef.current?.();
+      releaseRef.current = null;
+      landed.current = true;
       landOn(element, found);
       atBottom.current = false;
       return;
     }
-    if (olderCursor !== null && !olderLines.isError) {
+    // An older page that failed says so with its Try again; the line is looked for after it.
+    if (olderLines.isError) return;
+    if (olderCursor !== null) {
       if (!olderLines.isPending) olderLines.mutate();
       return;
     }
+    // Not in this conversation any more: said, and the view stays where it is.
     showingRef.current = null;
-  }, [showAsked, oldestId, olderLines.isPending]);
+    sayPlaceGone();
+  }, [
+    showAsked,
+    oldestId,
+    olderLines.isPending,
+    olderLines.isError,
+    group.data === undefined,
+  ]);
 
   if (group.isPending)
     return (

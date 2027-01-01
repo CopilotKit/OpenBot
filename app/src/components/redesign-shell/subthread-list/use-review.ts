@@ -16,6 +16,11 @@ export type Review = {
   dismissed: ReadonlyMap<string, TaskListEntry[]>;
   /** Whether Dismiss from review and Restore to review are offered: the server serves Inbox. */
   dismissOffered: boolean;
+  /**
+   * When Inbox's list was last read (0 before it is): what waits on the person changed then, so a
+   * list whose rows carry the server's state (`state`) is read again with it.
+   */
+  readAt: number;
 };
 
 const NO_DISMISSED: TaskListEntry[] = [];
@@ -44,5 +49,10 @@ export function useReview(): Review {
     () => dismissedByConversation(dismissedList),
     [dismissedList],
   );
-  return { waits, dismissed, dismissOffered: served };
+  return {
+    waits,
+    dismissed,
+    dismissOffered: served,
+    readAt: inbox.list.dataUpdatedAt,
+  };
 }

@@ -39,7 +39,10 @@ export function DeleteForEveryoneDialog({
   open,
   onOpenChange,
   leave,
+  onDeleted,
 }: {
+  /** Runs once the server has deleted it, before the dialog closes: the list says so. */
+  onDeleted?: () => void;
   channelId: string;
   /** What the conversation is called (`conversationTitle`), or empty when it has no name yet. */
   title: string;
@@ -76,6 +79,7 @@ export function DeleteForEveryoneDialog({
     } catch {
       return;
     }
+    onDeleted?.();
     onOpenChange(false);
   };
 

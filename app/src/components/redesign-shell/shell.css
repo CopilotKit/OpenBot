@@ -10,6 +10,7 @@
 @import "./subthread-list/list.css";
 @import "./side-panel/panel.css";
 @import "../planning/planning.css";
+@import "../planning/work-panels.css";
 @import "../main-chat/conversation-head.css";
 
 :root[data-redesign] {

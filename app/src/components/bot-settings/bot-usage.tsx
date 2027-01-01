@@ -399,7 +399,7 @@ export function UsageFigures({
             >
               <span aria-hidden className="org-use-mark">
                 <PersonAvatar
-                  className="size-[22px] text-[10px]"
+                  className="size-[22px]"
                   person={{ name: person.name, email: "", image: null }}
                 />
               </span>
@@ -478,7 +478,7 @@ function NumberRow({ tile }: { tile: Tile }) {
         ) : null}
       </span>
       <strong
-        className="flex-none font-[560] text-[15px] tabular-nums"
+        className="bot-usage-figure flex-none font-[560] tabular-nums"
         data-tile-value=""
       >
         {tile.value}

@@ -215,6 +215,12 @@ export type ChannelSummary = AgentChannel & {
    */
   busy?: boolean;
   /**
+   * Where it stands for this member, as the server worked it out on a list's read (ConversationState):
+   * approval, input, working, done or idle (shared/conversation-state.ts). Absent from a server that
+   * predates it, and from anything but a list or a search.
+   */
+  state?: string;
+  /**
    * Whether this is a task's own conversation, which holds one piece of work started from a
    * check-in. Absent from a server that predates tasks, which reads as not one.
    */
@@ -253,6 +259,11 @@ export const channelKeys = {
   byBots: () => ["channels", "bot"] as const,
   /** One Bot's conversations, as the Bots panel lists them under it. */
   byBot: (botId: string) => ["channels", "bot", botId] as const,
+  /** Every list of subthreads the new design reads from the server, to patch or read them together. */
+  subthreadLists: () => ["channels", "subthread-list"] as const,
+  /** One list of subthreads: every Bot's (Home's) or one Bot's, narrowed to a driver or not. */
+  subthreadList: (botId: string | null, driver: "person" | "bot" | null) =>
+    ["channels", "subthread-list", { botId, driver }] as const,
   /** The caller's turns in one conversation that were refused before they ran. */
   refusedTurns: (channelId: string) =>
     ["channels", "refused-turns", channelId] as const,
@@ -602,6 +613,55 @@ export function subthreadsInfiniteQueryOptions(
   });
 }
 
+/** How many conversations a list of subthreads holds for each driver, as its first page says. */
+export type DriverCounts = { person: number; bot: number; all: number };
+
+/** A page of a list of subthreads: its first page also says how many each driver holds. */
+export type SubthreadPage = ChannelPage & { driverCounts?: DriverCounts };
+
+/**
+ * The new design's list of subthreads, from the server (listConversations `subthreads`): every Bot's
+ * for Home (`botId` null), or one Bot's. The person's conversations with the subthreads of their main
+ * chats and the work their Bots handed out, never a main chat or an archived one, narrowed to the
+ * driver asked for, newest first with pins at the top, a page at a time. Its first page says how many
+ * each driver holds, whatever driver narrows it, so the filter counts before the list is read to its
+ * end. Sent only where getDeployment says `subthreadList`.
+ *
+ * The socket patches it as it patches every list, and reads it again when a subthread changes
+ * driver or turns up new (`applyToSubthreadLists`, use-channel-events.ts).
+ */
+export function subthreadListInfiniteQueryOptions(
+  botId: string | null,
+  driver: "person" | "bot" | undefined,
+) {
+  return infiniteQueryOptions({
+    queryKey: channelKeys.subthreadList(botId, driver ?? null),
+    staleTime: CONVERSATION_LIST_FRESH_MS,
+    initialPageParam: "",
+    queryFn: async ({ pageParam, signal }): Promise<SubthreadPage> => {
+      const page = await listConversations(
+        organizationId(),
+        {
+          subthreads: true,
+          archived: false,
+          ...(botId ? { botId } : {}),
+          ...(driver ? { driver } : {}),
+          limit: SUBTHREAD_PAGE,
+          ...(pageParam ? { cursor: pageParam as string } : {}),
+        },
+        { fallback: "Couldn't load your subthreads.", signal },
+      );
+      return {
+        ...channelPageOf(page),
+        ...(page.driverCounts ? { driverCounts: page.driverCounts } : {}),
+      };
+    },
+    getNextPageParam: (page: SubthreadPage) => page.nextCursor ?? undefined,
+    select: (data): ChannelSummary[] =>
+      data.pages.flatMap((page) => page.channels),
+  });
+}
+
 /** How many results one page of a search asks for: the server's own default. */
 export const CHANNEL_SEARCH_PAGE = 20;
 
@@ -724,6 +784,40 @@ export function listedChannel(
 }
 
 /**
+ * A conversation's row in any list the app already holds: every Bot's list (the Bots panel's, a
+ * Bot's subthreads in each driver filter) and the roster (Home's). Nothing is asked. Where several
+ * hold it, a row with a title (`summary`) first, so a list the socket has named it in wins over one
+ * read before it was named.
+ *
+ * FOUND ON STAGING (2026-12-31): a subthread a Bot started, opened from its Bot's list, was headed
+ * "New subthread" while that list named it by its subject: the heading looked for the row in the
+ * roster only, which a Bot's list doesn't read.
+ */
+export function heldRow(
+  queryClient: QueryClient,
+  channelId: string,
+): ChannelSummary | undefined {
+  const rows = [
+    ...queryClient.getQueriesData<InfiniteData<ChannelPage>>({
+      queryKey: channelKeys.list(),
+      exact: true,
+    }),
+    ...queryClient.getQueriesData<InfiniteData<ChannelPage>>({
+      queryKey: channelKeys.byBots(),
+    }),
+  ].flatMap(([, data]) =>
+    Array.isArray(data?.pages)
+      ? data.pages.flatMap((page) =>
+          Array.isArray(page?.channels)
+            ? page.channels.filter((one) => one.id === channelId)
+            : [],
+        )
+      : [],
+  );
+  return rows.find((one) => one.summary) ?? rows[0];
+}
+
+/**
  * A conversation read by its id, named as its row in the list names it: the row's title words when
  * the list holds it (kept live by the socket, so a rename shows at once), else the read's own.
  *
@@ -733,7 +827,9 @@ export function listedChannel(
  */
 export function withListedTitle<T extends AgentChannel>(
   channel: T,
-  listed: ChannelSummary | undefined,
+  listed:
+    | Pick<ChannelSummary, "summary" | "opening" | "lastMessage">
+    | undefined,
 ): T {
   if (!listed) return channel;
   return {

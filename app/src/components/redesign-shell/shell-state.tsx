@@ -24,6 +24,46 @@ import { useDevicePreference } from "@/lib/sidebar-layout/device";
 /** The list the second column shows: every subthread (Home), or one Bot's. */
 export type ShellScope = { kind: "home" } | { kind: "bot"; botId: string };
 
+declare module "@tanstack/react-router" {
+  interface HistoryState {
+    /**
+     * The list a page was opened from, when it was Home's: a subthread opened from Home's list, or
+     * a new subthread's draft started there, keeps Home's list and Home chosen in the rail (the
+     * design's "keep Home selected as long as the user stays in that global list"). In the page's
+     * history entry, as the design keeps it, so Back, Forward and a reload keep it too.
+     */
+    list?: "home";
+  }
+}
+
+/** The history state a page opened from Home's list carries (`list`). */
+export const FROM_HOME = { list: "home" } as const;
+
+/**
+ * Carries Home's list on to the next page in the same place, and nothing else: a draft's Bot
+ * chosen again, or the subthread its first send made.
+ */
+export const keepHomeList = (state: { list?: "home" }): { list?: "home" } =>
+  state.list === "home" ? FROM_HOME : {};
+
+const HOME: ShellScope = { kind: "home" };
+
+/**
+ * Whether the person is in Home's list: on Home itself, or on a subthread or a new subthread's
+ * draft they opened from it (`FROM_HOME`). The Bot the page is about is still `useScopeFromUrl`'s:
+ * a subthread opened from Home keeps its own Bot's header, box and permissions.
+ */
+export function useHomeChosen(): boolean {
+  return useRouterState({
+    select: (state) =>
+      state.location.pathname === "/" ||
+      (state.location.state.list === "home" &&
+        /^\/(?:channel\/|group\/|new-subthread$)/.test(
+          state.location.pathname,
+        )),
+  });
+}
+
 export type ShellState = {
   scope: ShellScope;
   /** Whether the Bot rail shows names (248px) or orbs only (66px). Remembered on this device. */
@@ -139,11 +179,18 @@ export function leadBotOf(
 export function ShellProvider({ children }: { children: ReactNode }) {
   const small = useMedia(SMALL_SCREEN);
   const fromUrl = useScopeFromUrl();
-  // Keep the last Bot's list while a page that names no Bot is open, as the rail's selection does.
-  const last = useRef(fromUrl);
-  if (fromUrl.kind === "bot" || last.current.kind === "home")
-    last.current = fromUrl;
-  const scope = fromUrl.kind === "bot" ? fromUrl : last.current;
+  /*
+   * Home's list where the person chose it: Home, and what they opened from its list. The design's
+   * rail marks the list in use, so a subthread opened from Home keeps Home's list and Home chosen,
+   * while its header, box and permissions stay its Bot's.
+   */
+  const homeChosen = useHomeChosen();
+  const here = homeChosen ? HOME : fromUrl;
+  // Keep the last list while a page that names no Bot is open, as the rail's selection does.
+  const last = useRef(here);
+  if (here.kind === "bot" || homeChosen || last.current.kind === "home")
+    last.current = here;
+  const scope = here.kind === "bot" || homeChosen ? here : last.current;
   const [namesOpen, setNamesOpen] = useDevicePreference(
     "names-open",
     false,

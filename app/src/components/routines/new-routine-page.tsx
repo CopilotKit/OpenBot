@@ -59,6 +59,7 @@ import { submitForm } from "@/lib/form-submit";
 import { useCoordinatorWords } from "@/lib/inbox/design-words";
 import { useReadOnly } from "@/lib/licence/read-only";
 import { failureSaid } from "@/lib/load-failure";
+import { setGoalRules } from "@/lib/planning/goal-rules";
 import {
   proactiveAllowedQueryOptions,
   proactiveSettingsQueryOptions,
@@ -271,11 +272,21 @@ export function NewRoutinePage({
     };
   }, []);
 
+  /*
+   * The rules the answers break now. Set a goal, in the new design's dialog, also needs Done when, as
+   * the design's does (`setGoalRules`); this page's own form, the API and the Bot tools don't.
+   */
+  const rules = (values: RoutineFormValues): RuleMessages => {
+    const messages = brokenRules(values, allowed, checkIns.data);
+    const needed = goal && dialog ? setGoalRules(values).doneWhen : undefined;
+    if (needed) messages.doneWhen ??= needed;
+    return messages;
+  };
+
   const form = useRoutineForm(defaultValues, async (value) => {
     if (saved) return;
     // Answers that break a rule write nothing. Pressing Create shows every message (`shown`).
-    if (Object.keys(brokenRules(value, allowed, checkIns.data)).length > 0)
-      return;
+    if (Object.keys(rules(value)).length > 0) return;
     // A tell with check-ins off is held by the rule on It should, so this is what was chosen.
     const made = planRoutine(value, timeZone, undefined, {
       onChiefOfStaffSchedule: reportsToChiefOfStaff(value.agentId),
@@ -318,9 +329,10 @@ export function NewRoutinePage({
     (state) => {
       const pressed = state.submissionAttempts > 0;
       const messages: RuleMessages = {};
-      for (const [name, message] of Object.entries(
-        brokenRules(state.values, allowed, checkIns.data),
-      ) as [RuleField, string][])
+      for (const [name, message] of Object.entries(rules(state.values)) as [
+        RuleField,
+        string,
+      ][])
         if (name === "does" || pressed || state.fieldMeta[name]?.isTouched)
           messages[name] = message;
       return messages;
@@ -875,14 +887,18 @@ export function NewRoutinePage({
                     <form.Field name="doneWhen">
                       {(field) => {
                         const isInvalid = field.name in shown;
+                        // Set a goal in the new design asks for it on a schedule (`setGoalRules`).
+                        const needed =
+                          goal && dialog !== undefined && starts === "schedule";
                         return (
                           <Field data-invalid={isInvalid}>
                             <FieldLabel htmlFor={field.name}>
-                              Done when (optional)
+                              {needed ? "Done when" : "Done when (optional)"}
                             </FieldLabel>
                             <Textarea
                               disabled={saved}
                               aria-invalid={isInvalid}
+                              aria-required={needed ? true : undefined}
                               aria-describedby={
                                 isInvalid ? errorId(field.name) : undefined
                               }
@@ -893,9 +909,11 @@ export function NewRoutinePage({
                                 field.handleChange(event.target.value)
                               }
                               placeholder={
-                                starts === "now"
-                                  ? "Empty: done when the work is"
-                                  : "Empty: it keeps going until you stop it"
+                                needed
+                                  ? "The original target is met."
+                                  : starts === "now"
+                                    ? "Empty: done when the work is"
+                                    : "Empty: it keeps going until you stop it"
                               }
                               rows={2}
                               value={field.state.value}

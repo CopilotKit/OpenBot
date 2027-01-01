@@ -60,6 +60,8 @@
  * - conversation-names.ts: shared/conversation-names.ts, word for word, so the words for someone the server can't
  *   name ("Deleted user", "Someone who left", "A Bot no longer here") and who a line is from read on the phone as
  *   they do in the web app. The phone kept its own copies, and said "Someone who left" for everyone who had left.
+ * - conversation-state.ts: shared/conversation-state.ts, word for word, so a conversation's state on its row
+ *   (Working, Needs input, Approval, Done, Idle), which the server decides, reads on the phone as on the web.
  * - feature-gates.ts: shared/feature-gates.ts, word for word, so a feature this OpenBot doesn't have set up
  *   reads on the phone as it does in the web app ("Slack isn't available on this OpenBot yet."), never sending
  *   anybody to an admin who can't turn it on. The phone kept its own sentence, which did.
@@ -131,6 +133,7 @@ export const COPIED = [
   "bot-text.ts",
   "conversation-actions.ts",
   "conversation-names.ts",
+  "conversation-state.ts",
   "coordinator.ts",
   "feature-gates.ts",
   "home-recipient.ts",

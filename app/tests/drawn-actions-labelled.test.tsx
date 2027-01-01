@@ -28,14 +28,14 @@ beforeAll(() => GlobalRegistrator.register());
 afterAll(() => GlobalRegistrator.unregister());
 afterEach(() => cleanup());
 
-function drawnActions(onPress: () => void) {
+function drawnActions(onPress: () => void, opens = false) {
   const client = new QueryClient({
     defaultOptions: { queries: { staleTime: Number.POSITIVE_INFINITY } },
   });
   client.setQueryData(redesignQueryOptions().queryKey, true);
   return render(
     <QueryClientProvider client={client}>
-      <MakeArtifactToolbar onPress={onPress} />
+      <MakeArtifactToolbar onPress={onPress} opens={opens} />
     </QueryClientProvider>,
   );
 }
@@ -56,6 +56,21 @@ describe("the actions under a drawn answer", () => {
     const make = getByRole("button", { name: "Make this an artifact" });
     expect(make.textContent?.trim()).toBe("Make this an artifact");
     fireEvent.click(make);
+    expect(pressed).toBe(1);
+  });
+
+  test("once the drawing was made into an artifact, Open artifact carries its words too", () => {
+    let pressed = 0;
+    const { container, getByRole } = drawnActions(() => {
+      pressed += 1;
+    }, true);
+    const unlabelled = [...container.querySelectorAll("button")]
+      .filter((button) => button.querySelector("svg"))
+      .filter((button) => (button.textContent ?? "").trim() === "");
+    expect(unlabelled).toEqual([]);
+    const open = getByRole("button", { name: "Open artifact" });
+    expect(open.textContent?.trim()).toBe("Open artifact");
+    fireEvent.click(open);
     expect(pressed).toBe(1);
   });
 });
