@@ -496,6 +496,27 @@ export default function Gallery() {
           </View>
         </Part>
 
+        <Part only={params.only} title="Weights, in the new design">
+          {/* 560 between today's 500 and 600 faces, then as the design sets a Bot's name and Take over. */}
+          <View className="gap-1">
+            <Text className="font-medium text-[34px] leading-[44px]">
+              Research 500
+            </Text>
+            <Text weight={560} className="text-[34px] leading-[44px]">
+              Research 560
+            </Text>
+            <Text className="font-semibold text-[34px] leading-[44px]">
+              Research 600
+            </Text>
+            <Text weight={560} className="text-[16px] tracking-[-0.022em]">
+              Research
+            </Text>
+            <Text weight={560} className="text-[13px] tracking-[-0.012em]">
+              Take over
+            </Text>
+          </View>
+        </Part>
+
         <Part only={params.only} title="Bot orbs">
           <View className="flex-row flex-wrap items-center gap-3">
             {[
