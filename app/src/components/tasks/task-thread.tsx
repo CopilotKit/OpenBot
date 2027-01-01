@@ -27,6 +27,7 @@ import {
   STOPPED_BY_OPENBOT_ICON,
   STOPPED_BY_YOU_ICON,
 } from "@/components/tasks/stop-icons";
+import { WorkItemMenu } from "@/components/tasks/work-item-menu";
 import { Button } from "@/components/ui/button";
 import { statusWash } from "@/components/ui/status-tint";
 import { agentListQueryOptions } from "@/lib/agents/queries";
@@ -350,6 +351,7 @@ export function TaskCard({
     enabled: Boolean(taskId),
   });
   const state = cardState(taskId ? (task.data ?? undefined) : undefined);
+  const redesign = useRedesign();
   const [stopError, setStopError] = useState<Failure | null>(null);
   // The card's clock, once there is a task to time: every second while it works, and every half
   // minute otherwise.
@@ -393,7 +395,17 @@ export function TaskCard({
           : undefined
       }
       action={
-        channelId ? (
+        /*
+         * The new design's work item: its menu holds Review request, Write a reply, Later, Take over,
+         * the way into its subthread and Stop (`WorkItemMenu`), in place of the two buttons.
+         */
+        redesign && taskId ? (
+          <WorkItemMenu
+            channelId={channelId ?? null}
+            taskId={taskId}
+            title={task.data?.title ?? title}
+          />
+        ) : channelId ? (
           <>
             {taskId && (state === "working" || state === "needs") ? (
               <StopTask onError={setStopError} taskId={taskId} />

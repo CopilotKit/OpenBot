@@ -17,7 +17,6 @@ import {
   useSyncExternalStore,
 } from "react";
 import { BotOrb } from "@/components/agents/bot-orb";
-import { BotPausedNotice } from "@/components/bot-profile/pause-banner";
 import { BotApprovalNotice } from "@/components/approvals/bot-approval-notice";
 import { ConversationAllowances } from "@/components/approvals/conversation-allowances";
 import { FiledApprovals } from "@/components/approvals/filed-approvals";
@@ -36,6 +35,7 @@ import {
   ConversationApprovals,
   SkipApprovalsLine,
 } from "@/components/approvals/skip-approvals";
+import { BotPausedNotice } from "@/components/bot-profile/pause-banner";
 import { FirstGreeting } from "@/components/bots/first-greeting";
 import { BotKeyRefusedNotice } from "@/components/channels/bot-key-refused-notice";
 import { CanvasContext, CanvasHost } from "@/components/channels/canvas";
@@ -105,13 +105,13 @@ import { currentUserQueryOptions } from "@/lib/auth/queries";
 import { useBotTakesModelChoice } from "@/lib/bot-agents/queries";
 import { askAgain, wordsOf } from "@/lib/channels/ask-again";
 import { attachmentUrl } from "@/lib/channels/attachments";
+import { useCatchUp } from "@/lib/channels/catch-up";
+import { runEndedIn } from "@/lib/channels/mark-read";
 import {
   type MessageBoxPlace,
   mentionLabel,
   messagePrompt,
 } from "@/lib/channels/message-box-words";
-import { useCatchUp } from "@/lib/channels/catch-up";
-import { runEndedIn } from "@/lib/channels/mark-read";
 import {
   carryOnInConversation,
   recordChannelActivityMutationOptions,
@@ -296,8 +296,9 @@ import {
 import type { FirstTaskRun } from "@/lib/onboarding/first-task";
 import { sharesOnboardingData } from "@/lib/onboarding/telemetry";
 import { stopIfNeedsCard } from "@/lib/plan/queries";
-import { useRedesignDrawn } from "@/lib/redesign-drawn";
 import { useSkillCommands } from "@/lib/plugins/skill-commands";
+import { useRedesignDrawn } from "@/lib/redesign-drawn";
+import { useWorkDockValue } from "@/lib/requests/drawn-once";
 import {
   askChannelAgent,
   messageText,
@@ -4780,6 +4781,8 @@ export function ChannelChat({
     onStop: () => stopTask(),
   });
   const dockReply = requestDock.reply;
+  // What the transcript reads of the dock: a waiting question draws there only (`drawn-once.ts`).
+  const workDock = useWorkDockValue(requestDock);
   const cardsElsewhere = useContext(PendingCardsElsewhere);
   const inlineQuestion =
     !requestDock.on && question && questionUsesComposer(question);
@@ -5192,6 +5195,7 @@ export function ChannelChat({
         ask={copyShown ? null : askFromComponent}
         resume={resumeFromCards}
         leftSaidUnderTurn={leftSaidUnderTurn}
+        workDock={workDock}
       >
         <div className="relative isolate flex min-h-0 min-w-0 flex-1 flex-col">
           {callInHeader ? null : (

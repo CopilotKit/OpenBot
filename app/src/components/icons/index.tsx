@@ -316,6 +316,7 @@ import {
   UserQuestion01Icon,
   UserSettings01Icon,
   UserShield01Icon,
+  UserSwitchIcon,
   Video01Icon,
   ViewIcon,
   ViewOffSlashIcon,
@@ -965,6 +966,20 @@ export const MessageToolIcon = {
   quote: defineIcon("arrow-turn-backward", ArrowTurnBackwardIcon),
   more: defineIcon("more-horizontal", MoreHorizontalIcon),
   latest: defineIcon("arrow-down-02", ArrowDown02Icon),
+};
+
+/**
+ * The glyphs a work item in a conversation draws in the new design: its Manage button and the rows of
+ * its menu (prototype `mainActions.menu`), by the design's names.
+ */
+export const WorkIcon = {
+  manage: ListIcon.choose,
+  review: ListIcon.chat,
+  reply: ListIcon.draft,
+  later: IconClock,
+  takeOver: defineIcon("user-switch", UserSwitchIcon),
+  open: ListIcon.open,
+  stop: IconPlayerStop,
 };
 
 /**
