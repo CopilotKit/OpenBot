@@ -1,4 +1,3 @@
-import { useNavigate } from "@tanstack/react-router";
 import {
   type ReactNode,
   useLayoutEffect,
@@ -7,6 +6,7 @@ import {
   useSyncExternalStore,
 } from "react";
 import { BotOrb } from "@/components/agents/bot-orb";
+import { useStartSubthread } from "@/components/main-chat/use-start-subthread";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -139,7 +139,7 @@ export function phoneSubthreadListActions(): ReactNode {
 function NewSubthreadAction() {
   const botId = useShownBot();
   const bots = useBots();
-  const navigate = useNavigate();
+  const newSubthread = useStartSubthread();
   const panel = useSidePanel();
   const [choosing, setChoosing] = useState(false);
   if (botId !== undefined) return null;
@@ -163,11 +163,8 @@ function NewSubthreadAction() {
         open={choosing}
         pick={(agent) => {
           setChoosing(false);
-          void navigate(
-            agent
-              ? { to: "/channel/new", search: { agent } }
-              : { to: "/channel/new" },
-          );
+          // A subthread of that Bot's main chat, where OpenBot keeps them; New chat otherwise.
+          void newSubthread.start(agent);
           panel.close({ focus: false });
         }}
         title="New Subthread"

@@ -130,6 +130,7 @@ export const COPIED = [
   "conversation-names.ts",
   "coordinator.ts",
   "feature-gates.ts",
+  "home-recipient.ts",
   "inbox-words.ts",
   "membership-words.ts",
   "new-bot.ts",

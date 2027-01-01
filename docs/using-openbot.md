@@ -72,6 +72,12 @@ After you sign in again to OpenBot Mobile on an iPhone that allows its notificat
 In the team edition, **Explore Bots** under the box shows up to four Bots shared with you. Press one
 to start a conversation with it. **All Bots** opens the Bots page, with the rest.
 
+In the new design, Home is OpenBot's name and the message box, whose button at the bottom names the
+Bot it goes to (see "Send from Home" below). If you have no Bots yet, **Explore Bots** under the box
+opens the Bots page. The greeting and a Bot's starter tasks are in your chat with that Bot while it is
+empty. **OpenBot for Business** is in your account menu, at the bottom of the left edge, and what is
+working now shows as a dot on the Bot's button at the left edge and in the Inbox.
+
 ### Choose which Bot answers
 
 Type @ to choose another Bot, or start your message with a Bot's name ("Research,
@@ -490,12 +496,22 @@ Before anything is said in it, the chat opens on the Bot: its name, what it does
 start. Choose the first to send it as your first message, **Work with another Bot** to tag one with
 `@`, or **Open computer** to watch the Bot's computer.
 
-- **Start a subthread.** Tag another Bot with `@` in your chat with a Bot, and the top line of the
-  message box says **New Subthread with** that Bot. Send, and the message starts a subthread of its
-  own, so your chat stays between you and the Bot. In a subthread, tagging a Bot that isn't there yet
-  says **Add to this subthread**, and Send adds it. **New Subthread**, above a Bot's subthreads,
-  starts one with that Bot alone. From anywhere, ⌘N or Ctrl+N in OpenBot Desktop (**File → New
-  Subthread** in a Mac's menu bar), or ⌘K or Ctrl+K and **New Subthread** in a browser, starts one
+- **Send from Home.** Home's message box shows who your message goes to, in the box, with the Bot's
+  orb and name. Press it to choose another Bot: **Send to** lists your Bots in your own order, and
+  **Search Bots** finds one by name or by what it does. What you typed stays. Send, and the message
+  goes into your chat with that Bot, which opens: the same chat every time, not a new conversation.
+  Home remembers the Bot you last sent to on this device. A link that names a Bot (`/?bot=`) picks
+  it, and words that start with a Bot's name ("Chief of Staff, plan my week") pick that Bot unless
+  you chose one. Tag another Bot with `@` on Home, and Send starts a subthread of your chat with
+  the Bot in the box, with them.
+- **Start a subthread.** Press **New Subthread** in a Bot's list of subthreads, and a new subthread of
+  your chat with that Bot opens, with **Back to** the Bot at its top. You drive it, so **Take over**
+  and **Hand back** work in it as in any subthread. From the list of every Bot's subthreads, pick the
+  Bot first. Or tag another Bot with `@` in your chat with a Bot, and the top line of the message box
+  says **New Subthread with** that Bot. Send, and the message starts a subthread of its own, so your
+  chat stays between you and the Bot. In a subthread, tagging a Bot that isn't there yet says **Add
+  to this subthread**, and Send adds it. From anywhere, ⌘N or Ctrl+N in OpenBot Desktop (**File →
+  New Subthread** in a Mac's menu bar), or ⌘K or Ctrl+K and **New Subthread** in a browser, starts one
   where you choose the Bot.
 - **Work the Bot does for you.** When a Bot works on something you asked, it says so in your chat and
   links to the work. Only its latest word on a piece of work is a live link: an older progress line

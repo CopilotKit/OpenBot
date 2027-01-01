@@ -1,0 +1,340 @@
+import { afterAll, beforeAll, describe, expect } from "bun:test";
+import type { Browser, Page } from "playwright-core";
+import { getGetBotResponseMock } from "@/lib/api/generated/bots/bots.msw";
+import { atTestEnd } from "../../tests/support/wait-until";
+import { launchBrowserEngines } from "./browser-engines";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
+import {
+  BOT_ID,
+  box,
+  CONVERSATION,
+  type ConversationServer,
+  shoot,
+  startConversationServer,
+  styleConversation,
+} from "./conversation-browser-scene";
+import { setDefaultTimeout, test } from "./renderer-crash";
+
+setDefaultTimeout(120_000);
+
+/**
+ * HOME SENDS INTO THE BOT'S MAIN CHAT, AND NEW SUBTHREAD MAKES A SUBTHREAD OF IT, IN A REAL BROWSER.
+ *
+ * The new design's Home (HANDOFF "Home"): the lockup and one box, whose pill says which Bot it goes
+ * to and picks another (Send to, Search Bots). Sending opens that Bot's main chat. The Bot's list
+ * there has New Subthread, which opens a subthread of the main chat, headed Back to the Bot. Drawn by
+ * the real Home, frame and conversation, with the app's stylesheet, against a server that keeps main
+ * chats.
+ *
+ *   OPENBOT_APP_BROWSER=1 bun test app/tests/home-main-chat-browser.test.tsx
+ *
+ * OPENBOT_APP_SHOTS=<dir> saves each screen, light and dark, at a laptop's width and a phone's.
+ */
+const asked = process.env.OPENBOT_APP_BROWSER === "1";
+const shots = process.env.OPENBOT_APP_SHOTS;
+const engines = (process.env.OPENBOT_APP_ENGINES ?? "chromium")
+  .split(",")
+  .map((name) => name.trim())
+  .filter(Boolean);
+
+const ORGANIZATION = "/api/v2/organizations/default";
+const LEAD = {
+  ...getGetBotResponseMock().bot,
+  id: BOT_ID,
+  name: "General Assistant",
+  avatarSeed: "general",
+  finish: null,
+  roleDescription: "Plans, drafts and looks things up",
+  mine: true,
+  canManage: true,
+  systemOwned: false,
+  hidden: false,
+  pinned: false,
+  packageBotId: BOT_ID as string | null,
+  runsOnOpenBotModel: true,
+  defaultModel: null,
+  visibility: "private" as const,
+};
+const SALES = {
+  ...LEAD,
+  id: "sales",
+  name: "Sales",
+  avatarSeed: "sales",
+  roleDescription: "Drafts renewal notes",
+  packageBotId: null,
+};
+
+const json = (body: unknown, status = 200) =>
+  Response.json(body, {
+    status,
+    headers: { "cache-control": "private, no-store" },
+  });
+
+type Wire = Record<string, unknown> & { id: string };
+const conversations = new Map<string, Wire>();
+const sent: { path: string; body: Record<string, unknown> }[] = [];
+
+/** The main chat of each Bot (the lead's is the scene's conversation), made on first open. */
+function mainOf(botId: string): Wire {
+  const id = botId === BOT_ID ? CONVERSATION : `main-${botId}`;
+  return {
+    id,
+    name: "Chat",
+    botIds: [botId],
+    threadId: botId === BOT_ID ? "launch-thread" : `thread-${id}`,
+    active: true,
+    lastMessageAt: null,
+    main: true,
+    originConversationId: null,
+    work: [],
+  };
+}
+
+async function mainChatServer(request: Request): Promise<Response | undefined> {
+  const url = new URL(request.url);
+  const path = url.pathname;
+  const method = request.method;
+  if (path === `${ORGANIZATION}/deployment`)
+    return json({
+      generativeUi: true,
+      selfHostBanner: false,
+      localEvaluation: false,
+      edition: "team",
+      authProviders: [],
+      ssoConfigured: false,
+      ssoRequired: false,
+      redesign: true,
+      mainConversations: true,
+      attachmentsSentWithMessage: true,
+    });
+  if (path === `${ORGANIZATION}/bots`)
+    return json({ bots: [LEAD, SALES], nextCursor: null });
+  if (path === `${ORGANIZATION}/bots/${SALES.id}`) return json({ bot: SALES });
+  if (path === `${ORGANIZATION}/bots/${BOT_ID}`) return json({ bot: LEAD });
+  const main = path.match(/\/bots\/([^/]+)\/main-conversation$/);
+  if (main && method === "POST") {
+    const chat = mainOf(main[1] ?? "");
+    const created = !conversations.has(chat.id);
+    conversations.set(chat.id, chat);
+    return json({ conversation: chat, created });
+  }
+  const sub = path.match(/\/conversations\/([^/]+)\/subthreads$/);
+  if (sub && method === "POST") {
+    const origin = conversations.get(sub[1] ?? "");
+    const id = `sub-${conversations.size}`;
+    const chat = {
+      id,
+      name: "New subthread",
+      botIds: origin?.botIds ?? [BOT_ID],
+      threadId: `thread-${id}`,
+      active: true,
+      lastMessageAt: null,
+      main: false,
+      originConversationId: sub[1],
+      driver: "person",
+      work: [],
+      summary: null,
+      opening: null,
+      lastMessage: null,
+      lastMessageBotId: null,
+      createdAt: new Date().toISOString(),
+      pinned: false,
+      pinRank: null,
+      archivedAt: null,
+      lastReadAt: null,
+      canRename: true,
+      task: false,
+    };
+    conversations.set(id, chat);
+    sent.push({ path, body: {} });
+    return json({ conversation: chat }, 201);
+  }
+  const message = path.match(/\/conversations\/([^/]+)\/messages$/);
+  if (message && method === "POST") {
+    const body = (await request.json()) as Record<string, unknown>;
+    sent.push({ path, body });
+    return json({ id: body.id, queued: true }, 202);
+  }
+  if (path === `${ORGANIZATION}/conversations` && method === "GET")
+    return json({
+      // A Bot's list (its subthreads) and a main chat's subthreads: the subthreads made here.
+      conversations: [...conversations.values()].filter(
+        (chat) =>
+          chat.originConversationId &&
+          (url.searchParams.get("subthreadsOf") ??
+            url.searchParams.get("botId")) &&
+          (chat.originConversationId === url.searchParams.get("subthreadsOf") ||
+            (chat.botIds as string[]).includes(
+              url.searchParams.get("botId") ?? "",
+            )),
+      ),
+      nextCursor: null,
+    });
+  const one = path.match(/\/conversations\/([^/]+)$/);
+  if (one && method === "GET") {
+    const chat =
+      conversations.get(one[1] ?? "") ??
+      (one[1] === CONVERSATION ? mainOf(BOT_ID) : undefined);
+    return chat
+      ? json({ conversation: { ...chat, members: [] } })
+      : json({ detail: "No such conversation." }, 404);
+  }
+  if (path === `${ORGANIZATION}/people/me/requests`)
+    return json({
+      requests: [],
+      counts: { open: 0, later: 0 },
+      nextCursor: null,
+    });
+  return undefined;
+}
+
+let server: ConversationServer;
+const browsers: [string, Browser][] = [];
+
+beforeAll(async () => {
+  if (!asked) return;
+  server = await startConversationServer({
+    answer: "On it.",
+    fixture: "home-main-chat.fixture.tsx",
+    also: mainChatServer,
+  });
+  await launchBrowserEngines(
+    await import("playwright-core"),
+    process.env.OPENBOT_APP_ENGINES,
+    browsers,
+  );
+}, 180_000);
+
+afterAll(async () => {
+  for (const [, browser] of browsers) await browser.close();
+  await server?.stop();
+}, BROWSER_TEARDOWN_MS);
+
+const LAPTOP = { width: 1280, height: 800 };
+const PHONE = { width: 390, height: 844 };
+
+async function open(
+  engine: string,
+  window: { width: number; height: number },
+  theme: "light" | "dark",
+  path: string,
+): Promise<Page> {
+  const browser = browsers.find(([name]) => name === engine)?.[1];
+  if (!browser) throw new Error(`no ${engine}`);
+  const phone = window.width < 600;
+  const page = await browser.newPage({
+    viewport: window,
+    colorScheme: theme,
+    reducedMotion: "reduce",
+    ...(phone ? { hasTouch: true, isMobile: engine === "chromium" } : {}),
+  });
+  atTestEnd(() => page.close());
+  page.on("pageerror", (error) => console.error(error));
+  const joiner = path.includes("?") ? "&" : "?";
+  await page.goto(`${server.origin}${path}${joiner}theme=${theme}`);
+  return page;
+}
+
+describe.skipIf(!asked)("Home and a Bot's main chat, in the new design", () => {
+  for (const engine of engines)
+    for (const [size, window] of [
+      ["laptop", LAPTOP],
+      ["phone", PHONE],
+    ] as const)
+      test(`Home's pill picks the Bot and sends into its main chat, on a ${size} in ${engine}`, async () => {
+        for (const theme of ["light", "dark"] as const) {
+          conversations.clear();
+          sent.length = 0;
+          const page = await open(engine, window, theme, "/");
+          const pill = page.getByRole("combobox", {
+            name: "Send to General Assistant, choose a Bot",
+          });
+          await pill.waitFor({ timeout: 30_000 });
+          await styleConversation(page);
+          // The pill sits in the box, under the words, at its start.
+          const frame = await page
+            .locator('[data-slot="composer"]')
+            .first()
+            .boundingBox();
+          const placed = await pill.boundingBox();
+          expect(frame && placed).toBeTruthy();
+          if (frame && placed) {
+            expect(placed.y).toBeGreaterThan(frame.y);
+            expect(placed.y + placed.height).toBeLessThanOrEqual(
+              frame.y + frame.height + 0.5,
+            );
+            expect(placed.x - frame.x).toBeLessThan(24);
+          }
+          await shoot(page, shots, `home-${size}-${theme}-${engine}`);
+
+          await pill.click();
+          await page.getByRole("combobox", { name: "Search Bots" }).fill("sal");
+          await page.getByRole("option", { name: "Sales" }).waitFor();
+          await shoot(page, shots, `home-send-to-${size}-${theme}-${engine}`);
+          await page.getByRole("option", { name: "Sales" }).click();
+          await page
+            .getByRole("combobox", { name: "Send to Sales, choose a Bot" })
+            .waitFor();
+
+          await box(page).click();
+          await page.keyboard.type("Draft the renewal note.");
+          // Send, as a phone's Return adds a line.
+          await page.getByRole("button", { name: "Send message" }).click();
+          await page.waitForURL(/\/channel\/main-sales/);
+          expect(sent.map((one) => one.path)).toEqual([
+            `${ORGANIZATION}/conversations/main-sales/messages`,
+          ]);
+          expect(sent[0]?.body.botId).toBe("sales");
+          await page.close();
+        }
+      });
+
+  for (const engine of engines)
+    for (const [size, window] of [
+      ["laptop", LAPTOP],
+      ["phone", PHONE],
+    ] as const)
+      test(`the empty main chat greets, and New Subthread opens a subthread headed Back to the Bot, on a ${size} in ${engine}`, async () => {
+        for (const theme of ["light", "dark"] as const) {
+          conversations.clear();
+          conversations.set(CONVERSATION, mainOf(BOT_ID));
+          sent.length = 0;
+          const page = await open(
+            engine,
+            window,
+            theme,
+            `/channel/${CONVERSATION}`,
+          );
+          await page
+            .getByText("Hi Sam Rivera, what would you like to work on?")
+            .waitFor({ timeout: 30_000 });
+          await shoot(
+            page,
+            shots,
+            `main-chat-first-${size}-${theme}-${engine}`,
+          );
+          if (size === "laptop") {
+            // The Bot's list beside the chat has New Subthread.
+            await page.getByRole("button", { name: "New Subthread" }).click();
+            await page.waitForURL(/\/channel\/sub-/);
+            await page
+              .getByRole("link", { name: "Back to General Assistant" })
+              .waitFor();
+            expect(sent.map((one) => one.path)).toEqual([
+              `${ORGANIZATION}/conversations/${CONVERSATION}/subthreads`,
+            ]);
+            // Listed in the Bot's Subthreads as soon as it opens, not on the list's next read.
+            await page
+              .locator("#topicList")
+              .getByText("New subthread")
+              .waitFor({ timeout: 10_000 });
+            await shoot(
+              page,
+              shots,
+              `subthread-new-${size}-${theme}-${engine}`,
+            );
+          }
+          await page.close();
+        }
+      });
+});
