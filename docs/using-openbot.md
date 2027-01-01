@@ -351,6 +351,28 @@ everybody who uses it shares that computer's files and sign-ins. Edit setup, the
 connected agent and Sharing each open in the panel too, and Back returns to Setup. A new default
 model is saved with **Save**, and Setup comes back. Where a Bot can't have a computer of its own
 (OpenBot Cloud, and the personal edition), Setup says so, with a link to OpenBot for Business.
+
+#### A Bot's files: INSTRUCTIONS.md and its skills
+
+Where your organization has Bot admin, Setup lists the Bot's files under its instructions, for
+whoever sets the Bot up (its owner, its Bot admins and your organization's admins): **INSTRUCTIONS.md**,
+each skill its Bot admins wrote for it, and **New skill**. Nobody else sees them, and the personal
+edition doesn't have them. They are the files of Bot admin's Instructions & skills tab, which opens
+here instead in the new design, as does a link to it.
+
+- **INSTRUCTIONS.md** opens its own page: what the Bot follows in every conversation, and who edited
+  it last. **Edit** opens the text in place, with how much of the limit it takes; **Save** sends it
+  whole, and the Bot follows it from its next conversation. A Bot that keeps its instructions on its
+  own screen, such as the Chief of Staff, links there instead.
+- A **skill** opens a page of its files, SKILL.md first. A file opens on its own page: text reads
+  rendered, with **Edit**; a PDF shows its pages and a picture shows, each with **Download**; a
+  reference file can be removed with **Delete file**, which asks first. SKILL.md can't be deleted.
+  Saving a skill other Bots also have says first that this Bot gets its own copy (**Save a copy**).
+- **New skill** asks its name, when to use it, its instructions and any reference files, and
+  **Add skill** gives it to this Bot alone.
+
+A link to the file page is `/bots/<id>?settings=instructionsFile`. You can also ask your Bot to read
+or change INSTRUCTIONS.md or a skill's file; it shows the change on a card first.
 A Bot that comes with OpenBot says **System owned** under its instructions.
 
 At the top of Bot settings, under the Bot's name, a team's OpenBot says whose the Bot is: **Your
@@ -2296,7 +2318,9 @@ you, it says "you": "Set up by you", "Result for you", "Morgan Reyes (you)" in a
   **Manage**.
 - **Instructions & skills**: its INSTRUCTIONS.md and its skills, as files in a tree beside the open
   one, and what it learned, in **learned/**. See "Instructions & skills" in
-  [How OpenBot works](how-openbot-works.md).
+  [How OpenBot works](how-openbot-works.md). In the new design these files are in the Bot's
+  settings, under Setup (see "A Bot's files: INSTRUCTIONS.md and its skills" above), and this tab
+  opens there.
 - **Routines & triggers**: everything that runs the Bot on its own, whoever set it up. See "A Bot's
   routines and triggers, in Bot Admin" in [Routines](routines.md).
 - **Connectors**: its connectors, each action's level (Allowed, Ask first or Off), and the connectors people
