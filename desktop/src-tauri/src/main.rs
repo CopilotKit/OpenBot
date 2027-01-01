@@ -3118,7 +3118,8 @@ impl upgrade::Steps for DesktopSteps {
 
     fn stop(&mut self) -> Result<(), Problem> {
         self.own_containers();
-        stop_for_update(&self.app, &self.root)
+        stop_for_upgrade(&self.app.state::<Shell>(), &self.root)
+            .into_result()
             .map_err(|error| Problem::with("OpenBot could not stop to update.", error))
     }
 
@@ -8169,6 +8170,11 @@ fn stop_for_update<R: tauri::Runtime>(
     app.state::<Shell>()
         .stop_local(local_openbot::StopKind::Update, fallback_root)
         .into_result()
+}
+
+/// The upgrade's stop of the Regular installation at `root` (`DesktopSteps`).
+fn stop_for_upgrade(shell: &Shell, root: &Path) -> Stopped {
+    shell.stop_local(local_openbot::StopKind::Update, root)
 }
 
 /// Regular's update stop: OpenBot's own processes and containers. The local Intelligence stack
