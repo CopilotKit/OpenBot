@@ -17,7 +17,7 @@ export type ListConversationsParams = {
   /** What q is matched against. all, the default and what a server older than it always does, is the conversation's name from its Bots, what it is called, the person's first words in it and the last thing said in it. words leaves its Bots' names out, so a conversation is found only by its own words: for a search that lists Bots beside conversations, where a Bot's name would otherwise bring every conversation with it. Read only with q. A client sends words only where getDeployment says conversationSearchWords. */
   match?: ListConversationsMatch;
   /**
-   * Only the conversations this Bot takes part in, one-Bot and group alike. A Bot the caller has no conversations with answers an empty page. Goes with q, for a search of this Bot's conversations, only where getDeployment says listFilters; a server older than it refuses the two together with 400.
+   * Only the conversations this Bot takes part in, one-Bot and group alike. A subthread, a task's or a routine's own conversation is listed under the Bot it was started with alone, while that Bot is still in it, whoever is added later (its first botIds). A Bot the caller has no conversations with answers an empty page. Goes with q, for a search of this Bot's conversations, only where getDeployment says listFilters; a server older than it refuses the two together with 400.
    * @minLength 1
    * @maxLength 200
    */

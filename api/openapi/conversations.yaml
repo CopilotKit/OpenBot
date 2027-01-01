@@ -592,7 +592,10 @@ paths:
         - name: botId
           in: query
           description: Only the conversations this Bot takes part in, one-Bot
-            and group alike. A Bot the caller has no conversations with answers
+            and group alike. A subthread, a task's or a routine's own
+            conversation is listed under the Bot it was started with alone,
+            while that Bot is still in it, whoever is added later (its first
+            botIds). A Bot the caller has no conversations with answers
             an empty page. Goes with q, for a search of this Bot's
             conversations, only where getDeployment says listFilters; a server
             older than it refuses the two together with 400.
@@ -5049,7 +5052,11 @@ components:
           description: The name OpenBot gave it from its Bots.
         botIds:
           type: array
-          description: The Bots in the conversation.
+          description: >-
+            The Bots in the conversation. A subthread, a task's or a routine's
+            own conversation lists the Bot it was started with first, while
+            that Bot is still in it, whoever is added later: it is the Bot the
+            conversation sits under. The other Bots follow in no set order.
           items:
             type: string
         threadId:
@@ -5317,7 +5324,11 @@ components:
           description: The name OpenBot gave it from its Bots.
         botIds:
           type: array
-          description: The Bots in the conversation.
+          description: >-
+            The Bots in the conversation. A subthread, a task's or a routine's
+            own conversation lists the Bot it was started with first, while
+            that Bot is still in it, whoever is added later: it is the Bot the
+            conversation sits under. The other Bots follow in no set order.
           items:
             type: string
         threadId:

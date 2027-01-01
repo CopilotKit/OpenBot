@@ -324,7 +324,7 @@ export const ListConversationsQueryParams = zod.object({
     .max(listConversationsQueryBotIdMax)
     .optional()
     .describe(
-      "Only the conversations this Bot takes part in, one-Bot and group alike. A Bot the caller has no conversations with answers an empty page. Goes with q, for a search of this Bot's conversations, only where getDeployment says listFilters; a server older than it refuses the two together with 400.",
+      "Only the conversations this Bot takes part in, one-Bot and group alike. A subthread, a task's or a routine's own conversation is listed under the Bot it was started with alone, while that Bot is still in it, whoever is added later (its first botIds). A Bot the caller has no conversations with answers an empty page. Goes with q, for a search of this Bot's conversations, only where getDeployment says listFilters; a server older than it refuses the two together with 400.",
     ),
   subthreadsOf: zod
     .string()
@@ -440,7 +440,9 @@ export const ListConversationsResponse = zod.object({
         name: zod.string().describe("The name OpenBot gave it from its Bots."),
         botIds: zod
           .array(zod.string())
-          .describe("The Bots in the conversation."),
+          .describe(
+            "The Bots in the conversation. A subthread, a task's or a routine's own conversation lists the Bot it was started with first, while that Bot is still in it, whoever is added later: it is the Bot the conversation sits under. The other Bots follow in no set order.",
+          ),
         threadId: zod
           .string()
           .describe(
@@ -850,7 +852,11 @@ export const CreateConversationResponse = zod.object({
     .object({
       id: zod.string().describe("The conversation's id."),
       name: zod.string().describe("The name OpenBot gave it from its Bots."),
-      botIds: zod.array(zod.string()).describe("The Bots in the conversation."),
+      botIds: zod
+        .array(zod.string())
+        .describe(
+          "The Bots in the conversation. A subthread, a task's or a routine's own conversation lists the Bot it was started with first, while that Bot is still in it, whoever is added later: it is the Bot the conversation sits under. The other Bots follow in no set order.",
+        ),
       threadId: zod
         .string()
         .describe(
@@ -1193,7 +1199,11 @@ export const GetConversationResponse = zod.object({
     .object({
       id: zod.string().describe("The conversation's id."),
       name: zod.string().describe("The name OpenBot gave it from its Bots."),
-      botIds: zod.array(zod.string()).describe("The Bots in the conversation."),
+      botIds: zod
+        .array(zod.string())
+        .describe(
+          "The Bots in the conversation. A subthread, a task's or a routine's own conversation lists the Bot it was started with first, while that Bot is still in it, whoever is added later: it is the Bot the conversation sits under. The other Bots follow in no set order.",
+        ),
       threadId: zod
         .string()
         .describe(
@@ -1683,7 +1693,11 @@ export const OpenMainConversationResponse = zod.object({
     .object({
       id: zod.string().describe("The conversation's id."),
       name: zod.string().describe("The name OpenBot gave it from its Bots."),
-      botIds: zod.array(zod.string()).describe("The Bots in the conversation."),
+      botIds: zod
+        .array(zod.string())
+        .describe(
+          "The Bots in the conversation. A subthread, a task's or a routine's own conversation lists the Bot it was started with first, while that Bot is still in it, whoever is added later: it is the Bot the conversation sits under. The other Bots follow in no set order.",
+        ),
       threadId: zod
         .string()
         .describe(
@@ -1975,7 +1989,11 @@ export const CreateSubthreadResponse = zod.object({
     .object({
       id: zod.string().describe("The conversation's id."),
       name: zod.string().describe("The name OpenBot gave it from its Bots."),
-      botIds: zod.array(zod.string()).describe("The Bots in the conversation."),
+      botIds: zod
+        .array(zod.string())
+        .describe(
+          "The Bots in the conversation. A subthread, a task's or a routine's own conversation lists the Bot it was started with first, while that Bot is still in it, whoever is added later: it is the Bot the conversation sits under. The other Bots follow in no set order.",
+        ),
       threadId: zod
         .string()
         .describe(

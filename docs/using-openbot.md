@@ -739,7 +739,8 @@ started that has nothing in it yet opens as its draft does (see **Start a subthr
   while Home stays chosen with its list; the subthread stays in Home's list once you send. A
   subthread you open from Home's list keeps Home chosen too, and one you open from a link opens in
   its Bot's list. In a subthread, tagging a Bot that isn't there yet says **Add to this subthread**,
-  and Send adds it.
+  and Send adds it. A subthread stays where you started it, whoever you add: in the list of the Bot
+  whose chat you started it from, with **Back** to that chat.
 - **Working with another Bot.** In your chat with a Bot, tag another Bot with `@` (the list's
   heading reads **Work with another Bot**), as in "Work with @Knowledge to check the pipeline", and
   the top line of the message box says **Work with** that Bot. Send, and you stay in your chat: the

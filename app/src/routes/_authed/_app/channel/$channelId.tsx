@@ -101,7 +101,7 @@ import { TaskDetails } from "@/components/tasks/task-details";
 import { Button } from "@/components/ui/button";
 import { agentListQueryOptions, agentQueryOptions } from "@/lib/agents/queries";
 import { useBotAdmin } from "@/lib/bot-admin/use-bot-admin";
-import { opensAsGroup } from "@/lib/channels/kind";
+import { botItSitsUnder, opensAsGroup } from "@/lib/channels/kind";
 import { conversationLoadFailure } from "@/lib/channels/load-failure";
 import { useMarkOpenChannelRead } from "@/lib/channels/mark-read";
 import {
@@ -245,7 +245,8 @@ function RouteComponent() {
   // In the redesign, a Bot's main chat and its subthreads are headed by the Bot (`MainChatHeading`).
   const mainChats = useMainChats();
   const leadBot = useQuery(agentListQueryOptions()).data?.find(
-    (bot) => bot.id === channel.data?.agentIds[0],
+    (bot) =>
+      channel.data !== undefined && bot.id === botItSitsUnder(channel.data),
   );
   const mainHeading =
     mainChats && channel.data && chatPlaceOf(channel.data) && leadBot ? (
