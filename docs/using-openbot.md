@@ -921,7 +921,8 @@ When a Bot stops to ask you before it uses a tool, see
 ## When your message wasn't sent
 
 A message that didn't send says so under the conversation, and its words go back in the message box.
-This includes a suggestion you pressed, a button a Bot drew, and a new conversation's first message.
+This includes a suggestion you pressed, a button a Bot drew, a new conversation's or a new subthread's
+first message, and a message in a group or a shared conversation.
 
 - If sending it again may work (OpenBot couldn't be reached, or was busy), press **Try again**. It
   sends the message once, even if the first try got further than it seemed.
