@@ -32,6 +32,7 @@ import {
 } from "@/components/redesign-shell/side-panel/side-panel";
 import { Toaster } from "@/components/ui/toast";
 import type { AgentProfile } from "@/lib/agents/queries";
+import { COMPUTER_STATE_WORDS } from "@/lib/computers/state-words";
 import { closeBotMaker } from "@/lib/bot-maker";
 import { queryClient } from "@/query-client";
 import {
@@ -1097,15 +1098,15 @@ async function openComputerSettingsPage(view: ReturnType<typeof render>) {
   return page;
 }
 
-test("Computer settings opens in the panel with how the computer stands: asleep when off on its own, with nothing to resume", async () => {
+test("Computer settings opens in the panel with how the computer stands: off on its own, with nothing to resume", async () => {
   const writes: SentRequest[] = [];
   servingComputer(BOT, writes);
   const view = draw(BOT.id);
   const page = await openComputerSettingsPage(view);
 
-  // Off on its own is asleep, not paused: it starts on the Bot's next action, so nothing resumes it.
+  // Off on its own is off, not paused: it starts on the Bot's next action, so nothing resumes it.
   const open = await within(page).findByRole("button", {
-    name: /^Open computer\s*Asleep/,
+    name: new RegExp(`^Open computer\\s*${COMPUTER_STATE_WORDS.off}`),
   });
   expect(open).toBeTruthy();
   expect(
@@ -1165,9 +1166,9 @@ test("Pause computer pauses the Bot's computer for the person, and Resume comput
       writes.find((write) => write.path === `${COMPUTER}/resume`),
     ).toMatchObject({ method: "POST" }),
   );
-  // Resumed, it stays off until the Bot next needs it: asleep, never started from here.
+  // Resumed, it stays off until the Bot next needs it, never started from here.
   await within(page).findByRole("button", {
-    name: /^Open computer\s*Asleep/,
+    name: new RegExp(`^Open computer\\s*${COMPUTER_STATE_WORDS.off}`),
   });
   await within(page).findByRole("button", { name: /^Pause computer/ });
   expect(writes.some((write) => write.path.endsWith("/wake"))).toBe(false);

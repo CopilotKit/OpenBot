@@ -90,6 +90,24 @@ const SCENES = {
     full: true,
     windowTab: "Terminal",
   },
+  // The panel on its terminal, the computer off: one control area, no Take control, nothing about who has control.
+  termOff: {
+    wheel: "bot",
+    panel: true,
+    tab: "Terminal",
+    full: false,
+    windowTab: null,
+    computer: "off",
+  },
+  // The panel on its terminal while the Bot works on it: one Take control, under the tabs.
+  termInUse: {
+    wheel: "bot",
+    panel: true,
+    tab: "Terminal",
+    full: false,
+    windowTab: null,
+    computer: "in-use",
+  },
 } as const;
 type Scene = keyof typeof SCENES;
 
@@ -221,8 +239,10 @@ async function open(
       body: `<!doctype html><html lang="en" class="${theme}" style="color-scheme: ${theme}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"></head><body><div id="root"></div><script type="module" src="/screens.js"></script></body></html>`,
     });
   });
-  const { wheel, panel, tab, full, windowTab } = SCENES[scene];
-  await page.goto(`${ORIGIN}/?wheel=${wheel}`);
+  const shown = SCENES[scene];
+  const { wheel, panel, tab, full, windowTab } = shown;
+  const standing = "computer" in shown ? `&computer=${shown.computer}` : "";
+  await page.goto(`${ORIGIN}/?wheel=${wheel}${standing}`);
   const computer = page.getByRole("button", { name: "Open computer" }).first();
   await computer.waitFor();
   await style(page);
@@ -346,7 +366,47 @@ describe.skipIf(!asked)("the computer in the new design", () => {
                 }
               }
 
-              if ((scene === "computerView" || scene === "term") && !phone) {
+              if (scene === "termOff" || scene === "termInUse") {
+                // One control area under the tabs (`.pcControl`: 56 tall at least, its line 12.5px), saying the
+                // computer's state in the one word every place uses; Take control only on a running computer.
+                const line = page.getByRole("status", {
+                  name: "Computer state",
+                });
+                await expect(line.textContent()).resolves.toBe(
+                  scene === "termOff" ? "Off" : "In use",
+                );
+                const control = await look(page, ".computer-status");
+                expect(control.height).toBeGreaterThanOrEqual(56);
+                const said = await look(page, ".computer-status > span");
+                expect(said.size).toBe("12.5px");
+                await expect(
+                  page
+                    .locator(".computer-panel")
+                    .getByRole("button", { name: /Take control/ })
+                    .count(),
+                ).resolves.toBe(scene === "termOff" ? 0 : 1);
+                await expect(
+                  page
+                    .locator(".computer-panel")
+                    .getByText(/has control/)
+                    .count(),
+                ).resolves.toBe(0);
+                if (scene === "termOff")
+                  await expect(
+                    page
+                      .getByRole("tabpanel")
+                      .getByRole("button", { name: "Turn on" })
+                      .count(),
+                  ).resolves.toBe(1);
+              }
+
+              if (
+                (scene === "computerView" ||
+                  scene === "term" ||
+                  scene === "termOff" ||
+                  scene === "termInUse") &&
+                !phone
+              ) {
                 // `#work`: 489.6 wide at 1440, against the window's right edge.
                 const panel = await look(page, ".side-panel");
                 expect(Math.abs(panel.width - PANEL_WIDTH)).toBeLessThan(1);
@@ -376,7 +436,9 @@ describe.skipIf(!asked)("the computer in the new design", () => {
                   page
                     .locator(".computer-panel [role=tab][aria-selected=true]")
                     .textContent(),
-                ).resolves.toBe(scene === "term" ? "Terminal" : "Screen");
+                ).resolves.toBe(
+                  scene === "computerView" ? "Screen" : "Terminal",
+                );
               }
 
               if (scene === "computerView" && !phone) {
