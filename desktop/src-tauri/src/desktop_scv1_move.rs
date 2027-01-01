@@ -8912,7 +8912,7 @@ mod tests {
         Journal::for_source(&folder, &scv1)
             .record(&folder, Step::Moved)
             .unwrap();
-        let (after, _) = run(Ok(()), Ok(()), |()| Err(refused()));
+        let (after, _) = run(Ok(()), |()| Err(refused()));
         let after_kind = after.as_ref().err().and_then(|problem| problem.kind);
         println!("failed after Moved: kind {after_kind:?}");
         let resumed_after = resumes(&folder, &scv1);
