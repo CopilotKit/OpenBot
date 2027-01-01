@@ -88,6 +88,8 @@ import {
   type ChatPlace,
   findChatPlace,
   landOn,
+  sayPlaceGone,
+  useShowAddressedMessage,
   useShowInChat,
 } from "@/lib/channels/show-in-chat";
 import { ClientError } from "@/lib/client";
@@ -125,6 +127,7 @@ import {
 } from "@/lib/markdown";
 import { newId } from "@/lib/new-id";
 import { isReplyDraftKey } from "@/lib/requests/dock-memory";
+import { waitingSaid } from "@/lib/requests/drawn-once";
 import { requestKeys } from "@/lib/requests/queries";
 import { sentFilesOf } from "@/lib/shared-conversations/sent-files";
 import { labelledLines } from "@/lib/shared-conversations/speakers";
@@ -140,6 +143,7 @@ import {
   answered,
   DayLabel,
   OwnToolsRow,
+  ReplyBubble,
   ReplyToolsRow,
   useDayLabels,
   useTapShowsTools,
@@ -702,24 +706,40 @@ export function GroupChat({
     showingRef.current = place;
     setShowAsked((asked) => asked + 1);
   });
+  // An address that names a line (`#message-<id>`, `conversationAt`) lands on it by the same path.
+  useShowAddressedMessage(channelId);
   // biome-ignore lint/correctness/useExhaustiveDependencies: looked for again as each older page lands.
   useLayoutEffect(() => {
     const place = showingRef.current;
     const element = viewportRef.current;
-    if (place === null || element === null) return;
+    if (place === null || element === null || group.data === undefined) return;
     const found = findChatPlace(element, place);
     if (found) {
       showingRef.current = null;
+      // Landed here, not on the first unread line the group opened on.
+      releaseRef.current?.();
+      releaseRef.current = null;
+      landed.current = true;
       landOn(element, found);
       atBottom.current = false;
       return;
     }
-    if (olderCursor !== null && !olderLines.isError) {
+    // An older page that failed says so with its Try again; the line is looked for after it.
+    if (olderLines.isError) return;
+    if (olderCursor !== null) {
       if (!olderLines.isPending) olderLines.mutate();
       return;
     }
+    // Not in this conversation any more: said, and the view stays where it is.
     showingRef.current = null;
-  }, [showAsked, oldestId, olderLines.isPending]);
+    sayPlaceGone();
+  }, [
+    showAsked,
+    oldestId,
+    olderLines.isPending,
+    olderLines.isError,
+    group.data === undefined,
+  ]);
 
   if (group.isPending)
     return (
@@ -966,6 +986,7 @@ export function GroupChat({
                                   })
                             }
                             mine={askerOf(message) === me?.id}
+                            dockOwnsQuestions={dockOn}
                             live={live.replies.get(message.id)}
                             onStop={() => stop.mutate(message.id)}
                             stopping={
@@ -1034,6 +1055,8 @@ export function GroupChat({
         {/* The same column and the same compact composer as a conversation with one Bot. */}
         <ComposerColumn
           className={newLook ? SHARED_COMPOSER_COLUMN : undefined}
+          // The dock on the box's glass, drawn by its stack (`MessageBoxDock`).
+          dock={readOnly ? null : requestDock.dock}
         >
           {send.error && !readOnly ? (
             <p className="pb-2 text-sm text-destructive" role="alert">
@@ -1161,8 +1184,6 @@ export function GroupChat({
                 </div>
               ))
             : null}
-          {/* The design's order: the dock, then the box. */}
-          {readOnly ? null : requestDock.dock}
           {readOnly ? (
             <ReadOnlyComposerLine className="relative mt-auto w-full" />
           ) : (
@@ -1406,6 +1427,7 @@ function SharedBotLine({
   askedBy,
   stoppedBy,
   mine,
+  dockOwnsQuestions = false,
   live,
   onStop,
   stopping,
@@ -1418,6 +1440,8 @@ function SharedBotLine({
   askedBy: string;
   stoppedBy?: string;
   mine: boolean;
+  /** The dock draws what it waits on: its line says only that it waits (`drawn-once.ts`). */
+  dockOwnsQuestions?: boolean;
   /** Under its answer, once it is finished: the tools every transcript draws (message-tools.tsx). */
   tools?: ReactNode;
   /** Its run as it streams, while it is followed live (useSharedTurnStreams). */
@@ -1436,6 +1460,7 @@ function SharedBotLine({
         name={name}
         askedBy={askedBy}
         mine={mine}
+        dockOwnsQuestions={dockOwnsQuestions}
         onDecide={onDecide}
         deciding={deciding}
       />
@@ -1518,7 +1543,7 @@ function SharedBotLine({
             {message.status === "waiting" ? (
               <p className="text-sm text-muted-foreground" role="status">
                 {mine
-                  ? (message.reason ?? "Waiting for your answer.")
+                  ? waitingSaid(message.reason, dockOwnsQuestions)
                   : `Waiting on ${askedBy}.`}
               </p>
             ) : message.status === "failed" ? (
@@ -1566,6 +1591,7 @@ function PrivateBotLine({
   name,
   askedBy,
   mine,
+  dockOwnsQuestions,
   onDecide,
   deciding,
 }: {
@@ -1573,6 +1599,7 @@ function PrivateBotLine({
   name: string;
   askedBy: string;
   mine: boolean;
+  dockOwnsQuestions: boolean;
   onDecide: (decision: "share" | "keep") => void;
   deciding: boolean;
 }) {
@@ -1610,7 +1637,7 @@ function PrivateBotLine({
             role="status"
           >
             {message.status === "waiting"
-              ? (message.reason ?? "Waiting for your answer.")
+              ? waitingSaid(message.reason, dockOwnsQuestions)
               : `Checking ${appsSaid(privately?.apps, "your")}`}
           </p>
         ) : (
@@ -1620,18 +1647,16 @@ function PrivateBotLine({
                 {message.text || "This Bot couldn't answer."}
               </p>
             ) : message.text ? (
-              <Bubble align="start" variant="ghost" className="w-full">
-                <BubbleContent className="w-full">
-                  <BotMarkdown
-                    components={markdownComponents}
-                    files={message.files}
-                    plugins={markdownPlugins}
-                    remarkPlugins={replyRemarkPlugins}
-                  >
-                    {message.text}
-                  </BotMarkdown>
-                </BubbleContent>
-              </Bubble>
+              <ReplyBubble>
+                <BotMarkdown
+                  components={markdownComponents}
+                  files={message.files}
+                  plugins={markdownPlugins}
+                  remarkPlugins={replyRemarkPlugins}
+                >
+                  {message.text}
+                </BotMarkdown>
+              </ReplyBubble>
             ) : null}
             {privately?.connectApp ? (
               <ConnectAppCard
@@ -1696,23 +1721,16 @@ function SharedReply({
   return (
     <>
       {text ? (
-        <Bubble
-          align="start"
-          aria-busy={running}
-          variant="ghost"
-          className="w-full"
-        >
-          <BubbleContent className="w-full">
-            <BotMarkdown
-              components={markdownComponents}
-              files={files}
-              plugins={markdownPlugins}
-              remarkPlugins={replyRemarkPlugins}
-            >
-              {text}
-            </BotMarkdown>
-          </BubbleContent>
-        </Bubble>
+        <ReplyBubble aria-busy={running}>
+          <BotMarkdown
+            components={markdownComponents}
+            files={files}
+            plugins={markdownPlugins}
+            remarkPlugins={replyRemarkPlugins}
+          >
+            {text}
+          </BotMarkdown>
+        </ReplyBubble>
       ) : null}
       {stoppedBy ? (
         <p className="text-xs text-muted-foreground">Stopped by {stoppedBy}.</p>
@@ -1726,8 +1744,9 @@ function SharedReply({
  * with a person's bubble, and drops the inset only beside a Bot's answer, which has no bubble. A Bot's
  * line still thinking, waiting, asking or failed has no bubble either, only words, so its name sat
  * 12px to the right of them and of every other Bot's name (seen on a line waiting for an approval in
- * the shared conversations end-to-end run). A Bot's line has no bubble in any state, so its name is
- * never inset: one header for every Bot's line, whatever it shows below.
+ * the shared conversations end-to-end run). Its name starts where its line starts, the new design's
+ * reply bubble included (`ReplyBubble`), so it is never inset: one header for every Bot's line,
+ * whatever it shows below.
  */
 function BotLineHeader({
   className,
@@ -1888,25 +1907,21 @@ function GroupLine({
         ) : (
           <>
             {message.text || !lineSteps ? (
-              <Bubble
-                align="start"
+              <ReplyBubble
                 aria-busy={message.status === "running"}
-                variant="ghost"
-                className="w-full"
+                bare={!message.text.trim()}
               >
-                <BubbleContent className="w-full">
-                  <BotMarkdown
-                    components={markdownComponents}
-                    files={message.files}
-                    // Half-written markers closed only while the reply still arrives (`BotMarkdown`).
-                    parseIncompleteMarkdown={message.status === "running"}
-                    plugins={markdownPlugins}
-                    remarkPlugins={replyRemarkPlugins}
-                  >
-                    {message.text}
-                  </BotMarkdown>
-                </BubbleContent>
-              </Bubble>
+                <BotMarkdown
+                  components={markdownComponents}
+                  files={message.files}
+                  // Half-written markers closed only while the reply still arrives (`BotMarkdown`).
+                  parseIncompleteMarkdown={message.status === "running"}
+                  plugins={markdownPlugins}
+                  remarkPlugins={replyRemarkPlugins}
+                >
+                  {message.text}
+                </BotMarkdown>
+              </ReplyBubble>
             ) : null}
             {/*
              * The files the Bot sent from its computer with this reply, each as the card a

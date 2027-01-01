@@ -445,6 +445,80 @@ describe.skipIf(!asked)("the new design's subthread list", () => {
       }
     }, 120_000);
 
+    /*
+     * Home's list from the server's own list of subthreads (getDeployment `subthreadList`): every
+     * Bot's, read with `subthreads`, and the filter's counts from its first page, the list not yet
+     * read to its end. Found 1 Jan 2027: Home drew its list from the conversation list, which holds no
+     * main chat's subthreads and no Bot's handed-out work, and counted only once every page was read.
+     */
+    for (const theme of ["light", "dark"] as const)
+      for (const width of [1440, 390] as const)
+        test(`Home lists every Bot's subthreads with each choice's count before the list is read to its end, in ${engine}, ${theme}, ${width}px`, async () => {
+          const page = await open(engine, "/?served=1", theme, width);
+          try {
+            if (width < 768) await openRails(page);
+            await expectSettled(async () =>
+              (await reads(page)).some(
+                (query) => query.subthreads === "true" && !query.botId,
+              ),
+            ).toBe(true);
+            // Both Bots' subthreads, the person's own by default.
+            await expectSettled(() =>
+              page.evaluate(() =>
+                [
+                  ...new Set(
+                    [
+                      ...document.querySelectorAll<HTMLElement>(
+                        "#topicList button[data-topic]",
+                      ),
+                    ].map((row) => row.dataset.ref?.split("_c")[0]),
+                  ),
+                ].sort(),
+              ),
+            ).toEqual(["bot_atlas", "bot_juno"]);
+            const filter = page.locator("#topicList [data-driver-filter]");
+            await filter.hover();
+            await filter.click();
+            await expectSettled(() =>
+              page.evaluate(() =>
+                [
+                  ...document.querySelectorAll<HTMLElement>(
+                    '[role="menuitemradio"]',
+                  ),
+                ].map((item) => [
+                  item.querySelector(".driver-label")?.textContent,
+                  item.querySelector(".driver-count")?.textContent ?? null,
+                ]),
+              ),
+            ).toEqual([
+              ["You're driving", "35"],
+              ["Bots are driving", "32"],
+              ["All subthreads", "67"],
+            ]);
+            // Said before its second page was read.
+            expect(
+              (await reads(page)).filter(
+                (query) => query.subthreads === "true" && query.cursor,
+              ),
+            ).toEqual([]);
+            await still(page);
+            if (shots && engine === "chromium") {
+              mkdirSync(shots, { recursive: true });
+              await page.screenshot({
+                path: join(shots, `home-served-filter-${theme}-${width}.png`),
+              });
+            }
+            await page.keyboard.press("Escape");
+            await still(page);
+            if (shots && engine === "chromium")
+              await page.screenshot({
+                path: join(shots, `home-served-${theme}-${width}.png`),
+              });
+          } finally {
+            await page.close();
+          }
+        }, 120_000);
+
     test(`Subthreads draws only the rows in sight and reads on as its end nears, in ${engine}`, async () => {
       const page = await open(engine, ATLAS);
       try {

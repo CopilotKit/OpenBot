@@ -24,6 +24,9 @@
 @import "./components/redesign-shell/shell.css";
 /* The new design's decision dock above the message box, drawn only where it is offered. */
 @import "./components/channels/requests/request-dock.css";
+/* A work item's Manage button, beside its title in the chat (its menu is conversation-head.css). */
+@import "./components/tasks/work-item-menu.css";
+@import "./components/tasks/hand-row.css";
 /* A name mentioned in a shared conversation's message: the chip's fill in light and dark. */
 @import "./components/shared-chat/mention-chip.css";
 /* The new design on a phone: tab bar, sheets, swipe rows, keyboard states; nothing elsewhere. */
@@ -36,6 +39,8 @@
 @import "./components/computer/computer.css";
 /* Bot settings in the new design's side panel. */
 @import "./components/bot-settings/bot-settings.css";
+/* Home's Workspace button and the Workspace panel, in the new design. */
+@import "./components/workspace/workspace.css";
 /* A configuration page in the new design, and its switch; draws nothing without data-redesign. */
 @import "./components/layout/redesign-page.css";
 /* The new design's banner strip: every top banner in the new design's frame. */
@@ -568,6 +573,54 @@
   inset: 0;
   border-radius: inherit;
   box-shadow: inset 0 0 0 2px var(--ring);
+}
+
+/*
+ * The new design's landing mark (its `[data-source-mark]`): what a link, a search result or Show in
+ * conversation landed on is outlined in the hero colour drawn 55% over the ink, 5px out; a message
+ * row is also tinted 5% with the design's 3px corners, and a person's own message is outlined on its
+ * bubble. It goes the moment the person moves on, as the design's does, with no fade. A waiting
+ * approval's card keeps the inset ring above, which its clip needs.
+ */
+:root:where([data-redesign])
+  [data-shown-in-chat]:not([data-approval-id] *)::after {
+  content: none;
+}
+
+:root:where([data-redesign])
+  [data-shown-in-chat=""]:not(
+    [data-approval-id] *,
+    :has([data-slot="bubble"][data-align="end"])
+  ),
+:root:where([data-redesign])
+  [data-shown-in-chat=""]
+  [data-slot="bubble"][data-align="end"]
+  [data-slot="bubble-content"] {
+  outline: 2px solid color-mix(in srgb, var(--hero) 55%, var(--foreground));
+  outline-offset: 5px;
+}
+
+:root:where([data-redesign])
+  [data-slot="message-scroller-item"][data-shown-in-chat=""]:not(
+    :has([data-slot="bubble"][data-align="end"])
+  ) {
+  border-radius: var(--radius);
+  background-color: color-mix(in srgb, var(--hero) 5%, transparent);
+}
+
+/*
+ * What a landing focuses (`landOn`: a row or card given tabindex -1 so a screen reader reads it)
+ * draws no focus ring of its own: the mark is what shows, as the design's focused headings draw none
+ * (`[tabindex="-1"]:focus{outline:none}`). Without it a person's own message showed the browser's
+ * ring round its whole row beside the mark on its bubble, and a landed row kept a ring after its mark
+ * went. A marked Bot reply's outline above is more specific, so it still draws.
+ */
+[tabindex="-1"]:is(
+  [data-message-id],
+  [data-shown-in-chat],
+  [data-slot="decision-card"]
+):focus {
+  outline: none;
 }
 
 @keyframes shown-in-chat-in {

@@ -6151,7 +6151,7 @@ var artifactCreateParameters = object({
   kind: _enum(ARTIFACT_KIND_NAMES).describe("What it is. Prefer a typed kind: document for prose, slides for a deck, dashboard for figures and charts, sheet for rows and columns, diagram for a flow or a structure. Use page only for what the typed kinds can't hold or show."),
   title: string2().min(1).max(200).describe("What it is called."),
   content: artifactContentParameter,
-  drawing: string2().min(1).max(200).optional().describe("Only when the person asks you to make one of your drawings an artifact: that drawing's surfaceId, the id you drew it under. OpenBot remembers which drawing it came from, so the person opens this artifact from the drawing. Leave it out otherwise.")
+  drawing: string2().min(1).max(200).optional().describe("Only when the person asks you to make one of your drawings an artifact: that drawing's surfaceId, the id you drew it under. For an interface you wrote (generateSandboxedUi) or a component you showed (a card or chart), which have no surfaceId, the id of the tool call that drew it. OpenBot remembers which drawing it came from, so the person opens this artifact from the drawing. Leave it out otherwise.")
 });
 var artifactEditParameters = object({
   id: artifactId,

@@ -287,7 +287,10 @@ function TermsScreen() {
           : { duration: STEP_FADE_MS / 1000, ease: "easeIn" }
       }
     >
-      <Stage panel={changed ? null : <WorkspacePreview example />}>
+      <Stage
+        panel={changed ? null : <WorkspacePreview example />}
+        termsFirst={!changed && !returning}
+      >
         {welcome ? (
           <WelcomeContent
             onStart={() => {

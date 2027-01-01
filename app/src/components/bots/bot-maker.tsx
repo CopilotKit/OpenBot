@@ -95,7 +95,7 @@ import { announce } from "@/lib/announce";
 import type { UpdateBotRequest } from "@/lib/api/generated/model";
 import { giveableAppsQueryOptions } from "@/lib/app-access/queries";
 import { appsQueryOptions } from "@/lib/apps/queries";
-import { rememberBorn, returnFocusTo } from "@/lib/bot-maker";
+import { type MakerStart, rememberBorn, returnFocusTo } from "@/lib/bot-maker";
 import {
   matchingTemplates,
   offeredCategories,
@@ -260,6 +260,8 @@ export type BotMakerProps = {
   copyFrom?: AgentProfile;
   /** What opened it, given focus back on close. */
   opener?: HTMLElement | null;
+  /** The screen it opens on, when not About: the template library or a template's details. */
+  startOn?: MakerStart;
 };
 
 export function BotMaker(props: BotMakerProps) {
@@ -325,6 +327,7 @@ function MakerFlow({
   template: startTemplate,
   agentAddress,
   copyFrom,
+  startOn,
   registerBack,
   onBorn,
 }: BotMakerProps & {
@@ -354,7 +357,7 @@ function MakerFlow({
   const paletteId = `${ids}-palette`;
 
   const connecting = agentAddress !== undefined;
-  const [screen, setScreen] = useState<Screen>("about");
+  const [screen, setScreen] = useState<Screen>(startOn?.screen ?? "about");
   /** The row on About a sub-screen was opened from, focused again on the way back. */
   const [returnTo, setReturnTo] = useState<string>("");
   const [name, setName] = useState(() =>
@@ -427,10 +430,16 @@ function MakerFlow({
       setHosting(hostingOf(copyFrom, catalogue));
   }, [catalogue]);
   /** Browse templates: what is typed, the category chosen, and the template whose details show. */
-  const [templateSearch, setTemplateSearch] = useState("");
+  const [templateSearch, setTemplateSearch] = useState(
+    startOn?.screen === "browse" ? (startOn.search ?? "") : "",
+  );
   const [templateCategory, setTemplateCategory] =
-    useState<BotTemplateCategory | null>(null);
-  const [viewing, setViewing] = useState<BotTemplate>();
+    useState<BotTemplateCategory | null>(
+      startOn?.screen === "browse" ? (startOn.category ?? null) : null,
+    );
+  const [viewing, setViewing] = useState<BotTemplate | undefined>(
+    startOn?.screen === "template" ? startOn.template : undefined,
+  );
   const [harness, setHarness] = useState("byo-url");
   const [endpoint, setEndpoint] = useState(agentAddress ?? "");
   const [secret, setSecret] = useState("");

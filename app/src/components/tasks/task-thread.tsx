@@ -27,6 +27,7 @@ import {
   STOPPED_BY_OPENBOT_ICON,
   STOPPED_BY_YOU_ICON,
 } from "@/components/tasks/stop-icons";
+import { WorkItemMenu } from "@/components/tasks/work-item-menu";
 import { Button } from "@/components/ui/button";
 import { statusWash } from "@/components/ui/status-tint";
 import { agentListQueryOptions } from "@/lib/agents/queries";
@@ -69,7 +70,7 @@ import { queryClient } from "@/query-client";
  * Where a task stands, in the words its card uses. The states A2A gives a task (working,
  * input-required, completed, failed), in the person's words.
  */
-type CardState =
+export type CardState =
   | "working"
   | "needs"
   | "done"
@@ -82,7 +83,7 @@ type CardState =
  * status is `failed` either way, and only a stop sets `stoppedAt`. One OpenBot stopped before its Bot
  * finished (`stopped`: the step limit, or a Bot that kept repeating) is neither: it waits on a reply.
  */
-function cardState(
+export function cardState(
   task: { status?: TaskStatus; stoppedAt?: string | null } | undefined,
 ): CardState {
   const status = task?.status;
@@ -145,7 +146,7 @@ const STATE: Record<
  * something that passes (a rate limit, a service that did not answer) and waits. Undefined when it
  * is not waiting, when the time has passed, and once it is no longer working.
  */
-function tryingAgainAt(
+export function tryingAgainAt(
   task: BotTask | undefined,
   state: CardState,
   now: number,
@@ -187,7 +188,7 @@ function tryingAgain(at: number, now: number): ReactNode {
  * A task waiting to try again says that and when in place of its last activity, which would read
  * as a task gone quiet. `now` is the card's clock, so the line and the card change together.
  */
-function TaskTimes({
+export function TaskTimes({
   task,
   state,
   now,
@@ -350,6 +351,7 @@ export function TaskCard({
     enabled: Boolean(taskId),
   });
   const state = cardState(taskId ? (task.data ?? undefined) : undefined);
+  const redesign = useRedesign();
   const [stopError, setStopError] = useState<Failure | null>(null);
   // The card's clock, once there is a task to time: every second while it works, and every half
   // minute otherwise.
@@ -393,7 +395,17 @@ export function TaskCard({
           : undefined
       }
       action={
-        channelId ? (
+        /*
+         * The new design's work item: its menu holds Review request, Write a reply, Later, Take over,
+         * the way into its subthread and Stop (`WorkItemMenu`), in place of the two buttons.
+         */
+        redesign && taskId ? (
+          <WorkItemMenu
+            channelId={channelId ?? null}
+            taskId={taskId}
+            title={task.data?.title ?? title}
+          />
+        ) : channelId ? (
           <>
             {taskId && (state === "working" || state === "needs") ? (
               <StopTask onError={setStopError} taskId={taskId} />
@@ -510,7 +522,7 @@ function TaskFrame({
  * with the task they are about and the way into its thread.
  */
 /** A state's words, with the person's input named as the design that is on names it. */
-function useStateLabel(): (state: CardState) => string {
+export function useStateLabel(): (state: CardState) => string {
   const words = useListWords();
   return (state) => (state === "needs" ? words.input : STATE[state].label);
 }

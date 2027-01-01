@@ -1,5 +1,4 @@
 import { useGenerativeUIRuntime } from "@copilotkit/react-core/v2/generative-ui/native";
-import { useQuery } from "@tanstack/react-query";
 import { useCallback } from "react";
 import { useOpenArtifact } from "@/components/artifacts/artifact-tool-cards";
 import { IconCanvas, IconMessage } from "@/components/icons";
@@ -10,8 +9,7 @@ import {
   RowIcon,
   RowWords,
 } from "@/components/planning/rows";
-import { artifactFromDrawingQueryOptions } from "@/lib/artifacts/queries";
-import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
+import { useArtifactFromDrawing } from "@/lib/artifacts/from-drawing";
 import {
   type SidePanel,
   useSidePanelIfAny,
@@ -35,7 +33,8 @@ export const CANVAS_PANEL = "canvas";
  * answer's own button does, where the conversation can send now; and "Show in conversation", which
  * takes the transcript to the answer's card.
  *
- * Which artifact a drawing became is the server's to say (`artifactFromDrawingQueryOptions`): the Bot
+ * Which artifact a drawing became is the server's to say (`useArtifactFromDrawing`, the one read the
+ * drawing's row in the conversation shares): the Bot
  * names the drawing when it makes the artifact (artifact_create's `drawing`), built-in or connected
  * alike. A server that doesn't keep drawings (no `artifactsFromDrawings`) is never asked, and Make is
  * offered as before.
@@ -72,13 +71,7 @@ export function CanvasAfterRows({
   drawing: { surfaceId: string; title: string | undefined; streaming: boolean };
 }) {
   const asks = useTakesArtifactAsks(chat);
-  const keepsDrawings =
-    useQuery(deploymentCapabilitiesQueryOptions()).data
-      ?.artifactsFromDrawings === true;
-  const made = useQuery({
-    ...artifactFromDrawingQueryOptions(chat, drawing.surfaceId),
-    enabled: keepsDrawings,
-  }).data;
+  const made = useArtifactFromDrawing(chat, drawing.surfaceId);
   const openArtifact = useOpenArtifact();
   return (
     <AfterList>

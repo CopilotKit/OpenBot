@@ -2,39 +2,50 @@ import { useCallback } from "react";
 import { keptByThePage } from "@/lib/page-memory";
 
 /**
- * WORDS TO SEND AS A CONVERSATION'S BOX OPENS, ONCE, BECAUSE THE PERSON PRESSED SOMETHING THAT SAID
- * SO: the design's "Give a task" → "Start task", which opens the Bot's main chat and sends the task.
+ * A MESSAGE TO SEND AS A CONVERSATION'S BOX OPENS, ONCE, BECAUSE THE PERSON PRESSED SOMETHING THAT
+ * SAID SO: the design's "Give a task" → "Start task", which opens the Bot's main chat and sends the
+ * task, and Home's Send into a Bot's main chat.
  *
  * Opening a screen never acts on its own: this is only ever set by a press, just before it opens the
  * conversation. So it is held in memory alone, never in the address and never in storage: a reload,
  * a link or the back button finds nothing here. And it is taken as it is read: the box that opens
  * takes it and sends it, and a box opened again (a remount, a second view) finds nothing to send.
  *
- * The box sends it through its own Send, so everything a Send does holds: a Bot still working parks
- * it as queued, a card still needed asks first, and a send refused puts the words back in the box
- * for the person to send again. A box already holding a draft doesn't send over it: the words go in
- * the box ahead of the draft, for the person to send.
+ * The box sends it through its own Send, so everything a Send does holds: the run is the browser's
+ * own, with every tool it offers a Bot; a Bot still working parks it as queued; a card still needed
+ * asks first; and a send refused puts the words back in the box for the person to send again. Files
+ * go on the box's strip first and the message goes once they are uploaded; one the box refuses stays
+ * there, with its reason, and nothing is sent. A box already holding a draft doesn't send over it:
+ * the words go in the box ahead of the draft, for the person to send.
  */
-const waiting = new Map<string, string>();
+export type SendOnOpen = { words: string; files: readonly File[] };
 
-/** Send `words` in `conversationId` as its message box opens next, once. Called from a press. */
-export function sendOnOpen(conversationId: string, words: string): void {
+const waiting = new Map<string, SendOnOpen>();
+
+/** Send `words`, with `files`, in `conversationId` as its message box opens next, once. From a press. */
+export function sendOnOpen(
+  conversationId: string,
+  words: string,
+  files: readonly File[] = [],
+): void {
   const trimmed = words.trim();
-  if (trimmed) waiting.set(conversationId, trimmed);
+  if (trimmed || files.length > 0)
+    waiting.set(conversationId, { words: trimmed, files });
   else waiting.delete(conversationId);
 }
 
-/** The words waiting to go as this conversation's box opens, taken: nobody finds them again. */
-export function takeSendOnOpen(conversationId: string): string | undefined {
-  const words = waiting.get(conversationId);
+/** The message waiting to go as this conversation's box opens, taken: nobody finds it again. */
+export function takeSendOnOpen(conversationId: string): SendOnOpen | undefined {
+  const message = waiting.get(conversationId);
   waiting.delete(conversationId);
-  return words;
+  return message;
 }
 
 /** For a press that opens a conversation and sends in it: `send(conversationId, words)`, then open it. */
 export function useSendOnOpen(): (
   conversationId: string,
   words: string,
+  files?: readonly File[],
 ) => void {
   return useCallback(sendOnOpen, []);
 }

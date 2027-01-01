@@ -304,6 +304,7 @@ import { sharesOnboardingData } from "@/lib/onboarding/telemetry";
 import { stopIfNeedsCard } from "@/lib/plan/queries";
 import { useSkillCommands } from "@/lib/plugins/skill-commands";
 import { useRedesignDrawn } from "@/lib/redesign-drawn";
+import { useWorkDockValue } from "@/lib/requests/drawn-once";
 import {
   askChannelAgent,
   messageText,
@@ -4786,6 +4787,8 @@ export function ChannelChat({
     onStop: () => stopTask(),
   });
   const dockReply = requestDock.reply;
+  // What the transcript reads of the dock: a waiting question draws there only (`drawn-once.ts`).
+  const workDock = useWorkDockValue(requestDock);
   const cardsElsewhere = useContext(PendingCardsElsewhere);
   const inlineQuestion =
     !requestDock.on && question && questionUsesComposer(question);
@@ -5187,6 +5190,7 @@ export function ChannelChat({
         ask={copyShown ? null : askFromComponent}
         resume={resumeFromCards}
         leftSaidUnderTurn={leftSaidUnderTurn}
+        workDock={workDock}
       >
         <div className="relative isolate flex min-h-0 min-w-0 flex-1 flex-col">
           {callInHeader ? null : (

@@ -1556,7 +1556,10 @@ components:
             Who drives the shared conversation now, sent to everybody in it
             when somebody takes it over (takeOverConversation), with run and,
             when a person drives it, driverPersonId, as the conversation reads
-            them. Absent on any other message.
+            them. Also who drives a subthread now, sent to the person whose it
+            is when they take it over or hand it back (handBackConversation),
+            with run, so their list of subthreads and its counts follow it in
+            every tab. Absent on any other message.
         driverPersonId:
           type: string
           description: >-
