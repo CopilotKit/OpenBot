@@ -9,7 +9,13 @@ import {
   Outlet,
   RouterProvider,
 } from "@tanstack/react-router";
-import { cleanup, render, waitFor, within } from "@testing-library/react";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
 import { setupServer } from "msw/node";
@@ -327,6 +333,51 @@ test("an admin's New folder here in the Org library makes the folder and names i
     ],
   ]);
 });
+
+test.each(["Enter", "Escape"])(
+  "an input method's %s does not end a folder's rename",
+  async (key) => {
+    const fake = botFoldersServer({
+      botAdmin: true,
+      admin: false,
+      folders: FOLDERS,
+      bots: BOTS,
+    });
+    server.use(...fake.handlers);
+    const view = draw();
+    const user = userEvent.setup({ document });
+    const renames = () =>
+      fake.requests
+        .filter((request) => request.method === "PATCH")
+        .map((request) => request.body);
+
+    await user.click(await view.findByRole("button", { name: ADD("My bots") }));
+    await user.click(
+      within(await view.findByRole("menu")).getByRole("menuitem", {
+        name: "New folder here",
+      }),
+    );
+    const field = await view.findByRole("textbox", { name: "Folder name" });
+    await user.clear(field);
+    await user.type(field, "経費");
+
+    // Enter confirms the character and Escape closes the candidates. Chromium marks the press
+    // `isComposing`; WebKit sends key code 229.
+    for (const composing of [{ isComposing: true }, { keyCode: 229 }])
+      fireEvent.keyDown(field, { key, ...composing });
+    await settleReactWork();
+    expect(renames()).toEqual([]);
+    expect(view.getByRole("textbox", { name: "Folder name" })).toBe(field);
+    expect((field as HTMLInputElement).value).toBe("経費");
+
+    // An ordinary Enter still saves, once.
+    await user.type(field, "{Enter}");
+    expect(
+      await view.findByRole("button", { name: /^経費, 0 Bots$/ }),
+    ).toBeTruthy();
+    expect(renames()).toEqual([{ name: "経費" }]);
+  },
+);
 
 test("outside Bot admin the sidebar draws nothing and asks for no folders", async () => {
   const fake = botFoldersServer({
