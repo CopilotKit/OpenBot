@@ -16,7 +16,7 @@ import { useCurrentOrganizationId } from "@/lib/organizations/current";
 import { renameOrganizationMutationOptions } from "@/lib/organizations/mutations";
 import {
   ownOrganizationsQueryOptions,
-  useCurrentOrganizationName,
+  useCurrentOrganizationStoredName,
 } from "@/lib/organizations/queries";
 import { queryClient } from "@/query-client";
 import { useSetup } from "./setup-context";
@@ -55,7 +55,8 @@ export function AboutStep({ next, back }: StepProps) {
   const [name, setName] = React.useState(knownName);
 
   const listed = useQuery({ ...ownOrganizationsQueryOptions(), enabled: team });
-  const currentName = useCurrentOrganizationName();
+  // The box renames it, so it starts from the stored name, not the label ("Personal").
+  const currentName = useCurrentOrganizationStoredName();
   const currentId = useCurrentOrganizationId() ?? listed.data?.currentId;
   const [organization, setOrganization] = React.useState<string>();
   React.useEffect(() => {

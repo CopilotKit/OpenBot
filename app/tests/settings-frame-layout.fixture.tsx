@@ -88,8 +88,8 @@ queryClient.setQueryData(deploymentKeys.redesign("default"), true);
 queryClient.setQueryData(deploymentKeys.capabilities(), {
   generativeUi: true,
   selfHostBanner: false,
-  // A sign-in to end, so Sign out is offered.
-  localEvaluation: false,
+  // Only the person on their own computer runs locally; everyone else has a sign-in to end.
+  localEvaluation: as === "alone",
   edition: as === "personal" ? "personal" : "team",
   tokenUsage: as !== "no-tokens",
 });

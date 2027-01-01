@@ -1703,3 +1703,101 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+
+/*
+ * THE ACCOUNT MENU, the design's account panel (`#desk.popDesk:has(.accountPanel)`): 264px, never
+ * past the window, 6px in; rows 9px 12px and at least 38px, 13.5px type at 510 with a muted 12px
+ * line under, 17px muted icons; the profile row 10px in with a 32px avatar and its name at 590; the
+ * rules 5px 10px. It opens in a layer of its own, outside the rail, so it is named on its own.
+ */
+.rail-account-menu[data-slot="dropdown-menu-content"] {
+  /* Its width, the design's 264px, is set where the menu is drawn (rail-footer.tsx). */
+  padding: 6px;
+  border-radius: var(--radius);
+}
+
+.rail-account-menu [data-slot="dropdown-menu-item"] {
+  gap: 12px;
+  min-height: 38px;
+  padding: 9px 12px;
+  border-radius: var(--radius);
+  color: var(--foreground);
+  font-size: 13.5px;
+  font-weight: 510;
+  line-height: 1.5;
+}
+
+.rail-account-menu [data-slot="dropdown-menu-item"] > svg {
+  width: 17px;
+  height: 17px;
+  color: var(--muted-foreground);
+}
+
+.rail-account-menu
+  [data-slot="dropdown-menu-item"]
+  > svg:last-child:not(:first-child) {
+  margin-inline-start: auto;
+  width: 16px;
+  height: 16px;
+}
+
+.rail-account-menu .rail-account-words {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+}
+
+.rail-account-menu .rail-account-words :is(b, em) {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  line-height: 1.5;
+}
+
+.rail-account-menu .rail-account-words b {
+  font-weight: 510;
+}
+
+.rail-account-menu .rail-account-words em {
+  color: var(--muted-foreground);
+  font-size: 12px;
+  font-style: normal;
+  font-weight: 420;
+}
+
+.rail-account-menu [data-row="profile"] {
+  padding: 10px;
+}
+
+.rail-account-menu [data-row="profile"] .rail-account-words b {
+  font-weight: 590;
+}
+
+.rail-account-menu .rail-account-initials {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--ring) 20%, var(--background));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ring) 14%, transparent);
+  color: var(--foreground);
+  font-size: 12px;
+  font-style: normal;
+  font-weight: 580;
+  line-height: 1;
+  letter-spacing: -0.03em;
+}
+
+.rail-account-menu .rail-account-count {
+  flex: none;
+  color: var(--muted-foreground);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.rail-account-menu [data-slot="dropdown-menu-separator"] {
+  margin: 5px 10px;
+  height: 1px;
+}

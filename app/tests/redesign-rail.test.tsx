@@ -172,6 +172,17 @@ async function ready(page: Page, rows = 6) {
   await still(page);
 }
 
+/** Style what opened since (a menu's own classes weren't on the page when it was styled). */
+async function restyle(page: Page) {
+  const classes = await page.evaluate(() =>
+    [...document.querySelectorAll("[class]")].flatMap((element) => [
+      ...element.classList,
+    ]),
+  );
+  await page.addStyleTag({ content: await stylesheet([...new Set(classes)]) });
+  await still(page);
+}
+
 const order = (page: Page) =>
   page.evaluate(() =>
     [...document.querySelectorAll<HTMLElement>("[data-bot-row]")].map(
@@ -438,6 +449,115 @@ describe.skipIf(!asked)("the Bot rail", () => {
         await page.close();
       }
     }, 120_000);
+
+    /*
+     * The account menu is the design's account panel (`accountPanel`, its profile scene): 264px
+     * wide, nothing in it cut or wrapped, in this order. FOUND ON STAGING: it took the rail button's
+     * width, so the email and the organization were cut and Account access and OpenBot for Business
+     * wrapped; it had no Switch organization line; Account access opened Where you're signed in;
+     * and it called the person's own organization "Personal" where Settings said "Dana Fresh's
+     * organization". As there, Dana works in their own organization, on OpenBot Cloud.
+     */
+    for (const theme of ["light", "dark"] as const)
+      test(`the account menu is the design's panel, with one organization name, in ${engine}, ${theme}`, async () => {
+        const page = await open(engine, theme, 1440, "/?in=own");
+        try {
+          await ready(page);
+          const openMenu = async () => {
+            await page.locator("#railAccount").click();
+            await page.locator(".rail-account-menu").waitFor();
+            await restyle(page);
+          };
+          await openMenu();
+          await shoot(page, `account-menu-${theme}`);
+          const drawn = await page.evaluate(() => {
+            const menu = document.querySelector(".rail-account-menu");
+            return {
+              width: Math.round(menu?.getBoundingClientRect().width ?? 0),
+              rows: [...(menu?.querySelectorAll("[data-row]") ?? [])].map(
+                (row) => ({
+                  row: row.getAttribute("data-row"),
+                  height: Math.round(row.getBoundingClientRect().height),
+                  // Cut: the row, or a line in it, holds more than it shows.
+                  cut: [row, ...row.querySelectorAll("b, em")].some(
+                    (part) => part.scrollWidth > part.clientWidth + 0.5,
+                  ),
+                }),
+              ),
+              organization: menu?.querySelector("[data-row=organization] b")
+                ?.textContent,
+              under: menu?.querySelector("[data-row=organization] em")
+                ?.textContent,
+            };
+          });
+          expect(drawn.width).toBe(264);
+          expect(drawn.rows.map((row) => row.row)).toEqual([
+            "profile",
+            "organization",
+            "account-access",
+            "business",
+            "settings",
+            "sign-out",
+          ]);
+          expect(drawn.rows.filter((row) => row.cut)).toEqual([]);
+          // A one-line row is the design's 38px: none wraps.
+          expect(
+            drawn.rows
+              .filter(
+                (row) => row.row !== "profile" && row.row !== "organization",
+              )
+              .map((row) => row.height),
+          ).toEqual([38, 38, 38, 38]);
+          expect(drawn.organization).toBe("Personal");
+          expect(drawn.under).toBe("Switch organization");
+
+          // Account access opens the Account access page.
+          await page
+            .locator(".rail-account-menu [data-row=account-access]")
+            .click();
+          await page.waitForURL(`${ORIGIN}/settings/account-access`);
+          await expectSettled(() =>
+            page.getByRole("heading", { name: "Account access" }).isVisible(),
+          ).toBe(true);
+          // Settings names the organization as the menu does.
+          await expectSettled(() =>
+            page.locator(".settings-nav-label").allTextContents(),
+          ).toContain("Personal");
+          await expectSettled(() =>
+            page.getByText("Dana Fresh's organization").count(),
+          ).toBe(0);
+
+          // Switch organization opens its page, where choosing Acme switches and lands at home.
+          await openMenu();
+          await page
+            .locator(".rail-account-menu [data-row=organization]")
+            .click();
+          await page.waitForURL(`${ORIGIN}/settings/organizations`);
+          await expectSettled(() =>
+            page
+              .locator("[data-organization-id=org_acme]")
+              .getAttribute("aria-current"),
+          ).toBe("true");
+          await page.locator("[data-organization-id=org_other]").click();
+          await page.waitForURL(`${ORIGIN}/`);
+          await expectSettled(async () =>
+            (await sent(page)).filter(
+              (one) => one.path === "/api/auth/organization/set-active",
+            ),
+          ).toEqual([
+            {
+              method: "POST",
+              path: "/api/auth/organization/set-active",
+              body: { organizationId: "org_other" },
+            },
+          ]);
+          await expectSettled(() =>
+            page.locator("#railAccount").getAttribute("aria-label"),
+          ).toBe("Dana Fresh, Acme");
+        } finally {
+          await page.close();
+        }
+      }, 120_000);
   }
 
   test.skipIf(!shots)(
