@@ -6,6 +6,7 @@ import { compile } from "tailwindcss";
 import { expectSettled } from "../../tests/support/settled-read";
 import { browserBuild } from "./browser-bundle";
 import { ownBrowsersAsked, selectedEngines } from "./browser-engines";
+import { headOverlaps } from "./head-overlaps";
 import { marksPlugin } from "./marks-plugin";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
@@ -36,6 +37,8 @@ const APP = join(import.meta.dir, "..");
 const ORIGIN = "http://openbot.test";
 const WIDE = { width: 1440, height: 900 };
 const PHONE = { width: 390, height: 844 };
+/** Where frame-2 found a head's action pushing a Settings title out of its column. */
+const MID = { width: 1024, height: 800 };
 const THEMES = ["light", "dark"] as const;
 type Theme = (typeof THEMES)[number];
 
@@ -257,9 +260,10 @@ async function broken(page: Page) {
 describe.skipIf(!asked)("Bot admin in the new design", () => {
   for (const who of WHO)
     for (const theme of THEMES)
-      for (const size of [WIDE, PHONE])
+      for (const size of [WIDE, MID, PHONE])
         test(`for ${who === "admin" ? "an organization admin" : "a Bot's admin"}, ${theme}, ${size.width}px`, async () => {
           const phone = size.width === PHONE.width;
+          const wide = size.width === WIDE.width;
           await eachBrowser(async (engine, browser) => {
             for (const name of Object.keys(PAGES) as PageName[]) {
               const page = await open(browser, name, who, theme, size);
@@ -299,16 +303,44 @@ describe.skipIf(!asked)("Bot admin in the new design", () => {
                   if (name === "home") expect(scroll.y).toBe(SCROLL_PHONE.y);
                   expect(title.size).toBe("20px");
                 } else {
-                  expect(scroll.x).toBe(SCROLL_WIDE.x);
-                  expect(scroll.width).toBe(SCROLL_WIDE.width);
-                  expect(scroll.padding).toBe(SCROLL_WIDE.padding);
                   expect(title.size).toBe("28px");
-                  if (name === "home") {
+                  if (wide) {
+                    expect(scroll.x).toBe(SCROLL_WIDE.x);
+                    expect(scroll.width).toBe(SCROLL_WIDE.width);
+                    expect(scroll.padding).toBe(SCROLL_WIDE.padding);
+                  }
+                  if (wide && name === "home") {
                     expect(scroll.y).toBeCloseTo(SCROLL_WIDE.y, 0);
                     expect(title.x).toBe(TITLE_X);
                   }
                 }
                 expect(title.weight).toBe("615");
+
+                // The head, held as Settings' heads are (settings-frame-layout.test.tsx): the title
+                // in the page's column, nothing over it, with Open chat and the X or without.
+                expect({
+                  name,
+                  head: await headOverlaps(page, {
+                    scope: ".redesign-page",
+                    band: 150,
+                    titles: "[data-slot=page-title]",
+                  }),
+                }).toEqual({ name, head: [] });
+                // Every page in Settings' frame has its search, Bot admin's as Admin's. A Bot's page
+                // closes with its X, its one way out: no Back beside it.
+                await expectSettled(async () => ({
+                  name,
+                  search: await page
+                    .getByRole("button", { name: "Search OpenBot" })
+                    .count(),
+                  back: await page
+                    .locator(".redesign-page .settings-back:visible")
+                    .count(),
+                })).toEqual({
+                  name,
+                  search: 1,
+                  back: name === "home" ? 1 : 0,
+                });
 
                 // Every row starts where the page's words start: no row drawn by another look.
                 const starts = await page.evaluate(() => {
@@ -456,7 +488,11 @@ describe.skipIf(!asked)("Bot admin in the new design", () => {
                     page,
                     ".bot-admin-tabs [data-slot=tabs-trigger]",
                   );
-                  expect(track.x).toBeCloseTo(phone ? 21.25 : TITLE_X, 0);
+                  const body = await look(page, "[data-slot=page-body]");
+                  expect(track.x).toBeCloseTo(
+                    phone ? 21.25 : wide ? TITLE_X : body.x,
+                    0,
+                  );
                   expect(first.x).toBeCloseTo(track.x + 3, 0);
                   // Its one way out: the X back to Bot admin.
                   await expectSettled(() =>

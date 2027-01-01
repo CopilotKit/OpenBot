@@ -2,6 +2,7 @@ import { sessionStore } from "@openbot/shared/browser-storage";
 import type { AnyRouter, LinkOptions } from "@tanstack/react-router";
 import { useRouter } from "@tanstack/react-router";
 import type * as React from "react";
+import { inSettings } from "@/components/settings-frame/places";
 import { isPlainClick } from "@/lib/link-clicks";
 
 /**
@@ -256,9 +257,12 @@ export function tabCameFrom(
   return null;
 }
 
-/** Settings and Admin: the screens "Back to app" leaves. Everything else is the app. */
+/**
+ * Settings, Admin and Bot admin: the screens "Back to app" leaves. Everything else is the app. The
+ * same pages as Settings' frame draws (`inSettings`), so the two can't disagree.
+ */
 export function isOutsideApp(pathname: string): boolean {
-  return /^\/(?:settings|admin)(?:\/|$)/.test(pathname);
+  return inSettings(pathname);
 }
 
 /**

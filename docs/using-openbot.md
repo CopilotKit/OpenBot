@@ -2456,7 +2456,8 @@ Bot is listed for an admin but doesn't open.
 
 Bot admin's folders sit in the column beside the list; an organization admin, who reaches Bot
 admin from **Admin settings**, finds them in the **Folders** section of Bot admin's page, and so
-does everybody on a phone. They have **Home**, then the **Org library** (the Bots admins curate
+does everybody on a phone. As in Settings, the search button at the top right of each Bot admin page
+opens **Search**. The folders have **Home**, then the **Org library** (the Bots admins curate
 for everyone), your own **My bots** (private until you share one) and **Shared with me**. Folders
 only organize: a folder never shares a Bot or changes who can use it. **+** on a section or a folder
 offers **New bot here** and **New folder here**. **New bot here** makes an Untitled bot, private to
