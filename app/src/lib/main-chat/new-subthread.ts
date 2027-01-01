@@ -45,15 +45,7 @@ export async function sendNewSubthread(
     skipApprovals?: boolean | null;
   },
 ): Promise<AgentChannel> {
-  const known = queryClient.getQueryData<string>(
-    mainChatKeys.main(input.botId),
-  );
-  const mainId =
-    known ?? (await openMainChatNow(queryClient, input.botId)).channel.id;
-  const subthread = await new MutationObserver(
-    queryClient,
-    createSubthreadMutationOptions(queryClient),
-  ).mutate({ mainId, key: input.startKey });
+  const subthread = await startNewSubthread(queryClient, input);
   await openWithMessage(subthread, {
     text: input.text,
     ...(input.attachments ? { attachments: input.attachments } : {}),
@@ -63,6 +55,25 @@ export async function sendNewSubthread(
       : {}),
   });
   return subthread;
+}
+
+/**
+ * Steps 1 and 2 alone: the draft's subthread, made under its `startKey`. For what needs the subthread
+ * before a message does (the draft's Call), and the first send after it finds the same subthread.
+ */
+export async function startNewSubthread(
+  queryClient: QueryClient,
+  input: { botId: string; startKey: string },
+): Promise<AgentChannel> {
+  const known = queryClient.getQueryData<string>(
+    mainChatKeys.main(input.botId),
+  );
+  const mainId =
+    known ?? (await openMainChatNow(queryClient, input.botId)).channel.id;
+  return new MutationObserver(
+    queryClient,
+    createSubthreadMutationOptions(queryClient),
+  ).mutate({ mainId, key: input.startKey });
 }
 
 /**

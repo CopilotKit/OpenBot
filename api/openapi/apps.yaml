@@ -1659,6 +1659,11 @@ components:
         vendor:
           type: string
           description: Who makes the app.
+        logo:
+          type: [string, 'null']
+          description: >-
+            The address of the vendor's logo, as a data address holding its
+            SVG. Null for OpenBot's own apps. Absent from an older server.
         docsUrl:
           type: string
           description: The vendor's documentation.

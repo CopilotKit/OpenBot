@@ -78,24 +78,35 @@ export function conversationTitle(channel: {
 
 /**
  * What a subthread, a group or a shared conversation is called wherever the new design names it:
- * its row in the list, the heading over it, the question before leaving it. Its title, or "New
- * subthread" for one nobody has named or used yet, and never its Bots' names (`name`), which read as
- * the Bot: a shared conversation was headed "General Assistant, Courier" and its Leave asked about
- * losing "General Assistant".
+ * its row in the list (Home's, a Bot's, For review), the heading over it, the question before
+ * leaving it. One rule, the phone's rows too (OpenBot Mobile's `listRow`): its name (`summary`,
+ * which the server fills with the name given, the sweep's, else its task's or finding's title), else
+ * the person's own first words while it is being named, else "New subthread". Never a message
+ * anybody else said, and never its Bots' names (`name`), which read as the Bot: a shared
+ * conversation was headed "General Assistant, Courier" and its Leave asked about losing "General
+ * Assistant".
+ *
+ * FOUND ON STAGING (1.5, 269): For review titled a row the Bot was waiting in with its question
+ * ("I've asked you which day to che..."), beside its siblings called by their task, because the
+ * title fell through to the last message.
  */
 export function subthreadTitle(channel: {
   id?: string;
   summary?: string | null;
   opening?: string | null;
-  lastMessage?: string | null;
 }): string {
-  return sidebarTitle({ ...channel, main: false }, "");
+  return (
+    channel.summary?.trim() ||
+    channel.opening?.trim() ||
+    (channel.id ? startedOpening(channel.id)?.trim() : undefined) ||
+    "New subthread"
+  );
 }
 
 /**
- * What the new design's sidebar calls a conversation, main chats included ("Chat with {Bot}"), and
- * so what its search shows: the one rule (shared/conversation-title.ts `shownTitle`), which the
- * server's search matches by too.
+ * What the new design's sidebar calls a conversation, main chats included, and so what its search
+ * and a Bot's Activity show: a main chat "Chat with {Bot}" (shared/conversation-title.ts
+ * `shownTitle`), any other by the one row rule above ({@link subthreadTitle}), never a message.
  */
 export function sidebarTitle(
   channel: {
@@ -103,11 +114,10 @@ export function sidebarTitle(
     main?: boolean | null;
     summary?: string | null;
     opening?: string | null;
-    lastMessage?: string | null;
   },
   botName: string,
 ): string {
-  return shownTitle(channel, botName, (line) =>
-    untitledLine({ ...line, id: channel.id }),
-  );
+  return channel.main === true
+    ? shownTitle(channel, botName)
+    : subthreadTitle(channel);
 }
