@@ -2321,6 +2321,16 @@ System follows your phone's own light or dark setting, and is where everybody st
 app at once, its bars and menus included, and stays the same the next time you open it. It applies to this device
 only: OpenBot on your computer, and on your other phones, keeps its own.
 
+**Notifications**, under Preferences, starts with **Proactivity**, a switch that lets your Bots look for work that needs
+you (an admin can turn it off for everyone, and the row then says so). Under it, **Morning brief** says when your
+brief comes, such as "Weekdays · 8:00 AM", or "Off", and **Checks across Bots** opens their schedule, the Bots and
+connections they check, and what they found. Tap **Morning brief** to turn it on or off and pick its time, from 6:00 to
+11:00 AM; it's read in your own time zone, and if this phone is in another one the page offers to move it. Under
+**Where updates go**, each kind of update (**Progress**, **Decisions**, **Questions**, **Something needs your input**)
+says where it goes, such as "Push · Slack", or "OpenBot only". Tap one to switch each way on or off for it; every update
+also stays in OpenBot. Only the ways your OpenBot can send by are listed. An admin also has **Connector requests**
+there, with email among its ways. Each change is saved as you make it, and is the same in OpenBot on your computer.
+
 **Account access**, under Preferences after Notifications, keeps your sign-ins, your keys and your saved logins apart,
 each a row of its own:
 
