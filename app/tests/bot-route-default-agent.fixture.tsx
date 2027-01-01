@@ -37,7 +37,10 @@ mock.module("@/lib/copilot/bot-thread", () => ({
   useBotThread: (agentId: string) => {
     const [revision, setRevision] = useState(0);
     return {
+      conversation: revision,
+      ensureThread: () => {},
       history: "ready",
+      resolved: true,
       startNew: () => setRevision((value) => value + 1),
       threadId: `thread-${agentId}-${revision}`,
     };
