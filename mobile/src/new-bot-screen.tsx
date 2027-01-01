@@ -370,7 +370,7 @@ export function NewBotForm({
                 onPress={removeTemplate}
                 hitSlop={10}
                 className="flex-row items-center gap-[5px] rounded-[3px] px-1.5 py-[3px]"
-                style={{ backgroundColor: share(paint.badge, "21") }}
+                style={{ backgroundColor: paint.selected }}
               >
                 <Text className="text-[12px] leading-[16px]">
                   {template.name}
@@ -634,14 +634,6 @@ export function NewBotForm({
 
 /* ---------- Parts, at the design's measured values (the web app's bot-maker.css, a phone's width) ---------- */
 
-/**
- * A finish colour at a share of its strength, as the web app mixes it (`color-mix(… 80%, transparent)`): `alpha` is the
- * share as two hex digits. A colour that already carries its own share is drawn as it is.
- */
-function share(colour: string, alpha: string): string {
-  return /^#[0-9a-f]{6}$/i.test(colour) ? `${colour}${alpha}` : colour;
-}
-
 /** A field's name: 13 points at 530, on 19. */
 function FieldLabel({ text }: { text: string }) {
   return (
@@ -665,9 +657,12 @@ function FieldProblem({ children }: { children: string }) {
 }
 
 /**
- * A field in the design's grey fill: the text colour at 4.2% over the page (#ffffff0c in dark), no edge, 3-point
- * corners, 9 by 11 inside, 44 tall, 16-point type at 420 (a phone's, so iOS doesn't zoom). Focused, it takes the page's
- * ground and an edge in the finish chosen, at 80%.
+ * A field in the design's grey fill, no edge, 3-point corners, 9 by 11 inside, 44 tall, 16-point type at 420 (a
+ * phone's, so iOS doesn't zoom). Focused, it takes the page's ground and an edge in the finish chosen.
+ *
+ * The fill is the scheme's `default`, the nearest neutral the phone has: the design's own (its "sunken", the text colour
+ * at 4.2% over the page, and a white 4.7% in dark) and the finish's text-safe "signal" colour for the edge are not in
+ * the tokens yet, and no screen writes a colour of its own.
  */
 function Field({
   invalid,
@@ -691,14 +686,12 @@ function Field({
       }}
       className={cn(
         "mt-1.5 min-h-[44px] rounded-[3px] border px-[11px] py-[9px] text-[16px] text-foreground leading-[22px]",
-        focused
-          ? "bg-background"
-          : "bg-foreground/[0.042] dark:bg-white/[0.047]",
+        focused ? "bg-background" : "bg-default",
         invalid ? "border-danger" : focused ? "" : "border-transparent",
       )}
       style={[
         weightStyle(420),
-        focused && !invalid ? { borderColor: share(signal, "cc") } : null,
+        focused && !invalid ? { borderColor: signal } : null,
         style,
       ]}
     />
@@ -763,7 +756,7 @@ function NavRow({
       accessibilityRole="button"
       accessibilityLabel={`${label}, ${detail}`}
       onPress={onPress}
-      className="min-h-[44px] flex-row items-center gap-2 rounded-[3px] px-2 py-2.5 active:bg-foreground/[0.047]"
+      className="min-h-[44px] flex-row items-center gap-2 rounded-[3px] px-2 py-2.5 active:bg-default"
     >
       <Glyph icon={icon} size={17} />
       <Text weight={455} className="flex-1 text-[14px] leading-[20px]">
@@ -816,7 +809,7 @@ function Choice({
       accessibilityState={{ checked: on }}
       accessibilityLabel={detail ? `${title}, ${detail}` : title}
       onPress={onPress}
-      className="min-h-[44px] flex-row items-center gap-[13px] rounded-[3px] px-2 py-3 active:bg-foreground/[0.047]"
+      className="min-h-[44px] flex-row items-center gap-[13px] rounded-[3px] px-2 py-3 active:bg-default"
     >
       {leading}
       <View className="min-w-0 flex-1">
