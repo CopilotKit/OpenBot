@@ -54,6 +54,7 @@ import { StarPrompt } from "@/components/star-prompt/star-prompt";
 import { Card } from "@/components/ui/card";
 import { deleteAttachment } from "@/lib/api/generated/conversations/conversations";
 import { idempotencyKey, organizationId } from "@/lib/api/request";
+import { pageLeaving } from "@/lib/cancelled-reads";
 import { useArtifactAsks } from "@/lib/channels/artifact-asks";
 import { refreshConversationFiles } from "@/lib/channels/conversation-files";
 import { readThrough, useOpenedUnread } from "@/lib/channels/mark-read";
@@ -1027,6 +1028,13 @@ export function ConversationView({
     ) {
       return;
     }
+    // Reload can end the stream before it replaces this page. Leave the queue for the next
+    // page rather than starting a send here that it would have to recover as unsent.
+    if (pageLeaving()) {
+      // The person can cancel navigation, or this page can come back from the browser cache.
+      tryAgainSoon();
+      return;
+    }
     /*
      * ASKED BEFORE IT GOES, AND WHILE IT IS ASKED THE QUEUE STAYS ON SCREEN. A drain the server
      * then refused would take the messages out of the queue, draw them as sent for as long as the
@@ -1498,6 +1506,12 @@ function sendQueuedWhenTurnEndsAway({
     }
     // Another of its turns is still going: its end comes here too.
     if (turnsGoingAway(channelId) > 0) return;
+    // The same queue can drain in the background. A departing page keeps it in this tab.
+    // Wait for a return without spending a retry for a busy Bot.
+    if (pageLeaving()) {
+      timer = setTimeout(drain, stillWorkingWaitMs(tries));
+      return;
+    }
     // What was handed to the Bot is taken back first, as the open view does.
     if (queuedIn(key).some((message) => message.handed)) {
       sending = true;
