@@ -518,7 +518,7 @@ export const getUpdateAppTeamGrantsUrl = (
 };
 
 /**
- * Grant the app to the teams named in addTeams and take it from the ones named in removeTeams, and leave every other team as it is, so a team another admin granted or took it from since the caller read the list stays as they left it. A team already granted it, or one taken from that wasn't, changes nothing. A team added that is not one of this organization is not found. Only an admin of the organization may do this. Recorded on the audit trail. getDeployment says listEntryChanges where this is served.
+ * Grant the app to the teams named in addTeams and take it from the ones named in removeTeams, and leave every other team as it is, so a team another admin granted or took it from since the caller read the list stays as they left it. A team already granted it, or one taken from that wasn't, changes nothing. A team added that is not one of this organization is not found. Only an admin of the organization may do this. Recorded on the audit trail. getDeployment says listEntryChanges where this is served. Where getDeployment says appsNarrowingPreview, previewAppsNarrowing with app and removeTeams says first how many Bots lose the app.
  * @summary Grant an app to some teams, or take it from some
  */
 export const updateAppTeamGrants = async (

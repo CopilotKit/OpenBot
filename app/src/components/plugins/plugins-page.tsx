@@ -19,6 +19,7 @@ import { PluginsNavigation } from "./plugins-navigation";
 export function PluginsPage({
   active,
   add,
+  before,
   children,
   onSearch,
   search,
@@ -26,6 +27,8 @@ export function PluginsPage({
 }: {
   active: "skills" | "apps";
   add?: ReactNode;
+  /** What comes first, over the search (the new design's Add connector row, right under the title). */
+  before?: ReactNode;
   children: ReactNode;
   onSearch: (value: string) => void;
   search: string;
@@ -53,6 +56,7 @@ export function PluginsPage({
       stableGutter
       title={title}
     >
+      {before}
       <div
         className={cn(
           "sticky top-0 z-10 grid items-center gap-2 bg-background py-2",

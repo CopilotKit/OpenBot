@@ -94,6 +94,45 @@ function mainOf(botId: string): Wire {
   };
 }
 
+/**
+ * A subthread the lead Bot started from its main chat for work it was asked for, as the server lists it to the
+ * person: driven by the Bot, under the main chat, opening on the Bot's own first message.
+ */
+const BOT_SUBTHREAD: Wire = {
+  id: "sub-by-bot",
+  name: "Reconcile the March accounts",
+  botIds: [BOT_ID],
+  threadId: "thread-sub-by-bot",
+  active: true,
+  lastMessageAt: "2026-12-31T16:05:00.000Z",
+  main: false,
+  originConversationId: CONVERSATION,
+  driver: "bot",
+  run: 1,
+  work: [],
+  // Its subject, as the server titles it.
+  summary: "Reconcile the March accounts",
+  opening: null,
+  lastMessage: "I'm matching the March statements against the ledger.",
+  lastMessageBotId: BOT_ID,
+  createdAt: "2026-12-31T16:00:00.000Z",
+  pinned: false,
+  pinRank: null,
+  archivedAt: null,
+  lastReadAt: "2026-12-31T16:05:00.000Z",
+  canRename: true,
+  task: true,
+};
+/** What the Bot said in it, as its thread has it stored. */
+const BOT_SUBTHREAD_SAID = [
+  {
+    id: "by-bot-1",
+    role: "assistant",
+    content:
+      "I'm matching the March statements against the ledger. Two card payments don't match yet; I'll list them here when I'm done.",
+  },
+];
+
 /** The models on offer, so Home's box has its model picker, as the app has it. */
 const CATALOGUE: ModelCatalogue = {
   provider: "openai",
@@ -120,11 +159,52 @@ const CATALOGUE: ModelCatalogue = {
 };
 /** Skip approvals offered, so Home's box has its approvals choice. */
 const skip = new SkipApprovalsServer(() => BOT_ID);
+/**
+ * Whether the runtime says this OpenBot has no CopilotKit license (`licenseStatus: "none"`), so
+ * CopilotKit's provider draws its "Powered by CopilotKit" badge at the foot of the window.
+ */
+let unlicensed = false;
+
+/** A subthread of `origin`'s chat, as the server makes one. */
+function subthreadOf(id: string, origin: string, botIds: unknown): Wire {
+  return {
+    id,
+    name: "New subthread",
+    botIds,
+    threadId: `thread-${id}`,
+    active: true,
+    lastMessageAt: null,
+    main: false,
+    originConversationId: origin,
+    driver: "person",
+    work: [],
+    summary: null,
+    opening: null,
+    lastMessage: null,
+    lastMessageBotId: null,
+    createdAt: new Date().toISOString(),
+    pinned: false,
+    pinRank: null,
+    archivedAt: null,
+    lastReadAt: null,
+    canRename: true,
+    task: false,
+  };
+}
 
 async function mainChatServer(request: Request): Promise<Response | undefined> {
   const url = new URL(request.url);
   const path = url.pathname;
   const method = request.method;
+  if (unlicensed && path === "/api/copilotkit/info")
+    return json({
+      version: "fixture",
+      agents: { [BOT_ID]: { description: "Fixture", capabilities: {} } },
+      mode: "intelligence",
+      intelligence: { wsUrl: `${server.origin.replace("http", "ws")}/client` },
+      telemetryDisabled: true,
+      licenseStatus: "none",
+    });
   if (method === "GET" && catalogueView(url) === "offered")
     return json(catalogueBody(CATALOGUE));
   const approvals =
@@ -161,29 +241,7 @@ async function mainChatServer(request: Request): Promise<Response | undefined> {
   if (sub && method === "POST") {
     const origin = conversations.get(sub[1] ?? "");
     const id = `sub-${conversations.size}`;
-    const chat = {
-      id,
-      name: "New subthread",
-      botIds: origin?.botIds ?? [BOT_ID],
-      threadId: `thread-${id}`,
-      active: true,
-      lastMessageAt: null,
-      main: false,
-      originConversationId: sub[1],
-      driver: "person",
-      work: [],
-      summary: null,
-      opening: null,
-      lastMessage: null,
-      lastMessageBotId: null,
-      createdAt: new Date().toISOString(),
-      pinned: false,
-      pinRank: null,
-      archivedAt: null,
-      lastReadAt: null,
-      canRename: true,
-      task: false,
-    };
+    const chat = subthreadOf(id, sub[1] ?? "", origin?.botIds ?? [BOT_ID]);
     conversations.set(id, chat);
     sent.push({ path, body: {} });
     return json({ conversation: chat }, 201);
@@ -218,6 +276,9 @@ async function mainChatServer(request: Request): Promise<Response | undefined> {
       ? json({ conversation: { ...chat, members: [] } })
       : json({ detail: "No such conversation." }, 404);
   }
+  // The Bot's subthread's history, as the runtime's store keeps it.
+  if (path === `/api/copilotkit/threads/${BOT_SUBTHREAD.threadId}/messages`)
+    return json({ messages: BOT_SUBTHREAD_SAID });
   if (path === `${ORGANIZATION}/people/me/requests`)
     return json({
       requests: [],
@@ -257,6 +318,8 @@ async function open(
   window: { width: number; height: number },
   theme: "light" | "dark",
   path: string,
+  /** The page's clock, pinned here, for a scene whose messages carry their day. */
+  at?: Date,
 ): Promise<Page> {
   const browser = browsers.find(([name]) => name === engine)?.[1];
   if (!browser) throw new Error(`no ${engine}`);
@@ -269,6 +332,7 @@ async function open(
   });
   atTestEnd(() => page.close());
   page.on("pageerror", (error) => console.error(error));
+  if (at) await page.clock.setFixedTime(at);
   const joiner = path.includes("?") ? "&" : "?";
   await page.goto(`${server.origin}${path}${joiner}theme=${theme}`);
   return page;
@@ -589,13 +653,176 @@ describe.skipIf(!asked)("Home and a Bot's main chat, in the new design", () => {
                 .isVisible(),
             ).toBe(false);
             expect(sent).toEqual([]);
+            // Home's narrow box: the model and approvals leave the row for +, never cut to a letter.
+            await page
+              .locator('[data-slot="home-pickers"][data-narrow]')
+              .waitFor({ state: "attached" });
+            await expectSettled(() =>
+              page.locator('[data-slot="composer-model"]').isVisible(),
+            ).toBe(false);
             await shoot(
               page,
               shots,
               `subthread-draft-${size}-${theme}-${engine}`,
             );
+            const options = page.getByRole("dialog", {
+              name: "Message options",
+            });
+            await page.getByRole("button", { name: "Message options" }).click();
+            await options.getByRole("button", { name: "Model" }).click();
+            await options.waitFor({ state: "detached" });
+            await page
+              .locator('[data-slot="composer-model"][aria-expanded="true"]')
+              .waitFor({ state: "attached" });
+            await page.keyboard.press("Escape");
           }
           await page.close();
         }
+      });
+
+  /*
+   * FOUND ON STAGING (1.5, candidate 252): a subthread a Bot started opened with the Bot's big
+   * introduction above its first message. The design heads it with its subject, Back to its Bot, and
+   * its messages (the handoff's takeover scene), never the main chat's introduction.
+   */
+  for (const engine of engines)
+    for (const [size, window] of [
+      ["laptop", LAPTOP],
+      ["phone", PHONE],
+    ] as const)
+      test(`a subthread a Bot started opens on its subject and its messages, with no introduction of the Bot, on a ${size} in ${engine}`, async () => {
+        for (const theme of ["light", "dark"] as const) {
+          conversations.clear();
+          conversations.set(CONVERSATION, mainOf(BOT_ID));
+          conversations.set(BOT_SUBTHREAD.id, BOT_SUBTHREAD);
+          sent.length = 0;
+          const page = await open(
+            engine,
+            window,
+            theme,
+            `/channel/${BOT_SUBTHREAD.id}`,
+            new Date("2026-12-31T17:00:00.000Z"),
+          );
+          // Its messages, in the transcript named for the subthread, under Back to its Bot.
+          const transcript = page.getByLabel(
+            `Subthread, ${BOT_SUBTHREAD.name}`,
+          );
+          await transcript
+            .getByText(
+              "I'm matching the March statements against the ledger.",
+              {
+                exact: false,
+              },
+            )
+            .waitFor({ timeout: 30_000 });
+          await page
+            .getByRole("link", { name: "Back to General Assistant" })
+            .waitFor();
+          await styleConversation(page);
+          // Nothing in it introduces the Bot: no heading named for it, and not what it does.
+          await expectSettled(() =>
+            transcript
+              .getByRole("heading", { name: "General Assistant" })
+              .count(),
+          ).toBe(0);
+          await expectSettled(() =>
+            transcript.getByText(LEAD.roleDescription).count(),
+          ).toBe(0);
+          await shoot(
+            page,
+            shots,
+            `subthread-by-bot-${size}-${theme}-${engine}`,
+          );
+          await page.close();
+        }
+      });
+
+  /*
+   * An unlicensed OpenBot: CopilotKit's provider draws its badge ("Powered by CopilotKit · Get a
+   * license") fixed at the foot of the window, and says how much room it needs
+   * (`--copilotkit-license-banner-offset`). The frame keeps that room for it, so the badge stands
+   * below the frame, on nothing: not on the box, the last message, or a phone's tab bar.
+   */
+  for (const engine of engines)
+    for (const [size, window] of [
+      ["laptop", LAPTOP],
+      ["phone", PHONE],
+    ] as const)
+      test(`an unlicensed OpenBot's badge has its own room under the frame, at Home, in the main chat and in a subthread, on a ${size} in ${engine}`, async () => {
+        unlicensed = true;
+        atTestEnd(() => {
+          unlicensed = false;
+        });
+        conversations.clear();
+        conversations.set(CONVERSATION, mainOf(BOT_ID));
+        const sub = subthreadOf("sub-badge", CONVERSATION, [BOT_ID]);
+        conversations.set(sub.id, sub);
+        sent.length = 0;
+        const places = [
+          ["home", "/", "combobox", "Send to General Assistant, choose a Bot"],
+          ["main-chat", `/channel/${CONVERSATION}`, "button", "Send message"],
+          ["subthread", `/channel/${sub.id}`, "button", "Send message"],
+        ] as const;
+        const wrong: string[] = [];
+        for (const [place, path, role, name] of places) {
+          const page = await open(engine, window, "light", path);
+          await page.getByRole(role, { name }).waitFor({ timeout: 30_000 });
+          await styleConversation(page);
+          if (place === "main-chat") {
+            // Something said, so there is a last message for the badge to keep off.
+            await box(page).click();
+            await page.keyboard.type("Outline the launch.");
+            await page.getByRole("button", { name: "Send message" }).click();
+            await page
+              .locator("[data-message-id]")
+              .first()
+              .waitFor({ timeout: 30_000 });
+          }
+          const badge = page.getByRole("link", { name: "Get a license" });
+          await badge.waitFor({ timeout: 30_000 });
+          const measure = () =>
+            badge.evaluate((link) => {
+              const rect = (one: Element | null | undefined) => {
+                if (!one) return null;
+                const { x, y, width, height } = one.getBoundingClientRect();
+                return width && height ? { x, y, width, height } : null;
+              };
+              // The badge: the window-fixed box the link sits in.
+              let shell: HTMLElement | null = link as HTMLElement;
+              while (shell && getComputedStyle(shell).position !== "fixed")
+                shell = shell.parentElement;
+              const messages = document.querySelectorAll("[data-message-id]");
+              return {
+                badge: rect(shell),
+                frame: rect(document.querySelector(".redesign-shell")),
+                covered: {
+                  box: rect(document.querySelector("[data-slot=composer]")),
+                  "last message": rect(messages[messages.length - 1]),
+                  "tab bar": rect(document.querySelector(".phone-tabs-dock")),
+                },
+              };
+            });
+          await expectSettled(async () => {
+            const { badge: at, frame } = await measure();
+            return Boolean(at && frame);
+          }).toBe(true);
+          const { badge: at, frame, covered } = await measure();
+          if (!at || !frame) throw new Error("no badge or frame");
+          await shoot(page, shots, `badge-${place}-${size}-${engine}`);
+          // Under the frame, which ends where the badge's room begins.
+          if (at.y < frame.y + frame.height - 0.5)
+            wrong.push(`${place}: inside the frame`);
+          for (const [what, one] of Object.entries(covered))
+            if (
+              one &&
+              at.x < one.x + one.width &&
+              one.x < at.x + at.width &&
+              at.y < one.y + one.height &&
+              one.y < at.y + at.height
+            )
+              wrong.push(`${place}: over the ${what}`);
+          await page.close();
+        }
+        expect(wrong).toEqual([]);
       });
 });

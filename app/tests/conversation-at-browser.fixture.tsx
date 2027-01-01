@@ -6,15 +6,21 @@ import {
   createRootRoute,
   createRoute,
   createRouter,
+  Link,
   Outlet,
   RouterProvider,
+  useParams,
 } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { ChatTranscript } from "@/components/channels/chat-transcript";
 import { Toaster } from "@/components/ui/toast";
 import { TooltipProvider } from "@/components/ui/tooltip";
-import { conversationAtPath } from "@/lib/channels/conversation-at";
+import {
+  conversationAt,
+  conversationAtPath,
+} from "@/lib/channels/conversation-at";
+import { ARTIFACT_CREATE_TOOL } from "../../shared/artifacts/tools";
 import { readableTurns, withOlderPage } from "@/lib/copilot/thread-messages";
 import { setCurrentOrganization } from "@/lib/organizations/current";
 import { queryClient } from "@/query-client";
@@ -24,7 +30,8 @@ import { queryClient } from "@/query-client";
  * and load in a real browser: 600 messages stored, the newest 100 held as it opens, each older page
  * of 100 read as the transcript asks for it, after 250 ms. `?at=<message id>` is the message the
  * address names (`conversationAt`), opened as the app's own link opens it. `window.addReply()` has
- * the Bot answer at the end, as a reply arriving while the person reads.
+ * the Bot answer at the end, as a reply arriving while the person reads. `?from=artifact` opens on
+ * an artifact's Show in conversation instead, for a task's subthread (`TaskConversation`).
  */
 setCurrentOrganization("default");
 
@@ -104,6 +111,84 @@ function Conversation() {
   );
 }
 
+/**
+ * A TASK'S SUBTHREAD THAT MADE AN ARTIFACT, as the server stores it: the person's ask, the Bot's
+ * message that only called the artifact tool (no words of its own, so no row named by its id), the
+ * tool's result, and the Bot's reply. The artifact's source names that tool-calling message
+ * (`ArtifactSource.messageId`), and its Show in conversation is the link `conversationAt` builds,
+ * as the artifact viewer's is.
+ *
+ * `?kept=1`: the conversation opens on what was kept from the last time it was open, which ends
+ * before the artifact was made, and its history arrives 400 ms later, as a conversation opened
+ * again draws its kept copy while its history is read (`kept-transcripts.ts`).
+ */
+const TASK_ARTIFACT_MESSAGE = "msg_artifact_call";
+const task = readableTurns([
+  { id: "msg_ask", role: "user", content: "Write the launch note" },
+  {
+    id: TASK_ARTIFACT_MESSAGE,
+    role: "assistant",
+    content: "",
+    toolCalls: [
+      {
+        id: "call_artifact",
+        type: "function",
+        function: {
+          name: ARTIFACT_CREATE_TOOL,
+          arguments: JSON.stringify({
+            kind: "document",
+            title: "Launch note",
+            content: "# Launch note\n\nWhat ships.",
+          }),
+        },
+      },
+    ],
+  },
+  {
+    id: "msg_artifact_result",
+    role: "tool",
+    toolCallId: "call_artifact",
+    content: JSON.stringify({ artifactId: "art_launch", version: 1 }),
+  },
+  {
+    id: "msg_reply",
+    role: "assistant",
+    content: "I've made the launch note as a document.",
+  },
+]).messages;
+
+function TaskConversation() {
+  const keptFirst = search.get("kept") === "1";
+  const [kept, setKept] = useState(keptFirst);
+  useEffect(() => {
+    if (!kept) return;
+    const timer = setTimeout(() => setKept(false), 400);
+    return () => clearTimeout(timer);
+  }, [kept]);
+  return (
+    <ChatTranscript
+      busy={false}
+      conversationId="task"
+      kept={kept}
+      messages={kept ? task.slice(0, 1) : task}
+      restoring={false}
+    />
+  );
+}
+
+function ChatPage() {
+  const { channelId } = useParams({ strict: false }) as { channelId: string };
+  return channelId === "task" ? <TaskConversation /> : <Conversation />;
+}
+
+function ArtifactPage() {
+  return (
+    <Link {...conversationAt("task", TASK_ARTIFACT_MESSAGE)}>
+      Show in conversation
+    </Link>
+  );
+}
+
 const rootRoute = createRootRoute({
   component: () => (
     <div className="flex h-svh flex-col bg-background text-foreground">
@@ -115,12 +200,21 @@ const rootRoute = createRootRoute({
 const chatRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/channel/$channelId",
-  component: Conversation,
+  component: ChatPage,
+});
+const artifactRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/artifact",
+  component: ArtifactPage,
 });
 const router = createRouter({
-  routeTree: rootRoute.addChildren([chatRoute]),
+  routeTree: rootRoute.addChildren([chatRoute, artifactRoute]),
   history: createMemoryHistory({
-    initialEntries: [conversationAtPath("long", at)],
+    initialEntries: [
+      search.get("from") === "artifact"
+        ? "/artifact"
+        : conversationAtPath("long", at),
+    ],
   }),
 });
 

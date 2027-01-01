@@ -167,12 +167,15 @@
   }
 }
 
-/* At the foot of Home and the Inbox: on the page's colour, and the page keeps room for it. */
+/*
+ * At the foot of Home and the Inbox: on the page's colour, and the page keeps room for it. Above
+ * CopilotKit's badge where it shows (`--badge-room`, styles.css), as the frame is.
+ */
 :root[data-redesign] .phone-tabs-dock {
   position: fixed;
   z-index: 30;
   inset-inline: 0;
-  bottom: 0;
+  bottom: var(--badge-room, 0px);
   display: flex;
   justify-content: center;
   background: var(--background);
@@ -216,7 +219,7 @@
   position: fixed;
   z-index: 55;
   left: 50%;
-  bottom: calc(var(--phone-safe-bottom, 12px) + 65px);
+  bottom: calc(var(--badge-room, 0px) + var(--phone-safe-bottom, 12px) + 65px);
   max-width: calc(100% - 32px);
   margin: 0;
   padding: 10px 16px;

@@ -14,7 +14,8 @@ import { test } from "./renderer-crash";
  * In the new design the connector pages are Settings' Connectors section: opened from Settings, or
  * straight from a link anywhere else (a card in a conversation, a Bot's page, the screen guide), they
  * are drawn in Settings' frame, with its navigation, Connectors lit, and a Back. They used to open in
- * the chat's frame under a "Plugins" title with no way back to Settings.
+ * the chat's frame under a "Plugins" title with no way back to Settings. Your invitations, a page
+ * outside /settings that Organization opens, is held to the same rule.
  *
  * The whole app on its real route tree, in a real browser, at a desktop's width and a phone's:
  *
@@ -181,7 +182,12 @@ async function picture(page: Page, name: string) {
 }
 
 /** Drawn in Settings' frame: the page's title, its Back, and (on a desktop) the navigation. */
-async function inSettingsFrame(page: Page, title: string, phone: boolean) {
+async function inSettingsFrame(
+  page: Page,
+  title: string,
+  phone: boolean,
+  section = "connectors",
+) {
   const heading = page.locator(".redesign-page [data-slot=page-title]");
   await expectSettled(() => heading.first().innerText()).toBe(title);
   // No Plugins tabs, and no chat frame's page action in the head.
@@ -199,7 +205,38 @@ async function inSettingsFrame(page: Page, title: string, phone: boolean) {
         .locator("nav[aria-label=Settings] [aria-current=page]")
         .first()
         .getAttribute("data-section"),
-    ).toBe("connectors");
+    ).toBe(section);
+}
+
+/**
+ * Every row with a fill of its own at rest, and whether its box is inside the page's column (to a
+ * pixel). The pointer is moved off the page first, so no row is lit by it.
+ */
+async function filledRowsOutside(page: Page) {
+  await page.mouse.move(0, 0);
+  return page.evaluate(() => {
+    const column = document
+      .querySelector(".redesign-page [data-slot=page-body]")
+      ?.getBoundingClientRect();
+    if (!column) return { filled: 0, outside: ["no column"] };
+    const filled = [
+      ...document.querySelectorAll<HTMLElement>(
+        ".redesign-page [data-slot=page-body] [data-slot=item]",
+      ),
+    ].filter((row) => {
+      const fill = getComputedStyle(row).backgroundColor;
+      return fill !== "rgba(0, 0, 0, 0)" && fill !== "transparent";
+    });
+    return {
+      filled: filled.length,
+      outside: filled
+        .filter((row) => {
+          const box = row.getBoundingClientRect();
+          return box.left < column.left - 1 || box.right > column.right + 1;
+        })
+        .map((row) => row.textContent?.trim().slice(0, 40) ?? ""),
+    };
+  });
 }
 
 /** The Back a person sees (a desktop's and a phone's are separate links). */
@@ -247,6 +284,29 @@ describe.skipIf(!asked)("Connectors in Settings' frame", () => {
               .locator("[data-slot=page-body] a", { hasText: "Add connector" })
               .getAttribute("href"),
           ).toBe("/connections/new");
+          // The design's order: Add connector right under the title, then the search.
+          await expectSettled(() =>
+            page.evaluate(() => {
+              const add = [
+                ...document.querySelectorAll(
+                  ".redesign-page [data-slot=page-body] a",
+                ),
+              ].find((link) => link.textContent?.includes("Add connector"));
+              const search = document.querySelector(
+                '.redesign-page input[aria-label="Search connectors"]',
+              );
+              if (!add || !search) return null;
+              return (
+                add.getBoundingClientRect().bottom <=
+                search.getBoundingClientRect().top
+              );
+            }),
+          ).toBe(true);
+          // A row filled at rest (the Vault row) stays inside the column.
+          await expectSettled(() => filledRowsOutside(page)).toEqual({
+            filled: 1,
+            outside: [],
+          });
           // Back: out of Settings to Home on a desktop; to Settings' own list on a phone.
           await expectSettled(() => visibleBack(page).innerText()).toContain(
             phone ? "Settings" : "Home",
@@ -255,6 +315,40 @@ describe.skipIf(!asked)("Connectors in Settings' frame", () => {
 
           await visibleBack(page).click();
           await page.waitForURL(`${ORIGIN}${phone ? "/settings" : "/"}`);
+        } finally {
+          await page.close();
+        }
+      }, 120_000);
+
+      test(`Memory's rows keep their fill inside the column, in ${engine}, ${size.width}px`, async () => {
+        const page = await open(engine, size, "/memory");
+        try {
+          await expectSettled(() =>
+            page
+              .locator(".redesign-page [data-slot=page-title]")
+              .first()
+              .innerText(),
+          ).toBe("Memory");
+          await expectSettled(
+            async () => (await filledRowsOutside(page)).outside,
+          ).toEqual([]);
+        } finally {
+          await page.close();
+        }
+      }, 120_000);
+
+      test(`Your invitations opens in Settings, under Organization, in ${engine}, ${size.width}px`, async () => {
+        // The organization's "Your invitations" row, or its link in an invitation email.
+        const page = await open(engine, size, "/invitations");
+        try {
+          await inSettingsFrame(page, "Invitations", phone, "organization");
+          await expectSettled(() => visibleBack(page).innerText()).toContain(
+            "Organization",
+          );
+          await picture(
+            page,
+            `invitations-in-settings-${engine}-${size.width}`,
+          );
         } finally {
           await page.close();
         }
