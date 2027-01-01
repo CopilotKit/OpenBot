@@ -7,6 +7,11 @@ import {
 } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
 import { ConnectRefusedNotice } from "@/components/connections/connect-refused-notice";
+import {
+  ConnectorAccessRows,
+  ConnectorAccountRow,
+  DisconnectAccountButton,
+} from "@/components/connections/connector-access";
 import { IdentityConnectionPage } from "@/components/connections/identity-connection-page";
 import {
   IconAppsOff,
@@ -95,6 +100,7 @@ import {
   type PluginServer,
   personalConnections,
 } from "@/lib/plugins/queries";
+import { useRedesignDrawn } from "@/lib/redesign-drawn";
 import { searchTextEntry } from "@/lib/search-text";
 
 /**
@@ -355,6 +361,7 @@ function AppConnectionPage({
    * is said in the notice above the row, and the row stays Connected.
    */
   const queryClient = useQueryClient();
+  const drawn = useRedesignDrawn();
   const disconnect = useMutation({
     ...disconnectBrokeredMutationOptions(queryClient),
     onError: (thrown: Error) => setNotice(thrown),
@@ -661,7 +668,7 @@ function AppConnectionPage({
   if (connections.error) {
     return (
       <PageShell backButton={back} title={server?.title ?? key}>
-        <p className="mt-12 text-destructive text-sm" role="alert">
+        <p className="mt-12 text-page-danger text-sm" role="alert">
           {loadFailure(
             connections.error,
             "Couldn't load this connection. Try again in a moment, or ask an admin if it keeps happening.",
@@ -679,7 +686,7 @@ function AppConnectionPage({
   if (!plugins.data || !catalogue.data || !setup.data) {
     return (
       <PageShell backButton={back} title={key}>
-        <p className="mt-12 text-destructive text-sm" role="alert">
+        <p className="mt-12 text-page-danger text-sm" role="alert">
           {loadFailure(
             [plugins.error, catalogue.error, setup.error],
             "Couldn't load this connector. Try again in a moment, or ask an admin if it keeps happening.",
@@ -827,7 +834,7 @@ function AppConnectionPage({
           shownNotice.message === BROKER_SIGN_IN_FAILED &&
           (brokerSaysAgain || brokeredAccount.connected)
         ) ? (
-          <p className="break-words text-destructive text-sm" role="alert">
+          <p className="break-words text-page-danger text-sm" role="alert">
             {failureSaid(shownNotice)}
           </p>
         ) : null}
@@ -898,7 +905,15 @@ function AppConnectionPage({
             serverId={key}
           />
         ) : null}
-        <YourActions appId={key} server={server} />
+        {/* In the new design a connected account's actions are its Tools page, beside Bot access. */}
+        {drawn && brokeredAccount.connected ? (
+          <ConnectorAccessRows
+            appKey={key}
+            botCount={connection?.botIds?.length}
+          />
+        ) : (
+          <YourActions appId={key} server={server} />
+        )}
       </PageShell>
     );
   }
@@ -927,7 +942,7 @@ function AppConnectionPage({
     return (
       <PageShell backButton={back} title={app.title}>
         {shownNotice ? (
-          <p className="break-words text-destructive text-sm" role="alert">
+          <p className="break-words text-page-danger text-sm" role="alert">
             {failureSaid(shownNotice)}
           </p>
         ) : null}
@@ -981,6 +996,65 @@ function AppConnectionPage({
     );
   }
 
+  const disconnectDialog = (
+    <ConfirmDialog
+      action="Disconnect"
+      error={disconnect.error}
+      onConfirm={() =>
+        disconnect.mutate(key, { onSuccess: () => setDisconnecting(false) })
+      }
+      onOpenChange={setDisconnecting}
+      open={disconnecting}
+      pending={disconnect.isPending}
+      pendingAction="Disconnecting…"
+      title={`Disconnect your ${app.title} account?`}
+    >
+      <p>
+        Bots can't use {app.title} as you anymore. You can connect it again.
+      </p>
+    </ConfirmDialog>
+  );
+
+  /*
+   * THE NEW DESIGN'S CONNECTED ACCOUNT: the account, Bot access and Tools as pages of their own, and
+   * Disconnect account under them, asked first in the same dialog. A withdrawn sign-in keeps the
+   * page below, where Reconnect is.
+   */
+  if (drawn && connection && !withdrawn) {
+    return (
+      <PageShell
+        backButton={back}
+        description={app.summary || undefined}
+        title={app.title}
+      >
+        {shownNotice ? (
+          <p className="break-words text-page-danger text-sm" role="alert">
+            {failureSaid(shownNotice)}
+          </p>
+        ) : null}
+        <ConnectorAccountRow
+          accountName={connection.accountName}
+          logo={server?.logo}
+          name={app.title}
+        />
+        <ConnectorAccessRows
+          appKey={key}
+          botCount={connection.botIds?.length}
+        />
+        {switchSection}
+        <DisconnectAccountButton
+          onClick={() => {
+            setNotice(null);
+            disconnect.reset();
+            setDisconnecting(true);
+          }}
+          pending={disconnect.isPending}
+        />
+        {disconnectDialog}
+      </PageShell>
+    );
+  }
+
   return (
     <PageShell
       backButton={back}
@@ -988,12 +1062,12 @@ function AppConnectionPage({
       title={app.title}
     >
       {shownNotice ? (
-        <p className="break-words text-destructive text-sm" role="alert">
+        <p className="break-words text-page-danger text-sm" role="alert">
           {failureSaid(shownNotice)}
         </p>
       ) : null}
       {connectApp.error ? (
-        <p className="break-words text-destructive text-sm" role="alert">
+        <p className="break-words text-page-danger text-sm" role="alert">
           {failureSaid(connectApp.error)}
         </p>
       ) : null}
@@ -1123,22 +1197,7 @@ function AppConnectionPage({
         </PageRows>
       </PageSection>
 
-      <ConfirmDialog
-        action="Disconnect"
-        error={disconnect.error}
-        onConfirm={() =>
-          disconnect.mutate(key, { onSuccess: () => setDisconnecting(false) })
-        }
-        onOpenChange={setDisconnecting}
-        open={disconnecting}
-        pending={disconnect.isPending}
-        pendingAction="Disconnecting…"
-        title={`Disconnect your ${app.title} account?`}
-      >
-        <p>
-          Bots can't use {app.title} as you anymore. You can connect it again.
-        </p>
-      </ConfirmDialog>
+      {disconnectDialog}
 
       {connection && !withdrawn ? (
         <PageSection

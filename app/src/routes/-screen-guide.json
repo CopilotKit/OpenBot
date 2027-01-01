@@ -203,8 +203,16 @@
     "_authed/_app/connections.$key_.bots.$agentId.tsx": {
       "oldAddress": true
     },
+    "_authed/_app/connections.$key_.bots.index.tsx": {
+      "partOf": "app_connection",
+      "why": "A connector's Bot access: which of your own Bots use your account there, one switch each, opened from the connector's page."
+    },
     "_authed/_app/connections.$key_.tools.$tool.tsx": {
       "oldAddress": true
+    },
+    "_authed/_app/connections.$key_.tools.index.tsx": {
+      "partOf": "app_connection",
+      "why": "A connector's Tools: when your Bots ask before using each of its actions, opened from the connector's page."
     },
     "_authed/_app/connections.browse.arcade.tsx": {
       "screen": "apps_browse_arcade"
