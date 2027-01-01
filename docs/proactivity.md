@@ -183,7 +183,13 @@ The new conversation is a subthread named after the finding. It opens on the fin
 proactive check** (it leads to that Bot's proactive checks), what the Bot found, what it was asked to
 do, marked **sent by** the Bot (or your reply, if you wrote one), and then the Bot's answer. When the
 Bot says the work looks done, its row in the Inbox opens to the result, with **Copy**, **Mark done**
-and **Keep open**.
+and **Keep open**. If the Bot's work couldn't start or finish, the subthread still opens on the
+finding, says **Couldn't finish** with the reason, and offers **Try again**.
+
+The Bot drives that subthread: it is listed under **Bots are driving**, and above the message box it
+says **{Bot} is driving** with **Take over**. Take over to write in it yourself; the Bot stops, and
+waits while you drive. **Hand back to {Bot}**, in the message box's **+** menu, gives it back, and
+the Bot carries on from where you left it.
 
 **Now or Today.** A Bot says how soon something needs you. **Now** is a decision or a risk that
 can't wait: you get a notification within a minute, and it goes to the top of **For review**.
@@ -246,6 +252,10 @@ When proactive checks are off for you, **For review** says so, with **Notificati
 it says what it found, **One new finding from** the Bot that found it, or **No new findings**, and
 the arrows' label keeps it until the next check. **Raise anyway** on something your checks held back
 says **Added to Inbox** and opens Inbox, where it is in **For review**.
+
+**Search.** The search button at the top right of Inbox, on a computer and on a phone, opens
+**Search**, the same as ⌘K or Ctrl+K (see **Search everything, and filter your conversations** in
+[Using OpenBot](using-openbot.md)). Type a row's title to find the conversation it's answered in.
 
 **Only you mark a task done.** A Bot can say a task looks finished; it stays on your list, marked,
 until you mark it done or say it isn't finished.

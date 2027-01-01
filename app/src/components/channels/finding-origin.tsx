@@ -1,11 +1,18 @@
-import type { TurnOrigin } from "@openbot/shared/turn-origin";
-import { useQuery } from "@tanstack/react-query";
+import {
+  readTurnOrigin,
+  TURN_ORIGIN_ACTIVITY,
+  type TurnOrigin,
+} from "@openbot/shared/turn-origin";
+import { useMutation, useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { IconActivity } from "@/components/icons";
+import type { ReactNode } from "react";
+import { IconActivity, IconAlertTriangle } from "@/components/icons";
 import {
   CONTEXT_BUTTON,
   CONTEXT_LINE,
 } from "@/components/shared-conversation/people-look";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { Button } from "@/components/ui/button";
 import { agentListQueryOptions } from "@/lib/agents/queries";
 import { checkInItemQueryOptions } from "@/lib/check-in-items/queries";
 import { useListedBot } from "@/lib/chief-of-staff/coordinator";
@@ -14,7 +21,19 @@ import {
   REPLY_TYPESET_CLASS,
   replyMarkdownComponents,
 } from "@/lib/markdown";
+import { stopIfNeedsCard } from "@/lib/plan/queries";
+import { tryTaskAgainMutationOptions } from "@/lib/tasks/mutations";
+import { senderBotId } from "@/lib/tasks/opened-by";
+import {
+  type BotTask,
+  canTryAgain,
+  failureSentence,
+  stoppedByYou,
+  TASK_FAILED_LABEL,
+  taskListQueryOptions,
+} from "@/lib/tasks/queries";
 import { cn } from "@/lib/utils";
+import { queryClient } from "@/query-client";
 import { SENT_BUBBLE, SentByBot } from "./message-tools";
 
 /**
@@ -40,7 +59,8 @@ export function FindingOrigin({
   const item = useQuery(checkInItemQueryOptions(origin.itemId)).data;
   const roster = useQuery(agentListQueryOptions()).data;
   const listed = useListedBot();
-  const botId = item ? (item.replyBotId ?? item.botId) : null;
+  // The Bot that works on it sends its ask (`openedBy`); until the finding is read, nobody is named.
+  const botId = item ? senderBotId({ origin, item }) : null;
   const bot = botId ? roster?.find((one) => one.id === botId) : undefined;
   const ownName =
     bot?.name ??
@@ -102,6 +122,118 @@ export function FindingOrigin({
           </SentByBot>
         )}
       </div>
+    </div>
+  );
+}
+
+/** Whether a transcript holds the app's line naming a finding (`shared/turn-origin.ts`, kind `item`). */
+export function holdsFindingLine(
+  messages: readonly { activityType?: string; content?: unknown }[],
+): boolean {
+  return messages.some(
+    (message) =>
+      message.activityType === TURN_ORIGIN_ACTIVITY &&
+      readTurnOrigin(message.content)?.kind === "item",
+  );
+}
+
+/**
+ * The Work on it task whose conversation this is, from the person's task list (the server's own
+ * link from the task to its finding, `suggestionId`), or null: not one, not read yet, or off the list.
+ */
+export function useFindingTask(
+  channelId: string,
+  enabled: boolean,
+): BotTask | null {
+  return (
+    useQuery({
+      ...taskListQueryOptions(),
+      enabled,
+      select: (tasks) =>
+        tasks.find(
+          (task) =>
+            task.channelId === channelId &&
+            task.origin === "check_in" &&
+            task.suggestionId !== null,
+        ) ?? null,
+    }).data ?? null
+  );
+}
+
+/**
+ * What heads a subthread's transcript when it is a finding's whose turn never named the finding
+ * (`FindingHead`), or null: not a finding's, its history still read, or the line is there already.
+ * `subthread`: the conversation is a subthread in the new design.
+ */
+export function useFindingHead(
+  channelId: string,
+  messages: readonly { activityType?: string; content?: unknown }[],
+  subthread: boolean,
+  historyLoading: boolean,
+): ReactNode {
+  const named = holdsFindingLine(messages);
+  const task = useFindingTask(
+    channelId,
+    subthread && !historyLoading && !named,
+  );
+  return task && subthread && !historyLoading && !named ? (
+    <FindingHead task={task} />
+  ) : null;
+}
+
+/**
+ * A FINDING'S SUBTHREAD WHOSE TURN NEVER SAID WHAT IT IS ABOUT. The line naming the finding is written
+ * when its turn starts; a turn that never started (the worker never ran it, it failed before it began,
+ * or a staging seed from before 1 Jan 2027 marked it finished unrun) leaves none, and the subthread
+ * opened as an empty new subthread with the Bot's starter (staging, E2E 277). Drawn from the task's own
+ * link to its finding instead, as the design opens the subthread: Found by, the finding's words, what
+ * the Bot was asked. A turn that couldn't finish says so, with Try again (retryTask) where asking again
+ * can change how it ends.
+ */
+export function FindingHead({ task }: { task: BotTask }) {
+  const retry = useMutation(tryTaskAgainMutationOptions(queryClient));
+  if (!task.suggestionId) return null;
+  const failed = task.status === "failed" && !stoppedByYou(task);
+  return (
+    <div className="flex w-full min-w-0 flex-col" data-slot="finding-head">
+      <FindingOrigin
+        origin={{ kind: "item", itemId: task.suggestionId, title: task.title }}
+      />
+      {failed ? (
+        <Alert
+          className="mt-6 w-full"
+          data-slot="finding-turn-failed"
+          variant="warning"
+        >
+          <IconAlertTriangle />
+          <AlertTitle>{TASK_FAILED_LABEL}</AlertTitle>
+          {task.failure ? (
+            <AlertDescription className="[overflow-wrap:anywhere]">
+              {failureSentence(task.failure)}
+            </AlertDescription>
+          ) : null}
+          {retry.error ? (
+            <p className="col-start-2 text-sm" role="alert">
+              {retry.error.message}
+            </p>
+          ) : null}
+          {canTryAgain(task) ? (
+            <div className="col-start-2 mt-2">
+              <Button
+                disabled={retry.isPending}
+                onClick={() => {
+                  // A run the person pays for: while Bots can't run, the dialog says why instead.
+                  if (stopIfNeedsCard()) return;
+                  retry.mutate(task.id);
+                }}
+                size="sm"
+              >
+                {retry.isPending ? "Starting…" : "Try again"}
+              </Button>
+            </div>
+          ) : null}
+        </Alert>
+      ) : null}
     </div>
   );
 }

@@ -16,7 +16,7 @@ import { kindName } from "@/lib/artifacts/words";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
 import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
 import { failureSaid } from "@/lib/load-failure";
-import { useCurrentOrganizationName } from "@/lib/organizations/queries";
+import { useCurrentOrganizationInWords } from "@/lib/organizations/queries";
 import { kindIcon } from "../kind-icon";
 import { PanelRow } from "../viewer/panel-parts";
 
@@ -144,7 +144,7 @@ export function ArtifactsList({
     useQuery(deploymentCapabilitiesQueryOptions()).data?.listFilters === true;
   const shown = botId === null || narrows;
   const me = useQuery(currentUserQueryOptions()).data?.id;
-  const organization = useCurrentOrganizationName();
+  const organization = useCurrentOrganizationInWords();
   const read = useInfiniteQuery({
     ...panelArtifactsQueryOptions({ botId }),
     enabled: shown,

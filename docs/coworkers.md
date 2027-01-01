@@ -212,7 +212,8 @@ team's role follows who is in the team today. Folders never give access. The Bot
 
 **Share a Bot.** On the Bot's **Sharing** tab, under **Shared with**, choose **User** or **Bot admin** in
 **Share as**, then pick a person in **Add people or teams**, or a team. Each row's menu changes the
-role, and **Remove access** takes it away. People outside your organization never appear.
+role, and **Remove access** takes it away. In Bot settings' **Sharing** page, **Remove access** is the
+last choice in each person's or team's role menu. People outside your organization never appear.
 
 The line under the heading says who can use the Bot, however it reaches them: "Everyone in the
 organization" when it is public, published to everyone, or published and assigned to everyone by an
@@ -220,7 +221,10 @@ admin; a count such as "1 team, 3 people" when it is shared with or published to
 owner" when nobody else can use it. The rows under it are the same people and teams. The ones
 publishing gives it to say so, and are changed under **Published**. The Bot's **Overview** says the same
 line on its **Sharing** row. Publishing counts only once the Bot has a real name and a role
-description, because until then nobody it is published to can see it.
+description, because until then nobody it is published to can see it. Bot settings' **Sharing** page
+says who can use it with its choices (**Only you**, **People and teams**, **Everyone in** the
+organization) instead, so it lists under **Shared with** only the owner and the people and teams with
+a role, and who an admin assigned it to under **Assigned to**.
 
 **Check someone's access.** Under **Check someone's access**, pick a person. Each way they reach the
 Bot is listed with where it comes from (**Owner**, **Team member** or **Shared directly**) and what it

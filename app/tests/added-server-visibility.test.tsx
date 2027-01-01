@@ -93,6 +93,16 @@ let capabilitiesHeld: Promise<void> | null = null;
 const creates: Record<string, unknown>[] = [];
 const patches: { id: string; body: UpdateAppRequest }[] = [];
 const deletes: string[] = [];
+/** Whether OpenBot says `appsNarrowingPreviewAllChanges`, and what previewAppsNarrowing answers. */
+let allChanges = false;
+let preview: {
+  bots: number;
+  apps: { id: string; name: string; bots: number }[];
+} = { bots: 0, apps: [] };
+/** Each previewAppsNarrowing body asked. */
+const previews: unknown[] = [];
+const NARROWING_PREVIEW_PATH =
+  "/api/v2/organizations/default/settings/apps/narrowing-preview";
 
 const originalFetch = global.fetch;
 beforeEach(() => {
@@ -102,10 +112,17 @@ beforeEach(() => {
   creates.length = 0;
   patches.length = 0;
   deletes.length = 0;
+  allChanges = false;
+  preview = { bots: 0, apps: [] };
+  previews.length = 0;
   global.fetch = Object.assign(
     async (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
       const url = new URL(String(input), "http://openbot.invalid");
       const method = (init?.method ?? "GET").toUpperCase();
+      if (method === "POST" && url.pathname === NARROWING_PREVIEW_PATH) {
+        previews.push(JSON.parse(String(init?.body)));
+        return Response.json(preview);
+      }
       if (url.pathname === APPS_SETTING_PATH)
         return appsSettingResponse(!appsOpen);
       if (method === "GET" && url.pathname === DEPLOYMENT_PATH) {
@@ -182,6 +199,7 @@ function client(
       selfHostBanner: false,
       localEvaluation: edition === "personal",
       edition,
+      appsNarrowingPreviewAllChanges: allChanges,
     });
   queries.setQueryData(authKeys.currentUser(), {
     id: "usr_sam",
@@ -362,8 +380,20 @@ describe("Add custom MCP waits for what decides who it's for", () => {
   });
 });
 
+/** Whether a button can't be pressed, as assistive technology reads it. */
+function blocked(button: HTMLElement): boolean {
+  return (
+    button.hasAttribute("disabled") ||
+    button.getAttribute("aria-disabled") === "true"
+  );
+}
+
 /** A server's page under Apps, in the team edition, with the Apps list behind it. */
-function drawPage(role: "owner" | "admin" | "member", appId = "revops") {
+function drawPage(
+  role: "owner" | "admin" | "member",
+  appId = "revops",
+  options: { capabilitiesKnown?: boolean } = {},
+) {
   const root = createRootRoute({ component: Outlet });
   const authed = createRoute({
     id: "/_authed",
@@ -397,7 +427,7 @@ function drawPage(role: "owner" | "admin" | "member", appId = "revops") {
     history,
   });
   const view = render(
-    <QueryClientProvider client={client("team", role)}>
+    <QueryClientProvider client={client("team", role, options)}>
       <RouterProvider router={router as never} />
     </QueryClientProvider>,
   );
@@ -441,6 +471,94 @@ describe("a server's page says who it's for, and Delete asks first", () => {
     // Now just theirs, which a member can't undo: said, and nothing to change.
     await waitFor(() => expect(within(row).queryByRole("combobox")).toBeNull());
     expect(row.textContent).toContain("Just me");
+  });
+
+  /*
+   * JUST ME SAYS FIRST HOW MANY BOTS LOSE IT (1 Jan 2027). It takes the server from every Bot the
+   * person doesn't own, an admin's included, and making it everyone's again gives none back. Where
+   * OpenBot says `appsNarrowingPreviewAllChanges`, the question asks previewAppsNarrowing first and
+   * its confirm waits for the count.
+   */
+  test("Just me says first how many Bots lose it, and a server that doesn't say so is never asked", async () => {
+    allChanges = true;
+    preview = {
+      bots: 3,
+      apps: [{ id: "revops", name: "RevOps data", bots: 3 }],
+    };
+    const { view, user } = drawPage("member");
+    const row = await view.findByTestId("added-server-audience");
+    await user.click(within(row).getByRole("combobox"));
+    await user.click(await view.findByRole("option", { name: "Just me" }));
+    const asked = await view.findByRole("dialog");
+    await waitFor(() =>
+      expect(asked.textContent?.replaceAll(" ", " ")).toContain(
+        "3 Bots lose access to connectors made just yours: RevOps data (3).",
+      ),
+    );
+    expect(previews).toEqual([{ app: "revops", visibility: "private" }]);
+    const confirm = within(asked).getByRole("button", {
+      name: "Make it just mine",
+    }) as HTMLButtonElement;
+    await waitFor(() => expect(confirm.disabled).toBe(false));
+    expect(patches).toEqual([]);
+    await user.click(confirm);
+    await waitFor(() =>
+      expect(patches).toEqual([
+        { id: "revops", body: { visibility: "private" } },
+      ]),
+    );
+  });
+
+  test("where OpenBot doesn't say appsNarrowingPreviewAllChanges, Just me asks as before and never asks for a count", async () => {
+    const { view, user } = drawPage("member");
+    const row = await view.findByTestId("added-server-audience");
+    await user.click(within(row).getByRole("combobox"));
+    await user.click(await view.findByRole("option", { name: "Just me" }));
+    const asked = await view.findByRole("dialog");
+    await user.click(
+      within(asked).getByRole("button", { name: "Make it just mine" }),
+    );
+    await waitFor(() =>
+      expect(patches).toEqual([
+        { id: "revops", body: { visibility: "private" } },
+      ]),
+    );
+    expect(previews).toEqual([]);
+    expect(asked.textContent).not.toContain("Bots lose");
+  });
+
+  /*
+   * LOADING ISN'T "NOT OFFERED" (1 Jan 2027). While OpenBot hasn't yet said whether it gives the
+   * count, Just me's confirm waits, so it never goes through before the page knows whether a count is
+   * owed. Once OpenBot answers, it can be pressed.
+   */
+  test("while OpenBot hasn't said whether it gives the count, Make it just mine waits, then can be pressed", async () => {
+    let release = () => {};
+    capabilitiesHeld = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const { view, user } = drawPage("admin", "revops", {
+      capabilitiesKnown: false,
+    });
+    const row = await view.findByTestId("added-server-audience");
+    await user.click(within(row).getByRole("combobox"));
+    await user.click(await view.findByRole("option", { name: "Just me" }));
+    const asked = await view.findByRole("dialog");
+    const confirm = within(asked).getByRole("button", {
+      name: "Make it just mine",
+    });
+    expect(blocked(confirm)).toBe(true);
+    await user.click(confirm);
+    await settleReactWork();
+    expect(patches).toEqual([]);
+    release();
+    await waitFor(() => expect(blocked(confirm)).toBe(false));
+    await user.click(confirm);
+    await waitFor(() =>
+      expect(patches).toEqual([
+        { id: "revops", body: { visibility: "private" } },
+      ]),
+    );
   });
 
   test("Cancel changes nothing", async () => {

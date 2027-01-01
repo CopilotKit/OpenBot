@@ -42,6 +42,7 @@ import {
   appAccessRequestsResponse,
 } from "./bot-grants-api";
 import { answerBotsList } from "./bots-api";
+import { DEPLOYMENT_PATH, deploymentBody } from "./admin-settings-api";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { connectionPage, MY_CONNECTIONS_PATH } from "./connections-api";
 import { settleReactWork } from "./settle-react-work";
@@ -78,6 +79,9 @@ let writes: SentWrite[];
 let preview: AppsLockDownPreview | number;
 let held: Promise<void> | null;
 let release: () => void;
+/** What OpenBot can do, held back while set, so the page draws before it knows. */
+let capabilitiesHeld: Promise<void> | null;
+let answerCapabilities: () => void;
 
 const server = setupServer(
   ...teamsApi(() => teams),
@@ -113,6 +117,15 @@ const server = setupServer(
       updateAppBody(notion, (await request.json()) as UpdateAppRequest),
     ),
   ),
+  // What OpenBot can do, asked only where a test leaves it unknown: held until `answerCapabilities`.
+  http.get(`*${DEPLOYMENT_PATH}`, async () => {
+    if (capabilitiesHeld) await capabilitiesHeld;
+    return HttpResponse.json({
+      ...deploymentBody({ edition: "team" }),
+      listEntryChanges: true,
+      appsNarrowingPreview: true,
+    });
+  }),
   // Everything else the page reads: the app itself, its catalogue entry, Bots, accounts, requests.
   http.all("*", ({ request }) => {
     const init = { method: request.method };
@@ -157,6 +170,8 @@ beforeEach(() => {
   preview = { bots: 0, apps: [] };
   held = null;
   release = () => {};
+  capabilitiesHeld = null;
+  answerCapabilities = () => {};
   queryClient.clear();
 });
 afterEach(() => {
@@ -175,16 +190,24 @@ function holdPreview() {
   });
 }
 
-/** Notion's page in Admin, on a server that says `appsNarrowingPreview` or doesn't. */
-function open(offers: boolean) {
-  queryClient.setQueryData(deploymentKeys.capabilities(), {
-    generativeUi: true,
-    selfHostBanner: false,
-    localEvaluation: false,
-    edition: "team",
-    listEntryChanges: true,
-    appsNarrowingPreview: offers,
-  });
+/**
+ * Notion's page in Admin, on a server that says `appsNarrowingPreview` or doesn't, or, `"loading"`,
+ * before the page knows: what OpenBot can do is asked and held until `answerCapabilities()`.
+ */
+function open(offers: boolean | "loading") {
+  if (offers === "loading")
+    capabilitiesHeld = new Promise<void>((resolve) => {
+      answerCapabilities = resolve;
+    });
+  else
+    queryClient.setQueryData(deploymentKeys.capabilities(), {
+      generativeUi: true,
+      selfHostBanner: false,
+      localEvaluation: false,
+      edition: "team",
+      listEntryChanges: true,
+      appsNarrowingPreview: offers,
+    });
   const router = createRouter({
     history: createMemoryHistory({ initialEntries: ["/"] }),
     routeTree: createRootRoute({
@@ -426,6 +449,64 @@ test("a save that only gives a connector to more teams takes nothing, so it asks
       body: { addTeams: ["team_support"] },
     },
   ]);
+});
+
+/** Whether a button can't be pressed, as assistive technology reads it. */
+function blocked(button: HTMLElement): boolean {
+  return (
+    button.hasAttribute("disabled") ||
+    button.getAttribute("aria-disabled") === "true"
+  );
+}
+
+/*
+ * LOADING ISN'T "NOT OFFERED" (1 Jan 2027). While OpenBot hasn't yet said whether it gives the count,
+ * both narrowings on a connector's page used to read that as "no count" and went through at once. Now
+ * each asks, and its confirm waits until OpenBot has answered (`asksFirst`).
+ */
+test("keeping a connector to admins before OpenBot has said whether it gives the count asks, and its confirm waits for the answer", async () => {
+  const { view, person } = open("loading");
+  await person.click(await view.findByRole("switch", { name: OWNERS_SWITCH }));
+  const dialog = await view.findByRole("dialog", { name: KEEP_TO_ADMINS });
+  const confirm = within(dialog).getByRole("button", {
+    name: "Keep to admins",
+  });
+  expect(blocked(confirm)).toBe(true);
+  await person.click(confirm);
+  await settleReactWork();
+  expect(changes()).toEqual([]);
+
+  answerCapabilities();
+  await waitFor(() => expect(blocked(confirm)).toBe(false));
+  await person.click(confirm);
+  await waitFor(() => expect(changes()).toHaveLength(1));
+  expect(changes()[0]?.body).toEqual({ ownerGrants: "admin" });
+});
+
+test("a save that takes teams off before OpenBot has said whether it gives the count asks, and its Save waits for the answer", async () => {
+  const { view, person } = open("loading");
+  await person.click(await teamsRow(view));
+  const teamsDialog = await view.findByRole("dialog", {
+    name: "Teams that can use Notion",
+  });
+  await person.click(
+    within(teamsDialog).getByRole("checkbox", { name: "Sales" }),
+  );
+  await person.click(within(teamsDialog).getByRole("button", { name: "Save" }));
+  const dialog = await view.findByRole("dialog", {
+    name: "Take Notion off a team?",
+  });
+  const save = within(dialog).getByRole("button", { name: "Save" });
+  expect(blocked(save)).toBe(true);
+  await person.click(save);
+  await settleReactWork();
+  expect(changes()).toEqual([]);
+
+  answerCapabilities();
+  await waitFor(() => expect(blocked(save)).toBe(false));
+  await person.click(save);
+  await waitFor(() => expect(changes()).toHaveLength(1));
+  expect(changes()[0]?.body).toEqual({ removeTeams: ["team_sales"] });
 });
 
 test("a server that doesn't say appsNarrowingPreview takes teams off at once, never asked for a count", async () => {

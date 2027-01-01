@@ -449,6 +449,21 @@ export function SidePanelProvider({
 type Restoring = PanelAddress & { chat: string | null };
 
 /**
+ * THE PANELS THAT ARE ONE CONVERSATION'S OWN: its canvas, and its Files and links and a file from
+ * them. They never go with the person to another page or another conversation, as every other panel
+ * does: carried, one canvas opened in a chat stood over every page after it (the whole screen, on a
+ * phone; staging build 282). ChatGPT's canvas and Claude's artifacts belong to the chat that made
+ * them and are reopened from it (help.openai.com/en/articles/9930697,
+ * support.claude.com/en/articles/9487310). A reload of the conversation's own address still reopens
+ * them: the person asked for that address.
+ */
+const CONVERSATION_PANELS: ReadonlySet<string> = new Set([
+  "canvas",
+  "files",
+  "file",
+]);
+
+/**
  * THE PANEL AND THE ADDRESS KEPT TOGETHER. `write` puts the panel shown in the address (or takes it
  * off); every change of the address the panel didn't make itself is read back: Back or Forward to an
  * address without a panel closes it, an address naming another panel opens that one (`restoring`,
@@ -523,9 +538,17 @@ function usePanelAddress(
       if (key === addressKey(shownAddress()) && !restoringRef.current) return;
       if (!address) {
         setRestoring(null);
+        const shown = shownRef.current?.place;
         if (pop) closeRef.current();
+        // A conversation's own panel stays with its conversation: another page closes it.
+        else if (
+          shown &&
+          CONVERSATION_PANELS.has(shown.name) &&
+          shown.chat !== chatOfPath(location.pathname)
+        )
+          closeRef.current();
         // Another page, and the open panel stays: its address goes with it.
-        else if (shownRef.current) write(shownAddress(), "replace");
+        else if (shown) write(shownAddress(), "replace");
         return;
       }
       setRestoring({ ...address, chat: chatOfPath(location.pathname) });

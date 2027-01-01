@@ -13,6 +13,7 @@ import type {
   BotHandoff,
   BotLifecycle,
   BotResetCounts,
+  BotSpeaksFirst,
   TeamBot,
 } from "@/lib/api/generated/model";
 
@@ -343,6 +344,8 @@ export function answerBotAttention(
     bots: readonly BotAttention[];
     lastPingId?: string | null;
     pageSize?: number;
+    /** The Bot that speaks first, the same on every page, as the server sends it; left out, not sent. */
+    speaksFirst?: BotSpeaksFirst | null;
   },
 ): Response | undefined {
   const url = new URL(String(input), "http://openbot.invalid");
@@ -353,6 +356,9 @@ export function answerBotAttention(
   const start = cursor ? Number(cursor.slice("from".length)) : 0;
   const end = start + Math.max(size, 1);
   return NativeResponse.json({
+    ...(attention.speaksFirst === undefined
+      ? {}
+      : { speaksFirst: attention.speaksFirst }),
     attention: attention.bots.slice(start, end),
     lastPingId: attention.lastPingId ?? null,
     nextCursor: end < attention.bots.length ? `from${end}` : null,

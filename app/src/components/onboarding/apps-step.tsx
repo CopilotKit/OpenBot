@@ -210,7 +210,11 @@ function AppCard({ app }: { app: OnboardingApp }) {
         variant="muted"
       >
         <span className="flex size-8 shrink-0 items-center justify-center rounded-md bg-background">
-          <PluginLogo logo={brandMark(app) ?? app.logo} name={app.title} />
+          <PluginLogo
+            appId={app.key}
+            logo={brandMark(app) ?? app.logo}
+            name={app.title}
+          />
         </span>
         <span className="min-w-0 flex-1">
           <span className="block truncate font-medium" data-app>

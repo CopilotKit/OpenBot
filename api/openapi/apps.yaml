@@ -343,11 +343,16 @@ paths:
         Bot (any), only an administrator (admin), or null for the default
         (AppOwnerGrants). Recorded on the audit trail. When owners stop
         deciding, the approvals to use the app's shared account that their
-        gifts made are withdrawn. What they gave stays, for an administrator
-        to keep or take back. everyBot gives the app to every Bot in the
+        gifts made are withdrawn, and the app comes off each Bot whose owner
+        may no longer give it; a Bot an administrator owns keeps both.
+        everyBot gives the app to every Bot in the
         organization, Bots made later included, or takes back what giving it
         to every Bot gave, with one row on the audit trail for the change.
-        Only an administrator may change ownerGrants or everyBot.
+        Only an administrator may change ownerGrants or everyBot. Where
+        getDeployment says appsNarrowingPreviewAllChanges,
+        previewAppsNarrowing says first how many Bots lose the app when
+        ownerGrants becomes admin or null, everyBot false or visibility
+        private.
       security:
         - webSession: []
         - appOAuth: [apps:write]

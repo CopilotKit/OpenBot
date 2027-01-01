@@ -152,6 +152,7 @@ import { type LiveStore, liveStore, useLive } from "../src/live-store";
 import { sendTagged } from "../src/main-chat/api";
 import { withoutHidden } from "../src/main-chat/hidden-messages";
 import { SentLine, SentLook } from "../src/main-chat/sent-bubble";
+import { MentionableContext } from "../src/components/mention-words";
 import { BelowUnreadLine } from "../src/main-chat/unread-line";
 import { useMainChat } from "../src/main-chat/use-main-chat";
 import { joined, moved, type Seam } from "../src/message-pages";
@@ -180,6 +181,10 @@ import { savedCards } from "../src/shared-conversation/line-draws";
 import { opensAs, useSharedOffered } from "../src/shared-conversation/offered";
 import { SharedConversation } from "../src/shared-conversation/shared-conversation";
 import { senderSaid } from "../src/shared-copy/conversation-names";
+import {
+  GROUP_PROMPT,
+  messagePrompt,
+} from "../src/shared-copy/message-box-words";
 import { readLiveCheckIn } from "../src/shared-copy/tool-name";
 import { transcriptHead } from "../src/shared-copy/transcript-head";
 import { shownMessages } from "../src/shown-messages";
@@ -209,13 +214,13 @@ const EVENT_ICONS = {
 } as const;
 
 /**
- * "Sent from" the Bot that sent a task, leading back to the conversation that asked for it, and the agent it went to
- * when it went to one, as the web app's line (`TaskSentFrom` in app/src/components/tasks/task-thread.tsx).
+ * "Sent from" the Bot that sent a task, leading back to the conversation that asked for it, as the web
+ * app's line (`TaskSentFrom` in app/src/components/tasks/task-thread.tsx).
  */
 function TaskSentFrom({ taskId }: { taskId: string }) {
   const task = useLoad(queries.task(taskId)).data;
   const bots = useLoad(queries.bots()).data;
-  const { label, to, conversationId } = sentFrom(task, bots);
+  const { label, conversationId } = sentFrom(task, bots);
   return (
     <>
       {conversationId ? (
@@ -239,7 +244,6 @@ function TaskSentFrom({ taskId }: { taskId: string }) {
       ) : (
         label
       )}
-      {to}
     </>
   );
 }
@@ -976,6 +980,10 @@ function PlainConversation({
     [botIds, botList, everyBot],
   );
   const current = botsHere.find((bot) => bot.id === agentId);
+  // What the empty message box says, and what a screen reader calls it: who the message goes to.
+  const boxPrompt = isGroup
+    ? GROUP_PROMPT
+    : messagePrompt(current?.name ?? "this Bot");
   // Who said a line: in a group, the Bot the message names; elsewhere, the one Bot. One object for each, kept.
   const speakers = useMemo(
     () =>
@@ -1162,6 +1170,18 @@ function PlainConversation({
   const sentLook = useMemo(
     () => (lookOn ? { paint: sentPaint } : null),
     [lookOn, sentPaint],
+  );
+  // In the new design, the Bots a person's message can tag, each drawn as the design's chip in their bubble.
+  const mentionable = useMemo(
+    () =>
+      lookOn
+        ? (botList ?? []).map((bot) => ({
+            id: bot.id,
+            name: bot.name,
+            bot: { seed: bot.avatarSeed || null, finish: bot.finish },
+          }))
+        : [],
+    [lookOn, botList],
   );
   // In a main chat, where the person is reading decides whether what arrives gets the unread line.
   const inMainChat = mainChat.on;
@@ -1613,38 +1633,40 @@ function PlainConversation({
         >
           <View className="flex-1">
             <SentLook.Provider value={sentLook}>
-              <Transcript
-                store={store}
-                list={list}
-                newest={shownNewest}
-                readRows={readRowsNow}
-                mineItems={mineItems}
-                approvalItems={approvalItems}
-                readAnswers={readAnswers}
-                readReport={readReport}
-                botName={botName}
-                botIds={botIds ?? NO_BOTS}
-                signedIn={Boolean(session)}
-                renderItem={renderItem}
-                header={header}
-                footer={footer}
-                onLoadOlder={loadOlder}
-                sending={Boolean(sending)}
-                calls={calls}
-                carryOn={carryOn}
-                botId={agentId}
-                me={person}
-                people={people}
-                refusals={refusedIn.refusals}
-                speaker={
-                  speakers.get(agentId) ??
-                  speakers.get(botsHere[0]?.id ?? "") ??
-                  NO_SPEAKER
-                }
-                scroll={scroll}
-                side={side}
-                stopped={stopped}
-              />
+              <MentionableContext.Provider value={mentionable}>
+                <Transcript
+                  store={store}
+                  list={list}
+                  newest={shownNewest}
+                  readRows={readRowsNow}
+                  mineItems={mineItems}
+                  approvalItems={approvalItems}
+                  readAnswers={readAnswers}
+                  readReport={readReport}
+                  botName={botName}
+                  botIds={botIds ?? NO_BOTS}
+                  signedIn={Boolean(session)}
+                  renderItem={renderItem}
+                  header={header}
+                  footer={footer}
+                  onLoadOlder={loadOlder}
+                  sending={Boolean(sending)}
+                  calls={calls}
+                  carryOn={carryOn}
+                  botId={agentId}
+                  me={person}
+                  people={people}
+                  refusals={refusedIn.refusals}
+                  speaker={
+                    speakers.get(agentId) ??
+                    speakers.get(botsHere[0]?.id ?? "") ??
+                    NO_SPEAKER
+                  }
+                  scroll={scroll}
+                  side={side}
+                  stopped={stopped}
+                />
+              </MentionableContext.Provider>
             </SentLook.Provider>
             {/* An empty conversation opens on the Bot: its orb, its name and what it does, in the middle of the page. */}
             {opensOnBot && current ? (
@@ -1766,11 +1788,14 @@ function PlainConversation({
                   value={text}
                   onChangeText={setText}
                   onSend={() => void send()}
+                  // The new design's words, with its ellipsis (shared/message-box-words.ts); a screen
+                  // reader hears them without it, as today's box says them.
                   placeholder={
-                    isGroup
-                      ? "Message the group"
-                      : `Message ${current?.name ?? "this Bot"}`
+                    mainChat.composerLook
+                      ? boxPrompt.placeholder
+                      : boxPrompt.label
                   }
+                  label={boxPrompt.label}
                   disabled={!conversation?.active || (!agentId && !isGroup)}
                   sending={Boolean(sending)}
                   autoFocus={Boolean(draft)}

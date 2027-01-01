@@ -81,6 +81,18 @@ export const CONNECTOR_DEPLOYMENT: AppsFixture = {
 /** Each connector as it stands for Avery on Research: Notion given, the rest each a step away. */
 const B1_APPS = [
   appAccess({ key: "notion", displayName: "Notion", granted: true }),
+  // The apps OpenBot runs itself, every Bot's already: no logo from the server, on purpose.
+  ...[
+    { key: "routines", displayName: "Routines" },
+    { key: "openbot-settings", displayName: "OpenBot settings" },
+  ].map((own) =>
+    appAccess({
+      ...own,
+      source: "catalogue",
+      account: "deployment",
+      granted: true,
+    }),
+  ),
   appAccess({
     key: "composio-gmail",
     displayName: "Gmail",

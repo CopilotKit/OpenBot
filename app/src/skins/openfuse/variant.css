@@ -90,6 +90,20 @@
   margin-inline: auto;
 }
 
+/*
+ * On a page that keeps its own width, and wherever a conversation's row of tools is in it, the
+ * header spans the page as the page's own head would, so the page's tools in it (`SkinHeadSlot`,
+ * head-slot.tsx) have room beside the Bot at the centre.
+ */
+.redesign-shell[data-skin-variant="openfuse"][data-skin-column="page"]
+  [data-openfuse-chrome="top"],
+.redesign-shell[data-skin-variant="openfuse"]
+  [data-openfuse-chrome="top"]:has(
+    [data-skin-head-slot] .conversation-head-tools
+  ) {
+  max-width: none;
+}
+
 /* Chat sits in OpenFuse's padded column: 17px on a phone, 42px on a desktop. */
 .redesign-shell[data-skin-variant="openfuse"][data-skin-column="column"]
   .shell-main:has(> [data-openfuse-tab="chat"])
