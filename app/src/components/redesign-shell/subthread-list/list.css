@@ -957,8 +957,8 @@
   box-shadow:
     0 0 0 1px var(--border),
     var(--elevation-desk);
-  backdrop-filter: blur(18px) saturate(var(--saturation));
   -webkit-backdrop-filter: blur(18px) saturate(var(--saturation));
+  backdrop-filter: blur(18px) saturate(var(--saturation));
 }
 
 .undo-viewport .undo-content {
@@ -1034,8 +1034,8 @@
 @media (prefers-reduced-transparency: reduce) {
   .undo-viewport .undo-toast {
     background: var(--glass-base);
-    backdrop-filter: none;
     -webkit-backdrop-filter: none;
+    backdrop-filter: none;
   }
 }
 
