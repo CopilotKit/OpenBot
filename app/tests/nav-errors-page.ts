@@ -53,7 +53,10 @@ async function bundle(): Promise<string> {
 
 /** The directory of an installed package, from the app or the repository root. */
 function packageDir(name: string): string {
-  for (const root of [join(APP, "node_modules"), join(APP, "..", "node_modules")]) {
+  for (const root of [
+    join(APP, "node_modules"),
+    join(APP, "..", "node_modules"),
+  ]) {
     const dir = join(root, name);
     try {
       readFileSync(join(dir, "package.json"));
@@ -133,14 +136,17 @@ export function refused(page: Page) {
     };
     return {
       refused: seen.refused,
-      joinTokens: seen.unanswered.filter((asked) => asked.includes("/join-tokens")),
+      joinTokens: seen.unanswered.filter((asked) =>
+        asked.includes("/join-tokens"),
+      ),
       /*
        * A write sent again under its own Idempotency-Key while the first is on its way: the server
        * refuses the second with 409 IDEMPOTENCY_IN_PROGRESS, as staging refused the app's opening
        * report. A write is sent once; asking again is a new write with a new key.
        */
       twice: seen.writes.filter(
-        (write, at) => !write.endsWith("(no key)") && seen.writes.indexOf(write) !== at,
+        (write, at) =>
+          !write.endsWith("(no key)") && seen.writes.indexOf(write) !== at,
       ),
     };
   });
@@ -154,13 +160,20 @@ export function refused(page: Page) {
  */
 export function framesDrawn(page: Page) {
   return page.evaluate(
-    () => (window as unknown as { framesDrawn: { today: number; newDesign: number } }).framesDrawn,
+    () =>
+      (
+        window as unknown as {
+          framesDrawn: { today: number; newDesign: number };
+        }
+      ).framesDrawn,
   );
 }
 
 /** Each frame drawn, in order: when, on which page, and its first markup. For a failure's message. */
 export function framesLog(page: Page) {
-  return page.evaluate(() => (window as unknown as { framesLog: string[] }).framesLog);
+  return page.evaluate(
+    () => (window as unknown as { framesLog: string[] }).framesLog,
+  );
 }
 
 const FRAMES_SEEN = () => {
@@ -173,7 +186,10 @@ const FRAMES_SEEN = () => {
     for (const one of all) {
       if (one.classList.contains("app-frame")) drawn.today += 1;
       if (one.classList.contains("redesign-shell")) drawn.newDesign += 1;
-      if (one.classList.contains("app-frame") || one.classList.contains("redesign-shell"))
+      if (
+        one.classList.contains("app-frame") ||
+        one.classList.contains("redesign-shell")
+      )
         (window as unknown as { framesLog: string[] }).framesLog.push(
           `${Math.round(performance.now())}ms ${location.pathname} ${one.outerHTML.slice(0, 160)}`,
         );
@@ -185,7 +201,11 @@ const FRAMES_SEEN = () => {
 };
 
 /** Go to a page as a link does, through the app's router. */
-export function go(page: Page, to: string, search: Record<string, unknown> = {}) {
+export function go(
+  page: Page,
+  to: string,
+  search: Record<string, unknown> = {},
+) {
   return page.evaluate(
     ([path, query]) =>
       (
@@ -220,7 +240,11 @@ export function appOnSlowServer() {
     async open(
       engine: Engine,
       path: string,
-    ): Promise<{ page: Page; errors: string[]; resizeLoops: () => Promise<string[]> }> {
+    ): Promise<{
+      page: Page;
+      errors: string[];
+      resizeLoops: () => Promise<string[]>;
+    }> {
       const playwright = await import("playwright-core");
       let browser = launched.get(engine);
       if (!browser) {
@@ -264,7 +288,10 @@ export function appOnSlowServer() {
       await page.route(`${ORIGIN}/**`, async (route) => {
         const url = new URL(route.request().url());
         if (url.pathname === "/app.js")
-          return route.fulfill({ contentType: "text/javascript", body: script });
+          return route.fulfill({
+            contentType: "text/javascript",
+            body: script,
+          });
         // A request the stand-in server sends to a Bot's agent, carried to the agent's address.
         if (url.pathname === "/stand-in-agent") {
           const address = route.request().headers()["x-agent-address"];

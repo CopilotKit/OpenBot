@@ -4,7 +4,13 @@ import type { Page } from "playwright-core";
 import { expectSettled } from "../../tests/support/settled-read";
 import { ownBrowsersAsked, selectedEngines } from "./browser-engines";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
-import { appOnSlowServer, framesDrawn, framesLog, refused, styled } from "./nav-errors-page";
+import {
+  appOnSlowServer,
+  framesDrawn,
+  framesLog,
+  refused,
+  styled,
+} from "./nav-errors-page";
 // A WebKit renderer crash under CI's load runs the test again (renderer-crash.ts).
 import { test } from "./renderer-crash";
 import { startStandInAgent } from "./stand-in-agent";
@@ -82,7 +88,11 @@ async function walk(
   try {
     await steps(page);
     // at once: the way is walked; what it raised, asked and drew is the whole record.
-    expect(await refused(page)).toEqual({ refused: [], joinTokens: [], twice: [] });
+    expect(await refused(page)).toEqual({
+      refused: [],
+      joinTokens: [],
+      twice: [],
+    });
     expect(errors).toEqual([]);
     expect(await framesDrawn(page)).toEqual({ today: 0, newDesign: 1 });
   } catch (failure) {
@@ -96,81 +106,91 @@ async function walk(
   }
 }
 
-describe.skipIf(!asked)("whole ways through the new design on a slow server", () => {
-  for (const engine of selectedEngines(process.env.OPENBOT_APP_ENGINES)) {
-    test(`a Bot's drawing, made an artifact and opened from its card, raises no error, in ${engine}`, async () => {
-      const path = `/channel/main-ledger?slow=${SLOW_MS}&agent=${encodeURIComponent(agentAddress())}`;
-      await walk(engine, path, async (page) => {
-        const box = messageBox(page);
-        await box.waitFor({ timeout: STEP_MS });
-        await styled(page);
-        await box.click();
-        await box.fill(ASKED);
-        await box.press("Enter");
+describe.skipIf(!asked)(
+  "whole ways through the new design on a slow server",
+  () => {
+    for (const engine of selectedEngines(process.env.OPENBOT_APP_ENGINES)) {
+      test(`a Bot's drawing, made an artifact and opened from its card, raises no error, in ${engine}`, async () => {
+        const path = `/channel/main-ledger?slow=${SLOW_MS}&agent=${encodeURIComponent(agentAddress())}`;
+        await walk(engine, path, async (page) => {
+          const box = messageBox(page);
+          await box.waitFor({ timeout: STEP_MS });
+          await styled(page);
+          await box.click();
+          await box.fill(ASKED);
+          await box.press("Enter");
 
-        // The Bot draws in the canvas, and the canvas opens by itself in the side panel.
-        const canvas = page.locator('#side-panel[data-panel="canvas"]');
-        const make = canvas.getByRole("button", { name: "Make this an artifact" });
-        await make.waitFor({ timeout: STEP_MS });
-        await expectSettled(() => make.isEnabled()).toBe(true);
-        await styled(page);
-        await make.click();
+          // The Bot draws in the canvas, and the canvas opens by itself in the side panel.
+          const canvas = page.locator('#side-panel[data-panel="canvas"]');
+          const make = canvas.getByRole("button", {
+            name: "Make this an artifact",
+          });
+          await make.waitFor({ timeout: STEP_MS });
+          await expectSettled(() => make.isEnabled()).toBe(true);
+          await styled(page);
+          await make.click();
 
-        // The Bot answers with artifact_create, and its card is drawn in the conversation.
-        const card = page.locator('[data-slot="artifact-card"]', {
-          hasText: BUDGET_TITLE,
+          // The Bot answers with artifact_create, and its card is drawn in the conversation.
+          const card = page.locator('[data-slot="artifact-card"]', {
+            hasText: BUDGET_TITLE,
+          });
+          const open = card.getByRole("button", {
+            name: `Open ${BUDGET_TITLE}`,
+          });
+          await open.waitFor({ timeout: STEP_MS });
+          await styled(page);
+          await open.click();
+
+          // Opened from its card: the conversation's address names it, and its screen draws it.
+          await page.waitForURL(
+            (url) =>
+              url.pathname === "/channel/main-ledger" &&
+              url.searchParams.get("artifact") === BUDGET_ID,
+            { timeout: STEP_MS },
+          );
+          await page
+            .locator('[data-slot="artifact-viewer"]')
+            .getByRole("heading", { name: BUDGET_TITLE })
+            .first()
+            .waitFor({ timeout: STEP_MS });
         });
-        const open = card.getByRole("button", { name: `Open ${BUDGET_TITLE}` });
-        await open.waitFor({ timeout: STEP_MS });
-        await styled(page);
-        await open.click();
+      }, 180_000);
 
-        // Opened from its card: the conversation's address names it, and its screen draws it.
-        await page.waitForURL(
-          (url) =>
-            url.pathname === "/channel/main-ledger" &&
-            url.searchParams.get("artifact") === BUDGET_ID,
-          { timeout: STEP_MS },
-        );
-        await page
-          .locator('[data-slot="artifact-viewer"]')
-          .getByRole("heading", { name: BUDGET_TITLE })
-          .first()
-          .waitFor({ timeout: STEP_MS });
-      });
-    }, 180_000);
+      test(`New Bot over a stock AG-UI agent reaches the Bot's first view with no error, in ${engine}`, async () => {
+        await walk(engine, `/bots?new=true&slow=${SLOW_MS}`, async (page) => {
+          const maker = page.locator("#botBuilder");
+          const name = maker.getByRole("textbox", { name: "Name" });
+          await name.waitFor({ timeout: STEP_MS });
+          await styled(page);
+          await name.fill("Field Agent");
 
-    test(`New Bot over a stock AG-UI agent reaches the Bot's first view with no error, in ${engine}`, async () => {
-      await walk(engine, `/bots?new=true&slow=${SLOW_MS}`, async (page) => {
-        const maker = page.locator("#botBuilder");
-        const name = maker.getByRole("textbox", { name: "Name" });
-        await name.waitFor({ timeout: STEP_MS });
-        await styled(page);
-        await name.fill("Field Agent");
+          // Model, then Connect an agent: AG-UI, at the stand-in agent's address.
+          await maker.locator('[data-make="model"]').click();
+          await maker.locator('[data-make="connect"]').click();
+          const address = maker.getByRole("textbox", { name: "Agent address" });
+          await address.waitFor({ timeout: STEP_MS });
+          await address.fill(agentAddress());
+          // Use agent: the server's connection test reaches the agent, and About shows it chosen.
+          await maker.locator('[data-make="useAgent"]').click();
+          // A refused test stays on Connect and says why: that sentence is the failure, not a timeout.
+          const refusal = maker.getByRole("alert");
+          await name.or(refusal).first().waitFor({ timeout: STEP_MS });
+          // at once: one of the two is drawn, and a refusal drawn now is the test's answer, said in its words.
+          expect(await refusal.allTextContents()).toEqual([]);
+          await expectSettled(() => name.inputValue()).toBe("Field Agent");
+          await styled(page);
 
-        // Model, then Connect an agent: AG-UI, at the stand-in agent's address.
-        await maker.locator('[data-make="model"]').click();
-        await maker.locator('[data-make="connect"]').click();
-        const address = maker.getByRole("textbox", { name: "Agent address" });
-        await address.waitFor({ timeout: STEP_MS });
-        await address.fill(agentAddress());
-        // Use agent: the server's connection test reaches the agent, and About shows it chosen.
-        await maker.locator('[data-make="useAgent"]').click();
-        // A refused test stays on Connect and says why: that sentence is the failure, not a timeout.
-        const refusal = maker.getByRole("alert");
-        await name.or(refusal).first().waitFor({ timeout: STEP_MS });
-        // at once: one of the two is drawn, and a refusal drawn now is the test's answer, said in its words.
-        expect(await refusal.allTextContents()).toEqual([]);
-        await expectSettled(() => name.inputValue()).toBe("Field Agent");
-        await styled(page);
-
-        // Create Bot: the new Bot's first view, in its main chat.
-        await maker.getByRole("button", { name: "Create Bot" }).click();
-        await page.waitForURL((url) => url.pathname.startsWith("/channel/main-"), {
-          timeout: STEP_MS,
+          // Create Bot: the new Bot's first view, in its main chat.
+          await maker.getByRole("button", { name: "Create Bot" }).click();
+          await page.waitForURL(
+            (url) => url.pathname.startsWith("/channel/main-"),
+            {
+              timeout: STEP_MS,
+            },
+          );
+          await page.locator(".first-greeting").waitFor({ timeout: STEP_MS });
         });
-        await page.locator(".first-greeting").waitFor({ timeout: STEP_MS });
-      });
-    }, 180_000);
-  }
-});
+      }, 180_000);
+    }
+  },
+);

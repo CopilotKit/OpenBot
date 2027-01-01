@@ -32,11 +32,15 @@ test("two copies of a write with one key end in one effect and no error", async 
         JSON.stringify({
           status: 409,
           code: "IDEMPOTENCY_IN_PROGRESS",
-          title: "The first request with that Idempotency-Key is still in progress.",
+          title:
+            "The first request with that Idempotency-Key is still in progress.",
         }),
         {
           status: 409,
-          headers: { "content-type": "application/problem+json", "Retry-After": "0" },
+          headers: {
+            "content-type": "application/problem+json",
+            "Retry-After": "0",
+          },
         },
       );
     if (seen) return seen.clone();

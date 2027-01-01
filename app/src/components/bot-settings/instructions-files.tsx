@@ -63,7 +63,7 @@ import {
   BOT_SETTINGS_PANEL,
   type BotAt,
   openBotPage,
-} from "./bot-settings-panel";
+} from "./open-bot-settings";
 import { ButtonRow, LinkRow, useFollow } from "./rows";
 
 /*

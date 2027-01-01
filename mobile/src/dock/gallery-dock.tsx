@@ -6,11 +6,7 @@
  */
 import { useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
-import type {
-  BotRequest,
-  ConversationResponse,
-  ConversationSummary,
-} from "../api/generated/model";
+import type { BotRequest, ConversationResponse } from "../api/generated/model";
 import { queries } from "../queries";
 import { RequestDockShown } from "./request-dock";
 
@@ -43,17 +39,16 @@ export function GalleryDock({
         driver: "person",
       },
     } as unknown as ConversationResponse);
-    hold(
-      queries.mainChatSubthreads(conversationId).queryKey,
-      [...new Set(requests.map((request) => request.conversationId))].map(
-        (id) =>
-          ({
+    // Each request's own conversation, as the dock reads it for Take over: a subthread its Bot drives.
+    for (const id of new Set(requests.map((request) => request.conversationId)))
+      if (id)
+        hold(queries.conversation(id).queryKey, {
+          conversation: {
             id,
             originConversationId: conversationId,
             driver: "bot",
-          }) as unknown as ConversationSummary,
-      ),
-    );
+          },
+        } as unknown as ConversationResponse);
     return null;
   });
   return (

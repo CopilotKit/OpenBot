@@ -145,9 +145,43 @@ export function ReplyBubble({
 }
 
 const OPEN = "data-tools-open";
+const BELOW = "data-tools-below";
 /** A message that has tools: the `group/message` the tools' visibility reads. */
 const TOOLS = "[data-reply-actions], [data-slot=own-message-copy]";
 const TOOLS_ROW = `.group\\/message:has(${TOOLS})`;
+
+/**
+ * WHERE A REPLY'S FLOATING TOOLS GO, as the design's `place` puts them: over the bubble, or under it
+ * (`data-tools-below`, reply-line.css) when the bubble's top sits too near the top of what the
+ * transcript shows for them to fit above, 8px to spare. That top is the transcript's own, below its
+ * fade (`--fade-start`) and below a header drawn over it (a phone's, `data-phone-header`), so the
+ * tools are never cut off by the transcript's edge nor hidden under the header.
+ */
+function placeTools(row: Element, transcript: HTMLElement) {
+  const line = row.querySelector("[data-slot=reply-line]");
+  const tray = line?.querySelector(":scope > [data-reply-actions]");
+  if (!line || !(tray instanceof HTMLElement)) {
+    row.removeAttribute(BELOW);
+    return;
+  }
+  const shown = transcript.getBoundingClientRect();
+  const fade =
+    Number.parseFloat(
+      getComputedStyle(transcript).getPropertyValue("--fade-start"),
+    ) || 0;
+  const header = transcript
+    .closest("[data-phone-reading-layer]")
+    ?.querySelector("[data-phone-header]")
+    ?.getBoundingClientRect();
+  const top = Math.max(
+    shown.top + fade,
+    header && header.bottom > shown.top ? header.bottom : shown.top,
+  );
+  row.toggleAttribute(
+    BELOW,
+    line.getBoundingClientRect().top < top + tray.offsetHeight + 8,
+  );
+}
 
 /**
  * On a touch screen, a tap on a message stands in for the mouse over it, as the design's does: it
@@ -184,11 +218,29 @@ export function useTapShowsTools(
         return;
       const row = target.closest(TOOLS_ROW);
       if (!row || row === open || !within.contains(row)) return;
+      placeTools(row, within);
       row.setAttribute(OPEN, "");
       row.querySelector(TOOLS)?.scrollIntoView({ block: "nearest" });
     };
+    /*
+     * The keyboard reaching a reply's tools shows them too (`:focus-visible`), and so does a mouse
+     * over a reply in a narrow column, where they float over the bubble's top as well: placed the
+     * same way, as each message is reached.
+     */
+    const onReach = (event: Event) => {
+      const within = root.current;
+      const target = event.target instanceof Element ? event.target : null;
+      const row = target?.closest(TOOLS_ROW);
+      if (within && row && within.contains(row)) placeTools(row, within);
+    };
     document.addEventListener("click", onClick);
-    return () => document.removeEventListener("click", onClick);
+    document.addEventListener("focusin", onReach);
+    document.addEventListener("pointerover", onReach);
+    return () => {
+      document.removeEventListener("click", onClick);
+      document.removeEventListener("focusin", onReach);
+      document.removeEventListener("pointerover", onReach);
+    };
   }, [root, enabled]);
 }
 

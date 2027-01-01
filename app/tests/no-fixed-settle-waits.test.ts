@@ -26,6 +26,10 @@ const TESTS = import.meta.dir;
 
 /** File, under app/tests: the most fixed waits it may hold, and why they are fixed. */
 const ALLOWED: Record<string, { most: number; why: string }> = {
+  "redesign-new-bot-browser.test.tsx": {
+    most: 1,
+    why: "holds a new Bot's first chat five seconds, past the browser's four-second limit on a view transition, where it used to turn grey",
+  },
   "licence-browser.test.tsx": {
     most: 1,
     why: "proves nothing of the app is drawn while the answer about a payment is still on its way",

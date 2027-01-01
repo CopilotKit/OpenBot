@@ -128,7 +128,8 @@ test("on OpenBot Cloud, Continue waits for an AI", async () => {
     expect((await button(view, "Continue")).disabled).toBe(false),
   );
   await view.findByRole("heading", { name: "Your AI is connected" });
-  expect(view.queryByRole("button", { name: "Add more" })).toBeNull();
+  // The server lists the organization's connections (several per organization): Add more is offered.
+  await view.findByRole("button", { name: "Add more" });
   fireEvent.click(await button(view, "Continue"));
   await atStep(view, "apps");
 });

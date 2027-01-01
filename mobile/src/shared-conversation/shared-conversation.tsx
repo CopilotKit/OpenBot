@@ -22,6 +22,10 @@ import * as Notifications from "expo-notifications";
 import { router, Stack, useFocusEffect } from "expo-router";
 import { Button } from "heroui-native/button";
 import {
+  type Mentionable,
+  MentionableContext,
+} from "../components/mention-words";
+import {
   createContext,
   memo,
   useCallback,
@@ -58,6 +62,7 @@ import type {
   FormerConversationMember,
 } from "../api/generated/model";
 import { ApprovalLines } from "../approval-lines";
+import { ApprovalPictures } from "../approval-pictures";
 import {
   approvalCard,
   approvalTitle,
@@ -395,6 +400,21 @@ export function SharedConversation({
     [me, members, former, everyBot],
   );
   const alone = aloneWithOneBot([...people.keys()], bots.length, me);
+  // In the new design, whom a line can tag, each drawn as the design's chip: the Bots in it, then its people.
+  const mentionable = useMemo<Mentionable[]>(
+    () =>
+      redesign
+        ? [
+            ...bots.map((bot) => ({
+              id: bot.id,
+              name: bot.name,
+              bot: { seed: bot.seed, finish: bot.finish ?? null },
+            })),
+            ...[...people].map(([id, name]) => ({ id, name })),
+          ]
+        : [],
+    [redesign, bots, people],
+  );
   // What every Bot line's cards share: how a report reads its figures, as the Bot that drew it, and the Bots' names.
   // Each line adds which of its cards are arriving and what its questions were answered (BotLine).
   const drawnSetting = useMemo<DrawnSetting>(
@@ -692,200 +712,208 @@ export function SharedConversation({
   const empty = lines.isSuccess && shown.length === 0;
   return (
     <NewDesign.Provider value={redesign}>
-      <Screen>
-        <SideSafe
-          edges={inPane ? [] : ["left", "right"]}
-          mode="margin"
-          className="flex-1"
-        >
-          {inPane ? null : (
-            <Stack.Screen options={{ title, headerShown: false }} />
-          )}
-          <Animated.View
-            style={aboveKeyboard}
+      <MentionableContext.Provider value={mentionable}>
+        <Screen>
+          <SideSafe
+            edges={inPane ? [] : ["left", "right"]}
+            mode="margin"
             className="flex-1"
-            onLayout={(event) => setWidth(event.nativeEvent.layout.width)}
           >
-            <View className="flex-1">
-              <DrawnContext.Provider value={drawnSetting}>
-                <FlatList
-                  className="flex-1"
-                  inverted
-                  data={shown}
-                  keyExtractor={(line) => line.id}
-                  renderItem={renderItem}
-                  {...hiding.scroll}
-                  keyboardDismissMode="interactive"
-                  keyboardShouldPersistTaps="handled"
-                  style={side ? { paddingHorizontal: side } : undefined}
-                  contentContainerClassName="grow justify-end gap-5 px-4 py-5"
-                  // The bottom of an inverted list: "Thinking" while a send that owes a reply waits for its Bot.
-                  ListHeaderComponent={
-                    sending?.owes && !working ? (
-                      <Text variant="caption" tone="muted">
-                        Thinking
-                      </Text>
-                    ) : undefined
-                  }
-                  // The top: room for the header, and the older lines are read once the person scrolls near it.
-                  ListFooterComponent={
-                    <View>
-                      <View style={{ height: headerHeight }} />
-                      {older.error ? (
-                        <Notice message="Couldn't load earlier messages." />
-                      ) : null}
-                    </View>
-                  }
-                  onEndReached={() => void loadOlder()}
-                  onEndReachedThreshold={0.5}
-                />
-              </DrawnContext.Provider>
-              {empty ? (
-                <View
-                  pointerEvents="none"
-                  className="absolute inset-0 items-center justify-center gap-4 px-10"
-                  style={{ paddingTop: headerHeight }}
-                >
-                  <Faces
-                    bots={bots}
-                    people={[...people].map(([id, name]) => ({ id, name }))}
-                    size={56}
-                  />
-                  <Text variant="title" className="text-center">
-                    {title}
-                  </Text>
-                  <Text tone="muted" className="text-center">
-                    {emptyLine(alone, bots[0]?.name)}
-                  </Text>
-                </View>
-              ) : null}
-            </View>
-            <KeyboardBar className="px-3 pt-1">
-              <View
-                className="gap-2"
-                style={
-                  side
-                    ? { width: "100%", maxWidth: READING, alignSelf: "center" }
-                    : undefined
-                }
-              >
-                <Notice
-                  message={
-                    error ||
-                    (attaching ? chatFiles.error : "") ||
-                    (lines.error instanceof Error ? lines.error.message : "") ||
-                    undefined
-                  }
-                />
-                <Waits
-                  waits={waits}
-                  me={me}
-                  names={names}
-                  onDecide={(id, decision) => void decide(id, decision)}
-                />
-                {typing ? (
-                  <Text
-                    variant="caption"
-                    tone="muted"
-                    accessibilityLiveRegion="polite"
-                    className="px-2"
-                  >
-                    {typing}
-                  </Text>
-                ) : null}
-                {choices.length ? (
-                  <MentionList
-                    choices={choices}
-                    bots={bots}
-                    // The design's head over the list, in the new design: a group's, Mention someone.
-                    {...(redesign ? { heading: mentionLabel("group") } : {})}
-                    onPick={(one) => {
-                      setText(withMention(text, one.name));
-                      setPicked((now) =>
-                        now.some((held) => held.id === one.id)
-                          ? now
-                          : [...now, one],
-                      );
-                    }}
-                  />
-                ) : null}
-                {driving !== "free" && driverBot ? (
-                  // While someone else drives, the bar stands in for the box; it never answers an approval.
-                  <DriverBar
-                    state={driving}
-                    bot={{
-                      id: driverBot.id,
-                      name: driverBot.name,
-                      avatarSeed: driverBot.seed,
-                      finish: driverBot.finish ?? null,
-                    }}
-                    onTakeOver={() => void takeOver()}
-                    onRefresh={readWhoDrives}
-                  />
-                ) : (
-                  <Composer
-                    value={text}
-                    onChangeText={(next) => {
-                      setText(next);
-                      if (next.trim()) sayTyping();
-                    }}
-                    onSend={() => void send()}
-                    placeholder={
-                      myQuestion
-                        ? "Answer the question, or start with @ to ask someone else"
-                        : alone && bots[0]
-                          ? `Message ${bots[0].name}`
-                          : "Message everyone, or @ a Bot"
-                    }
-                    onAttach={
-                      attaching
-                        ? (from) => void chatFiles.attach(from)
-                        : undefined
-                    }
-                    files={attaching ? chatFiles.files : undefined}
-                    onRemoveFile={attaching ? chatFiles.remove : undefined}
-                    disabled={!conversation.active}
-                    sending={Boolean(sending)}
-                  />
-                )}
-              </View>
-            </KeyboardBar>
-          </Animated.View>
-          <HidingHeader shown={hiding.shown} back={Boolean(back)}>
-            <SharedHeading
-              title={title}
-              bots={bots}
-              working={working}
-              onPress={() =>
-                router.push({
-                  pathname: "/conversation-people",
-                  params: { channelId },
-                })
-              }
-            />
-          </HidingHeader>
-          {here.length ? (
-            <View
-              pointerEvents="none"
-              className="absolute right-4"
-              style={{ top: headerHeight - 36 }}
-              accessible
-              accessibilityLabel={`Here now: ${listSaid(here.map((one) => one.name))}`}
+            {inPane ? null : (
+              <Stack.Screen options={{ title, headerShown: false }} />
+            )}
+            <Animated.View
+              style={aboveKeyboard}
+              className="flex-1"
+              onLayout={(event) => setWidth(event.nativeEvent.layout.width)}
             >
-              <View className="flex-row">
-                {here.slice(0, 3).map((one, index) => (
+              <View className="flex-1">
+                <DrawnContext.Provider value={drawnSetting}>
+                  <FlatList
+                    className="flex-1"
+                    inverted
+                    data={shown}
+                    keyExtractor={(line) => line.id}
+                    renderItem={renderItem}
+                    {...hiding.scroll}
+                    keyboardDismissMode="interactive"
+                    keyboardShouldPersistTaps="handled"
+                    style={side ? { paddingHorizontal: side } : undefined}
+                    contentContainerClassName="grow justify-end gap-5 px-4 py-5"
+                    // The bottom of an inverted list: "Thinking" while a send that owes a reply waits for its Bot.
+                    ListHeaderComponent={
+                      sending?.owes && !working ? (
+                        <Text variant="caption" tone="muted">
+                          Thinking
+                        </Text>
+                      ) : undefined
+                    }
+                    // The top: room for the header, and the older lines are read once the person scrolls near it.
+                    ListFooterComponent={
+                      <View>
+                        <View style={{ height: headerHeight }} />
+                        {older.error ? (
+                          <Notice message="Couldn't load earlier messages." />
+                        ) : null}
+                      </View>
+                    }
+                    onEndReached={() => void loadOlder()}
+                    onEndReachedThreshold={0.5}
+                  />
+                </DrawnContext.Provider>
+                {empty ? (
                   <View
-                    key={one.personId}
-                    className={index > 0 ? "-ml-2" : undefined}
+                    pointerEvents="none"
+                    className="absolute inset-0 items-center justify-center gap-4 px-10"
+                    style={{ paddingTop: headerHeight }}
                   >
-                    <PersonMark name={one.name} size={24} />
+                    <Faces
+                      bots={bots}
+                      people={[...people].map(([id, name]) => ({ id, name }))}
+                      size={56}
+                    />
+                    <Text variant="title" className="text-center">
+                      {title}
+                    </Text>
+                    <Text tone="muted" className="text-center">
+                      {emptyLine(alone, bots[0]?.name)}
+                    </Text>
                   </View>
-                ))}
+                ) : null}
               </View>
-            </View>
-          ) : null}
-        </SideSafe>
-      </Screen>
+              <KeyboardBar className="px-3 pt-1">
+                <View
+                  className="gap-2"
+                  style={
+                    side
+                      ? {
+                          width: "100%",
+                          maxWidth: READING,
+                          alignSelf: "center",
+                        }
+                      : undefined
+                  }
+                >
+                  <Notice
+                    message={
+                      error ||
+                      (attaching ? chatFiles.error : "") ||
+                      (lines.error instanceof Error
+                        ? lines.error.message
+                        : "") ||
+                      undefined
+                    }
+                  />
+                  <Waits
+                    waits={waits}
+                    me={me}
+                    names={names}
+                    onDecide={(id, decision) => void decide(id, decision)}
+                  />
+                  {typing ? (
+                    <Text
+                      variant="caption"
+                      tone="muted"
+                      accessibilityLiveRegion="polite"
+                      className="px-2"
+                    >
+                      {typing}
+                    </Text>
+                  ) : null}
+                  {choices.length ? (
+                    <MentionList
+                      choices={choices}
+                      bots={bots}
+                      // The design's head over the list, in the new design: a group's, Mention someone.
+                      {...(redesign ? { heading: mentionLabel("group") } : {})}
+                      onPick={(one) => {
+                        setText(withMention(text, one.name));
+                        setPicked((now) =>
+                          now.some((held) => held.id === one.id)
+                            ? now
+                            : [...now, one],
+                        );
+                      }}
+                    />
+                  ) : null}
+                  {driving !== "free" && driverBot ? (
+                    // While someone else drives, the bar stands in for the box; it never answers an approval.
+                    <DriverBar
+                      state={driving}
+                      bot={{
+                        id: driverBot.id,
+                        name: driverBot.name,
+                        avatarSeed: driverBot.seed,
+                        finish: driverBot.finish ?? null,
+                      }}
+                      onTakeOver={() => void takeOver()}
+                      onRefresh={readWhoDrives}
+                    />
+                  ) : (
+                    <Composer
+                      value={text}
+                      onChangeText={(next) => {
+                        setText(next);
+                        if (next.trim()) sayTyping();
+                      }}
+                      onSend={() => void send()}
+                      placeholder={
+                        myQuestion
+                          ? "Answer the question, or start with @ to ask someone else"
+                          : alone && bots[0]
+                            ? `Message ${bots[0].name}`
+                            : "Message everyone, or @ a Bot"
+                      }
+                      onAttach={
+                        attaching
+                          ? (from) => void chatFiles.attach(from)
+                          : undefined
+                      }
+                      files={attaching ? chatFiles.files : undefined}
+                      onRemoveFile={attaching ? chatFiles.remove : undefined}
+                      disabled={!conversation.active}
+                      sending={Boolean(sending)}
+                    />
+                  )}
+                </View>
+              </KeyboardBar>
+            </Animated.View>
+            <HidingHeader shown={hiding.shown} back={Boolean(back)}>
+              <SharedHeading
+                title={title}
+                bots={bots}
+                working={working}
+                onPress={() =>
+                  router.push({
+                    pathname: "/conversation-people",
+                    params: { channelId },
+                  })
+                }
+              />
+            </HidingHeader>
+            {here.length ? (
+              <View
+                pointerEvents="none"
+                className="absolute right-4"
+                style={{ top: headerHeight - 36 }}
+                accessible
+                accessibilityLabel={`Here now: ${listSaid(here.map((one) => one.name))}`}
+              >
+                <View className="flex-row">
+                  {here.slice(0, 3).map((one, index) => (
+                    <View
+                      key={one.personId}
+                      className={index > 0 ? "-ml-2" : undefined}
+                    >
+                      <PersonMark name={one.name} size={24} />
+                    </View>
+                  ))}
+                </View>
+              </View>
+            ) : null}
+          </SideSafe>
+        </Screen>
+      </MentionableContext.Provider>
     </NewDesign.Provider>
   );
 }
@@ -1243,7 +1271,13 @@ export function Waits({
               onDecide(approval.id, value === "allow" ? "allow" : "deny")
             }
           >
-            <ApprovalLines card={approvalCard(approval.action)} />
+            <View className="gap-2">
+              <ApprovalPictures
+                approvalId={approval.id}
+                pictures={approval.action.pictures}
+              />
+              <ApprovalLines card={approvalCard(approval.action)} />
+            </View>
           </DecisionCard>
         );
       })}

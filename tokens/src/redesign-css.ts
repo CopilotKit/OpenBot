@@ -166,6 +166,7 @@ export function redesignStylesheet() {
   --glass-base: var(--popover);
   --glass-light: transparent;
   --glass-edge: var(--border);
+  --glass-under-dock: black;
   --maker-face: var(--popover);
   --draft-edge: var(--border);
   --float-tint: var(--card);

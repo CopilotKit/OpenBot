@@ -1,11 +1,11 @@
 import { afterAll, beforeAll, describe, expect } from "bun:test";
-import { existsSync, mkdirSync, readFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { existsSync, mkdirSync } from "node:fs";
+import { join } from "node:path";
 import type { Browser, BrowserType, Page } from "playwright-core";
-import { compile } from "tailwindcss";
 import { browserBuild } from "./browser-bundle";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { marksPlugin } from "./marks-plugin";
+import { style } from "./page-style";
 import { test } from "./renderer-crash";
 
 /**
@@ -71,40 +71,6 @@ function packageDir(name: string): string {
   return dir;
 }
 
-/** Where `@import "<package>[/<file>]"` lands, by the package's `style` export as Vite reads it. */
-function packageStylesheet(id: string): string {
-  const parts = id.split("/");
-  const name = id.startsWith("@") ? parts.slice(0, 2).join("/") : parts[0];
-  const dir = packageDir(name);
-  const pkg = JSON.parse(readFileSync(join(dir, "package.json"), "utf8"));
-  const subpath = `.${id.slice(name.length)}`;
-  const entry = pkg.exports?.[subpath];
-  const file =
-    typeof entry === "string"
-      ? entry
-      : (entry?.style ?? entry?.default ?? pkg.main ?? "index.css");
-  return join(dir, file);
-}
-
-/** The app's stylesheet, built by Tailwind for these classes, as the app's build does. */
-async function stylesheet(classes: string[]): Promise<string> {
-  const tailwind = dirname(Bun.resolveSync("tailwindcss/package.json", APP));
-  const entry = join(APP, "src", "styles.css");
-  const compiler = await compile(readFileSync(entry, "utf8"), {
-    base: dirname(entry),
-    loadStylesheet: async (id, base) => {
-      const path =
-        id === "tailwindcss"
-          ? join(tailwind, "index.css")
-          : id.startsWith(".")
-            ? join(base, id)
-            : packageStylesheet(id);
-      return { path, base: dirname(path), content: readFileSync(path, "utf8") };
-    },
-  });
-  return compiler.build(classes);
-}
-
 const browsers = new Map<string, Browser>();
 let script: string;
 
@@ -130,6 +96,7 @@ async function open(
   engine: string,
   theme: (typeof THEMES)[number],
   window: { width: number; height: number },
+  scene: "answered" | "failed" = "answered",
 ): Promise<Page> {
   const browser = browsers.get(engine);
   if (!browser) throw new Error(`no ${engine}`);
@@ -156,12 +123,14 @@ async function open(
       body: `<!doctype html><html lang="en" class="${theme}" style="color-scheme: ${theme}" data-redesign=""><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"></head><body><div id="root"></div><script type="module" src="/screens.js"></script></body></html>`,
     });
   });
-  await page.goto(`${ORIGIN}/`);
+  await page.goto(`${ORIGIN}/${scene === "failed" ? "?scene=failed" : ""}`);
   await page.getByRole("group", { name: "Sent by Ledger" }).waitFor();
   await page
     .getByRole("link", { name: "Found by a proactive check" })
     .waitFor();
-  await page.getByText("Nothing else in the document").waitFor();
+  if (scene === "failed")
+    await page.getByRole("button", { name: "Try again" }).waitFor();
+  else await page.getByText("Nothing else in the document").waitFor();
   await style(page);
   await page.evaluate(() => document.fonts.ready);
   await still(page);
@@ -181,16 +150,6 @@ async function still(page: Page) {
             Number.POSITIVE_INFINITY,
       ),
   );
-}
-
-/** Styles every class the page draws. */
-async function style(page: Page) {
-  const classes = await page.evaluate(() =>
-    [...document.querySelectorAll("[class]")].flatMap((element) => [
-      ...element.classList,
-    ]),
-  );
-  await page.addStyleTag({ content: await stylesheet([...new Set(classes)]) });
 }
 
 async function shoot(page: Page, name: string) {
@@ -266,3 +225,67 @@ describe.skipIf(!asked)("a worked finding's subthread", () => {
           }
         }, 90_000);
 });
+
+/*
+ * FOUND ON STAGING (1.5, E2E 277): a finding's subthread whose turn never named the finding opened as
+ * an empty new subthread with the Bot's starter. Headed by the finding from its task's link, and a turn
+ * that couldn't finish says so under it with Try again, inside the column at every width.
+ */
+describe.skipIf(!asked)(
+  "a finding's subthread whose turn couldn't finish",
+  () => {
+    for (const engine of engines)
+      for (const theme of THEMES)
+        for (const window of WINDOWS)
+          test(`opens on the finding, then says it couldn't finish with Try again, in ${engine}, ${theme}, ${window.width}px`, async () => {
+            const page = await open(engine, theme, window, "failed");
+            try {
+              await shoot(
+                page,
+                `finding-subthread-failed-${engine}-${theme}-${window.width}`,
+              );
+              const drawn = await page.evaluate(() => {
+                const box = (element: Element | null) =>
+                  element?.getBoundingClientRect() ?? new DOMRect();
+                const words = document.querySelector(
+                  '[data-slot="finding-words"]',
+                );
+                const by = document.querySelector('[data-slot="sent-by"]');
+                const failed = document.querySelector(
+                  '[data-slot="finding-turn-failed"]',
+                );
+                const again = failed?.querySelector("button") ?? null;
+                return {
+                  starter: document.querySelector(
+                    '[data-slot="subthread-first-view"]',
+                  ),
+                  found: Boolean(
+                    document.querySelector(
+                      '[data-slot="finding-context-line"] a',
+                    ),
+                  ),
+                  failedAfterAsk: box(failed).top >= box(by).bottom,
+                  gap: Math.round(box(failed).top - box(by).bottom),
+                  sameColumn:
+                    Math.abs(box(failed).left - box(words).left) <= 1 &&
+                    Math.abs(box(failed).right - box(words).right) <= 1,
+                  inside:
+                    box(failed).left >= 0 &&
+                    box(failed).right <= innerWidth &&
+                    box(again).right <= innerWidth,
+                  again: again?.textContent,
+                };
+              });
+              expect(drawn.starter).toBeNull();
+              expect(drawn.found).toBe(true);
+              expect(drawn.failedAfterAsk).toBe(true);
+              expect(drawn.gap).toBe(24);
+              expect(drawn.sameColumn).toBe(true);
+              expect(drawn.inside).toBe(true);
+              expect(drawn.again).toBe("Try again");
+            } finally {
+              await page.close();
+            }
+          }, 90_000);
+  },
+);

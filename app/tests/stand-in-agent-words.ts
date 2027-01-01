@@ -11,7 +11,8 @@ export const ASKED = "Plan a weekend trip budget I can change.";
 /** What the Bot says under the budget it drew. */
 export const DRAWN_SAID = "Here's a budget you can change, in the canvas.";
 /** What the Bot says once it made the artifact. */
-export const MADE_SAID = "It's an artifact now, so you can keep it and share it.";
+export const MADE_SAID =
+  "It's an artifact now, so you can keep it and share it.";
 
 /** The budget's heading: the canvas's title, and the artifact's. */
 export const BUDGET_TITLE = "Weekend trip budget";

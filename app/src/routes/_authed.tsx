@@ -8,7 +8,10 @@ import {
   redirect,
 } from "@tanstack/react-router";
 import type { ReactNode } from "react";
+import { useRedesign } from "@/lib/deployment/queries";
+import { markRedesign, RedesignRoot } from "@/lib/deployment/redesign-root";
 import { LastConversationProvider } from "@/lib/sections";
+import { redesignOffered } from "@/routes/_authed/_app/-redesign-old-address";
 import { BotLookProvider } from "../components/agents/bot-look";
 import { AppOpenedReport } from "../components/auth/app-opened";
 import { BeingDeletedGate } from "../components/auth/being-deleted-page";
@@ -72,8 +75,8 @@ import {
 } from "../lib/embed/session";
 import { ReportedErrorComponent } from "../lib/error-reporting";
 import { AppHotkeys } from "../lib/hotkeys/app-hotkeys";
-import { standingInWhileLoadingAgain } from "../lib/load-again";
 import { firstBillingAnswer } from "../lib/licence/billing";
+import { standingInWhileLoadingAgain } from "../lib/load-again";
 import { PickerModeAccountSync } from "../lib/models/picker-mode-account-sync";
 import { onboardingDestination } from "../lib/onboarding/destination";
 import {
@@ -95,8 +98,6 @@ import {
   noteSupportEntry,
   supportSessionMemory,
 } from "../lib/support-access/session-memory";
-import { RedesignRoot } from "@/lib/deployment/redesign-root";
-import { redesignOffered } from "@/routes/_authed/_app/-redesign-old-address";
 import { SkinAccountSync } from "../skins/account-sync";
 import { useSkinId } from "../skins/store";
 import { skinBotLook } from "../skins/types";
@@ -370,14 +371,10 @@ async function guard({ context, location, preload }: GuardArgs) {
       ? aiConnectionRequired(context.queryClient)
       : null;
   const toolNames = learnShortenedToolNames(context.queryClient);
+  // Which design to draw: never rejects (closed when unsure), so it needs no handler of its own.
+  const design = redesignOffered(context.queryClient);
   // The visit's to wait for: a hover draws nothing.
   const billing = preload ? null : firstBillingAnswer(context.queryClient);
-  /*
-   * Which design the person is offered, asked with the rest and waited for last, so the first page
-   * is drawn in its own design from the start and never built again in the other (`useRedesignAnswer`).
-   * It never fails: a failed read is no.
-   */
-  const design = redesignOffered(context.queryClient);
   terms.catch(() => undefined);
   ai?.catch(() => undefined);
   toolNames.catch(() => undefined);
@@ -448,7 +445,22 @@ async function guard({ context, location, preload }: GuardArgs) {
   }
   // Before any conversation is drawn, so a long-named action's step never shows its cut name.
   await toolNames;
-  await design;
+  /*
+   * THE DESIGN IS KNOWN BEFORE ANY PAGE IS DRAWN. Seen on staging: every page only the new design
+   * has (Every Bot, Account access, Billing, a member's page, Usage's tokens...) opened from a link
+   * or a reload landed on General. The page asked "is the new design drawn?" as it first drew, and
+   * both answers to that were still "no": the server's (`useRedesign`, false while its read is on
+   * its way) and the mark on `<html>` (`useRedesignDrawn`), which RedesignRoot and the frame put on
+   * only in an effect, after the page under them had drawn and sent itself elsewhere. A link within
+   * the app never saw it, as the mark was already on.
+   *
+   * So, as the router's own guides do for auth and flags (decide in the layout route's
+   * `beforeLoad`, with the data in the cache, never in a component that draws first): the answer is
+   * read here, beside the gates' other questions, and the mark is put on before the first page is
+   * drawn. Every page under here then draws with the design known, whichever way it asks. A hover
+   * reads it too, into the cache, and marks nothing. Taking the mark off stays RedesignRoot's.
+   */
+  if ((await design) && !preload) markRedesign(true);
   /*
    * Only somebody who got past every check into the app is remembered, so the next visit may draw the frame while
    * they run. Onboarding and the terms are let through while the gates still hold, and are drawn without the
@@ -581,10 +593,16 @@ function AuthedApp() {
   );
 }
 
-/** Bots are drawn the way the active skin asks for, on every authed page and in every dialog over one. */
+/**
+ * Bots are drawn the way the active skin asks for, on every authed page and in every dialog over one.
+ * In the new design a Bot is its one orb, in the finish it saved, in every skin: a skin is a variant
+ * of the new design's frame, and a Bot drawn as a face in one place and an orb in the next is two
+ * Bots to the person.
+ */
 function SkinBotLook({ children }: { children: ReactNode }) {
+  const skinLook = skinBotLook(useSkinId());
   return (
-    <BotLookProvider value={skinBotLook(useSkinId())}>
+    <BotLookProvider value={useRedesign() ? "orb" : skinLook}>
       {children}
     </BotLookProvider>
   );

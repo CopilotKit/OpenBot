@@ -40,12 +40,14 @@ import { WatchedQueryClient } from "./watched-query-client";
  * `generative-ui-surface` activity the runtime streams for it, or the activity alone, as a stock
  * agent that writes its own surfaces sends it. A `{ "gate": true }` entry holds the turn there until
  * the test calls `window.__go()`, so a surface can be looked at half drawn. Every run's input is kept
- * in `window.__inputs`, to read what the agent was offered.
+ * in `window.__inputs`, to read what the agent was offered. A `{ "together": [...] }` entry hands its
+ * events over in one go, with no frame between them, as one read of a real stream does.
  *
  * `window.__ask(text)` sends the person's message and runs the Bot through CopilotKit, as the
  * conversation screen does. `window.__messages()` is the conversation as the agent holds it; a page
  * opened with `window.__seed` set (an init script) starts from those messages, as a reloaded
- * conversation starts from its stored history.
+ * conversation starts from its stored history. `window.__older(messages)` puts an older page in front
+ * of what the agent holds, as the screen does when the person scrolls back to the top.
  *
  * `?theme=dark` draws it in the dark theme.
  *
@@ -54,9 +56,17 @@ import { WatchedQueryClient } from "./watched-query-client";
  * - `?lag=<ms>`: the screen's own state says the Bot is working, and that it stopped, this long after
  *   it did. A busy screen renders late, and a stock agent's first surface comes 15ms into its run.
  * - `?carried`: the screen holds the conversation as history being replayed, nothing live, until
- *   `window.__carry()`, as a join does until it finds the Bot still answering in it.
+ *   `window.__carry()`, as a join does until it finds the Bot still answering in it. Its asks count
+ *   as sent elsewhere.
+ *
+ * `?pending`: a run of the Bot is going from the moment the page opens, and never ends, not sent from
+ * the page: as a question the Bot asked still waits, or a turn left running on an earlier visit, a
+ * routine's or another person's goes on.
  */
-type Entry = Record<string, unknown> | { gate: true };
+type Entry =
+  | Record<string, unknown>
+  | { gate: true }
+  | { together: Record<string, unknown>[] };
 type Page = Window & {
   __turns: Entry[][];
   __inputs: RunAgentInput[];
@@ -66,6 +76,7 @@ type Page = Window & {
   __seed?: Message[];
   __running: () => boolean;
   __carry: () => void;
+  __older: (messages: Message[]) => void;
 };
 const page = window as unknown as Page;
 setCurrentOrganization("default");
@@ -75,6 +86,7 @@ page.__inputs = [];
 const THREAD = "thread-canvas";
 const query = new URLSearchParams(location.search);
 const LAG = Number(query.get("lag") ?? 0);
+const PENDING = query.has("pending");
 
 if (query.get("theme") === "dark") {
   document.documentElement.classList.add("dark");
@@ -100,6 +112,13 @@ class StockBot extends AbstractAgent {
             });
             continue;
           }
+          if ("together" in entry && Array.isArray(entry.together)) {
+            // One read of the stream hands over every event in it at once, with no frame between.
+            await new Promise((resolve) => setTimeout(resolve, 15));
+            for (const event of entry.together as Record<string, unknown>[])
+              subscriber.next(event as unknown as BaseEvent);
+            continue;
+          }
           // A stream arrives in pieces: give the page a frame between events.
           await new Promise((resolve) => setTimeout(resolve, 15));
           subscriber.next(entry as unknown as BaseEvent);
@@ -119,6 +138,11 @@ const bot = new StockBot({
   threadId: THREAD,
   initialMessages: page.__seed ?? [],
 });
+// A run of the Bot's already going as the page opens, not sent from it: held open for good.
+if (PENDING) {
+  page.__turns.push([{ gate: true }]);
+  void bot.runAgent();
+}
 page.__messages = () => JSON.parse(JSON.stringify(bot.messages));
 page.__running = () => bot.isRunning;
 
@@ -131,10 +155,13 @@ function Conversation() {
   const [messages, setMessages] = useState<Message[]>(() => [...bot.messages]);
   const [busy, setBusy] = useState(false);
   const [open, setOpen] = useState(false);
-  // `replaying` as of now, as the conversation screen keeps it, for the canvas to ask at any moment.
+  // `replaying` as of now, as the conversation screen keeps it.
   const replaying = useRef(query.has("carried"));
   const [, setReplaying] = useState(replaying.current);
-  const live = useCallback(() => bot.isRunning && !replaying.current, []);
+  // The person's messages sent from this page, as the conversation screen keeps them. A carried
+  // conversation's turn was sent elsewhere: the join finds it going.
+  const sentHere = useRef(new Set<string>());
+  const sent = useCallback(() => sentHere.current, []);
   useEffect(() => {
     const working = (now: boolean) => {
       if (LAG > 0) setTimeout(() => setBusy(now), LAG);
@@ -149,12 +176,17 @@ function Conversation() {
       replaying.current = false;
       setReplaying(false);
     };
+    // An older page read as the person scrolls back, put in front of what the agent holds, as the
+    // conversation screen's `loadOlder` does.
+    page.__older = (older: Message[]) => {
+      bot.setMessages([...older, ...bot.messages]);
+      setMessages([...bot.messages]);
+    };
     page.__ask = async (text: string) => {
-      bot.addMessage({
-        id: `asked-${Date.now()}`,
-        role: "user",
-        content: text,
-      });
+      // Counted, not timed: the test pins the page's clock.
+      const id = `asked-${bot.messages.length}`;
+      if (!query.has("carried")) sentHere.current.add(id);
+      bot.addMessage({ id, role: "user", content: text });
       setMessages([...bot.messages]);
       await copilotkit.runAgent({ agent: bot });
     };
@@ -165,8 +197,8 @@ function Conversation() {
     <CanvasContext.Provider value={canvas}>
       <CanvasHost
         agentId="bot"
-        live={live}
         messages={messages}
+        sent={sent}
         onOpen={canvas.open}
         threadId={THREAD}
       />

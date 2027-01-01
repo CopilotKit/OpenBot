@@ -39,10 +39,7 @@ import {
   agentQueryOptions,
 } from "@/lib/agents/queries";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
-import {
-  takesNoModelChoice,
-  useBotTakesModelChoice,
-} from "@/lib/bot-agents/queries";
+import { takesNoModelChoice } from "@/lib/bot-agents/queries";
 import { fallbackBot, useStartChannel } from "@/lib/channels/start";
 import { useStartedFrom } from "@/lib/channels/started-from";
 import { useListedBots } from "@/lib/chief-of-staff/coordinator";
@@ -56,11 +53,8 @@ import {
   failureSaid,
   loadFailure,
 } from "@/lib/load-failure";
-import {
-  useDraftModel,
-  usePickedBotModel,
-  usePickerCatalogue,
-} from "@/lib/models/run-model";
+import { useBoxModelControl } from "@/lib/models/model-control";
+import { useDraftModel, usePickedBotModel } from "@/lib/models/run-model";
 import { findBotOrganization } from "@/lib/organizations/link-organization";
 import {
   useAnyBotSkillCommands,
@@ -352,11 +346,7 @@ function NewConversation({ composition }: { composition: string }) {
    * A model can be picked before the first message when the conversation is with one Bot that runs
    * on OpenBot's own model. The pick is saved with the conversation, before the message runs.
    */
-  const takesModel = useBotTakesModelChoice(
-    !group && selected.length === 1 ? selected[0] : undefined,
-  );
-  // Not a Bot that hands work out: it answers on its own model.
-  const pickable = !group && selected.length === 1 && takesModel;
+  const single = !group && selected.length === 1 ? selected[0] : undefined;
   /*
    * Nobody in To: is home's composer, and so is its model picker: it starts on the catalogue's
    * default, and the pick is saved with the default Bot's conversation, or says that Bot
@@ -368,11 +358,17 @@ function NewConversation({ composition }: { composition: string }) {
     openBotPicks && mentioned
       ? profiles?.find((profile) => profile.id === mentioned)
       : undefined;
-  // The chosen Bot's list: only the models it allows, where Bot Admin narrows it.
-  const models = usePickerCatalogue(
-    { botId: pickable ? selected[0]?.id : mentionedBot?.id },
-    pickable || openBotPicks,
+  /*
+   * The one rule every box shares (`useBoxModelControl`), on the chosen Bot's list: only the models
+   * it allows, where Bot Admin narrows it. Nobody in To: takes the pick until the Bot is known.
+   */
+  const modelControl = useBoxModelControl(
+    openBotPicks ? (mentionedBot ?? null) : single,
+    { botId: openBotPicks ? mentionedBot?.id : single?.id },
   );
+  const models = modelControl.models;
+  // A Bot that picks is sent the pick: not one that hands work out, which answers on its own model.
+  const pickable = !openBotPicks && modelControl.taking === "pick";
   const draftModel = useDraftModel(
     pickable ? models.data : undefined,
     pickable ? selected[0]?.defaultModel : undefined,
@@ -689,12 +685,9 @@ function NewConversation({ composition }: { composition: string }) {
             <>
               {openBotPicks ? (
                 <ModelPicker
-                  // A Bot connected from outside OpenBot picks its own model: nothing to pick here.
-                  catalogue={
-                    mentionedBot?.runsOnOpenBotModel === false
-                      ? undefined
-                      : models.data
-                  }
+                  // None for a Bot on a model of its own; Auto alone for one that hands work out.
+                  autoOnly={modelControl.autoOnly}
+                  catalogue={modelControl.catalogue}
                   defaultModel={pickedBotModel.defaultModel}
                   defaultPick={pickedBotModel.defaultPick}
                   disabled={!fallback}
@@ -703,7 +696,8 @@ function NewConversation({ composition }: { composition: string }) {
                 />
               ) : (
                 <ModelPicker
-                  catalogue={pickable ? models.data : undefined}
+                  autoOnly={modelControl.autoOnly}
+                  catalogue={modelControl.catalogue}
                   defaultModel={draftModel.defaultModel}
                   defaultPick={draftModel.defaultPick}
                   onChange={draftModel.choose}

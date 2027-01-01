@@ -1,6 +1,6 @@
 import {
-  AGUIMock,
   type AGUIEvent,
+  AGUIMock,
   type AGUIRunAgentInput,
   extractAGUILastUserMessage,
 } from "@copilotkit/aimock";

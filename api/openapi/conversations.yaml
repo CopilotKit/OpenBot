@@ -624,10 +624,18 @@ paths:
             the main chats themselves and the conversations whose only Bot is
             the caller's built-in checks across Bots (getChiefOfStaff), unless
             they are shared. Goes with botId, archived, driver, unread,
-            needsInput, pinned and shared; a server that has it refuses it with
-            q or subthreadsOf. The first page of it carries driverCounts.
+            needsInput, pinned and shared, and is refused with subthreadsOf.
+            The first page of it without q carries driverCounts. With q it is
+            a search of everything the new design's sidebar lists: that list
+            and the caller's main chats, which the sidebar lists above each
+            Bot's subthreads (main true). A conversation is matched by what the
+            sidebar calls it (its name, else the person's first words; a main
+            chat by neither, since the sidebar calls it by its Bot), its first
+            words and the last thing said, and order title-first puts first
+            those whose sidebar title holds q. A server older than subthreadSearch refuses it with q.
             Absent or false, the list is as before. A client sends it only
-            where getDeployment says subthreadList.
+            where getDeployment says subthreadList, and with q only where it
+            says subthreadSearch.
           schema:
             type: boolean
         - name: archived
@@ -661,6 +669,20 @@ paths:
             they narrow the rest. Read only without q and subthreadsOf. Absent
             or false, the list is as before. A client sends it only where
             getDeployment says mainConversations.
+          schema:
+            type: boolean
+        - name: mainChats
+          in: query
+          description: >-
+            true, with subthreads and without q, to list the caller's main
+            chats too (main true): everything the new design's sidebar lists,
+            the set its search reads, as a Bot's Activity lists it with botId.
+            archived, driver and the traits narrow them as they narrow the
+            rest; the first page's driverCounts still count the list of
+            subthreads alone. Read only with subthreads; a search with
+            subthreads already holds them. Absent or false, the list is as
+            before. A client sends it only where getDeployment says
+            subthreadSearch.
           schema:
             type: boolean
         - name: unread
@@ -5116,8 +5138,11 @@ components:
       type: string
       description: >-
         For a subthread: the main chat it was started from, or that its Bot
-        handed the work out from. Absent for a conversation that is no
-        subthread.
+        handed the work out from. For the work on a finding (Work on it, a
+        check-in's task), and for a routine's own conversation (the one made
+        with the routine, or one it begins as it runs), the caller's main chat
+        with that Bot, once they have one. Absent for a conversation that is
+        no subthread.
     ConversationDriverFilter:
       type: string
       enum: [person, bot]

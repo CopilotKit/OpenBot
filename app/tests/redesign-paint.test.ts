@@ -1,12 +1,11 @@
 import { afterAll, describe, expect } from "bun:test";
-import { existsSync, readFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
 import { FINISHES, finishNamed } from "@openbot/tokens/finishes";
 import type { Browser, Page } from "playwright-core";
-import { compile } from "tailwindcss";
 import { buttonVariants } from "@/components/ui/button";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
+import { stylesheet } from "./page-style";
 import { setDefaultTimeout, test } from "./renderer-crash";
 
 // Each test starts a browser: 30 s, the least a browser test is given.
@@ -38,8 +37,6 @@ const engines = (process.env.OPENBOT_APP_ENGINES ?? "chromium")
   | "chromium"
   | "webkit"
 )[];
-
-const APP = join(import.meta.dir, "..");
 const ORIGIN = "http://openbot.test";
 const THEMES = ["light", "dark"] as const;
 type Theme = (typeof THEMES)[number];
@@ -47,43 +44,6 @@ type Theme = (typeof THEMES)[number];
 type Mode = "today" | "redesign" | SkinId | `today-${SkinId}`;
 const SKINS = ["openduet", "opendots", "openfuse"] as const;
 type SkinId = (typeof SKINS)[number];
-
-/** Where `@import "<package>[/<file>]"` lands, by the package's `style` export as Vite reads it. */
-function packageStylesheet(id: string): string {
-  const parts = id.split("/");
-  const name = id.startsWith("@") ? parts.slice(0, 2).join("/") : parts[0];
-  const dir = [
-    join(APP, "node_modules", name as string),
-    join(APP, "..", "node_modules", name as string),
-  ].find(existsSync);
-  if (!dir) throw new Error(`no package ${name}`);
-  const pkg = JSON.parse(readFileSync(join(dir, "package.json"), "utf8"));
-  const entry = pkg.exports?.[`.${id.slice((name as string).length)}`];
-  const file =
-    typeof entry === "string"
-      ? entry
-      : (entry?.style ?? entry?.default ?? pkg.main ?? "index.css");
-  return join(dir, file);
-}
-
-/** The app's stylesheet, built by Tailwind for these classes. */
-async function stylesheet(classes: string[]): Promise<string> {
-  const tailwind = dirname(Bun.resolveSync("tailwindcss/package.json", APP));
-  const entry = join(APP, "src", "styles.css");
-  const compiler = await compile(readFileSync(entry, "utf8"), {
-    base: dirname(entry),
-    loadStylesheet: async (id, base) => {
-      const path =
-        id === "tailwindcss"
-          ? join(tailwind, "index.css")
-          : id.startsWith(".")
-            ? join(base, id)
-            : packageStylesheet(id);
-      return { path, base: dirname(path), content: readFileSync(path, "utf8") };
-    },
-  });
-  return compiler.build(classes);
-}
 
 const PLAIN = buttonVariants();
 const ALLOW = buttonVariants({ variant: "bot" });

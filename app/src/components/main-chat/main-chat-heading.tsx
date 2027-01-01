@@ -4,7 +4,7 @@ import { BotOrb } from "@/components/agents/bot-orb";
 import {
   BOT_SETTINGS_PANEL,
   openBotSettings,
-} from "@/components/bot-settings/bot-settings-panel";
+} from "@/components/bot-settings/open-bot-settings";
 import {
   IconArrowLeft,
   IconArrowRight,
@@ -59,7 +59,8 @@ export function MainChatHeading({
             size={21}
           />
         </span>
-        <span className="min-w-0 truncate">
+        {/* On a narrow phone it may take two lines before it is cut (conversation-head.css). */}
+        <span className="min-w-0 truncate" data-slot="main-chat-bot-name">
           <bdi>{bot.name}</bdi>
         </span>
         <IconChevronDown aria-hidden className="size-3.5 shrink-0 text-soft" />
@@ -187,7 +188,12 @@ export function SubthreadHeading({
         id="pageHeading"
         tabIndex={-1}
       >
-        <span className="block truncate" title={title}>
+        {/* On a phone it may take two lines before it is cut (conversation-head.css). */}
+        <span
+          className="block truncate"
+          data-slot="subthread-title"
+          title={title}
+        >
           {title}
         </span>
       </h1>
