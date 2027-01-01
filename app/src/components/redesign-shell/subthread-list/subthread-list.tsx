@@ -43,10 +43,7 @@ import { mayDeleteConversation } from "@/lib/channels/delete";
 import { opensAsGroup } from "@/lib/channels/kind";
 import { maySubthreadMove } from "@/lib/channels/move";
 import { channelQueryOptions } from "@/lib/channels/queries";
-import {
-  setChannelArchivedMutationOptions,
-  setChannelPinnedMutationOptions,
-} from "@/lib/channels/mutations";
+import { setChannelPinnedMutationOptions } from "@/lib/channels/mutations";
 import { isUnread, mentionCount } from "@/lib/channels/unread";
 import { useChangesConversationBots } from "@/lib/deployment/queries";
 import {
