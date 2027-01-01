@@ -17,6 +17,7 @@ import {
   seedMessage,
   stashFirstMessage,
 } from "@/components/channels/transcript-messages";
+import { toast } from "@/components/ui/toast";
 import { newConversationBot } from "@/lib/agents/default-agent";
 import type { AgentProfile } from "@/lib/agents/queries";
 import { setConversationSkip } from "@/lib/approvals";
@@ -379,6 +380,25 @@ export function failedStart(queryClient: QueryClient, messageId: string) {
   };
 }
 
+/** Whether a pick asks for a model or an effort of its own. */
+function pickSays(pick: ConversationModelInput | null | undefined): boolean {
+  return pick != null && (pick.model !== null || pick.effort !== null);
+}
+
+/**
+ * Said when a first message's run went with an earlier try, before a model or approvals were picked.
+ * Its try again sends that first try's body under its key (`startTry`), which the server may have
+ * started already: the picks are saved for the conversation, and apply from the next message.
+ */
+function sayFirstRunWithoutPicks() {
+  toast.add({
+    id: "first-run-without-picks",
+    type: "info",
+    title:
+      "Your first message was already on its way, so its answer doesn't use what you picked since. Your next messages do.",
+  });
+}
+
 /**
  * Start a channel from a just-submitted first message, then navigate there.
  *
@@ -485,9 +505,11 @@ export function useStartChannel(
       )?.firstRunInCreate === true &&
       files.length === 0 &&
       skipApprovals === null &&
-      !(pick && (pick.model !== null || pick.effort !== null));
+      !pickSays(pick);
     /** The first message's id, once its run started with the conversation. */
     let firstId: string | undefined;
+    /** The first run went, with an earlier try, without a model or approvals picked since. */
+    let ranWithoutPicks = false;
     let threadId = "";
     /*
      * What the first run is offered is read about its Bot while the conversation is made, not after:
@@ -507,9 +529,18 @@ export function useStartChannel(
       pick: pick ?? null,
       create: async () => {
         const id = attempt.messageId;
-        // A run that can't be built goes as before: the screen sends its own.
-        const first =
-          withRun && source
+        /*
+         * Whether the first run goes with it is decided once, by the first try, and every try again
+         * sends that same body under its key (`startTry`): with the run, or without it. A run that
+         * can't be built goes as before: the screen sends its own.
+         */
+        // Decided by an earlier try: the same again. Else decided now, and kept for every try after.
+        const decided = attempt.decided<
+          Awaited<ReturnType<typeof firstRunFor>> | undefined
+        >();
+        const first = decided
+          ? decided.value
+          : withRun && source
             ? await attempt.body(() =>
                 firstRunFor(
                   source,
@@ -518,7 +549,11 @@ export function useStartChannel(
                   firstTaskRun,
                 ).catch(() => undefined),
               )
-            : undefined;
+            : attempt.decide(undefined);
+        // A model or approvals picked since the first try, which its run went without: saved for the
+        // conversation as it opens, and said.
+        if (first && !withRun && (pickSays(pick) || skipApprovals !== null))
+          ranWithoutPicks = true;
         const { firstRun, ...channel } = await createChannel
           .mutateAsync({
             agentIds: [agentId],
@@ -559,6 +594,7 @@ export function useStartChannel(
       },
       open: async (channelId) => {
         attempt.done();
+        if (ranWithoutPicks) sayFirstRunWithoutPicks();
         // Kept with its conversation from here until the server has it (`kept-first-message.ts`),
         // so the box it was typed in lets it go.
         stashFirstMessage(channelId, text, attachments, firstId, firstTaskRun);

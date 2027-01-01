@@ -2,6 +2,7 @@ import {
   afterAll,
   afterEach,
   beforeAll,
+  beforeEach,
   expect,
   setDefaultTimeout,
   test,
@@ -19,7 +20,9 @@ import {
 import { cleanup, render, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { type AgentProfile, agentKeys } from "@/lib/agents/queries";
+import { authKeys } from "@/lib/auth/queries";
 import { takeFailedStart } from "@/lib/channels/pending-start";
+import { queryClient as appQueryClient } from "@/query-client";
 import { Route as HomeRoute } from "@/routes/_authed/_app/index";
 import { CONVERSATIONS_PATH, problem } from "./conversations-api";
 import { drawHomeWithoutSidebarToggle } from "./home-fallback-routing.fixture";
@@ -49,6 +52,11 @@ beforeAll(() => {
 });
 
 const originalFetch = global.fetch;
+
+// Signed in, as Home always is: a start's try is kept for the person (start-try.ts).
+beforeEach(() => {
+  appQueryClient.setQueryData(authKeys.currentUser(), { id: "sam" });
+});
 
 afterEach(() => {
   global.fetch = originalFetch;

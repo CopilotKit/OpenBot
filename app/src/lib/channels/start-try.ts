@@ -1,7 +1,9 @@
 import { sessionStore } from "@openbot/shared/browser-storage";
+import { personalKey } from "@/components/channels/composer/saved-draft";
 import { idempotencyKey } from "@/lib/api/request";
 import { ClientError } from "@/lib/client";
 import { newId } from "@/lib/new-id";
+import { keptByThePage } from "@/lib/page-memory";
 
 /**
  * A FIRST MESSAGE'S TRY AGAIN MAKES ITS CONVERSATION ONCE.
@@ -28,6 +30,21 @@ import { newId } from "@/lib/new-id";
  * second conversation with the same first message. So the try is kept in the tab's session storage as
  * well as here, and read back after a reload: the same Send goes under the same key with the same body,
  * and opens the conversation the first try made.
+ *
+ * SOMEBODY'S, AND ONLY THEIRS. A try holds the person's words and the body of the run it sent, with
+ * its context. So it is kept under the person and the organization (`personalKey`, as a draft is), in
+ * the tab and in memory alike, and never kept while either is unknown. Kept under the box alone, the
+ * next person signed in on the tab read the last one's words and body back for as long as the try was
+ * kept, and the same words to the same Bot went with the first person's body.
+ *
+ * THE SAME KEY NEVER GOES WITH ANOTHER BODY. The body depends on more than what the try is of: a
+ * model or approvals picked since, or a reload before the deployment's capabilities are read, change
+ * whether the first run goes with it. Built again, it went under the first key with a different body;
+ * the server refused that (409 IDEMPOTENCY_KEY_CONFLICT), the refusal let the try go, and the next
+ * press made a second conversation. So the body is built once, with or without a run, and every try
+ * again sends that one (`body`). A pick or approvals chosen since are still saved for the conversation
+ * as it opens, as any start saves them; where the first run already went without them, the start says
+ * so (`ranWithoutPicks` in start.ts).
  */
 type Try = {
   /** What was sent: the same again is the same try. */
@@ -41,7 +58,9 @@ type Try = {
   readonly at: number;
 };
 
+/** The tries this page keeps, by where each is kept (`whereKept`): the person's, the organization's, the box's. */
 const tries = new Map<string, Try>();
+keptByThePage(() => tries.clear());
 
 /**
  * How long a try kept in the tab is read back after a reload. The reload it is kept for comes right
@@ -49,11 +68,12 @@ const tries = new Map<string, Try>();
  */
 const KEPT_FOR_MS = 15 * 60_000;
 
-const storageKey = (box: string) => `openbot:start-try:${box}`;
+/** Where a box's try is kept: under the person and the organization, or nowhere while either is unknown. */
+const whereKept = (box: string) => personalKey("openbot:start-try:", box);
 
-function readKept(box: string): Try | undefined {
+function readKept(where: string): Try | undefined {
   try {
-    const raw = sessionStore().getItem(storageKey(box));
+    const raw = sessionStore().getItem(where);
     if (!raw) return undefined;
     const kept = JSON.parse(raw) as Try;
     if (
@@ -70,16 +90,16 @@ function readKept(box: string): Try | undefined {
   }
 }
 
-function keep(box: string, attempt: Try) {
+function keep(where: string, attempt: Try) {
   try {
-    sessionStore().setItem(storageKey(box), JSON.stringify(attempt));
+    sessionStore().setItem(where, JSON.stringify(attempt));
   } catch {
     // Storage full: the try is still kept in memory for this page.
   }
 }
 
-function forget(box: string) {
-  sessionStore().removeItem(storageKey(box));
+function forget(where: string) {
+  sessionStore().removeItem(where);
 }
 
 export type StartTry = {
@@ -89,6 +109,10 @@ export type StartTry = {
   readonly messageId: string;
   /** The body this try sends: built the first time, the same on every try again. */
   body<T>(build: () => Promise<T>): Promise<T>;
+  /** The body an earlier try of this one decided on, if one did: sent again as it was. */
+  decided<T>(): { readonly value: T } | undefined;
+  /** Decide the body now, with nothing to build (`value`), and keep it for every try after. */
+  decide<T>(value: T): T;
   /** The request that makes the conversation failed: let go unless the server may have made it. */
   failed(error: unknown): void;
   /** The server holds nothing of it any more (taken away), or it opened: the next try is new. */
@@ -101,7 +125,8 @@ export type StartTry = {
  */
 export function startTry(box: string, of: unknown): StartTry {
   const said = JSON.stringify(of);
-  const kept = tries.get(box) ?? readKept(box);
+  const where = whereKept(box);
+  const kept = where ? (tries.get(where) ?? readKept(where)) : undefined;
   const current: Try =
     kept && kept.of === said
       ? kept
@@ -111,24 +136,31 @@ export function startTry(box: string, of: unknown): StartTry {
           messageId: newId(),
           at: Date.now(),
         };
-  tries.set(box, current);
-  keep(box, current);
+  // Nobody known to keep it for: a try of its own, kept nowhere.
+  if (where) {
+    tries.set(where, current);
+    keep(where, current);
+  }
   const done = () => {
-    if (tries.get(box) !== current) return;
-    tries.delete(box);
-    forget(box);
+    if (!where || tries.get(where) !== current) return;
+    tries.delete(where);
+    forget(where);
+  };
+  const decide = <T>(value: T): T => {
+    if (!current.body) {
+      current.body = { value };
+      // Kept before the request leaves, so a reload while it is on its way sends the same body.
+      if (where && tries.get(where) === current) keep(where, current);
+    }
+    return current.body.value as T;
   };
   return {
     key: current.key,
     messageId: current.messageId,
-    body: async <T>(build: () => Promise<T>) => {
-      if (!current.body) {
-        current.body = { value: await build() };
-        // Kept before the request leaves, so a reload while it is on its way sends the same body.
-        if (tries.get(box) === current) keep(box, current);
-      }
-      return current.body.value as T;
-    },
+    body: async <T>(build: () => Promise<T>) =>
+      current.body ? (current.body.value as T) : decide(await build()),
+    decided: <T>() => current.body as { readonly value: T } | undefined,
+    decide,
     failed: (error) => {
       if (!outcomeUnknown(error)) done();
     },
@@ -138,9 +170,11 @@ export function startTry(box: string, of: unknown): StartTry {
 
 /**
  * Whether a request that failed may have been carried out: no answer came (a dropped connection, a
- * timeout, a 408), the server failed part way (5xx), or the first request with the key is still being
- * answered. A refusal it answered (any other 4xx) was not. The one rule for both the start's key and
- * whether its conversation may be discarded (`answeredRefusal` in start.ts).
+ * timeout, a 408), the server failed part way (5xx), the first request with the key is still being
+ * answered, or the key was used already for another body (409 IDEMPOTENCY_KEY_CONFLICT: a request
+ * under it reached the server, so the first try may have made what it asked for). A refusal it answered
+ * (any other 4xx) was not. The one rule for both the start's key and whether its conversation may be
+ * discarded (`answeredRefusal` in start.ts).
  */
 export function outcomeUnknown(error: unknown): boolean {
   return !(
@@ -148,6 +182,7 @@ export function outcomeUnknown(error: unknown): boolean {
     error.status >= 400 &&
     error.status < 500 &&
     error.status !== 408 &&
-    error.code !== "IDEMPOTENCY_IN_PROGRESS"
+    error.code !== "IDEMPOTENCY_IN_PROGRESS" &&
+    error.code !== "IDEMPOTENCY_KEY_CONFLICT"
   );
 }
