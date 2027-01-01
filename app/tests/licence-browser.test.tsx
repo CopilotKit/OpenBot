@@ -15,7 +15,10 @@ import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { licenceApprovals, MESSAGE, TODAY } from "./licence.calls";
 import { still } from "./page-still";
 import { addStyle } from "./page-style";
-import { test } from "./renderer-crash";
+import { setDefaultTimeout, test } from "./renderer-crash";
+
+// Starts a browser; a test that gives no time of its own gets this, not bun's 5 seconds.
+setDefaultTimeout(30_000);
 
 /**
  * The license of an OpenBot a company runs itself, as its admin sees it in a real browser and in the
