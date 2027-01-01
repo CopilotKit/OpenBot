@@ -35,7 +35,12 @@ export type MenuImage =
   | "plus.bubble"
   | "chevron.backward"
   | "person.badge.plus"
-  | "gearshape";
+  | "gearshape"
+  | "slider.horizontal.3"
+  | "folder"
+  | "checklist"
+  | "target"
+  | "house";
 
 export type MenuItem<Id extends string> = {
   id: Id;

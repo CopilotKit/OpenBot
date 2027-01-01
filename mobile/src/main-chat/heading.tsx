@@ -103,12 +103,15 @@ export function ChatMenu({
   kind,
   botName,
   addPeople,
+  files = false,
   subthread,
   onPress,
 }: {
   kind: ChatPlaceKind;
   botName: string;
   addPeople: boolean;
+  /** The server lists a conversation's files and links. */
+  files?: boolean;
   /** In a subthread, what its own rows need to know of it. */
   subthread?: SubthreadMenuInput;
   onPress: (row: ChatMenuRowId) => void;
@@ -117,6 +120,7 @@ export function ChatMenu({
     kind,
     botName,
     addPeople,
+    files,
     ...(subthread ? { subthread } : {}),
   });
   return (

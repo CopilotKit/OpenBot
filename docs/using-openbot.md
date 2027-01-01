@@ -2365,8 +2365,12 @@ it always has. Checks across Bots, which was the Chief of Staff, is under **Noti
 
 **The bar at the top of a chat.** In a Bot's main chat, the bar shows the way back, then the Bot's name (tap it for
 the Bot's settings), then **...**: **New subthread**, **Add people** (where your OpenBot offers shared conversations)
-and **Bot settings**. In a subthread it shows the way back to the Bot, the subthread's name on up to two lines, then
-**...**: **Back to** the Bot, **Add people**, then the subthread's own choices (below) and **Bot settings**. On a decision waiting on you, **...** at the end of
+and **Files and links**; then **Tasks** (opens Inbox), **Routines** and **Goals**; then **Bot settings**, **Global
+settings** (opens Account) and **OpenBot home**. Files and links and Goals open the page in OpenBot in your browser,
+since the phone has no screen for them; Files and links shows only where your OpenBot lists a conversation's files. In
+a subthread the bar shows the way back to the Bot, the subthread's name on up to two lines, then **...**: **Back to**
+the Bot, **Add people** and **Files and links**, then the subthread's own choices (below), **Bot settings** and
+**Global settings**. On a decision waiting on you, **...** at the end of
 its row has more choices; a question has a pencil after its answers, to write your own reply in the message box; and
 **Take over**, under the card beside **Later**, appears when the request comes from a subthread its Bot is running.
 
