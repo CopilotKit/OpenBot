@@ -1303,7 +1303,7 @@ export const UpdateConversationResponse = zod
   .describe("What was changed, as it now stands.");
 
 /**
- * Remove the conversation from the caller's list. Deleting one that is already gone answers the same way. A conversation that comes with OpenBot cannot be deleted. Nor can the caller's main chat with a Bot (openMainConversation), whoever asks, a Bot included: the request is refused with 409 CONFLICT and nothing changes. In a conversation other people are in too, deleting takes only the caller out, as leaving does: everybody else keeps it, with everything said in it, and is told the caller left. Only a conversation nobody else is in is deleted. discardFailedStart removes a conversation whose first message never reached its Bot, and only that: once a message is in it, or a Bot has started on it, the request is refused with 409 CONVERSATION_HAS_MESSAGES and nothing changes.
+ * Remove the conversation from the caller's list. Deleting one that is already gone answers the same way. A conversation that comes with OpenBot cannot be deleted. Nor can the caller's main chat with a Bot (openMainConversation), whoever asks, a Bot included: the request is refused with 409 CONFLICT and nothing changes. In a conversation other people are in too, deleting takes only the caller out, as leaving does: everybody else keeps it, with everything said in it, and is told the caller left. Its owner may delete it for everyone in it instead, with forEveryone: each of them loses it, with everything said in it and its files. Anybody else asking forEveryone is refused with 403 PERMISSION_DENIED and nothing changes. Only a conversation nobody else is in, or one its owner deletes for everyone, is deleted. discardFailedStart removes a conversation whose first message never reached its Bot, and only that: once a message is in it, or a Bot has started on it, the request is refused with 409 CONVERSATION_HAS_MESSAGES and nothing changes.
  * @summary Delete a conversation
  */
 export const deleteConversationPathOrganizationIdMin = 1;
@@ -1327,6 +1327,7 @@ export const DeleteConversationParams = zod.object({
 });
 
 export const deleteConversationQueryDiscardFailedStartDefault = false;
+export const deleteConversationQueryForEveryoneDefault = false;
 
 export const DeleteConversationQueryParams = zod.object({
   discardFailedStart: zod
@@ -1334,6 +1335,12 @@ export const DeleteConversationQueryParams = zod.object({
     .default(deleteConversationQueryDiscardFailedStartDefault)
     .describe(
       "true when the conversation is one whose first message failed to send, so it is removed only if nothing was ever said in it and no Bot started on it. Otherwise 409 CONVERSATION_HAS_MESSAGES.",
+    ),
+  forEveryone: zod
+    .boolean()
+    .default(deleteConversationQueryForEveryoneDefault)
+    .describe(
+      "true when the conversation's owner deletes it for everyone in it, rather than taking only themselves out. Refused with 403 PERMISSION_DENIED for anybody who doesn't own it. In a conversation nobody else is in, it changes nothing.",
     ),
 });
 

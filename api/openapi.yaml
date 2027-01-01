@@ -4537,7 +4537,7 @@ paths:
         - Conversations
       operationId: deleteConversation
       summary: Delete a conversation
-      description: 'Remove the conversation from the caller''s list. Deleting one that is already gone answers the same way. A conversation that comes with OpenBot cannot be deleted. Nor can the caller''s main chat with a Bot (openMainConversation), whoever asks, a Bot included: the request is refused with 409 CONFLICT and nothing changes. In a conversation other people are in too, deleting takes only the caller out, as leaving does: everybody else keeps it, with everything said in it, and is told the caller left. Only a conversation nobody else is in is deleted. discardFailedStart removes a conversation whose first message never reached its Bot, and only that: once a message is in it, or a Bot has started on it, the request is refused with 409 CONVERSATION_HAS_MESSAGES and nothing changes.'
+      description: 'Remove the conversation from the caller''s list. Deleting one that is already gone answers the same way. A conversation that comes with OpenBot cannot be deleted. Nor can the caller''s main chat with a Bot (openMainConversation), whoever asks, a Bot included: the request is refused with 409 CONFLICT and nothing changes. In a conversation other people are in too, deleting takes only the caller out, as leaving does: everybody else keeps it, with everything said in it, and is told the caller left. Its owner may delete it for everyone in it instead, with forEveryone: each of them loses it, with everything said in it and its files. Anybody else asking forEveryone is refused with 403 PERMISSION_DENIED and nothing changes. Only a conversation nobody else is in, or one its owner deletes for everyone, is deleted. discardFailedStart removes a conversation whose first message never reached its Bot, and only that: once a message is in it, or a Bot has started on it, the request is refused with 409 CONVERSATION_HAS_MESSAGES and nothing changes.'
       security:
         - webSession: []
         - appOAuth:
@@ -4548,6 +4548,12 @@ paths:
         - name: discardFailedStart
           in: query
           description: true when the conversation is one whose first message failed to send, so it is removed only if nothing was ever said in it and no Bot started on it. Otherwise 409 CONVERSATION_HAS_MESSAGES.
+          schema:
+            type: boolean
+            default: false
+        - name: forEveryone
+          in: query
+          description: true when the conversation's owner deletes it for everyone in it, rather than taking only themselves out. Refused with 403 PERMISSION_DENIED for anybody who doesn't own it. In a conversation nobody else is in, it changes nothing.
           schema:
             type: boolean
             default: false
@@ -45662,6 +45668,9 @@ components:
         sharedConversations:
           type: boolean
           description: 'Whether shared conversations are offered to the caller: several people and one or more Bots that work for the conversation. It is answered for the signed-in caller, so two people in one organization may read different values: the server offers it to the people its configuration names, in an organization whose administrators haven''t switched it off (getSharedConversationsSetting). Read without signing in, it is absent. Absent or false, an app shows nothing of shared conversations, the operations that serve only them answer 403 with the code SHARED_CONVERSATIONS_OFF, and the events socket sends this person none of their frames. Read it again after signing in as someone else.'
+        sharedConversationsStart:
+          type: boolean
+          description: 'Whether the caller can start a shared conversation or add somebody to one: sharedConversations is true and somebody else is a member of the organization. Read without signing in, it is absent. Absent or false, an app offers no way to start one and no way to add people, and keeps showing the shared conversations the caller is already in. It turns true once a second person joins the organization.'
         botAdmin:
           type: boolean
           description: 'Whether Bot Admin is offered to the caller: the place to create, share, configure and govern Bots, with roles on each Bot (owner, Bot admin, User). It is answered for the signed-in caller, in the organization the request names: the server offers it to the organizations its configuration names, and to nobody else. Read without signing in, it is absent. Absent or false, an app shows nothing of Bot Admin and keeps every Bot screen as it was, and the operations that serve only Bot Admin answer 403 with the code BOT_ADMIN_OFF. An app shows it only when this is exactly true. Read it again after signing in as someone else or switching organization.'
