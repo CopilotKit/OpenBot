@@ -12,7 +12,10 @@ import { LeaveConversationDialog } from "@/components/shared-conversation/leave-
 import { PeopleContextLine } from "@/components/shared-conversation/people-context-line";
 import { SharedPeoplePanel } from "@/components/shared-conversation/people-panel";
 import { StartGroupDialog } from "@/components/shared-conversation/start-group-dialog";
-import { deploymentKeys } from "@/lib/deployment/queries";
+import {
+  deploymentKeys,
+  sharedConversationsQueryOptions,
+} from "@/lib/deployment/queries";
 import { setCurrentOrganization } from "@/lib/organizations/current";
 import { queryClient } from "@/query-client";
 import { ME_PATH, meResponse } from "./accounts-api";
@@ -41,7 +44,10 @@ queryClient.setQueryData(deploymentKeys.capabilities(), {
   localEvaluation: false,
   edition: "team",
 });
-queryClient.setQueryData(deploymentKeys.sharedConversations("default"), true);
+queryClient.setQueryData(sharedConversationsQueryOptions().queryKey, {
+  offered: true,
+  start: true,
+});
 
 const CHANNEL = "conv-launch";
 let people = [
