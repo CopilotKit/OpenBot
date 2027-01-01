@@ -430,7 +430,10 @@ export function markChannelReadMutationOptions(queryClient: QueryClient) {
   });
 }
 
-/** Soft-delete a channel for everyone in it. The server keeps the transcript; the roster forgets. */
+/**
+ * Delete a conversation from the person's list. Where other people are in it, the server takes only
+ * the person out and the others keep it; otherwise it is deleted. Either way the roster forgets it.
+ */
 export function deleteChannelMutationOptions(
   queryClient: QueryClient,
   discardFailedStart = false,
