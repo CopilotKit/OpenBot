@@ -22,6 +22,7 @@ import {
   deletePersonApprovalRule,
   dismissQuestion,
   getApprovalMode,
+  getGetApprovalPictureUrl,
   getApprovalPreferences,
   getBotApprovalMode,
   listApprovals,
@@ -39,6 +40,7 @@ import {
 } from "@/lib/api/generated/approvals/approvals";
 import type {
   ApprovalModeChoice,
+  ApprovalPicture,
   BotApprovalMode,
   ConversationSkipApprovals,
   OrganizationToolPermission,
@@ -49,6 +51,7 @@ import type {
 import { idempotencyKey, organizationId } from "@/lib/api/request";
 import { botLifecycleKeys } from "@/lib/bot-lifecycle/queries";
 import { withoutStandIns } from "@/lib/copilot/repair-history";
+import { apiUrl } from "@/lib/embed/config";
 import { inBackground } from "@/lib/in-background";
 import { hinted } from "@/lib/live/hinted";
 import { optimistically } from "@/lib/optimistic";
@@ -179,6 +182,8 @@ export type ApprovalQueueData = {
       toolCallId?: string;
       args?: unknown;
       target?: unknown;
+      /** The screenshots it sends. Their bytes are held only while it waits ({@link approvalPictureAddress}). */
+      pictures?: ApprovalPicture[];
       /** Which of the person's accounts at the app, where they hold several. */
       account?: string;
       policy?: {
@@ -868,6 +873,10 @@ export const botSkipMutationOptions = (
       inBackground(queryClient.invalidateQueries({ queryKey: approvalsKey }));
     },
   });
+/** Where a screenshot a waiting request would send is read from: the person's own, gone once it is answered. */
+export const approvalPictureAddress = (approvalId: string, pictureId: string) =>
+  apiUrl(getGetApprovalPictureUrl(organizationId(), ME, approvalId, pictureId));
+
 export const decideApproval = (id: string, decision: ApprovalDecision) =>
   decideApprovalRequest(organizationId(), ME, id, { decision }, once(), {
     fallback: "Your decision could not be saved.",

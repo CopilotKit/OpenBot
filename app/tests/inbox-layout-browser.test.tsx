@@ -74,7 +74,7 @@ const WINDOWS: Record<View, { width: number; height: number }> = {
 };
 
 /** The page region: the design's `#work`. Every box is measured from its top-left. */
-const REGION = "main[data-inbox-page]";
+const REGION = "[data-inbox-page]";
 
 /** The design's selector, and the page's own element it stands for, in each scene. */
 function ours(handoff: string, scene: Scene | "finding"): string {

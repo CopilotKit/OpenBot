@@ -123,14 +123,16 @@ export function readMetadata(body: unknown, development = false): Metadata {
   };
 }
 
-/** Bytes as base64url without padding (RFC 7636's encoding of the verifier and the challenge). */
-export function base64Url(bytes: Uint8Array): string {
+/** Bytes as standard base64. */
+export function base64(bytes: Uint8Array): string {
   let binary = "";
   for (const byte of bytes) binary += String.fromCharCode(byte);
-  return btoa(binary)
-    .replace(/\+/g, "-")
-    .replace(/\//g, "_")
-    .replace(/=+$/, "");
+  return btoa(binary);
+}
+
+/** Bytes as base64url without padding (RFC 7636's encoding of the verifier and the challenge). */
+export function base64Url(bytes: Uint8Array): string {
+  return base64ToBase64Url(base64(bytes));
 }
 
 /** Standard base64 (what expo-crypto's digest answers) as base64url without padding. */

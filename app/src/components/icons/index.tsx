@@ -1024,6 +1024,8 @@ export const ChatIcon = {
   computer: IconDeviceDesktop,
   canvas: IconCanvas,
   files: IconFolder,
+  /** The head's gear, as a row on a phone. */
+  conversationBot: IconSettings,
   captions: defineIcon("closed-caption", ClosedCaptionIcon),
   mic: IconMicrophone,
   micOff: IconMicrophoneOff,

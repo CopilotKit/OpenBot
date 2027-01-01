@@ -100,7 +100,7 @@ function openApp(at: string) {
 
 const page = () =>
   waitFor(() => {
-    const found = document.querySelector<HTMLElement>("main[data-inbox-page]");
+    const found = document.querySelector<HTMLElement>("[data-inbox-page]");
     if (!found) throw new Error("no Inbox yet");
     return found;
   }, LONG);

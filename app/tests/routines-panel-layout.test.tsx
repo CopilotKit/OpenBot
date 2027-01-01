@@ -5,26 +5,33 @@ import type { Browser, Page } from "playwright-core";
 import { compile } from "tailwindcss";
 import { expectSettled } from "../../tests/support/settled-read";
 import { browserBuild } from "./browser-bundle";
-import { ownBrowsersAsked } from "./browser-engines";
+import { selectedEngines } from "./browser-engines";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { addStyle } from "./page-style";
 import { still } from "./page-still";
 import { setDefaultTimeout, test } from "./renderer-crash";
 
 /**
- * Today's Routines address in the new design, in a real Chromium, light and dark, on a computer's
- * screen and a phone's: `/routines` opened from outside opens Home with Routines for all Bots in the
- * side panel and the address becomes Home's; the Routines page's controls are there, with no routine
- * yet: the sentence box and its three examples, stacked in the narrow panel, each the box's full width
- * and one under another. Workspace's Routines row opens the same panel.
+ * Today's Routines and Bots addresses in the new design, in a real browser (each engine
+ * OPENBOT_APP_ENGINES names), on the real frame with every panel's address:
  *
- *   OPENBOT_APP_BROWSER=1 bun test app/tests/routines-panel-layout.test.tsx
+ * - opened fresh (a bookmark, an email), `/routines`, a routine's page, a goal's, `/bots` and
+ *   `/bots?new=true` each open Home with what the design has instead: Routines for all Bots, the
+ *   routine's and the goal's view, Explore Bots in the side panel, New Bot over Home. A panel is in
+ *   Home's address, so a reload opens it again;
+ * - light and dark, on a computer's screen and a phone's: the Routines page's controls, with no
+ *   routine yet: the sentence box and its three examples, stacked in the narrow panel, each the box's
+ *   full width and one under another;
+ * - Workspace's Routines row opens the same panel.
+ *
+ *   OPENBOT_APP_BROWSER=1 OPENBOT_APP_ENGINES=chromium,webkit bun test app/tests/routines-panel-layout.test.tsx
  *
  * With OPENBOT_APP_SHOTS=<dir> it also saves each step.
  */
 setDefaultTimeout(60_000);
 
-const asked = ownBrowsersAsked();
+const engines = selectedEngines(process.env.OPENBOT_APP_ENGINES);
+const asked = process.env.OPENBOT_APP_BROWSER === "1";
 const shots = process.env.OPENBOT_APP_SHOTS;
 
 const APP = join(import.meta.dir, "..");
@@ -105,7 +112,7 @@ async function stylesheet(classes: string[]): Promise<string> {
 }
 
 let script: string;
-let browser: Browser | undefined;
+const browsers = new Map<Engine, Promise<Browser>>();
 
 beforeAll(async () => {
   if (!asked) return;
@@ -113,7 +120,9 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
-  await browser?.close();
+  await Promise.all(
+    [...browsers.values()].map(async (browser) => (await browser).close()),
+  );
 }, BROWSER_TEARDOWN_MS);
 
 /** Style the page for every class it has drawn so far. */
@@ -128,17 +137,24 @@ async function style(page: Page) {
 }
 
 type Theme = "light" | "dark";
+type Engine = "chromium" | "webkit";
 
 async function open(
   theme: Theme,
   viewport: { width: number; height: number },
   address: string,
+  engine: Engine = "chromium",
 ): Promise<Page> {
+  let browser = browsers.get(engine);
   if (!browser) {
-    const playwright = await import("playwright-core");
-    browser = await playwright.chromium.launch({ channel: "chromium" });
+    browser = import("playwright-core").then((playwright) =>
+      engine === "chromium"
+        ? playwright.chromium.launch({ channel: "chromium" })
+        : playwright.webkit.launch(),
+    );
+    browsers.set(engine, browser);
   }
-  const page = await browser.newPage({
+  const page = await (await browser).newPage({
     viewport,
     colorScheme: theme,
     reducedMotion: "reduce",
@@ -190,55 +206,118 @@ async function boxes(page: Page) {
 const near = (actual: number, expected: number) =>
   expect(Math.abs(actual - expected)).toBeLessThan(1);
 
-describe.skipIf(!asked)("Today's Routines address in the side panel", () => {
-  for (const theme of ["light", "dark"] as const)
-    for (const [device, viewport] of [
-      ["desktop", DESKTOP],
-      ["phone", PHONE],
-    ] as const)
-      test(`${device}, ${theme}: /routines opens Routines for all Bots over Home, its examples stacked`, async () => {
-        const page = await open(theme, viewport, "/routines");
+/** Each old address opened fresh, and the panel it opens over Home (null: New Bot, a dialog). */
+const FRESH = [
+  { address: "/routines", panel: "routines", shot: "routines" },
+  {
+    address: "/routines/schedules/rt_signups",
+    panel: "plan-record",
+    shot: "routine",
+  },
+  {
+    address: "/routines/goals/goal_signups",
+    panel: "plan-record",
+    shot: "goal",
+  },
+  { address: "/bots", panel: "explore-bots", shot: "explore-bots" },
+  // The address the release candidate opened and found no panel (staging 272).
+  { address: "/bots?explore", panel: "explore-bots", shot: "bots-explore" },
+  { address: "/bots?new=true", panel: null, shot: "new-bot" },
+] as const;
+
+describe.skipIf(!asked)("Today's addresses opened fresh", () => {
+  for (const engine of engines)
+    for (const one of FRESH)
+      test(`${one.address} opens Home with what the design has instead, in ${engine}`, async () => {
+        const page = await open("light", DESKTOP, one.address, engine);
         try {
-          const panel = page.locator("#side-panel");
-          const view = panel.locator('[data-plan-view="all-routines"]');
-          await view
-            .getByRole("button", { name: /^Keep an eye on my inbox/ })
-            .waitFor();
-          await style(page);
-          // Over Home, and the address is Home's, so a reload doesn't open it again.
-          await expectSettled(() => new URL(page.url()).pathname).toBe("/");
-          const drawn = await boxes(page);
-          expect(drawn.composer).not.toBeNull();
-          expect(drawn.examples).toHaveLength(3);
-          // One under another, each the box's full width and starting at its edge.
-          for (const [at, example] of drawn.examples.entries()) {
-            if (!example || !drawn.composer) throw new Error("not drawn");
-            near(example.x, drawn.composer.x);
-            near(example.w, drawn.composer.w);
-            const above = at === 0 ? drawn.composer : drawn.examples[at - 1];
-            if (!above) throw new Error("not drawn");
-            expect(example.y).toBeGreaterThanOrEqual(above.y + above.h);
+          if (one.panel) {
+            await page
+              .locator(`#side-panel[data-panel="${one.panel}"]`)
+              .waitFor();
+            // Home's address, naming the panel, so a reload opens it again.
+            await expectSettled(() => {
+              const url = new URL(page.url());
+              return `${url.pathname} ${url.searchParams.get("panel")}`;
+            }).toBe(`/ ${one.panel}`);
+            await page.reload({ waitUntil: "domcontentloaded" });
+            await page
+              .locator(`#side-panel[data-panel="${one.panel}"]`)
+              .waitFor();
+          } else {
+            await page.getByRole("dialog").waitFor();
+            await expectSettled(() => new URL(page.url()).pathname).toBe("/");
           }
-          await save(page, `routines-address-${device}-${theme}`);
+          await page.locator("#home").waitFor({ state: "attached" });
+          await style(page);
+          await save(page, `fresh-${one.shot}-${engine}`);
+        } catch (error) {
+          await style(page).catch(() => undefined);
+          await save(page, `failed-fresh-${one.shot}-${engine}`);
+          throw error;
         } finally {
           await page.close();
         }
       });
-
-  test("Workspace's Routines row opens the same panel", async () => {
-    const page = await open("light", DESKTOP, "/");
-    try {
-      await page.getByRole("button", { name: "Workspace" }).click();
-      await page.getByRole("link", { name: /Routines/ }).click();
-      await page
-        .locator('#side-panel [data-plan-view="all-routines"]')
-        .getByRole("button", { name: /^Keep an eye on my inbox/ })
-        .waitFor();
-      await style(page);
-      await expectSettled(() => new URL(page.url()).pathname).toBe("/");
-      await save(page, "routines-from-workspace-desktop-light");
-    } finally {
-      await page.close();
-    }
-  });
 });
+
+describe.skipIf(!asked || !engines.has("chromium"))(
+  "Today's Routines address in the side panel",
+  () => {
+    for (const theme of ["light", "dark"] as const)
+      for (const [device, viewport] of [
+        ["desktop", DESKTOP],
+        ["phone", PHONE],
+      ] as const)
+        test(`${device}, ${theme}: /routines opens Routines for all Bots over Home, its examples stacked`, async () => {
+          const page = await open(theme, viewport, "/routines");
+          try {
+            const panel = page.locator("#side-panel");
+            const view = panel.locator('[data-plan-view="all-routines"]');
+            await view
+              .getByRole("button", { name: /^Keep an eye on my inbox/ })
+              .waitFor();
+            await style(page);
+            // Over Home.
+            await expectSettled(() => new URL(page.url()).pathname).toBe("/");
+            const drawn = await boxes(page);
+            expect(drawn.composer).not.toBeNull();
+            expect(drawn.examples).toHaveLength(3);
+            // One under another, each the box's full width and starting at its edge.
+            for (const [at, example] of drawn.examples.entries()) {
+              if (!example || !drawn.composer) throw new Error("not drawn");
+              near(example.x, drawn.composer.x);
+              near(example.w, drawn.composer.w);
+              const above = at === 0 ? drawn.composer : drawn.examples[at - 1];
+              if (!above) throw new Error("not drawn");
+              expect(example.y).toBeGreaterThanOrEqual(above.y + above.h);
+            }
+            await save(page, `routines-address-${device}-${theme}`);
+          } catch (error) {
+            // What was drawn when it failed, for whoever reads the failure.
+            await style(page).catch(() => undefined);
+            await save(page, `failed-routines-address-${device}-${theme}`);
+            throw error;
+          } finally {
+            await page.close();
+          }
+        });
+
+    test("Workspace's Routines row opens the same panel", async () => {
+      const page = await open("light", DESKTOP, "/");
+      try {
+        await page.getByRole("button", { name: "Workspace" }).click();
+        await page.getByRole("link", { name: /Routines/ }).click();
+        await page
+          .locator('#side-panel [data-plan-view="all-routines"]')
+          .getByRole("button", { name: /^Keep an eye on my inbox/ })
+          .waitFor();
+        await style(page);
+        await expectSettled(() => new URL(page.url()).pathname).toBe("/");
+        await save(page, "routines-from-workspace-desktop-light");
+      } finally {
+        await page.close();
+      }
+    });
+  },
+);

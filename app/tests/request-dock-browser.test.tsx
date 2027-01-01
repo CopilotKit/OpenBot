@@ -667,21 +667,25 @@ describe.skipIf(!asked)("the decision dock", () => {
 
     test(`folds itself in a short landscape window, in ${engine}`, async () => {
       api.requests = [approval("invite", "Send the invite to Sam")];
+      /*
+       * A phone on its side, 390px tall: under the dock's 500px by the window's own height, with no
+       * mark set by hand. It was read from the phone shell's `data-short` (under 360px), so it never
+       * folded here; a mark set by hand hid that, and WebKit's shell put the real one back.
+       */
       const page = await open(engine, SHORT_LANDSCAPE, "light", true);
-      // What the phone shell marks on the page in a window this short.
-      await page.evaluate(() =>
-        document.documentElement.setAttribute("data-short", ""),
-      );
       await docked(page);
-      await expectSettled(() =>
-        dock(page).evaluate((element) => element.hasAttribute("data-folded")),
-      ).toBe(true);
+      const folded = () =>
+        dock(page).evaluate((element) => element.hasAttribute("data-folded"));
+      await expectSettled(folded).toBe(true);
       await dock(page).getByRole("button", { expanded: false }).waitFor();
       await shoot(
         page,
         shots,
         `dock-short-${engine}-light-${SHORT_LANDSCAPE.width}`,
       );
+      // Taller again: the fold it made itself opens by itself.
+      await page.setViewportSize({ width: SHORT_LANDSCAPE.width, height: 700 });
+      await expectSettled(folded).toBe(false);
     }, 90_000);
 
     test(`folds for the phone's keyboard, never over a reply, and opens again after it, in ${engine}`, async () => {
@@ -912,23 +916,31 @@ describe.skipIf(!asked)("the decision dock", () => {
         expect(small).toEqual([]);
         // The message box's placeholder: one line inside its row, never wrapped under it and cut off;
         // the design's short "Message…" in a row too narrow for its own words, and back again.
-        expect(await placeholderOf(phone)).toEqual({
-          text: "Ask anything",
+        // Its own words are the box's name, said as a placeholder: found by the name, not by the words.
+        const own = await placeholderOf(phone);
+        const name = await box(phone).getAttribute("aria-label");
+        expect(name).toStartWith("Message");
+        expect(own).toEqual({
+          text: `${name}…`,
           oneLine: true,
           inside: true,
           cut: false,
         });
-        // A box whose row is just too narrow for "Ask anything" on one line.
-        await phone.locator('form[data-slot="composer"]').evaluate((form) => {
-          const editor = form.querySelector<HTMLElement>(".prompt-area-editor");
-          const pen = document.createElement("canvas").getContext("2d");
-          if (!editor || !pen) return;
-          const style = getComputedStyle(editor);
-          pen.font = `${style.fontStyle} ${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
-          const words = pen.measureText("Ask anything").width;
-          const box = form as HTMLElement;
-          box.style.width = `${box.offsetWidth - (editor.clientWidth - words) - 4}px`;
-        });
+        // A box whose row is just too narrow for its own words on one line.
+        await phone
+          .locator('form[data-slot="composer"]')
+          .evaluate((form, text) => {
+            const editor = form.querySelector<HTMLElement>(
+              ".prompt-area-editor",
+            );
+            const pen = document.createElement("canvas").getContext("2d");
+            if (!editor || !pen) return;
+            const style = getComputedStyle(editor);
+            pen.font = `${style.fontStyle} ${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
+            const words = pen.measureText(text).width;
+            const sized = form as HTMLElement;
+            sized.style.width = `${sized.offsetWidth - (editor.clientWidth - words) - 4}px`;
+          }, own.text ?? "");
         await expectSettled(async () => (await placeholderOf(phone)).text).toBe(
           "Message…",
         );
@@ -941,7 +953,7 @@ describe.skipIf(!asked)("the decision dock", () => {
           (form as HTMLElement).style.width = "";
         });
         await expectSettled(async () => (await placeholderOf(phone)).text).toBe(
-          "Ask anything",
+          own.text,
         );
         // reply: 9/16/11 on a phone.
         await dock(phone).getByRole("button", { name: "Next request" }).click();

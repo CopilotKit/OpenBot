@@ -62,6 +62,7 @@ import type {
   FormerConversationMember,
 } from "../api/generated/model";
 import { ApprovalLines } from "../approval-lines";
+import { ApprovalPictures } from "../approval-pictures";
 import {
   approvalCard,
   approvalTitle,
@@ -1270,7 +1271,13 @@ export function Waits({
               onDecide(approval.id, value === "allow" ? "allow" : "deny")
             }
           >
-            <ApprovalLines card={approvalCard(approval.action)} />
+            <View className="gap-2">
+              <ApprovalPictures
+                approvalId={approval.id}
+                pictures={approval.action.pictures}
+              />
+              <ApprovalLines card={approvalCard(approval.action)} />
+            </View>
           </DecisionCard>
         );
       })}

@@ -68,6 +68,7 @@ import {
   decisionLabel,
   type PhoneDecision,
 } from "../src/approval-words";
+import { ApprovalPictures } from "../src/approval-pictures";
 import { authClient } from "../src/auth";
 import { type BrowserWait, waitStepsOf } from "../src/browser-wait";
 import { CarryOnGroup } from "../src/carry-on";
@@ -2498,7 +2499,13 @@ const ApprovalHere = memo(function ApprovalHere({
       )}
       onSubmit={(choice) => void onDecide(request.id, choice as PhoneDecision)}
     >
-      <ApprovalLines card={card} />
+      <View className="gap-2">
+        <ApprovalPictures
+          approvalId={request.id}
+          pictures={request.action.pictures}
+        />
+        <ApprovalLines card={card} />
+      </View>
     </DecisionCard>
   );
 });

@@ -3,8 +3,9 @@ import { createFileRoute } from "@tanstack/react-router";
 import {
   botsAddress,
   OpenBotsAddress,
-  templatesPageSearch,
 } from "@/components/bot-settings/bots-address";
+// Its own light module: a route's validateSearch is in the app's first script.
+import { templatesPageSearch } from "@/components/bot-settings/bots-address-search";
 import { BotsNavigation } from "@/components/bots/bots-navigation";
 import { PageNewBotSheet } from "@/components/bots/page-new-bot-sheet";
 import { TemplateLibrary } from "@/components/bots/template-library";
