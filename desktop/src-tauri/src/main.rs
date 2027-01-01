@@ -14695,10 +14695,11 @@ fn native_recorder_host_environment(root: PathBuf) -> recorder_host::HostEnviron
 }
 
 /// Whether `root` is a native Self-Contained installation: its vault holds the native server's
-/// install token, which only a native Start writes.
+/// install token, which only a native Start writes. Asking leaves nothing in `root`: native refuses to
+/// set up in a folder that holds anything.
 fn native_installation(root: &Path) -> bool {
     matches!(
-        openbot_desktop_lib::vault::recall(root, NATIVE_INSTALL_TOKEN),
+        openbot_desktop_lib::vault::recall_if_kept(root, NATIVE_INSTALL_TOKEN),
         Ok(Some(_))
     )
 }
