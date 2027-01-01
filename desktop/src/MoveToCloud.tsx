@@ -1512,11 +1512,13 @@ export function MoveNotices({ said }: { said: string[] }) {
 function Done({ moved }: { moved: Moved }) {
   const [opening, setOpening] = useState<string | null>(null);
   const [problem, setProblem] = useState<Problem | null>(null);
-  const open = async (path: string) => {
+  // `pressed` for one app's Reconnect: its page in OpenBot Cloud goes on with the press once,
+  // rather than asking for it a second time (`open_moved_cloud`).
+  const open = async (path: string, pressed = false) => {
     setOpening(path);
     setProblem(null);
     try {
-      await invoke("open_moved_cloud", { path });
+      await invoke("open_moved_cloud", { path, pressed });
     } catch (error) {
       setProblem(asProblem(error));
       setOpening(null);
@@ -1589,7 +1591,7 @@ function Done({ moved }: { moved: Moved }) {
                   className="quiet move-app-action"
                   aria-label={`Reconnect ${app.appName}${app.accountLabel ? `, ${app.accountLabel}` : ""}`}
                   disabled={opening !== null}
-                  onClick={() => void open(reconnectPage(app))}
+                  onClick={() => void open(reconnectPage(app), true)}
                 >
                   Reconnect
                 </button>
