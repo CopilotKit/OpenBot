@@ -32,6 +32,8 @@ const engines = (process.env.OPENBOT_APP_ENGINES ?? "chromium")
 
 const APP = join(import.meta.dir, "..");
 const ORIGIN = "http://openbot.test";
+/** The moment the page is drawn at, on its own clock (browser-clock-pinned.test.ts says why). */
+const DRAWN_AT = "2026-12-10T12:00:00Z";
 const WIDTHS = [1280, 390];
 const GONE =
   "That request isn't waiting anymore. It was approved, dismissed, or closed.";
@@ -155,7 +157,11 @@ async function open(
     viewport: { width, height: 900 },
     colorScheme: theme,
     reducedMotion: "reduce",
+    timezoneId: "UTC",
   });
+  // The fixture's times are made off the page's clock, so the page's Date says one stated moment
+  // (a weekday's midday), never the real one; its timers run as usual.
+  await page.clock.setFixedTime(DRAWN_AT);
   page.on("pageerror", (error) => console.error(error));
   const inter = join(packageDir("@fontsource-variable/inter"), "files");
   await page.route(`${ORIGIN}/**`, (route) => {
