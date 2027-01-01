@@ -144,7 +144,10 @@ one row of **All tasks** opens that row in Inbox.
 
 **Review or answer a row.** Press **Review** (an approval or something to look at) or **Answer** (a
 question). The row opens in place, with everything you need to decide: **Allow** and **Deny** on an
-approval, a box on a question. Opening, copying or closing it answers nothing. **Esc** closes it
+approval. A question says what the Bot asks once, with the answers it offers as buttons and a box to
+write your own with **Send**; either answers it and the row leaves **For review**, and Inbox's count
+goes down. **Dismiss from review** takes a row off the list without answering; **Later** is in the
+Bot's chat. Opening, copying or closing it answers nothing. **Esc** closes it
 again. A hand-off that ran out of tries has **Open**, to its Bot's **Activity**, where you pick it
 up. Something waiting on you always has an answer on its row, even when a Bot asked it in a run with
 no conversation of yours to open: work another Bot handed it, its own part of a group conversation,

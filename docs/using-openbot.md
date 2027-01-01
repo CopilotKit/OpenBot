@@ -43,11 +43,19 @@ and resume where you left off.
 Where your OpenBot offers the new design, setup is one card: OpenBot and what you've set up so far
 on the left, the screen you're on at the right, with **Back** (the arrow) and the dashes at its top
 and the screen's buttons at its foot. **Welcome** shows the Bots already in your workspace and how
-many there are. **Sign out** is at the card's top right. The demo calendar for OpenBot for
-Business opens in the card, under the offer. Your first task is the card's last screen, **Start
-your first task**: pick one of the suggested tasks, each with the Bot it goes to, or change the
-message under them, then press **Start task**. Setup is then done and OpenBot opens the
-conversation with the Bot at work. On a phone the card fills the screen.
+many there are. The demo calendar for OpenBot for Business opens in the card, under the offer.
+Your first task is the card's last screen, **Start your first task**: pick one of the suggested
+tasks, each with the Bot it goes to, or change the message under them, then press **Start task**.
+Setup is then done and OpenBot opens the conversation with the Bot at work. On a phone the card
+fills the screen.
+
+To leave setup from any screen, press **Close setup** (the X at the card's top right). What you've
+set up so far is kept, setup counts as done, and OpenBot opens Home (or the page a link was taking
+you to), so it doesn't come back the next time you open OpenBot. On your first task, that skips
+the task: nothing is sent. You can set up the rest later: your AI and apps in Settings and
+Connectors, and your approvals and notifications in Settings. On OpenBot Cloud, the X isn't there
+until an AI is connected, since OpenBot needs one to work. **Sign out** is at the foot of the card,
+under OpenBot on the left (at the left of the buttons on a phone).
 
 Where your OpenBot offers the new design to everyone, the pages you see before you're in follow the
 same card: signing in, an invitation's link, the page OpenBot Desktop's sign-in comes back to, and
@@ -403,7 +411,21 @@ top are the Bot's orb, its name and what it does. Under them:
   **Show more** under a section lists more of it. The search at the top finds a Bot by name across
   every section, the ones you hid too. Press a Bot to open your chat with it. Bots you hid wait
   under the list, in **Hidden**, each with **Show** to put it back. **New Bot**, at the top of the
-  panel, makes a Bot. On a phone it is the same list as the Bots tab.
+  panel, makes a Bot. On a phone it is the same list as the Bots tab. Under the list, **Memory** and
+  **Skills** open what every one of your Bots learns and knows.
+
+### Workspace, and Explore Bots from anywhere
+
+At Home, **Workspace** (the grid at the top right) opens a panel of the places that aren't one
+Bot's: **Inbox** (with how many wait for review), **Routines**, **Explore Bots**, **Artifacts**,
+**Skills**, **Connectors**, **Billing** and **Global settings**. Explore Bots opens in the panel, with
+**Back** to Workspace; the others open their page.
+
+Explore Bots always opens in the side panel, beside the page you're on: from Workspace, from the
+search's **Explore Bots**, from Bot settings or from Every Bot in Settings. A link to the Bots page,
+in a Bot's answer, a card, an email or a bookmark, opens it too: from inside OpenBot over the page
+you're on, and from outside over Home. A link to the Templates page opens **New Bot** on its
+templates, with what the link searched for, and a link to one template opens its details there.
 
 **Pin Bot**, beside **Close panel**, keeps the Bot at the top of your Bots. Only your list changes.
 
@@ -1249,9 +1271,9 @@ In the new design the canvas opens in the side panel, with two buttons under its
 - **Open artifact** takes its place once the Bot has made that answer into an artifact, and opens
   the artifact beside the conversation. The Bot tells OpenBot which drawing the artifact came from
   when it makes it, so the canvas knows. The button under that drawn answer in the conversation
-  turns into **Open artifact** too. An artifact you can no longer open doesn't count, and
-  **Make this an artifact** comes back. An answer drawn as a web page or by a gallery card has no
-  drawing for OpenBot to remember, so its button stays **Make this an artifact**.
+  turns into **Open artifact** too, whether the Bot drew the answer, wrote it as a web page or
+  showed it as a card or chart. An artifact you can no longer open doesn't count, and
+  **Make this an artifact** comes back.
 - **Show in conversation** takes you to the answer's card in the conversation.
 
 ## Make the canvas wider or narrower
@@ -1823,9 +1845,15 @@ A section you can't open isn't listed: in the personal edition there's no Organi
 **Usage** is always there, as every OpenBot counts runs; its **Tokens** row shows only where
 OpenBot keeps token counts. On a phone, General is the whole list, and it ends with **Switch
 organization** and **Sign out**. **Switch organization** opens a page of your organizations, the one
-you're in ticked: tap another to work in it, and OpenBot opens at home there. Under your
-organization's name come **Organization settings**, **Invite members** (for an owner or an admin)
-and **Your invitations**, with how many are waiting.
+you're in ticked: tap another to work in it, and OpenBot opens at home there. **New organization**
+is there too where you may make one. Under your organization's name come **Organization settings**,
+**Invite members** (for an owner or an admin) and **Your invitations**, with how many are waiting.
+Your own organization is called **Personal** everywhere, in Settings and in your account menu alike.
+
+On a computer, your account menu is your picture at the bottom of the Bot rail. It starts with your
+name and email (choose it to edit your profile), then your organization with **Switch
+organization** under its name, which opens the same page. Then **Account access**, **OpenBot for
+Business** where OpenBot offers it, **Settings** and **Sign out**.
 **Admin settings** has a search at the top that finds a page by its name or by what it's about:
 "sso" finds Identity providers, "mcp" finds Connectors. **Bots** there shows how many Bots there
 are, **Connectors** how many requests are waiting, and **Setup**, under Controls, how many things
@@ -2608,7 +2636,8 @@ Bot is listed for an admin but doesn't open.
 
 Bot admin's folders sit in the column beside the list; an organization admin, who reaches Bot
 admin from **Admin settings**, finds them in the **Folders** section of Bot admin's page, and so
-does everybody on a phone. They have **Home**, then the **Org library** (the Bots admins curate
+does everybody on a phone. As in Settings, the search button at the top right of each Bot admin page
+opens **Search**. The folders have **Home**, then the **Org library** (the Bots admins curate
 for everyone), your own **My bots** (private until you share one) and **Shared with me**. Folders
 only organize: a folder never shares a Bot or changes who can use it. **+** on a section or a folder
 offers **New bot here** and **New folder here**. **New bot here** makes an Untitled bot, private to

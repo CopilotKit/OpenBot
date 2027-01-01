@@ -5,7 +5,6 @@ import {
   useRouterState,
 } from "@tanstack/react-router";
 import { AppSidebar } from "@/components/app-sidebar/app-sidebar";
-import { BotMakerHost } from "@/components/bots/bot-maker-host";
 import { NeedsYouPanel } from "@/components/chief-of-staff/needs-you-panel";
 import { ImportReminderBanner } from "@/components/imports/import-reminder";
 import { ItemDialog } from "@/components/items/item-page";
@@ -25,6 +24,8 @@ import { UnlessOnboarding } from "@/components/onboarding/connected-tab";
 import { FirstTaskArrival } from "@/components/onboarding/first-task-arrival";
 import { LeftOrganizationBanner } from "@/components/organizations/left-organization-banner";
 import { RedesignFrame } from "@/components/redesign-shell/frame";
+import { inSettings } from "@/components/settings-frame/places";
+import { SettingsFrame } from "@/components/settings-frame/settings-frame";
 import { SidebarInset } from "@/components/ui/sidebar";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
 import { isOrganizationAdmin } from "@/lib/auth/roles";
@@ -46,8 +47,6 @@ export const Route = createFileRoute("/_authed/_app")({
   component: () => (
     <UnlessOnboarding>
       <RouteComponent />
-      {/* New Bot in the new design, opened from anywhere (`openBotMaker`). */}
-      <BotMakerHost />
       {/* Onboarding's first task just sent: the app fades in through its placeholder. */}
       <FirstTaskArrival />
     </UnlessOnboarding>
@@ -59,6 +58,9 @@ function RouteComponent() {
   const botAdmin = useRouterState({
     select: (state) => isBotAdminPath(state.location.pathname),
   });
+  const settingsPage = useRouterState({
+    select: (state) => inSettings(state.location.pathname),
+  });
   const role = useQuery(currentUserQueryOptions()).data?.role;
   const redesign = useRedesign();
   /*
@@ -67,8 +69,11 @@ function RouteComponent() {
    */
   if (botAdmin && (isOrganizationAdmin(role) || redesign)) return <Outlet />;
 
-  // The new design, only where the server offers it; today's frame everywhere else.
-  if (redesign) return <RedesignFrame />;
+  /*
+   * The new design, only where the server offers it; today's frame everywhere else. The connector
+   * pages are Settings' Connectors section there, drawn in Settings' frame (`inSettings`).
+   */
+  if (redesign) return settingsPage ? <SettingsFrame /> : <RedesignFrame />;
 
   if (Frame) {
     return (

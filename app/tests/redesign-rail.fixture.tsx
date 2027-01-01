@@ -17,7 +17,22 @@ import { router } from "@/router";
  * server keeps it and the new order answered. Every write is kept in `window.sent`; anything else is
  * the API's plain not found, kept in `window.unanswered`.
  */
-const ACME = { id: "org_acme", slug: "acme", name: "Acme" };
+/*
+ * Opened with `?in=own`, as on OpenBot Cloud's staging: Dana works in their own organization,
+ * under the name it was given ("Dana Fresh's organization"), with Acme to switch to, and Cloud
+ * offers OpenBot for Business in the account menu.
+ */
+const OWN = new URLSearchParams(location.search).get("in") === "own";
+const ACME = OWN
+  ? {
+      id: "org_acme",
+      slug: "dana",
+      name: "Dana Fresh's organization",
+      personal: true,
+    }
+  : { id: "org_acme", slug: "acme", name: "Acme" };
+const OTHER = { id: "org_other", slug: "acme", name: "Acme" };
+let workingIn = ACME.id;
 const ORG = `/api/v2/organizations/${ACME.id}`;
 const NAMES = ["Atlas", "Juniper", "Ledger", "Scout", "Harbor", "Quill"];
 const BOTS = NAMES.map((name) => ({
@@ -133,16 +148,29 @@ async function answer(
       edition: "team",
       redesign: true,
       personalOrder: true,
+      ...(OWN ? { hostedSignIn: true } : {}),
     });
   if (path === "/api/v2/people/me/organizations")
     return Response.json({
-      organizations: [{ ...ACME, role: "owner", active: true }],
+      organizations: [
+        { ...ACME, role: "owner", active: workingIn === ACME.id },
+        ...(OWN
+          ? [{ ...OTHER, role: "member", active: workingIn === OTHER.id }]
+          : []),
+      ],
       canCreate: true,
       nextCursor: null,
     });
+  // A switch: the server works in the organization asked for from now on.
+  if (method === "POST" && path === "/api/auth/organization/set-active") {
+    sent.push({ method, path, body });
+    workingIn = (body as { organizationId: string }).organizationId;
+    return Response.json({});
+  }
   if (path === "/api/v2/people/me/invitations")
     return Response.json({ invitations: [], nextCursor: null });
-  if (path === `${ORG}/people/me`)
+  // Dana, in whichever organization they work in.
+  if (/^\/api\/v2\/organizations\/[^/]+\/people\/me$/.test(path))
     return Response.json({
       person: {
         id: "dana",

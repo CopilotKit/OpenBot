@@ -743,7 +743,13 @@ describe.skipIf(!asked)("Bot settings in the side panel", () => {
             await page
               .getByRole("button", { name: /^Files and links/ })
               .click();
-            await page.getByText("No files or links yet").waitFor();
+            // Empty, read by role, not by its words: once the list has loaded, its rows after the
+            // list (All artifacts) are drawn, and the panel lists nothing.
+            const files = page.locator("#side-panel-body");
+            await files.getByRole("link", { name: "All artifacts" }).waitFor();
+            await expectSettled(() => files.getByRole("listitem").count()).toBe(
+              0,
+            );
             await style(page);
             await save(page, `computer-files-${device}-${theme}-${engine}`);
             await page.getByRole("button", { name: "Back" }).click();
