@@ -178,6 +178,15 @@ pub fn image_variables(root: &Path) -> Result<Vec<(String, String)>, String> {
     pin(&manifest)
 }
 
+/// What `.env` says of the release laid out in `root`: the images Compose starts
+/// ([`image_variables`]), and the release and commit its server is told it runs as
+/// ([`release_variables`]).
+pub fn release_settings(root: &Path) -> Result<Vec<(String, String)>, String> {
+    let mut settings = image_variables(root)?;
+    settings.extend(release_variables(root));
+    Ok(settings)
+}
+
 /// One published image's reference, digest-pinned, from the manifest beside the deployment.
 ///
 /// Every image reference comes from here, whether Compose reads it or the shell runs it directly.

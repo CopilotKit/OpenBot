@@ -7649,7 +7649,8 @@ async fn start_stack_inner<R: tauri::Runtime>(
             },
             &status,
             &ports,
-            &deployment::image_variables(&root)?,
+            // The release's images, and the release and commit its server is told it runs as.
+            &deployment::release_settings(&root)?,
             picked.as_ref(),
             // What a previous start of this deployment already minted. Without it every Start writes a
             // new KEY_ENCRYPTION_KEY and orphans everything the server had encrypted under the old one.
@@ -7667,11 +7668,6 @@ async fn start_stack_inner<R: tauri::Runtime>(
         )
         .map_err(|e| Problem::from(e.to_string()))?
         {
-            settings.insert(key, value);
-        }
-        // The release the server runs as and the commit it is from, which its image does not carry:
-        // from the image list this deployment runs (`deployment::release_variables`).
-        for (key, value) in deployment::release_variables(&root) {
             settings.insert(key, value);
         }
         /*
