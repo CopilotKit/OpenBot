@@ -7,6 +7,9 @@
  * when its module loads, so whatever forgets the page forgets every store that page has loaded, and
  * a store added later is forgotten with them without anybody having to remember it.
  *
+ * A sign-out forgets it too (lib/auth/mutations.ts): much of it is the person's own (their words, a
+ * run built for them), and the next person signed in on the tab must find none of it.
+ *
  * The tests use it (app/tests/preload.ts): every test of a file runs in one page, and is meant to
  * start as a page just loaded. Without it a fold one test opened was still open in the next, which
  * drew a stored conversation's steps opened, but only when the nightly shuffled run put that test

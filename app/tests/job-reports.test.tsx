@@ -183,7 +183,7 @@ const EXPECTED = {
       shape: null,
       inBubble: true,
       receipt: null,
-      inspect: `Inspect work: ${DONE.title}`,
+      inspect: `Subthread: Inspect work: ${DONE.title}`,
       href: `/channel/${DONE.thread}`,
       first: true,
     },
@@ -193,7 +193,7 @@ const EXPECTED = {
       shape: null,
       inBubble: true,
       receipt: null,
-      inspect: `Inspect work: ${FAILED.title}`,
+      inspect: `Subthread: Inspect work: ${FAILED.title}`,
       href: `/channel/${FAILED.thread}`,
       first: true,
     },
@@ -203,7 +203,7 @@ const EXPECTED = {
       shape: "stop-received",
       inBubble: true,
       receipt: "received",
-      inspect: `Inspect work: ${STOPPED.title}`,
+      inspect: `Subthread: Inspect work: ${STOPPED.title}`,
       href: `/channel/${STOPPED.thread}`,
       first: true,
     },
@@ -213,7 +213,7 @@ const EXPECTED = {
       shape: "stop",
       inBubble: true,
       receipt: "outcome",
-      inspect: `Inspect work: ${STOPPED.title}`,
+      inspect: `Subthread: Inspect work: ${STOPPED.title}`,
       href: `/channel/${STOPPED.thread}`,
       first: true,
     },
@@ -223,7 +223,7 @@ const EXPECTED = {
       shape: "partial",
       inBubble: true,
       receipt: null,
-      inspect: `Inspect work: ${PARTIAL.title}`,
+      inspect: `Subthread: Inspect work: ${PARTIAL.title}`,
       href: `/channel/${PARTIAL.thread}`,
       first: true,
     },
@@ -274,7 +274,7 @@ describe("a job's report in the new design", () => {
       const { view } = draw(history());
       await settled();
       const inspect = await view.findByRole("link", {
-        name: `Inspect work: ${DONE.title}`,
+        name: `Subthread: Inspect work: ${DONE.title}`,
       });
       const tray = inspect.closest("[data-reply-actions]");
       if (!(tray instanceof HTMLElement)) throw new Error("no tray");
@@ -291,9 +291,16 @@ describe("a job's report in the new design", () => {
       act(() => inspect.focus());
       expect(document.activeElement).toBe(inspect);
       // Its visible name to a finger, and the glyph it shows beside the bubble.
-      expect(
-        inspect.querySelector("[data-slot=quiet-thread-label]")?.textContent,
-      ).toBe("Subthread");
+      const shown =
+        inspect.querySelector("[data-slot=quiet-thread-label]")?.textContent ??
+        "";
+      expect(shown).toBe("Subthread");
+      // Label in name (WCAG 2.5.3): what a finger sees on it starts the name it is read by, and the
+      // tooltip beside the bubble is in that name too.
+      expect(inspect.getAttribute("aria-label")?.startsWith(shown)).toBe(true);
+      expect(inspect.getAttribute("aria-label")).toContain(
+        inspect.getAttribute("title") ?? "no tooltip",
+      );
       expect(inspect.querySelector("svg")?.getAttribute("aria-hidden")).toBe(
         "true",
       );
