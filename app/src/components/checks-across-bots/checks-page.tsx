@@ -4,6 +4,7 @@ import { clockTime, lookWhen } from "@/components/chief-of-staff/page-frame";
 import {
   IconAdjustmentsHorizontal,
   IconBell,
+  IconBolt,
   IconBulb,
   IconClock,
   IconInbox,
@@ -27,11 +28,13 @@ import {
 } from "@/components/ui/item";
 import { Separator } from "@/components/ui/separator";
 import { Switch } from "@/components/ui/switch";
+import type { EventWakeUp } from "@/lib/api/generated/model";
 import { pauseChiefOfStaffMutationOptions } from "@/lib/chief-of-staff/mutations";
 import {
   canPause,
   chiefOfStaffActivityQueryOptions,
   chiefOfStaffCoverageQueryOptions,
+  chiefOfStaffWakeUpsQueryOptions,
   seesApps,
 } from "@/lib/chief-of-staff/queries";
 import { useReadOnly } from "@/lib/licence/read-only";
@@ -67,12 +70,13 @@ export function frequencyLine(
  * CHECKS ACROSS BOTS (Settings → Notifications), the cross-Bot coverage's main page, in the design's
  * order: Pause, the schedule (how often, the morning brief), what is checked (the Bots, the
  * connections, what matters to you), then recent checks and what was held back. Every row opens a
- * screen of its own, as the design draws them; Pause saves as it changes.
+ * screen of its own, as the design draws them; Pause saves as it changes. As the design, the title
+ * has no line under it, and the rows are the new design's flat rows (`PageRows` in a `RedesignPage`).
  *
  * NO BOT PICKER. The checks are a background service, not a Bot the person picks or talks to: the
  * page never asks which Bot runs them. The server keeps running them on the Bot it already has,
  * unseen (today's design still offers the choice, on its own pages). What today's page has and the
- * design leaves out stays, drawn as the design's rows: Morning brief, and What it has learned.
+ * design leaves out stays, drawn as the design's rows: Wakes when, and What it has learned.
  *
  * Opening it makes nothing and runs nothing: the coordinator is read only once one is known
  * (`useCoordinator`); before that, the page offers Set up.
@@ -83,7 +87,6 @@ export function ChecksAcrossBotsPage() {
     <PageShell
       backButton={BACK_TO_NOTIFICATIONS}
       className={WHOLE_ROWS}
-      description="Choose when your Bots are checked together and what is included."
       title="Checks across Bots"
     >
       {off ? (
@@ -149,7 +152,8 @@ function PauseRow({ coordinator }: { coordinator: Coordinator }) {
           </p>
         ) : null}
       </ItemContent>
-      <ItemActions>
+      {/* Level with the middle of the title and its line, as the design draws it. */}
+      <ItemActions className="self-center">
         <Switch
           aria-label="Pause checks across Bots"
           checked={paused}
@@ -162,7 +166,18 @@ function PauseRow({ coordinator }: { coordinator: Coordinator }) {
   );
 }
 
-/** Schedule: how often, and the morning brief (its own page). */
+/** "A new email arrives in Gmail, only if it's a customer complaint", for the Wakes when row. */
+function wakeUpWords(wakeUps: readonly EventWakeUp[]): string {
+  const on = wakeUps.filter((wakeUp) => wakeUp.enabled);
+  const [first] = on;
+  if (!first) return "Only the schedule starts a check.";
+  const said = first.condition
+    ? `${first.eventName}, only if ${first.condition}`
+    : first.eventName;
+  return on.length === 1 ? said : `${said}, and ${on.length - 1} more`;
+}
+
+/** Schedule: how often, the morning brief (its own page), and what wakes a check between them. */
 function ScheduleSection({
   coordinator,
   off,
@@ -171,6 +186,10 @@ function ScheduleSection({
   off: string | null;
 }) {
   const brief = useQuery(morningBriefSettingsQueryOptions());
+  const wakeUps = useQuery({
+    ...chiefOfStaffWakeUpsQueryOptions(coordinator?.checkInId ?? ""),
+    enabled: coordinator !== null,
+  });
   return (
     <PageSection title="Schedule">
       <PageRows>
@@ -197,6 +216,31 @@ function ScheduleSection({
           slot="morning-brief"
           title="Morning brief"
         />
+        {coordinator ? (
+          <>
+            <Separator />
+            {/* Today's page has it and the design leaves it out, so it stays, drawn as the design's rows. */}
+            <NavRow
+              description={
+                wakeUps.error
+                  ? loadFailure(
+                      wakeUps.error,
+                      "Couldn't load what starts a check. Try again in a moment.",
+                    )
+                  : wakeUps.data
+                    ? wakeUpWords(wakeUps.data)
+                    : undefined
+              }
+              icon={IconBolt}
+              link={{
+                to: "/bots/$agentId/proactivity",
+                params: { agentId: coordinator.botId },
+              }}
+              slot="wakes-when"
+              title="Wakes when"
+            />
+          </>
+        ) : null}
       </PageRows>
     </PageSection>
   );

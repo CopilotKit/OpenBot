@@ -134,9 +134,11 @@ const asked: string[] = [];
 function serving({
   redesign,
   looked = true,
+  paused = false,
 }: {
   redesign: boolean;
   looked?: boolean;
+  paused?: boolean;
 }) {
   asked.length = 0;
   global.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -182,8 +184,12 @@ function serving({
         lastAt: null,
         lastBriefId: null,
       });
+    // A read that makes nothing, as the server answers it (the backend's "Reading the Chief of
+    // Staff makes nothing"): the one the person has, paused or not.
     if (path.endsWith("/people/me/chief-of-staff"))
-      return Response.json({ chiefOfStaff: STATE, off: null });
+      return Response.json({ chiefOfStaff: { ...STATE, paused }, off: null });
+    if (path.endsWith("/check-ins/chk_cos/event-wake-ups"))
+      return Response.json({ eventWakeUps: [], nextCursor: null });
     if (path.endsWith("/chief-of-staff/coverage"))
       return Response.json({
         coverage: [SALES, SUPPORT].map((bot) => ({
@@ -248,8 +254,8 @@ test("the new design's rail, Explore Bots and Bots page never list the Chief of 
       <BotRoster />
     </>
   ));
-  // Known from this week's usage, and its state read without making one: the rail and the Bots
-  // page show the person's other Bots, and never it.
+  // Its state, read without making one: the rail and the Bots page show the person's other Bots,
+  // and never it.
   await waitFor(() =>
     expect(view.container.querySelector("[data-rail]")?.textContent).toBe(
       "sales,support",
@@ -259,7 +265,7 @@ test("the new design's rail, Explore Bots and Bots page never list the Chief of 
   expect(view.queryByText("Chief of Staff")).toBeNull();
 });
 
-test("a coordinator already in hand is hidden too, with nothing of its own asked for", async () => {
+test("a coordinator already in hand is hidden too", async () => {
   serving({ redesign: true, looked: false });
   queryClient.setQueryData(chiefOfStaffKeys.state, {
     chiefOfStaff: STATE,
@@ -273,18 +279,29 @@ test("a coordinator already in hand is hidden too, with nothing of its own asked
   );
 });
 
-test("a list never makes a coordinator: with none known, the Chief of Staff is never read", async () => {
-  serving({ redesign: true, looked: false });
-  const view = draw(() => <RailIds />);
+test("paused, with nothing recorded this week, the Bot is still hidden, and the lists only read", async () => {
+  // No usage this week, no morning brief sent, checks paused: nothing but its own state says there
+  // is one, and the lists read that directly. A read makes nothing on the server, and the lists
+  // never write.
+  serving({ redesign: true, looked: false, paused: true });
+  const view = draw(() => (
+    <>
+      <RailIds />
+      <BotRoster />
+    </>
+  ));
   await waitFor(() =>
     expect(view.container.querySelector("[data-rail]")?.textContent).toBe(
-      "sales,cos,support",
+      "sales,support",
     ),
   );
+  expect(await view.findByText("Sales")).toBeTruthy();
+  expect(view.queryByText("Chief of Staff")).toBeNull();
   await settleReactWork();
-  expect(
-    asked.filter((request) => request.endsWith("/chief-of-staff")),
-  ).toEqual([]);
+  expect(asked).toContainEqual(
+    expect.stringMatching(/^GET .*\/chief-of-staff$/),
+  );
+  expect(asked.filter((request) => !request.startsWith("GET "))).toEqual([]);
 });
 
 test("today's design lists the Chief of Staff's Bot as before, and the rule asks nothing there", async () => {
@@ -296,16 +313,6 @@ test("today's design lists the Chief of Staff's Bot as before, and the rule asks
     asked.filter((request) =>
       /\/(proactivity\/usage|morning-brief)$/.test(request),
     ),
-  ).toEqual([]);
-});
-
-test("the new design's Bots page never reads the Chief of Staff, so opening it makes none", async () => {
-  serving({ redesign: true, looked: false });
-  const view = draw(() => <BotRoster />);
-  expect(await view.findByText("Sales")).toBeTruthy();
-  await settleReactWork();
-  expect(
-    asked.filter((request) => request.endsWith("/chief-of-staff")),
   ).toEqual([]);
 });
 
@@ -322,25 +329,26 @@ test("Checks across Bots has the design's parts in its order, and no Bot in it",
     return title ? [title] : [];
   });
   // The design's parts in its order, with what today's page has and the design leaves out kept:
-  // Morning brief, and What it has learned.
+  // Wakes when, and What it has learned.
   expect(rows).toEqual([
     "Frequency",
     "Morning brief",
+    "Wakes when",
     "Bots",
     "Connections",
     "What matters to you",
     "What it has learned",
     "Recent checks",
   ]);
-  // No Bot picker. The one row into the Bot behind the checks is what it learned, never its chat
-  // or its settings.
+  // No Bot picker. The only rows into the Bot behind the checks are what wakes them and what they
+  // learned, each on its Proactivity tab; never its chat.
   expect(view.queryByRole("combobox")).toBeNull();
   expect(view.queryByText(/Checked by|Who checks/)).toBeNull();
   expect(
     [...view.container.querySelectorAll("a")]
       .map((link) => link.getAttribute("href") ?? "")
       .filter((href) => href.startsWith("/bots/")),
-  ).toEqual(["/bots/cos/proactivity/learned"]);
+  ).toEqual(["/bots/cos/proactivity", "/bots/cos/proactivity/learned"]);
 });
 
 test("the rule the web app and the phone share: OpenBot's own coordinator is left out, a Bot the person chose stays", () => {

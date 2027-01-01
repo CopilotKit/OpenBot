@@ -235,7 +235,9 @@ their own schedules), there are six parts, each on a page of its own:
 
 - **Check frequency** (the **Frequency** row, under **Schedule**): **Every 4 hours** (the default),
   **Every hour**, **Twice a day** or **Once a day**. It applies to the Bots that report here. Beside
-  it, **Morning brief** opens the brief's own page, which has its own time.
+  it, **Morning brief** opens the brief's own page, which has its own time, and **Wakes when** says
+  what starts a check between scheduled ones (an event in one of your apps, with a condition if you
+  gave one) and opens where you change it.
 - **Bots to include** (the **Bots** row, under **What to check**): a switch for each Bot whose updates
   are included. Turning one off leaves its own checks in place. Where each Bot reports is chosen in
   its own Proactivity settings.
@@ -258,8 +260,8 @@ their own schedules), there are six parts, each on a page of its own:
 Each change saves at once. The old addresses of the Chief of Staff's settings open these pages.
 
 In the design before OpenBot 1.5, the Chief of Staff's own settings also had **Who checks**, to choose
-which Bot runs these checks, and **Wakes when**. The new design has neither: the checks keep running
-on the Bot they already had.
+which Bot runs these checks. The new design doesn't: the checks keep running on the Bot they already
+had.
 
 ### What checks across Bots do
 

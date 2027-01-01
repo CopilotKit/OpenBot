@@ -32,16 +32,12 @@ const offOf = (on: boolean | "admin" | undefined): string | null =>
  * - it looked this week, by the usage count.
  *
  * Until one of those says so, `known` is false and the settings page offers Set up, the person's own
- * choice. `settled` says the reads that decide it are in. With `ask` false it asks the server
- * nothing of its own (a list drawn in today's design, which has no use for it).
+ * choice. `settled` says the reads that decide it are in.
  */
-export function useCoordinator({ ask = true }: { ask?: boolean } = {}) {
-  const on = useProactivityOn({ ask });
-  const brief = useQuery({
-    ...morningBriefSettingsQueryOptions(),
-    enabled: ask,
-  });
-  const usage = useQuery({ ...proactivityUsageQueryOptions(), enabled: ask });
+export function useCoordinator() {
+  const on = useProactivityOn();
+  const brief = useQuery(morningBriefSettingsQueryOptions());
+  const usage = useQuery(proactivityUsageQueryOptions());
   const held = queryClient.getQueryData<ChiefOfStaffAnswer>(
     chiefOfStaffKeys.state,
   );
@@ -51,17 +47,12 @@ export function useCoordinator({ ask = true }: { ask?: boolean } = {}) {
     on === "admin" ||
     Boolean(brief.data?.lastAt) ||
     Boolean(usage.data?.week.byBot.some((row) => row.chiefOfStaff));
-  const state = useQuery({
-    ...chiefOfStaffQueryOptions(),
-    enabled: ask && known,
-  });
+  const state = useQuery({ ...chiefOfStaffQueryOptions(), enabled: known });
   const settled =
     known || (on !== undefined && !brief.isPending && !usage.isPending);
   return {
     known: known || Boolean(state.data?.chiefOfStaff),
     settled,
-    /** The reads that make nothing (the brief, the usage) are still on their way. */
-    reading: brief.isPending || usage.isPending,
     state,
     coordinator: state.data?.chiefOfStaff ?? null,
     off: state.data ? state.data.off : offOf(on),
@@ -76,28 +67,28 @@ export function useCoordinator({ ask = true }: { ask?: boolean } = {}) {
  * across Bots, a background check whose results land in the Inbox, set in Settings > Notifications.
  * So no list shows it. It is hidden, never deleted: its schedule, instructions, held-back items and
  * connections stay, and its old chat still opens for its owner (the server keeps it private to them,
- * as any private Bot). Which Bot it is comes from its state (`getChiefOfStaff`), read the way
- * `useCoordinator` reads it, so a list never makes one; a Bot of the person's own that they chose to
- * run the checks stays listed (shared/coordinator.ts). Today's design lists every Bot, as before.
+ * as any private Bot). Which Bot it is comes from its state (`getChiefOfStaff`), read directly: a
+ * server that offers the new design answers that read without making anything (the backend's
+ * "Reading the Chief of Staff makes nothing"), so the Bot is hidden whether or not it looked this
+ * week, paused or not. A Bot of the person's own that they chose to run the checks stays listed
+ * (shared/coordinator.ts). Today's design lists every Bot, as before, and reads nothing for this.
  *
- * `ready` is false until that is known (the reads that say whether there is one, and its state when
- * there is): a list waits for it, so the Bot is never drawn and then taken away. A read that fails
- * counts as known, and the list shows every Bot rather than none.
+ * `ready` is false until that answer is in: a list waits for it, so the Bot is never drawn and then
+ * taken away. A read that fails counts as answered, and the list shows every Bot rather than none.
  */
 export function useListedBot(): {
   shows: (botId: string) => boolean;
   ready: boolean;
 } {
   const redesign = useRedesign();
-  const { known, reading, state, coordinator } = useCoordinator({
-    ask: redesign,
-  });
+  const state = useQuery({ ...chiefOfStaffQueryOptions(), enabled: redesign });
+  const coordinator = state.data?.chiefOfStaff ?? null;
   // The rule itself is shared with the phone (shared/coordinator.ts); this only reads it in.
   const ids = useMemo(() => coordinatorBotIds(coordinator), [coordinator]);
   const shows = useCallback(
     (botId: string) => showsBot(botId, redesign, ids),
     [redesign, ids],
   );
-  const ready = !redesign || !(reading || (known && state.isPending));
+  const ready = !redesign || !state.isPending;
   return useMemo(() => ({ shows, ready }), [shows, ready]);
 }
