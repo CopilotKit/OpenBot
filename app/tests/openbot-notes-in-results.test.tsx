@@ -389,6 +389,27 @@ const MORE_ANSWERS: { tool: string; result: string }[] = [
   },
   // A shared conversation: a person added, the server's answer settings-tool-cards-shared-conversations.test.tsx draws.
   { tool: "manage_shared_conversation", result: ADDED_RESULT },
+  // The connectors directory searched by what a connector does: the answer find-connectors-card.test.tsx draws.
+  {
+    tool: "find_connectors",
+    result: read({
+      connectors: [
+        {
+          id: "directory:gmail",
+          name: "Gmail",
+          summary: "Google's email service.",
+          categories: ["Email"],
+          matchedAction: "GMAIL_SEND_EMAIL",
+          added: true,
+        },
+      ],
+      total: 1,
+      categories: ["Email"],
+      screens: [
+        { label: "Browse connectors", path: "/connections/browse/composio" },
+      ],
+    }),
+  },
   // The Bot rail read: the order arrange-my-bots-card.test.tsx draws, a Bot and a group of one.
   {
     tool: "arrange_my_bots",
