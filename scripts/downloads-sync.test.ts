@@ -443,9 +443,9 @@ test("after a release with the native app, a regular one's own feed replaces reg
       bucket[`${served}/latest.json`],
     );
     // What it names is there.
-    expect(
-      bucket["releases/v0.4.0/OpenBot_0.4.0_x64-setup.exe"]?.content,
-    ).toBe("signed windows 0.4.0");
+    expect(bucket["releases/v0.4.0/OpenBot_0.4.0_x64-setup.exe"]?.content).toBe(
+      "signed windows 0.4.0",
+    );
     expect(puts(fake).slice(-2)).toEqual([
       `${served}/regular.json`,
       `${served}/latest.json`,

@@ -503,9 +503,9 @@ describe("a release that carries the native app", () => {
       "latest.json",
       "regular.json",
     ]);
-    expect(
-      Object.keys(JSON.parse(fake.file("latest.json")).platforms),
-    ).toEqual(["darwin-x86_64"]);
+    expect(Object.keys(JSON.parse(fake.file("latest.json")).platforms)).toEqual(
+      ["darwin-x86_64"],
+    );
   });
 
   test("whichever attach is last, the full release stays a draft until a person publishes the tested files", () => {
@@ -524,9 +524,7 @@ describe("a release that carries the native app", () => {
       expect(fake.calls().some(publishing)).toBe(false);
 
       const listed = saveSums(fake, dir);
-      expect(listed).toContain(
-        `${sha256("native")}  OpenBot-mac-arm64.dmg\n`,
-      );
+      expect(listed).toContain(`${sha256("native")}  OpenBot-mac-arm64.dmg\n`);
       for (const name of REGULAR) expect(listed).toContain(`  ${name}\n`);
       const before = uploads(fake).length;
       expect(publishByHand(fake, dir).code).toBe(0);
