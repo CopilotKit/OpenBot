@@ -81,6 +81,7 @@ async function ended(run: ReturnType<typeof start>) {
 async function made(run: ReturnType<typeof start>) {
   await waitUntil(async () => {
     if (run.exitCode !== null) throw new Error((await ended(run)).said);
+    // ci-reads: none (the temporary folders of the runs it starts)
     return readdirSync(signals).includes(`made-${run.pid}`);
   }, "the run's folders made");
 }
