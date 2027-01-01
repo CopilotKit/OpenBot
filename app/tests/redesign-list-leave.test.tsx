@@ -1,0 +1,468 @@
+import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
+import { GlobalRegistrator } from "@happy-dom/global-registrator";
+import { QueryClientProvider } from "@tanstack/react-query";
+import {
+  createMemoryHistory,
+  createRootRoute,
+  createRouter,
+  RouterProvider,
+} from "@tanstack/react-router";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  waitFor,
+  within,
+} from "@testing-library/react";
+import { ShellProvider } from "@/components/redesign-shell/shell-state";
+import { SidePanelProvider } from "@/components/redesign-shell/side-panel/side-panel";
+import { SubthreadList } from "@/components/redesign-shell/subthread-list/subthread-list";
+import { StartGroupDialog } from "@/components/shared-conversation/start-group-dialog";
+import {
+  currentOrganizationId,
+  setCurrentOrganization,
+} from "@/lib/organizations/current";
+import { queryClient } from "@/query-client";
+import { ME_PATH, meResponse } from "./accounts-api";
+import { answerBotAttention, answerBotsList, attentionOf } from "./bots-api";
+import {
+  answerGroupRead,
+  CONVERSATIONS_PATH,
+  conversationPath,
+  noContent,
+  ORGANIZATION_PATH,
+  problem,
+} from "./conversations-api";
+import {
+  MEMBERS_PATH,
+  membersResponse,
+  organizationMember,
+} from "./organizations-api";
+import { settleReactWork } from "./settle-react-work";
+
+/*
+ * LEAVING AND DELETING FROM THE SUBTHREAD LIST, AND STARTING A GROUP, in the new design, through the
+ * list's own components on a stand-in server that answers as the spec says: a conversation somebody
+ * else started says so (`canRename` false), so its row offers Archive and Leave, never Rename or
+ * Delete; leaving takes the person out with their own id (removeConversationMember), and the server
+ * stops listing it. A shared conversation the person started offers Delete for everyone, naming
+ * who else loses it. Start a group starts a shared conversation with this Bot, the people and the
+ * other Bots ticked, and opens it.
+ */
+const HERE = ORGANIZATION_PATH.split("/").at(-1) as string;
+const OPS = "bot_ops";
+const SUCCESS = "bot_success";
+const MINE = "mine_plain";
+const OURS = "ours_shared";
+const THEIRS = "theirs_shared";
+const now = Date.parse("2026-12-30T12:00:00Z");
+const ago = (minutes: number) => new Date(now - minutes * 60_000).toISOString();
+
+type Wire = Record<string, unknown> & {
+  id: string;
+  botIds: string[];
+  lastMessageAt: string;
+  shared?: true;
+};
+
+function row(id: string, minutes: number, extra: Partial<Wire> = {}): Wire {
+  return {
+    id,
+    name: "Operations",
+    botIds: [OPS],
+    threadId: `${id}_t`,
+    active: true,
+    lastMessageAt: ago(minutes),
+    summary: id,
+    opening: null,
+    lastMessage: "Done.",
+    lastMessageBotId: OPS,
+    lastMessagePersonId: null,
+    createdAt: ago(minutes),
+    pinned: false,
+    pinRank: null,
+    archivedAt: null,
+    driver: "person",
+    lastReadAt: ago(minutes),
+    canRename: true,
+    task: false,
+    work: [],
+    ...extra,
+  };
+}
+
+let conversations: Wire[] = [];
+const writes: [string, string, unknown][] = [];
+const DANA = { userId: "dana", email: "dana@example.test", name: "Dana" };
+const MAYA = { userId: "maya", email: "maya@example.test", name: "Maya" };
+const THEO = { userId: "theo", email: "theo@example.test", name: "Theo" };
+let started: Wire | undefined;
+
+const bots = [
+  { id: OPS, name: "Operations", avatarSeed: "operations", mine: true },
+  { id: SUCCESS, name: "Success", avatarSeed: "success", mine: true },
+];
+const attention = {
+  bots: [attentionOf(OPS, "Operations"), attentionOf(SUCCESS, "Success")],
+};
+
+function listed(url: URL): Response {
+  const query = url.searchParams;
+  let rows = conversations;
+  const botId = query.get("botId");
+  if (botId) rows = rows.filter((one) => one.botIds.includes(botId));
+  // The ranked subthread list leaves shared conversations out.
+  if (query.has("archived") || query.has("driver"))
+    rows = rows.filter((one) => one.shared !== true);
+  rows = [...rows].sort((one, other) =>
+    other.lastMessageAt.localeCompare(one.lastMessageAt),
+  );
+  return Response.json({ conversations: rows, nextCursor: null });
+}
+
+/** The server's side of the writes, as the spec answers them. */
+function write(method: string, path: string, body: unknown): Response {
+  writes.push([method, path, body]);
+  const out = path.match(/\/conversations\/([^/]+)\/members\/([^/]+)$/);
+  if (method === "DELETE" && out) {
+    const [, id, member] = out.map(decodeURIComponent);
+    if (member !== DANA.userId) return problem(403, "Not yours.", "FORBIDDEN");
+    conversations = conversations.filter((one) => one.id !== id);
+    return noContent();
+  }
+  const gone = conversations.find((one) => path === conversationPath(one.id));
+  if (method === "DELETE" && gone) {
+    conversations = conversations.filter((one) => one !== gone);
+    return noContent();
+  }
+  if (method === "POST" && path === CONVERSATIONS_PATH) {
+    const asked = body as { botIds: string[]; shared?: boolean };
+    started = row("started_group", 0, {
+      botIds: asked.botIds,
+      ...(asked.shared ? { shared: true as const } : {}),
+    });
+    conversations = [...conversations, started];
+    return Response.json({ conversation: started }, { status: 201 });
+  }
+  return problem(404, "Not served here.", "NOT_FOUND");
+}
+
+/**
+ * happy-dom lays nothing out, so the list's virtual rows draw none: its scroller gets the size a
+ * desktop window gives it.
+ */
+function sizeTheList(): () => void {
+  const proto = HTMLElement.prototype;
+  const saved = {
+    offsetHeight: Object.getOwnPropertyDescriptor(proto, "offsetHeight"),
+    offsetWidth: Object.getOwnPropertyDescriptor(proto, "offsetWidth"),
+  };
+  const sized = (name: "offsetHeight" | "offsetWidth", size: number) => {
+    const own = saved[name];
+    Object.defineProperty(proto, name, {
+      configurable: true,
+      get(this: HTMLElement) {
+        if (this.id === "topicList") return size;
+        return own?.get?.call(this) ?? 0;
+      },
+    });
+  };
+  sized("offsetHeight", 900);
+  sized("offsetWidth", 310);
+  return () => {
+    for (const [name, own] of Object.entries(saved))
+      if (own) Object.defineProperty(proto, name, own);
+      else Reflect.deleteProperty(proto, name);
+  };
+}
+
+const originalFetch = globalThis.fetch;
+let originalOrganization: string | undefined;
+let unsize = () => {};
+
+beforeAll(() => {
+  GlobalRegistrator.register({
+    url: "http://127.0.0.1:53114/",
+    width: 1440,
+    height: 900,
+  });
+  document.documentElement.dataset.redesign = "";
+  unsize = sizeTheList();
+  originalOrganization = currentOrganizationId();
+  setCurrentOrganization(HERE);
+  globalThis.fetch = Object.assign(
+    async (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
+      const url = new URL(String(input), "http://127.0.0.1:53114");
+      const method = (init?.method ?? "GET").toUpperCase();
+      const botList = answerBotsList(input, init, { visible: bots });
+      if (botList) return botList;
+      const counts = answerBotAttention(input, init, attention);
+      if (counts) return counts;
+      if (method !== "GET")
+        return write(
+          method,
+          url.pathname,
+          init?.body ? JSON.parse(String(init.body)) : undefined,
+        );
+      if (url.pathname.endsWith("/deployment"))
+        return Response.json({
+          edition: "team",
+          generativeUi: true,
+          selfHostBanner: false,
+          localEvaluation: false,
+          sharedConversations: true,
+          redesign: true,
+          personalOrder: true,
+        });
+      if (url.pathname === ME_PATH)
+        return meResponse({
+          user: { id: DANA.userId, role: "user", email: DANA.email },
+        });
+      if (url.pathname === MEMBERS_PATH)
+        return membersResponse(String(input), [
+          organizationMember("Dana", DANA.email, "member", { id: "dana" }),
+          organizationMember("Maya", MAYA.email, "member", { id: "maya" }),
+          organizationMember("Theo", THEO.email, "member", { id: "theo" }),
+        ]);
+      if (url.pathname === `${ORGANIZATION_PATH}/tasks`)
+        return Response.json({ tasks: [], nextCursor: null });
+      if (url.pathname === CONVERSATIONS_PATH) return listed(url);
+      const ours = answerGroupRead(url, init, OURS, {
+        bots: [{ id: OPS, name: "Operations" }],
+        people: [
+          { ...DANA, creator: true },
+          { ...MAYA, creator: false },
+          { ...THEO, creator: false },
+        ],
+        messages: [],
+      });
+      if (ours) return ours;
+      const one = conversations.find(
+        (each) => url.pathname === conversationPath(each.id),
+      );
+      if (one) return Response.json({ conversation: { ...one, members: [] } });
+      return problem(404, "Not served here.", "NOT_FOUND");
+    },
+    { preconnect: originalFetch.preconnect },
+  );
+});
+
+afterEach(async () => {
+  cleanup();
+  queryClient.clear();
+  writes.length = 0;
+  started = undefined;
+  await settleReactWork();
+});
+
+afterAll(async () => {
+  globalThis.fetch = originalFetch;
+  setCurrentOrganization(originalOrganization);
+  unsize();
+  await GlobalRegistrator.unregister();
+});
+
+function view(path: string, page = () => <SubthreadList />) {
+  const router = createRouter({
+    history: createMemoryHistory({ initialEntries: [path] }),
+    routeTree: createRootRoute({
+      component: () => (
+        <ShellProvider>
+          <SidePanelProvider>{page()}</SidePanelProvider>
+        </ShellProvider>
+      ),
+    }),
+  });
+  const { container } = render(
+    <QueryClientProvider client={queryClient}>
+      <RouterProvider router={router as never} />
+    </QueryClientProvider>,
+  );
+  return { container, router };
+}
+
+/** The whole page, dialogs included (they draw outside the list). */
+const ui = () => within(document.body);
+
+const rowButton = (root: HTMLElement, id: string) =>
+  root.querySelector<HTMLButtonElement>(`button[data-topic][data-ref="${id}"]`);
+
+/** Opens a row's menu as a right-click does, and answers the options it offers, by name. */
+async function menuOf(root: HTMLElement, id: string): Promise<string[]> {
+  const button = rowButton(root, id);
+  if (!button) throw new Error(`no row ${id}`);
+  act(() => {
+    fireEvent.contextMenu(button);
+  });
+  await waitFor(() =>
+    expect(document.querySelectorAll("[data-action]").length).toBeGreaterThan(
+      0,
+    ),
+  );
+  return Array.from(
+    document.querySelectorAll<HTMLElement>("[data-action]"),
+  ).map((item) => item.dataset.action ?? "");
+}
+
+function press(action: string) {
+  const item = document.querySelector<HTMLElement>(`[data-action="${action}"]`);
+  if (!item) throw new Error(`no ${action} in the menu`);
+  act(() => item.click());
+}
+
+function setUp() {
+  conversations = [
+    row(MINE, 1),
+    row(OURS, 2, { shared: true, canRename: true }),
+    row(THEIRS, 3, { shared: true, canRename: false }),
+  ];
+}
+
+test("a conversation somebody else started offers Archive and Leave, never Rename or Delete; one the person started keeps Delete", async () => {
+  setUp();
+  const { container } = view(`/bot?agent=${OPS}`);
+  await waitFor(() => expect(rowButton(container, THEIRS)).toBeTruthy(), {
+    timeout: 3000,
+  });
+
+  const theirs = await menuOf(container, THEIRS);
+  expect(theirs).toContain("archive");
+  expect(theirs).toContain("leave");
+  expect(theirs).not.toContain("rename");
+  expect(theirs).not.toContain("remove");
+  act(() => {
+    fireEvent.keyDown(document.activeElement ?? document.body, {
+      key: "Escape",
+    });
+  });
+  await waitFor(() =>
+    expect(document.querySelectorAll("[data-action]").length).toBe(0),
+  );
+
+  const mine = await menuOf(container, MINE);
+  expect(mine).toContain("rename");
+  expect(mine).toContain("remove");
+  expect(mine).not.toContain("leave");
+  expect(document.querySelector('[data-action="remove"]')?.textContent).toBe(
+    "Delete",
+  );
+});
+
+test("Leave asks first, takes the person out with their own id, and the row leaves the list", async () => {
+  setUp();
+  const { container } = view(`/bot?agent=${OPS}`);
+  await waitFor(() => expect(rowButton(container, THEIRS)).toBeTruthy(), {
+    timeout: 3000,
+  });
+  await menuOf(container, THEIRS);
+  press("leave");
+
+  const ask = await ui().findByRole("dialog", {
+    name: "Leave this conversation?",
+  });
+  expect(writes).toEqual([]);
+  // Cancel keeps them in.
+  act(() => ui().getByRole("button", { name: "Cancel" }).click());
+  await waitFor(() => expect(ask.isConnected).toBe(false));
+  expect(writes).toEqual([]);
+
+  await menuOf(container, THEIRS);
+  press("leave");
+  await ui().findByRole("dialog", { name: "Leave this conversation?" });
+  await waitFor(() =>
+    expect(
+      ui().getByRole("button", { name: "Leave" }).hasAttribute("disabled"),
+    ).toBe(false),
+  );
+  act(() => ui().getByRole("button", { name: "Leave" }).click());
+  await waitFor(() =>
+    expect(writes).toEqual([
+      ["DELETE", conversationPath(THEIRS, "/members/dana"), undefined],
+    ]),
+  );
+  await waitFor(() => expect(rowButton(container, THEIRS)).toBeNull(), {
+    timeout: 3000,
+  });
+  expect(rowButton(container, MINE)).toBeTruthy();
+});
+
+test("a shared conversation the person started offers Delete for everyone, naming who else loses it, then deletes it", async () => {
+  setUp();
+  const { container } = view(`/bot?agent=${OPS}`);
+  await waitFor(() => expect(rowButton(container, OURS)).toBeTruthy(), {
+    timeout: 3000,
+  });
+  const ours = await menuOf(container, OURS);
+  expect(ours).toContain("remove");
+  expect(ours).not.toContain("leave");
+  expect(document.querySelector('[data-action="remove"]')?.textContent).toBe(
+    "Delete for everyone",
+  );
+  press("remove");
+
+  const ask = await ui().findByRole("dialog", {
+    name: "Delete for everyone?",
+  });
+  await waitFor(() =>
+    expect(ask.textContent).toContain("Maya and Theo lose it too"),
+  );
+  expect(ask.textContent).not.toContain("Dana");
+  act(() => ui().getByRole("button", { name: "Delete for everyone" }).click());
+  await waitFor(() =>
+    expect(writes).toEqual([["DELETE", conversationPath(OURS), undefined]]),
+  );
+  await waitFor(() => expect(rowButton(container, OURS)).toBeNull(), {
+    timeout: 3000,
+  });
+});
+
+test("Start a group starts a shared conversation with this Bot, the people and Bots ticked, and opens it", async () => {
+  setUp();
+  let open = true;
+  const { router } = view("/channel/mine_plain", () => (
+    <StartGroupDialog
+      bot={{ id: OPS, name: "Operations" }}
+      from={MINE}
+      onOpenChange={(next) => {
+        open = next;
+      }}
+      open={open}
+    />
+  ));
+  const form = await ui().findByRole("dialog", { name: "Start a group" });
+  expect(form.textContent).toContain(
+    "Start a separate conversation with Operations. Your messages here stay private.",
+  );
+  const start = ui().getByRole("button", { name: "Start group" });
+  expect(start.hasAttribute("disabled")).toBe(true);
+
+  // The person themselves is never offered; the Bot they're with isn't either.
+  await ui().findByRole("checkbox", { name: "Maya" });
+  expect(ui().queryByRole("checkbox", { name: "Dana" })).toBeNull();
+  expect(ui().queryByRole("checkbox", { name: "Operations" })).toBeNull();
+
+  act(() => ui().getByRole("checkbox", { name: "Maya" }).click());
+  act(() => ui().getByRole("checkbox", { name: "Success" }).click());
+  await waitFor(() => expect(start.hasAttribute("disabled")).toBe(false));
+  act(() => start.click());
+
+  await waitFor(() =>
+    expect(writes).toEqual([
+      [
+        "POST",
+        CONVERSATIONS_PATH,
+        {
+          botIds: [OPS, SUCCESS],
+          shared: true,
+          people: [MAYA.email],
+          startedFrom: MINE,
+        },
+      ],
+    ]),
+  );
+  await waitFor(() =>
+    expect(router.state.location.pathname).toBe("/group/started_group"),
+  );
+  expect(open).toBe(false);
+});

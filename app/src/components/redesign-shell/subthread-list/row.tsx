@@ -28,6 +28,11 @@ export type RowActions = {
   options: (row: ListRow) => void;
   archive: (row: ListRow) => void;
   remove: (row: ListRow) => void;
+  /** Whether Move to… is offered for it (`maySubthreadMove`), and opening its dialog. */
+  canMoveTo?: (row: ListRow) => boolean;
+  moveTo?: (row: ListRow) => void;
+  /** Leave a conversation somebody else started, after asking. */
+  leave: (row: ListRow) => void;
   /** Move a pinned row up (-1) or down (1) among the pins shown. */
   shift: (row: ListRow, delta: -1 | 1) => void;
 };
@@ -39,11 +44,13 @@ export type RowOption = {
     | "open"
     | "pin"
     | "rename"
+    | "move"
     | "up"
     | "down"
     | "options"
     | "archive"
-    | "remove";
+    | "remove"
+    | "leave";
   icon: ReactNode;
   label: string;
   run: () => void;
@@ -52,6 +59,14 @@ export type RowOption = {
   /** A line goes before it. */
   ruleBefore?: boolean;
 };
+
+/**
+ * Whether somebody else started the conversation: the server says it isn't the person's to rename
+ * (`canRename` is whether they started it). Absent, from a server that predates it, keeps today's menu.
+ */
+export function startedByOther(row: ListRow): boolean {
+  return row.channel.canRename === false;
+}
 
 /** A row's options, in its menu's order: the one list the menu and a phone's preview both draw. */
 export function rowOptions({
@@ -90,6 +105,14 @@ export function rowOptions({
       label: "Rename",
       run: () => actions.rename(row),
     },
+    // Move to… another Bot: a subthread the person drives, alone with its Bot and idle (P:9558).
+    actions.moveTo !== undefined &&
+      actions.canMoveTo?.(row) === true && {
+        key: "move",
+        icon: <ListIcon.disclose />,
+        label: "Move to…",
+        run: () => actions.moveTo?.(row),
+      },
     group === "pinned" &&
       canMove &&
       index > 0 && {
@@ -119,14 +142,26 @@ export function rowOptions({
       run: () => actions.archive(row),
       ruleBefore: true,
     },
-    mayDeleteConversation(row.channel) && {
-      key: "remove",
-      icon: <ListIcon.remove />,
-      label: "Delete",
-      run: () => actions.remove(row),
-      danger: true,
-      ruleBefore: !archive,
-    },
+    // Somebody else started it: no Delete, which would only take this person out; Leave says so, and
+    // asks first (the design's row and Subthread options menus for a group somebody else started).
+    startedByOther(row)
+      ? {
+          key: "leave",
+          icon: <ListIcon.leave />,
+          label: "Leave conversation",
+          run: () => actions.leave(row),
+          danger: true,
+          ruleBefore: !archive,
+        }
+      : mayDeleteConversation(row.channel) && {
+          key: "remove",
+          icon: <ListIcon.remove />,
+          // A shared conversation its owner deletes goes for everyone in it, and says so.
+          label: row.channel.shared === true ? "Delete for everyone" : "Delete",
+          run: () => actions.remove(row),
+          danger: true,
+          ruleBefore: !archive,
+        },
   ];
   return options.filter((option): option is RowOption => option !== false);
 }

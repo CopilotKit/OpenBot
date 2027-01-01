@@ -224,7 +224,17 @@ describe.skipIf(!asked)("Bot settings in the side panel", () => {
             near(title.size, want.title.size);
             expect(title.weight).toBe(want.title.weight);
 
+            // Whose the Bot is, a line today's Bot page has and the design doesn't draw, is kept
+            // under the name: the design's measurements are of the intro without it.
+            const whose = page.locator('[data-testid="bot-whose"]');
+            await whose.waitFor();
+            await whose.evaluate((line) => {
+              (line as HTMLElement).style.display = "none";
+            });
             const intro = await measure(page, ".bot-settings-intro");
+            await whose.evaluate((line) => {
+              (line as HTMLElement).style.display = "";
+            });
             near(intro.h, want.intro.h);
             near(intro.padTop, want.intro.padTop);
             near(intro.padLeft, want.intro.padLeft);
@@ -236,7 +246,8 @@ describe.skipIf(!asked)("Bot settings in the side panel", () => {
               page,
               '.bot-settings-row[role="switch"]',
             );
-            near(active.y, intro.y + intro.h);
+            const drawn = await measure(page, ".bot-settings-intro");
+            near(active.y, drawn.y + drawn.h);
             for (const row of [
               active,
               await measure(page, ".bot-settings-group .bot-settings-row"),
@@ -269,6 +280,62 @@ describe.skipIf(!asked)("Bot settings in the side panel", () => {
             await style(page);
             await save(page, `bot-setup-${device}-${theme}-${engine}`);
 
+            // Setup's end: Reset Bot and Delete Bot, each a row of the design's size, drawn as a
+            // change that can't be undone, and each opening its question page in the panel.
+            const reset = page.getByRole("button", { name: /^Reset Bot/ });
+            await reset.scrollIntoViewIfNeeded();
+            await style(page);
+            for (const name of ["Reset Bot", "Delete Bot"]) {
+              const row = await measure(
+                page,
+                `.bot-settings-row[data-tone="danger"]:has-text("${name}")`,
+              );
+              near(row.padTop, want.row.padTop);
+              near(row.padLeft, want.row.padLeft);
+              near(row.radius, want.row.radius);
+            }
+            await save(page, `bot-setup-end-${device}-${theme}-${engine}`);
+            await reset.click();
+            await page
+              .getByRole("button", { name: "Delete and reset" })
+              .waitFor();
+            await page.locator(".bot-settings-list li").first().waitFor();
+            await style(page);
+            await save(page, `bot-reset-${device}-${theme}-${engine}`);
+            await page.getByRole("button", { name: "Cancel" }).click();
+            await page.getByRole("button", { name: /^Delete Bot/ }).click();
+            await page.locator(".bot-settings-actions [data-danger]").waitFor();
+            await style(page);
+            // The design's danger button: 15px each side, on its red.
+            near(
+              (await measure(page, ".bot-settings-actions [data-danger]"))
+                .padLeft,
+              15,
+            );
+            await save(page, `bot-delete-${device}-${theme}-${engine}`);
+            await page.getByRole("button", { name: "Cancel" }).click();
+
+            // Bots it can ask, and Allowed models under Default model, each a page of the panel.
+            await page
+              .getByRole("button", { name: /^Bots it can ask/ })
+              .click();
+            await page
+              .getByRole("switch", { name: "Let this Bot ask Sales" })
+              .waitFor();
+            await style(page);
+            await save(page, `bot-handoffs-${device}-${theme}-${engine}`);
+            await page.getByRole("button", { name: "Back" }).click();
+            await page.getByRole("button", { name: /^Default model/ }).click();
+            await page.getByRole("button", { name: /^Allowed models/ }).click();
+            await page
+              .locator("[data-bot-allowed-models]")
+              .getByText("All accessible models")
+              .waitFor();
+            await style(page);
+            await save(page, `bot-allowed-models-${device}-${theme}-${engine}`);
+            await page.getByRole("button", { name: "Back" }).click();
+            await page.getByRole("button", { name: "Back" }).click();
+
             // Skills, in the panel: today's section of the Bot's page in the design's rows.
             await page.getByRole("button", { name: "Back" }).click();
             await page.getByRole("button", { name: /^Skills/ }).click();
@@ -300,7 +367,100 @@ describe.skipIf(!asked)("Bot settings in the side panel", () => {
               .locator('.bot-settings[data-page="reach"] select')
               .waitFor();
             await style(page);
+            // #wsNotify: the label over a menu the page's width.
+            const notify = await measure(
+              page,
+              '.bot-settings[data-page="reach"] .bot-settings-select',
+            );
+            const menu = await measure(
+              page,
+              '.bot-settings[data-page="reach"] .bot-settings-select select',
+            );
+            near(menu.w, notify.w);
+            near(notify.gap, 8);
+            near(notify.padTop, 5);
             await save(page, `bot-notifications-${device}-${theme}-${engine}`);
+
+            // Sharing (botscope): three rows as every row, the chosen one ticked, the others not.
+            await page.getByRole("button", { name: "Back" }).click();
+            await page.getByRole("button", { name: /^Sharing/ }).click();
+            await page.locator('[data-choice][aria-pressed="true"]').waitFor();
+            await style(page);
+            const chosen = await measure(
+              page,
+              '[data-choice][aria-pressed="true"]',
+            );
+            near(chosen.h, want.twoLine.h);
+            near(chosen.padTop, want.row.padTop);
+            near(chosen.padLeft, want.row.padLeft);
+            near(chosen.gap, want.row.gap);
+            near(chosen.radius, want.row.radius);
+            const ticks = await page
+              .locator("[data-choice] > .bot-settings-chevron")
+              .evaluateAll((marks) =>
+                marks.map((mark) => getComputedStyle(mark).visibility),
+              );
+            expect(ticks).toEqual(["visible", "hidden"]);
+            await save(page, `bot-sharing-${device}-${theme}-${engine}`);
+
+            // Activity: the Bot's conversations, padded 12/10 with a 22px clock.
+            await page.getByRole("button", { name: "Back" }).click();
+            await page.getByRole("button", { name: /^Activity/ }).click();
+            await page
+              .locator("[data-conversations] .bot-settings-row")
+              .first()
+              .waitFor();
+            await style(page);
+            const talk = await measure(
+              page,
+              "[data-conversations] .bot-settings-row",
+            );
+            near(talk.padTop, 12);
+            near(talk.padLeft, 10);
+            near(talk.h, want.conversation.h);
+            near(
+              (await measure(page, "[data-conversations] .bot-settings-glyph"))
+                .w,
+              22,
+            );
+            await save(page, `bot-activity-${device}-${theme}-${engine}`);
+
+            // Memory: the Bot's facts, one line each, then Add fact.
+            await page.getByRole("button", { name: "Back" }).click();
+            await page.getByRole("button", { name: /^Memory/ }).click();
+            await page
+              .getByText("Weekly reports compare equal periods.")
+              .waitFor();
+            await style(page);
+            const fact = await measure(
+              page,
+              '.bot-settings[data-page="memory"] > a.bot-settings-row',
+            );
+            near(fact.h, want.row.h);
+            near(fact.padLeft, want.row.padLeft);
+            await save(page, `bot-memory-${device}-${theme}-${engine}`);
+
+            // Add fact, in the panel.
+            await page.getByRole("button", { name: /^Add fact/ }).click();
+            await page
+              .locator('.bot-settings[data-page="fact"] textarea')
+              .waitFor();
+            await style(page);
+            await save(page, `bot-fact-${device}-${theme}-${engine}`);
+
+            // Artifacts (botLibrary): what was made with this Bot, then All artifacts.
+            await page.getByRole("button", { name: "Back" }).click();
+            await page.getByRole("button", { name: "Back" }).click();
+            await page.getByRole("button", { name: /^Artifacts/ }).click();
+            await page.getByText("Weekly funnel brief").waitFor();
+            await style(page);
+            const made = await measure(
+              page,
+              '.bot-settings[data-page="library"] > a.bot-settings-row',
+            );
+            near(made.h, want.twoLine.h);
+            near(made.padTop, want.row.padTop);
+            await save(page, `bot-library-${device}-${theme}-${engine}`);
 
             // Explore Bots, in the panel: the design's `bots` list on a desktop (rows padded 11/10,
             // gap 12, 13.5px, a 24px orb, a 12px line under the name); the phone's Bots list on a phone.
@@ -312,7 +472,10 @@ describe.skipIf(!asked)("Bot settings in the side panel", () => {
               .waitFor();
             await style(page);
             if (device === "desktop") {
-              const bot = await measure(page, "[data-explore-bots] > button");
+              const bot = await measure(
+                page,
+                "[data-explore-bots] section > button",
+              );
               near(bot.padTop, 11);
               near(bot.padLeft, 10);
               near(bot.gap, 12);
@@ -321,7 +484,7 @@ describe.skipIf(!asked)("Bot settings in the side panel", () => {
               near(bot.h, 62.25);
               const orb = await measure(
                 page,
-                "[data-explore-bots] > button > span:first-child",
+                "[data-explore-bots] section > button > span:first-child",
               );
               near(orb.w, 24);
               const line = await measure(page, "[data-explore-bots] em");
@@ -346,6 +509,12 @@ describe.skipIf(!asked)("Bot settings in the side panel", () => {
               .waitFor();
             await page
               .getByRole("button", { name: /^Open computer/ })
+              .waitFor();
+            await page
+              .getByRole("button", { name: /^Pause computer/ })
+              .waitFor();
+            await page
+              .getByRole("button", { name: /^ledger\.example/ })
               .waitFor();
             await style(page);
             const computerWant = geometry.computer[device];

@@ -11,9 +11,11 @@ import {
 import { useEffect } from "react";
 import { createRoot } from "react-dom/client";
 import type { AdminSection } from "@/components/admin/admin-sections";
+import { NotificationsChecksRows } from "@/components/checks-across-bots/notifications-rows";
 import {
   IconBolt,
   IconBrain,
+  IconChartBar,
   IconKey,
   IconPlug,
   IconShieldCheck,
@@ -40,15 +42,24 @@ import {
 } from "@/components/ui/item";
 import { Switch } from "@/components/ui/switch";
 import { TooltipProvider } from "@/components/ui/tooltip";
+import { type AppAccessInbox, appAccessKeys } from "@/lib/app-access/queries";
 import { authKeys } from "@/lib/auth/queries";
+import { type BotAdminSummary, botAdminKeys } from "@/lib/bot-admin/queries";
 import { deploymentKeys } from "@/lib/deployment/queries";
 import { setCurrentOrganization } from "@/lib/organizations/current";
 import {
   organizationKeys,
   type ReceivedInvitation,
 } from "@/lib/organizations/queries";
+import { type PlanStatus, planKeys } from "@/lib/plan/queries";
 import { useSettingsLauncher } from "@/lib/settings-launcher";
+import {
+  type SetupChecklist,
+  type SetupRow,
+  setupKeys,
+} from "@/lib/setup/queries";
 import { queryClient } from "@/query-client";
+import { Route as Help } from "@/routes/_authed/settings/help";
 
 /**
  * Settings in the new design, for settings-frame-layout.test.tsx to load in a browser: the app's
@@ -59,24 +70,95 @@ import { queryClient } from "@/query-client";
 setCurrentOrganization("default");
 document.documentElement.dataset.redesign = "";
 
+/*
+ * Who is looking, from the address's `as`: an admin of Northstar on a server that keeps token counts
+ * (none given); `personal`, the personal edition, with no organization; `no-tokens`, a server that
+ * keeps no token counts; `alone`, a member running OpenBot on their own computer (local evaluation).
+ */
+const as = new URLSearchParams(location.search).get("as");
+
 queryClient.setDefaultOptions({ queries: { retry: false } });
 queryClient.setQueryData(deploymentKeys.redesign("default"), true);
 queryClient.setQueryData(deploymentKeys.capabilities(), {
   generativeUi: true,
   selfHostBanner: false,
   localEvaluation: true,
-  edition: "team",
+  edition: as === "personal" ? "personal" : "team",
+  tokenUsage: as !== "no-tokens",
 });
 queryClient.setQueryData(authKeys.currentUser(), {
   id: "u1",
   name: "Avery Chen",
   email: "avery@northstar.example",
-  role: "admin",
+  role: as === "alone" ? "member" : "admin",
 });
 queryClient.setQueryData(organizationKeys.mine(), {
   currentId: "default",
-  organizations: [{ id: "default", name: "Northstar" }],
+  organizations:
+    as === "personal" ? [] : [{ id: "default", name: "Northstar" }],
 });
+
+// Setup: two rows that need setup and say how, one ready. Two to fix.
+const setupRow = (
+  id: SetupRow["id"],
+  status: SetupRow["status"],
+): SetupRow => ({
+  id,
+  scope: "deployment",
+  title: id,
+  required: false,
+  status,
+  ready: status === "ready",
+  detail: "",
+  fix:
+    status === "ready"
+      ? null
+      : { kind: "page", label: "Open", path: "/admin/providers" },
+});
+queryClient.setQueryData(setupKeys.checklist(), {
+  audience: "admin",
+  rows: [
+    setupRow("model", "needs_setup"),
+    setupRow("computer", "needs_setup"),
+    setupRow("chat", "ready"),
+  ],
+} satisfies SetupChecklist);
+
+// Admin settings' counts: six Bots, two connector requests waiting.
+queryClient.setQueryData(botAdminKeys.summary("default", 30), {
+  from: "2026-12-01T00:00:00Z",
+  to: "2026-12-31T00:00:00Z",
+  days: 30,
+  totals: {
+    bots: 6,
+    activeBots: 4,
+    conversations: 40,
+    previousConversations: 30,
+    people: 5,
+    members: 9,
+  },
+  bots: [],
+} satisfies BotAdminSummary);
+queryClient.setQueryData(appAccessKeys.inbox(), {
+  requests: [],
+  counts: { total: 2, byApp: { slack: 2 } },
+} satisfies AppAccessInbox);
+
+// The plan: OpenBot Cloud, on the free runs, 212 of 500 used. Kept fresh: the page's server answers
+// not found, which the plan's read takes as no plan needed.
+queryClient.setQueryDefaults(planKeys.current(), {
+  staleTime: Number.POSITIVE_INFINITY,
+});
+queryClient.setQueryData(planKeys.current(), {
+  required: true,
+  status: "free",
+  freeRunsUsedPercent: 42,
+  freeRunsUsed: 212,
+  freeRunsLimit: 500,
+  trialEndsAt: null,
+  renewsAt: null,
+  addCardUrl: null,
+} satisfies PlanStatus);
 
 // Invitations to the person: one waiting for an answer, one that ran out. Only the waiting one counts.
 const invitation = (id: string, status: string) =>
@@ -122,6 +204,17 @@ const SECTIONS: AdminSection[] = [
         description: "The apps Bots may use.",
         icon: IconPlug,
         linkOptions: { to: "/admin/plugins" },
+      },
+    ],
+  },
+  {
+    title: "Activity",
+    items: [
+      {
+        title: "Usage",
+        description: "How many tokens people, teams, Bots and models used.",
+        icon: IconChartBar,
+        linkOptions: { to: "/admin/usage" },
       },
     ],
   },
@@ -194,7 +287,7 @@ function Admin() {
 /** A page that starts with a titled section, as Every Bot and most Settings pages do. */
 function SectionFirst() {
   return (
-    <PageShell title="Notifications">
+    <PageShell title="Every Bot">
       <PageSection title="Delivery">
         <PageRows>
           <Item size="sm">
@@ -218,6 +311,21 @@ function NoticeFirst() {
       <PageSection title="Import from">
         <PageEmpty>Nothing imported yet.</PageEmpty>
       </PageSection>
+    </PageShell>
+  );
+}
+
+/** Help as the app draws it. */
+const HelpPage = Help.options.component as () => React.ReactNode;
+
+/**
+ * Notifications' head in the new design: A5/S4's rows, the ones its page draws first. (The page's
+ * own file reaches code only Vite builds, so its head is drawn here in the page's frame.)
+ */
+function NotificationsPage() {
+  return (
+    <PageShell title="Notifications">
+      <NotificationsChecksRows />
     </PageShell>
   );
 }
@@ -284,13 +392,18 @@ const router = createRouter({
     frame.addChildren([
       page("/settings", General),
       page("/admin", Admin),
-      page("/settings/notifications", SectionFirst),
+      page("/settings/every-bot", SectionFirst),
+      page("/settings/notifications", NotificationsPage),
       page("/settings/import", NoticeFirst),
       page("/settings/profile", Titled("Your profile")),
-      page("/settings/help", Titled("Help")),
+      page("/settings/help", HelpPage),
       page("/settings/vault"),
       page("/settings/organization"),
       page("/settings/usage"),
+      page("/settings/billing"),
+      page("/settings/setup"),
+      page("/settings/components-gallery"),
+      page("/admin/usage"),
       page("/admin/plugins"),
       page("/admin/people"),
       page("/admin/permissions"),

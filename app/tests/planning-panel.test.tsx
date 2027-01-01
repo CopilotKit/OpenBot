@@ -46,6 +46,18 @@ const TASK_LIST = {
 /** geometry.js, scene `goals`, desktop-light: a goal's row with its progress strip, 75.3px tall. */
 const GOALS_ROW_H = 75.3;
 
+/**
+ * prototype.html's Inbox bar (geometry.js measures no Back): `.inboxBar` padding 0 … 0 16px on a
+ * desktop; on a phone (max-width 820px) the bar sits at left max(4px, …) with 44px buttons, and
+ * scene `inbox` phone-light puts #workTitle at x 53 (4 + 49).
+ */
+const INBOX_BACK = {
+  desktopInset: 16,
+  phoneLeft: 4,
+  phoneTarget: 44,
+  phoneTitleX: 53,
+};
+
 async function bundle(): Promise<string> {
   const built = await browserBuild({
     entrypoints: [join(import.meta.dir, "planning-panel.fixture.tsx")],
@@ -536,14 +548,157 @@ describe.skipIf(!asked)("a Bot's plan in the side panel", () => {
         // The page stayed where it was: the panel opened beside it.
         // at once: read after the tab above settled
         expect(new URL(page.url()).pathname).toBe("/");
-        // Inbox, under the list, goes to the new design's Inbox.
-        await expectSettled(() =>
-          panel.getByRole("link", { name: "Inbox" }).getAttribute("href"),
-        ).toBe("/inbox");
+        // Inbox, under the list, goes to the new design's Inbox, carrying where it came from.
+        await expectSettled(async () => {
+          const href = await panel
+            .getByRole("link", { name: "Inbox" })
+            .getAttribute("href");
+          const url = new URL(href ?? "", ORIGIN);
+          return [
+            url.pathname,
+            url.searchParams.get("fromChat"),
+            url.searchParams.get("fromBot"),
+          ];
+        }).toEqual(["/inbox", "conv_home", "growth"]);
       } finally {
         await page.close();
       }
     });
+
+  for (const engine of engines)
+    for (const way of ["back", "escape"] as const)
+      test(`Inbox from a Bot's Tasks takes the page, and ${way} returns to the chat with Tasks open and its draft, in ${engine}`, async () => {
+        const page = await open(engine, "light", DESKTOP);
+        try {
+          await page.goto(`${ORIGIN}/channel/conv_home`, {
+            waitUntil: "domcontentloaded",
+          });
+          await page.locator("#chat-tasks").waitFor();
+          // Something half written in the chat.
+          const box = page.locator("[contenteditable]").first();
+          await box.click();
+          await page.keyboard.type("Half a thought about pricing");
+          await page.locator("#chat-tasks").click();
+          const panel = page.getByRole("complementary", {
+            name: "Growth Analyst",
+          });
+          await panel.locator("#plan-entry-task\\:task_report").waitFor();
+          await panel.getByRole("link", { name: "Inbox" }).click();
+
+          // Inbox takes the page; the panel is gone, and the address says where it came from.
+          await page.waitForURL(/\/inbox\?/);
+          await page
+            .getByRole("heading", { level: 1, name: "Inbox" })
+            .waitFor();
+          await expectSettled(() => panel.count()).toBe(0);
+          const back = page.getByRole("link", {
+            name: "Back to Growth Analyst tasks",
+          });
+          await back.waitFor();
+          // A tab keeps it.
+          await page
+            .getByRole("group", { name: "Inbox status" })
+            .getByRole("button", { name: /^In progress/ })
+            .click();
+          await expectSettled(() => {
+            const url = new URL(page.url());
+            return [
+              url.searchParams.get("tab"),
+              url.searchParams.get("fromChat"),
+              url.searchParams.get("fromBot"),
+            ];
+          }).toEqual(["progress", "conv_home", "growth"]);
+
+          if (way === "back") await back.click();
+          else await page.keyboard.press("Escape");
+
+          // Back in the chat, with the Bot's Tasks open again and the words still in the box.
+          await page.waitForURL(/\/channel\/conv_home$/);
+          await panel.waitFor();
+          await expectSettled(() =>
+            panel
+              .getByRole("tab", { name: "Tasks" })
+              .getAttribute("aria-selected"),
+          ).toBe("true");
+          await expectSettled(() =>
+            page.locator("[contenteditable]").first().textContent(),
+          ).toContain("Half a thought about pricing");
+        } finally {
+          await page.close();
+        }
+      });
+
+  for (const engine of engines)
+    test(`Inbox opened any other way has no Back; its address alone brings Back after a reload, in ${engine}`, async () => {
+      const page = await open(engine, "light", DESKTOP);
+      try {
+        await page.goto(`${ORIGIN}/inbox`, { waitUntil: "domcontentloaded" });
+        await page.getByRole("heading", { level: 1, name: "Inbox" }).waitFor();
+        await still(page);
+        await expectSettled(() =>
+          page.locator("[data-inbox-origin]").count(),
+        ).toBe(0);
+
+        // As a reload of Inbox opened from the Tasks tab: no history before it, and Back still goes.
+        await page.goto(`${ORIGIN}/inbox?fromChat=conv_home&fromBot=growth`, {
+          waitUntil: "domcontentloaded",
+        });
+        await page
+          .getByRole("link", { name: "Back to Growth Analyst tasks" })
+          .click();
+        await page.waitForURL(/\/channel\/conv_home$/);
+        await page
+          .getByRole("complementary", { name: "Growth Analyst" })
+          .getByRole("tab", { name: "Tasks" })
+          .waitFor();
+      } finally {
+        await page.close();
+      }
+    });
+
+  for (const engine of engines)
+    for (const theme of ["light", "dark"] as const)
+      for (const [size, viewport] of [
+        ["desktop", DESKTOP],
+        ["phone", PHONE],
+      ] as const)
+        test.skipIf(!shots)(
+          `Inbox from a Bot's Tasks: Back in the design's bar, ${size}, ${theme}, in ${engine}`,
+          async () => {
+            const page = await open(engine, theme, viewport);
+            try {
+              await page.goto(
+                `${ORIGIN}/inbox?fromChat=conv_home&fromBot=growth`,
+                { waitUntil: "domcontentloaded" },
+              );
+              const back = page.getByRole("link", {
+                name: "Back to Growth Analyst tasks",
+              });
+              await back.waitFor();
+              await page.locator("[data-entry-key]").first().waitFor();
+              await style(page);
+              const arrow = await measure(page, "[data-inbox-origin]");
+              const title = await measure(page, "#inbox-title");
+              if (size === "desktop") {
+                // inbox: the bar's Back sits 16px in (.inboxBar padding 0 … 0 16px), above the title
+                // (#workTitle 356,85.9); the same glyph as Check now.
+                const bar = await measure(page, ".inbox-bar");
+                near(arrow.x - bar.x, INBOX_BACK.desktopInset);
+                expect(arrow.y + arrow.h).toBeLessThan(title.y);
+              } else {
+                // inbox phone: 44px targets in the bar over the title's row (.inboxBar left 4px; the
+                // title starts at 53 = 4 + 49), on the title's line.
+                near(arrow.x, INBOX_BACK.phoneLeft);
+                near(arrow.w, INBOX_BACK.phoneTarget);
+                near(arrow.h, INBOX_BACK.phoneTarget);
+                near(title.x, INBOX_BACK.phoneTitleX);
+              }
+              await save(page, `inbox-from-tasks-${size}-${theme}-${engine}`);
+            } finally {
+              await page.close();
+            }
+          },
+        );
 
   for (const engine of engines)
     for (const theme of ["light", "dark"] as const)

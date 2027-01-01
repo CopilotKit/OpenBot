@@ -31,6 +31,7 @@ import type {
   Approval,
   ConversationMember,
   ConversationMessage,
+  FormerConversationMember,
   Question,
 } from "@/lib/api/generated/model";
 import { idempotencyKey, organizationId } from "@/lib/api/request";
@@ -239,10 +240,32 @@ export type GroupPerson = {
    */
   status?: "pending";
 };
-export type GroupBot = { id: string; name: string };
+export type GroupBot = {
+  id: string;
+  name: string;
+  /**
+   * What its orb is drawn from, as the members list says it for everyone in it, so a Bot the reader
+   * can't use elsewhere is drawn in its own colours. Absent from a server before it.
+   */
+  avatarSeed?: string;
+  finish?: string | null;
+};
+/** Somebody the lines name who is no longer in the conversation. */
+export type FormerPerson = {
+  userId: string;
+  name: string | null;
+  email: string;
+};
+/**
+ * Who the lines held name and who is no longer in it (the pages' `formerMembers`), so the transcript
+ * names them as it names everyone still in it: never "Someone who left".
+ */
+export type FormerMembers = { people: FormerPerson[]; bots: GroupBot[] };
 export type GroupConversation = {
   bots: GroupBot[];
   people: GroupPerson[];
+  /** Who the lines held name that is no longer in it. Absent when nobody, and from an older server. */
+  former?: FormerMembers;
   /** The lines held, oldest first: the newest page, and the older pages the person scrolled back to. */
   messages: GroupMessage[];
   /** Where the next older page starts (the list's `nextCursor`), or null when the first line is held. */
@@ -305,7 +328,12 @@ function membersOf(members: ConversationMember[]) {
   return {
     bots: members
       .filter((member) => member.kind === "bot")
-      .map((member) => ({ id: member.id, name: member.name ?? "" })),
+      .map((member) => ({
+        id: member.id,
+        name: member.name ?? "",
+        ...(member.avatarSeed ? { avatarSeed: member.avatarSeed } : {}),
+        ...(member.finish ? { finish: member.finish } : {}),
+      })),
     people: members
       .filter((member) => member.kind === "person")
       .map((member) => ({
@@ -360,7 +388,77 @@ async function readLines(
       .map((message) => groupMessageOf(channelId, message))
       .reverse(),
     nextCursor: page.nextCursor ?? null,
+    former: formerOf(page.formerMembers),
   };
+}
+
+/** A page's `formerMembers`, as the transcript names them. */
+function formerOf(
+  members: readonly FormerConversationMember[] | undefined,
+): FormerMembers {
+  const people: FormerPerson[] = [];
+  const bots: GroupBot[] = [];
+  for (const member of members ?? []) {
+    if (member.kind === "person")
+      people.push({
+        userId: member.id,
+        name: member.name,
+        email: member.email ?? "",
+      });
+    else
+      bots.push({
+        id: member.id,
+        name: member.name ?? "",
+        ...(member.avatarSeed ? { avatarSeed: member.avatarSeed } : {}),
+        ...(member.finish ? { finish: member.finish } : {}),
+      });
+  }
+  return { people, bots };
+}
+
+/**
+ * Who the lines held name that left, from every page read: what is held, then what a page just read
+ * says, which is newer. Undefined when nobody, so a conversation nobody left holds nothing extra.
+ */
+export function withFormer(
+  ...reads: (FormerMembers | undefined)[]
+): FormerMembers | undefined {
+  const people = new Map<string, FormerPerson>();
+  const bots = new Map<string, GroupBot>();
+  for (const read of reads) {
+    for (const person of read?.people ?? []) people.set(person.userId, person);
+    for (const bot of read?.bots ?? []) bots.set(bot.id, bot);
+  }
+  if (people.size === 0 && bots.size === 0) return undefined;
+  return { people: [...people.values()], bots: [...bots.values()] };
+}
+
+/**
+ * Every person a transcript can name, by id: who left it first, then who is in it now, who win (one
+ * who left and came back is a member again). The names the transcript and its membership lines read.
+ */
+export function namedPeople(
+  group: Pick<GroupConversation, "people" | "former"> | undefined,
+): Map<string, string> {
+  return new Map([
+    ...(group?.former?.people ?? []).map(
+      (person) => [person.userId, person.name || person.email] as const,
+    ),
+    ...(group?.people ?? []).map(
+      (person) => [person.userId, person.name || person.email] as const,
+    ),
+  ]);
+}
+
+/** Every Bot a transcript can name, by id: those taken out first, then those in it now. */
+export function namedBots(
+  group: Pick<GroupConversation, "bots" | "former"> | undefined,
+  bots: readonly GroupBot[] = group?.bots ?? [],
+): Map<string, string> {
+  return new Map([
+    ...(group?.former?.bots ?? []).map((bot) => [bot.id, bot.name] as const),
+    ...bots.map((bot) => [bot.id, bot.name] as const),
+  ]);
 }
 
 /**
@@ -464,23 +562,32 @@ export function groupQueryOptions(
             line.ownerUserId !== "" &&
             !named.has(line.ownerUserId),
         );
+        const former = withFormer(now.former, newer.former);
         if (!members && stranger) {
           const everyone = await everyMember(channelId);
           return {
             ...membersOf(everyone),
             messages,
             olderCursor: now.olderCursor,
+            ...(former ? { former } : {}),
           };
         }
-        return { ...people, messages, olderCursor: now.olderCursor };
+        return {
+          ...people,
+          messages,
+          olderCursor: now.olderCursor,
+          ...(former ? { former } : {}),
+        };
       }
     }
     // The newest page, from the start: the first read, or one whose new lines don't meet what is held.
     const newest = await readLines(channelId, { limit: GROUP_PAGE }, signal);
+    const former = withFormer(newest.former);
     return {
       ...people,
       messages: newest.messages,
       olderCursor: newest.nextCursor,
+      ...(former ? { former } : {}),
     };
   }
 }
@@ -504,6 +611,7 @@ export function loadOlderGroupLinesMutationOptions(
         // The window was read again from its newest page meanwhile: this page no longer meets it.
         if (!now || now.olderCursor !== cursor) return now;
         const ids = new Set(now.messages.map((message) => message.id));
+        const former = withFormer(older.former, now.former);
         return {
           ...now,
           messages: [
@@ -511,6 +619,7 @@ export function loadOlderGroupLinesMutationOptions(
             ...now.messages,
           ],
           olderCursor: older.nextCursor,
+          ...(former ? { former } : {}),
         };
       });
     },
@@ -988,6 +1097,26 @@ export function sharedRowOffers(
   me: string | undefined,
 ): RowOffers {
   return rowOffers(inConversation(person), people.map(inConversation), me);
+}
+
+/**
+ * What a row offers in any conversation with people in it: a shared conversation's rule
+ * ({@link sharedRowOffers}), or a plain group's as every release has drawn it, where whoever started
+ * it takes others out, everyone else may leave, and nobody is made the owner.
+ */
+export function groupRowOffers(
+  person: GroupPerson,
+  people: readonly GroupPerson[],
+  me: string | undefined,
+  shared: boolean,
+): RowOffers {
+  if (shared) return sharedRowOffers(person, people, me);
+  const reader = people.find((one) => one.userId === me);
+  if (me === undefined || !reader)
+    return { leave: false, remove: false, makeOwner: false };
+  return person.userId === me
+    ? { leave: !reader.creator, remove: false, makeOwner: false }
+    : { leave: false, remove: reader.creator, makeOwner: false };
 }
 
 function inConversation(person: GroupPerson): PersonInConversation {

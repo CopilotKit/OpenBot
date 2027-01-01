@@ -22,6 +22,7 @@ import {
 } from "@/components/redesign-shell/side-panel/side-panel";
 import { PeopleLineOpener } from "@/components/shared-conversation/people-line-opener";
 import { SharedPeoplePanel } from "@/components/shared-conversation/people-panel";
+import { sharedConversationsQueryOptions } from "@/lib/deployment/queries";
 import { queryClient } from "@/query-client";
 import { ME_PATH, meResponse } from "./accounts-api";
 import { answerBotsList } from "./bots-api";
@@ -78,6 +79,10 @@ const INVITED = "new@example.test";
 
 let me: Person = PRIYA;
 let people: Person[] = [];
+/** getDeployment's sharedConversationsStart: absent as an older server answers, false while nobody else is in the organization. */
+let start: boolean | undefined;
+/** A shared conversation, or a plain group as every release has had them. */
+let kind: "shared" | "group" = "shared";
 const writes: [string, string, unknown][] = [];
 let originalFetch: typeof fetch;
 
@@ -198,6 +203,7 @@ beforeAll(() => {
         selfHostBanner: false,
         localEvaluation: false,
         sharedConversations: true,
+        ...(start === undefined ? {} : { sharedConversationsStart: start }),
         redesign: true,
       });
     if (url.pathname === ME_PATH)
@@ -221,6 +227,20 @@ beforeAll(() => {
         ),
       );
     }
+    // The conversation, as the server names it: by its Bots, and titled by what it's about.
+    if (url.pathname === conversationPath(CHANNEL))
+      return Response.json({
+        conversation: {
+          id: CHANNEL,
+          name: "Ada, Grace",
+          summary: "Launch plan",
+          botIds: ["ada", "grace"],
+          threadId: "t",
+          active: true,
+          lastMessageAt: null,
+          shared: kind === "shared",
+        },
+      });
     const read = answerGroupRead(url, init, CHANNEL, group());
     if (read) return read;
     return Response.json({ people: [], nextCursor: null });
@@ -230,6 +250,8 @@ afterEach(() => {
   cleanup();
   queryClient.clear();
   me = PRIYA;
+  start = undefined;
+  kind = "shared";
   writes.length = 0;
 });
 afterAll(async () => {
@@ -252,7 +274,7 @@ async function openPanel(as: Person, inIt: Person[]) {
           onLeft={() => {
             left += 1;
           }}
-          title="Launch plan"
+          shared={kind === "shared"}
         />
       ),
     }),
@@ -344,6 +366,87 @@ test("Leave asks first, and leaving takes the person out", async () => {
   expect(memberWrites()).toEqual([
     ["DELETE", conversationPath(CHANNEL, "/members/marcus"), undefined],
   ]);
+});
+
+test("Leave names the conversation by its title, never by its Bots", async () => {
+  const view = await openPanel(MARCUS, [PRIYA, MARCUS]);
+  fireEvent.click(
+    view.getByRole("button", { name: "Leave this conversation" }),
+  );
+  await dialog().findByRole("heading", { name: "Leave this conversation?" });
+  await waitFor(() =>
+    expect(document.querySelector('[role="dialog"]')?.textContent).toContain(
+      "“Launch plan”",
+    ),
+  );
+  expect(document.querySelector('[role="dialog"]')?.textContent).not.toContain(
+    "Ada",
+  );
+});
+
+test("a plain group opens the same People panel, with today's rules: no owner to hand over, its starter stays, each person's address under their name", async () => {
+  kind = "group";
+  let view = await openPanel(PRIYA, [PRIYA, MARCUS]);
+  expect(
+    document
+      .querySelector('[data-slot="shared-people"]')
+      ?.getAttribute("data-kind"),
+  ).toBe("group");
+  // Whoever started it takes others out, hands nothing over, and stays in it.
+  expect(view.getByRole("button", { name: "Remove Marcus" })).not.toBeNull();
+  expect(view.queryByRole("button", { name: "Make owner" })).toBeNull();
+  expect(
+    view.queryByRole("button", { name: "Leave this conversation" }),
+  ).toBeNull();
+  // Each person's address, as today's list shows it.
+  expect(rowOf("marcus")?.textContent).toContain(MARCUS.email);
+  // A group starts a shared conversation with everyone in it, and stays as it is.
+  const start = await view.findByRole("link", {
+    name: /Start a shared conversation/,
+  });
+  expect(start.getAttribute("href")).toContain("from=shared-people");
+  // Its Bots are the ones it was started with: none added or taken out here.
+  expect(view.queryByRole("button", { name: "Add a Bot" })).toBeNull();
+  expect(
+    view.queryByRole("button", { name: /^Remove (Ada|Grace)$/ }),
+  ).toBeNull();
+  // Nobody is added to a plain group by address alone.
+  fireEvent.click(view.getByRole("button", { name: "Add someone" }));
+  await userEvent.type(
+    await dialog().findByRole("searchbox", { name: "Find someone" }),
+    INVITED,
+  );
+  expect(
+    await dialog().findByText("No matches. Try a different name."),
+  ).not.toBeNull();
+  expect(
+    dialog().queryByRole("checkbox", { name: /added by email/ }),
+  ).toBeNull();
+  cleanup();
+  queryClient.clear();
+  // Anyone else in it may leave, and is asked first.
+  view = await openPanel(MARCUS, [PRIYA, MARCUS]);
+  fireEvent.click(
+    view.getByRole("button", { name: "Leave this conversation" }),
+  );
+  fireEvent.click(await dialog().findByRole("button", { name: "Leave" }));
+  await waitFor(() => expect(left).toBe(1));
+  expect(memberWrites()).toEqual([
+    ["DELETE", conversationPath(CHANNEL, "/members/marcus"), undefined],
+  ]);
+});
+
+test("Find someone that finds nobody says so, in the design's words", async () => {
+  const view = await openPanel(PRIYA, [PRIYA, MARCUS]);
+  fireEvent.click(view.getByRole("button", { name: "Add someone" }));
+  const find = await dialog().findByRole("searchbox", { name: "Find someone" });
+  // Someone found: no such line.
+  await userEvent.type(find, "sam");
+  await dialog().findByRole("checkbox", { name: "Sam" });
+  expect(dialog().queryByText("No matches. Try a different name.")).toBeNull();
+  await userEvent.type(find, "{Escape}zelda");
+  const said = await dialog().findByText("No matches. Try a different name.");
+  expect(said.getAttribute("role")).toBe("status");
 });
 
 test("the owner can't leave while others are in it, and is told to make someone else the owner", async () => {
@@ -495,6 +598,39 @@ const fifty = (): Person[] => [
   })),
 ];
 
+test("alone in the organization there's no Add someone; a second member brings it back", async () => {
+  // The server says nobody else is in the organization (getDeployment sharedConversationsStart).
+  start = false;
+  let view = await openPanel(PRIYA, [PRIYA]);
+  // Once the offer is read, not while it's on its way (which shows nothing either).
+  await waitFor(() =>
+    expect(
+      queryClient.getQueryState(sharedConversationsQueryOptions().queryKey)
+        ?.status,
+    ).toBe("success"),
+  );
+  await settleReactWork();
+  expect(view.queryByRole("button", { name: "Add someone" })).toBeNull();
+
+  // Somebody joins the organization: the next read offers adding again.
+  cleanup();
+  queryClient.clear();
+  start = true;
+  view = await openPanel(PRIYA, [PRIYA]);
+  expect(
+    await view.findByRole("button", { name: "Add someone" }),
+  ).not.toBeNull();
+
+  // An older server, which doesn't say: offered as before.
+  cleanup();
+  queryClient.clear();
+  start = undefined;
+  view = await openPanel(PRIYA, [PRIYA]);
+  expect(
+    await view.findByRole("button", { name: "Add someone" }),
+  ).not.toBeNull();
+});
+
 test("at 50 people Add someone is off, and says why", async () => {
   const view = await openPanel(PRIYA, fifty());
   const add = view.getByRole("button", { name: "Add someone" });
@@ -547,7 +683,7 @@ test("the context line counts people and Bots and opens People in this conversat
       component: () => (
         <ShellProvider>
           <SidePanelProvider>
-            <PeopleLineOpener channelId={CHANNEL} title="Launch plan" />
+            <PeopleLineOpener channelId={CHANNEL} />
             <SidePanelHost />
           </SidePanelProvider>
         </ShellProvider>

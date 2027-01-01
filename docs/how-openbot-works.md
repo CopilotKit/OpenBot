@@ -159,7 +159,9 @@ deleting a file asks every time.
 
 A conversation with one Bot can go on with another. Right-click the conversation in the
 list, or open the Bot's panel beside it and find **This conversation**, then choose **Move to…** and
-pick the Bot. It moves at once.
+pick the Bot. It moves at once. In the new design, a subthread's **Subthread options**, and its row's
+options in the list, have **Move to…**. A Bot's main chat, your one chat with it, is never moved or
+deleted; its subthreads are.
 
 You can also ask any Bot, built in or connected over AG-UI, for this conversation or for one you
 name: "move this conversation to the Sales Bot", or "move my CEO talks conversation to the Sales
@@ -214,6 +216,10 @@ none.
   conversation**. From a conversation with one Bot, press **Add people** in its header. Either way,
   **To:** fills with its people and Bots; add anyone else, then send. The one you started from stays
   as it was, and nothing said there is copied in: a shared conversation starts empty.
+- **Alone in your organization.** While nobody else is in your organization, there's nobody to add:
+  **Add people**, **Start a group** and **Add someone** don't show, and **To:** offers only Bots.
+  They show once a second person joins your organization. Shared conversations you're already in
+  stay, if your organization shrinks to one again.
 - **Finding it.** A shared conversation is listed under each of its Bots, among that Bot's
   subthreads, newest first, and under **You're driving** when you show only those. Press it to open
   it.
@@ -299,6 +305,12 @@ none.
   owner (they must be in it, and able to post there). The card shows the owner before and after and
   asks you every time; then everyone sees a line such as **Ana made Raj the owner.** The new owner
   takes people out, and you can leave.
+- **Deleting it for everyone.** Only its owner can delete a shared conversation for everyone in it:
+  **Delete for everyone** in its menu in the list first names everyone who loses it, and then it
+  goes for all of them, with everything said in it and its files. You can't undo it. Anyone else
+  has **Leave conversation** in its place: they go, and everyone else keeps it. As in Google Chat
+  and Slack, only the one who manages a conversation can delete it for everyone; everyone else can
+  leave. A Bot can do it for you only if you own it, and it asks you every time.
 - **Someone who hasn't signed in yet.** You can add somebody your organization has invited but who
   hasn't signed in yet, by their email address, in **Add someone** or by asking a Bot. They're listed
   with **Hasn't signed in yet**, see nothing of the conversation yet, and count toward its 50 people.

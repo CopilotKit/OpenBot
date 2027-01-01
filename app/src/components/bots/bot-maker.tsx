@@ -1,10 +1,15 @@
 import { Dialog } from "@base-ui/react/dialog";
 import { Radio } from "@base-ui/react/radio";
 import { PROVIDER_BRANDS } from "@openbot/shared/ai-provider-brands";
-import { BOT_TEMPLATES, type BotTemplate } from "@openbot/shared/bot-templates";
+import {
+  BOT_TEMPLATES,
+  type BotTemplate,
+  type BotTemplateCategory,
+} from "@openbot/shared/bot-templates";
 import {
   DEFAULT_BOT_ENGINE,
   reachedThroughMastra,
+  summaryFor,
 } from "@openbot/shared/harnesses";
 import { type FinishName, finishNamed } from "@openbot/tokens/finishes";
 import { useMutation, useQuery } from "@tanstack/react-query";
@@ -20,6 +25,15 @@ import {
 import { flushSync } from "react-dom";
 import { BotOrb } from "@/components/agents/bot-orb";
 import {
+  FRAMEWORKS_SENTENCE,
+  MARKED,
+} from "@/components/agents/custom-agent-cta";
+import { HarnessMark } from "@/components/agents/harness-mark";
+import {
+  commandList,
+  movedWords,
+} from "@/components/agents/template-skill-words";
+import {
   FinishPicker,
   FinishPickerTrigger,
   firstFreeFinish,
@@ -34,16 +48,22 @@ import {
   IconLayoutGrid,
   IconLink,
   IconLock,
+  IconSearch,
   IconStack2,
   IconUsers,
   IconX,
 } from "@/components/icons";
 import { ReadOnlyNotice } from "@/components/licence/read-only";
 import { PluginLogo } from "@/components/plugins/plugin-logo";
+import { RoutinesAppHint } from "@/components/routines/routines-app-hint";
 import { RadioGroup } from "@/components/ui/radio-group";
 import { Switch } from "@/components/ui/switch";
 import { toast } from "@/components/ui/toast";
 import { agentFormSchema, agentInputFrom } from "@/lib/agents/form";
+import {
+  TRUSTED_GUIDANCE_SETUP,
+  TRUSTED_GUIDANCE_WORDS,
+} from "@/lib/agents/framework-docs";
 import { ISOLATION_NOT_ALLOWED } from "@/lib/agents/isolation";
 import {
   createAgentMutationOptions,
@@ -75,6 +95,10 @@ import type { UpdateBotRequest } from "@/lib/api/generated/model";
 import { giveableAppsQueryOptions } from "@/lib/app-access/queries";
 import { appsQueryOptions } from "@/lib/apps/queries";
 import { rememberBorn, returnFocusTo } from "@/lib/bot-maker";
+import {
+  matchingTemplates,
+  offeredCategories,
+} from "@/lib/bot-templates/library";
 import { ALWAYS_ON_APP } from "@/lib/connections/rows";
 import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
 import { myCapabilitiesQueryOptions } from "@/lib/enterprise/queries";
@@ -88,7 +112,11 @@ import {
   modelCatalogueQueryOptions,
 } from "@/lib/models/queries";
 import { pluginKeys } from "@/lib/plugins/queries";
-import { offerTemplateSkills } from "@/lib/skills/mutations";
+import {
+  offerTemplateSkills,
+  placeTemplateSkills,
+} from "@/lib/skills/mutations";
+import { skillListQueryOptions } from "@/lib/skills/queries";
 import { queryClient } from "@/query-client";
 
 /*
@@ -98,26 +126,50 @@ import { queryClient } from "@/query-client";
  * a Bot runs on OpenBot unless an agent is connected, apps left off are taken back after it is made,
  * a template's skills go on it as they do today.
  *
- * Escape is Back, one level at a time: Connect returns to Model, a sub-screen to About, the palette
- * closes on About, and About closes the dialog. A sub-screen returns focus to the row that opened it,
- * and closing returns it to what opened the dialog (else the + that makes a Bot).
+ * Escape is Back, one level at a time: Connect returns to Model, a framework to Connect, a template's
+ * details to Browse templates and that to Templates, a sub-screen to About, the palette closes on
+ * About, and About closes the dialog. A sub-screen returns focus to the row that opened it, and
+ * closing returns it to what opened the dialog (else the + that makes a Bot).
+ *
+ * WHAT TODAY'S SHEET SAID IS KEPT, in the dialog's own rows and notes: the note when built-in
+ * hosting is off, what a template needs and the skills it brings, each framework with its mark and
+ * its sentence and the docs to set it up, the note for an agent opened from a link, whose account a
+ * connector uses, the Routines hint, the Default model's help, and the template library with its
+ * search, categories and each template's details (Browse templates).
  */
 
 type Screen =
   | "about"
   | "templates"
+  | "browse"
+  | "template"
   | "model"
   | "connect"
+  | "framework"
   | "sharing"
   | "resources";
 
+/** Each screen's title; a template's details are titled by the template. */
 const TITLES: Record<Screen, string> = {
   about: "New Bot",
   templates: "Templates",
+  browse: "Browse templates",
+  template: "Template",
   model: "Model",
   connect: "Connect an agent",
+  framework: "Framework",
   sharing: "Who can use this Bot?",
   resources: "Connectors & computer",
+};
+
+/**
+ * The screen under each deeper one, and the control on it that opened the deeper one: Escape and
+ * Back go there and focus that control. A screen left out sits under About.
+ */
+const PARENT: Partial<Record<Screen, { screen: Screen; focus: string }>> = {
+  connect: { screen: "model", focus: "connect" },
+  framework: { screen: "connect", focus: "framework" },
+  browse: { screen: "templates", focus: "browse" },
 };
 
 /** The model list's row for following OpenBot's default model: a model choice, not an organization. */
@@ -373,6 +425,11 @@ function MakerFlow({
     if (catalogue && copyFrom && hostingFrom.current === "copy")
       setHosting(hostingOf(copyFrom, catalogue));
   }, [catalogue]);
+  /** Browse templates: what is typed, the category chosen, and the template whose details show. */
+  const [templateSearch, setTemplateSearch] = useState("");
+  const [templateCategory, setTemplateCategory] =
+    useState<BotTemplateCategory | null>(null);
+  const [viewing, setViewing] = useState<BotTemplate>();
   const [harness, setHarness] = useState("byo-url");
   const [endpoint, setEndpoint] = useState(agentAddress ?? "");
   const [secret, setSecret] = useState("");
@@ -407,7 +464,10 @@ function MakerFlow({
   };
 
   const back = () => {
-    if (screen === "connect") return go("model", "connect");
+    const parent = PARENT[screen];
+    if (parent) return go(parent.screen, parent.focus);
+    if (screen === "template" && viewing)
+      return go("browse", `template:${viewing.id}`);
     if (screen === "about") {
       if (paletteOpen) {
         setPaletteOpen(false);
@@ -729,8 +789,7 @@ function MakerFlow({
       ? "Default"
       : hosting.kind === "model"
         ? hosting.label
-        : (CONNECTION_OPTIONS.find((one) => one.id === hosting.harness)?.name ??
-          "AG-UI");
+        : frameworkName(hosting.harness);
   const drawn = finishNamed(finish);
 
   let content: ReactNode;
@@ -742,6 +801,17 @@ function MakerFlow({
   } else if (screen === "about") {
     content = (
       <>
+        {agentAddress !== undefined ? (
+          // Opened from an agent's link: the address it gave, and what comes next.
+          <div className="mk-note" data-note="agent-link">
+            <b>Connect your own agent</b>
+            <span className="mk-address">{agentAddress}</span>
+            <small>
+              Name the Bot, then choose your agent's framework and check its
+              address.
+            </small>
+          </div>
+        ) : null}
         <div className="mk-identity">
           <FinishPickerTrigger
             className="mk-avatar"
@@ -820,7 +890,9 @@ function MakerFlow({
               <small>Optional</small>
             )}
           </div>
+          {template ? <TemplateNote template={template} /> : null}
           <textarea
+            aria-describedby={template ? "mkTemplateNote" : undefined}
             id="newGuide"
             maxLength={INSTRUCTIONS_MAX}
             onChange={(event) => setInstructions(event.target.value)}
@@ -855,6 +927,12 @@ function MakerFlow({
             onOpen={() => go("resources")}
           />
         </div>
+        {!builtInAvailable ? (
+          <p className="mk-explanation mk-policy" data-note="hosting">
+            An admin must turn on built-in hosting before you can run a Bot
+            here.
+          </p>
+        ) : null}
         {failure ? (
           <p className="mk-error mk-failure" role="alert">
             {failureSaid(failure)}
@@ -925,6 +1003,112 @@ function MakerFlow({
         ))}
       </RadioGroup>
     );
+    content = (
+      <>
+        {content}
+        <div className="mk-options mk-browse-all">
+          <NavRow
+            detail=""
+            icon={<IconSearch aria-hidden />}
+            id="browse"
+            label="Browse all"
+            onOpen={() => go("browse")}
+          />
+        </div>
+      </>
+    );
+  } else if (screen === "browse") {
+    const shown = matchingTemplates(
+      BOT_TEMPLATES,
+      templateSearch,
+      templateCategory,
+    );
+    const typed = templateSearch.trim();
+    content = (
+      <>
+        <input
+          aria-label="Search templates"
+          autoComplete="off"
+          className="mk-search"
+          id="mkTemplateSearch"
+          onChange={(event) => setTemplateSearch(event.target.value)}
+          placeholder="Search templates"
+          type="search"
+          value={templateSearch}
+        />
+        <fieldset aria-label="Categories" className="mk-filters">
+          {offeredCategories(BOT_TEMPLATES).map((name) => (
+            <button
+              aria-pressed={templateCategory === name}
+              className="mk-filter"
+              key={name}
+              onClick={() =>
+                setTemplateCategory(templateCategory === name ? null : name)
+              }
+              type="button"
+            >
+              {name}
+            </button>
+          ))}
+        </fieldset>
+        <p aria-live="polite" className="mk-count">
+          {`${shown.length} ${shown.length === 1 ? "template" : "templates"}`}
+        </p>
+        {shown.length > 0 ? (
+          <ul aria-label="Templates" className="mk-catalog mk-list">
+            {shown.map((one) => (
+              <li key={one.id}>
+                <button
+                  className="mk-choice"
+                  data-make={`template:${one.id}`}
+                  onClick={() => {
+                    setViewing(one);
+                    go("template", "useTemplate");
+                  }}
+                  type="button"
+                >
+                  <BotOrb
+                    finish={one.finish}
+                    name={one.name}
+                    seed={`template:${one.id}`}
+                    size={32}
+                  />
+                  <span>
+                    <b>{one.name}</b>
+                    <small>{one.summary}</small>
+                  </span>
+                  <IconChevronRight aria-hidden />
+                </button>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className="mk-explanation mk-empty">
+            {templateCategory && typed
+              ? `No template in ${templateCategory} matches “${typed}”. Clear the search or the category to see more.`
+              : typed
+                ? `No template matches “${typed}”. Clear the search to see them all.`
+                : `No templates in ${templateCategory ?? "the library"} yet.`}
+          </p>
+        )}
+      </>
+    );
+  } else if (screen === "template" && viewing) {
+    content = <TemplateDetails template={viewing} />;
+    footer = (
+      <button
+        className="mk-save"
+        data-make="useTemplate"
+        onClick={() => {
+          if (template?.id !== viewing.id) chooseTemplate(viewing);
+          // Back on About, focus on the template's chip.
+          go("about", "detach");
+        }}
+        type="button"
+      >
+        Use template
+      </button>
+    );
   } else if (screen === "model") {
     const groups = makerGroups(catalogue);
     const chosen =
@@ -962,11 +1146,8 @@ function MakerFlow({
           />
         ) : null}
         {copyFrom ? null : (
-          <NavRow
-            detail={hosting.kind === "agent" ? hostingSaid : ""}
-            icon={<IconLink aria-hidden />}
-            id="connect"
-            label="Connect an agent"
+          <ConnectRow
+            chosen={hosting.kind === "agent" ? hostingSaid : ""}
             onOpen={() => go("connect")}
           />
         )}
@@ -990,24 +1171,63 @@ function MakerFlow({
           : null}
       </RadioGroup>
     );
+    if (builtInAvailable)
+      content = (
+        <>
+          <p className="mk-explanation" id="mkModelHelp">
+            New conversations with this Bot start on this model. You can change
+            it later in its Setup.
+          </p>
+          {content}
+        </>
+      );
+  } else if (screen === "framework") {
+    content = (
+      <RadioGroup
+        aria-labelledby="mkTitle"
+        className="mk-catalog"
+        onValueChange={(value) => {
+          setHarness(String(value));
+          setConnectError(undefined);
+        }}
+        value={harness}
+      >
+        {CONNECTION_OPTIONS.map((one) => (
+          <Choice
+            detail={summaryFor(one)}
+            key={one.id}
+            leading={<HarnessMark id={one.mark} name={one.name} />}
+            onPick={() => {
+              setHarness(one.id);
+              setConnectError(undefined);
+              go("connect", "framework");
+            }}
+            title={frameworkName(one.id)}
+            value={one.id}
+          />
+        ))}
+      </RadioGroup>
+    );
   } else if (screen === "connect") {
     content = (
       <div className="mk-fields">
-        <label htmlFor="mkFramework">Framework</label>
-        <select
-          id="mkFramework"
-          onChange={(event) => {
-            setHarness(event.target.value);
-            setConnectError(undefined);
-          }}
-          value={harness}
-        >
-          {CONNECTION_OPTIONS.map((one) => (
-            <option key={one.id} value={one.id}>
-              {one.id === "byo-url" ? "AG-UI" : one.name}
-            </option>
-          ))}
-        </select>
+        <div className="mk-options mk-framework">
+          <NavRow
+            detail={frameworkName(harness)}
+            icon={
+              <HarnessMark
+                id={
+                  CONNECTION_OPTIONS.find((one) => one.id === harness)?.mark ??
+                  null
+                }
+                name={frameworkName(harness)}
+              />
+            }
+            id="framework"
+            label="Framework"
+            onOpen={() => go("framework")}
+          />
+        </div>
         <div>
           <label htmlFor="mkAddress">Agent address</label>
         </div>
@@ -1041,6 +1261,7 @@ function MakerFlow({
               : "Any agent that speaks AG-UI. OpenBot's server has to reach it."}
           </small>
         )}
+        <FrameworkDocsHint harness={harness} />
         <div>
           <label htmlFor="mkKey">Key</label>
           <small>Optional</small>
@@ -1113,6 +1334,12 @@ function MakerFlow({
           {personal
             ? "Every connector you turn on is available to every Bot. Manage them in Connectors in the sidebar."
             : "Choose which accounts this Bot can use. Add accounts in Connectors in the sidebar."}
+          {personal ? null : (
+            // Today's line, kept: a connector never carries the account of whoever set it up.
+            <span className="block" data-note="asker-account">
+              It always uses the account of whoever is asking.
+            </span>
+          )}
         </p>
         {personal ? (
           <ul aria-label="Connectors it can use" className="mk-every">
@@ -1121,6 +1348,11 @@ function MakerFlow({
                 <PluginLogo logo={server.logo} />
                 <span>
                   <b>{server.title}</b>
+                  {server.id === ALWAYS_ON_APP ? (
+                    <small>
+                      <RoutinesAppHint />
+                    </small>
+                  ) : null}
                 </span>
               </li>
             ))}
@@ -1129,6 +1361,9 @@ function MakerFlow({
           giveable.map((app) => (
             <Toggle
               checked={given.has(app.key)}
+              detail={
+                app.key === ALWAYS_ON_APP ? <RoutinesAppHint /> : undefined
+              }
               icon={<PluginLogo logo={app.logo} />}
               id={`mkApp-${app.key}`}
               key={app.key}
@@ -1201,7 +1436,9 @@ function MakerFlow({
             <IconChevronLeft aria-hidden />
           </button>
         ) : null}
-        <Dialog.Title id="mkTitle">{TITLES[screen]}</Dialog.Title>
+        <Dialog.Title id="mkTitle">
+          {screen === "template" && viewing ? viewing.name : TITLES[screen]}
+        </Dialog.Title>
         {screen === "about" && !readOnly && !copyFrom ? (
           <button
             className="mk-text mk-templates"
@@ -1256,6 +1493,157 @@ function NavRow({
       {detail ? <small>{detail}</small> : null}
       <IconChevronRight aria-hidden />
     </button>
+  );
+}
+
+/** A framework as the dialog names it: AG-UI for an agent somebody already runs. */
+function frameworkName(id: string): string {
+  if (id === "byo-url") return "AG-UI";
+  return CONNECTION_OPTIONS.find((one) => one.id === id)?.name ?? "AG-UI";
+}
+
+/** The first marks drawn on Connect an agent, so the frameworks it takes are seen before it opens. */
+const CONNECT_MARKS = MARKED.slice(0, 4);
+
+/**
+ * Model's Connect an agent: today's "Bring your own agent" card as one of the dialog's rows. The
+ * frameworks it takes are named under it and their marks drawn beside it; once an agent is chosen,
+ * its framework is.
+ */
+function ConnectRow({
+  chosen,
+  onOpen,
+}: {
+  chosen: string;
+  onOpen: () => void;
+}) {
+  return (
+    <button
+      className="mk-row mk-connect"
+      data-make="connect"
+      onClick={onOpen}
+      type="button"
+    >
+      <IconLink aria-hidden />
+      <span>
+        <span className="block">Connect an agent</span>
+        <span className="mk-connect-detail">{FRAMEWORKS_SENTENCE}</span>
+      </span>
+      {chosen ? (
+        <small>{chosen}</small>
+      ) : (
+        <span aria-hidden="true" className="mk-marks">
+          {CONNECT_MARKS.map((one) => (
+            <span key={one.id}>
+              <HarnessMark id={one.mark} name={one.name} />
+            </span>
+          ))}
+        </span>
+      )}
+      <IconChevronRight aria-hidden />
+    </button>
+  );
+}
+
+/**
+ * Under the agent's address: what a framework's receiver needs to give the Bot its full role and
+ * tool guidance, with the docs that set it up. Nothing for a framework that needs nothing.
+ */
+function FrameworkDocsHint({ harness }: { harness: string }) {
+  const setup = TRUSTED_GUIDANCE_SETUP[harness];
+  if (!setup) return null;
+  return (
+    <small className="mk-hint" data-note="framework-docs">
+      {TRUSTED_GUIDANCE_WORDS}{" "}
+      {setup.map((entry, index) => (
+        <span key={entry.name}>
+          {index > 0 ? " or " : null}
+          <a href={entry.href} rel="noopener noreferrer" target="_blank">
+            {entry.name}
+          </a>
+        </span>
+      ))}
+      .
+    </small>
+  );
+}
+
+/**
+ * Under the chosen template's chip: what the new Bot still needs from the person and the skills it
+ * brings, each by the command it will go under (a slug already taken gives the template's the next
+ * free one, and the note names that one). Until the skills are read, the template's own.
+ */
+function TemplateNote({ template }: { template: BotTemplate }) {
+  const known = useQuery(skillListQueryOptions()).data;
+  const places = known
+    ? placeTemplateSkills(known, template.skills)
+    : template.skills.map((skill) => ({
+        wanted: skill.slug,
+        slug: skill.slug,
+        reused: false,
+      }));
+  return (
+    <small
+      className="mk-hint mk-template-note"
+      data-note="template"
+      id="mkTemplateNote"
+    >
+      {template.needs}
+      {places.length > 0 ? (
+        <>
+          {" "}
+          It comes with {places.length === 1 ? "the skill" : "the skills"}{" "}
+          {commandList(
+            places.map((place) => place.slug),
+            ", ",
+          )}
+          .{movedWords(places)}
+        </>
+      ) : null}
+    </small>
+  );
+}
+
+/**
+ * One template's details in Browse templates: what a Bot made from it does, what it needs, what to
+ * ask it and the skills it brings, as today's template page says them. Use template is the footer.
+ */
+function TemplateDetails({ template }: { template: BotTemplate }) {
+  return (
+    <div className="mk-detail">
+      <div className="mk-detail-head">
+        <BotOrb
+          finish={template.finish}
+          name={template.name}
+          seed={`template:${template.id}`}
+          size={40}
+        />
+        <span>
+          <b>{template.summary}</b>
+          <small>{template.category}</small>
+        </span>
+      </div>
+      <h3>What it does</h3>
+      <p>{template.description}</p>
+      <h3>What it needs</h3>
+      <p>{template.needs}</p>
+      <h3>Try asking</h3>
+      <ul aria-label="Try asking">
+        {template.examples.map((example) => (
+          <li key={example}>{example}</li>
+        ))}
+      </ul>
+      <h3>Skills it brings</h3>
+      <ul aria-label="Skills it brings">
+        {template.skills.map((skill) => (
+          <li key={skill.slug}>
+            <b>{skill.title}</b>
+            <small>/{skill.slug}</small>
+            <span>{skill.summary}</span>
+          </li>
+        ))}
+      </ul>
+    </div>
   );
 }
 
@@ -1314,7 +1702,7 @@ function Toggle({
   id: string;
   icon: ReactNode;
   label: string;
-  detail?: string;
+  detail?: ReactNode;
   checked: boolean;
   disabled?: boolean;
   onChange: (on: boolean) => void;

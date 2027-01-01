@@ -4,7 +4,6 @@ import { useEffect, useRef, useState } from "react";
 import { Pressable, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { authClient } from "../src/auth";
-import { inPersonalOrder } from "../src/bot-order";
 import {
   BotOrb,
   EmptyState,
@@ -30,6 +29,7 @@ import { mainChatsOffered } from "../src/main-chat/api";
 import { newSubthreadHref } from "../src/main-chat/new-subthread";
 import { openConversationWith, openMade } from "../src/open-conversation";
 import { queries } from "../src/queries";
+import { redesignOffer } from "../src/redesign";
 import { useSharedOffered } from "../src/shared-conversation/offered";
 import {
   failureOf,
@@ -53,6 +53,7 @@ import {
 import { usePeopleSearch } from "../src/shared-conversation/use-people-search";
 import { sharedFailureSaid } from "../src/shared-conversation/words";
 import { useLoad } from "../src/use-load";
+import { usePickableBots } from "../src/use-pickable-bots";
 
 /**
  * New conversation: tap a Bot to talk to it. "New group" turns the list into a choice of two or more
@@ -83,15 +84,14 @@ export default function NewConversation() {
   const [people, setPeople] = useState<ToPerson[]>([]);
   const [typed, setTyped] = useState("");
   const deployment = useLoad(queries.deployment(), Boolean(session));
-  const order = useLoad(
-    queries.botOrder(),
-    Boolean(session) && deployment.data?.personalOrder === true,
+  // Every Bot picker's Bots (../src/use-pickable-bots.ts): none hidden, not the coordinator's in the new design, in the
+  // person's own order, as the Bots tab lists them.
+  const pickable = usePickableBots(
+    bots.data,
+    redesignOffer(deployment.data),
+    Boolean(session),
   );
-  // In the Bots tab's order: the person's own, or a Bot just made first.
-  const listed = inPersonalOrder(
-    (bots.data ?? []).filter((bot) => !bot.hidden),
-    order.data,
-  );
+  const listed = pickable ?? [];
   const choosing = offered && grouping;
   const found = usePeopleSearch(typed, {
     enabled: choosing && morePeople(people),
@@ -383,7 +383,7 @@ export default function NewConversation() {
           );
         }}
         ListEmptyComponent={
-          bots.data && !choosing ? (
+          pickable && !choosing ? (
             <EmptyState
               icon={IconRobot}
               title="No Bots yet"

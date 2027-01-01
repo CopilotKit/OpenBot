@@ -8,6 +8,10 @@ import {
 } from "../../../src/account/account-list";
 import { AccountAppearance } from "../../../src/account/appearance-row";
 import { YOUR_BOTS } from "../../../src/account/every-bot";
+import {
+  MoreRows,
+  OrganizationRows,
+} from "../../../src/account/organization-rows";
 import { accountAccessOffered } from "../../../src/account-access/model";
 import { getAccountDeletion } from "../../../src/api/generated/people/people";
 import { authClient, serverUrl } from "../../../src/auth";
@@ -192,18 +196,16 @@ export default function Account() {
         {/* Every Bot opens its own page with the rest of today's Every Bot (app/every-bot.tsx), as the web's does. */}
         <AccountHeading title="Your Bots" />
         {YOUR_BOTS.map(redesignRow)}
+        {/*
+         * The organization's rows and More (src/account/organization-rows.tsx): switching here, the rest on the web
+         * app, each only where the person can use it. Report a problem, Sign out and Delete account close More, as the
+         * design ends it with Sign out.
+         */}
         {listed.length > 0 ? (
-          <>
-            <AccountHeading title={current?.name || "Organization"} />
-            <AccountRow
-              icon={IconBuilding}
-              title={listed.length > 1 ? "Organizations" : "Organization"}
-              {...(current?.name ? { value: current.name } : {})}
-              onPress={() => router.push("/organizations")}
-            />
-          </>
+          <OrganizationRows current={current} signedIn={Boolean(session)} />
         ) : null}
-        <View className="pt-[22px]">
+        <MoreRows />
+        <View>
           {reportable ? (
             <AccountRow
               icon={IconBug}

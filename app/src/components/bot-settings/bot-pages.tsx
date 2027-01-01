@@ -1,12 +1,16 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { type ReactNode, useEffect, useRef } from "react";
+import { HandoffPanel } from "@/components/agents/handoff-panel";
 import { BotApprovalRules } from "@/components/approvals/bot-rules";
-import { SkillsSections } from "@/components/bot-profile/access";
+import { allowedModelsSummary } from "@/components/bot-admin/allowed-models";
+import { AppsSections, SkillsSections } from "@/components/bot-profile/access";
 import { BotActivitySections } from "@/components/bot-profile/activity";
 import {
   DefaultModelFields,
+  useAllowedModels,
   useDefaultModelEditor,
 } from "@/components/bot-profile/default-model";
+import { REMOVE_KEY_SAID } from "@/components/bot-profile/key-page";
 import { ConnectionSection } from "@/components/bot-profile/setup";
 import { IdentityForm } from "@/components/bot-profile/setup-fields";
 import { SharingSections } from "@/components/bot-profile/sharing";
@@ -15,8 +19,10 @@ import {
   IconBell,
   IconBook,
   IconBrain,
+  IconListCheck,
   IconPlug,
   IconShieldCheck,
+  IconTrash,
 } from "@/components/icons";
 import { MemorySources } from "@/components/memory/sources";
 import { Button } from "@/components/ui/button";
@@ -30,8 +36,26 @@ import {
 } from "@/lib/bot-lifecycle/queries";
 import { failureSaid } from "@/lib/load-failure";
 import { queryClient } from "@/query-client";
+import {
+  AddFactPage,
+  BotChanges,
+  BotConversations,
+  BotFacts,
+  BotLibrary,
+  ConversationSharing,
+  GrantsPage,
+  SharingChoices,
+} from "./bot-page-lists";
 import { BotPluginsSections } from "./bot-plugins";
 import { ButtonRow, LinkRow, useFollow } from "./rows";
+import {
+  AgentUrlPage,
+  AllowedModelsPage,
+  DeleteBotPage,
+  KeyPage,
+  RemoveKeyPage,
+  ResetBotPage,
+} from "./setup-pages";
 
 /*
  * THE PAGES OF BOT SETTINGS, opened in the side panel with Back, as the new design opens them
@@ -54,6 +78,17 @@ export const BOT_PAGE_TITLES = {
   agent: "Connected agent",
   bots: "Explore Bots",
   computer: "Computer settings",
+  grants: "People and teams",
+  fact: "Add fact",
+  library: "Artifacts",
+  // Setup's pages for what today's Bot page has and the design doesn't draw (setup-pages.tsx).
+  handoffs: "Bots it can ask",
+  allowedModels: "Allowed models",
+  agentUrl: "Agent URL",
+  key: "Key",
+  removeKey: "Remove key?",
+  reset: "Reset Bot?",
+  delete: "Delete Bot?",
 } as const;
 
 export type BotPageScreen = keyof typeof BOT_PAGE_TITLES;
@@ -143,27 +178,34 @@ function PageContent({
         </>
       );
     case "memory":
+      // The design's facts, Add fact and Every Bot; then where the Bot reads facts in from.
       return (
         <>
-          <Section>
-            <MemorySources agentId={bot.id} />
-          </Section>
+          <BotFacts bot={bot} open={open} />
           <After>
-            <LinkRow
-              icon={IconBrain}
-              link={{ to: "/settings/memory" }}
-              onFollow={follow}
-              title="Manage shared facts"
-            />
+            <Section>
+              <MemorySources agentId={bot.id} />
+            </Section>
           </After>
         </>
       );
+    case "fact":
+      return <AddFactPage back={back} />;
     case "activity":
+      // The Bot's conversations, as the design lists them; then its work, as today's page does.
       return (
-        <Section>
-          <BotActivitySections agentId={bot.id} />
-        </Section>
+        <>
+          <BotConversations bot={bot} />
+          <BotChanges bot={bot} />
+          <After>
+            <Section>
+              <BotActivitySections agentId={bot.id} />
+            </Section>
+          </After>
+        </>
       );
+    case "library":
+      return <BotLibrary bot={bot} />;
     case "approvals":
       return (
         <>
@@ -188,11 +230,20 @@ function PageContent({
         </>
       );
     case "sharing":
+      // The design's three choices; then today's page, for its link, its assignments and Bot Admin.
       return (
-        <Section>
-          <SharingSections agent={bot} />
-        </Section>
+        <>
+          <SharingChoices bot={bot} open={open} />
+          <ConversationSharing bot={bot} />
+          <After>
+            <Section>
+              <SharingSections agent={bot} />
+            </Section>
+          </After>
+        </>
       );
+    case "grants":
+      return <GrantsPage back={back} bot={bot} />;
     case "reach":
       return (
         <>
@@ -219,13 +270,50 @@ function PageContent({
         </Section>
       );
     case "model":
-      return <DefaultModelPage back={back} bot={bot} />;
+      return <DefaultModelPage back={back} bot={bot} open={open} />;
     case "agent":
+      // The Agent URL and Key open their pages here, not today's screens at their addresses.
       return (
         <Section>
-          <ConnectionSection agent={bot} />
+          <ConnectionSection
+            agent={bot}
+            open={{ agentUrl: () => open("agentUrl"), key: () => open("key") }}
+          />
         </Section>
       );
+    case "agentUrl":
+      return <AgentUrlPage back={back} bot={bot} />;
+    case "key":
+      return (
+        <KeyPage
+          back={back}
+          bot={bot}
+          removeRow={
+            <ButtonRow
+              chevron={false}
+              icon={IconTrash}
+              onClick={() => open("removeKey")}
+              sub={REMOVE_KEY_SAID}
+              title="Remove key"
+              tone="danger"
+            />
+          }
+        />
+      );
+    case "removeKey":
+      return <RemoveKeyPage back={back} bot={bot} done={() => open("agent")} />;
+    case "handoffs":
+      return (
+        <Section>
+          <HandoffPanel agentId={bot.id} titled={false} />
+        </Section>
+      );
+    case "allowedModels":
+      return <AllowedModelsPage back={back} bot={bot} />;
+    case "reset":
+      return <ResetBotPage back={back} bot={bot} />;
+    case "delete":
+      return <DeleteBotPage back={back} bot={bot} />;
   }
 }
 
@@ -283,9 +371,11 @@ function NotifyLevel({ bot }: { bot: AgentProfile }) {
 function DefaultModelPage({
   bot,
   back,
+  open: openPage,
 }: {
   bot: AgentProfile;
   back: () => void;
+  open: (screen: BotPageScreen) => void;
 }) {
   const update = useMutation(updateAgentMutationOptions(queryClient));
   // A refusal stays on the page with the server's words (`DefaultModelFields`); a save goes back.
@@ -304,7 +394,10 @@ function DefaultModelPage({
   }, [catalogue, open]);
   if (!bot.canManage)
     return (
-      <p className="bot-settings-copy">The owner chose {editor.summary}.</p>
+      <>
+        <p className="bot-settings-copy">The owner chose {editor.summary}.</p>
+        <AllowedModelsRow bot={bot} open={openPage} />
+      </>
     );
   return (
     <>
@@ -324,6 +417,8 @@ function DefaultModelPage({
           </Button>
         </div>
       </div>
+      {/* Under the list, as today's Setup puts it under Default model. */}
+      <AllowedModelsRow bot={bot} open={openPage} />
       <After>
         <LinkRow
           icon={IconBrain}
@@ -333,5 +428,28 @@ function DefaultModelPage({
         />
       </After>
     </>
+  );
+}
+
+/**
+ * Allowed models, under the Default model page's list, for whoever may choose them today (Bot Admin
+ * offered, and the Bot's owner, a Bot admin of it or an admin): the Bot's choice, opening its page.
+ */
+function AllowedModelsRow({
+  bot,
+  open,
+}: {
+  bot: AgentProfile;
+  open: (screen: BotPageScreen) => void;
+}) {
+  const models = useAllowedModels(bot);
+  if (!models) return null;
+  return (
+    <ButtonRow
+      icon={IconListCheck}
+      onClick={() => open("allowedModels")}
+      sub={allowedModelsSummary(models)}
+      title="Allowed models"
+    />
   );
 }

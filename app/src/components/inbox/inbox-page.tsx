@@ -1,3 +1,4 @@
+import { offYourList } from "@openbot/shared/inbox-words";
 import { useMutation } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import {
@@ -9,6 +10,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { InboxOrigin } from "@/components/planning/inbox-origin";
 import type { TaskListEntry } from "@/lib/api/generated/model";
 import {
   dismissable,
@@ -273,7 +275,9 @@ export function InboxPage({
       <a className="inbox-skip" href="#inbox-title">
         Skip to Inbox
       </a>
-      <div className="inbox-bar" />
+      <div className="inbox-bar">
+        <InboxOrigin />
+      </div>
       <header className="inbox-heading">
         <h1 id="inbox-title" tabIndex={-1}>
           Inbox
@@ -320,6 +324,23 @@ export function InboxPage({
           <p className="inbox-note" role="alert">
             {failureSaid(actionError)}
           </p>
+        ) : null}
+        {tab === "review" && inbox.unavailable.length > 0 ? (
+          // Bots the person can no longer use: their items left the list. Said once, in place, in the
+          // Inbox's note style; the server's sentence says why and who to ask.
+          <ul aria-label="Bots you can no longer use" className="inbox-lost">
+            {inbox.unavailable.map((bot) => (
+              <li
+                className="inbox-note"
+                data-reason={bot.reason}
+                data-slot="unavailable-bot"
+                key={bot.botId}
+              >
+                <strong>{offYourList(bot.items, bot.botName)}</strong>{" "}
+                {bot.sentence}
+              </li>
+            ))}
+          </ul>
         ) : null}
         {loading ? (
           <p aria-busy="true" className="inbox-note">

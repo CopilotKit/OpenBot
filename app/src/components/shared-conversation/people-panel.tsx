@@ -1,13 +1,20 @@
 import { listSaid } from "@openbot/shared/membership-words";
 import { useMutation, useMutationState, useQuery } from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
 import { useId, useState } from "react";
 import { BotOrb } from "@/components/agents/bot-orb";
 import { ReadOnlyTag } from "@/components/bot-admin/sharing/read-only";
-import { IconPlus, IconUserPlus, IconX } from "@/components/icons";
+import {
+  IconPlus,
+  IconUserPlus,
+  IconUsersGroup,
+  IconX,
+} from "@/components/icons";
 import { PersonFace } from "@/components/shared-chat/person-face";
 import { agentListQueryOptions } from "@/lib/agents/queries";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
 import { useBotAdmin } from "@/lib/bot-admin/use-bot-admin";
+import { useSharedConversationsStart } from "@/lib/deployment/queries";
 import {
   addGroupBotMutationOptions,
   addGroupMemberMutationOptions,
@@ -16,16 +23,17 @@ import {
   type GroupPersonToAdd,
   groupMemberWriteKeys,
   groupQueryOptions,
+  groupRowOffers,
   readOnlyMember,
   removeGroupBotMutationOptions,
   removeGroupMemberMutationOptions,
   SHARED_PEOPLE_MAX,
   setConversationOwnerMutationOptions,
   sharedFailureSaid,
-  sharedRowOffers,
 } from "@/lib/groups";
 import { personName } from "@/lib/organizations/words";
 import { queryClient } from "@/query-client";
+import { LeaveConversationDialog } from "./leave-conversation";
 import { AddBotDialog, AddPeopleDialog, ConfirmDialog } from "./people-dialogs";
 import {
   ACT,
@@ -58,14 +66,16 @@ type Asking =
   | { kind: "add-bot" };
 
 /**
- * WHO IS IN A SHARED CONVERSATION, in the new design's side panel ("People in this conversation").
+ * WHO IS IN A SHARED CONVERSATION OR A GROUP, in the new design's side panel ("People in this
+ * conversation"), the design's one people panel for both.
  *
  * One line of what being here means, then People, with You first, then Bots, each with what the
- * person may do there: the owner takes others out and makes somebody else the owner; anyone else may
- * leave; the owner may leave once nobody else is in it. Taking somebody out, leaving and handing it
- * over each ask first. Add someone and Add a Bot open pickers. Someone added before they signed in is
- * listed as not signed in yet, counts toward the 50 a conversation holds, and is taken out like
- * anyone else.
+ * person may do there. In a shared conversation the owner takes others out and makes somebody else the
+ * owner; anyone else may leave; the owner may leave once nobody else is in it. In a plain group,
+ * whoever started it takes others out and everyone else may leave, as every release has had it.
+ * Taking somebody out, leaving and handing it over each ask first. Add someone and Add a Bot open
+ * pickers. Someone added before they signed in is listed as not signed in yet, counts toward the 50 a
+ * conversation holds, and is taken out like anyone else.
  *
  * Every rule here is the server's, read from what it answers (`creator` is the owner, `status` says
  * pending), and every write is refused by the server in its own words if the screen is out of date.
@@ -74,22 +84,23 @@ type Asking =
  */
 export function SharedPeoplePanel({
   channelId,
-  title,
+  shared = true,
   onMention,
   onLeft,
 }: {
   channelId: string;
-  /** The conversation's title, for Leave's question. */
-  title?: string;
+  /** A shared conversation; false for a plain group, whose rules are today's. */
+  shared?: boolean;
   /** Mention a Bot in the message box: its row becomes "Mention in conversation". */
   onMention?: (bot: GroupBot) => void;
   /** After the person has left: the conversation is no longer theirs to show. */
   onLeft?: () => void;
 }) {
   const group = useQuery({
-    ...groupQueryOptions(channelId, { shared: true }),
+    ...groupQueryOptions(channelId, { shared }),
     refetchInterval: false,
   });
+  const adding = useAdding(channelId);
   const me = useQuery(currentUserQueryOptions()).data;
   const mine = useQuery(agentListQueryOptions()).data ?? [];
   const add = useMutation(
@@ -109,6 +120,8 @@ export function SharedPeoplePanel({
   );
   const removing = useRemoving(channelId);
   const botAdmin = useBotAdmin();
+  // Nobody else in the organization to add: no Add someone (deployment/queries.ts).
+  const canAddPeople = useSharedConversationsStart();
   const [asking, setAsking] = useState<Asking | null>(null);
   // What was last done, for the line under the list and a screen reader.
   const [said, setSaid] = useState<string | null>(null);
@@ -124,19 +137,24 @@ export function SharedPeoplePanel({
   // What each row offers is the server's own rule, said once for the web app and the phone (shared/people-actions.ts):
   // nothing here is offered that the server would refuse.
   const offersFor = (person: GroupPerson) =>
-    sharedRowOffers(person, people, me?.id);
-  const iMayLeave = self ? offersFor(self).leave : false;
+    groupRowOffers(person, people, me?.id, shared);
   const iReadOnly = botAdmin && readOnlyMember(self);
   const full = people.length >= SHARED_PEOPLE_MAX;
   const botsIn = new Set(bots.map((bot) => bot.id));
-  const invitable = mine.filter((bot) => !botsIn.has(bot.id));
-  const recordOf = (botId: string) => mine.find((bot) => bot.id === botId);
+  // A plain group's Bots are the ones it was started with: only a shared conversation takes more.
+  const invitable = shared ? mine.filter((bot) => !botsIn.has(bot.id)) : [];
+  /*
+   * The person's own record of a Bot, else what the members list says it is drawn from, the same for
+   * everyone in it: a Bot somebody else brought in (their private one) is drawn in its own colours.
+   */
+  const recordOf = (botId: string) =>
+    mine.find((bot) => bot.id === botId) ??
+    bots.find((bot) => bot.id === botId);
   const seedOf = (botId: string) => recordOf(botId)?.avatarSeed ?? null;
-  // A Bot in it the person can't list (somebody else's private one) has no record here: null draws
-  // it from its seed, as before a finish was chosen.
   const finishOf = (botId: string) => recordOf(botId)?.finish ?? null;
   // The server's own rule: the owner or the Bot's owner, and one Bot always stays.
   const mayRemoveBot = (botId: string) =>
+    shared &&
     bots.length > 1 &&
     (iOwn || mine.some((bot) => bot.id === botId && bot.mine));
   const present = {
@@ -158,12 +176,32 @@ export function SharedPeoplePanel({
     setAsking(next);
   };
   const nameOf = (person: GroupPerson) => personName(person);
+  /*
+   * The row's small line: Owner, not signed in yet, or being added; otherwise their address, as
+   * today's list shows it (the design's row has room for one small line and draws none there).
+   */
+  const subtitleOf = (person: GroupPerson) =>
+    adding.has(person.userId)
+      ? "Adding…"
+      : person.creator
+        ? "Owner"
+        : person.status === "pending"
+          ? "Hasn't signed in yet"
+          : person.email && person.email !== nameOf(person)
+            ? person.email
+            : null;
+  const selfLine = self ? (self.creator ? "Owner" : null) : null;
 
   return (
-    <div data-slot="shared-people" data-conversation={channelId}>
+    <div
+      data-kind={shared ? "shared" : "group"}
+      data-slot="shared-people"
+      data-conversation={channelId}
+    >
       <p className={COPY}>
-        Everyone here can see the whole conversation. Mention a Bot with @ to
-        ask it a question.
+        {shared
+          ? "Everyone here can see the whole conversation. Mention a Bot with @ to ask it a question."
+          : "Everyone here can see the whole conversation. Every Bot in it answers them."}
       </p>
       <h3 className={FIRST_SUBHEAD}>People</h3>
       <ul aria-label="People" className={LIST}>
@@ -176,24 +214,28 @@ export function SharedPeoplePanel({
             <PersonFace name="You" />
             <span className={WHO}>
               <b className={NAME}>You</b>
-              {iOwn ? <small className={SMALL}>Owner</small> : null}
+              {selfLine ? <small className={SMALL}>{selfLine}</small> : null}
             </span>
             {botAdmin && readOnlyMember(self) ? <ReadOnlyTag /> : null}
-            <button
-              aria-label="Leave this conversation"
-              className={LEAVE}
-              disabled={removing.has(self.userId)}
-              onClick={() => ask({ kind: "leave" })}
-              type="button"
-            >
-              Leave
-            </button>
+            {/* A plain group's starter stays in it, so their row offers no Leave, as today's list. */}
+            {shared || offersFor(self).leave ? (
+              <button
+                aria-label="Leave this conversation"
+                className={LEAVE}
+                disabled={removing.has(self.userId)}
+                onClick={() => ask({ kind: "leave" })}
+                type="button"
+              >
+                Leave
+              </button>
+            ) : null}
           </li>
         ) : null}
         {others.map((person, index) => {
           const pending = person.status === "pending";
           const offers = offersFor(person);
           const nameId = `${rowsId}-${index}`;
+          const subtitle = subtitleOf(person);
           return (
             <li
               className={MEMBER}
@@ -207,11 +249,7 @@ export function SharedPeoplePanel({
                 <b className={NAME} id={nameId}>
                   {nameOf(person)}
                 </b>
-                {person.creator ? (
-                  <small className={SMALL}>Owner</small>
-                ) : pending ? (
-                  <small className={SMALL}>Hasn't signed in yet</small>
-                ) : null}
+                {subtitle ? <small className={SMALL}>{subtitle}</small> : null}
               </span>
               {botAdmin && readOnlyMember(person) ? <ReadOnlyTag /> : null}
               {offers.makeOwner ? (
@@ -242,7 +280,7 @@ export function SharedPeoplePanel({
           );
         })}
       </ul>
-      {iReadOnly ? null : (
+      {iReadOnly || !canAddPeople ? null : (
         <>
           <button
             aria-describedby={full ? fullId : undefined}
@@ -329,6 +367,27 @@ export function SharedPeoplePanel({
           </span>
         </button>
       )}
+      {/*
+       * A plain group starts a shared conversation with everyone in it, and stays as it is, as
+       * today's list offers it: ChatGPT and Teams start a new group chat from one rather than
+       * changing it.
+       */}
+      {!shared && canAddPeople ? (
+        <Link
+          // A link has no :enabled state for the row's hover to key on.
+          className={`${ROW} hover:bg-accent`}
+          search={{ from: channelId }}
+          to="/channel/new"
+        >
+          <IconUsersGroup aria-hidden />
+          <span className={ROW_TEXT}>
+            <b className={ROW_LABEL}>Start a shared conversation</b>
+            <em className={ROW_NOTE}>
+              A new conversation with everyone here. This group stays as it is.
+            </em>
+          </span>
+        </Link>
+      ) : null}
       {said ? (
         <p className={NOTE} role="status">
           {said}
@@ -379,31 +438,17 @@ export function SharedPeoplePanel({
               : "Remove?"
         }
       />
-      <ConfirmDialog
-        action="Leave"
-        description={`You'll lose access to ${title ? `“${title}”` : "this conversation"}. Everyone else keeps the conversation.`}
-        destructive
-        error={remove.error ? sharedFailureSaid(remove.error) : undefined}
-        onConfirm={() => {
-          if (!self) return;
-          remove.mutate(self.userId, {
-            onSuccess: () => {
-              setAsking(null);
-              onLeft?.();
-            },
-          });
-        }}
+      {/*
+       * The server's rule: the owner stays while anybody else is in it, until they hand it over. Leave
+       * stays on their row and says so in the question, with the way out. The same Leave the chat's
+       * options menu and a row's menu offer.
+       */}
+      <LeaveConversationDialog
+        channelId={channelId}
+        onLeft={onLeft}
         onOpenChange={(open) => (open ? null : close())}
         open={asking?.kind === "leave"}
-        pending={remove.isPending}
-        // The server's rule: the owner stays while anybody else is in it, until they hand it over. Leave
-        // stays on their row and says so here, with the way out, as Google Chat tells its last manager.
-        refusal={
-          self && !iMayLeave
-            ? "You own this conversation, so you can't leave while others are in it. Make someone else the owner first, with Make owner beside their name."
-            : undefined
-        }
-        title="Leave this conversation?"
+        shared={shared}
       />
       <ConfirmDialog
         action="Make owner"
@@ -452,6 +497,7 @@ export function SharedPeoplePanel({
         open={asking?.kind === "add-people"}
         pending={add.isPending}
         present={present}
+        shared={shared}
       />
       <AddBotDialog
         bots={invitable}
@@ -493,6 +539,20 @@ function addedSaid(added: readonly string[], joining: readonly string[]) {
       `${listSaid(joining)} ${joining.length === 1 ? "joins" : "join"} when they first sign in.`,
     );
   return parts.join(" ");
+}
+
+/** Who is being added right now, each row waiting on its own write. */
+function useAdding(channelId: string): ReadonlySet<string | undefined> {
+  return new Set(
+    useMutationState({
+      filters: {
+        mutationKey: groupMemberWriteKeys.add(channelId),
+        status: "pending",
+      },
+      select: (write) =>
+        (write.state.variables as GroupPersonToAdd | undefined)?.userId,
+    }),
+  );
 }
 
 /** Who is being taken out right now, each row waiting on its own write. */

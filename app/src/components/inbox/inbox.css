@@ -179,6 +179,16 @@
   & .inbox-note[role="alert"] {
     color: var(--alert);
   }
+  /* Bots the person can no longer use: one note each, the Bot's line first. */
+  & .inbox-lost {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  & .inbox-lost strong {
+    font-weight: 500;
+    color: var(--foreground);
+  }
 
   /* A row. */
   & .inbox-row {

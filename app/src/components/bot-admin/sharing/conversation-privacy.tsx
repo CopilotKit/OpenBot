@@ -24,6 +24,7 @@ export function ConversationPrivacy({
   audience,
   starter,
   botName,
+  withPeople = false,
 }: {
   conversationId: string;
   audience: ConversationAudience;
@@ -31,28 +32,37 @@ export function ConversationPrivacy({
   starter: boolean;
   /** The Bot whose audience it reaches; its first Bot. */
   botName: string;
+  /**
+   * A shared conversation, with people in it: never tagged "Private", which read as if nobody else
+   * could see it. It says only when it reaches its Bot's people too; its starter keeps Share again.
+   */
+  withPeople?: boolean;
 }) {
   const change = useMutation(
     setConversationAudienceMutationOptions(queryClient),
   );
   const said = audience.private ? "Private" : sharedWithSaid(botName);
+  const offersChange = starter && audience.shareable;
+  if (withPeople && audience.private && !offersChange) return null;
   return (
     <span className="flex shrink-0 items-center gap-1">
-      <Badge
-        className="shrink-0 @max-lg/conversation-header:w-5 @max-lg/conversation-header:px-0!"
-        data-private={audience.private ? "" : undefined}
-        data-slot="conversation-privacy"
-        title={said}
-        variant="muted"
-      >
-        {audience.private ? (
-          <IconLock aria-hidden="true" data-icon="inline-start" />
-        ) : (
-          <IconUsers aria-hidden="true" data-icon="inline-start" />
-        )}
-        <span className="@max-lg/conversation-header:sr-only">{said}</span>
-      </Badge>
-      {starter && audience.shareable ? (
+      {withPeople && audience.private ? null : (
+        <Badge
+          className="shrink-0 @max-lg/conversation-header:w-5 @max-lg/conversation-header:px-0!"
+          data-private={audience.private ? "" : undefined}
+          data-slot="conversation-privacy"
+          title={said}
+          variant="muted"
+        >
+          {audience.private ? (
+            <IconLock aria-hidden="true" data-icon="inline-start" />
+          ) : (
+            <IconUsers aria-hidden="true" data-icon="inline-start" />
+          )}
+          <span className="@max-lg/conversation-header:sr-only">{said}</span>
+        </Badge>
+      )}
+      {offersChange ? (
         <Button
           disabled={change.isPending}
           onClick={() =>

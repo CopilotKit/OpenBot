@@ -1,3 +1,4 @@
+import { percentOf } from "@openbot/shared/plan-meter-words";
 import { formatDate } from "@openbot/shared/time-text";
 import { LICENSE_CONTACT } from "@/lib/licence/words";
 import type { HeadsUp } from "./heads-up";
@@ -24,10 +25,8 @@ export function pricingRow(plan: PlanStatus): string {
     : "See what OpenBot costs.";
 }
 
-/** "212 of 500 Bot runs used": the person's own count, as the server bills by it. */
-export function runsUsed(used: number, limit: number): string {
-  return `${used.toLocaleString()} of ${limit.toLocaleString()} Bot runs used`;
-}
+// Said the same in OpenBot Mobile's plan chip, so they live in shared/.
+export { runsUsed, trialUsed } from "@openbot/shared/plan-meter-words";
 
 /**
  * What a heads-up before the limit says. No price: only that nothing stops now, and what happens at
@@ -96,7 +95,7 @@ const seatDollars = new Intl.NumberFormat("en-US", {
 } as Intl.NumberFormatOptions);
 
 /** Cents as money, without them where there are none: "$30". */
-function money(cents: number): string {
+export function money(cents: number): string {
   return seatDollars.format(cents / 100);
 }
 
@@ -386,16 +385,6 @@ export function askSubject(plan: PlanStatus): string {
   return plan.status === "past_due"
     ? "Please update our OpenBot card"
     : "Please add a card to OpenBot";
-}
-
-/** "42%", whole and between 0 and 100. */
-function percentOf(percent: number): string {
-  return `${Math.min(100, Math.max(0, Math.round(percent)))}%`;
-}
-
-/** "42% used": how much of the free trial is gone, never the count or the cap. */
-export function trialUsed(percent: number): string {
-  return `${percentOf(percent)} used`;
 }
 
 /** What the Plan row on the organization's settings says about where it stands. */

@@ -175,6 +175,8 @@ tags:
     description: 'Every look a person''s Bots and their Chief of Staff took for them: what woke it, what it read, how it ended and what it cost, what the Chief of Staff held back, and how many looks were used, by Bot and by what woke them. Each person''s is theirs alone.'
   - name: Token usage
     description: How many tokens the organization's model calls used, by person, team, Bot or model, over days, weeks or months, and the same as a CSV file. Counts only, never what was written or answered. An administrator reads everybody's; anybody else reads their own.
+  - name: Run usage
+    description: How many Bot runs were started over the last 7 or 30 days, by day and by Bot. An administrator reads everybody's; anybody else reads their own.
   - name: Imports
     description: 'Bringing a person''s history in from another assistant, such as ChatGPT, Claude or Grok: uploading what they exported there, importing it, and reading what came in. Importing again later adds what is new and updates what changed, and nothing is ever made twice. No sign-in, key or password ever comes across.'
   - name: Event wake-ups
@@ -4537,7 +4539,7 @@ paths:
         - Conversations
       operationId: deleteConversation
       summary: Delete a conversation
-      description: 'Remove the conversation from the caller''s list. Deleting one that is already gone answers the same way. A conversation that comes with OpenBot cannot be deleted. Nor can the caller''s main chat with a Bot (openMainConversation), whoever asks, a Bot included: the request is refused with 409 CONFLICT and nothing changes. In a conversation other people are in too, deleting takes only the caller out, as leaving does: everybody else keeps it, with everything said in it, and is told the caller left. Only a conversation nobody else is in is deleted. discardFailedStart removes a conversation whose first message never reached its Bot, and only that: once a message is in it, or a Bot has started on it, the request is refused with 409 CONVERSATION_HAS_MESSAGES and nothing changes.'
+      description: 'Remove the conversation from the caller''s list. Deleting one that is already gone answers the same way. A conversation that comes with OpenBot cannot be deleted. Nor can the caller''s main chat with a Bot (openMainConversation), whoever asks, a Bot included: the request is refused with 409 CONFLICT and nothing changes. In a conversation other people are in too, deleting takes only the caller out, as leaving does: everybody else keeps it, with everything said in it, and is told the caller left. Its owner may delete it for everyone in it instead, with forEveryone: each of them loses it, with everything said in it and its files. Anybody else asking forEveryone is refused with 403 PERMISSION_DENIED and nothing changes. Only a conversation nobody else is in, or one its owner deletes for everyone, is deleted. discardFailedStart removes a conversation whose first message never reached its Bot, and only that: once a message is in it, or a Bot has started on it, the request is refused with 409 CONVERSATION_HAS_MESSAGES and nothing changes.'
       security:
         - webSession: []
         - appOAuth:
@@ -4548,6 +4550,12 @@ paths:
         - name: discardFailedStart
           in: query
           description: true when the conversation is one whose first message failed to send, so it is removed only if nothing was ever said in it and no Bot started on it. Otherwise 409 CONVERSATION_HAS_MESSAGES.
+          schema:
+            type: boolean
+            default: false
+        - name: forEveryone
+          in: query
+          description: true when the conversation's owner deletes it for everyone in it, rather than taking only themselves out. Refused with 403 PERMISSION_DENIED for anybody who doesn't own it. In a conversation nobody else is in, it changes nothing.
           schema:
             type: boolean
             default: false
@@ -24114,6 +24122,106 @@ paths:
           $ref: '#/components/responses/ComputerUnavailable'
         default:
           $ref: '#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/computers/{botId}/pause:
+    parameters:
+      - $ref: '#/components/parameters/OrganizationId'
+      - $ref: '#/components/parameters/BotId'
+    post:
+      tags:
+        - Computers
+      operationId: pauseComputer
+      summary: Pause a Bot's computer for the caller
+      description: 'Pause the Bot''s use of the caller''s own computer: the Bot''s browser there closes, its files and sign-ins stay, and nothing starts, wakes or acts on it for this Bot and this person until resumeComputer. The caller''s other Bots, and other people, carry on. Only the caller''s own computer can be paused: an isolated Bot''s computer, which everyone who uses the Bot shares, is refused, and so is a computer in use now (its activity working, waiting or held). The stop is recorded on the audit trail. Pausing one already paused answers its state as it is.'
+      security:
+        - webSession: []
+        - appOAuth:
+            - computers:write
+        - apiKey: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      responses:
+        '200':
+          description: The computer's state, paused.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ComputerStatus'
+              examples:
+                answer:
+                  $ref: '#/components/examples/ComputerPausedStatusExample'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/ComputerBotNotFound'
+        '409':
+          $ref: '#/components/responses/ComputerPauseConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        '503':
+          $ref: '#/components/responses/ComputerUnavailable'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/computers/{botId}/resume:
+    parameters:
+      - $ref: '#/components/parameters/OrganizationId'
+      - $ref: '#/components/parameters/BotId'
+    post:
+      tags:
+        - Computers
+      operationId: resumeComputer
+      summary: Resume a Bot's paused computer for the caller
+      description: End the caller's pause of the Bot's use of their computer, so the Bot may use it again. It starts on the Bot's next action, or when the screen is opened; resuming never starts it. Resuming one that is not paused answers its state as it is.
+      security:
+        - webSession: []
+        - appOAuth:
+            - computers:write
+        - apiKey: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      responses:
+        '200':
+          description: The computer's state, no longer paused.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ComputerStatus'
+              examples:
+                answer:
+                  $ref: '#/components/examples/ComputerStatusExample'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/ComputerBotNotFound'
+        '409':
+          $ref: '#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        '503':
+          $ref: '#/components/responses/ComputerUnavailable'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
   /api/v2/organizations/{organizationId}/computers/{botId}/workspace-snapshots:
     parameters:
       - $ref: '#/components/parameters/OrganizationId'
@@ -28092,13 +28200,21 @@ paths:
         - Saved logins
       operationId: listSavedLogins
       summary: List a person's saved logins
-      description: 'Return one page of the logins a person saved for their Bots to sign in with, by site and username, and whether the password manager is on for them. Never a password: one goes in and is never read back out. Only the person themselves may list them. A missing cursor starts at the first page and nextCursor null ends the list.'
+      description: 'Return one page of the logins a person saved for their Bots to sign in with, by site and username, and whether the password manager is on for them. Never a password: one goes in and is never read back out. Only the person themselves may list them. A missing cursor starts at the first page and nextCursor null ends the list. With botId, only the logins for a site that Bot''s computer was signed in to for the person through a sign-in request, in the same order; a cursor is read only with the botId it was given with.'
       security:
         - webSession: []
         - appOAuth:
             - saved-logins:read
         - apiKey: []
       parameters:
+        - name: botId
+          in: query
+          description: Only the saved logins for a site this Bot signed in to for the person (a sign-in request of the Bot's that ended signed in). A Bot with none answers an empty page.
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 200
+            pattern: ^[^\x00]*$
         - $ref: '#/components/parameters/Limit'
         - $ref: '#/components/parameters/Cursor'
       responses:
@@ -37429,6 +37545,70 @@ paths:
           $ref: '#/components/responses/ServerError'
         default:
           $ref: '#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/run-usage:
+    parameters:
+      - $ref: '#/components/parameters/OrganizationId'
+    get:
+      tags:
+        - Run usage
+      operationId: getRunUsage
+      x-openbot-singleton: true
+      summary: Read how many runs were started
+      description: |-
+        Return how many Bot runs were started in the organization over the last 7 or 30 days, today included: the total, the runs of every day, oldest first with a day of none as 0, and the runs of each Bot, most first, leaving out a Bot with none. A new request or a scheduled task starts a run, and an approval inside a run doesn't start another, so each run counts once, whatever model calls it made. Every Bot's runs count alike, the organization's own and those people connected. Days are UTC.
+
+        With person=me, only the caller's own runs, which anybody may read. Without it, everybody's, which only an administrator may read.
+      security:
+        - webSession: []
+        - appOAuth:
+            - token-usage:read
+        - apiKey: []
+      parameters:
+        - name: days
+          in: query
+          description: How many days, ending today. 7 when left out.
+          schema:
+            type: integer
+            enum:
+              - 7
+              - 30
+            default: 7
+        - name: person
+          in: query
+          description: me counts only the caller's own runs. Leaving it out counts everybody's, which only an administrator may read.
+          schema:
+            type: string
+            enum:
+              - me
+      responses:
+        '200':
+          description: How many runs were started.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RunUsage'
+              examples:
+                mine:
+                  $ref: '#/components/examples/RunUsageExample'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/AdminOnly'
+        '404':
+          $ref: '#/components/responses/OrganizationNotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
   /api/v2/organizations/{organizationId}/bot-admin/summary:
     parameters:
       - $ref: '#/components/parameters/OrganizationId'
@@ -45665,6 +45845,9 @@ components:
         sharedConversations:
           type: boolean
           description: 'Whether shared conversations are offered to the caller: several people and one or more Bots that work for the conversation. It is answered for the signed-in caller, so two people in one organization may read different values: the server offers it to the people its configuration names, in an organization whose administrators haven''t switched it off (getSharedConversationsSetting). Read without signing in, it is absent. Absent or false, an app shows nothing of shared conversations, the operations that serve only them answer 403 with the code SHARED_CONVERSATIONS_OFF, and the events socket sends this person none of their frames. Read it again after signing in as someone else.'
+        sharedConversationsStart:
+          type: boolean
+          description: 'Whether the caller can start a shared conversation or add somebody to one: sharedConversations is true and somebody else is a member of the organization. Read without signing in, it is absent. Absent or false, an app offers no way to start one and no way to add people, and keeps showing the shared conversations the caller is already in. It turns true once a second person joins the organization.'
         botAdmin:
           type: boolean
           description: 'Whether Bot Admin is offered to the caller: the place to create, share, configure and govern Bots, with roles on each Bot (owner, Bot admin, User). It is answered for the signed-in caller, in the organization the request names: the server offers it to the organizations its configuration names, and to nobody else. Read without signing in, it is absent. Absent or false, an app shows nothing of Bot Admin and keeps every Bot screen as it was, and the operations that serve only Bot Admin answer 403 with the code BOT_ADMIN_OFF. An app shows it only when this is exactly true. Read it again after signing in as someone else or switching organization.'
@@ -48860,6 +49043,11 @@ components:
             - member
             - pending
           description: 'For a person in a shared conversation: member, in it; or pending, added before they signed in to the organization, so they see nothing of it yet and join it when they first sign in. A pending person''s id is the one to take them out by. Absent from servers before pending people, where everyone is a member. A value the app doesn''t know reads as member.'
+        avatarSeed:
+          type: string
+          description: 'For a Bot: the seed its orb is drawn from, the same for everyone in the conversation, whether or not they may use the Bot elsewhere. Absent for a person, for a Bot with none (its orb is then drawn from its id), and from a server older than this field.'
+        finish:
+          $ref: '#/components/schemas/BotFinish'
     ConversationMemberPage:
       type: object
       required:
@@ -49663,6 +49851,35 @@ components:
             $ref: '#/components/schemas/ConversationStep'
         private:
           $ref: '#/components/schemas/PrivateAnswer'
+    FormerConversationMember:
+      type: object
+      description: 'A person or a Bot that a conversation''s lines name and that is no longer in it: someone who left or was taken out, or a Bot taken out. Named so a client says who said, asked or did what, as it names everyone still in it.'
+      required:
+        - kind
+        - id
+        - name
+      properties:
+        kind:
+          type: string
+          enum:
+            - bot
+            - person
+        id:
+          type: string
+          description: The Bot's id, or the person's, as the lines give it.
+        name:
+          type:
+            - string
+            - 'null'
+          description: The Bot's name, or the person's. Null for a person with none.
+        email:
+          type: string
+          description: The person's email address, for a person.
+        avatarSeed:
+          type: string
+          description: 'For a Bot: the seed its orb is drawn from. Absent for a Bot with none, whose orb is drawn from its id.'
+        finish:
+          $ref: '#/components/schemas/BotFinish'
     ConversationMessagePage:
       type: object
       required:
@@ -49673,6 +49890,12 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/ConversationMessage'
+        formerMembers:
+          type: array
+          maxItems: 1000
+          description: In a group or shared conversation, the people and Bots this page's messages name (personId, botId, askedBy, stoppedBy, a membership event's actorId, personId and botId, a private answer's personId) that are no longer in it, by id, so a client names them as it names its members. Somebody whose account was deleted is not listed. Absent when everyone named is still in it, and from a server older than this field.
+          items:
+            $ref: '#/components/schemas/FormerConversationMember'
         nextCursor:
           type:
             - string
@@ -63138,6 +63361,12 @@ components:
           description: Whether it is in use now, and by what. Absent from a server that doesn't say.
           allOf:
             - $ref: '#/components/schemas/ComputerActivity'
+        pausable:
+          type: boolean
+          description: 'Whether the caller may pause the Bot''s use of this computer (pauseComputer): true on their own computer, false on an isolated Bot''s, which everyone who uses the Bot shares. Absent from a server that can''t pause computers.'
+        paused:
+          type: boolean
+          description: 'True while the caller has paused the Bot''s use of this computer: nothing starts, wakes or acts on it for them until resumeComputer. Absent from a server that can''t pause computers.'
     WorkspaceSnapshotKind:
       type: string
       x-extensible-enum:
@@ -71752,6 +71981,70 @@ components:
             - string
             - 'null'
           description: The next page of groups, or null after the last.
+    RunUsage:
+      type: object
+      description: How many Bot runs were started over the last days.
+      required:
+        - days
+        - from
+        - to
+        - total
+        - perDay
+        - byBot
+      properties:
+        days:
+          type: integer
+          enum:
+            - 7
+            - 30
+          description: How many days are counted, ending today.
+        from:
+          type: string
+          format: date
+          description: The first day counted.
+        to:
+          type: string
+          format: date
+          description: Today, the last day counted.
+        total:
+          type: integer
+          minimum: 0
+          description: Every run started in those days.
+        perDay:
+          type: array
+          description: Every day counted, oldest first, a day with no runs as 0.
+          items:
+            type: object
+            required:
+              - date
+              - runs
+            properties:
+              date:
+                type: string
+                format: date
+              runs:
+                type: integer
+                minimum: 0
+        byBot:
+          type: array
+          description: Each Bot with a run in those days, most runs first, then by name.
+          items:
+            type: object
+            required:
+              - botId
+              - name
+              - runs
+            properties:
+              botId:
+                type: string
+              name:
+                type:
+                  - string
+                  - 'null'
+                description: The Bot's name, or null for a Bot since deleted.
+              runs:
+                type: integer
+                minimum: 1
     BotAdminTotals:
       type: object
       description: The figures across every Bot in bots.
@@ -83189,6 +83482,17 @@ components:
                 retryable: true
                 requestId: req_example
                 traceId: trace_example
+            paused:
+              value:
+                type: https://open.bot/errors/computer-paused
+                title: The computer is paused.
+                status: 503
+                detail: This Bot's computer is paused. Nothing runs on it until it's resumed on the Bot's Computer page.
+                code: COMPUTER_PAUSED
+                category: dependency
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
             cantStart:
               value:
                 type: https://open.bot/errors/computer-cant-start
@@ -83318,6 +83622,49 @@ components:
                 detail: Couldn't find that organization.
                 code: ORGANIZATION_NOT_FOUND
                 category: not_found
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+    ComputerPauseConflict:
+      description: Others share the computer, it is in use, or the Idempotency-Key was used for a different request.
+      headers:
+        X-Request-Id:
+          $ref: '#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ComputerProblem'
+          examples:
+            shared:
+              value:
+                type: https://open.bot/errors/conflict
+                title: The request conflicts with the current state.
+                status: 409
+                detail: Everyone who uses this Bot shares its computer, so one person can't pause it. An admin can stop it on the Computers page.
+                code: CONFLICT
+                category: conflict
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+            inUse:
+              value:
+                type: https://open.bot/errors/computer-in-use
+                title: This computer is in use.
+                status: 409
+                detail: Finish the current session before changing this computer.
+                code: COMPUTER_IN_USE
+                category: conflict
+                retryable: true
+                requestId: req_example
+                traceId: trace_example
+            reused:
+              value:
+                type: https://open.bot/errors/idempotency-key-conflict
+                title: That Idempotency-Key was used for a different request.
+                status: 409
+                detail: That Idempotency-Key was used for a different request.
+                code: IDEMPOTENCY_KEY_CONFLICT
+                category: conflict
                 retryable: false
                 requestId: req_example
                 traceId: trace_example
@@ -93927,6 +94274,13 @@ components:
       value:
         botId: agent_9b1c6f0e-7f0e-4c1e-9d55-2f4a8c1b6e21
         state: ready
+    ComputerPausedStatusExample:
+      summary: A computer paused for the caller, and off.
+      value:
+        botId: agent_9b1c6f0e-7f0e-4c1e-9d55-2f4a8c1b6e21
+        state: absent
+        pausable: true
+        paused: true
     WorkspaceSnapshotsExample:
       summary: A computer with two daily copies and one from before a restore.
       value:
@@ -96505,6 +96859,34 @@ components:
               reasoningTokens: 500
               totalTokens: 38000
         nextCursor: null
+    RunUsageExample:
+      value:
+        days: 7
+        from: '2026-12-25'
+        to: '2026-12-31'
+        total: 9
+        perDay:
+          - date: '2026-12-25'
+            runs: 0
+          - date: '2026-12-26'
+            runs: 2
+          - date: '2026-12-27'
+            runs: 1
+          - date: '2026-12-28'
+            runs: 0
+          - date: '2026-12-29'
+            runs: 3
+          - date: '2026-12-30'
+            runs: 1
+          - date: '2026-12-31'
+            runs: 2
+        byBot:
+          - botId: research-assistant
+            name: Research Assistant
+            runs: 6
+          - botId: inbox-helper
+            name: Inbox Helper
+            runs: 3
     BotAdminSummaryExample:
       value:
         from: '2026-11-16T18:00:00.000Z'

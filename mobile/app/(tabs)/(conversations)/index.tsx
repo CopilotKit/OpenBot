@@ -40,8 +40,8 @@ import {
   IconMessages,
   IconSearch,
 } from "../../../src/icons";
-import { newSubthreadHref } from "../../../src/main-chat/new-subthread";
 import { linkCompanyAccount, onCompanyLinked } from "../../../src/link-company";
+import { newSubthreadHref } from "../../../src/main-chat/new-subthread";
 import { shownConversation } from "../../../src/on-screen";
 import { openInPane } from "../../../src/open-conversation";
 import { onOrganizationGone } from "../../../src/organization-gone";
@@ -58,13 +58,21 @@ import {
   renewOnce,
 } from "../../../src/renewal";
 import { mentionsUnread, unseen } from "../../../src/shared-copy/unread";
+import { SubthreadList } from "../../../src/subthreads/list";
+import { scopeTitle, shownScope } from "../../../src/subthreads/scope";
+import { ScopeSheet } from "../../../src/subthreads/scope-sheet";
+import {
+  scopeBelongsTo,
+  showSubthreadsFrom,
+  useSubthreadScope,
+} from "../../../src/subthreads/use-scope";
 import { useLoad } from "../../../src/use-load";
 import { useLoadPages } from "../../../src/use-load-pages";
 import { useNewestPages } from "../../../src/use-newest-pages";
+import { usePickableBots } from "../../../src/use-pickable-bots";
 import { usePull } from "../../../src/use-pull";
 import { useRedesign } from "../../../src/use-redesign";
 import { useSettled } from "../../../src/use-settled";
-import { SubthreadList } from "../../../src/subthreads/list";
 import { shortWhen } from "../../../src/when";
 import { WIDE } from "../../../src/wide";
 import { Conversation } from "../../conversation";
@@ -101,9 +109,12 @@ export default function Conversations() {
   const workingIn = organizations.data?.currentId;
   // The conversation picked beside the list is the last person's, or the last organization's. The older pages read by
   // hand go with what the phone held for them (./src/newest-pages.ts).
-  // biome-ignore lint/correctness/useExhaustiveDependencies: start over for whoever is signed in now, wherever they work now
   useEffect(() => {
     setPicked(null);
+    // Whose subthreads are shown is the last person's choice, or among the last organization's Bots: All Bots again.
+    // A Bot chosen before the tab knew who and where (the Bots tab, an old link) stays.
+    if (session?.user.id && workingIn)
+      scopeBelongsTo(`${session.user.id} ${workingIn}`);
   }, [session?.user.id, workingIn]);
   const inNone =
     homeView(Boolean(session), organizations.error) === "in-no-organization";
@@ -126,17 +137,43 @@ export default function Conversations() {
   const working = Boolean(session) && view === "working";
   // The new design's Subthreads list (src/subthreads), where the server offers it; else the Chats list as it was.
   const redesign = useRedesign(Boolean(session));
-  // The tab's bar: its title, New chat, and in the new design Home at its start (src/header.tsx).
-  const bar = useTabRoot("(conversations)", [
+  // The Bots, for each conversation's orb and names, and the new design's title: whose subthreads are shown.
+  const bots = useLoad(queries.bots(), working);
+  // In the new design, whose subthreads are shown, All Bots or one Bot, chosen from the title (src/subthreads/scope.ts).
+  const chosenScope = useSubthreadScope();
+  // The chooser's Bots: every Bot picker's (src/use-pickable-bots.ts), in the person's own order, none hidden.
+  const shownBots = usePickableBots(bots.data, redesign, working);
+  const scope = redesign.on ? shownScope(chosenScope, shownBots) : null;
+  const [choosingScope, setChoosingScope] = useState(false);
+  const scopeName = scopeTitle(scope, shownBots);
+  // The tab's bar: its title, New chat, and in the new design Home at its start (src/header.tsx). In the new design
+  // its title chooses whose subthreads are shown, and New subthread is there at All Bots only: a Bot's own heads its
+  // list (src/subthreads/bot-header.tsx).
+  const bar = useTabRoot(
+    "(conversations)",
+    redesign.on && scope
+      ? []
+      : [
+          {
+            label: redesign.on ? "New subthread" : "New chat",
+            sf: "square.and.pencil",
+            icon: IconEdit,
+            // In the new design, pick the Bot, then a blank subthread with it (src/main-chat/new-subthread.ts).
+            onPress: () =>
+              router.push(
+                redesign.on ? newSubthreadHref() : "/new-conversation",
+              ),
+          },
+        ],
     {
-      label: redesign.on ? "New subthread" : "New chat",
-      sf: "square.and.pencil",
-      icon: IconEdit,
-      // In the new design, pick the Bot, then a blank subthread with it (src/main-chat/new-subthread.ts).
-      onPress: () =>
-        router.push(redesign.on ? newSubthreadHref() : "/new-conversation"),
+      title: scopeName,
+      label: "Show subthreads from",
+      ...(scope
+        ? { hint: `Showing ${scopeName}. Choose a different Bot.` }
+        : {}),
+      onPress: () => setChoosingScope(true),
     },
-  ]);
+  );
   const [searchOpen, setSearchOpen] = useState(false);
   const [firstSubthread, setFirstSubthread] = useState<string | null>(null);
   // The newest 100, and 100 more with each Older chats. A chat's activity reads the newest 100 again, never the rest.
@@ -155,8 +192,6 @@ export default function Conversations() {
     queries.conversationSearch(settledQuery),
     working && !redesign.on && searchable(settledQuery),
   );
-  // The Bots, for each conversation's orb and names.
-  const bots = useLoad(queries.bots(), working);
   const { refresh: refreshOrganizations } = organizations;
   // A hosted OpenBot's sign-in the phone couldn't renew by itself: "Sign in again" opens it.
   const [renewal, setRenewal] = useState<string | null>(null);
@@ -376,6 +411,7 @@ export default function Conversations() {
   const list = redesign.on ? (
     <SubthreadList
       offer={redesign}
+      botId={scope}
       working={working}
       wide={wide}
       open={open}
@@ -526,6 +562,21 @@ export default function Conversations() {
     />
   );
 
+  // The title's choices: All Bots, then the person's Bots in their own order.
+  const scopeSheet = redesign.on ? (
+    <ScopeSheet
+      open={choosingScope}
+      bots={shownBots ?? []}
+      chosen={scope}
+      onPick={(botId) => {
+        setChoosingScope(false);
+        setPicked(null);
+        showSubthreadsFrom(botId);
+      }}
+      onClose={() => setChoosingScope(false)}
+    />
+  ) : null;
+
   if (wide)
     return (
       <Screen>
@@ -538,16 +589,29 @@ export default function Conversations() {
             style={{ paddingTop: top }}
           >
             <View className="flex-row items-center justify-between gap-2 px-4 pt-2 pb-3">
-              <TabHeading title={redesign.on ? "Subthreads" : "Chats"} />
-              <IconButton
-                icon={IconEdit}
-                label={redesign.on ? "New subthread" : "New chat"}
-                onPress={() =>
-                  router.push(
-                    redesign.on ? newSubthreadHref() : "/new-conversation",
-                  )
-                }
-              />
+              {redesign.on ? (
+                <TabHeading
+                  title={scopeName}
+                  chooser={{
+                    title: scopeName,
+                    label: "Show subthreads from",
+                    onPress: () => setChoosingScope(true),
+                  }}
+                />
+              ) : (
+                <TabHeading title="Chats" />
+              )}
+              {redesign.on && scope ? null : (
+                <IconButton
+                  icon={IconEdit}
+                  label={redesign.on ? "New subthread" : "New chat"}
+                  onPress={() =>
+                    router.push(
+                      redesign.on ? newSubthreadHref() : "/new-conversation",
+                    )
+                  }
+                />
+              )}
             </View>
             <View className="px-4 pb-2">
               <SearchField
@@ -562,6 +626,7 @@ export default function Conversations() {
             {open ? <Conversation key={open} channelId={open} inPane /> : null}
           </View>
         </Panes>
+        {scopeSheet}
       </Screen>
     );
 
@@ -596,6 +661,7 @@ export default function Conversations() {
         }}
       />
       {list}
+      {scopeSheet}
     </Screen>
   );
 }

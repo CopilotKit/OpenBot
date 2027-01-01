@@ -75,6 +75,9 @@ export const PICK_LABEL =
 export const PICK_TEXT = "min-w-0 flex-1 wrap-anywhere";
 export const PICK_NOTE = "block text-12 text-muted-foreground";
 export const PICK_BOX = "ml-auto size-[17px] flex-none";
+/** A search that found nobody: the design's `.emptyWork`, 13.5px on a 1.65 line, muted; 15px on a phone. */
+export const PICKER_EMPTY =
+  "-mt-2.5 mx-[3px] mb-3.5 py-3 text-13.5 leading-[1.65] whitespace-pre-wrap wrap-anywhere text-muted-foreground phone:text-15";
 
 /** "N people · M Bots" at the top of a shared transcript. */
 export const CONTEXT_LINE =

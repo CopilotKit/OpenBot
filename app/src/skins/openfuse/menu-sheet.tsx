@@ -246,6 +246,7 @@ function ConversationRow({
     botCount: channel.agentIds.length,
     startedByYou: channel.canRename,
     task: channel.task,
+    main: channel.main,
   });
   const botId = channel.agentIds[0];
   const deletable = mayDeleteConversation(channel);

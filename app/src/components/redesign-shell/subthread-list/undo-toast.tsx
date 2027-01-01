@@ -1,8 +1,11 @@
 import { Toast as ToastPrimitive } from "@base-ui/react/toast";
+import { useMutation } from "@tanstack/react-query";
 import {
+  createContext,
   type ReactNode,
   type RefObject,
   useCallback,
+  useContext,
   useEffect,
   useMemo,
   useRef,
@@ -17,7 +20,9 @@ import {
   ToastTitle,
   ToastViewport,
 } from "@/components/ui/toast";
+import { setChannelArchivedMutationOptions } from "@/lib/channels/mutations";
 import { keyOf } from "@/lib/hotkeys/hotkeys";
+import { queryClient } from "@/query-client";
 import { useShell } from "../shell-state";
 import { ListIcon } from "./icons";
 
@@ -122,6 +127,75 @@ export function useUndoToast(container?: RefObject<HTMLElement | null>): {
     </ToastProvider>
   );
   return { offer, toaster };
+}
+
+/**
+ * ONE UNDO FOR THE WHOLE FRAME: the list and the conversation's own menus offer theirs through the
+ * same toast, so archiving from a subthread's options and from its row read the same, and a newer
+ * offer replaces an older one wherever each was made (prototype `#chatUndo`, one element).
+ */
+const UndoContext = createContext<Offer | null>(null);
+
+export function UndoProvider({ children }: { children: ReactNode }) {
+  const { offer, toaster } = useUndoToast();
+  return (
+    <UndoContext.Provider value={offer}>
+      {children}
+      {toaster}
+    </UndoContext.Provider>
+  );
+}
+
+/** The frame's one Undo, or null outside the new design's frame. */
+export function useSharedUndo(): Offer | null {
+  return useContext(UndoContext);
+}
+
+/** What archiving needs to know of a subthread: which one, and its name for a screen reader. */
+export type Archivable = { id: string; title: string };
+
+/**
+ * Archive or unarchive a subthread, with "Subthread archived · Undo" when `offered`. Undo puts it
+ * back only while it is still what this change set, and a refusal is said where every refusal is.
+ * The one path both the list's rows and a subthread's own options take.
+ */
+export function useArchive({
+  offer,
+  announce,
+  failed,
+}: {
+  offer: Offer;
+  announce: (message: string) => void;
+  failed: (error: Error) => void;
+}) {
+  const setArchived = useMutation(
+    setChannelArchivedMutationOptions(queryClient),
+  );
+  // What Undo puts back, only while it is still what the change set.
+  const archivedNow = useRef(new Map<string, boolean>());
+  const archive = (
+    target: Archivable,
+    archived: boolean,
+    offered: boolean,
+  ): void => {
+    archivedNow.current.set(target.id, archived);
+    setArchived.mutate(
+      { channelId: target.id, archived },
+      {
+        onError: (error) => {
+          archivedNow.current.set(target.id, !archived);
+          failed(error);
+        },
+      },
+    );
+    if (offered)
+      offer(archived ? "Subthread archived" : "Subthread unarchived", () => {
+        if (archivedNow.current.get(target.id) === archived)
+          archive(target, !archived, false);
+      });
+    else announce(`${target.title}${archived ? " archived." : " unarchived."}`);
+  };
+  return archive;
 }
 
 function UndoList({

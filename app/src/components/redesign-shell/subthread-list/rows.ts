@@ -1,4 +1,4 @@
-import { conversationTitle } from "@/lib/channels/label";
+import { subthreadTitle } from "@/lib/channels/label";
 import type { ChannelSummary } from "@/lib/channels/queries";
 import { finishAttributes } from "@/lib/finish";
 import type { SubthreadRow } from "@/lib/sidebar-layout/subthread-sections";
@@ -24,7 +24,7 @@ export function listRow(channel: ChannelSummary): ListRow {
     driver: channel.driver,
     shared: channel.shared === true,
     channel,
-    title: conversationTitle(channel) || "New subthread",
+    title: subthreadTitle(channel),
     botId: channel.agentIds[0],
   };
 }

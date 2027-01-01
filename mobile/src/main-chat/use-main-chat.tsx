@@ -22,20 +22,25 @@ import {
 import { AccessibilityInfo } from "react-native";
 import type { ConversationMessage } from "../api";
 import type { Conversation } from "../api/generated/model";
+import { authClient } from "../auth";
 import type { FinishedBot } from "../bot-finish";
 import type {
   ComposerLook,
   ComposerMenuRow,
   ComposerTags,
 } from "../components/composer";
+import { queries } from "../queries";
+import { opensAs } from "../shared-conversation/offered";
+import { useSubthreadMenu } from "../subthreads/use-subthread-menu";
+import { useLoad } from "../use-load";
 import { readThroughOf, refusalSaid, takeOver } from "./api";
 import type { ChatMenuRowId } from "./chat-menu";
 import { canHandBack, composerLocked, type Waiting } from "./driver";
 import { DriverBar } from "./driver-bar";
 import { BackToBot, ChatMenu, MainChatTitle, SubthreadTitle } from "./heading";
-import { newSubthreadHref } from "./new-subthread";
 import { type ChatPaint, useChatPaint } from "./paint";
 import { chatPlaceOf, drivenChat } from "./place";
+import { backToBot as backToBotOf, runChatRow } from "./run-chat-row";
 import { type ScopeBot, ScopeLine } from "./scope-line";
 import { canTag, type SendScope, sendScope } from "./send-scope";
 import { hiddenIds, shownWork, type WorkEntry } from "./shown-work";
@@ -64,8 +69,13 @@ export type MainChatInput = {
   mainChats: boolean;
   channelId: string;
   conversation: Conversation | undefined;
-  /** Every Bot the person can reach, from the Bot list the screen reads. */
+  /** Every Bot the person can reach, from the Bot list the screen reads: for names and orbs, hidden ones included. */
   bots: readonly ListedBot[] | undefined;
+  /**
+   * The Bots the person picks from (../use-pickable-bots.ts): none hidden, not the coordinator's, in their own order.
+   * Only these are offered to tag.
+   */
+  pickable: readonly ListedBot[] | undefined;
   /** The transcript as drawn, newest first. */
   messages: readonly ConversationMessage[];
   /** What waits on the person here: an approval on its card. */
@@ -147,6 +157,30 @@ export function useMainChat(input: MainChatInput): MainChat {
     setDivider(null);
   }
   const on = place !== null;
+  // A subthread's own rows of its bar menu: Rename, Pin, Move to…, Schedule a routine, Archive, Delete or Leave.
+  const ownMenu = useSubthreadMenu({
+    conversation,
+    leadId: place?.lead,
+    enabled: place?.kind === "subthread",
+    // Deleted or left, it is gone from under the person: back to its Bot's main chat first, as Back to {Bot} goes.
+    leave: () =>
+      router.dismissTo({
+        pathname: "/conversation",
+        params: {
+          channelId: conversation?.originConversationId ?? "",
+          agentId: place?.lead ?? "",
+        },
+      }),
+  });
+  // Files and links is offered where the server lists a conversation's files.
+  const { data: session } = authClient.useSession();
+  const deployment = useLoad(queries.deployment(), on && Boolean(session)).data;
+  const files = deployment?.conversationFiles === true;
+  // A web page opens where people open this OpenBot, in the organization they work in here (../web-app-page.ts).
+  const organizationId = useLoad(
+    queries.organizations(),
+    on && Boolean(session),
+  ).data?.currentId;
 
   // Oldest first, as the rules read them: the people's and the Bots' messages, each with its work tag.
   const read = useMemo(
@@ -251,7 +285,7 @@ export function useMainChat(input: MainChatInput): MainChat {
       named(id),
     ]),
   );
-  const taggable = (bots ?? [])
+  const taggable = (input.pickable ?? [])
     .filter((bot) => canTag(place, bot.id))
     .map((bot) => named(bot.id));
   const title = conversation.name;
@@ -275,27 +309,16 @@ export function useMainChat(input: MainChatInput): MainChat {
 
   const openBotSettings = () =>
     router.push({ pathname: "/bot", params: { botId: lead.id } });
-  const backToBot = () =>
-    router.dismissTo({
-      pathname: "/conversation",
-      params: {
-        channelId: conversation.originConversationId ?? "",
-        agentId: lead.id,
-      },
+  const backToBot = () => backToBotOf(conversation, lead.id);
+  // Every row's press, the same as on a row's options sheet (./run-chat-row.ts).
+  const menuPressed = (row: ChatMenuRowId) =>
+    runChatRow(row, {
+      conversation,
+      leadId: lead.id,
+      runOwn: ownMenu.run,
+      appUrl: deployment?.appUrl,
+      organizationId,
     });
-  const menuPressed = (row: ChatMenuRowId) => {
-    if (row === "bot-settings") openBotSettings();
-    else if (row === "back-to-bot") backToBot();
-    else if (row === "add-people")
-      // A new shared conversation with this Bot and the people picked, as ChatGPT and Teams start a group chat from a
-      // one-to-one chat; this one stays as it is.
-      router.push({
-        pathname: "/new-conversation",
-        params: { from: conversation.id },
-      });
-    // New subthread: a blank one with this Bot, made on its first send, as the web app's (./new-subthread.ts).
-    else router.push(newSubthreadHref(lead.id, conversation.id));
-  };
   const kind = place.kind;
   const inSubthread = kind === "subthread" && conversation.originConversationId;
 
@@ -379,6 +402,9 @@ export function useMainChat(input: MainChatInput): MainChat {
               kind={kind}
               botName={lead.name}
               addPeople={Boolean(input.addPeople)}
+              files={files}
+              group={opensAs(conversation, false) === "group"}
+              {...(ownMenu.input ? { subthread: ownMenu.input } : {})}
               onPress={menuPressed}
             />
           ),

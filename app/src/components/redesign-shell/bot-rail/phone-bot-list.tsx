@@ -1,6 +1,5 @@
 import { HIDDEN_BOTS_WORDS } from "@openbot/shared/bot-list-words";
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { Link } from "@tanstack/react-router";
 import {
   type ReactElement,
   type RefObject,
@@ -24,6 +23,7 @@ import {
 } from "@/components/ui/tooltip";
 import { setAgentHiddenMutationOptions } from "@/lib/agents/mutations";
 import { type AgentProfile, agentListQueryOptions } from "@/lib/agents/queries";
+import { openBotMaker } from "@/lib/bot-maker";
 import { useListedBot } from "@/lib/chief-of-staff/coordinator";
 import { finishAttributes } from "@/lib/finish";
 import { failureSaid } from "@/lib/load-failure";
@@ -188,8 +188,9 @@ export function PhoneBotListActions() {
       <HeadButton label="New Bot">
         <Button
           aria-label="New Bot"
-          nativeButton={false}
-          render={<Link search={{ new: true }} to="/bots" />}
+          data-new-bot=""
+          // Over the list the person is on; only a Bot made goes anywhere.
+          onClick={(event) => openBotMaker({ opener: event.currentTarget })}
           size="icon"
           variant="ghost"
         >

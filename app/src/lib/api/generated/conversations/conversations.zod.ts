@@ -1303,7 +1303,7 @@ export const UpdateConversationResponse = zod
   .describe("What was changed, as it now stands.");
 
 /**
- * Remove the conversation from the caller's list. Deleting one that is already gone answers the same way. A conversation that comes with OpenBot cannot be deleted. Nor can the caller's main chat with a Bot (openMainConversation), whoever asks, a Bot included: the request is refused with 409 CONFLICT and nothing changes. In a conversation other people are in too, deleting takes only the caller out, as leaving does: everybody else keeps it, with everything said in it, and is told the caller left. Only a conversation nobody else is in is deleted. discardFailedStart removes a conversation whose first message never reached its Bot, and only that: once a message is in it, or a Bot has started on it, the request is refused with 409 CONVERSATION_HAS_MESSAGES and nothing changes.
+ * Remove the conversation from the caller's list. Deleting one that is already gone answers the same way. A conversation that comes with OpenBot cannot be deleted. Nor can the caller's main chat with a Bot (openMainConversation), whoever asks, a Bot included: the request is refused with 409 CONFLICT and nothing changes. In a conversation other people are in too, deleting takes only the caller out, as leaving does: everybody else keeps it, with everything said in it, and is told the caller left. Its owner may delete it for everyone in it instead, with forEveryone: each of them loses it, with everything said in it and its files. Anybody else asking forEveryone is refused with 403 PERMISSION_DENIED and nothing changes. Only a conversation nobody else is in, or one its owner deletes for everyone, is deleted. discardFailedStart removes a conversation whose first message never reached its Bot, and only that: once a message is in it, or a Bot has started on it, the request is refused with 409 CONVERSATION_HAS_MESSAGES and nothing changes.
  * @summary Delete a conversation
  */
 export const deleteConversationPathOrganizationIdMin = 1;
@@ -1327,6 +1327,7 @@ export const DeleteConversationParams = zod.object({
 });
 
 export const deleteConversationQueryDiscardFailedStartDefault = false;
+export const deleteConversationQueryForEveryoneDefault = false;
 
 export const DeleteConversationQueryParams = zod.object({
   discardFailedStart: zod
@@ -1334,6 +1335,12 @@ export const DeleteConversationQueryParams = zod.object({
     .default(deleteConversationQueryDiscardFailedStartDefault)
     .describe(
       "true when the conversation is one whose first message failed to send, so it is removed only if nothing was ever said in it and no Bot started on it. Otherwise 409 CONVERSATION_HAS_MESSAGES.",
+    ),
+  forEveryone: zod
+    .boolean()
+    .default(deleteConversationQueryForEveryoneDefault)
+    .describe(
+      "true when the conversation's owner deletes it for everyone in it, rather than taking only themselves out. Refused with 403 PERMISSION_DENIED for anybody who doesn't own it. In a conversation nobody else is in, it changes nothing.",
     ),
 });
 
@@ -2280,6 +2287,18 @@ export const ListConversationMembersResponse = zod.object({
           .optional()
           .describe(
             "For a person in a shared conversation: member, in it; or pending, added before they signed in to the organization, so they see nothing of it yet and join it when they first sign in. A pending person's id is the one to take them out by. Absent from servers before pending people, where everyone is a member. A value the app doesn't know reads as member.",
+          ),
+        avatarSeed: zod
+          .string()
+          .optional()
+          .describe(
+            "For a Bot: the seed its orb is drawn from, the same for everyone in the conversation, whether or not they may use the Bot elsewhere. Absent for a person, for a Bot with none (its orb is then drawn from its id), and from a server older than this field.",
+          ),
+        finish: zod
+          .string()
+          .optional()
+          .describe(
+            "The finish the Bot is drawn in, by its name, as somebody who may change the Bot chose it: one of BotFinishName's names, or a name a newer release added. Absent when nobody chose one, and from a server older than this field: the Bot is then drawn from its avatarSeed, as before. A client draws a name it doesn't know as if none were chosen, and never sends it back or writes another over it unless a person picks one. Never part of avatarSeed, which stays the same.",
           ),
       })
       .describe("A Bot or a person in a group conversation."),
@@ -4017,6 +4036,8 @@ export const listConversationMessagesResponseMessagesItemStepsMax = 100;
 
 export const listConversationMessagesResponseMessagesItemPrivateAppsMax = 20;
 
+export const listConversationMessagesResponseFormerMembersMax = 1000;
+
 export const listConversationMessagesResponseNextCursorMax = 4096;
 
 export const listConversationMessagesResponseNextCursorRegExp = new RegExp(
@@ -4398,6 +4419,46 @@ export const ListConversationMessagesResponse = zod.object({
         "One thing said in a conversation: a person's message, or one Bot's reply.",
       ),
   ),
+  formerMembers: zod
+    .array(
+      zod
+        .object({
+          kind: zod.enum(["bot", "person"]),
+          id: zod
+            .string()
+            .describe("The Bot's id, or the person's, as the lines give it."),
+          name: zod
+            .string()
+            .nullable()
+            .describe(
+              "The Bot's name, or the person's. Null for a person with none.",
+            ),
+          email: zod
+            .string()
+            .optional()
+            .describe("The person's email address, for a person."),
+          avatarSeed: zod
+            .string()
+            .optional()
+            .describe(
+              "For a Bot: the seed its orb is drawn from. Absent for a Bot with none, whose orb is drawn from its id.",
+            ),
+          finish: zod
+            .string()
+            .optional()
+            .describe(
+              "The finish the Bot is drawn in, by its name, as somebody who may change the Bot chose it: one of BotFinishName's names, or a name a newer release added. Absent when nobody chose one, and from a server older than this field: the Bot is then drawn from its avatarSeed, as before. A client draws a name it doesn't know as if none were chosen, and never sends it back or writes another over it unless a person picks one. Never part of avatarSeed, which stays the same.",
+            ),
+        })
+        .describe(
+          "A person or a Bot that a conversation's lines name and that is no longer in it: someone who left or was taken out, or a Bot taken out. Named so a client says who said, asked or did what, as it names everyone still in it.",
+        ),
+    )
+    .max(listConversationMessagesResponseFormerMembersMax)
+    .optional()
+    .describe(
+      "In a group or shared conversation, the people and Bots this page's messages name (personId, botId, askedBy, stoppedBy, a membership event's actorId, personId and botId, a private answer's personId) that are no longer in it, by id, so a client names them as it names its members. Somebody whose account was deleted is not listed. Absent when everyone named is still in it, and from a server older than this field.",
+    ),
   nextCursor: zod
     .string()
     .max(listConversationMessagesResponseNextCursorMax)

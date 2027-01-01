@@ -50,6 +50,10 @@ const SCREENS = {
   // After the hand-over: the confirmation pressed, Marcus marked the owner.
   handed: { name: "Make owner", row: "Marcus Lee" },
   add: "Add someone",
+  // Opened from elsewhere: a one-Bot chat's Start a group, a row's Leave and Delete for everyone.
+  start: "Start a group",
+  rowLeave: "Leave conversation",
+  deleteAll: "Delete for everyone",
 } as const;
 type Screen = keyof typeof SCREENS;
 
@@ -182,10 +186,16 @@ async function open(
     ).click();
     await page.getByRole("dialog").waitFor();
     // The picker's people arrive after it opens: the stylesheet is built for what is on the page.
-    if (screen === "add")
+    if (screen === "add" || screen === "start")
       await page
         .getByRole("checkbox", { name: "Dana Whitfield" })
         .waitFor({ state: "attached" });
+    // Delete for everyone names who loses it once it has read them.
+    if (screen === "deleteAll")
+      await page
+        .getByRole("dialog")
+        .getByText(/lose it too/)
+        .waitFor();
   }
   const classes = await page.evaluate(() =>
     [...document.querySelectorAll("[class]")].flatMap((element) => [
@@ -195,8 +205,11 @@ async function open(
   await page.addStyleTag({ content: await stylesheet([...new Set(classes)]) });
   await page.evaluate(() => document.fonts.ready);
   // One is ticked, to show the picked fill and Add turned on.
-  if (screen === "add")
+  if (screen === "add" || screen === "start")
     await page.getByRole("checkbox", { name: "Dana Whitfield" }).click();
+  // And a Bot, for Start group's two groups both picked.
+  if (screen === "start")
+    await page.getByRole("checkbox", { name: "Quill" }).click();
   // The hand-over confirmed: the dialog gone, Marcus marked the owner.
   if (screen === "handed") {
     await page
