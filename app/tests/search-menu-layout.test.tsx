@@ -295,6 +295,45 @@ const highlighted = (page: Page) =>
     .textContent();
 const optionTexts = (page: Page) =>
   page.locator("[data-search-menu] [role=option]").allTextContents();
+/** The title each found conversation is shown by, in its order. */
+const conversationTitles = (page: Page) =>
+  page
+    .locator(
+      '[data-search-menu] [role=group][aria-label="Conversations"] [role=option] .search-menu-words > b',
+    )
+    .allTextContents();
+
+/*
+ * FOUND ON STAGING (1.5): a subthread's exact title from the sidebar found nothing ("No matches"), and
+ * a Bot's chip listed its main chat under an old summary. The search reads the sidebar's own set
+ * (listConversations `subthreads`, where getDeployment says so) and shows each row by the title the
+ * sidebar shows, from a server that lists subthreads only when asked for them.
+ */
+describe.skipIf(!asked)("the search finds what the sidebar lists", () => {
+  for (const engine of engines)
+    for (const size of [WIDE, PHONE])
+      test(`in ${engine}, ${size.width}px`, async () => {
+        const page = await open(engine, "light", size);
+        try {
+          await openSearch(page, "keys");
+          await page.keyboard.type("e2e canvas s9r8b");
+          await expectSettled(() => conversationTitles(page)).toEqual([
+            "e2e canvas s9r8b",
+          ]);
+          await still(page);
+          await holdsTheFrame(page, size === PHONE);
+          if (shots)
+            await page.screenshot({
+              path: join(shots, `searchSubthread-${engine}-${size.width}.png`),
+            });
+          // It opens where the sidebar's row does.
+          await page.getByRole("option", { name: /e2e canvas s9r8b/ }).click();
+          await page.waitForURL(`${ORIGIN}/channel/s-canvas`);
+        } finally {
+          await page.close();
+        }
+      }, 60_000);
+});
 
 /*
  * Back to the page a result was opened from brings its search back as it was left: the words, the
@@ -363,9 +402,13 @@ describe.skipIf(!asked)("the search from a Bot's conversation", () => {
             name: "Remove filter, Sales",
           });
           await chip.waitFor();
-          await expectSettled(() => optionTexts(page)).toEqual([
-            expect.stringContaining("Quarterly pipeline review"),
-            expect.stringContaining("West Coast accounts"),
+          // Sales's list as the sidebar lists it, by the sidebar's titles: its subthreads, the work it
+          // handed out, one nobody named as "New subthread"; never its main chat under an old summary.
+          await expectSettled(() => conversationTitles(page)).toEqual([
+            "Quarterly pipeline review",
+            "West Coast accounts",
+            "Write the launch note",
+            "New subthread",
           ]);
           await still(page);
           await holdsTheFrame(page, size === PHONE);

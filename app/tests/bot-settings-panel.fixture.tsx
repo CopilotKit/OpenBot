@@ -4,11 +4,13 @@ import {
   createRoute,
   createRouter,
   RouterProvider,
+  useLocation,
 } from "@tanstack/react-router";
 import { createRoot } from "react-dom/client";
 import { openBotSettings } from "@/components/bot-settings/bot-settings-panel";
 import { RedesignFrame } from "@/components/redesign-shell/frame";
 import { useSidePanel } from "@/components/redesign-shell/side-panel/side-panel";
+import { chatOfPath } from "@/lib/sidebar-layout/panel-address";
 import { queryClient } from "@/query-client";
 import { taskOf } from "./conversations-api";
 
@@ -91,13 +93,38 @@ const HIDDEN = [
  */
 type Row = {
   id: string;
-  summary: string;
+  summary: string | null;
   at: string;
   state: string;
   decision?: string;
   archived?: true;
   unread?: true;
+  main?: true;
+  lastMessage?: string;
 };
+const conversationOf = (row: Row) => ({
+  id: row.id,
+  state: row.state,
+  ...(row.decision ? { decision: row.decision } : {}),
+  ...(row.archived ? { archivedAt: "2026-12-28T09:00:00Z" } : {}),
+  ...(row.main ? { main: true } : {}),
+  name: BOT.name,
+  botIds: [BOT.id],
+  threadId: `thread-${row.id}`,
+  active: true,
+  lastMessageAt: row.at,
+  summary: row.summary,
+  opening: null,
+  lastMessage: row.lastMessage ?? "Done.",
+  lastMessageBotId: BOT.id,
+  createdAt: "2026-12-01T09:00:00Z",
+  pinned: false,
+  // Read when its last message came, unless the Bot's answer waits unread.
+  lastReadAt: row.unread ? "2026-12-29T09:00:00Z" : row.at,
+  canRename: true,
+  task: false,
+  work: [],
+});
 const CONVERSATIONS = (
   [
     {
@@ -147,28 +174,41 @@ const CONVERSATIONS = (
       archived: true,
     },
   ] satisfies Row[]
-).map((row: Row) => ({
-  id: row.id,
-  state: row.state,
-  ...(row.decision ? { decision: row.decision } : {}),
-  ...(row.archived ? { archivedAt: "2026-12-28T09:00:00Z" } : {}),
-  name: BOT.name,
-  botIds: [BOT.id],
-  threadId: `thread-${row.id}`,
-  active: true,
-  lastMessageAt: row.at,
-  summary: row.summary,
-  opening: null,
-  lastMessage: "Done.",
-  lastMessageBotId: BOT.id,
-  createdAt: "2026-12-01T09:00:00Z",
-  pinned: false,
-  // Read when its last message came, unless the Bot's answer waits unread.
-  lastReadAt: row.unread ? "2026-12-29T09:00:00Z" : row.at,
-  canRename: true,
-  task: false,
-  work: [],
-}));
+).map(conversationOf);
+
+/*
+ * What only the new design's sidebar set holds for the Bot (listConversations `subthreads` with
+ * `mainChats`, the set its search reads), which the old list leaves out: a subthread whose approval
+ * the person approved, one nobody has named whose approval they declined (its Bot's question is its
+ * last message, never its title: "New subthread"), and the person's main chat with the Bot, listed
+ * as the sidebar lists it ("Chat with Growth Analyst"), never under a summary it once had.
+ */
+const SIDEBAR_ONLY = (
+  [
+    {
+      id: "venues",
+      summary: "Venue shortlist",
+      at: "2026-12-31T09:30:00Z",
+      state: "done",
+      decision: "approved",
+    },
+    {
+      id: "unnamed",
+      summary: null,
+      at: "2026-12-30T08:00:00Z",
+      state: "done",
+      decision: "declined",
+      lastMessage: "Which day should I check the venues?",
+    },
+    {
+      id: "main-growth",
+      summary: "Pipeline notes from March",
+      at: "2026-12-26T10:00:00Z",
+      state: "idle",
+      main: true,
+    },
+  ] satisfies Row[]
+).map(conversationOf);
 
 /*
  * The Bot's tasks, for Activity: one waiting on the person (Open, Stop and Mark done, under a line of
@@ -334,6 +374,8 @@ async function answer(
       botBrowserSignIns: true,
       conversationFiles: true,
       botAdmin: true,
+      // Activity reads the sidebar's set (listConversations `subthreads` with `mainChats`).
+      subthreadSearch: true,
     });
   // Setup's kept pages: the Bots it may ask (Sales), what a reset would delete, and the models
   // people may use with it.
@@ -538,13 +580,23 @@ async function answer(
         bot: { botId: bot.id, pinned: bot.pinned, placed: true },
       })),
     });
-  // The Bot's conversations, for Activity; the frame's own list reads none.
-  if (method === "GET" && path === `${org}/conversations`)
+  // The Bot's conversations, for Activity: the sidebar's set where asked for it (`subthreads` with
+  // `mainChats`), else the old list, which leaves its subthreads and main chat out. The frame's own
+  // list reads none.
+  if (method === "GET" && path === `${org}/conversations`) {
+    const params = url.searchParams;
+    const sidebarSet =
+      params.get("subthreads") === "true" && params.get("mainChats") === "true";
     return Response.json({
       conversations:
-        url.searchParams.get("botId") === BOT.id ? CONVERSATIONS : [],
+        params.get("botId") !== BOT.id
+          ? []
+          : sidebarSet
+            ? [...CONVERSATIONS, ...SIDEBAR_ONLY]
+            : CONVERSATIONS,
       nextCursor: null,
     });
+  }
   // Who it is published to, for Sharing: nobody.
   if (method === "GET" && path === `${org}/team-bots`)
     return Response.json({ teamBots: [], nextCursor: null });
@@ -656,8 +708,42 @@ async function answer(
       totalIsAtLeast: false,
       retention: { auditDays: 365, conversationDays: 90 },
     });
+  /*
+   * The person's own settings the Approvals, Memory and Notifications pages read with the Bot's, as
+   * the server answers them for someone who set nothing: approvals on, no rules of their own or the
+   * organization's, no memory sources, nowhere else to reach them, apps not locked down.
+   */
+  const settings = SETTINGS[path];
+  if (method === "GET" && settings) return Response.json(settings);
   return problem(404, "NOT_FOUND");
 }
+
+const ORG_PATH = `/api/v2/organizations/${ORG.id}`;
+const SETTINGS: Record<string, unknown> = {
+  [`${ORG_PATH}/people/me/approval-preferences`]: {
+    enabled: true,
+    autoReview: false,
+    hostCommands: "ask",
+    effectiveHostCommands: "ask",
+  },
+  [`${ORG_PATH}/people/me/approval-rules`]: {
+    approvalRules: [],
+    nextCursor: null,
+  },
+  [`${ORG_PATH}/approval-settings`]: {
+    enforceAutoReview: false,
+    customRulesEnabled: true,
+    hostCommandsCap: "allow",
+    actionKinds: {},
+  },
+  [`${ORG_PATH}/approval-rules`]: { approvalRules: [], nextCursor: null },
+  [`${ORG_PATH}/people/me/memory-sources`]: { sources: [], nextCursor: null },
+  [`${ORG_PATH}/people/me/destinations`]: {
+    destinations: [],
+    nextCursor: null,
+  },
+  [`${ORG_PATH}/settings/apps`]: { lockedDown: false },
+};
 
 /** One of the organization's teams, as a member who manages none of them sees it (Team). */
 function team(
@@ -723,8 +809,25 @@ globalThis.WebSocket = OfflineWebSocket as unknown as typeof WebSocket;
 
 function Page() {
   const panel = useSidePanel();
+  // The conversation this page is, where it is one (`/channel/<id>`).
+  const chat = chatOfPath(useLocation().pathname);
   return (
     <main className="p-16">
+      {chat ? (
+        <button
+          id="open-canvas"
+          onClick={() =>
+            panel.open(
+              { name: "canvas", view: null, chat, bot: null },
+              "Canvas",
+              <p id="canvas-of">{`The canvas of ${chat}`}</p>,
+            )
+          }
+          type="button"
+        >
+          Canvas
+        </button>
+      ) : null}
       <button
         id="open-bot-settings"
         onClick={() => openBotSettings(panel, { botId: BOT.id, chatId: null })}
@@ -753,8 +856,22 @@ const frameRouter = createRouter({
       path: "/",
       component: Page,
     }),
+    // Two conversations and the Inbox, to move between as the person does, in the app.
+    createRoute({
+      getParentRoute: () => frameRoot,
+      path: "/channel/$channelId",
+      component: Page,
+    }),
+    createRoute({
+      getParentRoute: () => frameRoot,
+      path: "/inbox",
+      component: Page,
+    }),
   ]),
 });
+// A move inside the app, as a link or the sidebar makes one: `window.__goTo("/inbox")`.
+(window as unknown as { __goTo: (to: string) => void }).__goTo = (to) =>
+  void frameRouter.navigate({ to } as never);
 
 const root = document.getElementById("root");
 if (root)

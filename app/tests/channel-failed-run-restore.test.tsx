@@ -33,6 +33,7 @@ import {
   BOT_CANNOT_RUN_MESSAGE_NOT_SENT,
   CONNECTION_CUT_OFF,
   RUN_NOT_STARTED,
+  SENDS_AGAIN,
   TURN_CUT_OFF,
   TURN_INTERRUPTED,
   UNREADABLE_REPLY,
@@ -1215,7 +1216,11 @@ test.each([
     const live = open();
     await send(live, "Summarise my inbox");
     const shown = await live.findByTestId("transcript-stopped");
-    expect(shown.textContent).toBe(sentence);
+    expect(within(shown).getByRole("alert").textContent).toBe(sentence);
+    // A message that never reached the Bot is sent again with one press, where that can fix it.
+    expect(
+      within(shown).queryByRole("button", { name: "Try again" }) !== null,
+    ).toBe(SENDS_AGAIN.has(sentence));
     if (kind !== "unreachable")
       expect(live.queryByText(/couldn't reach|quit and reopen/)).toBeNull();
   },

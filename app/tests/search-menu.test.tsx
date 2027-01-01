@@ -86,13 +86,43 @@ const CONVERSATIONS: Row[] = [
   }),
 ];
 
+/**
+ * What only the new design's sidebar lists, which the old roster leaves out (listConversations
+ * `subthreads`): a subthread the person named, one nobody named or used yet, and work the Bot handed
+ * out; and, with q, the person's main chat, which the sidebar lists above the Bot's subthreads.
+ */
+const SIDEBAR_ONLY: Row[] = [
+  row("named-sub", "e2e canvas s9r8b", { driver: "person" }),
+  row("blank-sub", "", { summary: null, driver: "person" }),
+  // A task thread the person took over: under "You're driving", as the sidebar lists it.
+  row("task", "Write the launch note", { driver: "person" }),
+  row("bots-task", "Compare the venues", { driver: "bot" }),
+];
+const MAIN_CHAT = row("main", "e2e ask panfk", { main: true });
+
+/** The title the server matches a row of the sidebar by (its `sidebarTitle`). */
+const sidebarTitleOf = (one: Row) =>
+  one.main ? `Chat with ${one.name}` : (one.summary ?? "");
+
 /** What the server does with the filters it reads (api/openapi.yaml, listConversations). */
 function serve(url: URL): Row[] {
   const params = url.searchParams;
   const q = params.get("q")?.toLowerCase();
   const shared = params.get("shared");
   const botId = params.get("botId");
-  return CONVERSATIONS.filter((one) => {
+  const driver = params.get("driver");
+  if (params.get("subthreads") === "true")
+    return [
+      ...CONVERSATIONS,
+      ...SIDEBAR_ONLY,
+      ...(q ? [MAIN_CHAT] : []),
+    ].filter((one) => {
+      if (botId && !one.agentIds.includes(botId)) return false;
+      if (driver && (one.driver ?? "person") !== driver) return false;
+      if (q && !sidebarTitleOf(one).toLowerCase().includes(q)) return false;
+      return true;
+    });
+  return [...CONVERSATIONS, MAIN_CHAT].filter((one) => {
     const withOthers = one.shared === true || one.agentIds.length > 1;
     if (shared === "true" && !withOthers) return false;
     if (shared === "false" && withOthers) return false;
@@ -131,7 +161,7 @@ afterEach(() => {
   setCurrentOrganization(undefined);
 });
 
-async function openSearch({ listFilters = true } = {}) {
+async function openSearch({ listFilters = true, sidebar = false } = {}) {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
@@ -149,6 +179,7 @@ async function openSearch({ listFilters = true } = {}) {
     localEvaluation: false,
     edition: "team",
     listFilters,
+    ...(sidebar ? { subthreadList: true, subthreadSearch: true } : {}),
   });
   const root = createRootRoute({
     component: () => (
@@ -303,6 +334,65 @@ test("Escape closes the filters first, then the menu", async () => {
   expect(screen().getByRole("dialog", { name: "Search" })).toBeTruthy();
   fireEvent.keyDown(box(), { key: "Escape" });
   await waitFor(() => expect(screen().queryByRole("dialog")).toBeNull());
+});
+
+/*
+ * FOUND ON STAGING (1.5): an exact title from the sidebar ("e2e canvas s9r8b", "Write the launch
+ * note") found nothing, a Bot's chip listed a main chat under an old summary, and a subthread the
+ * sidebar calls "New subthread" was "New conversation". Search reads the sidebar's own set
+ * (subthreads, with words a search of it and the main chats) and shows each by the sidebar's title.
+ */
+test("searches what the sidebar lists, by the titles the sidebar shows", async () => {
+  await openSearch({ sidebar: true });
+  await waitFor(() => expect(options("Recent")).toHaveLength(4));
+  expect(lastRead().get("subthreads")).toBe("true");
+  const typing = userEvent.setup({ document });
+  // Types the words in place of what the box holds, as a person does: a key at a time.
+  const search = async (words: string) => {
+    const held = (box() as HTMLInputElement).value.length;
+    await typing.type(box(), `${held ? `{Backspace>${held}/}` : ""}${words}`);
+  };
+
+  // A subthread's exact title, and part of a task thread's.
+  await search("e2e canvas s9r8b");
+  await waitFor(
+    () => expect(options("Conversations")).toEqual(["e2e canvas s9r8b"]),
+    { timeout: 2000 },
+  );
+  expect(lastRead().get("subthreads")).toBe("true");
+  expect(lastRead().get("q")).toBe("e2e canvas s9r8b");
+  await search("launch note");
+  await waitFor(
+    () => expect(options("Conversations")).toEqual(["Write the launch note"]),
+    { timeout: 2000 },
+  );
+
+  // A main chat, by the title the sidebar gives it, never by an old summary.
+  await search("chat with");
+  await waitFor(
+    () => expect(options("Conversations")).toEqual(["Chat with Helper"]),
+    { timeout: 2000 },
+  );
+
+  // A Bot's chip and no words: that Bot's sidebar list, one nobody named called "New subthread".
+  await search("");
+  fireEvent.click(
+    screen().getByRole("button", { name: "Filter conversations" }),
+  );
+  const filters = screen().getByRole("group", { name: "Conversation filters" });
+  fireEvent.change(
+    within(filters).getByRole("combobox", { name: "Conversations with a Bot" }),
+    { target: { value: "helper" } },
+  );
+  await waitFor(
+    () => expect(options("Conversations")).toContain("New subthread"),
+    { timeout: 2000 },
+  );
+  expect(lastRead().get("subthreads")).toBe("true");
+  expect(lastRead().get("botId")).toBe("helper");
+  expect(lastRead().get("driver")).toBe("person");
+  expect(options("Conversations")).toContain("Write the launch note");
+  expect(options("Conversations")).not.toContain("New conversation");
 });
 
 test("a found conversation opens on Enter, a group one as a group", async () => {

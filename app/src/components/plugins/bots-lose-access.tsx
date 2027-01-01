@@ -47,6 +47,17 @@ export function useBotsLoseAccess<TKey extends QueryKey>(
   return { offers, preview, takesAway, waiting };
 }
 
+/**
+ * WHETHER A NARROWING ASKS FIRST: every change that narrows goes through this, never its own
+ * `offers === true`. Only a server that has said it doesn't offer the count (`false`) gets the old
+ * behaviour. `undefined` is the capability still on its way, never "not offered": the change asks,
+ * and its dialog's confirm waits for the answer (`useBotsLoseAccess`'s `waiting`), so nothing
+ * narrows unasked while the page is still loading.
+ */
+export function asksFirst(offers: boolean | undefined): boolean {
+  return offers !== false;
+}
+
 /** "1 Bot loses", "3 Bots lose". */
 function botsLose(count: number): string {
   return count === 1 ? "1 Bot loses" : `${count} Bots lose`;
@@ -67,9 +78,15 @@ export function connectorsWithCounts(
 export function BotsLoseAccess({
   loss,
   notBack,
+  why = "their owners can no longer give",
 }: {
   loss: BotsLoseAccessState;
   notBack?: string;
+  /**
+   * Why they lose them, after "connectors": their owners can no longer give them, by default. A
+   * change no owner's rule decides says its own (Every Bot turned off, a server made one person's).
+   */
+  why?: string;
 }) {
   const { offers, preview, takesAway } = loss;
   return (
@@ -80,12 +97,12 @@ export function BotsLoseAccess({
             preview.error,
             "Couldn't load which Bots would lose access.",
           )}{" "}
-          Bots still lose connectors their owners can no longer give.
+          Bots still lose connectors {why}.
         </p>
       ) : offers === true && preview.data && preview.data.bots > 0 ? (
         <p className="text-sm">
-          {botsLose(preview.data.bots)} access to connectors their owners can no
-          longer give: {connectorsWithCounts(preview.data.apps)}.
+          {botsLose(preview.data.bots)} access to connectors {why}:{" "}
+          {connectorsWithCounts(preview.data.apps)}.
         </p>
       ) : null}
       {takesAway && notBack ? (
