@@ -14,6 +14,7 @@ import { useListedBot } from "@/lib/chief-of-staff/coordinator";
 import {
   personalOrderQueryOptions,
   subthreadListQueryOptions,
+  useMainChats,
 } from "@/lib/deployment/queries";
 import { useDevicePreference } from "@/lib/sidebar-layout/device";
 import {
@@ -116,6 +117,8 @@ export function useSubthreads(
   const served = personalOrder && listed.data === true;
   const botId = scope.kind === "bot" ? scope.botId : "";
   const driver = personalOrder ? driverParam(filter) : undefined;
+  // The Bot's subthreads and the work it handed out, on its list, where the server keeps main chats.
+  const withSubthreads = useMainChats();
 
   const listOfSubthreads = useInfiniteQuery({
     ...subthreadListInfiniteQueryOptions(
@@ -125,7 +128,7 @@ export function useSubthreads(
     enabled: known && served,
   });
   const ranked = useInfiniteQuery({
-    ...subthreadsInfiniteQueryOptions(botId, driver),
+    ...subthreadsInfiniteQueryOptions(botId, driver, withSubthreads),
     enabled: known && !served && personalOrder && scope.kind === "bot",
   });
   // The Bot's plain list: its subthreads where the server keeps no personal order, and where it
@@ -256,13 +259,18 @@ export function useSubthreads(
         live(data).filter((channel) => channel.shared !== true);
       for (const choice of DRIVER_FILTERS) {
         const data = queryClient.getQueryData<Pages>(
-          subthreadsInfiniteQueryOptions(botId, driverParam(choice)).queryKey,
+          subthreadsInfiniteQueryOptions(
+            botId,
+            driverParam(choice),
+            withSubthreads,
+          ).queryKey,
         );
         if (complete(data) && data) counts[choice] = unshared(data).length;
       }
       // Every subthread read: the two drivers can be counted from it too.
       const all = queryClient.getQueryData<Pages>(
-        subthreadsInfiniteQueryOptions(botId, undefined).queryKey,
+        subthreadsInfiniteQueryOptions(botId, undefined, withSubthreads)
+          .queryKey,
       );
       if (complete(all) && all) {
         const every = unshared(all).map(listRow);

@@ -356,6 +356,11 @@
     color: var(--alert);
     font-size: 13px;
   }
+  /* Reconnect starts the row's actions, where the person reads, not at the far edge the app's own
+     button takes in a Bot's Apps row. */
+  & .inbox-reconnect > div {
+    justify-content: flex-start;
+  }
 
   & .inbox-act {
     display: inline-flex;

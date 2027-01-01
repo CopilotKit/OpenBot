@@ -47,6 +47,8 @@ export interface Deployment {
   listEntryChanges?: boolean;
   /** Whether updateBot takes only the fields that change, leaving every absent one as it is, so an app sends just what the person changed. Absent from a server older than it, which needs name, title, roleDescription and visibility on every change: an app there sends those four as it last read them. */
   partialBotChanges?: boolean;
+  /** Whether runGoalTriggerSample is served: a goal started now as if one of its triggers had received an event it listens for. Absent from a server older than it, which doesn't serve it. */
+  triggerSamples?: boolean;
   /** Whether updateSkill is served, which changes only the fields it is sent and a skill's tools one at a time, so an app sends just what the person changed. Absent from a server older than it, which answers 405 to it: an app there saves the whole skill with replaceSkill, as before. */
   partialSkillChanges?: boolean;
   /** Whether a person's own skills reach the Bots they own by themselves, Bots and skills made later included. Each such skill is granted once to each such Bot that nobody else can use (not shared and not published); on a Bot other people use it is on for them only once somebody switches it on (replaceBotGrant), and a Bot that starts being shared loses the skills it was given this way. A skill switched off for a Bot (deleteBotGrant) stays off, in the owner's own conversations with that Bot too, and is never given back by itself. What each skill was on each Bot before the server took this on is kept. Organization skills and a Bot's own skills are given as before. Absent from a server older than it, where a person's skill is on only for the Bots they switch it on for. */
@@ -144,6 +146,8 @@ export interface Deployment {
   conversationFiles?: boolean;
   /** Whether the organization has instructions every Bot in it gets (getOrganizationInstructions, updateOrganizationInstructions): an administrator writes them, and every member can read them. Absent or false, as from an older OpenBot, those operations answer 404 and an app shows no such screen. */
   organizationInstructions?: boolean;
+  /** Whether previewAppsLockDown answers, and locking apps down takes each app off the Bots whose owners may no longer give it. Absent or false, as from an older OpenBot, it answers 404, locking down takes back only what takeBackWhatOpenGave names, and an app says no count before an administrator locks apps down. */
+  appsLockDownPreview?: boolean;
   /**
    * The API versions this OpenBot serves, by major, such as v2. An app that speaks none of them can't use it: when they are all newer than the app's, the app needs an update; when they are all older, this OpenBot does. Absent from a release before it was published, which serves v2.
    * @minItems 1

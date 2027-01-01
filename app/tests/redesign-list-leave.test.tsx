@@ -44,10 +44,10 @@ import { settleReactWork } from "./settle-react-work";
 /*
  * LEAVING AND DELETING FROM THE SUBTHREAD LIST, AND STARTING A GROUP, in the new design, through the
  * list's own components on a stand-in server that answers as the spec says: a conversation somebody
- * else started says so (`canRename` false), so its row offers Archive and Leave, never Rename or
- * Delete; leaving takes the person out with their own id (removeConversationMember), and the server
- * stops listing it. A shared conversation the person started offers Delete for everyone, naming
- * who else loses it. Start a group starts a shared conversation with this Bot, the people and the
+ * else owns says so (`owner` false), so its row offers Archive and Leave, never Rename or Delete;
+ * leaving takes the person out with their own id (removeConversationMember), and the server stops
+ * listing it. A shared conversation the person owns, started by them or handed to them, offers Delete
+ * for everyone, naming who else loses it, and Leave. Start a group starts a shared conversation with this Bot, the people and the
  * other Bots ticked, and opens it.
  */
 const HERE = ORGANIZATION_PATH.split("/").at(-1) as string;
@@ -334,9 +334,9 @@ function press(action: string) {
 
 function setUp() {
   conversations = [
-    row(MINE, 1),
-    row(OURS, 2, { shared: true, canRename: true }),
-    row(THEIRS, 3, { shared: true, canRename: false }),
+    row(MINE, 1, { owner: true }),
+    row(OURS, 2, { shared: true, canRename: true, owner: true }),
+    row(THEIRS, 3, { shared: true, canRename: false, owner: false }),
   ];
 }
 
@@ -408,17 +408,28 @@ test("Leave asks first, takes the person out with their own id, and the row leav
   expect(rowButton(container, MINE)).toBeTruthy();
 });
 
-test("the row's Leave is the People panel's own question: an owner is told to hand it over first, and nothing is sent", async () => {
+test("owner, not starter: made the owner of a shared conversation somebody else started, the row offers Delete for everyone and Leave, never a plain Delete, and Leave is the People panel's own question", async () => {
+  /*
+   * Found on staging (2026-12-31): Ines, made the owner of a conversation Morgan started, had Rename
+   * and Delete for everyone and no Leave, as the menu read `canRename` for who owns it. `owner` is the
+   * one field; the People panel marks the same person creator (the group read below).
+   */
   setUp();
   conversations = [
     ...conversations,
-    row(HANDED, 4, { shared: true, canRename: false }),
+    row(HANDED, 4, { shared: true, canRename: true, owner: true }),
   ];
   const { container } = view(`/bot?agent=${OPS}`);
   await waitFor(() => expect(rowButton(container, HANDED)).toBeTruthy(), {
     timeout: 3000,
   });
-  await menuOf(container, HANDED);
+  const handed = await menuOf(container, HANDED);
+  expect(handed).toContain("archive");
+  expect(handed).toContain("leave");
+  expect(handed).toContain("remove");
+  expect(document.querySelector('[data-action="remove"]')?.textContent).toBe(
+    "Delete for everyone",
+  );
   press("leave");
   const ask = await ui().findByRole("dialog", {
     name: "Leave this conversation?",
@@ -431,7 +442,38 @@ test("the row's Leave is the People panel's own question: an owner is told to ha
   expect(writes).toEqual([]);
 });
 
-test("a shared conversation the person started offers Delete for everyone, naming who else loses it, then deletes it", async () => {
+test("starter, not owner: once the person who started a shared conversation hands it over, the row offers Archive and Leave, never Rename or Delete", async () => {
+  setUp();
+  // Dana started it and made Maya the owner. `canRename` still says who started it, as the server
+  // did before renaming followed the owner: the menu reads `owner`, never `canRename`.
+  conversations = [
+    ...conversations,
+    row(HANDED, 4, { shared: true, canRename: true, owner: false }),
+  ];
+  const { container } = view(`/bot?agent=${OPS}`);
+  await waitFor(() => expect(rowButton(container, HANDED)).toBeTruthy(), {
+    timeout: 3000,
+  });
+  const handed = await menuOf(container, HANDED);
+  expect(handed).toContain("archive");
+  expect(handed).toContain("leave");
+  expect(handed).not.toContain("rename");
+  expect(handed).not.toContain("remove");
+});
+
+test("a member, not the owner: Archive and Leave, never Rename or Delete", async () => {
+  setUp();
+  const { container } = view(`/bot?agent=${OPS}`);
+  await waitFor(() => expect(rowButton(container, THEIRS)).toBeTruthy(), {
+    timeout: 3000,
+  });
+  const theirs = await menuOf(container, THEIRS);
+  expect(theirs).toEqual(expect.arrayContaining(["archive", "leave"]));
+  expect(theirs).not.toContain("rename");
+  expect(theirs).not.toContain("remove");
+});
+
+test("a shared conversation the person owns offers Delete for everyone, naming who else loses it, then deletes it", async () => {
   setUp();
   const { container } = view(`/bot?agent=${OPS}`);
   await waitFor(() => expect(rowButton(container, OURS)).toBeTruthy(), {
@@ -439,7 +481,8 @@ test("a shared conversation the person started offers Delete for everyone, namin
   });
   const ours = await menuOf(container, OURS);
   expect(ours).toContain("remove");
-  expect(ours).not.toContain("leave");
+  // The owner leaves too, once they hand it over: Leave asks and says so (Slack, Google Chat).
+  expect(ours).toContain("leave");
   expect(document.querySelector('[data-action="remove"]')?.textContent).toBe(
     "Delete for everyone",
   );

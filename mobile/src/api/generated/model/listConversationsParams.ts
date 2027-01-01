@@ -34,6 +34,8 @@ export type ListConversationsParams = {
   archived?: boolean;
   /** Only the conversations a person drives (person) or a Bot drives (bot), as each one's driver says. Absent, both. A client sends it only where getDeployment says personalOrder. */
   driver?: ConversationDriverFilter;
+  /** true to list subthreads beside the caller's other conversations: the ones they started from a main chat and the work Bots handed out for them, which the list leaves out otherwise. With botId, that Bot's; without, every Bot's. archived and driver narrow them as they narrow the rest. Read only without q and subthreadsOf. Absent or false, the list is as before. A client sends it only where getDeployment says mainConversations. */
+  withSubthreads?: boolean;
   /** true for only the conversations with something new to the caller, false for only the ones without: a message from a Bot or another person since they last read it, as the server decides unread for the caller's sidebar, where a Bot saying it took work on or how far it got never counts. Absent, both. A client sends it only where getDeployment says listFilters. */
   unread?: boolean;
   /** true for only the conversations where something waits on the caller: a request listRequests lists open for them there (a question, an approval, a run paused at its limit) that they haven't put off with Later. false for only the ones where nothing does. Absent, both. A client sends it only where getDeployment says listFilters. */

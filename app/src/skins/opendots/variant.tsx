@@ -69,6 +69,8 @@ import { type DotsPlace, useDotsPlace } from "./variant-place";
 export const opendotsVariant: SkinVariant = {
   rails: "shown",
   Top: DotsTop,
+  // The breadcrumb heads every conversation: its own head keeps only its tools.
+  names: "page",
 };
 
 /** The bar's square buttons: 32px, borderless, a grey glyph that darkens on hover. */

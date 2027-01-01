@@ -58,7 +58,17 @@ const BOTS_SHOWN = 3;
  * could tell who was asking. Each group now opens with the Bot's orb and name, and for finds, what
  * its check-ins watch. Given a Bot (its own page), there is one group of each.
  */
-export function NeedsYouBoard({ agentId }: { agentId?: string }) {
+export function NeedsYouBoard({
+  agentId,
+  finds = true,
+}: {
+  agentId?: string;
+  /**
+   * Whether to draw the From proactivity half. A Bot's page in the new design lists what it found in
+   * its own Findings list instead (bot-profile/bot-findings.tsx), each with where it stands.
+   */
+  finds?: boolean;
+}) {
   const settings = useQuery(proactiveSettingsQueryOptions());
   const list = useNeedsYou(agentId);
   const words = useListWords();
@@ -140,7 +150,7 @@ export function NeedsYouBoard({ agentId }: { agentId?: string }) {
     ([, a], [, b]) => Number(b.times.length > 0) - Number(a.times.length > 0),
   );
   const found = new Map<string, typeof list.items>();
-  for (const item of list.items)
+  for (const item of finds ? list.items : [])
     found.set(item.botId, [...(found.get(item.botId) ?? []), item]);
   // Only the Bots on the board, by id: never every Bot the person reaches.
   const agents = useQuery(
@@ -161,7 +171,7 @@ export function NeedsYouBoard({ agentId }: { agentId?: string }) {
     {
       key: "check-ins",
       what: "what your Bots found",
-      failure: list.failures.checkIns,
+      failure: finds ? list.failures.checkIns : undefined,
     },
   ].flatMap(({ failure, ...source }) =>
     failure ? [{ ...source, failure }] : [],
@@ -194,7 +204,7 @@ export function NeedsYouBoard({ agentId }: { agentId?: string }) {
   const bot = (id: string) => agents.data?.find((agent) => agent.id === id);
   const settingOf = (id: string | null | undefined) =>
     id ? settings.data?.find((setting) => setting.id === id) : undefined;
-  const foundCount = list.items.length;
+  const foundCount = found.size ? list.items.length : 0;
 
   return (
     <PageSection
@@ -458,6 +468,12 @@ function FoundGroup({
  * What one Bot is waiting on the person for, at the top of its page: the same board, for one Bot.
  * Nothing is drawn when nothing waits.
  */
-export function BotNeedsYou({ agentId }: { agentId: string }) {
-  return <NeedsYouBoard agentId={agentId} />;
+export function BotNeedsYou({
+  agentId,
+  finds,
+}: {
+  agentId: string;
+  finds?: boolean;
+}) {
+  return <NeedsYouBoard agentId={agentId} finds={finds} />;
 }

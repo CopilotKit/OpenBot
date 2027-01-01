@@ -25,6 +25,7 @@ import {
   SidebarMenuItem,
 } from "@/components/ui/sidebar";
 import { untitledLine } from "@/lib/channels/label";
+import { ownsConversation } from "@/lib/channels/owner";
 import {
   type ChannelSummary,
   CONVERSATION_MAX_PAGES,
@@ -257,7 +258,7 @@ function ChannelRow({
             : undefined
         }
         pinned={channel.pinned}
-        canRename={channel.canRename ?? false}
+        canRename={ownsConversation(channel) ?? false}
         task={channel.task === true}
         main={channel.main === true}
         unread={unread}

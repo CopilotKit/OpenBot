@@ -1065,6 +1065,101 @@ paths:
           $ref: ./common.yaml#/components/responses/ServerError
         default:
           $ref: ./common.yaml#/components/responses/UnexpectedError
+  /api/v2/organizations/{organizationId}/check-in-items/{checkInItemId}/opened:
+    parameters:
+      - $ref: ./common.yaml#/components/parameters/OrganizationId
+      - $ref: "#/components/parameters/CheckInItemId"
+    post:
+      tags:
+        - Check-ins
+      operationId: markCheckInItemOpened
+      summary: Record that an item was opened
+      description: "Record that the caller opened one of their items, as an app does
+        when it shows the item's page. Only the first opening is kept: opening
+        it again answers the same openedAt, so it is safe to retry. It changes
+        nothing else about the item. Somebody else's item is not found."
+      security:
+        - webSession: []
+        - appOAuth:
+            - check-ins:write
+        - apiKey: []
+      parameters:
+        - $ref: ./common.yaml#/components/parameters/IdempotencyKey
+      responses:
+        "200":
+          description: The item, with when it was first opened.
+          headers: *a1
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CheckInItemResponse"
+              examples:
+                answer:
+                  $ref: "#/components/examples/OpenedCheckInItemExample"
+        "400":
+          $ref: ./common.yaml#/components/responses/InvalidRequest
+        "401":
+          $ref: ./common.yaml#/components/responses/Unauthenticated
+        "403":
+          $ref: ./common.yaml#/components/responses/Forbidden
+        "404":
+          $ref: "#/components/responses/CheckInItemNotFound"
+        "409":
+          $ref: ./common.yaml#/components/responses/IdempotencyConflict
+        "429":
+          $ref: ./common.yaml#/components/responses/TooManyRequests
+        "500":
+          $ref: ./common.yaml#/components/responses/ServerError
+        default:
+          $ref: ./common.yaml#/components/responses/UnexpectedError
+  /api/v2/organizations/{organizationId}/bots/{botId}/check-in-items:
+    parameters:
+      - $ref: ./common.yaml#/components/parameters/OrganizationId
+      - $ref: ./bots.yaml#/components/parameters/BotId
+    get:
+      tags:
+        - Check-ins
+      operationId: listBotCheckInItems
+      summary: List what one Bot raised for the caller
+      description: "Return one page of the items one Bot raised for the caller in its
+        check-ins, open, dismissed or started, newest first, each with its
+        status and openedAt: the Bot's Findings list. An item a later check-in
+        cleared as no longer needed is left out. Only the caller's own items
+        are listed. A missing cursor starts at the first page and nextCursor
+        null ends the list."
+      security:
+        - webSession: []
+        - appOAuth:
+            - check-ins:read
+        - apiKey: []
+      parameters:
+        - $ref: ./common.yaml#/components/parameters/Limit
+        - $ref: ./common.yaml#/components/parameters/Cursor
+      responses:
+        "200":
+          description: One page of the Bot's items.
+          headers: *a1
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CheckInItemPage"
+              examples:
+                answer:
+                  $ref: "#/components/examples/BotCheckInItemPageExample"
+        "400":
+          $ref: ./common.yaml#/components/responses/InvalidRequest
+        "401":
+          $ref: ./common.yaml#/components/responses/Unauthenticated
+        "403":
+          $ref: ./common.yaml#/components/responses/Forbidden
+        "404":
+          $ref: ./common.yaml#/components/responses/OrganizationNotFound
+        "429":
+          $ref: ./common.yaml#/components/responses/TooManyRequests
+        "500":
+          $ref: ./common.yaml#/components/responses/ServerError
+        default:
+          $ref: ./common.yaml#/components/responses/UnexpectedError
   /api/v2/organizations/{organizationId}/check-in-items/{checkInItemId}/feedback:
     parameters:
       - $ref: ./common.yaml#/components/parameters/OrganizationId
@@ -2158,6 +2253,60 @@ paths:
           $ref: "#/components/responses/InvalidGoal"
         "401":
           $ref: ./common.yaml#/components/responses/Unauthenticated
+        "403":
+          $ref: ./common.yaml#/components/responses/Forbidden
+        "404":
+          $ref: "#/components/responses/GoalTriggerNotFound"
+        "409":
+          $ref: ./common.yaml#/components/responses/IdempotencyConflict
+        "429":
+          $ref: ./common.yaml#/components/responses/TooManyRequests
+        "500":
+          $ref: ./common.yaml#/components/responses/ServerError
+        default:
+          $ref: ./common.yaml#/components/responses/UnexpectedError
+  /api/v2/organizations/{organizationId}/goals/{goalId}/triggers/{goalTriggerId}/sample:
+    parameters:
+      - $ref: ./common.yaml#/components/parameters/OrganizationId
+      - $ref: "#/components/parameters/GoalId"
+      - $ref: "#/components/parameters/GoalTriggerId"
+    post:
+      tags:
+        - Goals
+      operationId: runGoalTriggerSample
+      summary: Run a trigger's sample
+      description: "Start one run of the goal now, as if this trigger had received
+        an event it listens for. OpenBot makes the event: the first event type
+        the trigger listens for, or its kind's usual one, with the field it
+        must match, marked as a sample. Nothing is sent to or from the outside
+        system. It does real work, like runGoal, and the run appears in the
+        goal's runs. A paused or completed goal, or a paused trigger, is
+        refused. A server older than this doesn't serve it, and says
+        triggerSamples in getDeployment once it does."
+      security:
+        - webSession: []
+        - appOAuth:
+            - goals:write
+        - apiKey: []
+      parameters:
+        - $ref: ./common.yaml#/components/parameters/IdempotencyKey
+      responses:
+        "202":
+          description: The run was accepted.
+          headers: *a1
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GoalRunAccepted"
+              examples:
+                answer:
+                  $ref: "#/components/examples/GoalRunAcceptedExample"
+        "400":
+          $ref: "#/components/responses/InvalidGoal"
+        "401":
+          $ref: ./common.yaml#/components/responses/Unauthenticated
+        "402":
+          $ref: ./common.yaml#/components/responses/PlanRequired
         "403":
           $ref: ./common.yaml#/components/responses/Forbidden
         "404":
@@ -3418,6 +3567,22 @@ components:
             {subject} for a check-in that watches something named, Chief of
             Staff's look for a Chief of Staff's item. Absent when neither, and
             from a server from before."
+        excerpt:
+          type:
+            - string
+            - "null"
+          maxLength: 1000
+          description: "What the Bot read in its source when it raised the item,
+            quoted as it saw it, for a preview beside the source: at most 1000
+            characters, with anything that looks like a secret taken out. Null
+            when the Bot quoted nothing. Absent from a server from before."
+        openedAt:
+          type:
+            - string
+            - "null"
+          format: date-time
+          description: "When the caller first opened the item (markCheckInItemOpened),
+            or null until they do. Absent from a server from before."
     CheckInItemOriginBot:
       type: object
       description: A Bot an item came from.
@@ -4953,6 +5118,65 @@ components:
             - Remind me on Monday
           replyBotId: agent_9b1c6f0e-7f0e-4c1e-9d55-2f4a8c1b6e21
           foundBy: Watching my inbox
+    OpenedCheckInItemExample:
+      summary: An open item, opened once, with what the Bot read.
+      value:
+        checkInItem:
+          id: 9e8d7c6b-5a4f-4e3d-2c1b-0a9f8e7d6c5b
+          botId: agent_9b1c6f0e-7f0e-4c1e-9d55-2f4a8c1b6e21
+          checkInId: c1f0a4de-52b7-4c0b-9a57-3a1e8d2f6b90
+          title: Fix the launch email link
+          detail: The trial link in today's 2 PM email opens a missing page.
+          sourceApp: Google Drive
+          sourceRef: Launch email · Test send
+          sourceLink: https://docs.google.com/document/d/1a2b3c
+          status: open
+          pingId: null
+          deliveredAt: null
+          resolvedAt: null
+          createdAt: 2026-11-14T09:00:36.000Z
+          nextSteps:
+            - Show me the replacement
+          replyBotId: agent_9b1c6f0e-7f0e-4c1e-9d55-2f4a8c1b6e21
+          excerpt: |-
+            Start your trial → /pricing-preview
+            Last check · Page not found (404)
+          openedAt: 2026-11-14T09:12:04.000Z
+    BotCheckInItemPageExample:
+      summary: One Bot's Findings list, a finding for review and one dismissed.
+      value:
+        checkInItems:
+          - id: 9e8d7c6b-5a4f-4e3d-2c1b-0a9f8e7d6c5b
+            botId: agent_9b1c6f0e-7f0e-4c1e-9d55-2f4a8c1b6e21
+            checkInId: c1f0a4de-52b7-4c0b-9a57-3a1e8d2f6b90
+            title: Fix the launch email link
+            detail: The trial link in today's 2 PM email opens a missing page.
+            sourceApp: Google Drive
+            sourceRef: null
+            sourceLink: null
+            status: open
+            pingId: null
+            deliveredAt: null
+            resolvedAt: null
+            createdAt: 2026-11-14T09:00:36.000Z
+            excerpt: null
+            openedAt: null
+          - id: 2d3c4b5a-6f7e-4d8c-9b0a-1f2e3d4c5b6a
+            botId: agent_9b1c6f0e-7f0e-4c1e-9d55-2f4a8c1b6e21
+            checkInId: c1f0a4de-52b7-4c0b-9a57-3a1e8d2f6b90
+            title: Check a failed export test
+            detail: The export retry test failed three times.
+            sourceApp: GitHub
+            sourceRef: null
+            sourceLink: null
+            status: dismissed
+            pingId: null
+            deliveredAt: null
+            resolvedAt: 2026-11-13T16:40:00.000Z
+            createdAt: 2026-11-13T15:02:11.000Z
+            excerpt: null
+            openedAt: 2026-11-13T15:30:00.000Z
+        nextCursor: null
     OpenCheckInItemFromBotsExample:
       summary: An open item a Chief of Staff raised, naming the Bots it came from.
       value:

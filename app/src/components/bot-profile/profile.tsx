@@ -35,9 +35,11 @@ import {
   type BotNotify,
   botLifecycleQueryOptions,
 } from "@/lib/bot-lifecycle/queries";
+import { useRedesign } from "@/lib/deployment/queries";
 import { failureSaid, loadFailure } from "@/lib/load-failure";
 import { queryClient } from "@/query-client";
 import { BotActivityRow } from "./activity";
+import { BotFindings } from "./bot-findings";
 import { BotPausedBanner } from "./pause-banner";
 import { BotRoutinesSummary } from "./routines-summary";
 
@@ -108,6 +110,7 @@ export function BotProfile({
   manage?: React.ReactNode;
 }) {
   const lifecycle = useQuery(botLifecycleQueryOptions(agent.id));
+  const redesign = useRedesign();
   const { done } = useNeedsYou(agent.id);
   const pause = useMutation(setBotPausedMutationOptions(queryClient));
   const notify = useMutation(setBotNotifyMutationOptions(queryClient));
@@ -131,8 +134,12 @@ export function BotProfile({
         <BotPausedBanner agentId={agent.id} />
       )}
 
-      {/* Its questions and approvals, its tasks, and what its check-ins found, in one card. */}
-      <BotNeedsYou agentId={agent.id} />
+      {/*
+       * Its questions and approvals, its tasks, and what its check-ins found, in one card. In the new
+       * design what it found is its Findings list, each with where it stands, under the card.
+       */}
+      <BotNeedsYou agentId={agent.id} finds={!redesign} />
+      {redesign ? <BotFindings botId={agent.id} /> : null}
 
       {lead}
 
