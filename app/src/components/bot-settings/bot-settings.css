@@ -138,6 +138,10 @@
   flex: 1;
   min-width: 0;
 }
+/*
+ * The title keeps the design's 1.5 on a phone too (`.wRow b`: line-height 1.5, never the row's
+ * 1.42): 15px on 1.5, 2px, then the 13px line on 1.4, padded 11, is the phone's 64.7 two-line row.
+ */
 :root[data-redesign] .bot-settings-text b {
   display: block;
   font-weight: 510;
@@ -519,10 +523,6 @@
   .side-panel[data-phone]
   :is(.bot-settings-row, .bot-settings-section [data-slot="item-title"]) {
   font-size: 15px;
-}
-/* A title with a line under it, on a phone: the row's own 1.42 (#work .wRow, 64.7 tall in botscope). */
-:root[data-redesign] .side-panel[data-phone] .bot-settings-text b {
-  line-height: 1.42;
 }
 :root[data-redesign]
   .side-panel[data-phone]
