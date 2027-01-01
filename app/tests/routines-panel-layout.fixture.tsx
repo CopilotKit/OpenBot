@@ -183,6 +183,24 @@ const frameRouter = createRouter({
         </OpensInNewDesign>
       ),
     }),
+    // Today's other pages whose addresses the design opens in a panel, as their route files draw
+    // them in the new design (routes/_authed/_app): a routine's, a goal's, and Bots (Explore Bots,
+    // and New Bot with `?new`).
+    ...[
+      "/routines/schedules/$routineId",
+      "/routines/goals/$goalId",
+      "/bots",
+    ].map((path) =>
+      createRoute({
+        getParentRoute: () => frameRoot,
+        path,
+        component: () => (
+          <OpensInNewDesign>
+            <h1>Today's page</h1>
+          </OpensInNewDesign>
+        ),
+      }),
+    ),
   ]),
 });
 
