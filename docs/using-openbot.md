@@ -2159,9 +2159,10 @@ and every open invitation is a seat. Type a number into **Seats** to see what th
 each seat costs the price of its band (the first few seats at one price, the next ones at another),
 and the breakdown lists each band's seats, what one more seat would add, and the monthly total. **All
 seat rates** lists every band. Past the last listed seat you pay for that many until you agree a
-price with sales. On the free trial, **Set up billing** opens the same payment page as **Add a card**,
-and **Back to billing** goes back. Trying numbers changes nothing. Where there's no price to show,
-Billing offers **See pricing** instead.
+price with sales. The prices show even before your organization can pay by card, the way a pricing
+page shows them before you buy. On the free trial, once your organization can pay by card, **Set up
+billing** opens the same payment page as **Add a card**; **Back to billing** goes back. Trying
+numbers changes nothing. Where there's no price to show, Billing offers **See pricing** instead.
 
 You can also ask your Bot, as an owner or an admin, "What does our plan cost?" or "What would one
 more seat add?". It shows the same three numbers as Estimate your bill, with a link to open it. It

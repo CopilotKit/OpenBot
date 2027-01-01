@@ -136,6 +136,7 @@ test("every reason a task action is refused has words for people, and none reads
     "cannot_follow_up",
     "no_tasks",
     "no_match",
+    "unknown_agent",
     "several_match",
     "words_fit_other",
     "already_over",
