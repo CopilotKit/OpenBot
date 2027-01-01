@@ -1,7 +1,13 @@
-import { infiniteQueryOptions, queryOptions } from "@tanstack/react-query";
-import { listConversations } from "@/lib/api/generated/conversations/conversations";
+import { infiniteQueryOptions } from "@tanstack/react-query";
+import {
+  listConversations,
+  searchConversationFiles,
+} from "@/lib/api/generated/conversations/conversations";
+import type {
+  FoundConversationFile,
+  ListConversationsParams,
+} from "@/lib/api/generated/model";
 import { organizationId } from "@/lib/api/request";
-import { artifactListQueryOptions } from "@/lib/artifacts/queries";
 import {
   type ChannelPage,
   type ChannelSummary,
@@ -10,26 +16,20 @@ import {
   isChannelSearchable,
   normalizeChannelSearch,
 } from "@/lib/channels/queries";
-import { hasUnseenActivity } from "@/lib/channels/unread";
 import {
   type DriverFilter,
   driverParam,
-  matchesDriver,
 } from "@/lib/sidebar-layout/subthread-sections";
-import { tasksListQueryOptions } from "@/lib/tasks-list/queries";
 
 /**
- * THE NEW DESIGN'S SEARCH, AS ONE READ: what the search menu asks for, split into what the server
- * narrows and what the browser narrows on the rows the server sent. The menu reads only from here,
- * so moving a filter to the server is a change to this file alone.
+ * THE NEW DESIGN'S SEARCH, AS ONE READ: what the search menu asks the server for. The menu reads
+ * only from here.
  *
- * Served by the server today (listConversations): the words (`q`), one Bot with no words (`botId`),
- * and, where getDeployment says `personalOrder`, who leads (`driver`) and archived (`archived`).
- *
- * Narrowed here, on each page the server sent, until the server takes them (`WAITS_ON_SERVER`):
- * one Bot together with words (the server can't combine `botId` with `q` yet), Unread, For review,
- * Pinned and Shared, and who leads on a server without `personalOrder`. A page can then hold fewer
- * rows than it asked for, so the menu reads the next page while it has fewer than it shows.
+ * Every narrowing is the server's (listConversations, where getDeployment says `listFilters`): the
+ * words (`q`, with the conversation's own name first), one Bot (`botId`, with words or without), who
+ * leads (`driver`), and Unread, For review (`needsInput`), Pinned, Shared and Archived. A server
+ * without `listFilters` is sent none of them: the menu offers no filters there, and searches as
+ * today's does.
  */
 
 /** Who leads the conversations shown: the person (the design's default), a Bot, or either. */
@@ -45,130 +45,87 @@ export const SEARCH_TRAITS = [
 ] as const;
 export type SearchTrait = (typeof SEARCH_TRAITS)[number];
 
-/** What the person asked the menu for. */
-export type SearchCriteria = {
-  /** What is typed, as typed. */
-  text: string;
+/** What each choice is called, on its chip and in the panel. */
+export const TRAIT_LABEL: Record<SearchTrait, string> = {
+  unread: "Unread",
+  review: "For review",
+  pinned: "Pinned",
+  shared: "Shared",
+  archived: "Archived",
+};
+
+/** The filters, without the words. */
+export type SearchFilters = {
   /** Only conversations this Bot takes part in; undefined for every Bot. */
   botId?: string;
   driver: SearchDriver;
   traits: readonly SearchTrait[];
 };
 
-export const NO_FILTERS: Omit<SearchCriteria, "text"> = {
-  driver: "you",
-  traits: [],
-};
+export const NO_FILTERS: SearchFilters = { driver: "you", traits: [] };
 
 /** Whether any filter is set: the design hides its commands and Bots then. */
-export function isFiltered(criteria: Omit<SearchCriteria, "text">): boolean {
+export function isFiltered(filters: SearchFilters): boolean {
   return (
-    criteria.botId !== undefined ||
-    criteria.driver !== "you" ||
-    criteria.traits.length > 0
+    filters.botId !== undefined ||
+    filters.driver !== "you" ||
+    filters.traits.length > 0
   );
 }
 
-/**
- * The filters the browser narrows today because the server doesn't yet: the list the server's search
- * work replaces. `bot-with-words` is a Bot chosen while words are typed.
- */
-export const WAITS_ON_SERVER = [
-  "bot-with-words",
-  "unread",
-  "review",
-  "pinned",
-  "shared",
-] as const;
-
-/** What the server is asked, from the criteria and what this server serves. */
-export type ServerSearch = {
-  q?: string;
-  match?: "words";
-  botId?: string;
-  driver?: "person" | "bot";
-  archived?: boolean;
+/** What this server serves, from getDeployment. */
+export type SearchServes = {
+  /** `listFilters`: the filters above. */
+  listFilters: boolean;
+  /** `personalOrder`: who leads and archived. */
+  personalOrder: boolean;
+  /** `conversationSearchWords`: words matched against a conversation's own words only. */
+  searchWords: boolean;
 };
 
+/** The listConversations query, without its page, for the words and filters on this server. */
+export type ServerSearch = Omit<ListConversationsParams, "limit" | "cursor">;
+
 export function serverSearch(
-  criteria: SearchCriteria,
-  {
-    personalOrder,
-    searchWords,
-  }: { personalOrder: boolean; searchWords: boolean },
+  text: string,
+  filters: SearchFilters,
+  serves: SearchServes,
 ): ServerSearch {
-  const words = normalizeChannelSearch(criteria.text);
+  const words = normalizeChannelSearch(text);
   const searching = isChannelSearchable(words);
-  const driver = personalOrder ? driverParam(criteria.driver) : undefined;
-  return {
+  const base: ServerSearch = {
     ...(searching ? { q: words } : {}),
     // Bots are listed beside conversations, so a Bot's name mustn't bring every one of its chats.
-    ...(searching && searchWords ? { match: "words" as const } : {}),
-    // The server can't combine a Bot with words yet: narrowed here then.
-    ...(criteria.botId && !searching ? { botId: criteria.botId } : {}),
+    ...(searching && serves.searchWords ? { match: "words" as const } : {}),
+  };
+  if (!serves.listFilters) return base;
+  const has = (trait: SearchTrait) => filters.traits.includes(trait);
+  const driver = serves.personalOrder ? driverParam(filters.driver) : undefined;
+  // Archived only when asked for; words with no filter find archived ones too, marked as such.
+  const archived = has("archived")
+    ? true
+    : searching && !isFiltered(filters)
+      ? undefined
+      : false;
+  return {
+    ...base,
+    ...(searching ? { order: "title-first" as const } : {}),
+    ...(filters.botId ? { botId: filters.botId } : {}),
     ...(driver ? { driver } : {}),
-    ...(personalOrder
-      ? { archived: criteria.traits.includes("archived") }
-      : {}),
+    ...(serves.personalOrder && archived !== undefined ? { archived } : {}),
+    ...(has("unread") ? { unread: true } : {}),
+    ...(has("review") ? { needsInput: true } : {}),
+    ...(has("pinned") ? { pinned: true } : {}),
+    ...(has("shared") ? { shared: true } : {}),
   };
 }
 
-/** What the browser knows beside each row, for the filters it narrows. */
-export type SearchContext = {
-  /** Conversations with something waiting on the person (the Inbox's For review). */
-  forReview: ReadonlySet<string>;
-  /** The conversation on screen, which is never unread. */
-  openChannelId?: string;
-};
-
-/**
- * Whether a row the server sent is one the criteria keep, for the filters the server didn't apply.
- * Rows the server already narrowed pass the same test again, so a row that just changed leaves.
- */
-export function keepsRow(
-  row: ChannelSummary,
-  criteria: SearchCriteria,
-  context: SearchContext,
-  { personalOrder }: { personalOrder: boolean },
-): boolean {
-  if (criteria.botId && !row.agentIds.includes(criteria.botId)) return false;
-  if (
-    !matchesDriver(criteria.driver, {
-      id: row.id,
-      updatedAt: 0,
-      pinned: row.pinned,
-      archived: false,
-      ...(row.driver ? { driver: row.driver } : {}),
-    })
-  )
-    return false;
-  // Archived is the server's to say; a server without personal order has no archive.
-  if (personalOrder) {
-    const archived = Boolean(row.archivedAt);
-    if (archived !== criteria.traits.includes("archived")) return false;
-  }
-  for (const trait of criteria.traits) {
-    if (trait === "unread") {
-      if (row.id === context.openChannelId || !hasUnseenActivity(row))
-        return false;
-    } else if (trait === "review") {
-      if (!context.forReview.has(row.id)) return false;
-    } else if (trait === "pinned") {
-      if (!row.pinned) return false;
-    } else if (trait === "shared") {
-      if (!row.shared) return false;
-    }
-  }
-  return true;
-}
-
 /** How many rows one page of the search asks for. */
-export const SEARCH_PAGE = 20;
+export const SEARCH_PAGE = 25;
 
 /**
- * The conversations a search lists, a page at a time, as the server sends them: narrow each page
- * with `keepsRow`. Under the searches' key, so the socket patches these rows as it patches every
- * search, and a reconnect reads them again.
+ * The conversations a search lists, a page at a time. Under the searches' key, so the socket patches
+ * these rows as it patches every search, and a reconnect reads them again.
  */
 export function conversationSearchQueryOptions(server: ServerSearch) {
   return infiniteQueryOptions({
@@ -181,7 +138,7 @@ export function conversationSearchQueryOptions(server: ServerSearch) {
           {
             ...server,
             limit: SEARCH_PAGE,
-            ...(pageParam ? { cursor: pageParam as string } : {}),
+            ...(pageParam ? { cursor: pageParam } : {}),
           },
           { fallback: "Couldn't search your conversations.", signal },
         ),
@@ -192,29 +149,31 @@ export function conversationSearchQueryOptions(server: ServerSearch) {
   });
 }
 
-/** Artifacts whose title holds the words: the "Files and artifacts" section. */
-export function artifactSearchQueryOptions(text: string) {
-  return artifactListQueryOptions({
-    view: "all",
-    search: normalizeChannelSearch(text),
-  });
-}
+/** How many files a search lists. */
+export const FILES_FOUND = 8;
 
 /**
- * The Inbox's For review count and the conversations behind it, from the same read as the Inbox, so
- * the menu's count and the Inbox agree.
+ * Files and artifacts whose names hold the words, in every conversation the person is in
+ * (searchConversationFiles, where getDeployment says `fileSearch`): the "Files and artifacts" section.
  */
-export function forReviewQueryOptions() {
-  return queryOptions({
-    ...tasksListQueryOptions(),
-    select: (list) => ({
-      count: list.counts.needsYou,
-      conversations: new Set(
-        list.entries
-          .filter((entry) => entry.state === "needs_you")
-          .map((entry) => entry.conversationId)
-          .filter((id): id is string => id !== null),
+export function fileSearchQueryOptions(text: string) {
+  const words = normalizeChannelSearch(text);
+  return infiniteQueryOptions({
+    queryKey: ["conversation-files", "search", words] as const,
+    enabled: isChannelSearchable(words),
+    initialPageParam: "",
+    queryFn: async ({ pageParam, signal }) =>
+      searchConversationFiles(
+        organizationId(),
+        {
+          q: words,
+          limit: FILES_FOUND,
+          ...(pageParam ? { cursor: pageParam } : {}),
+        },
+        { fallback: "Couldn't search your files.", signal },
       ),
-    }),
+    getNextPageParam: (page) => page.nextCursor ?? undefined,
+    select: (data): FoundConversationFile[] =>
+      data.pages.flatMap((page) => page.items),
   });
 }
