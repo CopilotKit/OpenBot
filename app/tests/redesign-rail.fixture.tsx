@@ -2,7 +2,7 @@ import { QueryClientProvider } from "@tanstack/react-query";
 import { RouterProvider } from "@tanstack/react-router";
 import { createRoot } from "react-dom/client";
 import type { Conversation } from "@/lib/api/generated/model";
-import { applyPlace } from "@/lib/sidebar-layout/rail-order";
+import { applyGroupMove, applyPlace } from "@/lib/sidebar-layout/rail-order";
 import type {
   BotOrder,
   PlaceBotInOrderRequest,
@@ -54,11 +54,18 @@ const INVITATION = {
 let invitationWaits = location.pathname === "/accept-invite";
 const ORG = `/api/v2/organizations/${ACME.id}`;
 const NAMES = ["Atlas", "Juniper", "Ledger", "Scout", "Harbor", "Quill"];
+// At ?many there are 1,000 visible Bots and the Chief of Staff, in pages of up to 100.
+const MANY = new URLSearchParams(location.search).has("many");
+if (MANY) {
+  for (let n = 7; n <= 1000; n++) NAMES.push(`Studio${n}`);
+}
 const BOTS = NAMES.map((name) => ({
   id: name.toLowerCase(),
   name,
   title: `${name} helps`,
   avatarSeed: name.toLowerCase(),
+  roleDescription: "",
+  hidden: false,
   mine: true,
 }));
 
@@ -96,6 +103,33 @@ let order: BotOrder = {
     bot: { botId: bot.id, pinned: false, placed: true },
   })),
 };
+
+if (MANY) {
+  order.entries.splice(0, 2, {
+    kind: "group",
+    group: {
+      id: "research",
+      name: "Research",
+      folded: false,
+      bots: BOTS.slice(0, 2).map((bot) => ({
+        botId: bot.id,
+        pinned: false,
+        placed: true,
+      })),
+      createdAt: "2026-12-30T09:00:00.000Z",
+      updatedAt: "2026-12-30T09:00:00.000Z",
+    },
+  });
+}
+
+function pageOf<T>(url: URL, items: T[]) {
+  const start = Number(url.searchParams.get("cursor") ?? 0);
+  const end = start + Number(url.searchParams.get("limit") ?? 50);
+  return {
+    page: items.slice(start, end),
+    nextCursor: end < items.length ? String(end) : null,
+  };
+}
 
 type Sent = { method: string; path: string; body: unknown };
 const sent: Sent[] = [];
@@ -247,8 +281,13 @@ async function answer(
       },
       openbotVersion: "main-20261231-1",
     });
-  if (method === "GET" && path === `${ORG}/bots`)
-    return Response.json({ bots: [...BOTS, CHIEF], nextCursor: null });
+  if (method === "GET" && path === `${ORG}/bots`) {
+    const { page, nextCursor } = pageOf(
+      url,
+      url.searchParams.get("hidden") === "true" ? [] : [...BOTS, CHIEF],
+    );
+    return Response.json({ bots: page, nextCursor });
+  }
   // It looked this week, so the app knows it is there and reads which Bot it is.
   if (method === "GET" && path === `${ORG}/people/me/proactivity/usage`)
     return Response.json({
@@ -289,8 +328,14 @@ async function answer(
     return Response.json({ chiefOfStaff: CHIEF_STATE, off: null });
   if (method === "GET" && path === `${ORG}/conversations`)
     return Response.json({ conversations: [], nextCursor: null });
-  if (method === "GET" && path === `${ORG}/people/me/bot-attention`)
-    return Response.json({ attention, lastPingId: null, nextCursor: null });
+  if (method === "GET" && path === `${ORG}/people/me/bot-attention`) {
+    const { page, nextCursor } = pageOf(url, attention);
+    return Response.json({ attention: page, lastPingId: null, nextCursor });
+  }
+  if (method === "PATCH" && path === `${ORG}/bot-groups/research`) {
+    order = applyGroupMove(order, "research", body);
+    return Response.json({ group: order.entries[0]?.group, order });
+  }
   if (method === "GET" && path === `${ORG}/bot-order`)
     return Response.json(order);
   // A Bot opens to its main chat: the server's one per person and Bot, started on first open.

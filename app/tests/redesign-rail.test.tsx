@@ -383,6 +383,128 @@ describe.skipIf(!asked)("the Bot rail", () => {
       }
     }, 120_000);
 
+    for (const phone of [false, true])
+      test(`a thousand Bots keep their group, keyboard order and drag targets with only nearby orbs drawn, ${phone ? "phone" : "desktop"}, in ${engine}`, async () => {
+        const page = await open(engine, "light", phone ? 390 : 1440, "/?many");
+        try {
+          const list = page.locator(phone ? ".phone-bots" : ".rail-list");
+          const row = (id: string) => list.locator(`[data-bot-row="${id}"]`);
+          const art = (id: string) => row(id).locator(".bot-orb");
+          if (phone) {
+            const tab = page.locator('[data-phone-tab="bots"]');
+            await tab.waitFor();
+            await style(page);
+            await still(page);
+            await tab.click();
+          }
+          await row("studio1000").waitFor({ state: "attached" });
+          await style(page);
+          await still(page);
+          await art("atlas").waitFor();
+          if (!phone) {
+            await shoot(page, `many-${engine}-compact`);
+            await row("atlas").focus();
+            await page.keyboard.press(engine === "webkit" ? "Alt+Tab" : "Tab");
+            await expectSettled(() =>
+              list.locator("[data-bot-row]:focus").getAttribute("data-bot-row"),
+            ).toBe("juniper");
+            await expectSettled(() =>
+              page
+                .locator('[data-slot="tooltip-content"][data-open]')
+                .allTextContents(),
+            ).toContain("Juniper");
+            await page
+              .getByRole("button", { name: "Show bot names", exact: true })
+              .click();
+            await still(page);
+          }
+          const group = list.getByRole("button", {
+            name: "Research",
+            exact: true,
+          });
+          await group.click();
+          await row("atlas").waitFor({ state: "hidden" });
+          await group.click();
+          await art("atlas").waitFor();
+          await still(page);
+          await shoot(
+            page,
+            `many-${engine}-${phone ? "phone" : "desktop"}-top`,
+          );
+
+          const last = row("studio1000");
+          // A scrollbar jump can reveal an orb one frame before its drawing is ready. That
+          // first frame must still show the Bot's color, even in the names-hidden rail.
+          const filled = await last
+            .locator(".rail-orb")
+            .evaluate(
+              (slot) =>
+                slot.childElementCount > 0 ||
+                getComputedStyle(slot).backgroundColor !== "rgba(0, 0, 0, 0)",
+            );
+          expect(filled).toBe(true);
+          await last.scrollIntoViewIfNeeded();
+          await art("studio1000").waitFor();
+          await still(page);
+          await shoot(
+            page,
+            `many-${engine}-${phone ? "phone" : "desktop"}-end`,
+          );
+          // At rest the screenful at the end has its drawings, those at the top have been released.
+          const drawn = await list.locator(".bot-orb").count();
+          expect(drawn).toBeLessThan(80);
+          await expectSettled(() => art("atlas").count()).toBe(0);
+          const handle = phone ? last.locator("[data-grip]") : last;
+          await handle.focus();
+          await page.keyboard.press("Alt+ArrowUp");
+          await expectSettled(() =>
+            list
+              .locator("[data-bot-row]")
+              .nth(998)
+              .getAttribute("data-bot-row"),
+          ).toBe("studio1000");
+          await expectSettled(() =>
+            handle.evaluate((el) => el === document.activeElement),
+          ).toBe(true);
+          await page.keyboard.press("Shift+F10");
+          await page.getByRole("menu").waitFor();
+          await page.keyboard.press("Escape");
+          await expectSettled(() =>
+            handle.evaluate((el) => el === document.activeElement),
+          ).toBe(true);
+
+          // Reorder again by dragging from the middle of the viewport.
+          const source = row("studio995");
+          const box = await steadyBox(
+            source.locator(phone ? "[data-grip]" : ".rail-orb"),
+          );
+          if (!box) throw new Error("missing drag target");
+          const x = box.x + box.width / 2;
+          const y = box.y + box.height / 2;
+          await page.mouse.move(x, y);
+          await page.mouse.down();
+          // Aim below the middle. The orb's center is a different action, making a group.
+          await page.mouse.move(x, y + (phone ? 155 : 120), { steps: 18 });
+          await source.and(page.locator("[data-lifting]")).waitFor();
+          await still(page);
+          await page.mouse.up();
+          await expectSettled(() =>
+            list
+              .locator("[data-bot-row]")
+              .nth(996)
+              .getAttribute("data-bot-row"),
+          ).toBe("studio995");
+
+          // Scroll back to the beginning. Both groups of drawings follow the viewport.
+          await still(page);
+          await row("atlas").scrollIntoViewIfNeeded();
+          await art("atlas").waitFor();
+          await expectSettled(() => art("studio1000").count()).toBe(0);
+        } finally {
+          await page.close();
+        }
+      }, 120_000);
+
     test(`Alt+Down moves a Bot, keeps focus on it and says so, in ${engine}`, async () => {
       const page = await open(engine, "light");
       try {

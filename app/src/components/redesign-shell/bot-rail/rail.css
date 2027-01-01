@@ -206,6 +206,12 @@
   margin-inline: 2px;
 }
 
+/* A jump can beat the observer by a frame. Keep each Bot visible in its own color. */
+:is(.bot-rail, .phone-bots) .rail-orb:empty {
+  border-radius: 50%;
+  background-color: var(--bot);
+}
+
 .bot-rail .rail-label {
   display: block;
   min-width: 0;
