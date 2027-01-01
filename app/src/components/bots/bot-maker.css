@@ -499,8 +499,31 @@
 .bot-maker .mk-browse-all {
   margin-top: 6px;
 }
+/*
+ * The search is the shared search box (its × and Escape clear it), drawn as the maker's own field:
+ * the box takes the field's sunken face, corner, height and focus, and the input inside it goes plain.
+ */
 .bot-maker .mk-body .mk-search {
+  height: auto;
+  min-height: 44px;
   margin: 0;
+  background: var(--mk-sunken);
+  border: 1px solid transparent;
+  border-radius: var(--radius);
+  box-shadow: none;
+}
+.bot-maker .mk-body .mk-search:focus-within {
+  border-color: var(--mk-focus);
+  background: var(--background);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--mk-action) 10%, transparent);
+}
+.bot-maker .mk-body .mk-search input,
+.bot-maker .mk-body .mk-search input:focus {
+  min-height: 42px;
+  margin: 0;
+  background: transparent;
+  border: 0;
+  box-shadow: none;
 }
 .bot-maker .mk-filters {
   display: flex;
