@@ -364,9 +364,8 @@ test("the publish attaches what was signed at the cut, and signs from the tag on
   expect(cut?.run).toBe(
     'bun scripts/release-signed-at-cut.ts "$VERSION" "$GITHUB_SHA"',
   );
-  // The native builds, for a release that carries them, started with the draft's own image list. The
-  // regular Windows installer is then neither signed nor attached.
-  const regular = " && steps.app.outputs.app == 'regular'";
+  // The native builds, for a release that carries them, started with the draft's own image list.
+  // The regular builds are attached either way (publish-signed-*.sh puts each where it belongs).
   expect(steps.find((step) => step.id === "app")?.run).toContain(
     'bash scripts/release-app.sh "$VERSION"',
   );
@@ -377,12 +376,12 @@ test("the publish attaches what was signed at the cut, and signs from the tag on
   expect(oneLine(native?.run)).toContain(
     'workflow run release-signing.yml -R "$GITHUB_REPOSITORY" --ref "$VERSION" -f version="$VERSION" -f native=true -f images="$(base64 < "$RUNNER_TEMP/container-images.json"',
   );
-  for (const [name, workflowFile, only] of [
-    ["Start signing the Mac build", "desktop-macos-signing.yml", ""],
-    ["Start signing the Windows build", "desktop-signing.yml", regular],
+  for (const [name, workflowFile] of [
+    ["Start signing the Mac build", "desktop-macos-signing.yml"],
+    ["Start signing the Windows build", "desktop-signing.yml"],
   ] as const) {
     const step = steps.find((each) => each.name === name);
-    expect(step?.if).toBe(`steps.cut.outputs.run == ''${only}`);
+    expect(step?.if).toBe("steps.cut.outputs.run == ''");
     expect(oneLine(step?.run)).toContain(
       `workflow run ${workflowFile} -R "$GITHUB_REPOSITORY" --ref "$VERSION"`,
     );
@@ -407,10 +406,9 @@ test("the publish attaches what was signed at the cut, and signs from the tag on
   expect(verify).toBeGreaterThan(-1);
   expect(windows).toBeGreaterThan(verify);
   expect(mac).toBeGreaterThan(windows);
-  for (const at of [verify, mac]) {
+  for (const at of [verify, windows, mac]) {
     expect(steps[at]?.if).toBe("steps.cut.outputs.run != ''");
   }
-  expect(steps[windows]?.if).toBe(`steps.cut.outputs.run != ''${regular}`);
   for (const at of [windows, mac]) {
     expect(steps[at]?.env?.MAKE_LATEST).toBe(
       expression("needs.verify.outputs.becomes_latest"),

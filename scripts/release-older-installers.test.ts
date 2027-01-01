@@ -98,6 +98,25 @@ test("the release list as it stands now has nothing left to remove", () => {
   expect(result.lines).toEqual([]);
 });
 
+test("the regular builds of the Latest release and of a newer one stay, and an older one's installer goes", () => {
+  const regular = (version: string) => ({
+    tag: `v${version}`,
+    assets: [
+      "OpenBot-regular-darwin-aarch64.app.tar.gz",
+      "OpenBot-regular-darwin-aarch64.app.tar.gz.sig",
+      `OpenBot-regular_${version}_x64-setup.exe`,
+      `OpenBot-regular_${version}_x64-setup.exe.sig`,
+      "regular.json",
+    ],
+  });
+  const result = select(["1.6.0", "1.5.0", "1.4.9"].map(regular), "v1.5.0");
+  expect(result.code).toBe(0);
+  expect(result.lines).toEqual([
+    "v1.4.9\tOpenBot-regular_1.4.9_x64-setup.exe",
+    "v1.4.9\tOpenBot-regular_1.4.9_x64-setup.exe.sig",
+  ]);
+});
+
 test("the Latest release, a newer candidate and a tag that is not a version are untouched", () => {
   const installers = [
     "OpenBot-mac-arm64.dmg",
