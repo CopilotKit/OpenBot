@@ -168,12 +168,10 @@ export function ownAiConnections(
   personal: PersonalAiConnection | null | undefined,
   list: AiConnections | null | undefined,
 ): (AiConnectionEntry | AiConnection)[] {
-  const drawn = list
-    ? list.connections
-    : personal
-      ? [personal.connection]
-      : [];
-  return drawn.filter((entry) => entry.provider !== null);
+  const named = (entry: AiConnectionEntry | AiConnection) =>
+    entry.provider !== null;
+  if (list) return list.connections.filter(named);
+  return personal ? [personal.connection].filter(named) : [];
 }
 
 /** What `useOwnAiConnections` answers once both reads are in. */
