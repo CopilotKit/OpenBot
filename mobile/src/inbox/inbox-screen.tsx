@@ -83,6 +83,7 @@ export function InboxScreen() {
   const redesign = useRedesign(signedIn);
   const inbox = useInbox({
     signedIn,
+    redesign: redesign.on,
     served: redesign.inbox,
     requestsOn: redesign.requests,
     target,

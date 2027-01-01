@@ -14,6 +14,7 @@ import {
 } from "@/components/icons";
 import { PlaceLink } from "@/components/tasks-list/place-link";
 import type { TaskListDay, TaskListEntry } from "@/lib/api/generated/model";
+import { useListedBot } from "@/lib/chief-of-staff/coordinator";
 import { finishAttributes } from "@/lib/finish";
 import { pressedKey } from "@/lib/hotkeys/hotkeys";
 import {
@@ -93,7 +94,16 @@ export function InboxRow({
   frame?: (row: ReactNode, actions: InboxSwipeActions) => ReactNode;
 }) {
   const action = rowAction(entry);
-  const bot = rowBot(entry);
+  const holder = rowBot(entry);
+  // Who it is from, by the one rule every list reads: what the coordinator's Bot found is from the
+  // checks across Bots in the new design, drawn with no Bot and opening the finding, never the Bot.
+  // Until the rule is known, no name is said, so "Chief of Staff" is never drawn and then taken away.
+  const listed = useListedBot();
+  const said =
+    holder && listed.ready ? listed.from(holder.id, holder.name) : undefined;
+  const fromChecks = holder !== undefined && said !== holder.name;
+  const bot = fromChecks ? undefined : holder;
+  const from = said;
   const orbSize = usePhone() ? 22 : 28;
   const answerId = useId();
   const Mark = MARKS[action.mark];
@@ -103,11 +113,13 @@ export function InboxRow({
     entry.state === "dismissed" && entry.dismissedAt
       ? { doneAt: entry.dismissedAt, updatedAt: entry.updatedAt }
       : entry;
-  const meta = [bot?.name, rowNote(entry) || rowWhen(when, day)]
+  const meta = [from, rowNote(entry) || rowWhen(when, day)]
     .filter(Boolean)
     .join(" · ");
   const findingHref =
-    entry.kind === "item" && entry.state === "needs_you" && entry.sourceId;
+    entry.kind === "item" &&
+    (entry.state === "needs_you" || (listed.ready && fromChecks)) &&
+    entry.sourceId;
   // On Inbox, what is answered on its row opens here, never at a link back to this row.
   const found = entryPlace(entry);
   const place = found?.kind === "answer" ? null : found;
