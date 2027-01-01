@@ -3504,6 +3504,12 @@ export const ListConversationWaitsResponse = zod.object({
                     ),
                 )
                 .optional(),
+              wants: zod
+                .string()
+                .optional()
+                .describe(
+                  "What the answer must carry besides words. file: the Bot asked for a file only the person has, so a client offers a file picker, and the question is answered through answerRequest with the file. Absent for a question answered in words. A client reads a value it doesn't know as a question answered in words.",
+                ),
               createdAt: zod.iso.datetime({ offset: true }),
             })
             .optional()

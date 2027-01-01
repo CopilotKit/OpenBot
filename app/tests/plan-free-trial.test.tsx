@@ -39,7 +39,7 @@ import { authKeys } from "@/lib/auth/queries";
 import { stoppedReason } from "@/lib/copilot/stopped-turn";
 import { billingQueryOptions } from "@/lib/licence/billing";
 import { setCurrentOrganization } from "@/lib/organizations/current";
-import { organizationLabel } from "@/lib/organizations/label";
+import { organizationInWords } from "@/lib/organizations/label";
 import { organizationKeys } from "@/lib/organizations/queries";
 import {
   forgetCardNeededRefusal,
@@ -1100,10 +1100,11 @@ test("an organization that buys each seat first sees no card row, and one button
   // With a card that can be saved, the whole amount, and what the next seat adds, as the server says.
   const paysByCard = { cardOnFile: false, billingUrl: BILLING };
   const total = await stopped(paysByCard, "$71.50 a month, before tax");
-  // Whose plan it is, by the one name every screen reads for the organization (label.ts): Ana's
-  // own organization, still with the name it was given, reads "Personal".
+  // Whose plan it is, as a sentence says the organization (label.ts `organizationInWords`): Ana's
+  // own organization, still with the name it was given, is "your Personal organization", never
+  // "everyone in Personal".
   expect(total).toContain(
-    `Covers everyone in ${organizationLabel({ personal: true, name: "Ana's organization" })}: 7 seats`,
+    `Covers everyone in ${organizationInWords({ personal: true, name: "Ana's organization" })}: 7 seats`,
   );
   expect(total).toContain("Inviting somebody adds a seat: $13 more a month");
   expect(total).not.toContain("$5");
