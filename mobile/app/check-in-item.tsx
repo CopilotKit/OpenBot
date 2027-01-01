@@ -9,9 +9,11 @@ import {
   ScrollScreen,
   Section,
 } from "../src/components";
+import { InboxSearchHeader } from "../src/inbox/inbox-search";
 import { queries } from "../src/queries";
 import { useLoad } from "../src/use-load";
 import { usePull } from "../src/use-pull";
+import { useRedesign } from "../src/use-redesign";
 
 /**
  * One thing a Bot's Proactivity raised, on its own: where a notification about it opens, as Slack's and Gemini's open
@@ -25,6 +27,8 @@ export default function CheckInItemScreen() {
   const item = useLoad(queries.checkInItem(itemId), signedIn);
   const bots = useLoad(queries.bots(), signedIn);
   const pull = usePull(item.refresh, bots.refresh);
+  // In the new design a finding is a page of Inbox, and its bar ends in the Inbox's Search, as the design's does.
+  const redesign = useRedesign(Boolean(session)).on;
   if (!session && !isPending) return <Redirect href="/" />;
 
   const value = item.data;
@@ -42,6 +46,7 @@ export default function CheckInItemScreen() {
       onRefresh={pull.onRefresh}
       className="gap-6"
     >
+      {redesign ? <InboxSearchHeader /> : null}
       <Notice message={item.error} />
       {value ? (
         <ItemCard
