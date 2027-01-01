@@ -3068,7 +3068,10 @@ or discarded, and is never sent to the changed request.
 **Subthreads** lists your subthreads in three parts: **Pinned**, **For review** (where a Bot waits on you) and
 **Subthreads**, with **You're driving**, **Bots are driving** or **All subthreads** at its heading. That choice never
 hides **For review**: a subthread that waits on you is there whoever drives it. Pins keep your own
-order: sort them with the grip, or **Move up** and **Move down** in a row's menu (up to 50 pins). Swipe a row left to
+order: sort them with the grip, or **Move up** and **Move down** in a row's menu (up to 50 pins). Every row, on Home,
+under a Bot and on your phone, is called by the subthread's name: the one you gave it, or the one OpenBot wrote, or
+for work a Bot took on, the name of that work. Until it has one, it shows your first words, or **New subthread**,
+never a message a Bot sent. Swipe a row left to
 show **Pin**, then tap it. **Archive**, in the row's menu, takes it off the list with **Undo** for a few seconds;
 search finds archived ones under **Archived**. A subthread that waits on you carries a small solid mark in its Bot's
 colour at the row's end: a shield when a Bot needs your approval, a speech bubble when it asked you a question, an
