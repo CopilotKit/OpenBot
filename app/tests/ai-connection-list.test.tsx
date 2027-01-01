@@ -77,6 +77,9 @@ const { ProviderSection } = await import(
 const { ProviderPathsContext, providerPaths, providerSearch, scopeOf } =
   await import("@/lib/ai-connection/paths");
 const { ownAiConnections } = await import("@/lib/ai-connection/queries");
+const { USES_ORGANIZATION } = await import(
+  "@/components/settings/ai-connection-list"
+);
 const { reconnectPath } = await import(
   "@/components/channels/stopped-connection-notice"
 );
@@ -1815,6 +1818,43 @@ test("a person's own Claude plan and ChatGPT plan are both listed in Settings an
     "anthropic",
     "openai",
   ]);
+});
+
+/** The "Your AI" section, found by its heading. */
+async function yourAiSection(view: ReturnType<typeof renderAt>["view"]) {
+  const heading = await view.findByRole("heading", { name: "Your AI" });
+  const section = heading.closest("section");
+  if (!section) throw new Error("Your AI is not a section");
+  return section;
+}
+
+test("with none of their own, Settings and Admin → AI providers both say the organization's AI runs for them, and neither does once one is connected", async () => {
+  orgConnection = TWO_PLANS.organization;
+  orgList = [entry("anthropic", { login: "api-key", isDefault: true })];
+  personal = {
+    ...TWO_PLANS.personal,
+    uses: "organization",
+    connection: { ...ORG_CONNECTION, provider: null, login: null },
+  };
+  for (const [own, says] of [
+    [[], true],
+    [[entry("openai", { login: "plan", isDefault: true })], false],
+  ] as const)
+    for (const screen of ["/settings/providers", "/admin/providers"]) {
+      personalList = [...own];
+      const { view } = renderAt(screen);
+      const section = await yourAiSection(view);
+      // Settled: the rows are in, the last one the way to connect one.
+      await within(section).findByRole("link", {
+        name: own.length ? /Connect another AI/ : /Connect your AI/,
+      });
+      expect(
+        within(section).queryByText(USES_ORGANIZATION, { exact: false }) !==
+          null,
+      ).toBe(says);
+      cleanup();
+      queryClient.clear();
+    }
 });
 
 test("every screen that lists a person's own AI folds it one way: the whole list, or the one from before on an older server", () => {
