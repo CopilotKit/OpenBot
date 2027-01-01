@@ -33243,6 +33243,130 @@ fn main() {
         assert_eq!(backend, Err(said), "the backend's Start went past it");
     }
 
+    /**
+    The update from the regular app stops its server first, and goes on when that stop fails: the
+    earlier OpenBot then still runs, with its schedules, as this one opens. Each Start of this
+    OpenBot, through the app's own commands, looks itself and stops it first. One that can't be
+    stopped, or whose engine can't say, keeps this OpenBot from starting, with nothing begun or
+    changed. An engine that is off runs nothing, and holds nobody up.
+    */
+    #[cfg(any(
+        all(target_os = "macos", target_arch = "aarch64"),
+        all(target_os = "windows", target_arch = "x86_64")
+    ))]
+    #[test]
+    fn the_earlier_openbot_is_down_before_this_one_starts() {
+        use openbot_desktop_lib::engine::Engine;
+        if crate::test_support::isolated_process(
+            "tests::the_earlier_openbot_is_down_before_this_one_starts",
+        ) {
+            return;
+        }
+        const STILL_RUNS: &str = "Your earlier OpenBot is still running and couldn't be stopped, \
+             so OpenBot can't go on. Nothing was moved or deleted. Select Retry. If that doesn't \
+             help, restart your computer, then open OpenBot again.";
+        const CANT_TELL: &str = "OpenBot couldn't tell whether your earlier OpenBot is still \
+             running, because Docker isn't answering. Nothing was moved or deleted. Start Docker, \
+             or restart your computer, then select Retry.";
+        let _path = SerializedPath::set_with("docker", "earlier-running");
+        let home = temp_root("native-start-earlier-home");
+        std::fs::create_dir_all(&home).unwrap();
+        std::env::set_var("HOME", &home);
+        let record = home.join("commands.log");
+        let _engine = fake_engine(&record);
+        let native = native_vnext::testing::host("embedded-postgres")
+            .root(None)
+            .unwrap();
+        let app_with = |seen: Option<desktop_move::EngineSeen>| {
+            let shell = Shell::default();
+            let host = native_vnext::testing::host("embedded-postgres");
+            assert!(shell.native_host.set(Ok(Some(host))).is_ok());
+            let app = tauri::test::mock_builder()
+                .manage(shell)
+                .manage(desktop_telemetry::DesktopTelemetry::for_tests(
+                    temp_root("native-start-earlier-telemetry"),
+                    true,
+                ))
+                .build(tauri::test::mock_context(tauri::test::noop_assets()))
+                .unwrap();
+            desktop_connected::use_for_test(
+                app.handle(),
+                temp_root("native-start-earlier-config"),
+                openbot_desktop_lib::connected::credentials::Store::of(
+                    keyring_core::mock::Store::new().unwrap(),
+                ),
+            );
+            if let Some(seen) = seen {
+                desktop_move::engine_seen_for_test(app.handle(), seen);
+            }
+            app
+        };
+        let full = |app: &tauri::App<tauri::test::MockRuntime>| {
+            start_through_the_command(app, &native)
+                .expect_err("nothing is prepared here")
+                .said
+        };
+        let backend = |app: &tauri::App<tauri::test::MockRuntime>| {
+            tauri::async_runtime::block_on(native_intelligence_command(
+                app.handle().clone(),
+                None,
+                local_eval::Action::Start,
+                None,
+            ))
+            .map(|_| ())
+            .expect_err("nothing is prepared here")
+            .said
+        };
+        // What this OpenBot's own Start says here, with no earlier OpenBot: it isn't prepared.
+        let own = full(&app_with(None));
+
+        let scv1 = stack::default_root();
+        write_installed_deployment(&scv1);
+        openbot_desktop_lib::preparation::save_engine(&scv1, Engine::Docker).unwrap();
+        let down = scv1.join(".fixture-down");
+        let asked = || std::fs::read_to_string(&record).unwrap_or_default();
+
+        // Left running by the update's stop that failed: stopped, then this OpenBot's own Start.
+        let stopped = (full(&app_with(None)), down.exists());
+        // It can't be stopped.
+        let _ = std::fs::remove_file(&down);
+        std::fs::write(scv1.join(".fixture-down-fails"), "").unwrap();
+        let app = app_with(None);
+        let stuck = (full(&app), backend(&app), down.exists());
+        std::fs::remove_file(scv1.join(".fixture-down-fails")).unwrap();
+        // Its Docker is here and doesn't answer, also after it was started.
+        std::fs::write(&record, "").unwrap();
+        let silent = |engine, own_machine| desktop_move::EngineSeen {
+            engine,
+            installed: true,
+            answering: None,
+            own_machine,
+        };
+        let cant_tell = (
+            full(&app_with(Some(silent(Engine::Docker, None)))),
+            asked().contains(" down"),
+        );
+        // OpenBot's own machine is off: nothing in it runs.
+        let off = (
+            full(&app_with(Some(silent(Engine::Podman, Some(false))))),
+            asked().contains(" down"),
+        );
+        println!(
+            "its own Start: {own:?}\nstopped: {stopped:?}\nstuck: {stuck:?}\ncan't tell: \
+             {cant_tell:?}\noff: {off:?}"
+        );
+        let kept = scv1.join("docker-compose.yml").is_file();
+        let begun = native.exists()
+            || openbot_desktop_lib::scv1_move::Journal::folder(&native).exists();
+        let _ = std::fs::remove_dir_all(&home);
+        assert_eq!(stopped, (own.clone(), true));
+        assert_eq!(stuck, (STILL_RUNS.to_owned(), STILL_RUNS.to_owned(), false));
+        assert_eq!(cant_tell, (CANT_TELL.to_owned(), false));
+        assert_eq!(off, (own, false));
+        assert!(kept, "something of the earlier OpenBot was deleted");
+        assert!(!begun, "something of this OpenBot, or the move, began");
+    }
+
     /// By hand only: a native Start through the app's own command on a prepared, licensed
     /// installation in `OPENBOT_TEST_LIVE_HOME`, with usage data sent to the loopback sink
     /// `OPENBOT_TEST_LIVE_SINK` and the AI on the aimock at `OPENBOT_TEST_LIVE_AIMOCK`. It writes
