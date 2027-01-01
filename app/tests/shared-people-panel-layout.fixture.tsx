@@ -5,9 +5,13 @@ import {
   createRouter,
   RouterProvider,
 } from "@tanstack/react-router";
+import { useState } from "react";
 import { createRoot } from "react-dom/client";
+import { DeleteForEveryoneDialog } from "@/components/channels/delete-for-everyone-dialog";
+import { LeaveConversationDialog } from "@/components/channels/leave-conversation-dialog";
 import { PeopleContextLine } from "@/components/shared-conversation/people-context-line";
 import { SharedPeoplePanel } from "@/components/shared-conversation/people-panel";
+import { StartGroupDialog } from "@/components/shared-conversation/start-group-dialog";
 import { deploymentKeys } from "@/lib/deployment/queries";
 import { setCurrentOrganization } from "@/lib/organizations/current";
 import { queryClient } from "@/query-client";
@@ -37,6 +41,7 @@ queryClient.setQueryData(deploymentKeys.capabilities(), {
   localEvaluation: false,
   edition: "team",
 });
+queryClient.setQueryData(deploymentKeys.sharedConversations("default"), true);
 
 const CHANNEL = "conv-launch";
 let people = [
@@ -114,6 +119,45 @@ window.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
   return Response.json({ detail: "not served" }, { status: 404 });
 }) as typeof fetch;
 
+/**
+ * What other screens open over a shared conversation, each behind a plain button: Start a group
+ * (a one-Bot chat's Add people), and a row's Leave conversation and Delete for everyone.
+ */
+function Openers() {
+  const [open, setOpen] = useState<"start" | "leave" | "delete" | null>(null);
+  const shut = (next: boolean) => (next ? undefined : setOpen(null));
+  return (
+    <div className="flex flex-wrap gap-2 p-2">
+      <button onClick={() => setOpen("start")} type="button">
+        Start a group
+      </button>
+      <button onClick={() => setOpen("leave")} type="button">
+        Leave conversation
+      </button>
+      <button onClick={() => setOpen("delete")} type="button">
+        Delete for everyone
+      </button>
+      <StartGroupDialog
+        bot={{ id: "atlas", name: "Atlas" }}
+        onOpenChange={shut}
+        open={open === "start"}
+      />
+      <LeaveConversationDialog
+        channelId={CHANNEL}
+        onOpenChange={shut}
+        open={open === "leave"}
+        title="Launch plan"
+      />
+      <DeleteForEveryoneDialog
+        channelId={CHANNEL}
+        onOpenChange={shut}
+        open={open === "delete"}
+        title="Launch plan"
+      />
+    </div>
+  );
+}
+
 const router = createRouter({
   routeTree: createRootRoute({
     component: () => (
@@ -130,6 +174,7 @@ const router = createRouter({
             onMention={() => undefined}
             title="Launch plan"
           />
+          <Openers />
         </aside>
       </div>
     ),

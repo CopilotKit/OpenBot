@@ -223,6 +223,24 @@ on a phone). New Bot opens over the page you're on; close it and you're back whe
 - The filter at the top of the list shows the subthreads you're driving, the ones a Bot is driving,
   or both.
 
+### Leave or delete a shared conversation
+
+- A shared conversation someone else started has **Archive** and **Leave conversation** in its
+  menu, and no Rename or Delete. **Leave conversation** asks first; everyone else keeps it, with
+  everything said in it, and it goes from your list.
+- A shared conversation you started has **Delete for everyone** instead. It first names everyone
+  who loses it with you, then deletes it and all its messages for all of them. You can't undo it.
+  To leave one you own instead, make someone else the owner in **People in this conversation**
+  first.
+
+### Start a group
+
+In a chat with one Bot, **Add people** (and **Start a group** in the chat's options) opens **Start
+a group**: tick the people from your organization, and any of your other Bots, then **Start
+group**. It starts a separate conversation with that Bot and everyone you ticked, and opens it. The
+chat you started from stays as it is, and nothing said there is copied. Tick only Bots for a group
+of Bots without other people. It's offered where your OpenBot offers shared conversations.
+
 ### Make room for the conversation
 
 - ⌘B on a Mac, or Ctrl+B on Windows, hides the subthread list and keeps the Bot rail. Press it

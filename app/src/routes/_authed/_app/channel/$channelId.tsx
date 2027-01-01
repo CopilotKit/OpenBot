@@ -87,6 +87,7 @@ import {
   useMedia,
 } from "@/components/redesign-shell/shell-state";
 import { useSidePanelIfAny } from "@/components/redesign-shell/side-panel/side-panel";
+import { StartGroupDialog } from "@/components/shared-conversation/start-group-dialog";
 import { TaskDetails } from "@/components/tasks/task-details";
 import { Button } from "@/components/ui/button";
 import { agentListQueryOptions, agentQueryOptions } from "@/lib/agents/queries";
@@ -110,7 +111,6 @@ import {
 import {
   useMainChats,
   useNoBotComputers,
-  useRedesign,
   useSharedConversationsStart,
 } from "@/lib/deployment/queries";
 import { useConnectionLost } from "@/lib/desktop/connection-lost";
@@ -122,6 +122,7 @@ import {
   TranscriptScrollerReport,
   useConversationReading,
 } from "@/lib/phone/conversation-reading";
+import { useRedesignDrawn } from "@/lib/redesign-drawn";
 import { loadFirstScreen } from "@/lib/route-data";
 import { taskListQueryOptions } from "@/lib/tasks/queries";
 
@@ -195,6 +196,7 @@ function RouteComponent() {
     artifactVersion,
     ask,
     botSettings,
+    startGroup,
   } = Route.useSearch();
   /*
    * A link's words go in the box before the box reads what it keeps (`putWordsInBox`): this renders
@@ -234,7 +236,7 @@ function RouteComponent() {
    * The new design's head carries Call and the live call (voice-call-slot.ts), and ends in the
    * conversation's options. On a phone, Files, Canvas and Computer move from the head into them.
    */
-  const redesign = useRedesign();
+  const redesign = useRedesignDrawn();
   const callSlot = useNewCallSlot();
   const phone = useMedia(SMALL_SCREEN);
   const toolsInOptions = mainHeading !== null && phone;
@@ -645,10 +647,22 @@ function RouteComponent() {
                         <Button
                           aria-label="Add people"
                           render={
-                            <Link
-                              search={{ from: channelId }}
-                              to="/channel/new"
-                            />
+                            // The new design starts the group in place (Start a group); today's goes to New chat.
+                            redesign ? (
+                              <Link
+                                from={Route.fullPath}
+                                search={(prev) => ({
+                                  ...prev,
+                                  startGroup: true,
+                                })}
+                                to="."
+                              />
+                            ) : (
+                              <Link
+                                search={{ from: channelId }}
+                                to="/channel/new"
+                              />
+                            )
                           }
                           size="icon"
                           variant="ghost"
@@ -769,6 +783,22 @@ function RouteComponent() {
             </TranscriptScrollerReport.Provider>
           </DetailPanel>
         </div>
+        {redesign && sharedOffered && leadBot ? (
+          <StartGroupDialog
+            bot={{ id: leadBot.id, name: leadBot.name }}
+            from={channelId}
+            onOpenChange={(open) =>
+              void navigate({
+                replace: true,
+                search: (previous) => ({
+                  ...previous,
+                  startGroup: open ? true : undefined,
+                }),
+              })
+            }
+            open={startGroup === true}
+          />
+        ) : null}
       </VoiceCallSlot.Provider>
     </CanvasContext.Provider>
   );
