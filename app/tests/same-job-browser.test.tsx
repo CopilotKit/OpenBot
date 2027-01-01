@@ -274,9 +274,9 @@ describe.skipIf(!asked)("which task the person meant", () => {
             },
           ]);
           // The dock is in charge: the card brings it forward rather than offering the choice twice.
-          expect(await card.getByRole("button").allTextContents()).toContain(
-            "Choose a task",
-          );
+          await expectSettled(() =>
+            card.getByRole("button").allTextContents(),
+          ).toContain("Choose a task");
           const dock = page.getByRole("region", { name: "Pending requests" });
           await dock.waitFor();
           // The dock quotes the words, offers each task by its label, and Cancel.
@@ -354,11 +354,9 @@ describe.skipIf(!asked)("which task the person meant", () => {
             name: "Which review is this for?",
           });
           await choices.waitFor({ timeout: 15_000 });
-          expect(await choices.getByRole("button").allTextContents()).toEqual([
-            TASK.signup.title,
-            TASK.billing.title,
-            "Cancel",
-          ]);
+          await expectSettled(() =>
+            choices.getByRole("button").allTextContents(),
+          ).toEqual([TASK.signup.title, TASK.billing.title, "Cancel"]);
           await shoot(page, `same-job-card-choices-${theme}-${width}`);
           await choices
             .getByRole("button", { name: TASK.signup.title })
@@ -407,9 +405,9 @@ describe.skipIf(!asked)("a task started, checked again, or told more", () => {
         try {
           await page.locator("[data-slot=hand-already-started]").waitFor();
           const follows = page.locator("[data-slot=hand-follows]");
-          expect(await follows.getByRole("link").getAttribute("href")).toBe(
-            `/channel/${TASK.billing.channelId}`,
-          );
+          await expectSettled(() =>
+            follows.getByRole("link").getAttribute("href"),
+          ).toBe(`/channel/${TASK.billing.channelId}`);
           await shoot(page, `same-job-started-${theme}-${width}`);
         } finally {
           await page.close();
