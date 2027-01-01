@@ -338,9 +338,7 @@ test("the Inbox's options open All routines and Notifications", async () => {
   fireEvent.click(within(menu).getByRole("menuitem", { name: "All routines" }));
   await waitFor(
     () =>
-      expect(
-        (router.state.location.search as { panel?: string }).panel,
-      ).toBe("routines"),
+      expect(router.state.location.search).toHaveProperty("panel", "routines"),
     { timeout: 10_000 },
   );
   expect(router.state.location.pathname).toBe("/inbox");
