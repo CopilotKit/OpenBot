@@ -424,7 +424,9 @@ paths:
         Bot is shared with, and to anybody else it is named Private agent,
         with its description withheld. An agent that was deleted, or that the
         Bot's owner can no longer use, is listed with available false, and
-        the Bot hands it nothing.
+        the Bot hands it nothing. A read answers modeChosen false until a
+        person chooses the mode, and again once it is put back to the
+        default.
       security:
         - webSession: []
         - appOAuth: [bots:read]
@@ -478,7 +480,10 @@ paths:
         orchestrate. Every agent named must be one the caller can see, or one
         the Bot already has. Only
         whoever may manage the Bot may change it, and a Bot that comes with
-        OpenBot cannot be changed.
+        OpenBot cannot be changed. Mode null puts how the Bot works back to
+        the default, as though nobody had chosen: it then works as a Bot
+        nobody set works on this server, the mode a read answers with
+        modeChosen false, and it takes agents as that mode does.
       security:
         - webSession: []
         - appOAuth: [bots:write]
@@ -499,6 +504,13 @@ paths:
                   effort: null
                   instructions: Hand research to Researcher and anything about the pipeline to Pipeline analyst. Answer greetings yourself.
                   agentIds: [bag_4f7c1e2a9d0b4c63, bag_9a2d7e1c3b5f4086]
+              default:
+                value:
+                  mode: null
+                  model: null
+                  effort: null
+                  instructions: ''
+                  agentIds: [bag_4f7c1e2a9d0b4c63]
       responses:
         '200':
           description: The Bot's delegation after the change.
@@ -1165,13 +1177,25 @@ components:
         canManage:
           type: boolean
           description: Whether the caller may change it.
+        modeChosen:
+          type: boolean
+          description: >-
+            Whether a person chose the mode. False for a Bot nobody set, or one
+            put back to the default: mode is then how such a Bot works on this
+            server. Absent from a server that predates it.
     ReplaceBotDelegationRequest:
       type: object
       additionalProperties: false
       required: [mode, model, effort, instructions, agentIds]
       properties:
         mode:
-          $ref: '#/components/schemas/BotDelegationMode'
+          description: >-
+            self or orchestrate, which is then the mode a person chose. null
+            puts it back to the default, as though nobody had chosen, as model
+            and effort take null for theirs.
+          oneOf:
+            - $ref: '#/components/schemas/BotDelegationMode'
+            - type: 'null'
         model:
           type: [string, 'null']
           minLength: 1
@@ -1195,7 +1219,8 @@ components:
           uniqueItems: true
           description: >-
             The agents it may use, in order, the first being its default.
-            Exactly one in mode self.
+            Exactly one in mode self. With mode null, as many as the mode the
+            Bot then works in takes.
           items:
             type: string
             minLength: 1
@@ -1750,6 +1775,7 @@ components:
             framework: OpenBot
             available: true
         canManage: true
+        modeChosen: false
     OrchestratingBotDelegation:
       summary: A Bot that hands work to two agents.
       value:
@@ -1772,3 +1798,4 @@ components:
             framework: LangChain
             available: true
         canManage: true
+        modeChosen: true

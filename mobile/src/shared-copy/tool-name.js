@@ -7672,15 +7672,15 @@ function manageAgentsAsk(asked, args, target) {
   const change = target && typeof target === "object" ? target.change : undefined;
   const name = typeof change?.before?.name === "string" ? change.before.name.trim() : "";
   const agent = name ? `the agent ${name}` : "an agent";
-  const visibility = args && typeof args === "object" ? args.visibility : undefined;
+  const { visibility, mode } = args && typeof args === "object" ? args : { visibility: undefined, mode: undefined };
   switch (asked) {
     case "change":
       return visibility === "public" ? `share ${agent} with everyone's Bots` : `change ${agent}`;
     case "delete":
       return `remove ${agent}`;
     case "set_delegation": {
-      const bot = botNamed(target);
-      return `change which agents ${bot || "a Bot"} works with`;
+      const bot = botNamed(target) || "a Bot";
+      return mode === "default" ? `put ${bot} back to how it works by default` : `change which agents ${bot} works with`;
     }
     default:
       return "change your agents";

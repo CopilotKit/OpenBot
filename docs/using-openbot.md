@@ -3182,6 +3182,10 @@ I added last week". The Bot shows the change on a card, before and after.
 - You can change or remove an agent you added; an admin can also change or remove one shared with
   everyone. Only an admin can share an agent with everyone.
 - An agent a Bot runs on alone stays until that Bot works with another one.
+- Once you choose whether a Bot hands work out, that choice is yours until you change it. Ask "Put
+  Scout back to how it works by default" to undo it: the Bot then works as one nobody set up does,
+  and its card shows **Default** beside how it works. It asks you first, like any change to a Bot's
+  agents. Changing only which agents it works with keeps a Bot that was never set on the default.
 - Adding an agent, and anything to do with its key, is never done in a conversation: a Bot never asks
   you for a key. Nor does it give a new address to an agent behind a key, since the address is
   checked with the key.
