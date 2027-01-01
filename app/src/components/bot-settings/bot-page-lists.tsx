@@ -54,9 +54,10 @@ import {
   conversationLevelFor,
   levelOf,
 } from "@/lib/bot-sharing/queries";
-import { conversationTitle } from "@/lib/channels/label";
+import { sidebarTitle } from "@/lib/channels/label";
 import { botConversationsInfiniteQueryOptions } from "@/lib/channels/queries";
 import { hasUnseenActivity } from "@/lib/channels/unread";
+import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
 import { finishAttributes } from "@/lib/finish";
 import { failureSaid } from "@/lib/load-failure";
 import {
@@ -711,9 +712,17 @@ function when(at: string): string {
  */
 export function BotConversations({ bot }: { bot: AgentProfile }) {
   const follow = useFollow();
-  const read = useInfiniteQuery(
-    botConversationsInfiniteQueryOptions(bot.id, CONVERSATION_PAGE),
-  );
+  // ONE SET FOR THE SIDEBAR, ITS SEARCH AND ACTIVITY: the sidebar's, where the server lists it.
+  const capabilities = useQuery(deploymentCapabilitiesQueryOptions());
+  const read = useInfiniteQuery({
+    ...botConversationsInfiniteQueryOptions(
+      bot.id,
+      CONVERSATION_PAGE,
+      capabilities.data?.subthreadSearch === true,
+    ),
+    // Which list to read is the server's word: asked once it has said.
+    enabled: capabilities.data !== undefined || capabilities.isError,
+  });
   if (read.isPending) return null;
   if (read.error)
     return (
@@ -774,7 +783,7 @@ export function BotConversations({ bot }: { bot: AgentProfile }) {
                 />
               </>
             }
-            title={conversationTitle(channel) || "New conversation"}
+            title={sidebarTitle(channel, bot.name)}
           />
         );
       })}
