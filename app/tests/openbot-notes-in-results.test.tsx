@@ -41,15 +41,15 @@ import {
 import { queryClient } from "@/query-client";
 import { CALLS as BOT_ADMIN_INSTRUCTIONS_CALLS } from "./bot-admin-instructions-cards.calls";
 import { BOT_FOLDERS_CALLS } from "./bot-folders-card.calls";
-import { perceivedText } from "./perceived-text";
 import { LICENCE_CALLS } from "./licence.calls";
+import { perceivedText } from "./perceived-text";
 import { CALLS as ADMIN_CALLS } from "./settings-tool-cards-admin.calls";
 import { CALLS as AGENTS_CALLS } from "./settings-tool-cards-agents.calls";
 import { CALLS as AUTHORING_CALLS } from "./settings-tool-cards-authoring.calls";
+import { CALLS as BOT_AUDIT_CALLS } from "./settings-tool-cards-bot-audit.calls";
 import { CALLS as BOT_ROUTINES_CALLS } from "./settings-tool-cards-bot-routines.calls";
 import { CALLS as BOT_SHARING_CALLS } from "./settings-tool-cards-bot-sharing.calls";
 import { CALLS as BOT_SPEND_CALLS } from "./settings-tool-cards-bot-spend.calls";
-import { CALLS as BOT_AUDIT_CALLS } from "./settings-tool-cards-bot-audit.calls";
 import { CALLS as BOT_USAGE_CALLS } from "./settings-tool-cards-bot-usage.calls";
 import { CALLS as BOTS_CALLS } from "./settings-tool-cards-bots.calls";
 import {
@@ -388,6 +388,27 @@ const MORE_ANSWERS: { tool: string; result: string }[] = [
   },
   // A shared conversation: a person added, the server's answer settings-tool-cards-shared-conversations.test.tsx draws.
   { tool: "manage_shared_conversation", result: ADDED_RESULT },
+  // The connectors directory searched by what a connector does: the answer find-connectors-card.test.tsx draws.
+  {
+    tool: "find_connectors",
+    result: read({
+      connectors: [
+        {
+          id: "directory:gmail",
+          name: "Gmail",
+          summary: "Google's email service.",
+          categories: ["Email"],
+          matchedAction: "GMAIL_SEND_EMAIL",
+          added: true,
+        },
+      ],
+      total: 1,
+      categories: ["Email"],
+      screens: [
+        { label: "Browse connectors", path: "/connections/browse/composio" },
+      ],
+    }),
+  },
   // The Bot rail read: the order arrange-my-bots-card.test.tsx draws, a Bot and a group of one.
   {
     tool: "arrange_my_bots",
