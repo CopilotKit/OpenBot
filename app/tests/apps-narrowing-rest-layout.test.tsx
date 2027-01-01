@@ -7,7 +7,7 @@ import { expectSettled } from "../../tests/support/settled-read";
 import { browserBuild } from "./browser-bundle";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
-import { styler } from "./page-style";
+import { style } from "./page-style";
 import { test } from "./renderer-crash";
 
 /**
@@ -102,8 +102,6 @@ const PREVIEW: Record<Kind, AppsLockDownPreview | number> = {
     apps: [{ id: "revops", name: "RevOps data", bots: 3 }],
   },
 };
-
-const style = styler({});
 
 /** Each dialog's name and its confirm button's. */
 const DIALOG: Record<Kind, { name: string; confirm: string }> = {

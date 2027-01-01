@@ -7,7 +7,7 @@ import { browserBuild } from "./browser-bundle";
 import { ownBrowsersAsked } from "./browser-engines";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
-import { styler } from "./page-style";
+import { style as styled } from "./page-style";
 import { test } from "./renderer-crash";
 
 /**
@@ -108,8 +108,6 @@ async function open(theme: Theme): Promise<Opened> {
   await styled(page);
   return { page, errors };
 }
-
-const styled = styler({});
 
 const railBots = (page: Page) =>
   page.evaluate(() =>

@@ -64,6 +64,7 @@ import {
   putInBox,
   sentUnderOf,
   takeBackDelivered,
+  watchForLateArrival,
 } from "@/components/channels/composer/kept-first-message";
 import { ModelPicker } from "@/components/channels/composer/model-picker";
 import { listenForPutBack } from "@/components/channels/composer/put-back";
@@ -1472,6 +1473,9 @@ export function ChannelChat({
    * again sends them from there and takes this copy off the screen. Cleared by the next turn.
    */
   const [unsentTurn, setUnsentTurn] = useState<string | null>(null);
+  // The same, for a look at the thread that outlives a render (`watchForLateArrival`).
+  const unsentTurnRef = useRef(unsentTurn);
+  unsentTurnRef.current = unsentTurn;
   /**
    * The id the next message sent from here goes under: Try again's, the id the message that never
    * reached the server first went under. Sent again under it, a copy the server did get after all
@@ -2017,11 +2021,38 @@ export function ChannelChat({
             if (unsent === null || !still()) return;
             if (unsent.said === "put back")
               setComposerOpenings((count) => count + 1);
-            if (turnsRef.current === 0) {
+            const said = turnsRef.current === 0;
+            if (said) {
               // Try again sends it under the id it first went under (`sendUnsentAgain`).
+              unsentTurnRef.current = unsent.id;
               setUnsentTurn(unsent.id);
               setRunError((shown) => shown ?? { message: NOT_SENT });
             }
+            /*
+             * One read said it never arrived, but a request that left just before its page went can
+             * land after that read: the thread is looked at again, for a while, and a message that
+             * shows is taken back out of the box and no longer said as not sent. Never once Try
+             * again sent it, nor once the box changed (`watchForLateArrival`).
+             */
+            const { putBack } = unsent;
+            if (!putBack) return;
+            void watchForLateArrival(
+              channel.id,
+              putBack,
+              readAgain,
+              () => still() && (!said || unsentTurnRef.current === putBack.id),
+            ).then((arrived) => {
+              if (!arrived || !still()) return;
+              if (said) {
+                unsentTurnRef.current = null;
+                setUnsentTurn(null);
+                setRunError((shown) =>
+                  shown?.message === NOT_SENT ? null : shown,
+                );
+              }
+              if (arrived.tookOut) setComposerOpenings((count) => count + 1);
+              pullHistoryRef.current?.();
+            });
           });
         }
       } finally {
