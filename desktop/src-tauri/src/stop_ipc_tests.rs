@@ -590,6 +590,81 @@ mod stop_ipc {
         );
     }
 
+    /// A move updates the earlier OpenBot first, with the native one running. The update's stop
+    /// stopped the native OpenBot and left the earlier one running, so the move then failed with
+    /// "OpenBot isn't running on this computer."
+    #[test]
+    fn updating_an_earlier_openbot_in_a_native_build_stops_only_that_one() {
+        if crate::test_support::isolated_process(
+            "tests::stop_ipc::updating_an_earlier_openbot_in_a_native_build_stops_only_that_one",
+        ) {
+            return;
+        }
+        let fixture = Fixture::new();
+        let shell = fixture.app.state::<Shell>();
+        let host = native_vnext::testing::host("embedded-postgres");
+        assert!(shell.native_host.set(Ok(Some(host))).is_ok());
+        // Native runs: its folder is the chosen one, and its folder access is on. The earlier
+        // OpenBot's containers are held for its update, as `DesktopSteps` holds them.
+        let native = fixture.root.join("native");
+        *shell.root.lock().unwrap() = None;
+        *shell.selected_root.lock().unwrap() = Some(native.clone());
+        *shell.host_access.lock().unwrap() = Some(
+            host_access::HostAccess::start(
+                "http://127.0.0.1:9",
+                "host-token",
+                engine::Address::new(engine::Engine::Docker, None),
+                "openbot-agent-computer:test",
+                Vec::new(),
+            )
+            .unwrap(),
+        );
+        #[cfg(any(
+            all(target_os = "macos", target_arch = "aarch64"),
+            all(target_os = "windows", target_arch = "x86_64")
+        ))]
+        let native_stops = native_computer_vm::guest_stops();
+
+        let compose = fixture.compose_barrier();
+        let handle = fixture.app.handle().clone();
+        let root = fixture.root.clone();
+        let stopping = std::thread::spawn(move || {
+            stop_for_upgrade(&handle.state::<Shell>(), &root).into_result()
+        });
+        let mut earlier_stopped = false;
+        wait_until(|| {
+            if let Ok((mut down, _)) = compose.accept() {
+                down.write_all(&[0]).unwrap();
+                earlier_stopped = true;
+            }
+            earlier_stopped || stopping.is_finished()
+        });
+        let stopped = stopping.join().unwrap();
+        let folder_access = shell.host_access.lock().unwrap().take();
+
+        assert_eq!(stopped, Ok(()));
+        assert!(
+            earlier_stopped,
+            "the earlier OpenBot was left running for its update"
+        );
+        assert_compose_down_ran_under(&fixture.root.join("commands.log"), &fixture.root);
+        assert!(shell.containers.lock().unwrap().is_none());
+        assert!(
+            folder_access.is_some(),
+            "updating the earlier OpenBot ended the native one's folder access"
+        );
+        assert_eq!(shell.selected_root.lock().unwrap().as_ref(), Some(&native));
+        #[cfg(any(
+            all(target_os = "macos", target_arch = "aarch64"),
+            all(target_os = "windows", target_arch = "x86_64")
+        ))]
+        assert_eq!(
+            native_computer_vm::guest_stops(),
+            native_stops,
+            "updating the earlier OpenBot stopped the native one"
+        );
+    }
+
     /// Settings' Change on the AI model row: OpenBot stops, the window goes to setup, and setup
     /// is told once to open at its AI screen. A Stop that failed tells it nothing: OpenBot may
     /// still be running, and setup shows the failure with Start, as after any failed Stop.
