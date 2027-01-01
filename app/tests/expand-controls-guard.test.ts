@@ -57,6 +57,11 @@ const PRESSED: Record<string, { test: string; finds: string }> = {
     test: "artifact-page-present-browser.test.ts",
     finds: '"Exit presentation"',
   },
+  // The computer panel's Expand computer, and a computer request card's View the computer.
+  "components/computer/redesign-computer.tsx": {
+    test: "computer-redesign-layout.test.tsx",
+    finds: '"Expand computer"',
+  },
   // The icons themselves, and the route that opens an artifact full screen, draw no control.
   "components/icons/index.tsx": { test: "", finds: "" },
   "components/artifacts/artifact-full-page.tsx": { test: "", finds: "" },
