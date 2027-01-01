@@ -1,9 +1,13 @@
 import type { Attachment } from "@copilotkit/react-core/v2";
+import { sessionStore } from "@openbot/shared/browser-storage";
 import {
   readSavedDraft,
+  readTabDraft,
+  type SavedDraft,
   savedDraftKey,
   toSavedStagedFile,
   writeSavedDraft,
+  writeTabDraft,
 } from "./saved-draft";
 import { keptByThePage } from "@/lib/page-memory";
 
@@ -91,36 +95,55 @@ export function putBackFirstMessage(
 /**
  * EVERY MESSAGE, NOT ONLY A NEW CONVERSATION'S FIRST, IS KEPT IN THIS BROWSER UNTIL THE SERVER HAS IT.
  *
- * FOUND IN THE END-TO-END RUN ON STAGING (1.5, builds 270 to 275, every run): a message sent from
- * Home into a Bot's main chat was drawn as sent, with "Thinking" under it, at once. The page sends it
- * only once the chat has joined its thread and read its history, a second or more later (`deliver`
- * waits for the join). The page was reloaded inside that second, and the message was gone: never
- * stored, the Bot never asked, the box empty. The same holds for every send a page makes as it
- * opens a conversation (Home, Start task, a new subthread's first message, @ Work with) and for a
- * message typed in a chat whose join is slow, and for a tab closed or a phone locked in that moment.
+ * A message is drawn as sent, with "Thinking" under it, the moment Send is pressed, and the box
+ * empties. The page sends it only once the conversation has joined its thread and read its history
+ * (`deliver` waits for the join), a second or more on a long conversation, and the run's request is
+ * then on its way. A page reloaded, closed or put away in that moment lost the message: never stored,
+ * the Bot never asked, the box empty. Found in the end-to-end run on staging, where a message sent as
+ * a conversation opened was gone after a reload a second later.
  *
- * So every message is kept here from the moment it is drawn (or handed to the conversation it opens)
- * until the run that answers it has started on the server (`forgetUnsent`). Opened again after a page
- * that never got that far, the conversation reads its thread, and only if the message is not in it
- * are its words put back in the message box, with the conversation saying it wasn't sent
- * (`putBackUnsent`), for the person to send. As Claude and ChatGPT keep a prompt that never went: it
- * is never lost, and never sent again by itself.
+ * So every message is kept here from the moment it is drawn until the run that answers it has started
+ * on the server (`forgetUnsent`). Opened again after a page that never got that far, the conversation
+ * reads its thread, and only if the message is not in it are its words put back in the message box,
+ * with the conversation saying it wasn't sent (`putBackUnsent`), for the person to send. It is never
+ * lost, and never sent again by itself.
+ *
+ * DECIDED BY THE MESSAGE'S ID, NEVER BY ITS WORDS. The server keeps the id the browser gives a
+ * person's message (checked on staging: the thread read returns the id the run sent), as the AI SDK
+ * keys a restored message by its id (ai-sdk.dev, troubleshooting/repeated-assistant-messages). Decided
+ * by its words, a short message ("ok", "yes", "continue") the thread already held, or held inside a
+ * longer one ("look"), was taken as delivered and lost on the reload it was kept for.
+ *
+ * KEPT IN THIS TAB ONLY (`sessionStorage`), which a reload keeps. Kept where every tab reads it, a
+ * second tab opening the conversation while the first was still joining found the copy and said the
+ * message wasn't sent, while it was on its way.
  */
 function unsentKey(channelId: string): string | undefined {
   return savedDraftKey(`unsent:${channelId}`);
 }
 
-/** Keep a message until the server has it. Replaces the one kept before: one turn goes at a time. */
+/** Where the id of the kept message is, beside it. */
+function unsentIdKey(channelId: string): string | undefined {
+  return savedDraftKey(`unsent-id:${channelId}`);
+}
+
+/**
+ * Keep a message until the server has it. Replaces the one kept before: one turn goes at a time.
+ * `messageId`: the id it is sent under; absent before it has one (handed to a conversation still
+ * opening), when no request has carried it yet.
+ */
 export function keepUnsent(
   channelId: string,
   text: string,
   attachments: readonly Attachment[] = [],
+  messageId?: string,
 ): void {
   sendingHere.add(channelId);
   const key = unsentKey(channelId);
-  if (!key) return;
+  const idKey = unsentIdKey(channelId);
+  if (!key || !idKey) return;
   const now = Date.now();
-  writeSavedDraft(key, {
+  writeTabDraft(key, {
     segments: text ? [{ type: "text", text }] : [],
     staged: attachments.flatMap((attachment) => {
       const file = toSavedStagedFile(attachment, now);
@@ -129,6 +152,23 @@ export function keepUnsent(
     heldFiles: 0,
     savedAt: now,
   });
+  try {
+    if (messageId) sessionStore().setItem(idKey, messageId);
+    else sessionStore().removeItem(idKey);
+  } catch {
+    /* Without storage the message is kept as long as the page. */
+  }
+}
+
+/** The id the kept message was sent under, if it got one. */
+function keptUnsentId(channelId: string): string | null {
+  const idKey = unsentIdKey(channelId);
+  if (!idKey) return null;
+  try {
+    return sessionStore().getItem(idKey);
+  } catch {
+    return null;
+  }
 }
 
 /** A kept message whose words this page handed back to the box, not yet said as not sent elsewhere. */
@@ -139,21 +179,28 @@ function handedBackKey(channelId: string): string | undefined {
 /** The server has the message (its run started), or it waits in the queue, which keeps it itself. */
 export function forgetUnsent(channelId: string): void {
   for (const key of [unsentKey(channelId), handedBackKey(channelId)])
-    if (key) writeSavedDraft(key, undefined);
+    if (key) writeTabDraft(key, undefined);
+  const idKey = unsentIdKey(channelId);
+  try {
+    if (idKey) sessionStore().removeItem(idKey);
+  } catch {
+    /* Nothing was kept. */
+  }
 }
 
 /**
  * The send failed and its words went back in the box, which keeps them. Kept a little longer as
  * handed back: a page gone before it could say so (reloaded while the run's request was on its way)
- * leaves the next one to say the message wasn't sent, if the words are still in the box.
+ * leaves the next one to say the message wasn't sent, if the words are still in the box. The id stays
+ * beside it: the request may have reached the server before the page went.
  */
 export function handBackUnsent(channelId: string): void {
   const key = unsentKey(channelId);
   const back = handedBackKey(channelId);
   if (!key || !back) return;
-  const kept = readSavedDraft(key);
-  writeSavedDraft(key, undefined);
-  writeSavedDraft(back, kept);
+  const kept = readTabDraft(key);
+  writeTabDraft(key, undefined);
+  writeTabDraft(back, kept);
 }
 
 /** The words a kept message carries. */
@@ -166,59 +213,76 @@ function wordsKept(kept: { segments: { type: string; text?: string }[] }) {
     .trim();
 }
 
+/** Whether the box's draft begins with `words`, as a send handed back puts them (ahead of the rest). */
+function boxBeginsWith(typed: SavedDraft | undefined, words: string) {
+  if (!typed || !words) return false;
+  const inBox = wordsKept(typed);
+  return (
+    inBox === words ||
+    inBox.startsWith(`${words} `) ||
+    inBox.startsWith(`${words}\n`)
+  );
+}
+
 /**
  * Settle a message an earlier page kept and never saw leave, once the conversation's thread has been
- * read. `said`: the words of the person's messages in the thread. A message whose words are there
- * reached the server, and the kept copy is let go. Otherwise its words go back in the conversation's
- * box, ahead of anything the person has typed there since. Answers "put back" when they were, so the
- * box reads them; "in the box" when they are there already (handed back by the page before); either
- * way the conversation says the message wasn't sent. Null when there is nothing to say.
+ * read. `inThread`: the ids of the messages in the thread. A message whose id is there reached the
+ * server, and the kept copy is let go. Otherwise its words go back in the conversation's box, ahead
+ * of anything the person has typed there since. Answers "put back" when they were, so the box reads
+ * them; "in the box" when the page before handed them back there already; either way the
+ * conversation says the message wasn't sent. Null when there is nothing to say. The kept copy is let
+ * go only once this is decided. `id` is the id it was sent under, for Try again to send it under
+ * again, so the server can tell a second copy of it.
  */
 export function putBackUnsent(
   channelId: string,
-  said: readonly string[],
-): "put back" | "in the box" | null {
+  inThread: ReadonlySet<string>,
+): { said: "put back" | "in the box"; id: string | null } | null {
   if (sendingHere.has(channelId)) return null;
   const key = unsentKey(channelId);
   const back = handedBackKey(channelId);
   const draftKey = draftKeyOf(channelId);
   if (!key || !back || !draftKey) return null;
-  const kept = readSavedDraft(key);
-  const handedBack = readSavedDraft(back);
-  writeSavedDraft(key, undefined);
-  writeSavedDraft(back, undefined);
+  const kept = readTabDraft(key);
+  const handedBack = readTabDraft(back);
   const message = kept ?? handedBack;
   if (!message) return null;
+  const id = keptUnsentId(channelId);
   const words = wordsKept(message);
-  if (
-    words &&
-    said.some((text) => text.trim() === words || text.includes(words))
-  )
-    return null;
-  if (!words && message.staged.length === 0) return null;
   const typed = readSavedDraft(draftKey);
-  // Already back in the box (a send refused, or a box that held a draft took them unsent).
-  if (typed && words && wordsKept(typed).includes(words)) return "in the box";
-  // Handed back, then taken out of the box by the person: theirs to drop, never brought back.
-  if (!kept) return null;
-  writeSavedDraft(
-    draftKey,
-    typed
-      ? {
-          ...typed,
-          // The unsent words first, then what was typed since, a line apart.
-          segments: [
-            ...kept.segments,
-            ...(typed.segments.length > 0
-              ? [{ type: "text" as const, text: "\n\n" }, ...typed.segments]
-              : []),
-          ],
-          staged: [...kept.staged, ...typed.staged],
-          savedAt: Date.now(),
-        }
-      : { ...kept, savedAt: Date.now() },
-  );
-  return "put back";
+  const decided: "put back" | "in the box" | null =
+    // The server has it: nothing to say. No id: it never had one, so no request ever carried it.
+    id !== null && inThread.has(id)
+      ? null
+      : !words && message.staged.length === 0
+        ? null
+        : kept
+          ? "put back"
+          : // Handed back: still at the start of the box, or taken out by the person, theirs to drop.
+            boxBeginsWith(typed, words)
+            ? "in the box"
+            : null;
+  if (decided === "put back" && kept)
+    writeSavedDraft(
+      draftKey,
+      typed
+        ? {
+            ...typed,
+            // The unsent words first, then what was typed since, a line apart.
+            segments: [
+              ...kept.segments,
+              ...(typed.segments.length > 0
+                ? [{ type: "text" as const, text: "\n\n" }, ...typed.segments]
+                : []),
+            ],
+            staged: [...kept.staged, ...typed.staged],
+            savedAt: Date.now(),
+          }
+        : { ...kept, savedAt: Date.now() },
+    );
+  // Decided, and the words are in the box if they are owed there: the kept copy goes now.
+  forgetUnsent(channelId);
+  return decided === null ? null : { said: decided, id };
 }
 
 /** For a test: forget which first messages this page is sending, as a new page would. */
