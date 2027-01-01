@@ -27,6 +27,7 @@ import {
   IconShieldCheck,
 } from "@/components/icons";
 import { WorkButton } from "@/components/licence/work-button";
+import { useSidePanel } from "@/components/redesign-shell/side-panel/side-panel";
 import { PausedRunAnswer } from "@/components/tasks-list/paused-run-answer";
 import { PlaceLink } from "@/components/tasks-list/place-link";
 import { Button } from "@/components/ui/button";
@@ -34,6 +35,7 @@ import type { TaskListEntry } from "@/lib/api/generated/model";
 import { answerPersonQuestionMutationOptions } from "@/lib/approvals";
 import { useItemConversations } from "@/lib/deployment/queries";
 import { inBackground } from "@/lib/in-background";
+import { isPlainClick } from "@/lib/link-clicks";
 import { failureSaid, loadFailure } from "@/lib/load-failure";
 import { stopIfNeedsCard } from "@/lib/plan/queries";
 import {
@@ -93,10 +95,14 @@ const INBOX = "/inbox" as const;
 export function TasksView({
   botId,
   botName,
+  chat = null,
 }: {
   botId: string;
   botName: string;
+  /** The conversation the panel was opened in: Inbox's Back returns to it. */
+  chat?: string | null;
 }) {
+  const panel = useSidePanel();
   const list = useQuery(tasksListQueryOptions());
   const { doneOpen } = usePlanTab(botId);
   const [said, setSaid] = useState("");
@@ -163,7 +169,16 @@ export function TasksView({
         {!list.isPending && !list.error && none ? (
           <GiveTaskRow bot={{ id: botId, name: botName }} />
         ) : null}
-        <Link className="plan-row" id={`${botId}-inbox`} to={INBOX}>
+        {/* Inbox takes the page, as the design's does; its Back returns here (`InboxOrigin`). */}
+        <Link
+          className="plan-row"
+          id={`${botId}-inbox`}
+          onClick={(event) => {
+            if (isPlainClick(event)) panel.close({ focus: false });
+          }}
+          search={chat ? { fromChat: chat, fromBot: botId } : {}}
+          to={INBOX}
+        >
           <IconInbox aria-hidden className="plan-row-icon" />
           <RowWords title="Inbox" />
           <IconChevronRight aria-hidden className="plan-row-end" />

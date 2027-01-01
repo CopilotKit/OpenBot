@@ -349,7 +349,9 @@ it, as if you had sent it there.
   again** for one that couldn't finish, **Review** for an approval and **Answer** for a question, which
   open under the row so you can answer there. A card asked in a conversation opens that conversation.
   **In progress** is what the Bot is working on, with **Stop**. **Done** is folded; open it to
-  **Reopen** a task. **Inbox**, under the list, has what waits on you from every Bot.
+  **Reopen** a task. **Inbox**, under the list, has what waits on you from every Bot. It takes the
+  page; its back arrow at the top left (or Escape) returns you to the conversation with the Bot's
+  Tasks open again, and what you were writing there is still in the box.
 - **Routines** lists the Bot's routines and goals, each with the one thing worth knowing first:
   waiting for your decision, running now, its conversation deleted, its last run that couldn't
   finish, completed, paused, or when it runs. **New routine** opens New routine for this Bot.
