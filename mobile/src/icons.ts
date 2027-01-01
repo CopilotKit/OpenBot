@@ -4,6 +4,8 @@
  * `@tabler/icons-react-native` itself.
  */
 export type { Icon as TablerIcon } from "@tabler/icons-react-native";
+// The sliders beside Chat with {Bot}, at the top of one Bot's subthreads: its settings (src/subthreads/bot-header.tsx).
+export { default as IconAdjustmentsHorizontal } from "@tabler/icons-react-native/IconAdjustmentsHorizontal";
 export { default as IconAlertCircle } from "@tabler/icons-react-native/IconAlertCircle";
 export { default as IconAlertTriangle } from "@tabler/icons-react-native/IconAlertTriangle";
 export { default as IconArchive } from "@tabler/icons-react-native/IconArchive";

@@ -2340,6 +2340,13 @@ colour at the row's end: a shield when a Bot needs your approval, a speech bubbl
 title turns heavier only while there is something you haven't read. With two or more pins, each pinned row has a grip
 at its start. On an iPad, the subthread open beside the list is filled in its Bot's colour.
 
+**One Bot's subthreads.** The Subthreads tab's title says whose subthreads it shows: **All Bots**, or a Bot's name.
+Tap it for **Show subthreads from**: All Bots, then your Bots in your own order (the Bots tab's), with a tick on the
+one shown. Pick one to see only its subthreads; pick **All Bots** to see everyone's again. Choosing changes nothing
+about a Bot or its subthreads. One Bot's list starts with **Chat with** the Bot, which opens your chat with it, a
+sliders button for its settings, and **New subthread**, which starts one with that Bot. If the Bot goes away (you hid
+it, or it was deleted or is no longer shared with you), the list shows All Bots again.
+
 **Inbox** is where your Bots bring you work, in three tabs: **For review** (what can't wait under **Now**, the rest
 under **Today**, and what you saved under **Later**), **In progress**, and **Done today**, with **Done before today**
 and **Dismissed** going back as far as you like, a page at a time. Tap **Review** or **Answer**, or swipe a row right,
