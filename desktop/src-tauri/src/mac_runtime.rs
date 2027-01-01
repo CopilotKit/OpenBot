@@ -8,7 +8,8 @@ use openbot_desktop_lib::onepassword::helper::{at_least, macos_version};
 
 const MINIMUM: &str = include_str!("../native-runtime-macos-minimum.txt");
 
-pub(crate) const NEEDS_NEWER: &str = "This version of OpenBot needs macOS 15 or later on this Mac. \
+pub(crate) const NEEDS_NEWER: &str =
+    "This version of OpenBot needs macOS 15 or later on this Mac. \
      Update macOS in System Settings, then open OpenBot again.";
 
 /// Whether this Mac is older than the runtime needs. False when its version can't be read, and on

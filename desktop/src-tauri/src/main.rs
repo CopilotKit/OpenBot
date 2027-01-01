@@ -21318,7 +21318,8 @@ mod update_download_fallback_tests {
     stopped: the next try, or an update, can begin at once.
     */
     #[test]
-    fn the_earlier_version_comes_from_the_regular_apps_feed_and_a_failed_download_changes_nothing() {
+    fn the_earlier_version_comes_from_the_regular_apps_feed_and_a_failed_download_changes_nothing()
+    {
         for archive in ["genuine", "changed", "missing"] {
             let base = Arc::new(Mutex::new(String::new()));
             let at = base.clone();

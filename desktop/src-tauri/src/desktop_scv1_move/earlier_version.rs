@@ -37,8 +37,7 @@ pub(super) fn ready(
     look: impl FnOnce(&Path) -> bool,
 ) -> Result<Moving, Problem> {
     let guard = Moving::start_on(flag)?;
-    let scv1 =
-        to_go_back_to(candidates, folder).ok_or_else(|| Problem::refusal(NONE_TO_USE))?;
+    let scv1 = to_go_back_to(candidates, folder).ok_or_else(|| Problem::refusal(NONE_TO_USE))?;
     let export_left = look(&scv1);
     end_wait(folder, &scv1);
     let put_back = put_back_at_launch(folder, &scv1, here, export_left);
