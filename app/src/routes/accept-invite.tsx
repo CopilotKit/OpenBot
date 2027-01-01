@@ -9,7 +9,7 @@ import {
 } from "@/components/onboarding/first-visit";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { type HostedInvitation, hostedSignInAddress } from "@/lib/auth/hosted";
-import { authProvidersQueryOptions } from "@/lib/auth/queries";
+import { authProvidersQueryOptions, signedInUser } from "@/lib/auth/queries";
 import { useGateRedesign } from "@/lib/deployment/gate-redesign";
 import { appConfig } from "@/lib/generated/application-config";
 import { searchTextEntry } from "@/lib/search-text";
@@ -42,10 +42,15 @@ export const Route = createFileRoute("/accept-invite")({
   }),
   beforeLoad: async ({ context }) => {
     // Loaded first, like the sign-in screen, so the page paints with its answer. A failure is the
-    // page's to say, not the router's.
-    await context.queryClient
-      .ensureQueryData(authProvidersQueryOptions())
-      .catch(() => undefined);
+    // page's to say, not the router's. Whether somebody is signed in already is asked beside it: the
+    // page tells them where their invitations are, not to sign in. Not knowing reads as signed out.
+    const [, user] = await Promise.all([
+      context.queryClient
+        .ensureQueryData(authProvidersQueryOptions())
+        .catch(() => undefined),
+      signedInUser(context.queryClient).catch(() => null),
+    ]);
+    return { signedIn: user !== null };
   },
   component: AcceptInviteScreen,
 });
@@ -90,6 +95,7 @@ function invitationFrom(
 
 function AcceptInviteScreen() {
   const carried = invitationFrom(Route.useSearch());
+  const { signedIn } = Route.useRouteContext();
   const signIn = useQuery(authProvidersQueryOptions());
   const hosted = signIn.data?.hosted === true;
   /*
@@ -132,6 +138,34 @@ function AcceptInviteScreen() {
         >
           {signIn.isFetching ? "Trying again…" : "Try again"}
         </Button>
+      </AcceptInviteFrame>
+    );
+
+  /*
+   * Signed in already: they need no sign-in, so the page says what happened and sends them to
+   * Invitations, where every invitation to them waits to be accepted.
+   */
+  if (signedIn)
+    return (
+      <AcceptInviteFrame
+        title="Couldn't open the invitation"
+        description={
+          carried === null
+            ? "This link is missing part of the invitation. Any invitation to you is waiting in Invitations."
+            : "This link can't open the invitation here. Any invitation to you is waiting in Invitations."
+        }
+      >
+        <Link
+          className={cn(
+            buttonVariants({ size: "lg", variant: "outline" }),
+            "h-10 w-full tracking-tight",
+          )}
+          data-first-next=""
+          data-slot="button"
+          to="/invitations"
+        >
+          Open Invitations
+        </Link>
       </AcceptInviteFrame>
     );
 

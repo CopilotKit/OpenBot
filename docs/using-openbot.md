@@ -1913,7 +1913,9 @@ Choose it (in the new design, **Your invitations** in your organization's settin
 **Accept** or **Decline**. On OpenBot Cloud, Accept also works when you already had an account
 before you were invited: it checks you're signed in, adds you to the organization and opens it.
 Elsewhere you keep working where you are, and the invitation then offers the switch. You can also
-accept from the invitation's email.
+accept from the invitation's email. If you're signed in already and the email's link can't open the
+invitation (part of the link is missing, say), the page says so and **Open Invitations** takes you
+to your invitations, where you accept it.
 
 ## Report a bug
 

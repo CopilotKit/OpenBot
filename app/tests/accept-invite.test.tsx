@@ -20,6 +20,10 @@ import {
 import { cleanup, render, waitFor } from "@testing-library/react";
 import { getGetDeploymentResponseMock } from "@/lib/api/generated/organization-settings/organization-settings.msw";
 import { GetDeploymentResponse } from "@/lib/api/generated/organization-settings/organization-settings.zod";
+import { getListOrganizationsResponseMock } from "@/lib/api/generated/organizations/organizations.msw";
+import { ListOrganizationsResponse } from "@/lib/api/generated/organizations/organizations.zod";
+import { getGetPersonResponseMock } from "@/lib/api/generated/people/people.msw";
+import { GetPersonResponse } from "@/lib/api/generated/people/people.zod";
 import { parseSearchText } from "@/lib/search-text";
 import { queryClient } from "@/query-client";
 import type { RouterContext } from "@/router-context";
@@ -43,10 +47,22 @@ let deployment: Record<string, unknown>;
 const NativeResponse = globalThis.Response;
 let openbot: ReturnType<typeof Bun.serve>;
 
+/** Whether the OpenBot answers as somebody signed in already (their organizations and themselves). */
+let signedIn = false;
+const ORGANIZATIONS = ListOrganizationsResponse.parse(
+  getListOrganizationsResponseMock(),
+);
+
 function answer(request: Request): Response {
   const path = new URL(request.url).pathname;
   if (/^\/api\/v2\/organizations\/[^/]+\/deployment$/.test(path))
     return NativeResponse.json(GetDeploymentResponse.parse(deployment));
+  if (signedIn && path === "/api/v2/people/me/organizations")
+    return NativeResponse.json(ORGANIZATIONS);
+  if (signedIn && /^\/api\/v2\/organizations\/[^/]+\/people\/me$/.test(path))
+    return NativeResponse.json(
+      GetPersonResponse.parse(getGetPersonResponseMock()),
+    );
   return new NativeResponse(
     JSON.stringify({
       status: 401,
@@ -78,6 +94,7 @@ beforeEach(() => {
     ssoConfigured: false,
     ssoRequired: false,
   };
+  signedIn = false;
   queryClient.clear();
   globalThis.fetch = pageFetch();
 });
@@ -242,6 +259,33 @@ test("with no ticket the page says so and offers a way into OpenBot, and goes no
   await settleReactWork();
   expect(new URL(window.location.href).pathname).toBe("/accept-invite");
 });
+
+/*
+ * Regression: somebody already signed in who couldn't open an invitation was told to sign in. They
+ * are told what happened and sent to Invitations, where every invitation to them waits.
+ */
+for (const [why, start, hostedSignIn] of [
+  [
+    "a link missing part of the invitation",
+    "/accept-invite?organization=O",
+    true,
+  ],
+  [
+    "an OpenBot that doesn't use the hosted sign-in",
+    "/accept-invite?ticket=T&organization=O",
+    false,
+  ],
+] as const)
+  test(`signed in already, ${why} sends them to Invitations, never to sign in`, async () => {
+    signedIn = true;
+    deployment = { ...deployment, hostedSignIn };
+    const view = openApp(start);
+    const way = await view.findByRole("link", { name: "Open Invitations" });
+    expect(way.getAttribute("href")).toBe("/invitations");
+    expect(view.queryByText(/sign in/i)).toBeNull();
+    await settleReactWork();
+    expect(new URL(window.location.href).pathname).toBe("/accept-invite");
+  });
 
 test("an OpenBot that doesn't sign in through the hosted sign-in keeps the ticket to itself", async () => {
   deployment = { ...deployment, hostedSignIn: false };
