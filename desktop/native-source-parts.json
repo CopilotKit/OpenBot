@@ -1,0 +1,16 @@
+{
+  "upstream": {
+    "aarch64-apple-darwin": {
+      "openbot/bin/rustfs": {
+        "project": "rustfs/rustfs",
+        "tag": "1.0.7",
+        "commit": "03c8a1733d57a6ffc3095f63f765d396f5d04a3a",
+        "asset": "rustfs-macos-aarch64-v1.0.7.zip",
+        "url": "https://github.com/rustfs/rustfs/releases/download/1.0.7/rustfs-macos-aarch64-v1.0.7.zip",
+        "asset_sha256": "4b8c7cf06c9b1c640bf48efdb92f0ab6857cac2836f591f3642c81d2d2f0813f",
+        "member": "rustfs",
+        "sha256": "05646b53bc37cc8d0c418158859cfd42a12cfbc2f2bf0588edc1612c506094ef"
+      }
+    }
+  }
+}

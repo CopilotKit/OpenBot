@@ -1,3 +1,16 @@
+import { invoke } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
+import {
+  type ReactNode,
+  type SyntheticEvent,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
+import { BusinessBooker } from "./BusinessBooker";
+import { cloudAddress, cloudHost, cloudWebAddress } from "./CloudSignIn";
+import { ExternalLink } from "./ExternalLink";
 import {
   type Icon,
   IconBell,
@@ -15,25 +28,16 @@ import {
   IconTarget,
   IconUser,
 } from "./icons";
-import { invoke } from "@tauri-apps/api/core";
-import { listen } from "@tauri-apps/api/event";
 import {
-  type ReactNode,
-  type SyntheticEvent,
-  useCallback,
-  useEffect,
-  useRef,
-  useState,
-} from "react";
-import { BusinessBooker } from "./BusinessBooker";
-import { cloudAddress, cloudHost, cloudWebAddress } from "./CloudSignIn";
-import { ExternalLink } from "./ExternalLink";
-import {
+  GiveUpMove,
   MoveConfirm,
   moveEnded,
   moveWaitingNow,
+  NEVER_REACHED,
   NO_MOVE_WAITING,
+  type SkillsLeft,
   type ToConfirm,
+  WAY_BACK,
 } from "./MoveConfirm";
 import { asProblem, InlineFailure, type Problem } from "./Problem";
 import {
@@ -103,6 +107,8 @@ export type MovePreview = {
    * null: it couldn't be counted. Absent from an older shell: not said.
    */
   staysBehind?: string[] | null;
+  /** What of skills the move leaves. Null or absent (an older shell): not said. */
+  skillsLeft?: SkillsLeft | null;
 };
 
 /** What a finished move answers (`move_to_cloud`). */
@@ -275,6 +281,41 @@ export const CARRIED_DONE_HEADING = "These connectors stayed connected";
 /** What that means for the person's Bots. */
 export const CARRIED_DONE_SAID =
   "Your Bots can use them in OpenBot Cloud as before.";
+
+/** What of skills doesn't move, said before the move and above the button that removes. */
+export const SKILLS_NOT_MOVED =
+  "Your Bots' own skills move; skills they learned don't, nor suggestions waiting for review or the record they were learned from.";
+
+/** After `SKILLS_NOT_MOVED`, when the removal deletes the earlier OpenBot's backend. */
+export const SKILLS_DELETED =
+  "They're deleted when your earlier OpenBot is removed.";
+
+/** After `SKILLS_NOT_MOVED`, when the earlier OpenBot's backend stays. */
+export const SKILLS_STAY = "They stay in your earlier OpenBot.";
+
+/** Said when files are kept with skills that don't belong to a Bot, and Bot Admin is off. */
+export const SKILL_FILES_STAY =
+  "Files kept with skills that don't belong to a Bot stay behind; the skills themselves move.";
+
+/** The lines for what of skills the move leaves, in order; none when it isn't known. */
+export function skillsLeftSaid(left: SkillsLeft | null | undefined): string[] {
+  if (!left) return [];
+  return [
+    SKILLS_NOT_MOVED,
+    left.sourceRemoved ? SKILLS_DELETED : SKILLS_STAY,
+    ...(left.filesStay ? [SKILL_FILES_STAY] : []),
+  ];
+}
+
+/**
+ * Said after the reason, when finishing the move kept the earlier OpenBot after the routines went
+ * (`Finished::Kept`): what stays, that its routines are off, and where it is removed from
+ * (Settings' Remove earlier OpenBot).
+ */
+export const KEPT_AFTER_MOVE = [
+  "Your earlier OpenBot stays stopped on this computer, with its conversations and saved keys. Its routines are off.",
+  "Before you remove it, open your important files in OpenBot Cloud and check that each one is complete. Then choose Remove earlier OpenBot in Settings > Computer > Earlier OpenBot on this computer.",
+] as const;
 
 /** Said when a move stopped: the one thing the person needs to know first. */
 export const NOTHING_WAS_REMOVED = "Nothing was removed from this computer.";
@@ -466,7 +507,7 @@ type Screen =
   | { at: "where"; destinations: MoveDestination[] }
   | { at: "failed"; problem: Problem }
   /** The move was cut off before it finished, and its record holds it (`move_waiting_now`). */
-  | { at: "waiting" }
+  | { at: "waiting"; waiting: ToConfirm }
   | { at: "done"; moved: Moved };
 
 /**
@@ -651,7 +692,7 @@ export function MoveToCloud({
       const waiting = await moveWaitingNow({ cloud: true }).catch(() => null);
       if (!alive.current) return;
       if (waiting) {
-        setScreen({ at: "waiting" });
+        setScreen({ at: "waiting", waiting });
         return;
       }
       setScreen({ at: "failed", problem });
@@ -697,7 +738,8 @@ export function MoveToCloud({
       <Sheet>
         <h1>Moving to OpenBot Cloud</h1>
         <p className="lede">
-          Keep OpenBot open while it moves. This can take a few minutes.
+          Keep OpenBot open while it moves. This can take a few minutes. OpenBot
+          can't be used until the move is done.
         </p>
         <SetupProgress steps={stageRows(stages)} label="Move progress" />
         {/* Pinned, so Cancel shows in the smallest window while the rows scroll above it. */}
@@ -736,7 +778,8 @@ export function MoveToCloud({
   const ended = (problem: Problem) => {
     if (alive.current) setScreen({ at: "failed", problem });
   };
-  if (screen.at === "waiting") return <WaitingToFinish onEnded={ended} />;
+  if (screen.at === "waiting")
+    return <WaitingToFinish waiting={screen.waiting} onEnded={ended} />;
   if (screen.at === "failed") {
     const { problem } = screen;
     return (
@@ -1048,6 +1091,7 @@ function Confirm({
   const lines = preview ? countLines(preview.counts) : [];
   const carried = preview?.carried ?? [];
   const staysBehind = preview?.staysBehind;
+  const skillsSaid = skillsLeftSaid(preview?.skillsLeft);
   return (
     <Sheet>
       <h1>Move to OpenBot Cloud</h1>
@@ -1113,6 +1157,16 @@ function Confirm({
                 )}
               </section>
             )}
+          {skillsSaid.length > 0 && (
+            <section
+              className="local-alert needs move-skills-notice"
+              aria-label="What of skills doesn't move"
+            >
+              {skillsSaid.map((line) => (
+                <p key={line}>{line}</p>
+              ))}
+            </section>
+          )}
           {preview.modelKeysAvailable ? (
             <label className="move-key">
               <input
@@ -1296,6 +1350,16 @@ export function DoneOnceConfirmed({
               notes: [...now.notes, ...finished.notes],
               leftBehind: finished.leftBehind,
             }));
+          } else if (finished.notes.length > 0) {
+            // Kept after the routines went (`Finished::Kept`): the move is done, nothing removed.
+            setMoved((now) => ({
+              ...now,
+              toConfirm: null,
+              notes: [...finished.notes, ...KEPT_AFTER_MOVE, ...now.notes],
+              leftBehind: [],
+              removedBytes: null,
+              diskGainedBytes: null,
+            }));
           } else onEnded({ said: NO_MOVE_WAITING });
         },
         async (error) => {
@@ -1306,7 +1370,13 @@ export function DoneOnceConfirmed({
       );
     };
     return (
-      <MoveConfirm toConfirm={asked} onConfirmed={finish} problem={problem} />
+      <MoveConfirm
+        toConfirm={asked}
+        onConfirmed={finish}
+        problem={problem}
+        beforeRemove={asked.quarantine === "some" ? NEVER_REACHED : null}
+        aboveButton={skillsLeftSaid(asked.skillsLeft)}
+      />
     );
   }
   return <Done moved={moved} />;
@@ -1317,10 +1387,18 @@ export function DoneOnceConfirmed({
  * stopped until it does. Finish asks OpenBot Cloud again (`move_finish`), signing in first if the
  * app has no sign-in there; the person confirms first where the move needs them to. Only a removal
  * (`removed`) finishes it; a finish that ended the move otherwise goes to `onEnded`, with no Finish.
+ * Where the check got no answer, the person can give the move up instead (`GiveUpMove`).
  */
-function WaitingToFinish({ onEnded }: { onEnded: (problem: Problem) => void }) {
+function WaitingToFinish({
+  waiting: opened,
+  onEnded,
+}: {
+  waiting: ToConfirm;
+  onEnded: (problem: Problem) => void;
+}) {
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<Problem | null>(null);
+  const [waiting, setWaiting] = useState(opened);
   const [toConfirm, setToConfirm] = useState<ToConfirm | null>(null);
   const [finished, setFinished] = useState<string[] | null>(null);
   const finish = () => {
@@ -1331,14 +1409,23 @@ function WaitingToFinish({ onEnded }: { onEnded: (problem: Problem) => void }) {
         setBusy(false);
         if (done.toConfirm) setToConfirm(done.toConfirm);
         else if (done.removed) setFinished([...done.notes, ...done.leftBehind]);
+        // Kept after the routines went (`Finished::Kept`): the move is done, nothing removed.
+        else if (done.notes.length > 0)
+          setFinished([...done.notes, ...KEPT_AFTER_MOVE]);
         else onEnded({ said: NO_MOVE_WAITING });
       },
       async (error) => {
         const failed = asProblem(error);
-        const over = await moveEnded({ cloud: true });
+        // Read again: a check that got no answer may offer the way back now (`wayBack`).
+        const now = await moveWaitingNow({ cloud: true }).catch(() => waiting);
         setBusy(false);
-        if (over) onEnded(failed);
-        else setProblem(failed);
+        if (now === null) {
+          onEnded(failed);
+          return;
+        }
+        setWaiting(now);
+        setToConfirm((shown) => shown && now);
+        setProblem(failed);
       },
     );
   };
@@ -1374,6 +1461,8 @@ function WaitingToFinish({ onEnded }: { onEnded: (problem: Problem) => void }) {
         toConfirm={toConfirm}
         problem={problem}
         onConfirmed={finish}
+        beforeRemove={toConfirm.quarantine === "some" ? NEVER_REACHED : null}
+        aboveButton={skillsLeftSaid(toConfirm.skillsLeft)}
       />
     );
   return (
@@ -1386,7 +1475,16 @@ function WaitingToFinish({ onEnded }: { onEnded: (problem: Problem) => void }) {
       </p>
       <StepFooter>
         {problem && <InlineFailure problem={problem} />}
+        {waiting.wayBack && <p className="caution">{WAY_BACK}</p>}
+        {waiting.noWayBack && <p className="caution">{waiting.noWayBack}</p>}
         <div className="row">
+          {waiting.wayBack && (
+            <GiveUpMove
+              moveKey={waiting.key}
+              disabled={busy}
+              onProblem={setProblem}
+            />
+          )}
           <button type="button" disabled={busy} onClick={finish}>
             Finish the move
           </button>
@@ -1414,11 +1512,13 @@ export function MoveNotices({ said }: { said: string[] }) {
 function Done({ moved }: { moved: Moved }) {
   const [opening, setOpening] = useState<string | null>(null);
   const [problem, setProblem] = useState<Problem | null>(null);
-  const open = async (path: string) => {
+  // `pressed` for one app's Reconnect: its page in OpenBot Cloud goes on with the press once,
+  // rather than asking for it a second time (`open_moved_cloud`).
+  const open = async (path: string, pressed = false) => {
     setOpening(path);
     setProblem(null);
     try {
-      await invoke("open_moved_cloud", { path });
+      await invoke("open_moved_cloud", { path, pressed });
     } catch (error) {
       setProblem(asProblem(error));
       setOpening(null);
@@ -1491,7 +1591,7 @@ function Done({ moved }: { moved: Moved }) {
                   className="quiet move-app-action"
                   aria-label={`Reconnect ${app.appName}${app.accountLabel ? `, ${app.accountLabel}` : ""}`}
                   disabled={opening !== null}
-                  onClick={() => void open(reconnectPage(app))}
+                  onClick={() => void open(reconnectPage(app), true)}
                 >
                   Reconnect
                 </button>

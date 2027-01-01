@@ -273,6 +273,12 @@ export const ALLOWED: Allowed[] = [
     why: "the phone's OAuth sign-in: the discovery document, the code's exchange, the refresh token's rotation and revocation at sign-out",
   },
   {
+    file: "mobile/src/server-address.ts",
+    what: "fetch()",
+    rule: "before-sign-in",
+    why: "whether the address a person typed is an OpenBot this app can sign in to, asked of that address with no credential before the app talks to it, so the generated client, which is bound to the OpenBot in use, can't ask it",
+  },
+  {
     file: "mobile/src/oauth.ts",
     what: "/.well-known/oauth-authorization-server/api/auth",
     rule: "before-sign-in",
@@ -423,6 +429,12 @@ export const ALLOWED: Allowed[] = [
     what: "/api/capabilities",
     rule: "before-sign-in",
     why: "whether a deployment this app manages is already running, and the Recorder host's ping, asked with no credential",
+  },
+  {
+    file: "desktop/src-tauri/src/desktop_move.rs",
+    what: "/api/capabilities",
+    rule: "before-sign-in",
+    why: "whether the earlier OpenBot's server on this computer answers again after the move started it with its routines off, asked with no credential",
   },
   {
     file: "desktop/src-tauri/src/stack.rs",
@@ -664,6 +676,12 @@ export const ALLOWED: Allowed[] = [
     what: /^\/(api\/?|\.well-known\/)$/,
     rule: "transport",
     why: "the relay that carries the window's requests to the OpenBot it is connected to: the starts of the paths it signs in, naming no address of its own",
+  },
+  {
+    file: "desktop/src-tauri/src/connected/relay.rs",
+    what: /^\/api\/v2\/(people\/me\/organizations|organizations\/\{organization\}\/people\/me)$/,
+    rule: "hand-built-v2",
+    why: "who pressed Reconnect on the move's last screen (getPerson, in the window's organization or the person's own), asked by the relay's entry so the press's mark names them, from Rust, which has no generated client",
   },
   // Path tables the server registers today's routes from.
   ...["shared/bot-browser.ts", "shared/openbot-browser.ts"].map(

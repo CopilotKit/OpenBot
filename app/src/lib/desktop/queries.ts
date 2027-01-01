@@ -171,7 +171,51 @@ export const desktopKeys = {
   intelligence: ["desktop", "intelligence"] as const,
   appUpdate: ["desktop", "app-update"] as const,
   licence: ["desktop", "licence"] as const,
+  earlier: ["desktop", "earlier-openbot"] as const,
 };
+
+/**
+ * The earlier OpenBot kept on this computer after its move to OpenBot Cloud, as the desktop app says
+ * it (`earlier_openbot`): what it is, the warning before Open, the question before Remove, and
+ * whether the app is stopping it (`stopping`) or couldn't (`problem`). `openable` false: only what a
+ * Remove kept, or a machine with no record of it, is left, and nothing of it opens. A desktop app
+ * from before it sends none, and offers Open.
+ */
+export type EarlierOpenBot = {
+  said: string;
+  warning: string;
+  question: string;
+  stopping: boolean;
+  problem: string | null;
+  openable?: boolean;
+};
+
+/** How often the earlier OpenBot is read again while the desktop app stops it. */
+const EARLIER_STOPPING_EVERY_MS = 1_000;
+
+/**
+ * The earlier OpenBot kept on this computer, or null: none kept, or a desktop app from before the
+ * question. Read again each second while it is being stopped.
+ */
+export function earlierOpenBotQueryOptions() {
+  return queryOptions({
+    queryKey: desktopKeys.earlier,
+    queryFn: async (): Promise<EarlierOpenBot | null> => {
+      try {
+        return (
+          (await invokeDesktop<EarlierOpenBot | null>("earlier_openbot")) ??
+          null
+        );
+      } catch (refusal) {
+        if (unknownDesktopCommand(refusal)) return null;
+        throw refusal;
+      }
+    },
+    retry: false,
+    refetchInterval: (query) =>
+      query.state.data?.stopping ? EARLIER_STOPPING_EVERY_MS : false,
+  });
+}
 
 /**
  * The free license of the backend OpenBot Desktop runs on this computer, as the desktop app's last

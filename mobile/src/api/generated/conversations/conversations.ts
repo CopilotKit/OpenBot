@@ -25,6 +25,7 @@ import type {
   ConversationPresencePage,
   ConversationResponse,
   ConversationRunResponse,
+  ConversationRunStatus,
   ConversationThread,
   ConversationThreadStatus,
   ConversationWaitPage,
@@ -33,6 +34,7 @@ import type {
   CreatedConversation,
   DecideConversationApprovalRequest,
   DeleteConversationParams,
+  GetConversationRunStatusParams,
   ListConversationFilesParams,
   ListConversationMembersParams,
   ListConversationMessagesParams,
@@ -133,6 +135,45 @@ export const createConversationJoinToken = async (
         createConversationJoinTokenRequest,
         options?.headers,
       ),
+    },
+  );
+};
+
+export const getGetConversationRunStatusUrl = (
+  organizationId: string,
+  conversationId: string,
+  params?: GetConversationRunStatusParams,
+) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? "null" : String(value));
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0
+    ? `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/conversations/${encodeURIComponent(String(conversationId))}/run-status?${stringifiedParams}`
+    : `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/conversations/${encodeURIComponent(String(conversationId))}/run-status`;
+};
+
+/**
+ * Say whether a Bot's run is going in the conversation now, and how its last run ended, as createConversationJoinToken says them, without making a join token. A conversation no Bot has run in yet answers runId null and lastRun null. In a shared conversation, botId names the Bot whose thread to look at; without it a shared conversation answers CONVERSATION_NOT_JOINABLE, as a group does. Only a person in the conversation may ask, about the thread they see there.
+ * @summary See whether a Bot is working in a conversation
+ */
+export const getConversationRunStatus = async (
+  organizationId: string,
+  conversationId: string,
+  params?: GetConversationRunStatusParams,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<ConversationRunStatus> => {
+  return apiRequest<ConversationRunStatus>(
+    getGetConversationRunStatusUrl(organizationId, conversationId, params),
+    {
+      ...options,
+      method: "GET",
     },
   );
 };
@@ -882,7 +923,7 @@ export const getSendConversationMessageUrl = (
 };
 
 /**
- * Send the caller's message and have the server run the Bots that answer it, with no window left open. In a group conversation every Bot answers in turn, or only the ones the message names, or the one given as botId. A group conversation keeps this whether or not shared conversations are offered. In a shared conversation only the Bots the message names answer, in botIds or with @ in its text, each when it is free, side by side; a message that names none is for the people in it, and no Bot answers it. In any other conversation botId says which of its Bots answers. The message's id is the caller's own, so the same id sent again is the same message, not a second one. Where getDeployment says attachmentsSentWithMessage, the files the caller holds for their next message in the conversation (uploadConversationAttachment, or an upload in parts, sent with no uploadGroup) go with this message to every Bot that answers it, up to 8, in the order they were uploaded. A file sent with an uploadGroup belongs to the message that group names and stays held.
+ * Send the caller's message and have the server run the Bots that answer it, with no window left open. In a group conversation every Bot answers in turn, or only the ones the message names, or the one given as botId. A group conversation keeps this whether or not shared conversations are offered. In a shared conversation only the Bots the message names answer, in botIds or with @ in its text, each when it is free, side by side. A message that names none is for the people in it, and no Bot answers it, unless the caller is the only person in the conversation and it has one Bot: then that Bot answers. In any other conversation botId says which of its Bots answers. The message's id is the caller's own, so the same id sent again is the same message, not a second one. Where getDeployment says attachmentsSentWithMessage, the files the caller holds for their next message in the conversation (uploadConversationAttachment, or an upload in parts, sent with no uploadGroup) go with this message to every Bot that answers it, up to 8, in the order they were uploaded. A file sent with an uploadGroup belongs to the message that group names and stays held.
  * @summary Send a message for the server to answer
  */
 export const sendConversationMessage = async (

@@ -192,7 +192,7 @@ export const StopComputerResponse = zod.object({
 });
 
 /**
- * Delete one computer's browser profile, and every sign-in with it, and record it on the audit trail. The computer is named by whose it is, person:<id> or bot:<id>; botId names one Bot's seat on a shared computer. A computer that is not one of the organization's is not found. Only an administrator of the organization may do this.
+ * Delete one computer's browser profile, and every sign-in with it, and record it on the audit trail. Its files stay. The computer is named by whose it is, person:<id> or bot:<id>; botId names one Bot's seat on a shared computer. A computer that is not one of the organization's is not found. Only an administrator of the organization may do this.
  * @summary Reset a computer
  */
 export const resetComputerPathOrganizationIdMin = 1;
@@ -535,7 +535,7 @@ export const GetWorkspaceSnapshotsResponse = zod.object({
 });
 
 /**
- * Return when OpenBot removes the computer this Bot runs on for the caller because no Bot has used it. Where removeUnusedAfterDays is set, a computer that is off and that no Bot has used for that many days has its files, browser sign-ins and saved copies removed, and the next Bot that needs it starts on a fresh computer. A running computer is never removed. removeUnusedAfterDays null means this OpenBot never removes unused computers. computer names another person's computer the Bot runs on (person:<id> or bot:<id>), which only an administrator of the organization may read. Reading it never starts the computer.
+ * Return when OpenBot removes the computer this Bot runs on for the caller because no Bot has used it. Where removeUnusedAfterDays is set, a computer that is off and that no Bot has used for that many days has its files, browser sign-ins and saved copies removed, and the next Bot that needs it starts on a fresh computer. A running computer is never removed. removeUnusedAfterDays null means this OpenBot never removes unused computers. Saved copies left without a computer, as after a reset, are covered too: see removesSavedCopiesAt. computer names another person's computer the Bot runs on (person:<id> or bot:<id>), which only an administrator of the organization may read. Reading it never starts the computer.
  * @summary Read when an unused computer is removed
  */
 export const getComputerRetentionPathOrganizationIdMin = 1;
@@ -610,6 +610,12 @@ export const GetComputerRetentionResponse = zod
       .nullable()
       .describe(
         "When OpenBot last removed this computer because no Bot had used it, if that was in the last 30 days. Null otherwise.",
+      ),
+    removesSavedCopiesAt: zod.iso
+      .datetime({ offset: true })
+      .nullish()
+      .describe(
+        "When there is no computer but saved copies of an earlier one are left, as after a reset: the day those copies are deleted if nothing uses the computer first, named once that day is near. Null before then, when there is a computer, whose copies go with it at removesAt, and when no day is set. Null does not say that the copies stay. Absent from a server that doesn't say.",
       ),
   })
   .describe(

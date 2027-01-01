@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { WithContactLink } from "@/components/licence/when-ended";
 import { buttonVariants } from "@/components/ui/button";
 import { usePaymentStanding } from "@/lib/licence/read-only";
 import { personName } from "@/lib/organizations/words";
@@ -51,7 +52,8 @@ const BAR_LINK = cn(
  * The same bar as the update and self-host ones, so it reads as OpenBot's own, packed from the left.
  * The card is added on another page, so the button is a link that leaves the app: the person comes
  * back signed in, and Bots run again. One who comes back because no payment page opened reads why
- * instead, with the way to write to sales where their organization is too big to add a card.
+ * instead, with the way to write to sales where their organization is too big to add a card, and
+ * without the button where pressing it again can't help.
  */
 export function PlanBanner() {
   const plan = usePlan();
@@ -69,7 +71,7 @@ export function PlanBanner() {
     >
       {noPage ? (
         <p className="text-foreground" role="status">
-          {noPage.said}
+          <WithContactLink>{noPage.said}</WithContactLink>
         </p>
       ) : waiting ? (
         <HeldBack blocked={blocked} plan={plan} waiting={waiting} />
@@ -80,7 +82,7 @@ export function PlanBanner() {
         <a className={BAR_LINK} href={CONTACT_SALES.href}>
           {CONTACT_SALES.label}
         </a>
-      ) : plan.addCardUrl ? (
+      ) : plan.addCardUrl && noPage?.tryAgain !== false ? (
         <a className={BAR_LINK} href={plan.addCardUrl}>
           {cardAction(plan)}
         </a>

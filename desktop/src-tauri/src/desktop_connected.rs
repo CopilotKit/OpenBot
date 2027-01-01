@@ -226,11 +226,14 @@ fn save_choice<R: tauri::Runtime>(
 }
 
 /// Whether the app is connected to an OpenBot that runs elsewhere: it shows one now, or the choice
-/// on record is to. Then nothing of this computer's own installation is touched.
+/// on record is to. Then nothing of this computer's own installation is touched. While the person
+/// looks at the earlier OpenBot kept here after its move (`desktop_move::kept_session_open`), the
+/// choice on record stays OpenBot Cloud and this computer's own commands run for it.
 pub fn is_connected<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> bool {
     state(app).connected.live.lock().unwrap().is_some()
         || state(app).connected.window.lock().unwrap().is_some()
-        || chosen(app).mode == choice::Mode::Connected
+        || (chosen(app).mode == choice::Mode::Connected
+            && !crate::desktop_move::kept_session_open(app))
 }
 
 /// The origin the window shows OpenBot at, signed in with OpenBot's own cookie, while it does.
@@ -932,19 +935,31 @@ pub fn keep_moved_choice<R: tauri::Runtime>(
     Ok(())
 }
 
-/// After the move: OpenBot Cloud in the window, at the app's page `to` (`/`, or `/connections`
-/// for Reconnect), from the sign-in the move kept.
+/// After the move: OpenBot Cloud in the window, at the app's page `to` (`/`, the list of apps to
+/// reconnect, or one app's reconnect page), from the sign-in the move kept. `pressed` when a press
+/// of the person's opens it (Reconnect for one app): the relay's entry leaves the page the press's
+/// mark, and the page goes on with it once (`relay::Relay::entry_pressed_to`). The move signs in
+/// with a token, so OpenBot Cloud is shown through the relay; a window signed in at an OpenBot's
+/// own origin opens the page with Reconnect focused, one press more.
 pub fn show_connected_at<R: tauri::Runtime>(
     app: &tauri::AppHandle<R>,
     to: &str,
+    pressed: bool,
 ) -> Result<(), Problem> {
+    let entry_of = |relay: &relay::Relay| {
+        if pressed {
+            relay.entry_pressed_to(to)
+        } else {
+            relay.entry_to(to)
+        }
+    };
     if let Some(entry) = state(app)
         .connected
         .live
         .lock()
         .unwrap()
         .as_ref()
-        .map(|live| live.relay.entry_to(to))
+        .map(|live| entry_of(&live.relay))
     {
         return navigate(app, &entry);
     }
@@ -959,11 +974,12 @@ pub fn show_connected_at<R: tauri::Runtime>(
     };
     let metadata = probe_saved(address)?;
     let session = sign_in::resume(address, &metadata, store(app))?;
-    show(
+    show_pressed(
         app,
         Arc::new(session),
         chosen.organization_id.as_deref(),
         to,
+        pressed,
     )
 }
 
@@ -995,19 +1011,23 @@ pub async fn sign_out_of_openbot<R: tauri::Runtime>(
 /// first launch (`desktop_telemetry::launched`), so a quit before `activated` is `setup_abandoned`.
 #[tauri::command]
 pub async fn use_this_computer<R: tauri::Runtime>(app: tauri::AppHandle<R>) -> Result<(), Problem> {
-    blocking(move || {
-        sign_out_now(&app);
-        let mut chosen = chosen(&app);
-        chosen.mode = choice::Mode::Local;
-        chosen.organization_id = None;
-        keep(&app, &chosen)?;
-        log::info!("[connect] the choice is OpenBot on this computer");
-        // A setup starts here, from the first screen, as at a first launch.
-        crate::desktop_telemetry::launched(&app);
-        crate::refresh_menus(&app);
-        crate::show_setup(app).map_err(Problem::from)
-    })
-    .await
+    blocking(move || to_this_computer(&app)).await
+}
+
+/// What `use_this_computer` does, for the way back from a move too (`desktop_move::move_give_up`).
+pub(crate) fn to_this_computer<R: tauri::Runtime>(
+    app: &tauri::AppHandle<R>,
+) -> Result<(), Problem> {
+    sign_out_now(app);
+    let mut chosen = chosen(app);
+    chosen.mode = choice::Mode::Local;
+    chosen.organization_id = None;
+    keep(app, &chosen)?;
+    log::info!("[connect] the choice is OpenBot on this computer");
+    // A setup starts here, from the first screen, as at a first launch.
+    crate::desktop_telemetry::launched(app);
+    crate::refresh_menus(app);
+    crate::show_setup(app.clone()).map_err(Problem::from)
 }
 
 /// What the setup window is to show after a connection ended or was asked to change. Once.
@@ -1447,10 +1467,17 @@ fn connect_window_now<R: tauri::Runtime>(
     };
     let host = openbot_desktop_lib::connected::host_of(address);
     let attempt = begin_attempt(app);
-    let code = window::sign_in_with_browser(&window, &host, &attempt, sign_in::WAIT, |to| {
-        opened.store(true, std::sync::atomic::Ordering::SeqCst);
-        open_in_browser(to)
-    });
+    let code = window::sign_in_with_browser(
+        &window,
+        &metadata.issuer,
+        &host,
+        &attempt,
+        sign_in::WAIT,
+        |to| {
+            opened.store(true, std::sync::atomic::Ordering::SeqCst);
+            open_in_browser(to)
+        },
+    );
     end_attempt(app, &attempt);
     let code = code?;
     stop_local_first(app)?;
@@ -1883,6 +1910,17 @@ fn show<R: tauri::Runtime>(
     organization: Option<&str>,
     to: &str,
 ) -> Result<(), Problem> {
+    show_pressed(app, session, organization, to, false)
+}
+
+/// `show`, opened by a press of the person's when `pressed` (`show_connected_at`).
+fn show_pressed<R: tauri::Runtime>(
+    app: &tauri::AppHandle<R>,
+    session: Arc<sign_in::Session>,
+    organization: Option<&str>,
+    to: &str,
+    pressed: bool,
+) -> Result<(), Problem> {
     let host = session.host().to_owned();
     let listening = app.clone();
     let listening_host = host.clone();
@@ -1914,7 +1952,11 @@ fn show<R: tauri::Runtime>(
         )
     })?;
     let origin = relay.origin();
-    let entry = relay.entry_to(to);
+    let entry = if pressed {
+        relay.entry_pressed_to(to)
+    } else {
+        relay.entry_to(to)
+    };
     stop_window(app);
     *state(app).connected.live.lock().unwrap() = Some(Live {
         relay,
@@ -2120,6 +2162,17 @@ fn navigate<R: tauri::Runtime>(app: &tauri::AppHandle<R>, to: &str) -> Result<()
     window
         .navigate(destination)
         .map_err(|_| Problem::plain("OpenBot could not navigate to its app."))
+}
+
+/**
+The window leaves OpenBot Cloud's page for the earlier OpenBot kept here, opened for a look
+(`desktop_move::open_kept_from_settings`): the relay and the window's origin there end, so this
+computer's own commands run for it (`is_connected`). The sign-in and the choice on record stay:
+Back to OpenBot Cloud opens it again (`show_connected`).
+*/
+pub fn leave_for_kept<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
+    stop_relay(app);
+    stop_window(app);
 }
 
 /// Stop the relay, if one runs. The sign-in is left as it is.
@@ -2365,8 +2418,9 @@ pub fn quit<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
 /**
 A debug build run by an end-to-end test of the real app (`OPENBOT_DESKTOP_TEST_CONNECT`): at
 launch, the app connects to that address as Connect does, with no setup page to press it (a debug
-build has none of its own), or, signed in already, shows it as a launch does. A release binary never
-reads the variable.
+build has none of its own), or, signed in already, shows it as a launch does, or at the app's page
+`OPENBOT_DESKTOP_TEST_PRESSED` names as one app's Reconnect after a move opens it. A release binary
+never reads either variable.
 */
 #[cfg(debug_assertions)]
 pub fn connect_at_launch_for_test<R: tauri::Runtime>(app: &tauri::AppHandle<R>, address: String) {
@@ -2380,7 +2434,14 @@ pub fn connect_at_launch_for_test<R: tauri::Runtime>(app: &tauri::AppHandle<R>, 
                 .connected_to()
                 .is_some_and(|at| store(&app).get(at).is_ok_and(|kept| kept.is_some()));
         log::info!("[connect] a test launch, signed in already: {signed_in}");
-        let shown = if signed_in {
+        // Signed in, and the test presses one app's Reconnect as the move's last screen does
+        // (`OPENBOT_DESKTOP_TEST_PRESSED`, the app's page): shown at that page, pressed.
+        let pressed = std::env::var("OPENBOT_DESKTOP_TEST_PRESSED")
+            .ok()
+            .filter(|to| !to.is_empty());
+        let shown = if let (true, Some(to)) = (signed_in, pressed) {
+            show_connected_at(&app, &to, true)
+        } else if signed_in {
             show_connected_now(&app)
         } else {
             connect_now(
@@ -2439,6 +2500,24 @@ pub(crate) fn show_for_test<R: tauri::Runtime>(
 pub(crate) fn showing_for_test<R: tauri::Runtime>(app: &tauri::AppHandle<R>, origin: &str) {
     *state(app).connected.relay_for_test.lock().unwrap() = Some(origin.to_owned());
     crate::trust_owned_app(app, origin);
+}
+
+/// In a test: the window taken to show the OpenBot at `address` at its own `origin`, as
+/// `show_window_at` leaves it, with no OpenBot to sign in to.
+#[cfg(test)]
+pub(crate) fn window_showing_for_test<R: tauri::Runtime>(
+    app: &tauri::AppHandle<R>,
+    address: &str,
+    origin: &str,
+) {
+    *state(app).connected.window.lock().unwrap() = Some(WindowShowing {
+        address: address.to_owned(),
+        window: WindowSignIn {
+            sign_in_endpoint: format!("{origin}/api/auth/window/sign-in"),
+            origin: origin.to_owned(),
+        },
+    });
+    crate::trust_window_origin(app, origin);
 }
 
 #[cfg(test)]

@@ -25,6 +25,7 @@ import {
   SidebarMenu,
   SidebarMenuItem,
 } from "@/components/ui/sidebar";
+import { SCROLL_ROOT } from "@/hooks/use-scroll-parent";
 import { untitledLine } from "@/lib/channels/label";
 import {
   type ChannelSummary,
@@ -599,7 +600,11 @@ export function ConversationsPanel({
       }
       accessory={accessory}
     >
-      <SidebarContent ref={scrollRoot} className="scroll-fade-b">
+      <SidebarContent
+        className="scroll-fade-b"
+        ref={scrollRoot}
+        {...SCROLL_ROOT}
+      >
         <SidebarMenu>
           <SidebarGroup className="gap-px pt-0">
             <SidebarMenuItem>
@@ -712,7 +717,6 @@ export function ConversationsPanel({
                     enter={before !== null && !before.has(channel.id)}
                   />
                 )}
-                scrollRoot={scrollRoot}
                 view={view}
               />
             ) : (

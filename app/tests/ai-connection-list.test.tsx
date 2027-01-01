@@ -17,7 +17,6 @@ import {
   beforeAll,
   beforeEach,
   expect,
-  mock,
   setDefaultTimeout,
   test,
 } from "bun:test";
@@ -58,13 +57,16 @@ import {
   StartPersonalAiSignInResponse,
 } from "@/lib/api/generated/models/models.zod";
 import { queryClient } from "@/query-client";
+import { mockModuleForThisFile } from "./module-mock";
 import { settleReactWork } from "./settle-react-work";
 import { vendoredMarkFor } from "./vendored-marks";
 
 // It reads a directory tree, which grows with the repository (scripts/test-timeouts.ts).
 setDefaultTimeout(15_000);
 
-mock.module("@/lib/marks", () => ({ markFor: vendoredMarkFor }));
+await mockModuleForThisFile("@/lib/marks", () => ({
+  markFor: vendoredMarkFor,
+}));
 const {
   ChangeProviderPage,
   ConnectProviderPage,
@@ -615,7 +617,9 @@ test("a stopped connection shows its sentence, and its Default row offers the fi
   await view.findByText(sentence);
   await user.click(view.getByRole("link", { name: /Google sign-in/ }));
   const alert = await view.findByRole("alert");
-  expect(alert.textContent).toBe(sentence);
+  expect(alert.textContent).toContain(sentence);
+  // Asking the provider again doesn't clear a sign-in that ended.
+  expect(view.queryByRole("button", { name: "Check again" })).toBeNull();
   expect(view.queryByRole("button", { name: "Make default" })).toBeNull();
   await user.click(view.getByRole("button", { name: "Sign in again" }));
   expect(

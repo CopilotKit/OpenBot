@@ -4,10 +4,11 @@ import {
   beforeAll,
   beforeEach,
   expect,
-  mock,
   setDefaultTimeout,
   test,
 } from "bun:test";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import type { Message } from "@ag-ui/core";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { QueryClientProvider } from "@tanstack/react-query";
@@ -16,6 +17,8 @@ import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
 import { setupServer } from "msw/node";
 import type { ReactNode } from "react";
+import { parse } from "yaml";
+import { problemTitle } from "@/lib/ai-connection/problem-words";
 import type {
   AiConnectionEntry,
   AiConnectionProblem,
@@ -32,18 +35,22 @@ import {
   getGetPersonMockHandler,
   getGetPersonResponseMock,
 } from "@/lib/api/generated/people/people.msw";
+import type { TurnEnding } from "@/lib/copilot/stopped-turn";
 import { PICKER_MODE_STORAGE_KEY } from "@/lib/models/picker-mode";
 import type { CatalogueConnection, ModelCatalogue } from "@/lib/models/queries";
 import { setCurrentOrganization } from "@/lib/organizations/current";
 import { queryClient } from "@/query-client";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
+import { mockModuleForThisFile } from "./module-mock";
 import { settleReactWork } from "./settle-react-work";
 import { vendoredMarkFor } from "./vendored-marks";
 
 // It reads a directory tree, which grows with the repository (scripts/test-timeouts.ts).
 setDefaultTimeout(15_000);
 
-mock.module("@/lib/marks", () => ({ markFor: vendoredMarkFor }));
+await mockModuleForThisFile("@/lib/marks", () => ({
+  markFor: vendoredMarkFor,
+}));
 const { StoppedConnectionNotice } = await import(
   "@/components/channels/stopped-connection-notice"
 );
@@ -381,28 +388,104 @@ test("a key turned down, or gone: Fix your key, to the connection's page", async
   }
 });
 
-test("a model that doesn't exist: Choose a model that exists, Check again and Choose another model", async () => {
+/*
+ * FOUND 30 DEC 2026, on a person's own AI server that turned down every run: the card said "Model not
+ * found" of a model that exists, over "Choose a model that exists" and "Choose another model" side by
+ * side. Each problem another model fixes has its own title and one press for it.
+ */
+test("a problem another model fixes: its own title, Check again, and one press that chooses a model", async () => {
+  const titles = [
+    ["model-not-found", "Model not found"],
+    ["refuses-runs", "Requests turned down"],
+    ["limit-too-small", "Too small for a Bot"],
+  ] as const;
+  for (const [code, title] of titles) {
+    serveStopped({
+      listed: OPENAI_KEY,
+      problem: { code, detail: `The server's sentence for ${code}.` },
+    });
+    const view = render(
+      <StoppedConnectionNotice channelId={CHANNEL} onChooseModel={() => {}} />,
+      { wrapper },
+    );
+    const choose = await view.findByRole("link", {
+      name: "Choose another model",
+    });
+    expect(choose.getAttribute("href")).toContain(
+      "/settings/providers/openai/change",
+    );
+    expect(view.getByText(title)).toBeTruthy();
+    expect(view.getByText(`The server's sentence for ${code}.`)).toBeTruthy();
+    // One button per action: the composer's picker isn't offered beside it.
+    expect(
+      [...view.getAllByRole("link"), ...view.getAllByRole("button")].map(
+        (control) => control.textContent,
+      ),
+    ).toEqual(["Choose another model", "Check again"]);
+    cleanup();
+    queryClient.clear();
+    server.resetHandlers();
+  }
+});
+
+test("a member on the organization's connection chooses another model for the conversation", async () => {
+  serveStopped({
+    listed: { ...OPENAI_KEY, owner: "organization" },
+    problem: { code: "refuses-runs", detail: "An admin has to choose." },
+  });
+  let chose = 0;
+  const view = render(
+    <StoppedConnectionNotice
+      channelId={CHANNEL}
+      onChooseModel={() => {
+        chose += 1;
+      }}
+    />,
+    { wrapper },
+  );
+  await user().click(
+    await view.findByRole("button", { name: "Choose another model" }),
+  );
+  expect(chose).toBe(1);
+  expect(view.queryByRole("link")).toBeNull();
+});
+
+test("every reason the API description lists has a title of its own; one this app doesn't know is still drawn", async () => {
+  const spec = parse(
+    readFileSync(join(import.meta.dir, "../../api/openapi.yaml"), "utf8"),
+  ) as {
+    components: {
+      schemas: {
+        AiConnectionProblem: {
+          properties: { code: { "x-extensible-enum": string[] } };
+        };
+      };
+    };
+  };
+  const listed =
+    spec.components.schemas.AiConnectionProblem.properties.code[
+      "x-extensible-enum"
+    ];
+  const unknown = problemTitle("a-reason-from-a-newer-server");
+  expect(unknown).toBe("Your AI can't run");
+  const titles = listed.map(problemTitle);
+  expect(listed.filter((code) => problemTitle(code) === unknown)).toEqual([]);
+  expect(new Set(titles).size).toBe(listed.length);
+
   serveStopped({
     listed: OPENAI_KEY,
     problem: {
-      code: "model-not-found",
-      detail: "OpenAI can't find the model gpt-9.",
+      code: "a-reason-from-a-newer-server",
+      detail: "The server says why.",
     },
   });
   const view = render(
     <StoppedConnectionNotice channelId={CHANNEL} onChooseModel={() => {}} />,
     { wrapper },
   );
-  const choose = await view.findByRole("link", {
-    name: "Choose a model that exists",
-  });
-  expect(choose.getAttribute("href")).toBe(
-    "/settings/providers/openai?owner=personal",
-  );
-  expect(view.getByRole("button", { name: "Check again" })).toBeTruthy();
-  expect(
-    view.getByRole("button", { name: "Choose another model" }),
-  ).toBeTruthy();
+  await view.findByRole("link", { name: "Reconnect" });
+  expect(view.getByText(unknown)).toBeTruthy();
+  expect(view.getByText("The server says why.")).toBeTruthy();
 });
 
 test("no AI connected at all: Connect your AI, to the person's own chooser on OpenBot Cloud, and no other model to choose", async () => {
@@ -903,4 +986,145 @@ test("a connected Bot's run that ended in the server's sentence gets the card; o
   expect(
     same.queryByRole("button", { name: "Choose another model" }),
   ).toBeNull();
+});
+
+/*
+ * SAID ONCE, FOR EVERY REASON A RUN CAN MEET FIRST. FOUND 30 DEC 2026: the run ended in one sentence
+ * and the card under it said nearly the same again. The two are matched by what the server calls the
+ * refusal (`metadata.refusalKind` on RUN_ERROR), never by their words, so the card stands in the row's
+ * place with the row's line, which has the provider's own words, and the turn's own Continue.
+ */
+const FROM_THE_RUN =
+  "Your model provider turned this down. The server said: no thanks (400).";
+
+function transcript(refusalKind: string | undefined, onlyWhenSaid = false) {
+  return render(
+    <ChatTranscript
+      messages={messages}
+      onCarryOn={() => {}}
+      restoring={false}
+      stopped={
+        { message: FROM_THE_RUN, ending: "failed", refusalKind } as TurnEnding
+      }
+      stoppedNotice={
+        <StoppedConnectionNotice
+          channelId={CHANNEL}
+          onlyWhenSaid={onlyWhenSaid}
+          said={[FROM_THE_RUN]}
+          {...(onlyWhenSaid ? {} : { onChooseModel: () => {} })}
+        />
+      }
+    />,
+    { wrapper },
+  );
+}
+
+const SAME_TROUBLE = [
+  ["key-refused", "key"],
+  ["out-of-credit", "billing"],
+  ["out-of-credit", "usage_limit"],
+  ["model-not-found", "model"],
+  ["model-not-found", "provider_refuses_runs"],
+  ["refuses-runs", "provider_refuses_runs"],
+  ["unreachable", "unreachable"],
+  ["unreachable", "no_end"],
+  ["limit-too-small", "window_too_small"],
+] as const;
+
+test("a run that ended for the connection's own reason is said once, with the provider's words and Continue kept", async () => {
+  for (const [code, kind] of SAME_TROUBLE) {
+    serveStopped({
+      listed: OPENAI_KEY,
+      problem: { code, detail: `The connection's sentence for ${code}.` },
+    });
+    const view = transcript(kind);
+    await view.findByText(problemTitle(code));
+    expect([kind, view.queryByTestId("transcript-stopped")]).toEqual([
+      kind,
+      null,
+    ]);
+    expect(view.getAllByText(FROM_THE_RUN)).toHaveLength(1);
+    expect(
+      view.queryByText(`The connection's sentence for ${code}.`),
+    ).toBeNull();
+    expect(view.getByRole("button", { name: "Continue" })).toBeTruthy();
+    cleanup();
+    queryClient.clear();
+    server.resetHandlers();
+  }
+});
+
+/*
+ * FOUND 30 DEC 2026, live, on a server started with an 8,192-token window: "What is on my list today?"
+ * was "too long for the model. Shorten it", over a card saying no Bot fits. A shorter message can't help.
+ */
+test("a run refused for its size on a connection too small for any Bot is said once, in the connection's words", async () => {
+  for (const kind of ["message_too_long", "too_long", "too_large"]) {
+    const detail =
+      "Your own AI server can't take requests as big as a Bot needs.";
+    serveStopped({
+      listed: OPENAI_KEY,
+      problem: { code: "limit-too-small", detail },
+    });
+    const view = transcript(kind);
+    await view.findByText(problemTitle("limit-too-small"));
+    expect([kind, view.queryByTestId("transcript-stopped")]).toEqual([
+      kind,
+      null,
+    ]);
+    expect(view.getAllByText(detail)).toHaveLength(1);
+    expect(view.queryByText(FROM_THE_RUN)).toBeNull();
+    cleanup();
+  }
+});
+
+test("out of credit, a message too long is another matter: both are said", async () => {
+  serveStopped({
+    listed: OPENAI_KEY,
+    problem: { code: "out-of-credit", detail: "Out of credit, it says." },
+  });
+  const view = transcript("message_too_long");
+  await view.findByText("Out of credit, it says.");
+  expect(view.getByTestId("transcript-stopped")).toBeTruthy();
+});
+
+test("a run that ended for another reason, a rate limit or one not named, keeps its own row", async () => {
+  for (const kind of ["rate_limit", "declined", undefined]) {
+    serveStopped({
+      listed: OPENAI_KEY,
+      problem: { code: "refuses-runs", detail: "The connection's sentence." },
+    });
+    const view = transcript(kind);
+    await view.findByText("The connection's sentence.");
+    expect(view.getByTestId("transcript-stopped")).toBeTruthy();
+    cleanup();
+    queryClient.clear();
+    server.resetHandlers();
+  }
+});
+
+test("a connected Bot's run turned down by OpenBot's own connection gets the one card; its own provider's trouble doesn't", async () => {
+  serveStopped({
+    listed: OPENAI_KEY,
+    problem: { code: "refuses-runs", detail: "The connection's sentence." },
+  });
+  const ours = transcript("provider_refuses_runs", true);
+  await ours.findByText("Requests turned down");
+  expect(ours.queryByTestId("transcript-stopped")).toBeNull();
+  expect(ours.getAllByText(FROM_THE_RUN)).toHaveLength(1);
+  cleanup();
+  queryClient.clear();
+  server.resetHandlers();
+  choiceReads = 0;
+
+  // A key of the Bot's own: this person's connection has nothing to do with it.
+  serveStopped({
+    listed: OPENAI_KEY,
+    problem: { code: "key-refused", detail: "The connection's sentence." },
+  });
+  const theirs = transcript("key", true);
+  await waitFor(() => expect(choiceReads).toBeGreaterThan(0));
+  await settleReactWork();
+  expect(theirs.getByTestId("transcript-stopped")).toBeTruthy();
+  expect(theirs.queryByText("Key not accepted")).toBeNull();
 });

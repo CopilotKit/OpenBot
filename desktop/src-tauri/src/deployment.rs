@@ -178,6 +178,28 @@ pub fn image_variables(root: &Path) -> Result<Vec<(String, String)>, String> {
     pin(&manifest)
 }
 
+/// What `.env` says of the release laid out in `root`: the images Compose starts
+/// ([`image_variables`]), and the release and commit its server is told it runs as
+/// ([`release_variables`]).
+pub fn release_settings(root: &Path) -> Result<Vec<(String, String)>, String> {
+    let mut settings = image_variables(root)?;
+    settings.extend(release_variables(root));
+    Ok(settings)
+}
+
+/// [`release_settings`] in `root`'s `.env`, for a start that isn't the window's Start and so writes
+/// no other setting. A file that says them already is left as it is.
+pub fn write_release_settings(root: &Path) -> Result<(), String> {
+    let settings: BTreeMap<String, String> = release_settings(root)?.into_iter().collect();
+    let names: Vec<&str> = settings.keys().map(String::as_str).collect();
+    let file = root.join(".env");
+    let failed = |error: std::io::Error| format!("{}: {error}", file.display());
+    if crate::env::read_already_set(&file, &names).map_err(failed)? == settings {
+        return Ok(());
+    }
+    crate::env::write(&file, &settings, &BTreeMap::new()).map_err(failed)
+}
+
 /// One published image's reference, digest-pinned, from the manifest beside the deployment.
 ///
 /// Every image reference comes from here, whether Compose reads it or the shell runs it directly.
@@ -465,6 +487,7 @@ pub type Download<'a> = &'a dyn Fn(&str) -> Result<Vec<u8>, String>;
 /// which is what Install has always done.
 pub fn fetch_with(root: &Path, version: &str, get: Download) -> Result<(), String> {
     let policy = crate::deployment_release::distribution(root)?;
+    forget_kept_id_if_new(root)?;
     // A release from before the server and worker were Compose services cannot run in this app,
     // so `deployment_release` moves it to the latest release: the whole layout again, as for a new
     // deployment.
@@ -498,6 +521,18 @@ pub fn fetch_with(root: &Path, version: &str, get: Download) -> Result<(), Strin
     record(root, version, false).map_err(|error| format!("could not record the version: {error}"))
 }
 
+/// A new installation, laid out where none is recorded, never takes over the id of an earlier
+/// OpenBot kept in that folder after its move to OpenBot Cloud (`move_waiting::KEPT_ID_FILE`). An
+/// installed one keeps it, through Install and Repair laying its release out again, and upgrades.
+fn forget_kept_id_if_new(root: &Path) -> Result<(), String> {
+    // An upgrade lays its release out with the previous one's records set aside (`upgrade::KEPT`).
+    if installed(root).is_some() || crate::upgrade::interrupted(root) {
+        return Ok(());
+    }
+    crate::move_waiting::forget_kept_id(root)
+        .map_err(|error| format!("could not clear {}: {error}", root.display()))
+}
+
 /// The tarball GitHub publishes for a commit.
 ///
 /// A pinned build lays out the commit its release was cut from, not a tag that could be moved.
@@ -526,6 +561,7 @@ fn fetch_pinned_with(
     let manifest: Images = serde_json::from_str(pin.images)
         .map_err(|error| format!("{IMAGES} is not readable: {error}"))?;
     self::pin(&manifest)?;
+    forget_kept_id_if_new(root)?;
 
     let body = get(&commit_tarball_url(&pin.commit))
         .map_err(|error| format!("{FETCH_FAILED} {} ({}): {error}", pin.version, pin.commit))?;
@@ -1631,6 +1667,46 @@ mod tests {
         // A different version is Start's upgrade, never Install's.
         assert!(fetch_with(&root, "v0.0.8", &get).is_err());
         std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    /// The id that ties an earlier OpenBot to the record keeping it after its move to OpenBot Cloud
+    /// (`move_waiting::KEPT_ID_FILE`) stays when Install or a repair lays the same release out again
+    /// over it, and a new installation laid out in that folder starts without it.
+    #[test]
+    fn a_new_installation_never_takes_over_a_kept_id() {
+        let root = crate::test_support::temp_root("deployment-kept-id");
+        std::fs::create_dir_all(&root).unwrap();
+        let id = root.join(crate::move_waiting::KEPT_ID_FILE);
+        std::fs::write(&id, "kept").unwrap();
+        let tarball = whole_release("OpenBot-0.0.7");
+        let published: Vec<&str> = IMAGE_VARIABLES.iter().map(|(name, _)| *name).collect();
+        let images = serde_json::to_vec(&manifest(&published)).unwrap();
+        let get = |url: &str| -> Result<Vec<u8>, String> {
+            match url {
+                "https://github.com/CopilotKit/OpenBot/archive/refs/tags/v0.0.7.tar.gz" => {
+                    Ok(tarball.clone())
+                }
+                "https://github.com/CopilotKit/OpenBot/releases/download/v0.0.7/container-images.json" => {
+                    Ok(images.clone())
+                }
+                other => Err(format!("unexpected download {other}")),
+            }
+        };
+        fetch_with(&root, "v0.0.7", &get).expect("a new installation is laid out");
+        let new = id.exists();
+        std::fs::write(&id, "kept").unwrap();
+        std::fs::remove_file(root.join("docker-compose.yml")).unwrap();
+        fetch_with(&root, "v0.0.7", &get).expect("the same release is laid out again");
+        let again = std::fs::read_to_string(&id).ok();
+        // An upgrade lays its release out with the previous one set aside, its stamp with it.
+        std::fs::create_dir_all(root.join(crate::upgrade::PREVIOUS)).unwrap();
+        std::fs::remove_file(stamp_path(&root)).unwrap();
+        fetch_with(&root, "v0.0.7", &get).expect("an upgrade lays its release out");
+        let upgraded = std::fs::read_to_string(&id).ok();
+        std::fs::remove_dir_all(&root).unwrap();
+        assert!(!new, "a new installation took over the id");
+        assert_eq!(again.as_deref(), Some("kept"));
+        assert_eq!(upgraded.as_deref(), Some("kept"), "an upgrade lost the id");
     }
 
     /// A release from before the server was a container is moved to the latest release by

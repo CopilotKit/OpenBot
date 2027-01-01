@@ -204,6 +204,26 @@ export const getGetImportVerificationResponseMock = (): ImportVerification => ({
     },
   ],
   notes: [],
+  accounted: [
+    {
+      kind: "rows:schedules",
+      label: "routines, check-ins and goals",
+      inPackage: 12,
+      imported: 8,
+      alreadyThere: 2,
+      leftOut: 1,
+      leftOutReasons: [{ reason: "belongs-to-missing", count: 1 }],
+      keptFirstCopy: 1,
+      keptFirstCopyNames: ["Routine Monday report"],
+      deletedThereKeptHere: 3,
+      noLongerHere: 0,
+    },
+  ],
+  learnedSkills: {
+    renamed: [{ from: "Weekly report", to: "Weekly report 2" }],
+    leftOutNames: ["Trip plans"],
+    leftOutOthers: 1,
+  },
   reconnect: [
     { appId: "gmail", appName: "Gmail", accountLabel: "sam@example.com" },
   ],

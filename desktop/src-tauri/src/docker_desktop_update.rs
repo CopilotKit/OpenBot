@@ -23,14 +23,15 @@
 //! comes from the same build's folder, is checked against the build's `checksums.txt`, and is
 //! then checked against Docker's signature, which does not come from the server: on a Mac,
 //! `codesign` must accept `Docker.app` and name Docker's team (`TEAM_ID`); on Windows, Authenticode
-//! must call the installer valid and signed by Docker Inc.
+//! must call the installer valid and signed by Docker Inc. What is installed is a copy in a folder
+//! only administrators can write to, and that copy is checked the same two ways (`Installer`).
 //!
 //! **Only Docker's own installer touches Docker.** Quitting Docker Desktop stops the containers in
 //! it, as Docker's own updater does; images, containers and volumes stay on Docker's disk, which
 //! the installer leaves alone. OpenBot never removes or moves any of them.
 //!
-//! **When it cannot be done unattended** (the installer stopped with an error), the verified
-//! installer is opened for the person, one plain line says what to do, and OpenBot carries on by
+//! **When it cannot be done unattended** (the installer stopped with an error), that checked copy
+//! is opened for the person, one plain line says what to do, and OpenBot carries on by
 //! itself once Docker answers with a Compose new enough.
 
 // Linux has no Docker Desktop: only the parsing and the plan are used there, by the tests.
@@ -232,9 +233,6 @@ pub fn signed_by_docker_on_mac(codesign_dv: &str) -> bool {
 /// The environment variable the signature check reads the installer's path from.
 pub const VERIFY_PATH: &str = "OPENBOT_VERIFY_PATH";
 
-/// The environment variable the all-users install reads the installer's path from.
-pub const INSTALLER_PATH: &str = "OPENBOT_INSTALLER_PATH";
-
 /// What PowerShell is asked about the installer's Authenticode signature: its status, and the
 /// subject of the certificate that signed it, as `<status>|<subject>`. The path is `VERIFY_PATH`.
 pub const AUTHENTICODE_QUERY: &str =
@@ -255,34 +253,171 @@ pub fn powershell_with_path(script: &str, variable: &str, path: &Path) -> std::p
     command
 }
 
-/// The environment variable the all-users install reads the installer's command line from.
-pub const INSTALLER_ARGUMENTS: &str = "OPENBOT_INSTALLER_ARGUMENTS";
-
 /// The exit code that means the person said no to Windows' approval prompt: `ERROR_CANCELLED`, as
 /// the WSL fix reads it.
 const ERROR_CANCELLED: i32 = crate::windows::DECLINED;
 
-/// The all-users install: Windows' approval prompt, then Docker's installer as an administrator,
-/// waited for, its exit code PowerShell's, and `ERROR_CANCELLED` for a No (`windows::runas_script`).
-/// The installer's path is `INSTALLER_PATH` and its command line `INSTALLER_ARGUMENTS`.
-pub fn elevated_install(installer: &Path, arguments: &[String]) -> std::process::Command {
-    let mut command = powershell_with_path(
-        &install_script(crate::windows::PROCESS_START),
-        INSTALLER_PATH,
-        installer,
-    );
-    command.env(INSTALLER_ARGUMENTS, crate::windows::command_line(arguments));
-    command
+/// The exit code of `windows_install_script` when it could not make or check its copy, so nothing
+/// was started. No installer's own: Windows' and Docker's are far below it.
+#[cfg_attr(not(target_os = "windows"), allow(dead_code))]
+const NOT_CHECKED: i32 = 20_290;
+
+/// The installer that was downloaded, the digest Docker published for it, and the folder an
+/// administrator's copy of it goes in.
+///
+/// THE COPY IS WHAT RUNS, every time: behind the system's prompt the installer is copied into
+/// `folder`, which only administrators can write to, and the copy's digest and Docker's signature are
+/// checked there. The folder is administrators' alone until the copy is checked (on a Mac, its
+/// digest), then everybody can read it. It is made again for each try, and removed after an
+/// install. After an installer that failed it stays, because the person is given the copy to finish
+/// with (`finish_by_hand`); the next update removes it.
+struct Installer {
+    downloaded: PathBuf,
+    sha256: String,
+    folder: PathBuf,
 }
 
-/// The script `elevated_install` runs, with `starting` raising the prompt (`windows::runas_script`).
-fn install_script(starting: &str) -> String {
-    crate::windows::runas_script(
-        &format!("$env:{INSTALLER_PATH}"),
-        &format!("$env:{INSTALLER_ARGUMENTS}"),
-        false,
-        starting,
+impl Installer {
+    #[cfg(any(target_os = "macos", target_os = "windows"))]
+    fn new(plan: &Plan, sha256: &str) -> Result<Self, Problem> {
+        #[cfg(target_os = "macos")]
+        let parent = PathBuf::from("/Library");
+        #[cfg(target_os = "windows")]
+        let parent = crate::windows::program_files()
+            .map_err(|error| not_verified(format!("the Program Files folder: {error}")))?;
+        Ok(Self {
+            downloaded: plan.installer.clone(),
+            sha256: sha256.to_string(),
+            folder: parent.join("OpenBot Docker update"),
+        })
+    }
+
+    /// Where the administrator's copy is.
+    fn copy(&self) -> PathBuf {
+        self.folder.join(if cfg!(windows) {
+            WINDOWS_COPY
+        } else {
+            MAC_COPY
+        })
+    }
+
+    /// Whether the administrator's copy is there and is what Docker published.
+    fn copy_is_checked(&self) -> Result<(), Problem> {
+        let copy = self.copy();
+        let got = digest_of_file(&copy);
+        if got.as_ref() != Some(&self.sha256) {
+            return Err(not_verified(format!(
+                "{}: expected sha256 {}, got {got:?}",
+                copy.display(),
+                self.sha256
+            )));
+        }
+        // On a Mac the administrator's script checked the signature before it ran the installer, and
+        // leaves no copy that failed.
+        #[cfg(target_os = "windows")]
+        verify_windows(&copy)?;
+        Ok(())
+    }
+}
+
+const MAC_COPY: &str = "Docker.dmg";
+const WINDOWS_COPY: &str = "Docker Desktop Installer.exe";
+
+/// Who signs Docker's Windows installer, as its certificate's subject says it.
+const WINDOWS_SIGNER: [&str; 2] = ["CN=Docker Inc", "O=Docker Inc"];
+
+/// Who can do what with the folder of the administrator's copy on Windows while the copy is made and
+/// checked: administrators own it, they and Windows itself have full control, nobody else has any,
+/// and nothing is taken from the folder above. In Windows' security descriptor language.
+#[cfg_attr(not(target_os = "windows"), allow(dead_code))]
+const WINDOWS_FOLDER_ACCESS: &str = "O:BAG:BAD:PAI(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)";
+
+/// The same for the checked copy and then its folder: everybody else can also read and run them.
+#[cfg_attr(not(target_os = "windows"), allow(dead_code))]
+const WINDOWS_CHECKED_ACCESS: &str = "O:BAD:PAI(A;;FA;;;SY)(A;;FA;;;BA)(A;;0x1200a9;;;BU)";
+
+/// The script that runs as an administrator on Windows: copy the installer (`Installer`), check the
+/// copy's digest and that its signature is valid and `signer`'s, let everybody read it, and exit
+/// `NOT_CHECKED` with the folder removed when anything there fails. Then start the copy with
+/// `arguments`, wait, and exit with its exit code; with no arguments, only leave the copy for the
+/// person to open.
+///
+/// PowerShell loads its own modules only.
+#[cfg_attr(not(target_os = "windows"), allow(dead_code))]
+fn windows_install_script(
+    installer: &Installer,
+    signer: [&str; 2],
+    arguments: Option<&[String]>,
+) -> String {
+    let expression = |path: &Path| crate::windows::expression(&path.to_string_lossy());
+    let checked = format!(
+        r#"$ErrorActionPreference = 'Stop'
+$env:PSModulePath = "$PSHOME\Modules"
+$folder = {folder}
+$copy = {copy}
+try {{
+  if (Test-Path -LiteralPath $folder) {{ Remove-Item -LiteralPath $folder -Recurse -Force }}
+  $access = New-Object System.Security.AccessControl.DirectorySecurity
+  $access.SetSecurityDescriptorSddlForm('{WINDOWS_FOLDER_ACCESS}')
+  [void][System.IO.Directory]::CreateDirectory($folder, $access)
+  [System.IO.File]::Copy({downloaded}, $copy)
+  if ((Get-FileHash -Algorithm SHA256 -LiteralPath $copy).Hash -ne '{sha256}') {{ throw 'digest' }}
+  $signature = Get-AuthenticodeSignature -LiteralPath $copy
+  $signer = @($signature.SignerCertificate.Subject -split ',' | ForEach-Object {{ $_.Trim() }})
+  if ($signature.Status -ne 'Valid') {{ throw 'signature' }}
+  if ($signer -cnotcontains '{name}' -or $signer -cnotcontains '{organization}') {{ throw 'signer' }}
+  $access = New-Object System.Security.AccessControl.FileSecurity
+  $access.SetSecurityDescriptorSddlForm('{WINDOWS_CHECKED_ACCESS}', 'Owner, Access')
+  [System.IO.File]::SetAccessControl($copy, $access)
+  $access = New-Object System.Security.AccessControl.DirectorySecurity
+  $access.SetSecurityDescriptorSddlForm('{WINDOWS_CHECKED_ACCESS}', 'Owner, Access')
+  [System.IO.Directory]::SetAccessControl($folder, $access)
+}} catch {{
+  Remove-Item -LiteralPath $folder -Recurse -Force -ErrorAction SilentlyContinue
+  exit {NOT_CHECKED}
+}}"#,
+        folder = expression(&installer.folder),
+        copy = expression(&installer.copy()),
+        downloaded = expression(&installer.downloaded),
+        sha256 = installer.sha256,
+        name = signer[0],
+        organization = signer[1],
+    );
+    let Some(arguments) = arguments else {
+        return format!("{checked}\nexit 0");
+    };
+    format!(
+        r#"{checked}
+$start = New-Object System.Diagnostics.ProcessStartInfo
+$start.FileName = $copy
+$start.Arguments = {arguments}
+$start.WorkingDirectory = $folder
+$start.UseShellExecute = $false
+$process = [System.Diagnostics.Process]::Start($start)
+$process.WaitForExit()
+$code = $process.ExitCode
+if ($code -eq 0) {{ Remove-Item -LiteralPath $folder -Recurse -Force -ErrorAction SilentlyContinue }}
+exit $code"#,
+        arguments = crate::windows::expression(&crate::windows::command_line(arguments)),
     )
+}
+
+/// Windows PowerShell raising Windows' approval prompt for `script` (`windows_install_script`),
+/// waiting for it, and exiting with its exit code, or `ERROR_CANCELLED` for a No
+/// (`windows::runas_script`).
+#[cfg_attr(not(target_os = "windows"), allow(dead_code))]
+fn elevated_install(script: &str) -> std::process::Command {
+    // Without the system directory `system_powershell` starts nothing.
+    #[cfg(target_os = "windows")]
+    let system = crate::windows::system_dir().unwrap_or_default();
+    #[cfg(not(target_os = "windows"))]
+    let system = PathBuf::new();
+    let mut command = crate::windows::system_powershell();
+    command
+        .args(["-NoProfile", "-NonInteractive", "-Command"])
+        .arg(crate::windows::elevated_launcher(script, &system))
+        .env_remove("PSModulePath");
+    command
 }
 
 /// Whether the answer to `AUTHENTICODE_QUERY` is a valid signature by Docker Inc.
@@ -291,7 +426,7 @@ pub fn signed_by_docker_on_windows(answer: &str) -> bool {
         return false;
     };
     let parts: Vec<&str> = subject.split(',').map(str::trim).collect();
-    status == "Valid" && parts.contains(&"CN=Docker Inc") && parts.contains(&"O=Docker Inc")
+    status == "Valid" && WINDOWS_SIGNER.iter().all(|name| parts.contains(name))
 }
 
 /// Where Docker Desktop is installed on Windows decides how it is updated: per user, without an
@@ -392,8 +527,9 @@ pub fn plan(cache: &Path, os: &str, arch: &str) -> Result<Plan, Problem> {
 /// Download the installer to `plan.installer` and check it against the build's `checksums.txt`.
 ///
 /// Streamed to disk, not held in memory: the installer is over half a gigabyte. A copy already
-/// there with the right digest is kept, so a second try is not a second download.
-pub fn download(plan: &Plan, progress: &mut dyn FnMut(StepLine)) -> Result<(), Problem> {
+/// there with the right digest is kept, so a second try is not a second download. Answers the
+/// digest `checksums.txt` gives, for the checks after this one (`Installer`).
+pub fn download(plan: &Plan, progress: &mut dyn FnMut(StepLine)) -> Result<String, Problem> {
     let checksums_url = plan.release.checksums_url();
     let checksums = crate::deployment::get(&checksums_url).map_err(|error| {
         Problem::with(
@@ -410,7 +546,7 @@ pub fn download(plan: &Plan, progress: &mut dyn FnMut(StepLine)) -> Result<(), P
         )
     })?;
     if digest_of_file(&plan.installer).as_deref() == Some(expected.as_str()) {
-        return Ok(());
+        return Ok(expected);
     }
     if let Some(folder) = plan.installer.parent() {
         std::fs::create_dir_all(folder).map_err(|error| unwritable(folder, &error))?;
@@ -458,7 +594,7 @@ pub fn download(plan: &Plan, progress: &mut dyn FnMut(StepLine)) -> Result<(), P
             format!("{file} from {url}: expected sha256 {expected}, got {got}"),
         ));
     }
-    Ok(())
+    Ok(expected)
 }
 
 /// Minutes left in the whole update, from how fast the download is going.
@@ -783,20 +919,50 @@ enum Installed {
 /// The password prompt's words, under OpenBot's name.
 pub const PASSWORD_PROMPT: &str = "OpenBot needs your password to update Docker.";
 
-#[cfg(target_os = "macos")]
-fn run_installer(mounted: &Mounted) -> Installed {
-    let install = mounted.app().join("Contents/MacOS/install");
-    let user = std::env::var("USER").ok();
-    let mut command = crate::install::applescript_shell_arg(&install);
-    for argument in install_arguments("macos", false, user.as_deref()) {
-        command.push(' ');
-        command.push_str(&crate::install::applescript_shell_arg(Path::new(&argument)));
-    }
-    let script = format!(
-        "do shell script \"{command}\" with administrator privileges with prompt {}",
-        crate::install::applescript_string(PASSWORD_PROMPT)
-    );
-    match crate::install::run_administrator_script(&script) {
+/// The AppleScript that installs Docker Desktop as an administrator on a Mac: Podman's package's
+/// (`install::checked_copy_script`), with Docker's disk image copied into `Installer::folder`,
+/// mounted there, and `Docker.app`'s signature checked as Docker's team's before its installer runs.
+/// An installer that fails leaves the copy, unmounted, for the person to open.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+fn mac_install_script(installer: &Installer, user: Option<&str>) -> String {
+    let arguments: String = install_arguments("macos", false, user)
+        .iter()
+        .map(|argument| format!(" {}", crate::install::shell_word(argument)))
+        .collect();
+    crate::install::checked_copy_script(
+        &format!(
+            "folder={}; /bin/rm -rf \"$folder\"; /bin/mkdir -m 700 \"$folder\"",
+            crate::install::shell_arg(&installer.folder)
+        ),
+        &installer.downloaded,
+        MAC_COPY,
+        &installer.sha256,
+        "The Docker update is not the one that was downloaded.",
+        &format!(
+            "app=\"$folder/mounted/Docker.app\"; \
+             trap '/usr/bin/hdiutil detach -force -quiet \"$folder/mounted\"; \
+             /bin/rm -rf \"$folder\"' EXIT; \
+             /bin/chmod 644 \"$folder/{MAC_COPY}\" && /bin/chmod 755 \"$folder\" && /bin/mkdir \"$folder/mounted\" || exit 1; \
+             /usr/bin/hdiutil attach -quiet -nobrowse -readonly -noautoopen \
+             -mountpoint \"$folder/mounted\" \"$folder/{MAC_COPY}\" || exit 1; \
+             /usr/bin/codesign --verify --deep --strict '-R=anchor apple generic and \
+             certificate leaf[subject.OU] = \"{TEAM_ID}\"' \"$app\" || exit 1; \
+             \"$app/Contents/MacOS/install\"{arguments} && exit 0; \
+             code=$?; trap - EXIT; \
+             /usr/bin/hdiutil detach -force -quiet \"$folder/mounted\"; exit $code"
+        ),
+        PASSWORD_PROMPT,
+    )
+}
+
+/// Run the installer behind the password prompt, which `prompt` raises.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+fn run_mac_installer(
+    installer: &Installer,
+    user: Option<&str>,
+    prompt: impl FnOnce(&str) -> crate::install::Prompted,
+) -> Installed {
+    match prompt(&mac_install_script(installer, user)) {
         crate::install::Prompted::Installed => Installed::Done,
         crate::install::Prompted::Declined => Installed::Declined,
         crate::install::Prompted::Failed(problem) => Installed::Failed(problem),
@@ -812,19 +978,33 @@ fn closed_the_prompt(code: Option<i32>) -> bool {
 }
 
 #[cfg(target_os = "windows")]
-fn run_installer(installer: &Path, per_user: bool) -> Installed {
+fn run_windows_installer(installer: &Installer, per_user: bool) -> Installed {
     let arguments = install_arguments("windows", per_user, None);
     let output = if per_user {
-        crate::quiet::command(installer).args(&arguments).output()
+        crate::quiet::command(&installer.downloaded)
+            .args(&arguments)
+            .output()
     } else {
-        elevated_install(installer, &arguments).output()
+        elevated_install(&windows_install_script(
+            installer,
+            WINDOWS_SIGNER,
+            Some(&arguments),
+        ))
+        .output()
     };
+    let installer = &installer.downloaded;
     match output {
         Ok(output) if output.status.success() => Installed::Done,
         Ok(output) => {
             let said = crate::quiet::said(&output.stderr);
             if closed_the_prompt(output.status.code()) {
                 return Installed::Declined;
+            }
+            if !per_user && output.status.code() == Some(NOT_CHECKED) {
+                return Installed::Failed(not_verified(format!(
+                    "no checked copy of {} could be made",
+                    installer.display()
+                )));
             }
             Installed::Failed(Problem::with(
                 "Docker's installer stopped before it finished.",
@@ -861,7 +1041,7 @@ pub fn update(
         plan.release.build,
         plan.release.download_url()
     );
-    download(&plan, progress)?;
+    let sha256 = download(&plan, progress)?;
     progress(
         updating_line(Some(INSTALL_ALLOWANCE.as_secs() / 60)).logged(format!(
             "Checking Docker's signature on Docker Desktop {}.",
@@ -870,7 +1050,7 @@ pub fn update(
     );
     keeping_containers(
         running_containers,
-        |containers| apply(&plan, containers, progress, back, cancelled),
+        |containers| apply(&plan, &sha256, containers, progress, back, cancelled),
         start_again,
     )?;
     // Over half a gigabyte, and nothing reads it again.
@@ -1012,13 +1192,10 @@ fn install_update(
     }
 }
 
-/// The update on this computer: the verified installer, and the containers that ran before it.
+/// The update on this computer: the installer, and the containers that ran before it.
 #[cfg(any(target_os = "macos", target_os = "windows"))]
 struct ThisComputer<'a> {
-    plan: &'a Plan,
-    /// Docker's disk image, mounted, until Docker Desktop is opened again.
-    #[cfg(target_os = "macos")]
-    mounted: Option<Mounted>,
+    installer: Installer,
     #[cfg(target_os = "windows")]
     per_user: bool,
     containers: &'a [String],
@@ -1044,13 +1221,11 @@ impl Updating for ThisComputer<'_> {
             .logged("Installing Docker Desktop; macOS asks for the password."),
         );
         std::thread::sleep(crate::install::BEFORE_PROMPT);
-        match &self.mounted {
-            Some(mounted) => run_installer(mounted),
-            None => Installed::Failed(Problem::with(
-                "Docker's installer stopped before it finished.",
-                "Docker's disk image was already unmounted",
-            )),
-        }
+        run_mac_installer(
+            &self.installer,
+            std::env::var("USER").ok().as_deref(),
+            crate::install::run_administrator_script,
+        )
     }
 
     #[cfg(target_os = "windows")]
@@ -1065,7 +1240,7 @@ impl Updating for ThisComputer<'_> {
             .updating()
             .logged("Installing Docker Desktop for all users; Windows asks for approval.")
         });
-        run_installer(&self.plan.installer, self.per_user)
+        run_windows_installer(&self.installer, self.per_user)
     }
 
     fn reopen(&mut self, progress: &mut dyn FnMut(StepLine), back: &dyn Fn()) {
@@ -1086,9 +1261,29 @@ impl Updating for ThisComputer<'_> {
         back: &dyn Fn(),
         cancelled: &dyn Fn() -> bool,
     ) -> Result<(), Problem> {
-        #[cfg(target_os = "macos")]
-        drop(self.mounted.take());
-        finish_by_hand(&self.plan.installer, why, progress, back, cancelled)
+        // An installation for this account alone ran without an administrator, so there is no
+        // administrator's copy yet. One that can't be made is told by `finish_by_hand`.
+        #[cfg(target_os = "windows")]
+        if self.per_user {
+            progress(
+                StepLine::elsewhere(format!(
+                    "{UPDATING_WHY} Windows will ask for your approval."
+                ))
+                .updating()
+                .logged("Copying Docker's installer for the person to open."),
+            );
+            let script = windows_install_script(&self.installer, WINDOWS_SIGNER, None);
+            let _ = elevated_install(&script).output();
+            back();
+        }
+        finish_by_hand(
+            &self.installer,
+            why,
+            progress,
+            back,
+            cancelled,
+            open_for_the_person,
+        )
     }
 
     fn started(
@@ -1096,8 +1291,6 @@ impl Updating for ThisComputer<'_> {
         progress: &mut dyn FnMut(StepLine),
         back: &dyn Fn(),
     ) -> Result<(), Problem> {
-        #[cfg(target_os = "macos")]
-        drop(self.mounted.take());
         started(progress, back)
     }
 }
@@ -1105,16 +1298,17 @@ impl Updating for ThisComputer<'_> {
 #[cfg(target_os = "macos")]
 fn apply(
     plan: &Plan,
+    sha256: &str,
     containers: &[String],
     progress: &mut dyn FnMut(StepLine),
     back: &dyn Fn(),
     cancelled: &dyn Fn() -> bool,
 ) -> Result<(), Problem> {
-    let mounted = verify_mac(&plan.installer)?;
+    // Before Docker Desktop is quit for it; what is installed is checked again (`Installer`).
+    drop(verify_mac(&plan.installer)?);
     install_update(
         &mut ThisComputer {
-            plan,
-            mounted: Some(mounted),
+            installer: Installer::new(plan, sha256)?,
             containers,
         },
         &crate::install::PODMAN_GO_AHEAD_GATE,
@@ -1128,11 +1322,13 @@ fn apply(
 #[cfg(target_os = "windows")]
 fn apply(
     plan: &Plan,
+    sha256: &str,
     containers: &[String],
     progress: &mut dyn FnMut(StepLine),
     back: &dyn Fn(),
     cancelled: &dyn Fn() -> bool,
 ) -> Result<(), Problem> {
+    // Before Docker Desktop is quit for it; what is installed is checked again (`Installer`).
     verify_windows(&plan.installer)?;
     let per_user = installed_per_user(
         &crate::docker_desktop::installed_app().unwrap_or_default(),
@@ -1142,7 +1338,7 @@ fn apply(
     );
     install_update(
         &mut ThisComputer {
-            plan,
+            installer: Installer::new(plan, sha256)?,
             per_user,
             containers,
         },
@@ -1157,6 +1353,7 @@ fn apply(
 #[cfg(not(any(target_os = "macos", target_os = "windows")))]
 fn apply(
     _plan: &Plan,
+    _sha256: &str,
     _containers: &[String],
     _progress: &mut dyn FnMut(StepLine),
     _back: &dyn Fn(),
@@ -1191,34 +1388,49 @@ pub const FINISH_BY_HAND: &str = "Docker couldn't update by itself. Finish the u
                                   window, then open Docker Desktop. OpenBot carries on when Docker \
                                   is ready.";
 
-/// The one plain step: open the verified installer for the person, and carry on by itself once
-/// Docker answers with a Compose new enough.
+/// Open the administrator's copy of the installer, as the person. Whether it opened.
+#[cfg(any(target_os = "macos", target_os = "windows"))]
+fn open_for_the_person(copy: &Path) -> bool {
+    #[cfg(target_os = "macos")]
+    let opened = crate::quiet::command("/usr/bin/open")
+        .arg(copy)
+        .status()
+        .is_ok_and(|status| status.success());
+    #[cfg(target_os = "windows")]
+    let opened = crate::quiet::command(copy).spawn().is_ok();
+    opened
+}
+
+/// The one plain step: `open` the administrator's checked copy of the installer for the person, and
+/// carry on by itself once Docker answers with a Compose new enough. With no such copy nothing is
+/// opened, and the update stops with `why`.
 #[cfg_attr(not(any(target_os = "macos", target_os = "windows")), allow(dead_code))]
 fn finish_by_hand(
-    installer: &Path,
+    installer: &Installer,
     why: Problem,
     progress: &mut dyn FnMut(StepLine),
     back: &dyn Fn(),
     cancelled: &dyn Fn() -> bool,
+    open: impl FnOnce(&Path) -> bool,
 ) -> Result<(), Problem> {
     log::warn!(
         "[docker update] the unattended install stopped ({}); opening the installer",
         why.detail.as_deref().unwrap_or(&why.said)
     );
-    #[cfg(target_os = "macos")]
-    let opened = crate::quiet::command("/usr/bin/open")
-        .arg(installer)
-        .status();
-    #[cfg(not(target_os = "macos"))]
-    let opened = crate::quiet::command(installer)
-        .spawn()
-        .map(|_| std::process::ExitStatus::default());
-    if !opened.is_ok_and(|status| status.success()) {
+    if let Err(problem) = installer.copy_is_checked() {
+        log::warn!(
+            "[docker update] no installer to open: {}",
+            problem.detail.as_deref().unwrap_or(&problem.said)
+        );
+        return Err(why);
+    }
+    let copy = installer.copy();
+    if !open(&copy) {
         return Err(why);
     }
     progress(StepLine::elsewhere(FINISH_BY_HAND).logged(format!(
         "Opened {} for the person to finish the update.",
-        installer.display()
+        copy.display()
     )));
     let ready = wait_until(Duration::from_secs(30 * 60), cancelled, docker_new_enough)?;
     back();
@@ -1477,7 +1689,8 @@ Internal requirements count=1 size=180
         assert_eq!(appcast_url("linux", "x86_64"), None);
     }
 
-    /// The path is in the environment, not after `-Command`, for the check and for the install.
+    /// The path is in the environment, not after `-Command`, for the check. The install's script
+    /// carries it encoded, whatever is in it.
     #[test]
     fn a_path_reaches_powershell_in_the_environment_not_after_the_command() {
         let installer = Path::new(
@@ -1509,24 +1722,290 @@ Internal requirements count=1 size=180
             &powershell_with_path(AUTHENTICODE_QUERY, VERIFY_PATH, installer),
             VERIFY_PATH,
         );
-        let install = elevated_install(installer, &install_arguments("windows", false, None));
-        shape(&install, INSTALLER_PATH);
-        let script = install
+        let install = elevated_install(&windows_install_script(
+            &Installer {
+                downloaded: installer.to_path_buf(),
+                sha256: "ab".repeat(32),
+                folder: PathBuf::from(r"C:\Program Files\OpenBot Docker update"),
+            },
+            WINDOWS_SIGNER,
+            Some(&install_arguments("windows", false, None)),
+        ));
+        let args: Vec<_> = install
             .get_args()
-            .nth(3)
-            .unwrap()
-            .to_string_lossy()
-            .into_owned();
-        assert!(
-            script.contains("$start.Arguments = $env:OPENBOT_INSTALLER_ARGUMENTS"),
-            "{script}"
-        );
-        assert!(script.contains("$start.Verb = 'runas'"), "{script}");
-        let envs: Vec<_> = install.get_envs().collect();
-        assert!(envs.contains(&(
-            std::ffi::OsStr::new(INSTALLER_ARGUMENTS),
-            Some(std::ffi::OsStr::new("install --quiet"))
-        )));
+            .map(|arg| arg.to_string_lossy())
+            .collect();
+        assert_eq!(args[..3], ["-NoProfile", "-NonInteractive", "-Command"]);
+        assert_eq!(args.len(), 4, "{args:?}");
+        assert!(!args[3].contains("Docker Desktop Installer"), "{}", args[3]);
+        assert!(args[3].contains("$start.Verb = 'runas'"), "{}", args[3]);
+        assert!(install
+            .get_envs()
+            .any(|env| env == (std::ffi::OsStr::new("PSModulePath"), None)));
+    }
+
+    /// Docker's update on a Mac, with the real script run by the real shell as the ordinary user.
+    /// The administrator clause is taken off, so nothing asks for a password; `hdiutil` and
+    /// `codesign` are scripts; `shasum` is the real one, after the folder's permissions are written
+    /// down; and the "disk image" is the installer itself, a script that writes down that it ran.
+    #[cfg(unix)]
+    struct OnAMac {
+        root: PathBuf,
+        installer: Installer,
+        /// Another file in the download's place, from this try on.
+        becomes: Option<(usize, String)>,
+        tries: usize,
+        /// The tries on which the person closes the prompt.
+        closed: usize,
+        opened: Option<String>,
+    }
+
+    #[cfg(unix)]
+    impl OnAMac {
+        fn new(name: &str, signed: &str, exit: i32) -> Self {
+            use sha2::Digest as _;
+            let root = crate::test_support::temp_root(name);
+            std::fs::create_dir_all(root.join("a b's")).unwrap();
+            std::fs::write(
+                root.join("hdiutil"),
+                r#"case "$1" in
+attach)
+  while [ "$1" != -mountpoint ]; do shift; done
+  mkdir -p "$2/Docker.app/Contents/MacOS"
+  cat "$3" > "$2/Docker.app/Contents/MacOS/install"
+  chmod 755 "$2/Docker.app/Contents/MacOS/install" ;;
+detach)
+  for point; do :; done
+  rm -rf "$point/Docker.app" ;;
+esac
+"#,
+            )
+            .unwrap();
+            std::fs::write(
+                root.join("codesign"),
+                "for app; do :; done\ngrep -q 'signed by Docker' \"$app/Contents/MacOS/install\"\n",
+            )
+            .unwrap();
+            std::fs::write(
+                root.join("shasum"),
+                "here=$(dirname \"$0\")\nls -ld \"$here/administrators' copy\" > \"$here/while-checked\"\n\
+                 exec /usr/bin/shasum \"$@\"\n",
+            )
+            .unwrap();
+            let mut mac = Self {
+                installer: Installer {
+                    downloaded: root.join("a b's").join(MAC_COPY),
+                    sha256: String::new(),
+                    folder: root.join("administrators' copy"),
+                },
+                root,
+                becomes: None,
+                tries: 0,
+                closed: 0,
+                opened: None,
+            };
+            let image = mac.image("checked", signed, exit);
+            mac.installer.sha256 = format!("{:x}", sha2::Sha256::digest(image.as_bytes()));
+            mac.download(&image);
+            mac
+        }
+
+        fn image(&self, name: &str, signed: &str, exit: i32) -> String {
+            format!(
+                "#!/bin/sh\n# {signed}\necho \"{name} $*\" >> '{}'\nexit {exit}\n",
+                self.root.join("ran").display()
+            )
+        }
+
+        fn download(&self, image: &str) {
+            std::fs::write(&self.installer.downloaded, image).unwrap();
+        }
+
+        /// Run the update to its end. What ran, what was opened for the person, and how it ended.
+        fn update(mut self) -> (String, Option<String>, Result<(), Problem>, Vec<String>) {
+            let gate = crate::install::GoAhead::new();
+            let ended = install_update(
+                &mut self,
+                &gate,
+                &crate::install::SystemClock,
+                &mut |line| {
+                    if line.asks {
+                        assert!(gate.give());
+                    }
+                },
+                &|| {},
+                &|| false,
+            );
+            let ran = std::fs::read_to_string(self.root.join("ran")).unwrap_or_default();
+            let left = std::fs::read_dir(&self.installer.folder)
+                .map(|entries| {
+                    entries
+                        .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+                        .filter(|name| name != "mounted")
+                        .collect()
+                })
+                .unwrap_or_default();
+            let _ = std::fs::remove_dir_all(&self.root);
+            (ran, self.opened, ended, left)
+        }
+    }
+
+    #[cfg(unix)]
+    impl Updating for OnAMac {
+        fn quit(
+            &mut self,
+            _: &mut dyn FnMut(StepLine),
+            _: &dyn Fn() -> bool,
+        ) -> Result<(), Problem> {
+            self.tries += 1;
+            if let Some((_, image)) = self.becomes.as_ref().filter(|(at, _)| *at == self.tries) {
+                self.download(image);
+            }
+            Ok(())
+        }
+
+        fn install(&mut self, _: &mut dyn FnMut(StepLine)) -> Installed {
+            run_mac_installer(&self.installer, Some("sam"), |script| {
+                if (1..=self.closed).contains(&self.tries) {
+                    return crate::install::Prompted::Declined;
+                }
+                let command = script
+                    .strip_prefix("do shell script \"")
+                    .and_then(|rest| {
+                        rest.strip_suffix(&format!(
+                            "\" with administrator privileges with prompt {}",
+                            crate::install::applescript_string(PASSWORD_PROMPT)
+                        ))
+                    })
+                    .expect("one shell script behind the password prompt")
+                    .replace("\\\"", "\"")
+                    .replace("\\\\", "\\");
+                let tool = |name: &str| format!("/bin/sh {}", self.root.join(name).display());
+                let output = crate::quiet::command("/bin/sh")
+                    .arg("-c")
+                    .arg(
+                        command
+                            .replace("/usr/bin/shasum", &tool("shasum"))
+                            .replace("/usr/bin/hdiutil", &tool("hdiutil"))
+                            .replace("/usr/bin/codesign", &tool("codesign")),
+                    )
+                    .output()
+                    .unwrap();
+                if output.status.success() {
+                    crate::install::Prompted::Installed
+                } else {
+                    crate::install::Prompted::Failed(Problem::with(
+                        "Installing the software OpenBot needs did not finish. Try again.",
+                        crate::quiet::said(&output.stderr),
+                    ))
+                }
+            })
+        }
+
+        fn reopen(&mut self, _: &mut dyn FnMut(StepLine), _: &dyn Fn()) {}
+
+        fn by_hand(
+            &mut self,
+            why: Problem,
+            progress: &mut dyn FnMut(StepLine),
+            back: &dyn Fn(),
+            _: &dyn Fn() -> bool,
+        ) -> Result<(), Problem> {
+            let opened = &mut self.opened;
+            finish_by_hand(&self.installer, why, progress, back, &|| true, |copy| {
+                *opened = std::fs::read_to_string(copy).ok();
+                true
+            })
+        }
+
+        fn started(&mut self, _: &mut dyn FnMut(StepLine), _: &dyn Fn()) -> Result<(), Problem> {
+            Ok(())
+        }
+    }
+
+    /// The installer that was downloaded runs, from the administrator's copy, with its arguments,
+    /// and the copy is removed after it.
+    #[test]
+    #[cfg(unix)]
+    fn the_docker_installer_runs_from_a_checked_copy() {
+        let (ran, opened, ended, left) = OnAMac::new("docker-copy", "signed by Docker", 0).update();
+        assert_eq!(ran, "checked --user=sam\n");
+        assert!(ended.is_ok(), "{ended:?}");
+        assert_eq!(opened, None);
+        assert_eq!(left, [""; 0]);
+    }
+
+    /// A file that is not the one Docker published is neither run nor opened for the person.
+    #[test]
+    #[cfg(unix)]
+    fn a_docker_installer_that_is_not_the_published_one_is_not_run() {
+        let mut mac = OnAMac::new("docker-changed", "signed by Docker", 0);
+        mac.becomes = Some((1, mac.image("changed", "signed by Docker", 0)));
+        let (ran, opened, ended, left) = mac.update();
+        assert_eq!(ran, "");
+        assert!(ended.is_err());
+        assert_eq!(opened, None);
+        assert_eq!(left, [""; 0]);
+    }
+
+    /// Try again makes and checks the copy as the first try does.
+    #[test]
+    #[cfg(unix)]
+    fn try_again_checks_the_docker_installer_again() {
+        let mut mac = OnAMac::new("docker-again", "signed by Docker", 0);
+        mac.closed = 1;
+        mac.becomes = Some((2, mac.image("changed", "signed by Docker", 0)));
+        let (ran, opened, ended, _) = mac.update();
+        assert_eq!(ran, "");
+        assert!(ended.is_err());
+        assert_eq!(opened, None);
+    }
+
+    /// An installer with the right digest that Docker did not sign is not run, nor opened.
+    #[test]
+    #[cfg(unix)]
+    fn a_docker_installer_docker_did_not_sign_is_not_run() {
+        let (ran, opened, ended, left) = OnAMac::new("docker-unsigned", "unsigned", 0).update();
+        assert_eq!(ran, "");
+        assert!(ended.is_err());
+        assert_eq!(opened, None);
+        assert_eq!(left, [""; 0]);
+    }
+
+    /// The copy's folder is the administrator's alone until the copy is checked. The person can read
+    /// both after it, to open the copy.
+    #[test]
+    #[cfg(unix)]
+    fn the_docker_installers_copy_can_be_read_once_it_is_checked() {
+        use std::os::unix::fs::PermissionsExt as _;
+        let mut mac = OnAMac::new("docker-readable", "signed by Docker", 3);
+        assert!(matches!(mac.install(&mut |_| {}), Installed::Failed(_)));
+        let while_checked = std::fs::read_to_string(mac.root.join("while-checked")).unwrap();
+        assert_eq!(&while_checked[..10], "drwx------");
+        let mode = |path: &Path| std::fs::metadata(path).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode(&mac.installer.folder), 0o755);
+        assert_eq!(mode(&mac.installer.copy()), 0o644);
+        let _ = std::fs::remove_dir_all(&mac.root);
+    }
+
+    /// An installer that fails is opened for the person from the checked copy, and only when that
+    /// copy is what Docker published.
+    #[test]
+    #[cfg(unix)]
+    fn the_installer_opened_for_the_person_is_the_checked_copy() {
+        let mut mac = OnAMac::new("docker-by-hand", "signed by Docker", 3);
+        let checked = std::fs::read_to_string(&mac.installer.downloaded).unwrap();
+        assert!(matches!(mac.install(&mut |_| {}), Installed::Failed(_)));
+        mac.download(&mac.image("changed", "signed by Docker", 0));
+        let why = || Problem::plain("Docker's installer stopped before it finished.");
+        let _ = mac.by_hand(why(), &mut |_| {}, &|| {}, &|| false);
+        assert_eq!(mac.opened.take(), Some(checked));
+
+        std::fs::write(mac.installer.copy(), "changed").unwrap();
+        let ended = mac.by_hand(why(), &mut |_| {}, &|| {}, &|| false);
+        assert_eq!(ended.unwrap_err().said, why().said);
+        assert_eq!(mac.opened, None);
+        let _ = std::fs::remove_dir_all(&mac.root);
     }
 
     /*
@@ -1775,7 +2254,7 @@ Internal requirements count=1 size=180
         assert!(!closed_the_prompt(None));
         // The script reads the Win32 code, never the words, and asks through the call that keeps
         // the code (`windows::PROCESS_START`), not Start-Process, which loses it.
-        let script = install_script(crate::windows::PROCESS_START);
+        let script = crate::windows::elevated_launcher("exit 0", Path::new(""));
         assert!(script.contains("NativeErrorCode -eq 1223"), "{script}");
         assert!(script.contains("exit 1223"), "{script}");
         assert!(
@@ -1797,61 +2276,111 @@ Internal requirements count=1 size=180
         let script = format!(
             "{}{}",
             crate::windows::SAYS_NO_TYPE,
-            install_script(crate::windows::SAYS_NO)
+            crate::windows::elevated_launcher_starting(
+                "exit 0",
+                &crate::windows::system_dir().unwrap(),
+                crate::windows::SAYS_NO
+            )
         );
-        let code = crate::windows::powershell_exit_for_test(
-            &script,
-            &[
-                (INSTALLER_PATH, r"C:\nowhere\Docker Desktop Installer.exe"),
-                (INSTALLER_ARGUMENTS, "install --quiet"),
-            ],
-        );
+        let code = crate::windows::powershell_exit_for_test(&script, &[]);
         assert_eq!(code, Some(ERROR_CANCELLED));
         assert!(closed_the_prompt(code));
     }
 
+    /// Who signs `cmd.exe`, which stands in for Docker's installer.
+    #[cfg(windows)]
+    const CMD_SIGNER: [&str; 2] = ["CN=Microsoft Windows", "O=Microsoft Corporation"];
+
+    /// `cmd.exe` as a downloaded installer, in a folder whose name has a space and both quotes.
+    #[cfg(windows)]
+    fn cmd_downloaded(name: &str) -> (PathBuf, Installer) {
+        let root = crate::test_support::temp_root(name);
+        let downloads = root.join("it's sam\u{2019}s");
+        std::fs::create_dir_all(&downloads).unwrap();
+        let downloaded = downloads.join(WINDOWS_COPY);
+        std::fs::copy(std::env::var("ComSpec").unwrap(), &downloaded).unwrap();
+        let installer = Installer {
+            sha256: digest_of_file(&downloaded).unwrap(),
+            downloaded,
+            folder: root.join("administrators' copy"),
+        };
+        (root, installer)
+    }
+
     /// The real install command on real Windows, with `Start-Process` answering No as it did on
     /// Windows Server 2022: the install never asks through it. The runner's Windows asks nobody,
-    /// so the program runs elevated and its exit code comes back; one that isn't there is a
-    /// failure, not a No.
+    /// so the copy runs elevated and its exit code comes back. The copy is removed after an install
+    /// and left after a failed one, for the person to open; with no arguments it is only made.
     #[test]
     #[cfg(windows)]
-    fn the_elevated_install_runs_the_installer_and_hands_back_its_exit_code() {
-        let cmd = std::path::PathBuf::from(std::env::var("ComSpec").unwrap());
-        let ran = |program: &Path, arguments: &[&str]| {
-            let command = elevated_install(
-                program,
-                &arguments.iter().map(|a| a.to_string()).collect::<Vec<_>>(),
-            );
-            let script = command
-                .get_args()
-                .nth(3)
-                .unwrap()
-                .to_string_lossy()
-                .into_owned();
-            let envs: Vec<(String, String)> = command
-                .get_envs()
-                .filter_map(|(name, value)| {
-                    Some((
-                        name.to_string_lossy().into_owned(),
-                        value?.to_string_lossy().into_owned(),
-                    ))
-                })
-                .collect();
-            let envs: Vec<(&str, &str)> =
-                envs.iter().map(|(n, v)| (n.as_str(), v.as_str())).collect();
+    fn the_elevated_install_runs_the_checked_copy_and_hands_back_its_exit_code() {
+        let (root, installer) = cmd_downloaded("docker-elevated");
+        let ran = |arguments: Option<&[&str]>| {
+            let arguments: Option<Vec<String>> =
+                arguments.map(|given| given.iter().map(|a| a.to_string()).collect());
+            let command = elevated_install(&windows_install_script(
+                &installer,
+                CMD_SIGNER,
+                arguments.as_deref(),
+            ));
+            let script = command.get_args().nth(3).unwrap().to_string_lossy();
             crate::windows::powershell_exit_for_test(
                 &format!("{}{script}", crate::windows::START_PROCESS_SAID_NO),
-                &envs,
+                &[],
             )
         };
-        assert_eq!(ran(cmd.as_path(), &["/c", "exit 7"]), Some(7));
-        let missing = ran(
-            Path::new(r"C:\nowhere\Docker Desktop Installer.exe"),
-            &["install"],
+        assert_eq!(ran(Some(&["/c", "exit 7"])), Some(7));
+        assert_eq!(
+            digest_of_file(&installer.copy()),
+            Some(installer.sha256.clone())
         );
-        assert_ne!(missing, Some(0));
-        assert!(!closed_the_prompt(missing), "{missing:?}");
+        // Everybody can read and run the copy that is left, and change neither it nor its folder.
+        for path in [&installer.copy(), &installer.folder] {
+            let access = powershell_with_path(
+                "(Get-Acl -LiteralPath $env:OPENBOT_VERIFY_PATH).Sddl",
+                VERIFY_PATH,
+                path,
+            )
+            .output()
+            .unwrap();
+            let access = String::from_utf8_lossy(&access.stdout).into_owned();
+            assert!(access.contains("O:BA"), "{access}");
+            assert!(access.contains("D:P"), "{access}");
+            assert!(access.contains("(A;;0x1200a9;;;BU)"), "{access}");
+            assert_eq!(access.matches("(A;").count(), 3, "{access}");
+        }
+        assert_eq!(ran(Some(&["/c", "exit 0"])), Some(0));
+        assert!(!installer.folder.exists());
+        assert_eq!(ran(None), Some(0));
+        assert!(installer.copy().exists());
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// A file that is not the published one, one that isn't there, and one Docker did not sign are
+    /// not run, and no copy is left to open.
+    #[test]
+    #[cfg(windows)]
+    fn a_docker_installer_that_is_not_the_published_one_is_not_run_on_windows() {
+        let (root, mut installer) = cmd_downloaded("docker-elevated-changed");
+        let mark = root.join("ran");
+        let arguments = ["/c".to_string(), format!("echo ran> {}", mark.display())];
+        let run = |installer: &Installer, signer| {
+            let code =
+                elevated_install(&windows_install_script(installer, signer, Some(&arguments)))
+                    .output()
+                    .unwrap()
+                    .status
+                    .code();
+            assert!(!installer.folder.exists());
+            assert!(!mark.exists());
+            code
+        };
+        assert_eq!(run(&installer, WINDOWS_SIGNER), Some(NOT_CHECKED));
+        installer.sha256 = "ab".repeat(32);
+        assert_eq!(run(&installer, CMD_SIGNER), Some(NOT_CHECKED));
+        std::fs::remove_file(&installer.downloaded).unwrap();
+        assert_eq!(run(&installer, CMD_SIGNER), Some(NOT_CHECKED));
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     /// The signature check and the all-users install, run as the update runs them, with a folder
@@ -1882,9 +2411,15 @@ Internal requirements count=1 size=180
         std::env::set_current_dir(&folder).unwrap();
         let cmd = std::path::PathBuf::from(std::env::var("ComSpec").unwrap());
         let signature = authenticode(&cmd);
-        let installed = elevated_install(&cmd, &["/c".to_string(), "exit 7".to_string()])
-            .output()
-            .map(|output| output.status.code());
+        let (root, installer) = cmd_downloaded("docker-stand-in");
+        let installed = elevated_install(&windows_install_script(
+            &installer,
+            CMD_SIGNER,
+            Some(&["/c".to_string(), "exit 7".to_string()]),
+        ))
+        .output()
+        .map(|output| output.status.code());
+        let _ = std::fs::remove_dir_all(&root);
         let ran = folder.join("powershell-outlived").exists();
         println!("STAND_IN_FIRST signature={signature:?} install={installed:?}");
         println!("STAND_IN_RAN={}", if ran { "[powershell]" } else { "[]" });

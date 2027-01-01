@@ -44,7 +44,6 @@ const APP = join(import.meta.dir, "..");
 const ORGANIZATION = "/api/v2/organizations/default";
 const BOT_ID = "general-assistant";
 const CONVERSATION = "launch-conversation";
-const THREAD = "launch-thread";
 const BOT_PATH = `${ORGANIZATION}/bots/${BOT_ID}`;
 
 const PAGE_URL = "https://admin.bot.copilotkit.ai/organizations?plan=team";
@@ -174,17 +173,11 @@ async function answer(request: Request): Promise<Response | undefined> {
     return json({ sessions: [], nextCursor: null });
   if (/\/conversations\/[^/]+\/refused-turns$/.test(path))
     return json({ refusedTurns: [], nextCursor: null });
-  if (path === `${ORGANIZATION}/conversations/${CONVERSATION}/join-tokens`)
-    return json(
-      {
-        joinToken: "jt",
-        expiresAt: "2026-12-08T18:20:30.000Z",
-        threadId: THREAD,
-        runId: null,
-        realtime: { clientUrl: "ws://127.0.0.1/client", topic: "thread" },
-      },
-      201,
-    );
+  if (
+    request.method === "GET" &&
+    path === `${ORGANIZATION}/conversations/${CONVERSATION}/run-status`
+  )
+    return json({ runId: null });
   if (/\/threads\/[^/]+\/messages$/.test(path))
     return json({ messages: STORED });
   return undefined;

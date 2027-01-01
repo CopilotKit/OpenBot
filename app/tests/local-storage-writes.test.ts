@@ -47,9 +47,13 @@ const WRITERS: Record<string, { calls: number; when: string }> = {
     calls: 1,
     when: "a person queues or sends a message (sessionStorage)",
   },
+  "app/src/components/channels/composer/kept-first-message.ts": {
+    calls: 2,
+    when: "a person sends a message: its id, kept in the tab until the server has it, and what a failed send with no box of its own put in the box (sessionStorage)",
+  },
   "app/src/components/channels/composer/saved-draft.ts": {
-    calls: 3,
-    when: "as the person types, picks a model or a Bot, or sends: their own draft",
+    calls: 4,
+    when: "as the person types, picks a model or a Bot, or sends: their own draft, and a sent message kept in the tab until the server has it (sessionStorage)",
   },
   "app/src/components/chief-of-staff/time-zone-notice.tsx": {
     calls: 1,
@@ -137,9 +141,13 @@ const WRITERS: Record<string, { calls: number; when: string }> = {
     calls: 1,
     when: "a person hands over a computer (sessionStorage)",
   },
+  "app/src/lib/connections/connect-press.ts": {
+    calls: 1,
+    when: "a person presses Connect for the shared account, which opens a new tab: a one-time note for that tab",
+  },
   "app/src/lib/copilot/bot-thread.ts": {
     calls: 1,
-    when: "once per Bot, its thread's id",
+    when: "a person sends the first message of a Bot's conversation: its thread's id",
   },
   "app/src/lib/copilot/carry-on-group.ts": {
     calls: 1,

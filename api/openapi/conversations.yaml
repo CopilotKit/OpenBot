@@ -134,6 +134,72 @@ paths:
           $ref: '#/components/responses/LiveChannelsUnavailable'
         default:
           $ref: './common.yaml#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/conversations/{conversationId}/run-status:
+    parameters:
+      - $ref: './common.yaml#/components/parameters/OrganizationId'
+      - $ref: './common.yaml#/components/parameters/ConversationId'
+    get:
+      tags: [Conversations]
+      operationId: getConversationRunStatus
+      x-openbot-singleton: true
+      summary: See whether a Bot is working in a conversation
+      description: >-
+        Say whether a Bot's run is going in the conversation now, and how its
+        last run ended, as createConversationJoinToken says them, without
+        making a join token. A conversation no Bot has run in yet answers
+        runId null and lastRun null. In a shared conversation, botId names the
+        Bot whose thread to look at; without it a shared conversation answers
+        CONVERSATION_NOT_JOINABLE, as a group does. Only a person in the
+        conversation may ask, about the thread they see there.
+      security:
+        - webSession: []
+        - appOAuth: [conversations:read]
+        - apiKey: []
+      parameters:
+        - name: botId
+          in: query
+          required: false
+          description: In a shared conversation, the Bot whose thread to look at.
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 200
+            pattern: \S
+      responses:
+        '200':
+          description: Whether a run is going, and the last run.
+          headers:
+            Cache-Control:
+              $ref: './common.yaml#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConversationRunStatus'
+              examples:
+                working:
+                  $ref: '#/components/examples/ConversationRunStatusExample'
+                notStarted:
+                  $ref: '#/components/examples/ConversationRunStatusNotStartedExample'
+        '400':
+          $ref: './common.yaml#/components/responses/InvalidRequest'
+        '401':
+          $ref: './common.yaml#/components/responses/Unauthenticated'
+        '403':
+          $ref: './common.yaml#/components/responses/Forbidden'
+        '404':
+          $ref: './common.yaml#/components/responses/ConversationNotFound'
+        '409':
+          $ref: '#/components/responses/ConversationThreadNotSingle'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
+        '500':
+          $ref: './common.yaml#/components/responses/ServerError'
+        '502':
+          $ref: '#/components/responses/LiveChannelsUnavailable'
+        default:
+          $ref: './common.yaml#/components/responses/UnexpectedError'
   /api/v2/organizations/{organizationId}/conversations/{conversationId}/runs/{runId}:
     parameters:
       - $ref: './common.yaml#/components/parameters/OrganizationId'
@@ -1243,14 +1309,17 @@ paths:
         - Conversations
       operationId: sendConversationMessage
       summary: Send a message for the server to answer
-      description: Send the caller's message and have the server run the Bots that
+      description: >-
+        Send the caller's message and have the server run the Bots that
         answer it, with no window left open. In a group conversation every Bot
         answers in turn, or only the ones the message names, or the one given as
         botId. A group conversation keeps this whether or not shared
         conversations are offered. In a shared conversation only the Bots the
         message names answer, in botIds or with @ in its text, each when it is
-        free, side by side; a message that names none is for the people in it,
-        and no Bot answers it. In any other conversation botId says which of its Bots answers.
+        free, side by side. A message that names none is for the people in it,
+        and no Bot answers it, unless the caller is the only person in the
+        conversation and it has one Bot: then that Bot answers. In any other
+        conversation botId says which of its Bots answers.
         The message's id is the caller's own, so the same id sent again is the
         same message, not a second one. Where getDeployment says
         attachmentsSentWithMessage, the files the caller holds for their next
@@ -3727,9 +3796,11 @@ paths:
         account. An acceptance applies only to the signed-in account, only
         when that account had withdrawn, and only when the request carries
         the website's own cookie for the acceptance. Send choices one at a
-        time, in the order they were made, and send one again with the same
-        body until it is answered 204: a choice sent twice changes nothing
-        more. The answer is 204 whether or not anything matched, and never
+        time, in the order they were made. Send a withdrawal again with the
+        same body until it is answered 204: one sent twice changes nothing
+        more. Send an acceptance once, when the person makes it, with the new
+        `choiceId` made for it, and never again: one with no `choiceId` does
+        nothing. The answer is 204 whether or not anything matched, and never
         says which. Only the website's own origin may send it: any other
         request, one with no Origin included, is refused with 403, and the
         answer carries CORS headers, with credentials allowed, for the
@@ -3776,8 +3847,9 @@ paths:
         '429':
           description: >-
             More choices than this server takes: ten a minute from one address,
-            or 300 a minute from every address together. Try again after the
-            seconds Retry-After gives.
+            or 300 a minute from every address together. Send a withdrawal
+            again after the seconds Retry-After gives, and never an
+            acceptance.
           headers:
             Retry-After:
               description: Whole seconds to wait before trying again.
@@ -4070,6 +4142,23 @@ components:
             carried (BOT_KEY_REFUSED). Null where the run named neither. More
             words may come: read one you don't know as null.
           example: malformed_request
+    ConversationRunStatus:
+      type: object
+      description: Whether a Bot's run is going in the conversation's thread, and its last run.
+      required: [runId]
+      properties:
+        runId:
+          type: [string, 'null']
+          description: The run in progress in the thread, or null when the Bot is not working.
+        lastRun:
+          oneOf:
+            - $ref: '#/components/schemas/ConversationRun'
+            - type: 'null'
+          description: >-
+            The Bot's most recent run in the thread, and how it ended: the run
+            in progress, while one is (its outcome null), and otherwise the last
+            one. Null when this server keeps no record of a run in the thread.
+            Absent when that record can't be read.
     ConversationRunResponse:
       type: object
       required: [run]
@@ -5084,9 +5173,9 @@ components:
           pattern: '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$'
           description: >-
             The random (version 4) UUID the website made for the acceptance
-            this choice is about: the new acceptance, or the one withdrawn.
-            Left out when the website has none. Any other UUID version is
-            refused.
+            this choice is about: the new acceptance, or the one withdrawn. A
+            withdrawal leaves it out when the website has none; an acceptance
+            without it does nothing. Any other UUID version is refused.
     FirstTouch:
       type: object
       description: >-
@@ -6145,8 +6234,10 @@ components:
           description: >-
             In a shared conversation, the Bots the message names. They answer,
             together with any Bot its text names with @. A message that names
-            no Bot either way is for the people in it, and no Bot answers it.
-            Not read in any other conversation.
+            no Bot either way is for the people in it, and no Bot answers it,
+            unless its sender is the only person in the conversation and it
+            has one Bot: then that Bot answers. Not read in any other
+            conversation.
           minItems: 1
           maxItems: 20
           uniqueItems: true
@@ -6226,9 +6317,11 @@ components:
           description: The message's id.
         queued:
           type: boolean
-          description: True when the message is waiting for its answer. False when the
+          description: >-
+            True when the message is waiting for its answer. False when the
             same message was already accepted, and in a shared conversation
-            when the message named no Bot, so no Bot answers it.
+            when no Bot answers it: it named no Bot, and the conversation is
+            not one person's alone with one Bot.
     Attachment:
       type: object
       description: A file held for a message, or sent with one.
@@ -7142,6 +7235,29 @@ components:
                 retryable: false
                 requestId: req_example
                 traceId: trace_example
+    ConversationThreadNotSingle:
+      description: >-
+        The conversation has no single thread of the caller's to look at: it
+        is a group conversation, or a shared one asked without botId.
+      headers:
+        X-Request-Id:
+          $ref: './common.yaml#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: './common.yaml#/components/schemas/Problem'
+          examples:
+            group:
+              value:
+                type: https://open.bot/errors/conversation-not-joinable
+                title: This conversation can't be joined.
+                status: 409
+                detail: A group conversation has no single thread to join.
+                code: CONVERSATION_NOT_JOINABLE
+                category: conflict
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
     ConversationRunNotFound:
       description: >-
         The conversation does not exist, or the caller is not in it, or this
@@ -7927,6 +8043,19 @@ components:
         realtime:
           clientUrl: wss://realtime.example.com/client
           topic: thread:6f3d6b1f-6f10-8a53-9d51-5f0d6c0e2f1a
+    ConversationRunStatusExample:
+      summary: A conversation whose Bot is working
+      value:
+        runId: 0b1c6f0e-7f0e-4c1e-9d55-2f4a8c1b6e21
+        lastRun:
+          id: 0b1c6f0e-7f0e-4c1e-9d55-2f4a8c1b6e21
+          outcome: null
+          endedAt: null
+    ConversationRunStatusNotStartedExample:
+      summary: A conversation no Bot has run in yet
+      value:
+        runId: null
+        lastRun: null
     ConversationRunResponseExample:
       summary: A run that finished
       value:

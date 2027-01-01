@@ -5,9 +5,11 @@ fn folder(name: &str) -> PathBuf {
     std::env::temp_dir().join(format!("move-waiting-{name}-{}", uuid::Uuid::new_v4()))
 }
 
+/// A note whose code this app doesn't know, so `act` decides whether it asks first (a changed-both
+/// note always does: `move_to_cloud::LOST_ON_REMOVE`).
 fn note(message: &str, items: &[&str], act: Option<bool>) -> Note {
     Note {
-        code: "regular-changed-both".to_owned(),
+        code: "a-later-note".to_owned(),
         message: message.to_owned(),
         kind: None,
         count: None,
@@ -28,6 +30,8 @@ fn checked(notes: Vec<Note>) -> Verification {
         notes,
         reconnect: Vec::new(),
         carried: Vec::new(),
+        learned_skills: None,
+        accounted: Some(vec![Default::default()]),
         not_matching: Vec::new(),
         holds_routines: true,
     }
@@ -47,6 +51,12 @@ fn waiting(notes: &[Note]) -> Waiting {
         paused_at: Some(1),
         echoed: true,
         alone: true,
+        complete: true,
+        left_out: Some(Vec::new()),
+        accounted: Some(vec![Default::default()]),
+        skills_left_out: Some(Default::default()),
+        skills_not_read: Some(Default::default()),
+        compared: Some(Compared::default()),
         ..Waiting::default()
     }
 }
@@ -55,8 +65,15 @@ fn waiting(notes: &[Note]) -> Waiting {
 #[derive(Default)]
 struct Earlier {
     ran: Option<Result<bool, String>>,
+    /// Answers to whether it ran, one per question in turn; once used up, `ran`.
+    ran_answers: std::collections::VecDeque<Result<bool, String>>,
     check: Option<Result<Verification, String>>,
     confirmed: Option<Result<Verification, String>>,
+    /// The record's folder, to keep what is on disk as `confirmed` is answered: what an app
+    /// closed right then finds at its next start.
+    at_answer: Option<(PathBuf, Vec<u8>)>,
+    /// Nothing can be written to the record's folder once `confirmed` is answered.
+    unwritable: bool,
     asked_ran: u32,
     asked_check: u32,
     sent_confirmed: u32,
@@ -71,7 +88,9 @@ impl Finish for Earlier {
     }
     fn ran_since_pause(&mut self, _waiting: &Waiting) -> Result<bool, String> {
         self.asked_ran += 1;
-        self.ran.clone().unwrap_or(Ok(false))
+        self.ran_answers
+            .pop_front()
+            .unwrap_or_else(|| self.ran.clone().unwrap_or(Ok(false)))
     }
     fn check(&mut self, _waiting: &Waiting) -> Result<Verification, String> {
         self.asked_check += 1;
@@ -79,6 +98,12 @@ impl Finish for Earlier {
     }
     fn confirmed(&mut self, _waiting: &Waiting) -> Result<Verification, String> {
         self.sent_confirmed += 1;
+        if let Some((dir, found)) = self.at_answer.as_mut() {
+            *found = std::fs::read(dir.join(FILE)).unwrap();
+            if self.unwritable {
+                std::fs::create_dir_all(unwritable(dir)).unwrap();
+            }
+        }
         self.confirmed.clone().unwrap()
     }
     fn remove(&mut self, _waiting: &Waiting) -> Result<Vec<String>, String> {
@@ -127,6 +152,148 @@ fn closed_before_confirming_asks_again_with_the_notes() {
         assert_eq!(mode(&dir), 0o700);
     }
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+/**
+A move that went on without what couldn't be read never removes the earlier OpenBot, read again
+from disk as a later start or a newer version reads it: closed before `confirmed`, after it was
+sent, after it was answered, even where everything else on the record would allow it, or the person
+confirmed. It is kept, and what couldn't be read stays on record. Settled, nothing is asked.
+*/
+#[test]
+fn what_couldnt_be_read_on_record_never_lets_the_earlier_openbot_go() {
+    let went_on = |sent: bool, released: bool| Waiting {
+        couldnt_read: vec!["files on your Bots' computers".to_owned()],
+        confirmed_sent: sent,
+        released,
+        ..waiting(&[])
+    };
+    let mut confirmed = went_on(true, true);
+    confirmed.confirmed = Some(confirmed.key());
+    let cases = [
+        ("before confirmed", went_on(false, false)),
+        ("confirmed sent", went_on(true, false)),
+        ("confirmed answered", went_on(true, true)),
+        ("the person confirmed", confirmed),
+    ];
+    let mut removed = Vec::new();
+    for (case, on_record) in cases {
+        let dir = folder("couldnt-read");
+        keep(
+            &dir,
+            &Waiting {
+                source: dir.clone(),
+                ..on_record
+            },
+        )
+        .unwrap();
+        let mut earlier = Earlier {
+            check: Some(Ok(checked(Vec::new()))),
+            confirmed: Some(Ok(checked(Vec::new()))),
+            ..Earlier::default()
+        };
+        let finished = finish(&dir, &mut earlier);
+        let again = finish(&dir, &mut earlier);
+        let record = read(&dir);
+        let _ = std::fs::remove_dir_all(&dir);
+        println!("{case}: removed {}, {finished:?}", earlier.removed);
+        removed.push((case, earlier.removed));
+        if earlier.removed == 0 {
+            assert!(matches!(finished, Finished::Kept { .. }), "{finished:?}");
+            assert_eq!(again, Finished::Nothing, "{case}");
+            let record = record.unwrap().unwrap();
+            assert!(record.kept && !record.couldnt_read.is_empty(), "{case}");
+        }
+    }
+    assert!(removed.iter().all(|(_, times)| *times == 0), "{removed:?}");
+}
+
+/**
+The history counts as compared and complete only on a record whose check let the routines go, with
+conversations and messages among the kinds compared, every part of a conversation in the database
+the export read, and no run since. Each one short of that, or a record of an older version without
+them, doesn't.
+*/
+#[test]
+fn the_history_is_compared_only_with_every_part_on_record() {
+    let count = |kind: &str| crate::move_to_cloud::Count {
+        kind: kind.to_owned(),
+        count: 3,
+    };
+    let complete = Waiting {
+        released: true,
+        complete: true,
+        left_out: Some(Vec::new()),
+        accounted: Some(vec![Default::default()]),
+        skills_left_out: Some(Default::default()),
+        skills_not_read: Some(Default::default()),
+        expected: vec![count("routines"), count("conversations"), count("messages")],
+        quarantine: Some(crate::platform_writers::QuarantineShown::Nothing),
+        ..Waiting::default()
+    };
+    let short: Vec<(&str, Waiting)> = vec![
+        ("an older record", Waiting::default()),
+        (
+            "not let go",
+            Waiting {
+                released: false,
+                ..complete.clone()
+            },
+        ),
+        (
+            "the answer not complete",
+            Waiting {
+                complete: false,
+                ..complete.clone()
+            },
+        ),
+        (
+            "messages not compared",
+            Waiting {
+                expected: vec![count("routines"), count("conversations")],
+                ..complete.clone()
+            },
+        ),
+        (
+            "parts never reached the database",
+            Waiting {
+                quarantine: Some(crate::platform_writers::QuarantineShown::Some),
+                ..complete.clone()
+            },
+        ),
+        (
+            "not counted",
+            Waiting {
+                quarantine: None,
+                ..complete.clone()
+            },
+        ),
+        (
+            "ran since",
+            Waiting {
+                ran_since: true,
+                ..complete.clone()
+            },
+        ),
+        (
+            "opened since",
+            Waiting {
+                ran_after_move: true,
+                ..complete.clone()
+            },
+        ),
+    ];
+    assert!(history_compared(&complete));
+    // Native's export, with no gateway to hold any part, counts with its runtime on record.
+    let native = Waiting {
+        quarantine: None,
+        export_runtime: Some(1),
+        ..complete.clone()
+    };
+    assert!(history_compared(&native));
+    for (what, waiting) in short {
+        assert!(!history_compared(&waiting), "{what}");
+    }
 }
 
 /// A confirmation saved under another key (another move, or notes since changed) is refused.
@@ -216,7 +383,8 @@ fn closed_after_confirmed_was_sent_sends_it_again_and_never_moves_again() {
         finish(&dir, &mut no_match),
         Finished::Unfinished(not_matching("the check didn't match"))
     );
-    assert_eq!((no_match.asked_ran, no_match.removed), (1, 0));
+    // Asked on the way in, then before the stop for `confirmed`.
+    assert_eq!((no_match.asked_ran, no_match.removed), (2, 0));
     let mut restarted = Earlier {
         ran: Some(Ok(false)),
         confirmed: Some(Ok(checked(the_note()))),
@@ -233,7 +401,8 @@ fn closed_after_confirmed_was_sent_sends_it_again_and_never_moves_again() {
             restarted.sent_confirmed,
             restarted.removed
         ),
-        (1, 0, 1, 1)
+        // Asked on the way in, before the stop for `confirmed`, and right before the removal.
+        (3, 0, 1, 1)
     );
     let _ = std::fs::remove_dir_all(&dir);
 }
@@ -368,6 +537,7 @@ fn asked_unanswered(notes: &[Note]) -> Waiting {
         retry: false,
         waits: false,
         checking: true,
+        complete: false,
         paused_at: None,
         ..waiting(&[])
     }
@@ -450,6 +620,7 @@ fn a_check_that_never_matches_again_says_what_and_where_to_get_help() {
         expected: counted(),
         confirmed_sent: true,
         checking: true,
+        complete: false,
         ..waiting(&the_note())
     };
     keep(&dir, &on_record).unwrap();
@@ -667,6 +838,11 @@ fn an_earlier_server_asks_once_then_removes_without_confirmed() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// Where `keep` writes first: with a folder there, no record can be written to `dir`.
+fn unwritable(dir: &Path) -> PathBuf {
+    dir.join(format!("{FILE}.{}.partial", std::process::id()))
+}
+
 /// What the export counted, as the record keeps it.
 fn counted() -> Vec<crate::move_to_cloud::Count> {
     vec![crate::move_to_cloud::Count {
@@ -684,6 +860,7 @@ fn counted_check(matches: bool, found: u64, echo: bool) -> Verification {
             expected: 12,
             found,
             left_out: 0,
+            no_longer_here: 0,
         }],
         holds_routines: echo,
         ..checked(the_note())
@@ -727,21 +904,162 @@ fn a_match_with_short_counts_still_let_the_routines_go() {
         let kept = read(&dir).unwrap().expect("the record was taken off");
         assert!(kept.released, "at confirmed: {at_confirmed}");
         assert_eq!(earlier.removed, 0);
+        // Check again, answered as short as before: it stays.
+        let again = finish(&dir, &mut earlier);
+        println!("at confirmed {at_confirmed}: {finished:?}\nagain {again:?}");
+        assert_eq!(
+            earlier.removed, 0,
+            "at confirmed: {at_confirmed}: {again:?}"
+        );
+        assert!(
+            matches!(again, Finished::Unfinished(_)),
+            "at confirmed: {at_confirmed}: {again:?}"
+        );
+        assert!(!read(&dir).unwrap().unwrap().complete);
         let _ = std::fs::remove_dir_all(&dir);
     }
 }
 
 /**
-The earlier OpenBot ran since it was stopped, where the routines went or may have gone: a check
-asked with no answer yet (`checking`), `confirmed` sent (`confirmed_sent`), or a match that let them
-go (`released`). It isn't removed, nothing more is sent, and the person is asked to confirm again,
-with it stopped first.
+`confirmed` matches with counts short of the export's, and the app closes before it says so: as the
+answer came, once the record was written, or where the record couldn't be written. Check again at the
+next start, answered as short: the record never says the answer was complete, and nothing is removed.
 */
 #[test]
-fn a_run_since_the_stop_where_the_routines_may_have_gone_asks_again() {
+fn short_counts_hold_the_removal_when_the_app_closes_before_it_says_so() {
+    let mut seen = Vec::new();
+    for closed in ["as the answer came", "once written", "not writable"] {
+        let dir = folder("closed-short");
+        let on_record = Waiting {
+            expected: counted(),
+            ..waiting(&the_note())
+        };
+        keep(&dir, &on_record).unwrap();
+        confirm(&dir, &on_record.key()).unwrap();
+        let short = || Earlier {
+            check: Some(Ok(counted_check(true, 12, true))),
+            confirmed: Some(Ok(counted_check(true, 11, true))),
+            ..Earlier::default()
+        };
+        let mut before = Earlier {
+            at_answer: Some((dir.clone(), Vec::new())),
+            unwritable: closed == "not writable",
+            ..short()
+        };
+        // What it says is never seen: only the record is there at the next start.
+        let _ = finish(&dir, &mut before);
+        if before.unwritable {
+            std::fs::remove_dir(unwritable(&dir)).unwrap();
+        }
+        if closed == "as the answer came" {
+            std::fs::write(dir.join(FILE), &before.at_answer.unwrap().1).unwrap();
+        }
+        let complete = read(&dir).unwrap().unwrap().complete;
+        let mut next = short();
+        let again = finish(&dir, &mut next);
+        println!("closed {closed}: complete on record {complete}, check again {again:?}");
+        seen.push((closed, complete, before.removed + next.removed));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+    assert_eq!(
+        seen,
+        [
+            ("as the answer came", false, 0),
+            ("once written", false, 0),
+            ("not writable", false, 0)
+        ]
+    );
+}
+
+/**
+A move into native whose first check got no answer, then Check again, answered with a match and
+every count: the app's own checks for this import decide. Removed only where they are on record and
+hold against the answer. A row that didn't arrive, a learned skill among them, a kind the server
+left something out of, files that stay or checks that never ran (none on record): it stays.
+*/
+#[test]
+fn check_again_after_no_answer_removes_only_what_the_apps_own_checks_let_go() {
+    let compared = |rows: &[(&str, u64)]| Compared {
+        rows: rows
+            .iter()
+            .map(|(table, rows)| ((*table).to_owned(), *rows))
+            .collect(),
+        kinds: vec!["conversations".to_owned()],
+        ..Compared::default()
+    };
+    let answered = |found: u64| {
+        let mut answer = counted_check(true, found, true);
+        answer.kinds[0].left_out = 12 - found;
+        answer.kinds.push(crate::move_to_cloud::VerifiedKind {
+            kind: "rows:agents".to_owned(),
+            expected: 2,
+            found: 2,
+            left_out: 0,
+            no_longer_here: 0,
+        });
+        answer
+    };
+    let whole = [("agents", 2)];
+    let cases = [
+        ("everything arrived", Some(compared(&whole)), 12, 1),
+        (
+            "a row that didn't arrive",
+            Some(compared(&[("agents", 2), ("approval_rules", 1)])),
+            12,
+            0,
+        ),
+        (
+            "a learned skill that didn't arrive",
+            Some(compared(&[("agents", 2), ("learned_skills", 1)])),
+            12,
+            0,
+        ),
+        ("left out by the server", Some(compared(&whole)), 11, 0),
+        ("files stay, or never checked", None, 12, 0),
+    ];
+    let mut seen = Vec::new();
+    let mut wanted = Vec::new();
+    for (case, compared, found, removed) in cases {
+        let dir = folder("own-checks");
+        let on_record = Waiting {
+            expected: counted(),
+            checking: true,
+            waits: false,
+            retry: false,
+            complete: false,
+            compared,
+            ..waiting(&the_note())
+        };
+        keep(&dir, &on_record).unwrap();
+        confirm(&dir, &on_record.key()).unwrap();
+        let mut earlier = Earlier {
+            check: Some(Ok(answered(found))),
+            confirmed: Some(Ok(answered(found))),
+            ..Earlier::default()
+        };
+        let finished = finish(&dir, &mut earlier);
+        println!("{case}: {finished:?}, removed {}", earlier.removed);
+        seen.push((case, earlier.removed));
+        wanted.push((case, removed));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+    assert_eq!(seen, wanted);
+}
+
+/**
+The earlier OpenBot ran since it was stopped. Until its routines went, the move runs once more, so
+what it did since moves too; where `confirmed` was sent and never answered, the journal says first
+that they may run here. Once they went (`released`), it is stopped again and kept. Never removed,
+and nothing more is sent.
+*/
+#[test]
+fn a_run_since_the_stop_moves_again_until_the_routines_went_then_keeps_it() {
     for case in ["checking", "confirmed_sent", "released"] {
         let dir = folder("ran-held");
-        let mut on_record = waiting(&the_note());
+        let mut on_record = Waiting {
+            notes: plain_notes(&the_note(), &[], true),
+            ..clean_retry(&dir)
+        };
         match case {
             "checking" => on_record.checking = true,
             "confirmed_sent" => on_record.confirmed_sent = true,
@@ -756,14 +1074,27 @@ fn a_run_since_the_stop_where_the_routines_may_have_gone_asks_again() {
             ..Earlier::default()
         };
         let finished = finish(&dir, &mut earlier);
-        assert!(matches!(finished, Finished::Ask(_)), "{case}: {finished:?}");
+        println!("{case}: {finished:?}");
         assert_eq!(earlier.asked_ran, 1, "{case}");
         assert_eq!((earlier.removed, earlier.sent_confirmed), (0, 0), "{case}");
-        assert!(earlier.stopped >= 1, "{case}: not stopped");
-        let kept = read(&dir).unwrap().unwrap();
-        assert!(
-            !kept.is_confirmed(),
-            "{case}: the old confirmation still counts"
+        let left = read(&dir).unwrap();
+        if case == "released" {
+            assert!(
+                matches!(&finished, Finished::Kept { why, .. } if why == KEPT_AFTER_IT_RAN),
+                "{finished:?}"
+            );
+            assert!(earlier.stopped >= 1, "not stopped");
+            let kept = left.expect("the record holds it");
+            assert!(kept.kept && kept.holds_source() && !kept.unsettled());
+            assert_eq!(finish(&dir, &mut earlier), Finished::Nothing);
+        } else {
+            assert_eq!(finished, Finished::MoveAgain, "{case}");
+            assert_eq!(left, None, "{case}");
+        }
+        assert_eq!(
+            crate::scv1_move::Journal::read(&dir).routines_may_run_here,
+            case == "confirmed_sent",
+            "{case}"
         );
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -792,13 +1123,17 @@ fn a_note_read_from_the_server_by_its_field_name() {
 
 /**
 The person was asked to copy something from the earlier OpenBot and started it to do so, with the
-routines held on the server: that is no reason to move again. It is stopped, and the person confirms
-once more; then `confirmed` is sent and it is removed.
+routines held in OpenBot Cloud: that is no reason to move again. It is stopped, and the person
+confirms once more; then `confirmed` is sent. What it learned since isn't known, so it stays.
 */
 #[test]
-fn starting_the_earlier_openbot_to_copy_asks_once_more_then_finishes() {
+fn starting_the_earlier_openbot_to_copy_asks_once_more_then_keeps_it() {
     let dir = folder("copied");
-    let on_record = waiting(&the_note());
+    let on_record = Waiting {
+        into: MovedInto::Cloud,
+        notes: plain_notes(&the_note(), &[], true),
+        ..clean_retry(&dir)
+    };
     keep(&dir, &on_record).unwrap();
     confirm(&dir, &on_record.key()).unwrap();
     let mut started = Earlier {
@@ -820,8 +1155,8 @@ fn starting_the_earlier_openbot_to_copy_asks_once_more_then_finishes() {
         ..Earlier::default()
     };
     let finished = finish(&dir, &mut quit);
-    assert!(matches!(finished, Finished::Removed { .. }), "{finished:?}");
-    assert_eq!((quit.sent_confirmed, quit.removed), (1, 1));
+    assert!(matches!(finished, Finished::Kept { .. }), "{finished:?}");
+    assert_eq!((quit.sent_confirmed, quit.removed), (1, 0));
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -848,6 +1183,380 @@ fn every_record_the_window_shows_can_be_confirmed() {
         assert!(confirm(&dir, &on_record.key()).is_ok(), "{case}");
         let _ = std::fs::remove_dir_all(&dir);
     }
+}
+
+/// A Retry into native that waits, with nothing left out, its source a folder in `dir`.
+fn clean_retry(dir: &Path) -> Waiting {
+    let source = dir.join("source");
+    std::fs::create_dir_all(&source).unwrap();
+    Waiting {
+        source,
+        ..waiting(&[])
+    }
+}
+
+/// The earlier OpenBot stopped since, and an OpenBot that answers every check with `answer`.
+fn answering(answer: Verification) -> Earlier {
+    Earlier {
+        check: Some(Ok(answer.clone())),
+        confirmed: Some(Ok(answer)),
+        ..Earlier::default()
+    }
+}
+
+/// `clean_retry` with `change` on record, finished as the window does it: what it shows is confirmed
+/// where it asks, plainly or with the Skills (`with_skills`), and the check answers `answer`.
+fn finished_with(
+    name: &str,
+    change: impl Fn(&mut Waiting),
+    with_skills: bool,
+    answer: Verification,
+) -> (Finished, u32) {
+    let dir = folder(name);
+    let mut on_record = clean_retry(&dir);
+    change(&mut on_record);
+    keep(&dir, &on_record).unwrap();
+    let mut earlier = answering(answer);
+    let mut finished = finish(&dir, &mut earlier);
+    if let Finished::Ask(asked) = &finished {
+        assert_eq!(
+            earlier.removed, 0,
+            "{name}: removed before it was confirmed"
+        );
+        if with_skills {
+            confirm_with_skills(&dir, &asked.key).unwrap();
+        } else {
+            confirm(&dir, &asked.key).unwrap();
+        }
+        finished = finish(&dir, &mut earlier);
+    }
+    println!("{name}: {finished:?}, removed {}", earlier.removed);
+    let _ = std::fs::remove_dir_all(&dir);
+    (finished, earlier.removed)
+}
+
+/// Made-up numbers of one kind that add up, some of each.
+fn some_of_each() -> Accounted {
+    let reason = |reason: &str, count| LeftOutReason {
+        reason: reason.to_owned(),
+        count,
+    };
+    Accounted {
+        kind: "rows:schedules".to_owned(),
+        label: "Routines".to_owned(),
+        in_package: 10,
+        imported: 3,
+        already_there: 1,
+        left_out: 5,
+        left_out_reasons: vec![reason("not-needed", 3), reason("a-later-reason", 2)],
+        kept_first_copy: 1,
+        deleted_there_kept_here: 0,
+        no_longer_here: 4,
+    }
+}
+
+/// A Retry with nothing left out and nothing for the person to do removes the earlier OpenBot without
+/// asking again, once the check and `confirmed` matched.
+#[test]
+fn a_clean_retry_removes_the_earlier_openbot_without_asking() {
+    let dir = folder("clean-retry");
+    keep(&dir, &clean_retry(&dir)).unwrap();
+    let mut earlier = answering(checked(Vec::new()));
+    let finished = finish(&dir, &mut earlier);
+    println!("{finished:?}");
+    let _ = std::fs::remove_dir_all(&dir);
+    assert!(matches!(finished, Finished::Removed { .. }), "{finished:?}");
+    assert_eq!(
+        (earlier.asked_check, earlier.sent_confirmed, earlier.removed),
+        (1, 1, 1)
+    );
+}
+
+/// The check doesn't say what became of every item, or its numbers don't add up: the earlier OpenBot
+/// stays. Numbers that add up let it go.
+#[test]
+fn a_move_whose_numbers_are_missing_or_dont_add_up_keeps_the_earlier_openbot() {
+    let of = |change: fn(&mut Accounted)| {
+        let mut kind = Accounted {
+            in_package: 12,
+            imported: 11,
+            already_there: 1,
+            ..Accounted::default()
+        };
+        change(&mut kind);
+        Some(vec![kind])
+    };
+    let cases = [
+        ("adds-up", of(|_| {}), 1),
+        ("not-said", None, 0),
+        ("no-kinds", Some(Vec::new()), 0),
+        ("one-short", of(|kind| kind.imported = 10), 0),
+        ("one-over", of(|kind| kind.kept_first_copy = 1), 0),
+        (
+            "no-reason",
+            of(|kind| {
+                kind.imported = 10;
+                kind.left_out = 1;
+            }),
+            0,
+        ),
+        ("past-the-end", of(|kind| kind.already_there = u64::MAX), 0),
+    ];
+    let mut seen = Vec::new();
+    let mut wanted = Vec::new();
+    for (case, accounted, removed) in cases {
+        let answer = Verification {
+            accounted,
+            notes: Vec::new(),
+            ..counted_check(true, 12, true)
+        };
+        let whole = |waiting: &mut Waiting| waiting.expected = counted();
+        seen.push((case, finished_with(case, whole, false, answer).1));
+        wanted.push((case, removed));
+    }
+    assert_eq!(seen, wanted);
+}
+
+/// What isn't here or isn't up to date is shown by its number, and the removal waits for the person.
+/// What this OpenBot has no use for (`not-needed`) isn't counted.
+#[test]
+fn numbers_of_what_didnt_come_are_shown_and_confirmed_before_the_removal() {
+    let dir = folder("numbers");
+    keep(&dir, &clean_retry(&dir)).unwrap();
+    let mut earlier = answering(Verification {
+        accounted: Some(vec![Accounted::default(), some_of_each()]),
+        ..checked(Vec::new())
+    });
+    let Finished::Ask(asked) = finish(&dir, &mut earlier) else {
+        panic!("not asked");
+    };
+    assert_eq!(
+        asked.numbers,
+        [Number {
+            label: "Routines".to_owned(),
+            left_out: 2,
+            kept_first_copy: 1,
+            no_longer_here: 4,
+        }]
+    );
+    assert!(asked.confirm_needed);
+    assert_eq!((earlier.sent_confirmed, earlier.removed), (0, 0));
+    confirm(&dir, &asked.key).unwrap();
+    let finished = finish(&dir, &mut earlier);
+    assert!(matches!(finished, Finished::Removed { .. }), "{finished:?}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/**
+A record whose routines went and whose last answer was complete, finished later: the check is asked
+again right before the removal, and all of it is held against what was compared, whatever an earlier
+answer showed (`Compared::arrived`).
+*/
+#[test]
+fn the_check_is_asked_again_right_before_every_removal() {
+    let rows = |found: u64| Verification {
+        kinds: vec![crate::move_to_cloud::VerifiedKind {
+            kind: "rows:agents".to_owned(),
+            expected: 2,
+            found,
+            left_out: 0,
+            no_longer_here: 0,
+        }],
+        ..checked(Vec::new())
+    };
+    let mut seen = Vec::new();
+    for found in [2, 1] {
+        let dir = folder("fresh-check");
+        let on_record = Waiting {
+            confirmed_sent: true,
+            released: true,
+            compared: Some(Compared {
+                rows: [("agents".to_owned(), 2)].into(),
+                arrived: true,
+                ..Compared::default()
+            }),
+            ..clean_retry(&dir)
+        };
+        keep(&dir, &on_record).unwrap();
+        confirm(&dir, &on_record.key()).unwrap();
+        let mut earlier = answering(rows(found));
+        let finished = finish(&dir, &mut earlier);
+        println!("{found} of 2: {finished:?}");
+        seen.push((
+            found,
+            earlier.asked_check + earlier.sent_confirmed,
+            earlier.removed,
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+    assert_eq!(seen, [(2, 1, 1), (1, 1, 0)]);
+}
+
+/// Made-up learned Skills a move left out.
+fn some_skills(waiting: &mut Waiting) {
+    waiting.skills_left_out = Some(SkillsLeftOut {
+        own: vec!["Trip plans".to_owned()],
+        others: 2,
+        ..SkillsLeftOut::default()
+    });
+    waiting.skills_not_read = waiting.skills_left_out.clone();
+}
+
+/// Learned Skills were left out and the person confirmed without choosing to have them removed: the
+/// earlier OpenBot stays, on a Retry that is otherwise clean too.
+#[test]
+fn learned_skills_left_out_keep_the_earlier_openbot_without_the_persons_choice() {
+    let (finished, removed) =
+        finished_with("skills-no-choice", some_skills, false, checked(Vec::new()));
+    assert_eq!(removed, 0);
+    assert!(
+        matches!(&finished, Finished::Kept { why, .. } if why == KEPT_WITH_SKILLS),
+        "{finished:?}"
+    );
+}
+
+/// The person chose to have the earlier OpenBot removed with the Skills they were shown: it is.
+#[test]
+fn the_persons_choice_removes_the_earlier_openbot_with_the_skills_shown() {
+    let dir = folder("skills-shown");
+    let mut on_record = clean_retry(&dir);
+    some_skills(&mut on_record);
+    let shown = on_record.to_confirm();
+    let _ = std::fs::remove_dir_all(&dir);
+    assert!(shown.skills_choice && shown.confirm_needed);
+    assert!(shown.skills_left_out == on_record.skills_left_out);
+    let (finished, removed) =
+        finished_with("skills-choice", some_skills, true, checked(Vec::new()));
+    assert!(matches!(finished, Finished::Removed { .. }), "{finished:?}");
+    assert_eq!(removed, 1);
+}
+
+/// Confirmed again without the choice, as the window does once its box is cleared, the choice made
+/// before no longer counts: the earlier OpenBot stays.
+#[test]
+fn confirming_without_the_skills_takes_back_the_choice_to_remove_with_them() {
+    let dir = folder("skills-taken-back");
+    let mut on_record = clean_retry(&dir);
+    some_skills(&mut on_record);
+    keep(&dir, &on_record).unwrap();
+    confirm_with_skills(&dir, &on_record.key()).unwrap();
+    let confirmed = read(&dir).unwrap().unwrap().to_confirm();
+    assert!(!confirmed.confirm_needed);
+    confirm(&dir, &confirmed.key).unwrap();
+    let mut earlier = answering(checked(Vec::new()));
+    let finished = finish(&dir, &mut earlier);
+    let _ = std::fs::remove_dir_all(&dir);
+    assert!(
+        matches!(&finished, Finished::Kept { why, .. } if why == KEPT_WITH_SKILLS),
+        "{finished:?}"
+    );
+    assert_eq!(earlier.removed, 0);
+}
+
+/// After the person chose to have it removed with the Skills shown, the check right before the
+/// removal says something they weren't shown: the earlier OpenBot stays.
+#[test]
+fn something_new_since_the_skills_were_shown_keeps_the_earlier_openbot() {
+    let said = serde_json::json!({
+        "renamed": [], "leftOutNames": ["Budget"], "leftOutOthers": 0,
+        "leftOut": [{ "name": "Budget", "reason": "name-taken" }]
+    });
+    let cases = [
+        (
+            "another-skill",
+            Verification {
+                learned_skills: Some(said),
+                ..checked(Vec::new())
+            },
+        ),
+        (
+            "another-number",
+            Verification {
+                accounted: Some(vec![some_of_each()]),
+                ..checked(Vec::new())
+            },
+        ),
+        ("another-note", checked(the_note())),
+    ];
+    for (case, answer) in cases {
+        let (finished, removed) = finished_with(case, some_skills, true, answer);
+        assert_eq!(removed, 0, "{case}: {finished:?}");
+        assert!(
+            matches!(finished, Finished::Ask(_) | Finished::Kept { .. }),
+            "{case}: {finished:?}"
+        );
+    }
+}
+
+/**
+The learned Skills left out aren't known, or the check's numbers can't be read: the earlier OpenBot
+stays whatever the person confirms, the window says so and offers no removal, and the choice to
+remove it with the Skills is refused. A confirmation given then doesn't count once they are known.
+*/
+#[test]
+fn skills_or_numbers_not_known_never_remove_the_earlier_openbot() {
+    type Case = (&'static str, fn(&mut Waiting));
+    let not_known: [Case; 2] = [
+        ("skills-not-known", |waiting| {
+            waiting.skills_left_out = None;
+            waiting.skills_not_read = None;
+        }),
+        ("numbers-not-known", |waiting| {
+            some_skills(waiting);
+            waiting.accounted = None;
+        }),
+    ];
+    for (case, change) in not_known {
+        let dir = folder(case);
+        let mut on_record = clean_retry(&dir);
+        change(&mut on_record);
+        keep(&dir, &on_record).unwrap();
+        let shown = on_record.to_confirm();
+        assert_eq!(shown.stays_why, Some(STAYS_NOT_KNOWN), "{case}");
+        assert!(!shown.skills_choice, "{case}");
+        assert_eq!(
+            confirm_with_skills(&dir, &shown.key),
+            Err(NOT_THIS_MOVE.to_owned()),
+            "{case}"
+        );
+        // Confirmed all the same: the move finishes, and it stays.
+        let mut confirmed = confirm(&dir, &shown.key).unwrap();
+        let mut earlier = answering(Verification {
+            accounted: on_record.accounted.clone(),
+            ..checked(Vec::new())
+        });
+        let finished = finish(&dir, &mut earlier);
+        println!("{case}: {finished:?}");
+        assert!(
+            matches!(&finished, Finished::Kept { why, .. } if why == KEPT_NOT_COMPLETE),
+            "{case}: {finished:?}"
+        );
+        assert_eq!(earlier.removed, 0, "{case}");
+        assert!(!removal_allowed(&Waiting {
+            released: true,
+            ..confirmed.clone()
+        }));
+        // Known now: what was confirmed before isn't this.
+        assert!(confirmed.is_confirmed(), "{case}");
+        confirmed.accounted = Some(vec![Default::default()]);
+        some_skills(&mut confirmed);
+        assert!(!confirmed.is_confirmed(), "{case}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+    // Numbers that can be read again, with a note to confirm: asked again, nothing removed.
+    let dir = folder("known-again");
+    let on_record = Waiting {
+        accounted: None,
+        notes: plain_notes(&the_note(), &[], true),
+        ..clean_retry(&dir)
+    };
+    keep(&dir, &on_record).unwrap();
+    confirm(&dir, &on_record.key()).unwrap();
+    let mut earlier = answering(checked(the_note()));
+    let finished = finish(&dir, &mut earlier);
+    let _ = std::fs::remove_dir_all(&dir);
+    assert!(matches!(finished, Finished::Ask(_)), "{finished:?}");
+    assert_eq!(earlier.removed, 0);
 }
 
 /// Every item and every note past the twentieth is kept by its own name, for the person to read
@@ -930,4 +1639,318 @@ fn a_record_that_doesnt_say_nobody_else_uses_it_is_never_removed() {
             }
         }
     }
+}
+
+/// The earlier OpenBot's id is written as a file of its own, put in place over whatever has that
+/// name: a link there named another file is replaced, and the file it named is never written.
+#[cfg(unix)]
+#[test]
+fn the_kept_id_never_writes_through_a_link_in_the_earlier_openbots_folder() {
+    let base = std::env::temp_dir().join(format!("kept-id-link-{}", uuid::Uuid::new_v4()));
+    let (dir, source) = (base.join("config"), base.join("openbot"));
+    std::fs::create_dir_all(&source).unwrap();
+    std::fs::write(source.join(crate::preparation::FILE), "{}").unwrap();
+    let outside = base.join("outside");
+    std::fs::write(&outside, "the person's own file").unwrap();
+    std::os::unix::fs::symlink(&outside, source.join(KEPT_ID_FILE)).unwrap();
+    let mut kept = Waiting {
+        into: MovedInto::Cloud,
+        source: source.clone(),
+        released: true,
+        ..Waiting::default()
+    };
+    keep_settled(&dir, &mut kept).unwrap();
+    let outside_now = std::fs::read_to_string(&outside).unwrap();
+    let link = std::fs::symlink_metadata(source.join(KEPT_ID_FILE))
+        .unwrap()
+        .file_type()
+        .is_symlink();
+    let by_id = kept_by_id(&read(&dir).unwrap().unwrap());
+    let _ = std::fs::remove_dir_all(&base);
+    println!("outside {outside_now:?}; still a link {link}; told by its id {by_id:?}");
+    assert_eq!(outside_now, "the person's own file");
+    assert!(!link, "the id is still a link");
+    assert_eq!(by_id, KeptBy::Same);
+}
+
+/// A move to OpenBot Cloud whose source's look found it unchanged, and whose check got no answer.
+fn checked_into_cloud() -> Waiting {
+    Waiting {
+        into: MovedInto::Cloud,
+        retry: false,
+        waits: false,
+        checking: true,
+        complete: false,
+        source_checked: true,
+        address: Some("https://cloud.example.test".to_owned()),
+        organization: Some("org_1".to_owned()),
+        ..waiting(&[])
+    }
+}
+
+/**
+The source ran after its look found it unchanged (started, changed and stopped again before the
+person confirmed): the look no longer holds, in the same write that says it ran. Nothing is asked
+of the OpenBot it went into and nothing is removed, now or on any later try; where nothing went,
+the record is taken off and the person starts the move again.
+*/
+#[test]
+fn a_source_that_ran_after_its_look_is_kept_and_the_move_ends() {
+    let dir = folder("ran-after-look");
+    keep(&dir, &checked_into_cloud()).unwrap();
+    confirm(&dir, &checked_into_cloud().key()).unwrap();
+    let matched = checked(Vec::new());
+    let mut earlier = Earlier {
+        ran: Some(Ok(true)),
+        check: Some(Ok(matched.clone())),
+        confirmed: Some(Ok(matched)),
+        ..Earlier::default()
+    };
+    assert_eq!(finish(&dir, &mut earlier), Finished::RanAfterCheck);
+    assert_eq!(
+        (earlier.asked_check, earlier.sent_confirmed, earlier.removed),
+        (0, 0, 0)
+    );
+    assert_eq!(read(&dir).unwrap(), None);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// The same, where the routines may already have gone: the look is gone from the record, it stays
+/// stopped and on record, and a later try still asks nothing and removes nothing.
+#[test]
+fn a_source_that_ran_after_its_look_once_confirmed_was_sent_stays_on_record() {
+    let dir = folder("ran-after-look-sent");
+    let mut on_record = checked_into_cloud();
+    on_record.confirmed_sent = true;
+    keep(&dir, &on_record).unwrap();
+    let matched = checked(Vec::new());
+    let mut earlier = Earlier {
+        ran: Some(Ok(true)),
+        check: Some(Ok(matched.clone())),
+        confirmed: Some(Ok(matched)),
+        ..Earlier::default()
+    };
+    let said = Finished::Unfinished(RAN_AFTER_CHECK.to_owned());
+    assert_eq!(finish(&dir, &mut earlier), said);
+    let kept = read(&dir).unwrap().unwrap();
+    assert!(!kept.source_checked && kept.checked_then_ran);
+    assert!(!removal_allowed(&Waiting {
+        released: true,
+        complete: true,
+        left_out: Some(Vec::new()),
+        accounted: Some(vec![Default::default()]),
+        skills_left_out: Some(Default::default()),
+        skills_not_read: Some(Default::default()),
+        ..kept
+    }));
+    earlier.ran = Some(Ok(false));
+    assert_eq!(finish(&dir, &mut earlier), said);
+    assert_eq!(
+        (earlier.asked_check, earlier.sent_confirmed, earlier.removed),
+        (0, 0, 0)
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// `checked_into_cloud`, once its routines went and `confirmed` was sent, with its source in `dir`.
+fn released_into_cloud(dir: &Path) -> Waiting {
+    let source = dir.join("source");
+    std::fs::create_dir_all(&source).unwrap();
+    Waiting {
+        source,
+        checking: false,
+        confirmed_sent: true,
+        released: true,
+        complete: true,
+        left_out: Some(Vec::new()),
+        accounted: Some(vec![Default::default()]),
+        skills_left_out: Some(Default::default()),
+        skills_not_read: Some(Default::default()),
+        ..checked_into_cloud()
+    }
+}
+
+/**
+A source that ran after its look once its routines went (`checked_then_ran` with `released`): settled
+as kept, so the record holds it stopped as any kept OpenBot is held, and it is never asked about or
+removed again. Not left unsettled, where every finish says to start the move again, a new move is
+refused, and neither Open nor Remove is offered.
+*/
+#[test]
+fn a_released_source_that_ran_after_its_look_is_kept_settled() {
+    let dir = folder("ran-after-look-released");
+    let on_record = Waiting {
+        source_checked: false,
+        checked_then_ran: true,
+        ..released_into_cloud(&dir)
+    };
+    keep(&dir, &on_record).unwrap();
+    let mut earlier = Earlier::default();
+    let finished = finish(&dir, &mut earlier);
+    let kept = read(&dir).unwrap();
+    println!("{finished:?}; on record {kept:?}");
+    assert!(
+        matches!(&finished, Finished::Kept { why, .. } if why == KEPT_AFTER_IT_RAN),
+        "{finished:?}"
+    );
+    let kept = kept.expect("the record holds it");
+    assert!(kept.kept && kept.holds_source() && !kept.unsettled());
+    assert_eq!(
+        (earlier.asked_check, earlier.sent_confirmed, earlier.removed),
+        (0, 0, 0)
+    );
+    assert_eq!(finish(&dir, &mut earlier), Finished::Nothing);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/**
+Whether a source whose look found it unchanged ran can't be told (its engine is off after a
+restart): it may have, and that is on record (`ran_since`) before it is stopped again, so no later
+try reads "didn't run" past it: the person confirms again. Nothing is recorded as a run after its
+look, and nothing is removed. Once it can be told that it didn't run, and the person confirmed, the
+move finishes as it would have.
+*/
+#[test]
+fn a_run_that_cant_be_told_is_asked_again_never_recorded() {
+    let dir = folder("ran-unknown-after-look");
+    keep(&dir, &released_into_cloud(&dir)).unwrap();
+    let mut earlier = Earlier {
+        ran_answers: [Err("the engine OpenBot ran on didn't answer".to_owned())].into(),
+        ran: Some(Ok(false)),
+        confirmed: Some(Ok(checked(Vec::new()))),
+        ..Earlier::default()
+    };
+    let first = finish(&dir, &mut earlier);
+    let after = read(&dir).unwrap().unwrap();
+    println!(
+        "{first:?}; may have run {}, checked_then_ran {}, source_checked {}, removed {}",
+        after.ran_since, after.checked_then_ran, after.source_checked, earlier.removed
+    );
+    assert_eq!(earlier.removed, 0);
+    assert!(after.ran_since, "that it may have run isn't on record");
+    assert!(!after.checked_then_ran && after.source_checked);
+    let second = finish(&dir, &mut earlier);
+    println!("then {second:?}, removed {}", earlier.removed);
+    let Finished::Ask(to_confirm) = second else {
+        panic!("the person isn't asked again: {second:?}");
+    };
+    assert_eq!(earlier.removed, 0);
+    confirm(&dir, &to_confirm.key).unwrap();
+    let third = finish(&dir, &mut earlier);
+    println!("confirmed, then {third:?}, removed {}", earlier.removed);
+    assert!(matches!(third, Finished::Removed { .. }), "{third:?}");
+    assert_eq!(earlier.removed, 1);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+/**
+Whether the source ran is asked before every stop this app makes on the way to the removal (for the
+check, for `confirmed`) and once more right before the removal, so a run that began after one
+question and was ended by the next stop is still seen. Ran, or can't be told, at any of those
+questions: the source is kept and nothing more is sent; once its routines went, it settles as kept.
+*/
+#[test]
+fn a_run_between_two_stops_keeps_the_source() {
+    for (ran_at, answer) in [
+        (2, Ok(true)),
+        (2, Err("unreadable".to_owned())),
+        (3, Ok(true)),
+        (4, Ok(true)),
+    ] {
+        let case = format!("ran at question {ran_at}: {answer:?}");
+        let dir = folder("ran-between-stops");
+        keep(&dir, &checked_into_cloud()).unwrap();
+        confirm(&dir, &checked_into_cloud().key()).unwrap();
+        let matched = checked(Vec::new());
+        let mut answers: std::collections::VecDeque<_> =
+            std::iter::repeat_n(Ok(false), ran_at - 1).collect();
+        answers.push_back(answer);
+        let mut earlier = Earlier {
+            ran_answers: answers,
+            check: Some(Ok(matched.clone())),
+            confirmed: Some(Ok(matched)),
+            ..Earlier::default()
+        };
+        let finished = finish(&dir, &mut earlier);
+        println!(
+            "{case}: {finished:?}, asked {} times, removed {}",
+            earlier.asked_ran, earlier.removed
+        );
+        assert!(
+            matches!(
+                &finished,
+                Finished::RanAfterCheck | Finished::Unfinished(_) | Finished::Kept { .. }
+            ),
+            "{case}: {finished:?}"
+        );
+        assert_eq!(earlier.removed, 0, "{case}");
+        assert_eq!(earlier.asked_ran as usize, ran_at, "{case}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
+/**
+A move can't be given up where its routines may run in OpenBot Cloud (`confirmed` sent, they went,
+or a server that lets them go with its check), where another move is on record, where its check
+isn't open, or into native. Refused, the record stays byte for byte, and nothing runs first. What
+can't be saved is refused too. Given up twice is given up, and the record is settled without the new
+field as well, as an app that doesn't know it reads it.
+*/
+#[test]
+fn a_move_is_given_up_only_while_its_routines_cant_run_in_openbot_cloud() {
+    let dir = folder("given-up");
+    let open = Waiting {
+        into: MovedInto::Cloud,
+        echoed: true,
+        ..asked_unanswered(&[])
+    };
+    type Case = (&'static str, fn(&mut Waiting));
+    let refused: [Case; 5] = [
+        ("confirmed sent", |waiting| waiting.confirmed_sent = true),
+        ("released", |waiting| waiting.released = true),
+        ("not held", |waiting| waiting.echoed = false),
+        ("settled check", |waiting| {
+            waiting.checking = false;
+            waiting.waits = true;
+        }),
+        ("into native", |waiting| waiting.into = MovedInto::Native),
+    ];
+    for (case, change) in refused {
+        let mut waiting = open.clone();
+        change(&mut waiting);
+        keep(&dir, &waiting).unwrap();
+        let before = std::fs::read(dir.join(FILE)).unwrap();
+        let shown = waiting.to_confirm();
+        assert!(!shown.way_back, "{case}");
+        // Said wherever a check to OpenBot Cloud has no answer.
+        let said = waiting.checking && waiting.into == MovedInto::Cloud;
+        assert_eq!(shown.no_way_back, said.then_some(NO_WAY_BACK), "{case}");
+        assert_eq!(
+            give_up(&dir, &waiting.key(), || panic!("{case}: went on")),
+            Err(NO_WAY_BACK.to_owned()),
+            "{case}"
+        );
+        assert_eq!(std::fs::read(dir.join(FILE)).unwrap(), before, "{case}");
+    }
+    keep(&dir, &open).unwrap();
+    assert_eq!(
+        give_up(&dir, "another", || Ok(())),
+        Err(NOT_THIS_MOVE.to_owned())
+    );
+    assert_eq!(
+        give_up(&dir, &open.key(), || Err(std::io::Error::other("full"))),
+        Err(NOT_GIVEN_UP.to_owned())
+    );
+    assert_eq!(read(&dir).unwrap(), Some(open.clone()));
+
+    for _ in 0..2 {
+        assert_eq!(give_up(&dir, &open.key(), || Ok(())), Ok(()));
+    }
+    let given = read(&dir).unwrap().unwrap();
+    assert!(given.given_up && !given.holds_source());
+    let as_older_reads_it = Waiting {
+        given_up: false,
+        ..given
+    };
+    assert!(!as_older_reads_it.unsettled());
+    let _ = std::fs::remove_dir_all(dir);
 }

@@ -3712,6 +3712,78 @@ function updateScreen(page: Page) {
   });
 }
 
+/*
+ * After an update was cut part way, the window is the update's, says it was interrupted, and what
+ * it says of the data comes only once the shell has checked, moving nothing under it.
+ */
+describe.concurrent.skipIf(!asked)("an interrupted update's screen", () => {
+  endWaitsAfterAll();
+  for (const [width, height] of [
+    [1000, 800],
+    [720, 560],
+  ] as const)
+    for (const colorScheme of ["light", "dark"] as const)
+      test(`${width}x${height} ${colorScheme}: says so, fits, and holds still as the data is checked`, async () => {
+        const page = await browser.newPage({
+          viewport: { width, height },
+          colorScheme,
+        });
+        const shots = process.env.OPENBOT_APP_SHOTS;
+        const shot = async (name: string) => {
+          if (!shots) return;
+          await page.screenshot({
+            path: `${shots}/interrupted-${name}-${width}x${height}-${colorScheme}.png`,
+          });
+        };
+        try {
+          await open(page, "#update-interrupted");
+          await page.locator(".cannot-cancel").waitFor();
+          await settled(page);
+          const before = await updateScreen(page);
+          expect(before.heading).toBe("Updating OpenBot");
+          expect(before.pageHeadings).toBe(1);
+          expect(before.overflow).toBe(false);
+          expect(before.sideways).toBe(false);
+          expect(before.reassuranceCopy).toBe("");
+          await expectSettled(() =>
+            page.locator(".journey-description").textContent(),
+          ).toContain("Your last update was interrupted.");
+          await expectSettled(() =>
+            page.getByRole("button", { name: "Open OpenBot" }).count(),
+          ).toBe(0);
+          const under = () =>
+            page
+              .locator(".cannot-cancel")
+              .evaluate((line) => line.getBoundingClientRect().top);
+          const top = await under();
+          await shot("checking");
+          for (const [kept, said] of [
+            ["as-before", "are as they were before the update"],
+            ["nothing-lost", "Nothing was lost"],
+          ] as const) {
+            await page.evaluate(
+              (payload) =>
+                (
+                  globalThis as unknown as {
+                    __fake: { emit: (name: string, payload: unknown) => void };
+                  }
+                ).__fake.emit("update:data-kept", payload),
+              kept,
+            );
+            await page
+              .locator(".update-data-reassurance", { hasText: said })
+              .waitFor();
+            const after = await updateScreen(page);
+            expect(after.overflow).toBe(false);
+            expect(Math.abs((await under()) - top)).toBeLessThan(1);
+            await shot(kept);
+          }
+        } finally {
+          await page.close();
+        }
+      }, 40_000);
+});
+
 describe.concurrent.skipIf(!asked)(
   "approved layout: update Progress rail",
   () => {

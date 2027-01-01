@@ -13,12 +13,13 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { fetchWithRetry } from "../../scripts/fetch-retry";
 
 export type CliSource =
   | { kind: "npm"; spec: string }
-  | { kind: "url"; url: string };
+  | { kind: "url"; url: string }
+  | { kind: "file"; file: string; sha256: string };
 
 const previewHost = "https://pkg.pr.new/";
 
@@ -31,12 +32,22 @@ const previewUrl =
   /^https:\/\/pkg\.pr\.new\/CopilotKit\/Intelligence\/(?:copilotkit|copilotkit-pr|copilotkit-push)@[0-9a-f]{7,40}$/;
 
 /**
- * Reads the CLI choice: an npm version or dist-tag, or a pkg.pr.new preview
- * URL of an Intelligence commit.
+ * Reads the CLI choice: an npm version or dist-tag, a pkg.pr.new preview
+ * URL of an Intelligence commit, or `file:` and the name of a package beside
+ * intelligence-cli.json, which needs its SHA-256.
  */
-export function resolveCliSource(cli: string): CliSource {
+export function resolveCliSource(cli: string, sha256 = ""): CliSource {
   const value = cli.trim();
   if (!value) throw new Error("The CLI choice is empty.");
+  const file = /^file:([A-Za-z0-9][A-Za-z0-9._-]*\.tgz)$/.exec(value)?.[1];
+  if (file) {
+    if (!/^[0-9a-f]{64}$/.test(sha256)) {
+      throw new Error(
+        `intelligence-cli.json pins no SHA-256 for ${file}. Put it in cliSha256.`,
+      );
+    }
+    return { kind: "file", file, sha256 };
+  }
   if (previewUrl.test(value)) return { kind: "url", url: value };
   if (value.startsWith(previewHost)) {
     throw new Error(
@@ -61,7 +72,8 @@ export type Arch = "arm64" | "x64";
  */
 export type NodeChoice = { version: string; sha256: Record<string, string> };
 
-export type CliChoice = { cli: string; node: NodeChoice };
+/** `cliSha256` is the SHA-256 of the package a `file:` choice names. */
+export type CliChoice = { cli: string; cliSha256?: string; node: NodeChoice };
 
 export type NodeAsset = {
   url: string;
@@ -202,7 +214,8 @@ export type CliRecord = {
 
 /**
  * Packs the CLI with npm, unpacks it into `cliDir`, and installs its
- * production dependencies there. Name and version come from the package's
+ * production dependencies there. A CLI from a file is checked against its
+ * SHA-256 before anything reads it. Name and version come from the package's
  * own package.json, because previews are named `copilotkit-pr` and
  * `copilotkit-push`, not `copilotkit`. The package must ship index.js as its
  * bin, since that is the file the installer runs.
@@ -227,7 +240,21 @@ export function packCli(
   run: Runner,
   installFor?: { platform: Platform; arch: Arch },
 ): CliRecord {
-  const target = source.kind === "npm" ? source.spec : source.url;
+  let target: string;
+  let recorded: string;
+  if (source.kind === "file") {
+    target = resolve(import.meta.dir, "..", source.file);
+    recorded = `file:${source.file}`;
+    const got = createHash("sha256").update(readFileSync(target)).digest("hex");
+    if (got !== source.sha256) {
+      throw new Error(
+        `${source.file} hash mismatch: expected ${source.sha256}, got ${got}.`,
+      );
+    }
+  } else {
+    target = source.kind === "npm" ? source.spec : source.url;
+    recorded = target;
+  }
   const packed = JSON.parse(
     runChecked(
       run,
@@ -285,7 +312,7 @@ export function packCli(
   const lockText = readFileSync(lockfile);
   const lockfileSha256 = createHash("sha256").update(lockText).digest("hex");
   return {
-    source: target,
+    source: recorded,
     name,
     version,
     integrity,
@@ -341,7 +368,7 @@ export async function bundleCli(
       ),
     );
   rmSync(target, { recursive: true, force: true });
-  const source = resolveCliSource(choice.cli);
+  const source = resolveCliSource(choice.cli, choice.cliSha256);
   const asset = nodeAsset(platform, arch, choice.node.version);
 
   const nodeName = platform === "win32" ? "node.exe" : "node";

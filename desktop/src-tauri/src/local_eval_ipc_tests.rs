@@ -15,6 +15,29 @@ mod local_eval_ipc {
     const FIXED: [(&str, u16); 3] = [("api", 18082), ("dashboard", 18080), ("gateway", 14401)];
 
     /**
+    The app can read which images the CLI it pins pulls, and which release it installs. Publish
+    release writes `desktop-images.json` from them, and a new pin it cannot read stopped 1.4.4 there,
+    after everything else had passed.
+    */
+    #[test]
+    fn the_pinned_cli_says_which_images_it_pulls() {
+        use openbot_desktop_lib::local_images::{cli_cluster_images, cli_images};
+        let source = String::from_utf8_lossy(&std::fs::read(pinned_cli()).unwrap()).into_owned();
+        let images = cli_images(&source).expect(
+            "the pinned CLI must name one release and its images: a CLI that installs the newest \
+             stable release names none, and cannot be bundled",
+        );
+        assert!(!images.release.is_empty());
+        assert!(!images.fixed.is_empty() && !images.tagged.is_empty());
+        let cluster = cli_cluster_images(&source).expect("the pinned CLI's cluster images");
+        assert_eq!(cluster.len(), 3, "k3s, k3d's proxy and its tools: {cluster:?}");
+        // An earlier filter over names in the bundle is not the list.
+        let other = format!("x.filter(([name]) => !SETTING.test(name));\n{source}");
+        assert_eq!(cli_images(&other), Some(images));
+        assert_eq!(cli_cluster_images(&other), Some(cluster));
+    }
+
+    /**
     The CLI this app pins in `desktop/intelligence-cli.json`, exactly as published, unpacked once
     per checkout into the build folder. `npm pack` fetches the same tarball `cli-bundle.ts` puts in
     the installer.
@@ -25,10 +48,16 @@ mod local_eval_ipc {
         let cli = choice["cli"].as_str().unwrap();
         let spec = if cli.starts_with("https://") {
             cli.to_owned()
+        } else if let Some(file) = cli.strip_prefix("file:") {
+            // Beside intelligence-cli.json.
+            format!("{}/../{file}", env!("CARGO_MANIFEST_DIR"))
         } else {
             format!("copilotkit@{cli}")
         };
-        let name: String = cli
+        // A file keeps its name when its contents change, so its copy is kept by its SHA-256.
+        let name: String = choice["cliSha256"]
+            .as_str()
+            .unwrap_or(cli)
             .rsplit(['@', '/'])
             .next()
             .unwrap()
@@ -192,21 +221,31 @@ mod local_eval_ipc {
     /// `minted_licence`, issued and ending when it says: one that ended is how a dogfooding Mac
     /// found its licence 30 days after setup.
     fn minted_licence_ending(node: &Path, issued_at: &str, expires_at: &str) -> (String, String) {
+        let (mut tokens, keys) = minted_licences(node, &[(issued_at, expires_at)]);
+        (tokens.remove(0), keys)
+    }
+
+    /// Licences issued and ending when each says, all signed with one key, and that key: one that
+    /// ended, and the one it is renewed to.
+    fn minted_licences(node: &Path, terms: &[(&str, &str)]) -> (Vec<String>, String) {
+        let terms = serde_json::json!(terms);
         let script = format!(
             r#"
 const {{ generateKeyPairSync, sign }} = require("node:crypto");
 const signing = generateKeyPairSync("ed25519");
 const kid = "test-local-update";
 const part = (value) => Buffer.from(JSON.stringify(value)).toString("base64url");
+const tokens = {terms}.map(([issued_at, expires_at]) => {{
 const body = part({{ alg: "EdDSA", typ: "LIC", kid }}) + "." + part({{
   version: 1, license_id: "lic-local-update", key_id: kid, telemetry_id: "test",
   owner: {{ org_id: "{ORGANIZATION}", org_name: "Test organization", contact_email: "test@example.com" }},
-  issued_at: "{issued_at}", expires_at: "{expires_at}",
+  issued_at, expires_at,
   tier: "free", seat_limit: 0, features: {{}}, remove_branding: false, purpose: "local_evaluation",
 }});
-const token = body + "." + sign(null, Buffer.from(body), signing.privateKey).toString("base64url");
+return body + "." + sign(null, Buffer.from(body), signing.privateKey).toString("base64url");
+}});
 const key = signing.publicKey.export({{ type: "spki", format: "der" }}).toString("base64");
-process.stdout.write(JSON.stringify({{ token, keys: JSON.stringify({{ [kid]: key }}) }}));
+process.stdout.write(JSON.stringify({{ tokens, keys: JSON.stringify({{ [kid]: key }}) }}));
 "#
         );
         let output = std::process::Command::new(node)
@@ -216,7 +255,7 @@ process.stdout.write(JSON.stringify({{ token, keys: JSON.stringify({{ [kid]: key
         assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
         let minted: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
         (
-            minted["token"].as_str().unwrap().to_owned(),
+            serde_json::from_value(minted["tokens"].clone()).unwrap(),
             minted["keys"].as_str().unwrap().to_owned(),
         )
     }
@@ -1062,31 +1101,19 @@ process.stdout.write(JSON.stringify({{ token, keys: JSON.stringify({{ [kid]: key
     }
 
     /**
-    A LICENCE THAT ENDED, WITH THE COPILOTKIT SIGN-IN THAT ENDED WITH IT.
-
-    A dogfooding Mac, 30 days after setup: the licence had ended, and Retry read it again forever.
-    The CLI sign-in Desktop made at setup lasts 30 days too (Ops `cli-session.service.ts`, fixed,
-    not sliding), so on the day the licence ends the sign-in has usually ended as well, and no
-    renewal is possible until the person signs in again. A Terminal `local renew` stopped there
-    with "Run `copilotkit login`", and the person gave up.
-
-    The real CLI this app pins, through the window's own renewal (`renew_licence`), over a stopped
-    stack whose licence ended and with no sign-in: `local status` says the licence expired, and
-    `local renew` answers `authentication_required`, which the window turns into Sign in, then
-    the agreement, then the renewal (LocalIntelligence.test.tsx). Nothing is asked of CopilotKit
-    and nothing saved is changed. With an agreement version accepted the answer is the same: the
-    sign-in comes first.
+    A stack Desktop set up, stopped as Quit left it, holding the licence `token` (its key in `keys`),
+    for the real CLI this app pins, run as the app runs it. `ops`: a file naming the address of the
+    stand-in for the licence service; without one the CLI has no sign-in, so it asks nobody. The
+    stack's folder.
     */
-    #[test]
-    fn an_ended_licence_with_an_ended_sign_in_asks_for_the_sign_in_first() {
-        if crate::test_support::isolated_process(
-            "tests::local_eval_ipc::an_ended_licence_with_an_ended_sign_in_asks_for_the_sign_in_first",
-        ) {
-            return;
-        }
-        let entry = pinned_cli();
-        let node = on_path("node");
-        let root = crate::test_support::temp_root("local-eval-licence-ended");
+    fn stopped_stack(
+        entry: &Path,
+        node: &Path,
+        root: &Path,
+        token: &str,
+        keys: &str,
+        ops: Option<&Path>,
+    ) -> PathBuf {
         let home = root.join("home");
         let bin = root.join("bin");
         std::fs::create_dir_all(&bin).unwrap();
@@ -1119,12 +1146,16 @@ process.stdout.write(JSON.stringify({{ token, keys: JSON.stringify({{ [kid]: key
                 _ => ("404 Not Found", r#"{"message":"page not found"}"#.into()),
             }
         });
-        // No engine command is part of a stopped stack's status or of a renewal refused for the
-        // sign-in: any the CLI runs fails, and says which.
+        // No engine command is part of a stopped stack's status or of its renewal: any the CLI runs
+        // fails, says which, and is on record in `docker-calls`.
         let docker = bin.join("docker");
         std::fs::write(
             &docker,
-            "#!/bin/sh\necho \"docker $* is not part of this renewal\" >&2\nexit 1\n",
+            format!(
+                "#!/bin/sh\necho \"$*\" >>'{}'\necho \"docker $* is not part of this renewal\" >&2\n\
+                 exit 1\n",
+                root.join("docker-calls").display()
+            ),
         )
         .unwrap();
         use std::os::unix::fs::PermissionsExt;
@@ -1151,10 +1182,8 @@ process.stdout.write(JSON.stringify({{ token, keys: JSON.stringify({{ [kid]: key
             serde_json::json!({ "localStacks": { STACK: record } }).to_string(),
         )
         .unwrap();
-        let (token, keys) =
-            minted_licence_ending(&node, "2026-11-09T22:41:39.000Z", "2026-12-09T22:41:39.000Z");
         let saved = serde_json::json!({ "licenseToken": token }).to_string();
-        std::fs::write(stack_folder.join("setup.json"), &saved).unwrap();
+        std::fs::write(stack_folder.join("setup.json"), saved).unwrap();
 
         /*
          * The CLI runs detached from this test's own process tree, as it is from a person's: it
@@ -1174,7 +1203,7 @@ export BAKED_LICENSE_KEYS_JSON
 ANSWER=$(mktemp -d)
 export ANSWER
 mkfifo "$ANSWER/done"
-( /bin/sh -c '"$0" "$@" >"$ANSWER/out" 2>"$ANSWER/err" </dev/null; echo $? >"$ANSWER/code"; echo >"$ANSWER/done"' '{}' "$@" & )
+( /bin/sh -c '"$0" "$@" >"$ANSWER/out" 2>"$ANSWER/err" </dev/null; echo $? >"$ANSWER/code"; echo >"$ANSWER/done"' '{}' "$@"{ops} & )
 read _ <"$ANSWER/done"
 cat "$ANSWER/out"
 cat "$ANSWER/err" >&2
@@ -1182,15 +1211,18 @@ code=$(cat "$ANSWER/code")
 rm -rf "$ANSWER"
 exit "$code"
 "#,
-                node.display()
+                node.display(),
+                ops = ops
+                    .map(|at| format!(" --ops-api-url \"$(cat '{}')\"", at.display()))
+                    .unwrap_or_default(),
             ),
         )
         .unwrap();
         std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
         std::env::set_var("OPENBOT_DEV_LOCAL_EVAL_PROGRAM", &program);
         std::env::set_var("OPENBOT_DEV_LOCAL_EVAL_PROGRAM_SHA256", sha256(&program));
-        std::env::set_var("OPENBOT_DEV_LOCAL_EVAL_ENTRY", &entry);
-        std::env::set_var("OPENBOT_DEV_LOCAL_EVAL_ENTRY_SHA256", sha256(&entry));
+        std::env::set_var("OPENBOT_DEV_LOCAL_EVAL_ENTRY", entry);
+        std::env::set_var("OPENBOT_DEV_LOCAL_EVAL_ENTRY_SHA256", sha256(entry));
         std::env::set_var("OPENBOT_DEV_LOCAL_EVAL_INTELLIGENCE", INSTALLED);
         // A home with no CopilotKit sign-in in it: the sign-in made at setup has ended.
         std::env::set_var("HOME", &home);
@@ -1209,6 +1241,39 @@ exit "$code"
         std::env::set_var("DO_NOT_TRACK", "1");
         std::env::set_var("COPILOTKIT_TELEMETRY_DISABLED", "1");
         local_eval::use_engine(&engine::Address::new(engine::Engine::Docker, None));
+        stack_folder
+    }
+
+    /**
+    A LICENCE THAT ENDED, WITH THE COPILOTKIT SIGN-IN THAT ENDED WITH IT.
+
+    A dogfooding Mac, 30 days after setup: the licence had ended, and Retry read it again forever.
+    The CLI sign-in Desktop made at setup lasts 30 days too (Ops `cli-session.service.ts`, fixed,
+    not sliding), so on the day the licence ends the sign-in has usually ended as well, and no
+    renewal is possible until the person signs in again. A Terminal `local renew` stopped there
+    with "Run `copilotkit login`", and the person gave up.
+
+    The real CLI this app pins, through the window's own renewal (`renew_licence`), over a stopped
+    stack whose licence ended and with no sign-in: `local status` says the licence expired, and
+    `local renew` answers `authentication_required`, which the window turns into Sign in, then
+    the agreement, then the renewal (LocalIntelligence.test.tsx). Nothing is asked of CopilotKit
+    and nothing saved is changed. With an agreement version accepted the answer is the same: the
+    sign-in comes first.
+    */
+    #[test]
+    fn an_ended_licence_with_an_ended_sign_in_asks_for_the_sign_in_first() {
+        if crate::test_support::isolated_process(
+            "tests::local_eval_ipc::an_ended_licence_with_an_ended_sign_in_asks_for_the_sign_in_first",
+        ) {
+            return;
+        }
+        let entry = pinned_cli();
+        let node = on_path("node");
+        let root = crate::test_support::temp_root("local-eval-licence-ended");
+        let (token, keys) =
+            minted_licence_ending(&node, "2026-11-09T22:41:39.000Z", "2026-12-09T22:41:39.000Z");
+        let stack_folder = stopped_stack(&entry, &node, &root, &token, &keys, None);
+        let saved = std::fs::read_to_string(stack_folder.join("setup.json")).unwrap();
 
         let status = status_answer(&root.join("installation"));
         assert_eq!(status["licence"], "expired", "{status}");
@@ -1234,6 +1299,188 @@ exit "$code"
         // Nothing saved changed: the ended licence is still the one on record, and no renewal began.
         assert_eq!(std::fs::read_to_string(stack_folder.join("setup.json")).unwrap(), saved);
         assert!(!stack_folder.join("renewal.json").exists());
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    /**
+    AN ENDED LICENCE ENDS THE WAIT FOR THE BACK END AT ONCE, AND IS NAMED.
+
+    The move of an earlier OpenBot into Self-Contained started its back end and waited ten minutes
+    for a licence that had ended to be valid again, then said "OpenBot couldn't start again after
+    reconnecting to the internet." Over the real CLI's own status, with the waits only counted.
+    */
+    #[test]
+    fn an_ended_licence_ends_the_wait_at_once() {
+        if crate::test_support::isolated_process(
+            "tests::local_eval_ipc::an_ended_licence_ends_the_wait_at_once",
+        ) {
+            return;
+        }
+        let entry = pinned_cli();
+        let node = on_path("node");
+        let root = crate::test_support::temp_root("local-eval-ended-wait");
+        let (token, keys) =
+            minted_licence_ending(&node, "2026-11-09T22:41:39.000Z", "2026-12-09T22:41:39.000Z");
+        stopped_stack(&entry, &node, &root, &token, &keys, None);
+
+        let installation = root.join("installation");
+        let stack = local_eval::StackId::parse(STACK).unwrap();
+        let mut waited = std::time::Duration::ZERO;
+        let problem = back_end_ready_within(
+            |action| local_eval_answer(&installation, "scv1-move", action, &stack),
+            &mut |wait| waited += wait,
+            std::time::Duration::from_secs(10 * 60),
+        )
+        .unwrap_err();
+        println!("waited {waited:?}, said {:?} ({:?})", problem.said, problem.detail);
+        assert_eq!(waited, std::time::Duration::ZERO, "{}", problem.said);
+        assert_eq!(problem.said, "OpenBot's license has ended. Try again to renew it.");
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    /**
+    THE MOVE RENEWS AN ENDED LICENCE FIRST, AND THE RENEWAL STARTS NOTHING.
+
+    The move's own check (`desktop_scv1_move::licence_for_move`) over the real CLI this app pins,
+    signed in, with a stopped stack whose licence ended, and stand-ins for CopilotKit's licence
+    service and for the engine's API:
+    - no internet: said at once, the saved licence untouched;
+    - an update that didn't finish on record: the CLI refuses the renewal, so the update is asked for
+      first, and nobody reads the CLI's own words;
+    - Retry with the service back: renewed. The CLI says the new licence is saved and not on yet, and
+      only asked the engine for its version, so the renewal started nothing; the check then asks for
+      the Platform's start, which puts it on.
+    */
+    #[test]
+    fn the_move_renews_an_ended_licence_first_and_starts_nothing_for_it() {
+        if crate::test_support::isolated_process(
+            "tests::local_eval_ipc::the_move_renews_an_ended_licence_first_and_starts_nothing_for_it",
+        ) {
+            return;
+        }
+        let entry = pinned_cli();
+        let node = on_path("node");
+        let root = crate::test_support::temp_root("local-eval-move-renews");
+        let (tokens, keys) = minted_licences(
+            &node,
+            &[
+                ("2026-11-09T22:41:39.000Z", "2026-12-09T22:41:39.000Z"),
+                ("2026-12-29T22:41:39.000Z", "2099-12-31T00:00:00.000Z"),
+            ],
+        );
+        let ops_at = root.join("ops-address");
+        let stack_folder = stopped_stack(&entry, &node, &root, &tokens[0], &keys, Some(&ops_at));
+
+        let who = serde_json::json!({
+            "user": { "id": "user_test", "email": "test@example.com", "name": "Test" },
+            "organization": { "clerkOrgId": ORGANIZATION, "organizationName": "Test organization" },
+        });
+        let mut session = who.clone();
+        session["cliToken"] = "cli_test".into();
+        let device = serde_json::json!({
+            "deviceCode": "A".repeat(43), "userCode": "WDJBMJHT", "expiresIn": 600, "interval": 1,
+        });
+        let terms = serde_json::json!({
+            "required": false, "status": "draft", "version": "test", "sha256": "0".repeat(64),
+            "url": null, "organizationId": ORGANIZATION,
+            "organizationName": "Test organization", "userId": "user_test",
+        });
+        let issued = serde_json::json!({
+            "licenseKey": tokens[1], "licenseId": "lic-renewed", "telemetryId": "test",
+        });
+        let ops = serve(move |path| match path {
+            "/api/cli/auth/device" => ("200 OK", device.to_string()),
+            "/api/cli/auth/device/token" => ("200 OK", session.to_string()),
+            "/api/cli/license/local-evaluation" => ("200 OK", issued.to_string()),
+            path if path.starts_with("/api/cli/license/local-evaluation/eula") => {
+                ("200 OK", terms.to_string())
+            }
+            path if path.starts_with("/api/cli/auth/verify") => ("200 OK", who.to_string()),
+            _ => ("404 Not Found", r#"{"error":{"code":"NOT_FOUND"}}"#.into()),
+        });
+        let ops = format!("http://127.0.0.1:{ops}");
+        let signed_in = std::process::Command::new(&node)
+            .arg(&entry)
+            .args(local_eval::ACCOUNT_SIGN_IN_ARGUMENTS)
+            .args(["--ops-api-url", &ops, "--ops-frontend-url", &ops])
+            .env("BROWSER", "none")
+            .output()
+            .unwrap();
+        assert!(signed_in.status.success(), "{signed_in:?}");
+
+        let installation = root.join("installation");
+        let stack = local_eval::StackId::parse(STACK).unwrap();
+        let setup = stack_folder.join("setup.json");
+        let saved = std::fs::read_to_string(&setup).unwrap();
+        let starts = std::cell::Cell::new(0);
+        let check = |update: &dyn Fn() -> Result<local_eval::Report, local_eval::Failure>| {
+            desktop_scv1_move::licence_for_move(
+                time::OffsetDateTime::now_utc(),
+                |action| match action {
+                    local_eval::Action::Update => update(),
+                    // No cluster here to start: only that it is asked for, after the renewal.
+                    local_eval::Action::Start => {
+                        assert!(stack_folder.join("renewal.json").exists());
+                        starts.set(starts.get() + 1);
+                        local_eval_answer(&installation, "started", local_eval::Action::Status, &stack)
+                    }
+                    _ => local_eval_answer(&installation, "scv1-licence", action, &stack),
+                },
+                |organization| {
+                    renew_licence_now(&installation, "scv1-renew", &stack, None, organization)
+                },
+                &|| "LEFT".to_owned(),
+            )
+        };
+        let no_update = || -> Result<local_eval::Report, local_eval::Failure> {
+            panic!("no update is on record")
+        };
+
+        // Nothing listens there: as with no internet.
+        std::fs::write(&ops_at, "http://127.0.0.1:9").unwrap();
+        let offline = check(&no_update).unwrap_err();
+        println!("offline: {:?} ({:?})", offline.said, offline.detail);
+        assert!(offline.said.contains("Check your internet connection"), "{}", offline.said);
+        assert_eq!(std::fs::read_to_string(&setup).unwrap(), saved);
+        assert!(!stack_folder.join("renewal.json").exists());
+
+        // The service is back, and an update that didn't finish is on record.
+        std::fs::write(&ops_at, &ops).unwrap();
+        let config = stack_folder.ancestors().nth(2).unwrap().join("config.json");
+        let without_update = std::fs::read_to_string(&config).unwrap();
+        let mut unfinished: serde_json::Value = serde_json::from_str(&without_update).unwrap();
+        unfinished["localStacks"][STACK]["update"] = serde_json::json!({
+            "attemptedRelease": release(ATTEMPTED, "41", "40"), "state": "prepared",
+        });
+        unfinished["localStacks"][STACK]["failedStep"] = "image-download".into();
+        std::fs::write(&config, unfinished.to_string()).unwrap();
+        let refused = renew_licence_now(&installation, "scv1-refused", &stack, None, None);
+        println!("renewed with the update on record: {refused:?}");
+        assert!(refused.is_ok_and(|report| report.outcome == local_eval::Outcome::Failed));
+        let stopped = check(&|| Err(local_eval::Failure::Timeout)).unwrap_err();
+        println!("the update failed again: {:?} ({:?})", stopped.said, stopped.detail);
+        assert!(stopped.said.starts_with("An update of your earlier OpenBot didn't finish"));
+        assert!(!stopped.said.contains("Resume local update"), "{}", stopped.said);
+
+        // The update finishes, and the renewal goes on by itself.
+        let finished = check(&|| {
+            std::fs::write(&config, &without_update).unwrap();
+            local_eval_answer(&installation, "scv1-updated", local_eval::Action::Status, &stack)
+        });
+        println!("the update finished: {finished:?}");
+        assert!(finished.is_ok_and(|asked| asked.is_none()));
+        assert_eq!(starts.get(), 1, "saved and not on yet, so its Platform is started");
+        let status = status_answer(&installation);
+        assert_eq!(status["licence"], "valid", "{status}");
+        assert_eq!(status["readiness"], "stopped", "{status}");
+        let renewal = std::fs::read_to_string(stack_folder.join("renewal.json")).unwrap();
+        assert!(renewal.contains("\"pending\""), "saved for its next start, not applied");
+        let ran = std::fs::read_to_string(root.join("docker-calls")).unwrap_or_default();
+        println!("engine commands run: {ran:?}");
+        assert!(
+            ran.lines().all(|call| call.starts_with("version ")),
+            "the renewal did more than ask the engine whether it answers: {ran}"
+        );
         std::fs::remove_dir_all(root).unwrap();
     }
 }

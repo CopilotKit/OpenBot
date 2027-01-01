@@ -1,59 +1,74 @@
-import { mock } from "bun:test";
 import { useState } from "react";
+import { mockModuleForThisFile } from "./module-mock";
 
-mock.module("@copilotkit/react-core/v2", () => ({
-  CopilotChat: ({
-    agentId,
-    threadId,
-  }: {
-    agentId: string;
-    threadId?: string;
-  }) => (
-    <div
-      data-agent-id={agentId}
-      data-thread-id={threadId}
-      data-testid="copilot-chat"
-    >
-      <textarea aria-label="Chat draft" />
-    </div>
-  ),
-  // The page listens to the chat's shared agent for its run status (`RunStatusProvider`); with no
-  // provider drawn, an agent whose runs say nothing.
-  useAgent: () => ({
-    agent: { subscribe: () => ({ unsubscribe: () => {} }) },
-  }),
-}));
-
-/*
- * `@/lib/copilot/active-bot` IS NOT MOCKED, though the route calls `useActiveBot`. Drawn without an
- * `ActiveBotProvider`, as these tests draw it, the real hook finds no holder and does nothing — which
- * is all the mock that used to be here did. And a module mock is not this file's to keep: bun cannot
- * take one back off, so a replacement exporting only `useActiveBot` stood in for the whole module in
- * every file walked into the same process, and `useDeclaredBotId` — the app-access card's fallback
- * for a refusal that names no Bot — stopped existing there.
+/**
+ * The /bot page drawn without the CopilotKit provider: its chat a stand-in that says which Bot and
+ * thread it was given, and the hooks that need the provider answering as a quiet, ready page would.
+ *
+ * Only for the file that calls it, at its top, until that file ends (./module-mock.ts). These
+ * stand-ins used to be put in place when this file was imported, for the rest of the process: every
+ * later file that drew a real conversation got an agent with no messages, and failed on
+ * `agent.messages`.
  */
+export async function drawBotPageWithoutProvider(): Promise<void> {
+  await mockModuleForThisFile("@copilotkit/react-core/v2", (before) => ({
+    ...before,
+    CopilotChat: ({
+      agentId,
+      threadId,
+    }: {
+      agentId: string;
+      threadId?: string;
+    }) => (
+      <div
+        data-agent-id={agentId}
+        data-thread-id={threadId}
+        data-testid="copilot-chat"
+      >
+        <textarea aria-label="Chat draft" />
+      </div>
+    ),
+    // The page listens to the chat's shared agent for its run status (`RunStatusProvider`); with no
+    // provider drawn, an agent whose runs say nothing.
+    useAgent: () => ({
+      agent: { subscribe: () => ({ unsubscribe: () => {} }) },
+    }),
+  }));
 
-mock.module("@/lib/copilot/bot-thread", () => ({
-  useBotThread: (agentId: string) => {
-    const [revision, setRevision] = useState(0);
-    return {
-      history: "ready",
-      startNew: () => setRevision((value) => value + 1),
-      threadId: `thread-${agentId}-${revision}`,
-    };
-  },
-}));
+  /*
+   * `@/lib/copilot/active-bot` IS NOT REPLACED, though the route calls `useActiveBot`. Drawn without
+   * an `ActiveBotProvider`, as these tests draw it, the real hook finds no holder and does nothing.
+   */
 
-mock.module("@/lib/copilot/stopped-turn", () => ({
-  useStoppedTurn: () => null,
-}));
+  await mockModuleForThisFile("@/lib/copilot/bot-thread", (before) => ({
+    ...before,
+    useBotThread: (agentId: string) => {
+      const [revision, setRevision] = useState(0);
+      return {
+        conversation: revision,
+        ensureThread: () => {},
+        history: "ready",
+        resolved: true,
+        startNew: () => setRevision((value) => value + 1),
+        threadId: `thread-${agentId}-${revision}`,
+      };
+    },
+  }));
 
-// Reads the same shared agent `useStoppedTurn` does, which needs the CopilotKit provider this page is drawn without.
-mock.module("@/lib/copilot/bot-activity", () => ({
-  useBotActivity: () => {},
-}));
+  await mockModuleForThisFile("@/lib/copilot/stopped-turn", (before) => ({
+    ...before,
+    useStoppedTurn: () => null,
+  }));
 
-// Reads the runtime's list of Bots, which needs the provider too. bot-not-synced-browser.test.tsx draws it for real.
-mock.module("@/lib/copilot/bot-agent", () => ({
-  useBotAgentReady: () => true,
-}));
+  // Reads the same shared agent `useStoppedTurn` does, which needs the CopilotKit provider this page is drawn without.
+  await mockModuleForThisFile("@/lib/copilot/bot-activity", (before) => ({
+    ...before,
+    useBotActivity: () => {},
+  }));
+
+  // Reads the runtime's list of Bots, which needs the provider too. bot-not-synced-browser.test.tsx draws it for real.
+  await mockModuleForThisFile("@/lib/copilot/bot-agent", (before) => ({
+    ...before,
+    useBotAgentReady: () => true,
+  }));
+}

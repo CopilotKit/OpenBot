@@ -18,6 +18,13 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
+  BROWSER_JOBS,
+  browserFilesAt,
+  discoveryLine,
+  EVERY_APP_LIST,
+  everyAppFileAt,
+} from "./browser-files";
+import {
   buildLibrary,
   clockEnv,
   type Failure,
@@ -26,6 +33,8 @@ import {
   type Issue,
   type LegResult,
   legResult,
+  MONTH_START,
+  monthStart,
   type Night,
   patchLibfaketime,
   planIssue,
@@ -46,9 +55,8 @@ import {
   startOffset,
   writeOffset,
 } from "./date-bomb-time-of-day";
-import { browserFilesAt, discoveryLine } from "./browser-files";
 import { readableBunEnv } from "./flaky-tests";
-import { laneSchedule } from "./test-ci-lanes";
+import { discoverTestFiles, laneSchedule, suiteIgnores } from "./test-ci-lanes";
 
 // It launches a browser (scripts/test-timeouts.ts): at least 30 s, Playwright's own test default.
 setDefaultTimeout(30_000);
@@ -603,6 +611,60 @@ describe.skipIf(!clockReady)("a time-of-day leg", () => {
     expect(at("23:58:30")).not.toBe(0);
   }, 60_000);
 
+  test("a test that takes an hour ago for this month: green at noon, red at a month's start", () => {
+    const out = join(scratch, "month-start.json");
+    const at = (...moved: string[]) =>
+      runScript([
+        "run",
+        ...moved,
+        "--label",
+        "month start",
+        "--out",
+        out,
+        "--",
+        "bun",
+        "test",
+        "./scripts/date-bomb.fixtures/an-hour-ago-this-month.fixture.ts",
+      ]);
+    expect(at("--days", "7", "--at", "12:00:00").exitCode).toBe(0);
+    const moved = at("--days", MONTH_START);
+    expect(moved.exitCode).not.toBe(0);
+    const result = JSON.parse(readFileSync(out, "utf8")) as LegResult;
+    expect(result.failures).toHaveLength(1);
+    const first = new Date(monthStart(realClock()));
+    expect(result.month).toBe(first.toISOString().slice(0, 10));
+    expect(moved.stdout).toContain(
+      `(+${result.days} days, in the first minutes of ${result.month} UTC)`,
+    );
+    expect((Math.floor(realClock() / DAY) + result.days) * DAY).toBe(
+      Math.floor(first.getTime() / DAY) * DAY,
+    );
+  }, 60_000);
+
+  test("two steps at a month's start that share a time file are on one clock", () => {
+    const file = join(scratch, "month-start-time");
+    const clock = () => {
+      const run = runScript(
+        [
+          "run",
+          "--days",
+          MONTH_START,
+          "--",
+          "bun",
+          "-e",
+          "console.log('clock', Date.now())",
+        ],
+        { DATE_BOMB_TIME_FILE: file },
+      );
+      expect(run.exitCode).toBe(0);
+      return Number(/clock (\d+)/.exec(run.stdout)?.[1]) - realClock();
+    };
+    // Each would otherwise start at 00:00:01 itself, and the second read earlier than the first.
+    const first = clock();
+    Bun.sleepSync(3_000);
+    expect(Math.abs(clock() - first)).toBeLessThan(2_000);
+  }, 60_000);
+
   test("the same failure on a file that ran more than 30 days on is named, as one that fails only later, and its leg stays green", () => {
     const out = join(scratch, "fails-later.json");
     const run = runScript([
@@ -932,7 +994,16 @@ console.log(JSON.stringify({ reads, bad: [...bad] }));
       expect(names).toContain(name);
   });
 
-  test("the browser leg prepares and runs the real-browser list as CI's app-browser job does", () => {
+  test("a month's start is the next first of a month at least a week away, a second past midnight UTC", () => {
+    const from = (now: string) =>
+      new Date(monthStart(Date.parse(now))).toISOString();
+    expect(from("2026-12-02T04:30:00Z")).toBe("2027-01-01T00:00:01.000Z");
+    expect(from("2026-12-24T04:30:00Z")).toBe("2027-01-01T00:00:01.000Z");
+    expect(from("2026-12-25T04:30:00Z")).toBe("2027-02-01T00:00:01.000Z");
+    expect(from("2028-02-10T04:30:00Z")).toBe("2028-03-01T00:00:01.000Z");
+  });
+
+  test("the browser legs prepare and run the real-browser lists as CI's app-browser job does", () => {
     type Job = {
       env?: Record<string, string>;
       steps?: { run?: string }[];
@@ -959,7 +1030,7 @@ console.log(JSON.stringify({ reads, bad: [...bad] }));
       ].filter((flag) => !flag.startsWith("--volume"));
     const bombFlags = flags(bomb);
     for (const flag of flags(ci).filter((f) =>
-      /^--(parallel|max-concurrency|timeout|retry)\b/.test(f),
+      /^--(max-concurrency|timeout|retry)\b/.test(f),
     ))
       expect(bombFlags).toContain(flag);
     expect(bomb.env?.TEST_TIMEOUT_MS).toBe(ci.env?.TEST_TIMEOUT_MS);
@@ -977,16 +1048,18 @@ console.log(JSON.stringify({ reads, bad: [...bad] }));
         string,
         {
           strategy?: { matrix: Record<string, unknown[]> };
-          steps?: { with?: { expect?: string } }[];
+          steps?: { run?: string; with?: { expect?: string } }[];
         }
       >;
     };
-    const legs = ["tests", "browser"]
-      .map((job) =>
-        Object.values(workflow.jobs[job]?.strategy?.matrix ?? {}).reduce(
-          (product: number, values) => product * values.length,
-          1,
-        ),
+    // A job's legs, each with as many results as its steps write (`--out`).
+    const legs = Object.values(workflow.jobs)
+      .map(
+        (job) =>
+          Object.values(job.strategy?.matrix ?? {}).reduce(
+            (product: number, values) => product * values.length,
+            1,
+          ) * (job.steps ?? []).filter((s) => s.run?.includes("--out ")).length,
       )
       .reduce((a, b) => a + b, 0);
     const expected = workflow.jobs.issue?.steps?.find((s) => s.with?.expect)
@@ -998,36 +1071,122 @@ console.log(JSON.stringify({ reads, bad: [...bad] }));
     expect(whens.map((when) => when.at)).toEqual([
       "",
       "",
+      "",
       "23:58:30",
       "23:59:59",
       "00:00:01",
     ]);
   });
 
-  test("the browser leg runs the same files CI's real-browser job runs", () => {
-    // Both read the job's files from the tree by the same line (scripts/browser-files.ts).
-    const runs = (path: string, job: string) =>
-      (
-        (
-          Bun.YAML.parse(readFileSync(join(ROOT, path), "utf8")) as {
-            jobs: Record<string, { steps?: { run?: string }[] }>;
-          }
-        ).jobs[job]?.steps ?? []
-      ).map((step) => step.run ?? "");
-    const line = discoveryLine("app-browser");
+  type Job = {
+    strategy?: { matrix?: Record<string, unknown[]> };
+    steps?: { run?: string }[];
+  };
+  const jobsOf = (workflow: string) =>
+    (
+      Bun.YAML.parse(
+        readFileSync(join(ROOT, ".github/workflows", workflow), "utf8"),
+      ) as { jobs: Record<string, Job> }
+    ).jobs;
+  /** A job's commands: each line of its `run` steps, one continued with `\` read as one. */
+  const commandsOf = (job: Job | undefined) =>
+    (job?.steps ?? []).flatMap((step) =>
+      (step.run ?? "")
+        .replace(/\s*\\\n\s*/g, " ")
+        .split("\n")
+        .map((line) => line.trim())
+        .filter((line) => line && !line.startsWith("#")),
+    );
+  /** A command that runs tests, in any of the runners this repository uses. */
+  const RUNS_TESTS =
+    /\bbun (--\S+ )*test\b|\bbun (run )?scripts\/(test-ci|ci-run-tests)\.ts|\bbun run (--\S+ )*test\b|\bnpm (--\S+ \S+ )?(run (--\S+ \S+ )?)?test\b|\bnode (\S+ )*--test\b|\bpytest\b|\bvitest\b|\bplaywright test\b|\b(cargo|go) test\b/;
+
+  /**
+   * Every job of ci.yml that runs tests, and where the Date bomb runs the same ones: in one of its
+   * jobs, by the command that holds `runs`; or in the suite, whose files include the job's `files`.
+   */
+  const COVERED: Record<
+    string,
+    { in: string; runs: string } | { files: string[] } | { why: string }
+  > = {
+    test: { in: "tests", runs: "bun run test:ci" },
+    "app-browser": { in: "browser", runs: discoveryLine(EVERY_APP_LIST) },
+    "app-browser-webkit": {
+      in: "browser",
+      runs: discoveryLine(EVERY_APP_LIST),
+    },
+    "app-browser-soak": { in: "browser", runs: discoveryLine(EVERY_APP_LIST) },
+    "app-browser-desktop": {
+      in: "others",
+      runs: discoveryLine("app-browser-desktop"),
+    },
+    mobile: { in: "others", runs: "npm run --prefix mobile test:packages" },
+    "langgraph-ts": { in: "others", runs: "-- npm test" },
+    "python-harness": { in: "others", runs: "scripts/date-bomb-harnesses.sh" },
+    api: { files: ["api/asyncapi-diff.test.ts"] },
+    startup: { files: ["app/tests/build-cache.test.ts"] },
+    "python-harness-compose": { files: ["tests/compose.test.ts"] },
+    "changed-tests": {
+      why: "the tests a pull request changed, each of them in one of the lists above",
+    },
+  };
+
+  test("every test list ci.yml runs is run here: a job there that runs tests no leg runs fails this", () => {
+    // Found on 1 January 2027: the browser legs named one of ci.yml's four browser lists, and
+    // nothing said the others were left out.
+    const testing = Object.entries(jobsOf("ci.yml"))
+      .filter(([, job]) => commandsOf(job).some((c) => RUNS_TESTS.test(c)))
+      .map(([id]) => id);
+    expect(testing.sort()).toEqual(Object.keys(COVERED).sort());
+    const bomb = jobsOf("date-bomb.yml");
+    const suite = new Set(discoverTestFiles(ROOT, suiteIgnores(ROOT)));
+    for (const [id, by] of Object.entries(COVERED)) {
+      if ("in" in by)
+        expect({
+          id,
+          run: commandsOf(bomb[by.in]).some((c) => c.includes(by.runs)),
+        }).toEqual({ id, run: true });
+      if ("files" in by) {
+        const named = commandsOf(jobsOf("ci.yml")[id])
+          .filter((c) => RUNS_TESTS.test(c))
+          .flatMap((c) => c.match(/\S+\.test\.tsx?\b/g) ?? []);
+        expect({ id, named }).toEqual({ id, named: by.files });
+        for (const file of by.files)
+          expect({ file, inSuite: suite.has(file) }).toEqual({
+            file,
+            inSuite: true,
+          });
+      }
+    }
+  });
+
+  test("the browser legs run every file of every browser list, each once, at every offset the suite runs at", () => {
+    const { browser, others, tests } = jobsOf("date-bomb.yml");
+    const every = everyAppFileAt(ROOT);
+    expect(new Set(every).size).toBe(every.length);
     expect(
-      runs(".github/workflows/date-bomb.yml", "browser").some((run) =>
-        run.split("\n").some((text) => text.trim() === line),
+      [...every, ...browserFilesAt("app-browser-desktop", ROOT)].sort(),
+    ).toEqual(BROWSER_JOBS.flatMap((job) => browserFilesAt(job, ROOT)).sort());
+    for (const file of every) expect(existsSync(join(ROOT, file))).toBe(true);
+    // `--shard=i/n` holds every file once when every i from 1 to n runs.
+    const shards = browser?.strategy?.matrix?.shard as number[];
+    expect(shards).toEqual(shards.map((_, index) => index + 1));
+    expect(
+      commandsOf(browser).some((c) =>
+        c.includes(`--shard="$SHARD/${shards.length}"`),
       ),
     ).toBe(true);
-    expect(
-      runs(".github/workflows/ci.yml", "app-browser").some((run) =>
-        run.split("\n").some((text) => text.trim() === line),
-      ),
-    ).toBe(true);
-    const files = browserFilesAt("app-browser", ROOT);
-    expect(files.length).toBeGreaterThan(10);
-    for (const file of files) expect(existsSync(join(ROOT, file))).toBe(true);
+    const offsets = (
+      (tests?.strategy?.matrix?.when ?? []) as {
+        days: number | string;
+        at: string;
+      }[]
+    )
+      .filter((when) => !when.at)
+      .map((when) => when.days);
+    expect(offsets).toEqual([7, 30, MONTH_START]);
+    expect(browser?.strategy?.matrix?.days).toEqual(offsets);
+    expect(others?.strategy?.matrix?.days).toEqual(offsets);
   });
 });
 

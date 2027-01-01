@@ -1,5 +1,9 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { createFileRoute, useNavigate } from "@tanstack/react-router";
+import {
+  createFileRoute,
+  useNavigate,
+  useRouterState,
+} from "@tanstack/react-router";
 import * as React from "react";
 import {
   addCuratedServerMutationOptions,
@@ -13,6 +17,7 @@ import {
 } from "@/lib/apps/queries";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
 import { isOrganizationAdmin } from "@/lib/auth/roles";
+import { CONNECT_PRESSED, useKeptPress } from "@/lib/connections/connect-press";
 import { appPageReads } from "@/lib/connections/open-app-page";
 import { useAppsOpen } from "@/lib/enterprise/apps-open";
 import { cloudAppFor } from "@/lib/moves/moved-apps";
@@ -43,6 +48,12 @@ import { ReconnectList } from "./reconnect";
  *
  * A plain path with no search, because OpenBot Desktop opens it too, straight from its move screen,
  * and Desktop opens only plain paths. The list's Reconnect buttons use the same path.
+ *
+ * OPENING IT ADDS AND STARTS NOTHING; THE PRESS DOES. All of the above runs only for the list's
+ * Reconnect (or the form that just added the app), whose press comes in router state
+ * (`CONNECT_PRESSED`), which a link can't carry, or kept across a sign-in on the way here
+ * (`useKeptPress`). A link (Desktop's move screen, one pasted from
+ * elsewhere) lands on the list with this app's Reconnect focused, and that press goes on from here.
  */
 export const Route = createFileRoute("/_authed/_app/reconnect_/$appId")({
   component: ReconnectOne,
@@ -50,6 +61,18 @@ export const Route = createFileRoute("/_authed/_app/reconnect_/$appId")({
 
 function ReconnectOne() {
   const { appId } = Route.useParams();
+  const carried = useRouterState({
+    select: (state) => state.location.state.connectPressed === true,
+  });
+  // Or kept across a sign-in or a gate between the list's Reconnect and here.
+  const kept = useKeptPress(`/reconnect/${appId}`);
+  const pressed = carried || kept;
+  // A link, not a press: the list, with this app's Reconnect ready.
+  if (!pressed) return <ReconnectList ready={appId} />;
+  return <ReconnectPressed appId={appId} />;
+}
+
+function ReconnectPressed({ appId }: { appId: string }) {
   React.useState(() => markReconnectReturn(appId));
   const navigate = useNavigate();
   const apps = useQuery(appsQueryOptions());
@@ -96,8 +119,9 @@ function ReconnectOne() {
           : {}),
       });
     /*
-     * With the connect started on arrival (`?connect=true`): one Reconnect is the whole press. The
-     * page opens once it has something to draw (`appPageReads`), and the list stays until then.
+     * With the press carried on (`CONNECT_PRESSED`), so the page starts the connect: one Reconnect
+     * is the whole press. The page opens once it has something to draw (`appPageReads`), and the
+     * list stays until then.
      */
     const open = (key: string) =>
       void appPageReads(queryClient)
@@ -106,7 +130,7 @@ function ReconnectOne() {
           navigate({
             to: "/connections/$key",
             params: { key },
-            search: { connect: true },
+            state: CONNECT_PRESSED,
             replace: true,
           }),
         );
@@ -133,8 +157,13 @@ function ReconnectOne() {
      */
     if (address) {
       started.current = true;
+      /*
+       * Just for the person, as the import adds what it can and as Add custom MCP offers by default:
+       * an app they used on their own elsewhere is never added for everyone unasked. Always said, as
+       * the server reads it left out as everyone for an admin (lib/audience.ts).
+       */
       return addAtAddress.mutate(
-        { title: name, url: address },
+        { title: name, url: address, visibility: "private" },
         {
           onSuccess: (outcome) => {
             if (outcome.added) return open(outcome.server.id);

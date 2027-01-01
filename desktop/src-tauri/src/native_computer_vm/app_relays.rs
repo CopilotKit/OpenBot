@@ -39,6 +39,7 @@ const GUEST_PORT_NAME: &str = "openbot-vnext.app-ports";
 const SOCKET: &str = "app-ports.sock";
 const SCRIPT: &str = "/etc/openbot-computer/app-relays.sh";
 const ENVIRONMENT: &str = "/run/openbot-computer/app-relays.env";
+const KEPT_LIST: &str = "/run/openbot-computer/app-ports";
 
 /// The marker beside a root's `initialized` record: that root's seed holds the relay unit.
 pub(super) fn marker(initialized: &Path) -> PathBuf {
@@ -201,8 +202,13 @@ set -u
 pins="$1"
 port_device=/dev/virtio-ports/{GUEST_PORT_NAME}
 rm -f {ENVIRONMENT}
-[ -c "$port_device" ] || exit 0
-list=$(/usr/bin/timeout 5 /usr/bin/head -n 1 "$port_device") || {{ echo "openbot: no app port list" >&2; exit 0; }}
+# The port gives its line once a boot; a Computer that starts again uses the one kept here.
+if [ -s {KEPT_LIST} ]; then
+    list=$(cat {KEPT_LIST})
+else
+    [ -c "$port_device" ] || exit 0
+    list=$(/usr/bin/timeout 5 /usr/bin/head -n 1 "$port_device") || {{ echo "openbot: no app port list" >&2; exit 0; }}
+fi
 set -f
 set -- $list
 set +f
@@ -218,14 +224,15 @@ for port in "$@"; do
         exit 0
     fi
 done
+mkdir -p /run/openbot-computer
+umask 077
+printf '%s\n' "$list" > {KEPT_LIST}
 relays="{recorder}"
 for port in "$@"; do
     key=$(printf '%02x %02x 00 00' $((port % 256)) $((port / 256)))
     /usr/sbin/bpftool map update pinned "$pins/maps/openbot_rec" key hex $key value hex 01 00 00 00 || exit 0
     relays="${{relays:+$relays,}}$port={GATEWAY}:$port"
 done
-mkdir -p /run/openbot-computer
-umask 077
 printf 'COMPUTER_LOOPBACK_RELAYS=%s\n' "$relays" > {ENVIRONMENT}
 "#,
         recorder = recorder.unwrap_or_default(),
@@ -244,8 +251,11 @@ printf 'COMPUTER_LOOPBACK_RELAYS=%s\n' "$relays" > {ENVIRONMENT}
             "permissions": "0644",
             // After the policy drop-in's loader (20-), which makes this invocation's maps; the
             // file, read last, wins over managed.env's own relay line.
+            //
+            // Restart: the Computer gives its virtual display 5 seconds and quits without it, which a
+            // slow first boot can miss. With no other start, the app would wait for nothing.
             "content": format!(
-                "[Service]\nExecStartPre=+/bin/sh {SCRIPT} /sys/fs/bpf/openbot-vnext/${{INVOCATION_ID}}\nEnvironmentFile=-{ENVIRONMENT}\n"
+                "[Service]\nRestart=on-failure\nRestartSec=1\nExecStartPre=+/bin/sh {SCRIPT} /sys/fs/bpf/openbot-vnext/${{INVOCATION_ID}}\nEnvironmentFile=-{ENVIRONMENT}\n"
             ),
         }),
     ]
@@ -374,7 +384,11 @@ mod tests {
             .replace("/run/openbot-computer", &run.display().to_string());
         let script_path = root.join("relays.sh");
         std::fs::write(&script_path, script).unwrap();
-        let start = |list: Option<&str>| {
+        let start = |list: Option<&str>, new_boot: bool| {
+            // `/run` is empty at each boot, and kept when the Computer only starts again.
+            if new_boot {
+                let _ = std::fs::remove_dir_all(&run);
+            }
             let _ = std::fs::remove_file(&calls);
             let _ = std::fs::remove_file(&device);
             if let Some(list) = list {
@@ -395,7 +409,11 @@ mod tests {
             )
         };
 
-        let (relays, registered) = start(Some("openbot-app-ports v1 3010 52011\n"));
+        let first = start(Some("openbot-app-ports v1 3010 52011\n"), true);
+        // The Computer quit and starts again in the same boot. The port gives its line only once.
+        assert!(dropin.contains("\nRestart=on-failure\n"));
+        assert_eq!(start(None, false), first);
+        let (relays, registered) = first;
         assert_eq!(
             relays.as_deref(),
             Some("COMPUTER_LOOPBACK_RELAYS=17648=10.0.2.100:17648,3010=198.51.100.254:3010,52011=198.51.100.254:52011\n")
@@ -421,7 +439,7 @@ mod tests {
             Some("openbot-app-ports v1 1 2 3 4 5\n"),
             Some("openbot-app-ports v1 3010;reboot\n"),
         ] {
-            assert_eq!(start(bad), (None, None), "{bad:?} was relayed");
+            assert_eq!(start(bad, true), (None, None), "{bad:?} was relayed");
         }
     }
 }

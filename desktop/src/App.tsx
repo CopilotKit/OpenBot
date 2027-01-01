@@ -15,6 +15,7 @@ import { handover, leaveFor } from "./handover";
 import { currentChoice, DEFAULT_HARNESS, type HarnessChoice } from "./harness";
 import { isHttpEndpointUrl } from "./http-endpoint-url";
 import {
+  type DataKept,
   firstRunRows,
   LocalIntelligence,
   type LocalStartable,
@@ -35,6 +36,12 @@ import {
   updateRoomShort,
 } from "./localReadiness";
 import {
+  MoveConfirm,
+  moveWaitingNow,
+  NO_MOVE_WAITING,
+  type ToConfirm,
+} from "./MoveConfirm";
+import {
   askMoveOffer,
   type MoveHere,
   MoveNotices,
@@ -42,13 +49,6 @@ import {
   MoveToCloud,
   moveOffered,
 } from "./MoveToCloud";
-import {
-  MoveConfirm,
-  moveEnded,
-  moveWaitingNow,
-  NO_MOVE_WAITING,
-  type ToConfirm,
-} from "./MoveConfirm";
 import { NativeEvaluationAccount } from "./NativeEvaluationAccount";
 import { NativeStartSteps, nativeStartBegins } from "./NativePartProgress";
 import { REGULAR } from "./nativeBuild";
@@ -70,12 +70,16 @@ import {
   recordedModel,
 } from "./ProviderPicker";
 import {
+  Scv1Blocked,
   type Scv1Carried,
   Scv1Carry,
+  Scv1LeftoversResult,
   Scv1MoveRun,
   type Scv1Pending,
   scv1Choice,
   scv1Found,
+  scv1Leftovers,
+  scv1MovedToCloud,
   scv1Pending,
 } from "./Scv1Move";
 import { Lockup, Sections, SetupRail } from "./Sections";
@@ -120,6 +124,8 @@ type AlreadyConfigured = {
   /** Reported only for an installation with a local Intelligence stack recorded. */
   launch?: { harness: HarnessChoice | null } | null;
   installation?: { harness: HarnessChoice | null } | null;
+  /** The last update stopped before it was done, and the next Start finishes it. */
+  interruptedUpdate?: boolean;
   nativeMacFreshSetup?: boolean;
   autoStart?: boolean;
   /** The local evaluation's checkpoint, when this installation has one. */
@@ -402,10 +408,16 @@ function Setup() {
    * Undefined until it is in.
    */
   const [earlier, setEarlier] = useState<boolean | undefined>(undefined);
+  // Said in place of the offer when none is made (`scv1MovedToCloud`).
+  const [earlierMoved, setEarlierMoved] = useState<string | null>(null);
   const earlierAsked = useRef<Promise<boolean> | null>(null);
   const askEarlier = useCallback(() => {
-    earlierAsked.current ??= scv1Found().then((answer) => {
-      if (alive.current) setEarlier(answer);
+    earlierAsked.current ??= scv1Found().then(async (answer) => {
+      const moved = answer ? null : await scv1MovedToCloud();
+      if (alive.current) {
+        setEarlierMoved(moved);
+        setEarlier(answer);
+      }
       return answer;
     });
     return earlierAsked.current;
@@ -461,6 +473,22 @@ function Setup() {
               toConfirm: waiting,
               problem: null,
             });
+            return;
+          }
+          /*
+           * The earlier OpenBot kept here after its move, opened for a look from Settings (Open earlier
+           * OpenBot): OpenBot on this computer starts and shows it, while the app stays on OpenBot Cloud.
+           * Otherwise OpenBot Cloud opens; Open and Remove are in Settings.
+           */
+          const keptOpen = await invoke<boolean>("move_kept_now").catch(
+            (error) => {
+              console.warn("move_kept_now", error);
+              return false;
+            },
+          );
+          if (!alive.current) return;
+          if (keptOpen === true) {
+            setLaunch({ at: "local", address, choose: false });
             return;
           }
           setLaunch({ at: "opening" });
@@ -577,12 +605,15 @@ function Setup() {
           });
           return;
         }
-        const over = await moveEnded(local ? { cloud: true } : {});
+        // Read again: a check that got no answer may offer the way back now (`wayBack`).
+        const waiting = await moveWaitingNow(
+          local ? { cloud: true } : {},
+        ).catch(() => now.toConfirm);
         if (!alive.current) return;
         setLaunch(
-          over
+          waiting === null
             ? { at: "ended", address: now.address, problem, local }
-            : { ...now, problem },
+            : { ...now, toConfirm: waiting, problem },
         );
         return;
       }
@@ -701,6 +732,7 @@ function Setup() {
           onThisComputerPicked={readNativeMacFreshSetup}
           nativeMacFreshSetup={nativeMacFreshSetup}
           earlierOpenBot={gate.earlierOpenBot}
+          earlierMoved={earlierMoved}
           // The saved choice goes back to this computer, then setup carries on as a first run.
           onThisComputer={async () => {
             await invoke("use_this_computer");
@@ -814,6 +846,8 @@ function LocalSetup({ address, choose }: { address: string; choose: boolean }) {
    * move to OpenBot Cloud is offered at launch.
    */
   const [scv1Here, setScv1Here] = useState<boolean | undefined>(undefined);
+  // Said in place of the offer when none is made (`scv1MovedToCloud`).
+  const [scv1Moved, setScv1Moved] = useState<string | null>(null);
   const scv1HereAsked = useRef<Promise<boolean> | null>(null);
   const askScv1Here = useCallback(() => {
     scv1HereAsked.current ??= scv1Found();
@@ -821,8 +855,11 @@ function LocalSetup({ address, choose }: { address: string; choose: boolean }) {
   }, []);
   useEffect(() => {
     let alive = true;
-    void askScv1Here().then((found) => {
-      if (alive) setScv1Here(found);
+    void askScv1Here().then(async (found) => {
+      const moved = found ? null : await scv1MovedToCloud();
+      if (!alive) return;
+      setScv1Moved(moved);
+      setScv1Here(found);
     });
     return () => {
       alive = false;
@@ -875,6 +912,16 @@ function LocalSetup({ address, choose }: { address: string; choose: boolean }) {
    */
   const moveAsked = useRef<Promise<MoveOffer | null> | null>(null);
   const [moveShown, setMoveShown] = useState<MoveOffer | null>(null);
+  /*
+   * What a removal of the earlier OpenBot left, tried again at this launch (`scv1Leftovers`), from
+   * the window's first moment. Whatever of it is still here is said before OpenBot shows, once
+   * (`leftoversShown`); all of it gone says nothing.
+   */
+  const leftoversAsked = useRef<Promise<string[]> | null>(null);
+  const [leftoversShown, setLeftoversShown] = useState<string[] | null>(null);
+  useEffect(() => {
+    leftoversAsked.current ??= scv1Leftovers();
+  }, []);
   // The OpenBot here, when the move was offered before it started. Unset: offered over it running.
   const [moveHere, setMoveHere] = useState<MoveHere | undefined>(undefined);
   // This Start is the move's: once OpenBot is up, the move's screens stay, and it doesn't show.
@@ -1090,6 +1137,18 @@ function LocalSetup({ address, choose }: { address: string; choose: boolean }) {
     answer: Promise<ReleaseMove | null>;
   } | null>(null);
   const [releaseDue, setReleaseDue] = useState(false);
+  // An update an earlier run didn't finish, which this Start finishes, and what the shell found of
+  // the person's data once the version before it was back (`update:data-kept`).
+  const [interruptedUpdate, setInterruptedUpdate] = useState(false);
+  const [dataKept, setDataKept] = useState<DataKept | null>(null);
+  useEffect(() => {
+    const stop = listen<DataKept>("update:data-kept", (event) =>
+      setDataKept(event.payload),
+    );
+    return () => {
+      stop.then((unlisten) => unlisten());
+    };
+  }, []);
   useEffect(() => {
     const at = root.trim();
     if (!local.running || local.at !== "wait" || !at) return;
@@ -1282,6 +1341,11 @@ function LocalSetup({ address, choose }: { address: string; choose: boolean }) {
             // A native build starts what it set up through its own Start (`startNative`).
             if (!REGULAR) setNativeAccountRoot(found);
             if (configured.launch) savedLaunch.current = key;
+            // Said from the first screen, before the Start that finishes it asks (`upgrade_due`).
+            if (configured.launch && configured.interruptedUpdate) {
+              setInterruptedUpdate(true);
+              setReleaseDue(true);
+            }
             setStep(resumedModel && !changeAiConnection ? "connect" : "model");
           }
         }
@@ -1602,6 +1666,8 @@ function LocalSetup({ address, choose }: { address: string; choose: boolean }) {
       } else {
         await invoke("start_stack", startWith);
       }
+      // Finished, or given up with its own notice: a later Start is not about it.
+      if (!due || outcome?.notice) setInterruptedUpdate(false);
       const returnedTo = savedLaunch.current === installationKey;
       const noticed = Boolean(outcome?.notice || intelligence.notice);
       // Not settled when it hands over: Starting stays on screen as it was, its last row running.
@@ -1667,6 +1733,7 @@ function LocalSetup({ address, choose }: { address: string; choose: boolean }) {
   async function startNative(choice: ModelChoice) {
     if (nativeAccountRoot === null || nativeStartInFlight.current) return;
     nativeStartInFlight.current = true;
+    let opensItself = false;
     try {
       if (nativeAccountRoot !== root.trim()) {
         setNativeLaunch({
@@ -1688,6 +1755,11 @@ function LocalSetup({ address, choose }: { address: string; choose: boolean }) {
         model: choice,
         harness: null,
       });
+      // As Regular's Start: only a first run waits for Open OpenBot, and an earlier OpenBot still
+      // to move shows its own screens first. Asked now: this Start may have begun before it was known.
+      const returnedTo = savedLaunch.current === installationKey;
+      savedLaunch.current = installationKey;
+      opensItself = returnedTo && !scv1 && !(await scv1Found());
       setNativeLaunch({ at: "ready" });
     } catch (error) {
       setNativeLaunch({ at: "failed", problem: asProblem(error) });
@@ -1698,10 +1770,11 @@ function LocalSetup({ address, choose }: { address: string; choose: boolean }) {
         tellStatusWindowStartIsOver(true);
       }
     }
+    if (opensItself) await openNativeWhenReady();
   }
 
+  // From Open OpenBot, which shows only once ready and is off while it opens, or a later Start.
   async function openNativeWhenReady() {
-    if (nativeLaunch?.at !== "ready" || showing) return;
     setShowing(true);
     setNativeLaunch({ at: "ready" });
     try {
@@ -1897,6 +1970,14 @@ function LocalSetup({ address, choose }: { address: string; choose: boolean }) {
    * (`leaveFor`); a `show_openbot` that fails brings setup back at once, with the failure.
    */
   async function handOver(): Promise<boolean> {
+    leftoversAsked.current ??= scv1Leftovers();
+    const stillHere = await leftoversAsked.current;
+    if (stillHere.length > 0) {
+      // Once per page: Continue hands over as ever.
+      leftoversAsked.current = Promise.resolve([]);
+      setLeftoversShown(stillHere);
+      return false;
+    }
     moveAsked.current ??= askMoveOffer(cloudEnabled());
     const offer = await moveAsked.current;
     if (moveOffered(offer)) {
@@ -2152,7 +2233,15 @@ function LocalSetup({ address, choose }: { address: string; choose: boolean }) {
   // choice made there starts it.
   // biome-ignore lint/correctness/useExhaustiveDependencies: once, when the AI step comes up.
   useEffect(() => {
-    if (!scv1 || !nativeAccount || step !== "model" || nativeLaunch) return;
+    // Parts of this OpenBot from before still run: nothing starts until a Retry finds them gone.
+    if (
+      !scv1 ||
+      scv1.blocked ||
+      !nativeAccount ||
+      step !== "model" ||
+      nativeLaunch
+    )
+      return;
     const choice = scv1Choice(scv1Carried);
     if (!choice) return;
     // With the choice, so an endpoint last set in Regular's app, which the server keeps, records
@@ -2172,6 +2261,30 @@ function LocalSetup({ address, choose }: { address: string; choose: boolean }) {
   // Quit outranks every screen: the app is closing, whatever was on it.
   const quitting = useQuitStatus(false);
   if (quitting) return <ShuttingDown status={quitting} />;
+
+  // Parts of this OpenBot from before still run: nothing of either OpenBot starts until they're gone.
+  if (scv1?.blocked)
+    return (
+      <Scv1Blocked
+        said={scv1.blocked}
+        onRetry={() =>
+          void scv1Pending().then((found) =>
+            setScv1((seen) => (found ? keepLaunchPutBack(seen, found) : null)),
+          )
+        }
+      />
+    );
+
+  if (leftoversShown)
+    return (
+      <Scv1LeftoversResult
+        lines={leftoversShown}
+        onContinue={() => {
+          setLeftoversShown(null);
+          void showOpenBot();
+        }}
+      />
+    );
 
   if (moveShown)
     return (
@@ -2240,6 +2353,7 @@ function LocalSetup({ address, choose }: { address: string; choose: boolean }) {
           resumes
           nativeMacFreshSetup={nativeMacFreshSetup}
           earlierOpenBot={gate.earlierOpenBot}
+          earlierMoved={scv1Moved}
           onInstall={() => setChoosing(null)}
         />
       </main>
@@ -2260,6 +2374,7 @@ function LocalSetup({ address, choose }: { address: string; choose: boolean }) {
           onInstall={() => void chooseThisComputer()}
           failure={displayedFailure && <Failure problem={displayedFailure} />}
           earlierOpenBot={gate.earlierOpenBot}
+          earlierMoved={scv1Moved}
         />
       </main>
     );
@@ -2828,6 +2943,7 @@ function LocalSetup({ address, choose }: { address: string; choose: boolean }) {
             handOff={handOff}
             open={steps}
             releaseDue={releaseDue}
+            interrupted={interruptedUpdate ? { dataKept } : null}
             room={
               roomShort
                 ? {

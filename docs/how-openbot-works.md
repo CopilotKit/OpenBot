@@ -67,7 +67,8 @@ You can also make one on the Routines page, by answering the same four parts.
 
 **Memory** is what a Bot knows about you and your work: who is on your team, which sheet is "the
 sales sheet", how you like numbers shown. Facts you add are shared with all your Bots. Facts a Bot
-picks up while working stay with that Bot.
+picks up while working stay with that Bot. Ask a Bot what it remembers about you in a conversation of
+your own: it [shows your memories only to you](#what-a-bot-shows-only-to-you).
 
 ### 4. It follows a skill
 
@@ -280,6 +281,33 @@ can be in one.
   **Working together** turn **Shared conversations** off or on. Off, nobody in your organization can
   start or open one. On, everyone in your organization can, where your OpenBot offers them. You can also ask any Bot to turn
   it off or on; it shows a card, and asks you every time.
+
+### What a Bot shows only to you
+
+Some answers are about you, or are for an admin. A Bot gives them only in a conversation of your own:
+one with just you and that Bot. Ask there for:
+
+- **Your memories**: "What do you remember about me?"
+- **Usage**: "How many tokens have I used this month?"
+- **Activity**: "What did my Bots do yesterday?", or what a rule blocked.
+- **What your Bots looked at**: "What did my Bots look at today?", and what your Chief of Staff held
+  back. Asking it to raise one of those anyway works only there too.
+- **Your organization's invoices**, for owners and admins on OpenBot Cloud: "Show me our invoices."
+- **Your license**, for admins: "When does our license run out?", and asking for more time.
+- **A Bot in Bot Admin**, where your organization has it: how it's used, its monthly spend limit
+  (seeing it, or setting it), its audit log and its traces.
+
+Ask in a shared conversation or a group, and the Bot shows nothing and changes nothing. It says why,
+and where to ask instead: "Your memories are shown only to you, and other people read this
+conversation. Ask for them in a conversation of your own."
+
+- A group counts even while you're the only person in it.
+- In a shared conversation it also holds for an answer only you would see at first, because
+  **Share with the chat** can show that answer to everyone.
+- It holds when a Bot there asks another Bot for it, and for every Bot, built in or connected over
+  AG-UI.
+
+You can also see all of these yourself, on their own pages in OpenBot.
 
 ### Sharing a Bot's conversations and what it learns
 
