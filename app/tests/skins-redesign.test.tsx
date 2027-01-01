@@ -918,8 +918,30 @@ describe.skipIf(!asked)("skins in the new design", () => {
           });
           if (size === "phone")
             expect((await drawnBox(dismiss)).width).toBeGreaterThanOrEqual(44);
-          await dismiss.click();
+          const enable = banner.getByRole("button", {
+            name: "Enable notifications",
+          });
+          await enable.focus();
+          await page.keyboard.press(engine === "webkit" ? "Alt+Tab" : "Tab");
+          await expectSettled(() =>
+            dismiss.evaluate((el) => el === document.activeElement),
+          ).toBe(true);
+          await save(page, `notification-focus-${size}-${engine}`);
+          await expectSettled(() =>
+            dismiss.evaluate((el) => {
+              const style = getComputedStyle(el);
+              return (
+                (style.outlineStyle !== "none" &&
+                  Number.parseFloat(style.outlineWidth) >= 2) ||
+                style.boxShadow !== "none"
+              );
+            }),
+          ).toBe(true);
+          await page.keyboard.press("Enter");
           await prompt.waitFor({ state: "detached" });
+          await expectSettled(() =>
+            composer.locator('[contenteditable="true"]:focus').count(),
+          ).toBe(1);
           await page.reload();
           await composer.waitFor();
           await style(page);

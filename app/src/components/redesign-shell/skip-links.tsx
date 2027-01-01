@@ -49,6 +49,11 @@ function current(kind: SkipKind): Target | undefined {
   return targets[kind].at(-1);
 }
 
+/** Return from a keyboard action that removes its banner. Read-only chats have no editor. */
+export function focusConversation() {
+  (current("composer") ?? current("messages"))?.focus();
+}
+
 /**
  * Offer a skip link to this part of the screen while `enabled`. `focus` moves the focus there; it is
  * read when the link is pressed, so it may change between renders.

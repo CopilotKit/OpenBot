@@ -2,6 +2,7 @@ import { localStore } from "@openbot/shared/browser-storage";
 import { useState } from "react";
 import { IconBell, IconX } from "@/components/icons";
 import { TopBanner } from "@/components/layout/top-banner";
+import { focusConversation } from "@/components/redesign-shell/skip-links";
 import { Button } from "@/components/ui/button";
 import { failureSaid } from "@/lib/load-failure";
 import { NOT_ALLOWED } from "@/lib/web-push/mutations";
@@ -70,12 +71,23 @@ export function NotifyPrompt({ banner = false }: { banner?: boolean } = {}) {
           <Button
             aria-label="Enable notifications"
             disabled={pending}
-            onClick={() => {
+            onClick={(event) => {
               markNotifyPromptAnswered();
+              const button = event.currentTarget;
+              const keyboard = event.detail === 0;
               turnOn(({ failed }) => {
                 // A prompt closed without an answer leaves the browser at "default": hide it anyway.
-                if (!failed || failed.message === NOT_ALLOWED)
+                if (!failed || failed.message === NOT_ALLOWED) {
+                  if (
+                    banner &&
+                    keyboard &&
+                    button.isConnected &&
+                    (document.activeElement === button ||
+                      document.activeElement === document.body)
+                  )
+                    focusConversation();
                   setDismissed(true);
+                }
               });
             }}
             size="sm"
@@ -88,8 +100,9 @@ export function NotifyPrompt({ banner = false }: { banner?: boolean } = {}) {
         <Button
           aria-label="Dismiss notifications"
           className="text-muted-foreground"
-          onClick={() => {
+          onClick={(event) => {
             markNotifyPromptAnswered();
+            if (banner && event.detail === 0) focusConversation();
             setDismissed(true);
           }}
           size="icon-sm"
