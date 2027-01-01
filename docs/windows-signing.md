@@ -156,7 +156,9 @@ tool's SHA-256, and obtains Key Vault access tokens through GitHub OIDC. The
 wrapper refreshes the token for each signing invocation, registers it for log
 masking, and clears its process environment afterward. Tokens are never written
 to workflow outputs, `GITHUB_ENV`, or artifacts. Tauri invokes the wrapper for
-the app and installer, as well as NSIS components it needs to sign.
+the app and installer, as well as NSIS components it needs to sign. A file whose
+signing fails is tried up to five times, because one failed request to Key Vault
+or the timestamp server would otherwise stop the whole build.
 
 ## Check the scripts
 
