@@ -41,9 +41,21 @@ export type ShellState = {
   small: boolean;
   /** Say something to a screen reader, politely, once. */
   announce: (message: string) => void;
+  /**
+   * Whether the page's own head draws the rails toggle, at its start and in its row, as the design's
+   * chat head does: then the frame draws none of its own over the page's corner.
+   */
+  toggleInHead: boolean;
+  /** A head drawing the toggle says so while it is drawn; the returned function takes it back. */
+  claimToggle: () => () => void;
 };
 
 const ShellContext = createContext<ShellState | null>(null);
+
+/** The frame's state, or null outside the new design's frame. */
+export function useOptionalShell(): ShellState | null {
+  return useContext(ShellContext);
+}
 
 export function useShell(): ShellState {
   const shell = useContext(ShellContext);
@@ -117,6 +129,13 @@ export function ShellProvider({ children }: { children: ReactNode }) {
     setSaid("");
     queueMicrotask(() => setSaid(message));
   }, []);
+  // How many heads draw the toggle now: one page's head, or none while a page without one is open.
+  const [heads, setHeads] = useState(0);
+  const claimToggle = useCallback(() => {
+    setHeads((count) => count + 1);
+    return () => setHeads((count) => count - 1);
+  }, []);
+  const toggleInHead = heads > 0;
   const state = useMemo<ShellState>(
     () => ({
       scope,
@@ -128,8 +147,20 @@ export function ShellProvider({ children }: { children: ReactNode }) {
       setFocusMode,
       small,
       announce,
+      toggleInHead,
+      claimToggle,
     }),
-    [scope, namesOpen, setNamesOpen, railsOpen, focusMode, small, announce],
+    [
+      scope,
+      namesOpen,
+      setNamesOpen,
+      railsOpen,
+      focusMode,
+      small,
+      announce,
+      toggleInHead,
+      claimToggle,
+    ],
   );
   return (
     <ShellContext.Provider value={state}>

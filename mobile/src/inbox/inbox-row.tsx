@@ -44,7 +44,10 @@ export function InboxRow({
   onToggle,
   onDismiss,
   review,
+  restsOpen,
 }: {
+  /** Drawn already swiped open on this side (the gallery's swiped row). */
+  restsOpen?: "review" | "dismiss";
   entry: InboxEntry;
   day: Pick<TaskListDay, "date" | "timeZone"> | null | undefined;
   expanded: boolean;
@@ -83,6 +86,7 @@ export function InboxRow({
       }
     >
       <SweepRow
+        {...(restsOpen ? { restsOpen } : {})}
         review={{
           label: verb,
           description: `${verb}: ${entry.title}`,

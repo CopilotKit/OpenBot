@@ -59,13 +59,13 @@ export { Section, SectionHeading } from "./section";
 export { Segmented } from "./segmented";
 export { SheetTitle } from "./sheet-title";
 export { SkipApprovalsButton, SkipApprovalsLine } from "./skip-approvals";
-export { type CardSwipe, SwipeCard } from "./swipe-card";
+export { type CardAction, type CardSwipe, SwipeCard } from "./swipe-card";
 export {
   closeSweptRow,
-  type SwipeAction,
-  SwipeRow,
   type SweepAction,
   SweepRow,
+  type SwipeAction,
+  SwipeRow,
 } from "./swipe-row";
 export { Text, type TextVariant } from "./text";
 export { Toggle } from "./toggle";

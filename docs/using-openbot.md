@@ -290,13 +290,42 @@ you were.
   its browser forgets that sign-in. **Saved copies**, where your OpenBot keeps them, lists the
   computer's saved copies: press one, then **Restore it**. Both ask first, in the page, and wait
   while a Bot is using the computer or you have control of it.
-- **Files and links** opens the files of the conversation you came from.
-
-Stopping a computer, resetting it, and Windows computers stay on the Bot's **Computer** page and
-under **Computers** in Admin settings.
+- If the computer hasn't been used for a while and is about to lose its files and sign-ins, a notice
+  under **Open computer** says on which day. Using the Bot before then keeps everything.
+- **Folders on this computer**, in OpenBot Desktop, lists the folders the Bot may read, each with
+  **Revoke**. **Choose folder** asks the desktop app for another, and **Stop folder access** stops
+  every Bot reading folders until you choose them again. Both ask first, in the page.
+- **Windows computer**, where your OpenBot has Windows computers: **Work on your Windows computer**
+  has the Bot use yours instead of its browser, and **Open your Windows computer** opens it.
+- An admin also sees the Bot's computer as Admin lists it. Opening it goes to its page under
+  **Computers** in Admin settings, where it is stopped, cleared, reset or updated.
+- **Files and links** opens the files, artifacts and links of the conversation you came from, in the
+  panel. Back returns to Computer settings.
 
 You can also ask a Bot to do these: "draw Scout in Gold" or "duplicate Scout". It asks before it
 changes anything.
+
+**A Bot's Plugins.** **Plugins** in Bot settings lists the connectors the Bot can use, under its
+name, each with the account it uses. Under **Add connector** are the rest, each with the step that
+gives it to this Bot: **Allow access**, **Connect account**, **Request access**, or **Requested**
+while an admin decides. Press one to open that connector. **All connectors** opens every connector.
+
+**A connector's page.** Once your account is connected, a connector's page shows **Your account**,
+then **Bot access** and **Tools**:
+
+- **Bot access** has a switch for each of your Bots: on, the Bot may use the connector. A Bot always
+  uses the account of whoever is asking. Under **Other Bots** are Bots of other people that an admin
+  gave this connector. Where an admin decides which Bots use it, the switches are locked.
+- **Tools** lists what the connector can do, and for each, whether your Bots ask you first.
+- **Disconnect account** asks before it signs your account out of the connector.
+
+**Add a custom connector.** In **Add custom MCP connector**, type a **Name** and the **Server
+address**, then press **Review**. The review shows the connector, who it's for and how its Bots
+reach it. Nothing is added until you press **Add connector**; **Back** returns to the form with what
+you typed. You choose Bot access separately, on the connector's page.
+
+You can also ask a Bot: "add Figma's MCP server", "give Research my Notion" or "disconnect my
+Notion". It asks before it changes anything.
 
 You can also ask a Bot: "show how my Bots are arranged", "move Atlas under Ledger", "group Scout and
 Atlas as Sales", "rename the Sales group to Revenue", "fold Sales", "archive this subthread",
@@ -1035,6 +1064,18 @@ do the same check again.
 The card stays until you answer it, also after you leave the conversation and come back. You can
 answer it on your computer instead: answering in one place clears it everywhere. Once it's
 answered, one line under the step says what came of it.
+
+## When a Bot's computer is off
+
+A Bot's computer starts when the Bot next uses it. Looking at it never starts it: the Computer
+beside a conversation, its **Terminal** tab and a Bot's computer on your phone show a computer that
+is off as off, and it stays off.
+
+- To start it yourself, press **Turn on** in the Computer. It shows **Starting** while it comes up,
+  then its screen.
+- On your phone, the Bot's computer opens for you to watch. Press **Take control** to take it over,
+  which starts it if it's off. Going back hands control back to the Bot.
+- On **Teach a Bot**, your browser opens when you press **Open browser**, not when you arrive.
 
 ## Restore a Bot's computer from a saved copy
 
@@ -2320,6 +2361,16 @@ refuses (say someone else made a change first), the sheet says why in OpenBot's 
 System follows your phone's own light or dark setting, and is where everybody starts. Your choice changes the whole
 app at once, its bars and menus included, and stays the same the next time you open it. It applies to this device
 only: OpenBot on your computer, and on your other phones, keeps its own.
+
+**Notifications**, under Preferences, starts with **Proactivity**, a switch that lets your Bots look for work that needs
+you (an admin can turn it off for everyone, and the row then says so). Under it, **Morning brief** says when your
+brief comes, such as "Weekdays · 8:00 AM", or "Off", and **Checks across Bots** opens their schedule, the Bots and
+connections they check, and what they found. Tap **Morning brief** to turn it on or off and pick its time, from 6:00 to
+11:00 AM; it's read in your own time zone, and if this phone is in another one the page offers to move it. Under
+**Where updates go**, each kind of update (**Progress**, **Decisions**, **Questions**, **Something needs your input**)
+says where it goes, such as "Push · Slack", or "OpenBot only". Tap one to switch each way on or off for it; every update
+also stays in OpenBot. Only the ways your OpenBot can send by are listed. An admin also has **Connector requests**
+there, with email among its ways. Each change is saved as you make it, and is the same in OpenBot on your computer.
 
 **Account access**, under Preferences after Notifications, keeps your sign-ins, your keys and your saved logins apart,
 each a row of its own:

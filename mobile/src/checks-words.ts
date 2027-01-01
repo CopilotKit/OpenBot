@@ -82,6 +82,23 @@ export const CHECKS_PARTS = {
   heldBack: "Held back",
 } as const;
 
+/** The parts of Checks across Bots that open on a screen of their own, from its summary rows (`?part=`). */
+export type ChecksPart = "bots" | "connections" | "recent" | "held";
+
+export const CHECKS_PART_TITLES: Record<ChecksPart, string> = {
+  bots: CHECKS_PARTS.bots,
+  connections: CHECKS_PARTS.connections,
+  recent: CHECKS_PARTS.recent,
+  held: CHECKS_PARTS.heldBack,
+};
+
+/** The part a link asks for, or null for the summary: anything else opens the summary. */
+export function checksPart(asked: string | undefined): ChecksPart | null {
+  return asked && Object.hasOwn(CHECKS_PART_TITLES, asked)
+    ? (asked as ChecksPart)
+    : null;
+}
+
 /** The words for the design the person is offered: the new design's with the switch on, today's with it off. */
 export function checksWords(on: boolean): ChecksWords {
   return on ? NEW_CHECKS_WORDS : OLD_CHECKS_WORDS;

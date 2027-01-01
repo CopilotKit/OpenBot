@@ -72,7 +72,8 @@ export const REDESIGN_MOVES_TO: Record<string, string> = {
   "chief-of-staff-instructions":
     "_authed/settings/notifications_.checks_.instructions.tsx",
   "chief-of-staff-pause": "_authed/settings/notifications_.checks.tsx",
-  "chief-of-staff-bot": "_authed/settings/notifications_.checks.tsx",
+  // "chief-of-staff-bot" has no new home: the new design's checks are a service, not a Bot, so no
+  // screen of it asks which Bot runs them (checks-across-bots-no-bot.test.tsx). Today's design only.
   "chief-of-staff-apps":
     "_authed/settings/notifications_.checks_.connections.tsx",
 };
