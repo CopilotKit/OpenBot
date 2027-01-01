@@ -157,11 +157,23 @@ const server = Bun.serve({
     if (path === "/conversations/c1/messages") {
       const after = query.get("after");
       if (after && knowsCheaperReads) {
+        // A server from before reportAfter refuses an after it doesn't hold, whatever is asked.
         if (refusesAfter) return problem(400, "VALIDATION_ERROR");
         const end = conversation.findIndex((each) => each.id === after);
+        const report = query.get("reportAfter") === "true";
+        // As the server does: not held is a 400, or with reportAfter the newest page said as not found.
+        if (end === -1)
+          return report
+            ? Response.json({
+                messages: conversation,
+                nextCursor: null,
+                after: { messageId: after, found: false },
+              })
+            : problem(400, "VALIDATION_ERROR");
         return Response.json({
           messages: conversation.slice(0, end),
           nextCursor: null,
+          ...(report ? { after: { messageId: after, found: true } } : {}),
         });
       }
       return Response.json({ messages: conversation, nextCursor: null });
@@ -376,7 +388,7 @@ describe("a conversation brought up to date", () => {
     seen.length = 0;
     const now = await read(held);
     expect(asked()).toEqual([
-      "/conversations/c1/messages?botId=ada&limit=50&after=m3",
+      "/conversations/c1/messages?botId=ada&limit=50&after=m3&reportAfter=true",
     ]);
     expect(now.messages.map((each) => each.id)).toEqual([
       "m5",
@@ -391,7 +403,7 @@ describe("a conversation brought up to date", () => {
     seen.length = 0;
     const settled = await read(now);
     expect(asked()).toEqual([
-      "/conversations/c1/messages?botId=ada&limit=50&after=m4",
+      "/conversations/c1/messages?botId=ada&limit=50&after=m4&reportAfter=true",
     ]);
     expect(settled.messages.find((each) => each.id === "m5")?.status).toBe(
       "completed",
@@ -410,7 +422,7 @@ describe("a conversation brought up to date", () => {
     seen.length = 0;
     const now = await read(held);
     expect(asked()).toEqual([
-      "/conversations/c1/messages?botId=ada&limit=50&after=m3",
+      "/conversations/c1/messages?botId=ada&limit=50&after=m3&reportAfter=true",
     ]);
     expect(now.messages.map((each) => each.id)).toEqual([
       "m4",
@@ -420,14 +432,26 @@ describe("a conversation brought up to date", () => {
     ]);
   });
 
-  test("a server that refuses `after` gets the newest page read whole", async () => {
+  test("a server from before reportAfter that refuses `after` gets the newest page read whole", async () => {
     const held = await read();
     refusesAfter = true;
     seen.length = 0;
     await read(held);
     expect(asked()).toEqual([
-      "/conversations/c1/messages?botId=ada&limit=50&after=m3",
+      "/conversations/c1/messages?botId=ada&limit=50&after=m3&reportAfter=true",
       "/conversations/c1/messages?botId=ada&limit=50",
     ]);
+  });
+
+  test("a message the server no longer holds is answered with the newest page, in one read and no refusal", async () => {
+    const held = await read();
+    // m3, the newest settled message held, was deleted since.
+    conversation = [message("m4"), ...conversation.filter((each) => each.id !== "m3")];
+    seen.length = 0;
+    const now = await read(held);
+    expect(asked()).toEqual([
+      "/conversations/c1/messages?botId=ada&limit=50&after=m3&reportAfter=true",
+    ]);
+    expect(now.messages.map((each) => each.id)).toEqual(["m4", "m2", "m1"]);
   });
 });
