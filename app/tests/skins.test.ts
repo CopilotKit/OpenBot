@@ -193,7 +193,12 @@ describe("skin stylesheets", () => {
     (id, file, scope) => {
       const css = read(`../src/skins/${id}/${file}`);
       for (const selector of selectors(css)) {
-        for (const part of selector.split(",")) {
+        // The formatter may break `:not([data-redesign])` over lines: read it as one.
+        const flat = selector
+          .replace(/\(\s+/g, "(")
+          .replace(/\s+\)/g, ")")
+          .replace(/\s+/g, " ");
+        for (const part of flat.split(",")) {
           // The variant's frame rules key on the frame's own mark of the skin.
           if (
             file === "variant.css" &&

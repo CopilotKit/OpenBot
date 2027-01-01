@@ -620,8 +620,7 @@
   background: var(--enabled);
 }
 
-:root[data-redesign]
-  [data-slot="switch"][data-checked]::after {
+:root[data-redesign] [data-slot="switch"][data-checked]::after {
   content: "";
   position: absolute;
   left: 5px;

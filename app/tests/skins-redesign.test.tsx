@@ -235,9 +235,7 @@ describe.skipIf(!asked)("skins in the new design", () => {
                 ).toBe(variant?.rails === "hidden" ? 0 : 1);
                 expect(
                   await page.locator(".shell-rails-toggle:visible").count(),
-                ).toBe(
-                  variant?.rails === "hidden" ? 0 : 1,
-                );
+                ).toBe(variant?.rails === "hidden" ? 0 : 1);
               }
 
               // A skin drawn in a phone's column keeps to it on a wide screen.
