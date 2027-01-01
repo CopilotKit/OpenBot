@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Browser, BrowserType, Page } from "playwright-core";
 import { compile } from "tailwindcss";
+import { expectSettled } from "../../tests/support/settled-read";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { browserBuild } from "./browser-bundle";
 import { still } from "./page-still";
@@ -330,9 +331,9 @@ describe.skipIf(!asked)("the computer in the new design", () => {
                 // The card is at most 604 wide (`.pcRequest`), and names the site the Bot is on.
                 const card = await look(page, ".computer-request");
                 expect(card.width).toBeLessThanOrEqual(604);
-                await expect(
+                await expectSettled(() =>
                   page.locator(".computer-request-meta").textContent(),
-                ).resolves.toContain("folio.example");
+                ).toContain("folio.example");
                 // The card's View the computer opens the computer panel beside the conversation
                 // (expand-controls-guard.test.ts); on a phone it opens a sheet of its own.
                 if (scene === "computer" && !phone) {
@@ -372,11 +373,11 @@ describe.skipIf(!asked)("the computer in the new design", () => {
                   ".computer-panel [role=tab][aria-selected=false]",
                 );
                 expect(other.weight).toBe("490");
-                await expect(
+                await expectSettled(() =>
                   page
                     .locator(".computer-panel [role=tab][aria-selected=true]")
                     .textContent(),
-                ).resolves.toBe(scene === "term" ? "Terminal" : "Screen");
+                ).toBe(scene === "term" ? "Terminal" : "Screen");
               }
 
               if (scene === "computerView" && !phone) {
@@ -402,21 +403,21 @@ describe.skipIf(!asked)("the computer in the new design", () => {
               if (scene === "computerView") {
                 // `#openComputer`: expanded while the panel shows the computer, and a second press closes it.
                 const opener = page.locator(".computer-heading-button");
-                await expect(
+                await expectSettled(() =>
                   opener.getAttribute("aria-expanded"),
-                ).resolves.toBe("true");
-                await expect(
+                ).toBe("true");
+                await expectSettled(() =>
                   opener.getAttribute("aria-controls"),
-                ).resolves.toBe("side-panel");
+                ).toBe("side-panel");
                 // On a phone the panel is a sheet over the head, closed by its own Close.
                 if (phone) return;
                 await opener.click();
                 await page
                   .locator(".computer-panel")
                   .waitFor({ state: "detached" });
-                await expect(
+                await expectSettled(() =>
                   opener.getAttribute("aria-expanded"),
-                ).resolves.toBe("false");
+                ).toBe("false");
               }
 
               if (scene === "held" || scene === "heldTerm") {
@@ -430,23 +431,23 @@ describe.skipIf(!asked)("the computer in the new design", () => {
                 expect([who.size, who.weight]).toEqual(["15px", "610"]);
                 // Screen and Terminal, the one shown chosen; Record and Close at the end.
                 const windowHead = page.locator(".computer-window-head");
-                await expect(
+                await expectSettled(() =>
                   windowHead
                     .locator("[role=tab][aria-selected=true]")
                     .textContent(),
-                ).resolves.toBe(scene === "heldTerm" ? "Terminal" : "Screen");
-                await expect(
+                ).toBe(scene === "heldTerm" ? "Terminal" : "Screen");
+                await expectSettled(() =>
                   windowHead.getByRole("button", { name: /^Record/ }).count(),
-                ).resolves.toBe(1);
-                await expect(
+                ).toBe(1);
+                await expectSettled(() =>
                   windowHead
                     .getByRole("button", { name: "Close the Bot's screen" })
                     .count(),
-                ).resolves.toBe(1);
+                ).toBe(1);
                 // Record is in the head, not twice.
-                await expect(
+                await expectSettled(() =>
                   page.getByRole("button", { name: /^Record/ }).count(),
-                ).resolves.toBe(1);
+                ).toBe(1);
                 if (scene === "heldTerm") {
                   // The terminal covers the browser under the head, never the head.
                   const cover = await look(page, ".computer-window-cover");
