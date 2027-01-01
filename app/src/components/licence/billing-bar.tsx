@@ -8,6 +8,7 @@ import {
 } from "react";
 import { IconAlertTriangle, IconLock, IconX } from "@/components/icons";
 import { everyPageBar } from "@/components/layout/every-page-bar";
+import { TopBanner } from "@/components/layout/top-banner";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { statusFill } from "@/components/ui/status-tint";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
@@ -226,13 +227,14 @@ function Notice({
   children?: ReactNode;
 }) {
   return (
-    <aside
+    <TopBanner
       aria-label="Payment"
       className={cn(
         "flex shrink-0 items-start gap-3 border-b border-border px-4 py-3",
         statusFill[tone],
       )}
       data-billing-bar={state}
+      tone={tone}
     >
       {icon}
       {/* The button beside the words where there is room, and under them where there isn't. */}
@@ -257,6 +259,6 @@ function Notice({
           <IconX />
         </Button>
       ) : null}
-    </aside>
+    </TopBanner>
   );
 }

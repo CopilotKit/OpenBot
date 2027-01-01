@@ -74,6 +74,49 @@
   padding-inline-start: 52px;
 }
 
+/* The content lane, under the banner strip: the rails toggle and the page are placed in it. */
+.redesign-shell .shell-lane {
+  position: relative;
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+
+/*
+ * A page's Back in the lane starts after the rails toggle, which sits over the lane's top left
+ * (panel.css), and after the gear beside it in focus mode: never under them. Settings draws no
+ * toggle (settings-frame.css), so its Back keeps its place.
+ */
+.redesign-shell:not(:has(.settings-nav))
+  .shell-lane
+  .redesign-page
+  .settings-back {
+  margin-left: 52px;
+}
+
+.redesign-shell:not(:has(.settings-nav)):has(.shell-collapsed-gear)
+  .shell-lane
+  .redesign-page
+  .settings-back {
+  margin-left: 81px;
+}
+
+.redesign-shell[data-small]:not(:has(.settings-nav))
+  .shell-lane
+  .redesign-page
+  .settings-back {
+  margin-left: 0;
+}
+
+.redesign-shell[data-small]:not(:has(.settings-nav))
+  .shell-lane
+  .redesign-page
+  [data-slot="settings-bar"]:has(.settings-back) {
+  padding-inline-start: 52px;
+}
+
 /* A small screen: the rails open over the page, with a scrim behind them. */
 .redesign-shell[data-small] .shell-rails[data-overlay] {
   position: fixed;
