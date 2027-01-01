@@ -375,6 +375,53 @@ describe.skipIf(!asked)("a shared conversation in the new design", () => {
               expect(words.size).toBe(phone ? "16px" : "15.5px");
               expect(words.line).toBeCloseTo(phone ? 24.8 : 25.11, 1);
 
+              // .tagText, for a person (morgan) and a Bot (atlas) mentioned in Ines's words: 24px
+              // tall, 3px 4px inside, a 16px mark then the name, 14px at 545. Its line is the bottom
+              // of the mark, set 3px below the words' line (vertical-align: -3px), so the chip's
+              // centre sits on their cap height: the mark's bottom 3px under the words' baseline.
+              for (const who of ["morgan", "atlas"]) {
+                const chip = `[data-slot=person-message] [data-mention=${who}]`;
+                const box = await look(page, chip);
+                expect([box.height, box.padding, box.size]).toEqual([
+                  24,
+                  "3px 4px",
+                  "14px",
+                ]);
+                const name = await look(page, `${chip} b`);
+                expect(name.weight).toBe("545");
+                const placed = await page
+                  .locator(chip)
+                  .first()
+                  .evaluate((element) => {
+                    const mark = element.firstElementChild as Element;
+                    // A zero-sized inline block sits with its bottom on the words' baseline.
+                    const probe = document.createElement("span");
+                    probe.style.cssText =
+                      "display:inline-block;width:0;height:0;vertical-align:baseline";
+                    element.after(probe);
+                    const markBox = mark.getBoundingClientRect();
+                    const baseline = probe.getBoundingClientRect().bottom;
+                    probe.remove();
+                    return {
+                      mark: [
+                        Math.round(markBox.width),
+                        Math.round(markBox.height),
+                      ],
+                      below: Math.round((markBox.bottom - baseline) * 10) / 10,
+                    };
+                  });
+                expect(placed.mark).toEqual([16, 16]);
+                expect(placed.below).toBeCloseTo(3, 0);
+                // Filled in both schemes (mention-chip.css), never a bare name on the page.
+                const fill = await page
+                  .locator(chip)
+                  .first()
+                  .evaluate(
+                    (element) => getComputedStyle(element).backgroundColor,
+                  );
+                expect(fill).not.toBe("rgba(0, 0, 0, 0)");
+              }
+
               // .replyBubble: 24px corners, 11px by 17px, 15.5px on 24.49px; 22px, 10px by 15px,
               // 16px on 23.84px on a phone.
               const bubble = await look(page, "[data-slot=sent-message] > div");
