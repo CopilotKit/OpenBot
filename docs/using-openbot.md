@@ -759,6 +759,8 @@ is off as off, and it stays off.
 
 - To start it yourself, press **Turn on** in the Computer. It shows **Starting** while it comes up,
   then its screen.
+- Or ask your Bot to turn its computer on. It asks you first, showing the computer going from
+  **Off** to **Starting**, and its card says when it's starting, or why it couldn't start.
 - On your phone, the Bot's computer opens for you to watch. Press **Take control** to take it over,
   which starts it if it's off. Going back hands control back to the Bot.
 - On **Teach a Bot**, your browser opens when you press **Open browser**, not when you arrive.
