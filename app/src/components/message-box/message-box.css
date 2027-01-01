@@ -350,10 +350,11 @@
 
 /*
  * The placeholder is one line, as the empty row is (`useFittingPlaceholder` shortens it first): never
- * wrapped under the row and cut off there. PromptArea draws it last in its editor's wrapper.
+ * wrapped under the row and cut off there. PromptArea draws it last in its editor's wrapper. The same
+ * in every one-line box (the Routines sentence box), where it ends in an ellipsis as the design's does.
  */
 :root:where([data-redesign])
-  [data-glass]
+  :is([data-glass], [data-slot="composer"][data-one-line])
   [data-slot="composer-input"]
   .prompt-area-editor
   ~ div[aria-hidden="true"]:last-child {
