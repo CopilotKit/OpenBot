@@ -1301,6 +1301,11 @@ want it to, or send a new message, which takes its place. It does this up to thr
 turn, and not for a reset more than a day away. A limit that doesn't say when it resets, or a plan
 out of credit, is yours to sort out, and the turn says so.
 
+If your AI server turns down every request a Bot sends (the model can't use tools, say), your routines
+and check-ins wait, and **AI providers** in Settings says why. A message you send is still tried, and
+the answer shows what the server said. Choose another model, or check that this one can use tools.
+OpenBot tests this when you connect an AI, so most are caught there.
+
 A Bot you connected at its own address that brings its own model isn't stopped by your connection.
 If it calls its model through OpenBot, those calls are refused in the same words.
 
@@ -2257,9 +2262,8 @@ and every open invitation is a seat. Type a number into **Seats** to see what th
 each seat costs the price of its band (the first few seats at one price, the next ones at another),
 and the breakdown lists each band's seats, what one more seat would add, and the monthly total. **All
 seat rates** lists every band. Past the last listed seat you pay for that many until you agree a
-price with sales. The prices show even before your organization can pay by card, the way a pricing
-page shows them before you buy. On the free trial, once your organization can pay by card, **Set up
-billing** opens the same payment page as **Add a card**; **Back to billing** goes back. Trying
+price with sales. The prices show once your organization can pay by card. On the free trial, **Set
+up billing** opens the same payment page as **Add a card**; **Back to billing** goes back. Trying
 numbers changes nothing. Where there's no price to show, Billing offers **See pricing** instead.
 
 You can also ask your Bot, as an owner or an admin, "What does our plan cost?" or "What would one
@@ -3203,6 +3207,10 @@ I added last week". The Bot shows the change on a card, before and after.
 - You can change or remove an agent you added; an admin can also change or remove one shared with
   everyone. Only an admin can share an agent with everyone.
 - An agent a Bot runs on alone stays until that Bot works with another one.
+- Once you choose whether a Bot hands work out, that choice is yours until you change it. Ask "Put
+  Scout back to how it works by default" to undo it: the Bot then works as one nobody set up does,
+  and its card shows **Default** beside how it works. It asks you first, like any change to a Bot's
+  agents. Changing only which agents it works with keeps a Bot that was never set on the default.
 - Adding an agent, and anything to do with its key, is never done in a conversation: a Bot never asks
   you for a key. Nor does it give a new address to an agent behind a key, since the address is
   checked with the key.
@@ -3430,6 +3438,10 @@ under **Today**, and what you saved under **Later**), **In progress**, and **Don
 and **Dismissed** going back as far as you like, a page at a time. Tap **Review** or **Answer**, or swipe a row right,
 to open it in place; nothing happens until you tap a choice, and a swipe never starts work, approves or answers. Swipe
 a row left to dismiss it, with **Undo**; dismissing answers nothing. Bring a dismissed row back from **Dismissed**.
+To find a row, tap **Search** (the magnifier at the end of Inbox's bar, or of a finding you opened from it) and type two
+characters or more of its title, in any case: the rows that match are listed under **For review**, **In progress** and
+**Done today**, as Search in the web app finds them. Tap one to open its conversation, or, when it has none, to open it
+in Inbox. **Load more** looks further down a long Inbox.
 What the Chief of Staff did is now **Checks across Bots**: what they find arrives in Inbox as rows, with every other
 Bot's. Their schedule, the Bots they cover, their instructions, and the conversation they report in (**Open
 conversation**) are under **Account**, **Notifications**, **Checks across Bots**. A notification opens Inbox on the

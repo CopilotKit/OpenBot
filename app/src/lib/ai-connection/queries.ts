@@ -1,4 +1,8 @@
-import { type QueryClient, queryOptions } from "@tanstack/react-query";
+import {
+  type QueryClient,
+  queryOptions,
+  useQuery,
+} from "@tanstack/react-query";
 import type {
   AiConnection,
   AiConnectionEntry,
@@ -148,6 +152,62 @@ export function personalAiConnectionQueryOptions() {
       }
     },
   });
+}
+
+/**
+ * A person's own AI connections (OpenBot Cloud), as every screen that lists them draws them:
+ * Settings → AI providers, Admin → AI providers, onboarding's AI step and its recap. Every one of
+ * them, the default first, as listPersonalAiConnections lists them. Never the one connection
+ * getPersonalAiConnection answers with alone: that is only the one a run with no pick uses. On an
+ * OpenBot older than the list (null), that one, where it names a provider.
+ *
+ * FOUND 1 JAN 2027: Admin → AI providers drew that one connection, so a person with a Claude plan
+ * and a ChatGPT plan saw only the Claude plan there while Settings listed both.
+ *
+ * A missing connection is none: the API always sends one (provider null when there is none), but
+ * a released app meets whatever an older server sends, and a read here throwing blanks every
+ * screen above (onboarding's AI step lost its buttons that way).
+ */
+export function ownAiConnections(
+  personal: PersonalAiConnection | null | undefined,
+  list: AiConnections | null | undefined,
+): (AiConnectionEntry | AiConnection)[] {
+  if (list) return list.connections.filter((entry) => entry?.provider != null);
+  const one = personal?.connection;
+  return one?.provider != null ? [one] : [];
+}
+
+/** What `useOwnAiConnections` answers once both reads are in. */
+export type OwnAiConnections = {
+  /** Which AI the person's runs use, and whether they may have their own. */
+  personal: PersonalAiConnection;
+  /** Their own list, as the server reads it; null from an OpenBot older than several connections. */
+  list: AiConnections | null;
+  /** Every connection of their own to draw (`ownAiConnections`). */
+  connections: (AiConnectionEntry | AiConnection)[];
+};
+
+/**
+ * A person's own AI connections, read once for every screen that lists them (`ownAiConnections`).
+ * Undefined until both reads are in. Null where the person can't have their own AI (anywhere but
+ * OpenBot Cloud), or it couldn't be read. A list that fails reads as a server older than it.
+ */
+export function useOwnAiConnections(): OwnAiConnections | null | undefined {
+  const personal = useQuery(personalAiConnectionQueryOptions());
+  const available = personal.data?.available === true;
+  const list = useQuery({
+    ...aiConnectionsQueryOptions("personal"),
+    enabled: available,
+  });
+  if (personal.isPending) return undefined;
+  if (!personal.data || !available) return null;
+  if (list.isPending) return undefined;
+  const own = list.data ?? null;
+  return {
+    personal: personal.data,
+    list: own,
+    connections: ownAiConnections(personal.data, own),
+  };
 }
 
 /**

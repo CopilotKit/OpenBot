@@ -9,7 +9,7 @@ import {
   listRequests,
 } from "@/lib/api/generated/requests/requests";
 import { organizationId } from "@/lib/api/request";
-import { hinted, hintedInterval } from "@/lib/live/hinted";
+import { hinted } from "@/lib/live/hinted";
 import { keptByThePage } from "@/lib/page-memory";
 import { type BotRequest, ME } from "@/lib/requests/queries";
 import { queryClient } from "@/query-client";
@@ -141,11 +141,9 @@ export const whichJobRequestQueryOptions = (
       }
       return null;
     },
+    // Read again on the server's hint of either kind, as every list of requests is; a closed one is
+    // answered from what is kept (above), with no request to the server.
     ...hinted(["requests", "approvals"]),
-    refetchInterval: (query) =>
-      query.state.data && query.state.data.state !== "open"
-        ? false
-        : hintedInterval(["requests", "approvals"]),
   });
 
 /** Where a "Which task?" question stands, read from its request. */
