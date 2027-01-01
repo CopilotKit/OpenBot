@@ -822,6 +822,13 @@ started that has nothing in it yet opens as its draft does (see **Start a subthr
   reply, tab to it, or tap it on a phone, where it reads **Subthread**), which opens the work's
   subthread. When the work made an artifact, the artifact's card shows with the result in your chat,
   as well as in the work's subthread.
+- **Stop everything.** Ask the Bot to "stop everything" (or "cancel all of it", or name the pieces
+  of work) and it shows one card with every piece of work in this chat it will stop, each with
+  where it stands now. **Allow** stops them all at once; you're asked once, for the whole set. What
+  each had already done stays done. Work that finished while the card waited is left as it is.
+  Afterwards the card in your chat lists each piece of work as **Stopped** (or **Already
+  finished**), and each opens its subthread. Only this chat's work is stopped: work the Bot starts
+  later, other Bots' work, and routines aren't touched.
 - **Answer a Bot that's driving.** In a subthread the Bot drives, the message box is locked, but you
   can still answer what it asks: press **Write a reply** on its request above the box, and the box
   opens for that answer only. Send it, or press Escape to close it and keep what you wrote; the lock
