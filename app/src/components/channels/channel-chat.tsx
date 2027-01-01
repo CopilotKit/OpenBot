@@ -5,6 +5,7 @@ import {
   UseAgentUpdate,
   useCopilotKit,
 } from "@copilotkit/react-core/v2";
+import { mentionableIds } from "@openbot/shared/mentionable";
 import { readTaskReport } from "@openbot/shared/orchestration";
 import { equalJitter, fullJitter } from "@openbot/shared/retry-wait";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -145,6 +146,7 @@ import {
   conversationWorkNow,
   refusedTurnsQueryOptions,
 } from "@/lib/channels/queries";
+import { serverHasMessage } from "@/lib/channels/message-held";
 import {
   keepRefusedMessage,
   refusedMessageKept,
@@ -152,7 +154,6 @@ import {
 import { withRefusedTurns } from "@/lib/channels/refused-turns";
 import { rosterLineMatches, runReply } from "@/lib/channels/run-reply";
 import { onBotSaidOffTheList } from "@/lib/channels/said-off-the-list";
-import { sendRefused } from "@/lib/channels/send-refused";
 import { turnDidWork } from "@/lib/channels/turn-did-work";
 import {
   onRunStartedAway,
@@ -164,6 +165,7 @@ import {
   turnsLeftRunning,
   turnsNoLongerAway,
 } from "@/lib/channels/turns-finished-away";
+import { NOT_SENT, unsentSaid } from "@/lib/channels/unsent";
 import { readWorkAgain } from "@/lib/channels/work-read-again";
 import { useListedBot } from "@/lib/chief-of-staff/coordinator";
 import { publishedPlaygroundQueryOptions } from "@/lib/components/queries";
@@ -271,7 +273,7 @@ import {
   runErrorCode,
   runErrorDetails,
   runRefusalKind,
-  SENDS_AGAIN,
+  sendsAgain,
   stoppedReason,
   THREAD_BUSY,
   TURN_CUT_OFF,
@@ -443,9 +445,6 @@ const SEND_WITHOUT_RUNTIME_AFTER_MS = 1500;
 
 /** What a Stop the server didn't take says, under the turn that goes on. */
 const STOP_FAILED = "Couldn't stop the Bot. Try again.";
-
-/** What a turn that never left the browser says, with the person's words back in the box. */
-const NOT_SENT = "Your message wasn't sent. Try again.";
 
 /**
  * NO SEND FAILS WITHOUT A WORD. A failure already said on screen (the notice under the transcript, a
@@ -1286,6 +1285,9 @@ export function ChannelChat({
   const pageSizeRef = useRef<number | undefined>(undefined);
   pageSizeRef.current =
     capabilities?.runHistoryByReference === true ? HISTORY_PAGE : undefined;
+  // Whether the conversation is shared, read when a kept message is asked of the server.
+  const sharedRef = useRef(channel.shared);
+  sharedRef.current = channel.shared;
   /**
    * Where the older messages begin when the agent holds only the newest part of the conversation
    * (`olderThan` of the read that brought it): what the next older page is read before. Undefined
@@ -1931,13 +1933,29 @@ export function ChannelChat({
            * thread read again, as the one read here is older than its page going.
            */
           const still = () => current;
+          // The newest page again, as the opening reads it: never the whole conversation.
           const readAgain = async () => {
             const again = await readThreadMessages(
               channel.threadId,
               runtimeAgentId,
+              { pageSize: pageSizeRef.current },
             );
             return again.availability === "ready" ? again.messages : null;
           };
+          /*
+           * A kept message not in that page, when the page is not the whole conversation (it moved on
+           * past the message, from a phone, say): the server is asked for that one message, so a
+           * message it has is never offered to send again (`serverHasMessage`).
+           */
+          const askServer =
+            stored.olderThan !== undefined
+              ? (id: string) =>
+                  serverHasMessage(
+                    { id: channel.id, shared: sharedRef.current },
+                    runtimeAgentId,
+                    id,
+                  )
+              : undefined;
           void putBackFirstMessage(
             channel.id,
             delivered,
@@ -1957,23 +1975,31 @@ export function ChannelChat({
           // What a failed send put in the box while its page went away, when the server had the
           // message after all: out of the box again, by its id (`takeBackDelivered`). Never while
           // the page that put it there is still open, as above.
-          void takeBackDelivered(channel.id, inThread, still, readAgain).then(
-            (changed) => {
-              if (changed && still()) setComposerOpenings((count) => count + 1);
-            },
-          );
-          void putBackUnsent(channel.id, inThread, still, readAgain).then(
-            (unsent) => {
-              if (unsent === null || !still()) return;
-              if (unsent.said === "put back")
-                setComposerOpenings((count) => count + 1);
-              if (turnsRef.current === 0) {
-                // Try again sends it under the id it first went under (`sendUnsentAgain`).
-                setUnsentTurn(unsent.id);
-                setRunError((shown) => shown ?? { message: NOT_SENT });
-              }
-            },
-          );
+          void takeBackDelivered(
+            channel.id,
+            inThread,
+            still,
+            readAgain,
+            askServer,
+          ).then((changed) => {
+            if (changed && still()) setComposerOpenings((count) => count + 1);
+          });
+          void putBackUnsent(
+            channel.id,
+            inThread,
+            still,
+            readAgain,
+            askServer,
+          ).then((unsent) => {
+            if (unsent === null || !still()) return;
+            if (unsent.said === "put back")
+              setComposerOpenings((count) => count + 1);
+            if (turnsRef.current === 0) {
+              // Try again sends it under the id it first went under (`sendUnsentAgain`).
+              setUnsentTurn(unsent.id);
+              setRunError((shown) => shown ?? { message: NOT_SENT });
+            }
+          });
         }
       } finally {
         // Cleared on failure too: placeholders over an empty transcript promise messages that are
@@ -4435,28 +4461,25 @@ export function ChannelChat({
       setComposerOpenings((count) => count + 1);
     if (typeof error === "object" && error !== null && saidOnScreen.has(error))
       return;
-    const refused = sendRefused(error);
-    if (refused) {
-      const ending: RunFailure = {
-        message: refused.message,
-        code: refused.code,
-      };
+    // Said as every screen that sends a message says it (lib/channels/unsent.ts).
+    const said = unsentSaid(error);
+    if (!said.sendsAgain) {
       const text = words ?? noBox?.text;
       setRefusedWay(
-        refused.way === "new-conversation" && text
+        said.way === "new-conversation" && text
           ? {
-              for: ending,
+              for: said.ending,
               botIds: to?.length ? [...to] : [runtimeAgentId],
               text,
             }
           : null,
       );
       setUnsentTurn(null);
-      setRunError(ending);
+      setRunError(said.ending);
       return;
     }
     if (id) setUnsentTurn(id);
-    setRunError({ message: NOT_SENT });
+    setRunError(said.ending);
   };
   const sayUnsaidRef = useRef(sayUnsaid);
   sayUnsaidRef.current = sayUnsaid;
@@ -4613,6 +4636,8 @@ export function ChannelChat({
      */
     // The run this page last heard start, live: a run newer than it carried a turn cut off in it on.
     let lastStarted: string | null = null;
+    // Whether the run this page last started began (RUN_STARTED heard): see `onRunFailed`.
+    let begun = false;
     const fail = (
       message: string,
       laterRun = false,
@@ -4688,11 +4713,15 @@ export function ChannelChat({
       // both is not told two different things about the same silence.
       onRunInitialized: () => {
         runErrorSaid.current = false;
+        begun = false;
       },
       // A run the replay brought after a failure supersedes it, whatever comes of it.
       onRunStartedEvent: ({ event }) => {
         if (quietReplay.current) replayedFailure.current = null;
-        else lastStarted = startedRunId(event) ?? lastStarted;
+        else {
+          lastStarted = startedRunId(event) ?? lastStarted;
+          begun = true;
+        }
       },
       onRunErrorEvent: ({ event }) => {
         // Brought by the replay that judges a turn this browser stopped hearing: kept, not said.
@@ -4771,6 +4800,20 @@ export function ChannelChat({
                 : undefined,
               refusedForPerson(error),
             );
+          return;
+        }
+        /*
+         * A RUN THAT BEGAN AND WAS THEN CUT IN THIS BROWSER (its stream broke part way, on one
+         * computer, where the run streams on its own request) is a turn cut off, not a message that
+         * wasn't sent: said as a later run's failure is (`laterRunFailure`), never in the fetch's words.
+         */
+        if (begun) {
+          fail(
+            laterRunFailure(error) ?? stoppedReason(error),
+            false,
+            undefined,
+            refusedForPerson(error),
+          );
           return;
         }
         /*
@@ -5517,8 +5560,15 @@ export function ChannelChat({
   // Drawn, as the channel route asks it, so the paused line and its old banner never both show.
   const redesignDrawn = useRedesignDrawn();
   const chatPlace = useMainChats() ? chatPlaceOf(channel) : null;
+  // Any other conversation of the new design, an older one too, has the @ that brings a Bot in.
   const boxPlace: MessageBoxPlace | null =
-    chatPlace === null ? null : chatPlace.kind === "main" ? "main" : "other";
+    chatPlace === null
+      ? redesign
+        ? "other"
+        : null
+      : chatPlace.kind === "main"
+        ? "main"
+        : "other";
   const noComputers = useNoBotComputers() === true;
   /*
    * What heads the transcript, by the one rule every app keeps (`transcriptHead`): the Bot introduces
@@ -5659,17 +5709,16 @@ export function ChannelChat({
                     }
                   : undefined
               }
+              // Every Bot the person can use, in any conversation of the new design (the one rule).
               agents={toAgentOptions(
                 agentProfiles,
-                mainChat.taggable
-                  ? agentProfiles
-                      ?.map((profile) => profile.id)
-                      .filter(mainChat.taggable)
-                      .filter(
-                        (id) =>
-                          listed.shows(id) || channel.agentIds.includes(id),
-                      )
-                  : channel.agentIds,
+                mentionableIds({
+                  usable: agentProfiles,
+                  inIt: channel.agentIds,
+                  shows: listed.shows,
+                  anyBot: redesign || mainChat.taggable !== undefined,
+                  taggable: mainChat.taggable,
+                }),
               )}
               channelId={channel.id}
               // What waits as queued goes once the conversation is free (`askFreeFirst`).
@@ -6223,10 +6272,14 @@ export function ChannelChat({
               /*
                * A MESSAGE THAT NEVER REACHED THE SERVER is said as not sent, with Try again, and its
                * words are back in the box: Try again sends them from there, once (`sendBoxAgain`).
+               * So is any turn that never began (`unsentTurn`), whichever way its run went: the
+               * backend out of reach, the runtime refusing it, a connected Bot that couldn't be
+               * reached. Not one whose failure says sending again can't go until somebody changes
+               * something: decided by its code and `retryable`, never its words (`sendsAgain`).
                */
               {...(shownEnding !== null &&
               (shownEnding.message === NOT_SENT ||
-                (unsentTurn !== null && SENDS_AGAIN.has(shownEnding.message)))
+                (unsentTurn !== null && sendsAgain(shownEnding)))
                 ? { onSendUnsent: sendUnsentAgain }
                 : {})}
               carryOn={
