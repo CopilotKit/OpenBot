@@ -1,6 +1,6 @@
 import type { ArtifactExportFormat } from "@openbot/shared/artifacts/export-formats";
-import { IconDownload, IconLoader2 } from "@/components/icons";
 import { useState } from "react";
+import { IconDownload, IconLoader2 } from "@/components/icons";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -14,6 +14,7 @@ import { toast } from "@/components/ui/toast";
 import { makeArtifactFile, saveReadyExport } from "@/lib/artifacts/exports";
 import { exportFormats } from "@/lib/artifacts/words";
 import { failureSaid } from "@/lib/load-failure";
+import { PanelRow } from "./panel-parts";
 
 /**
  * Download the version on screen as a real file: the formats its kind can be made into (a deck as
@@ -25,10 +26,16 @@ export function DownloadMenu({
   artifactId,
   kind,
   version,
+  row,
 }: {
   artifactId: string;
   kind: string;
   version: number;
+  /**
+   * The new design's side panel draws the menu's button as one of its rows, "Download", under the
+   * artifact. Absent, it is an icon button.
+   */
+  row?: boolean;
 }) {
   const formats = exportFormats(kind);
   const [making, setMaking] = useState<ArtifactExportFormat | null>(null);
@@ -51,22 +58,34 @@ export function DownloadMenu({
 
   return (
     <DropdownMenu>
-      <DropdownMenuTrigger
-        render={
-          <Button
-            aria-label={making ? "Making the file" : "Download"}
-            size="icon-sm"
-            variant="ghost"
-          />
-        }
-      >
-        {making ? (
-          <IconLoader2 className="animate-spin motion-reduce:animate-none" />
-        ) : (
-          <IconDownload />
-        )}
-      </DropdownMenuTrigger>
-      <DropdownMenuContent align="end" className="w-56">
+      {row ? (
+        <DropdownMenuTrigger
+          render={
+            <PanelRow
+              icon={making ? IconLoader2 : IconDownload}
+              sub={making ? "Making the file…" : null}
+              title="Download"
+            />
+          }
+        />
+      ) : (
+        <DropdownMenuTrigger
+          render={
+            <Button
+              aria-label={making ? "Making the file" : "Download"}
+              size="icon-sm"
+              variant="ghost"
+            />
+          }
+        >
+          {making ? (
+            <IconLoader2 className="animate-spin motion-reduce:animate-none" />
+          ) : (
+            <IconDownload />
+          )}
+        </DropdownMenuTrigger>
+      )}
+      <DropdownMenuContent align={row ? "start" : "end"} className="w-56">
         <DropdownMenuGroup>
           <DropdownMenuLabel>Download v{version} as</DropdownMenuLabel>
           {formats.map((one) => (

@@ -181,7 +181,38 @@ export const PROACTIVITY_CALLS: ProactivityCall[] = [
     ask: "What has Inbox Bot learned about what to tell me?",
     tool: "manage_bot",
     args: { action: "read_proactivity", botId: "Inbox Bot" },
-    output: output("read_proactivity", { proactivity: proactivity() }),
+    output: output("read_proactivity", {
+      proactivity: proactivity({
+        /*
+         * The Bot's Findings list, as the tool answers it: each with its state and what it read. The
+         * first is also under Suggested next steps, so the card lists it once.
+         */
+        findings: [
+          {
+            id: "i1",
+            title: "Acme's renewal quote expires Friday",
+            state: "for_review",
+            sourceApp: "Gmail",
+            excerpt: null,
+          },
+          {
+            id: "f4",
+            title: "Fabrikam's invoice is two weeks overdue",
+            state: "opened",
+            sourceApp: "Gmail",
+            excerpt:
+              "From: Fabrikam Accounts\nOur records show invoice 2231 is still open. Can you confirm a date?",
+          },
+          {
+            id: "f5",
+            title: "A webinar invite from a vendor",
+            state: "dismissed",
+            sourceApp: "Gmail",
+            excerpt: null,
+          },
+        ],
+      }),
+    }),
   }),
   {
     id: "call-teach-waiting",

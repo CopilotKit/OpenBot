@@ -1220,6 +1220,91 @@ describe.concurrent.skipIf(!asked)("apps to reconnect after a move", () => {
       }
     }, 120_000);
 
+  /*
+   * A press kept across what came between it and its page: OpenBot Desktop's Reconnect after a move
+   * (its relay's entry leaves the mark), and Connect then Allow in a browser signed in to nobody (the
+   * server's sign-in redirect leaves it). The page the mark names goes on with the press once, for
+   * the person it names; the same address opened on its own only readies its button.
+   */
+  for (const engine of engines)
+    for (const theme of ["light", "dark"] as const)
+      for (const window of [WIDE, PHONE])
+        test(`a kept press goes on once, and the bare link only readies its button, in ${engine}, ${theme}, ${window.width}`, async () => {
+          const server = new FakeServer([finishedMove([GMAIL, CALENDAR])]);
+          const page = await open("/reconnect", server, engine, theme, window);
+          const leaveMark = (markPage: string) =>
+            page.context().addCookies([
+              {
+                name: "openbot_connect_pressed",
+                value: encodeURIComponent(
+                  JSON.stringify({ page: markPage, user: "sam" }),
+                ),
+                url: ORIGIN,
+                sameSite: "Lax",
+              },
+            ]);
+          const marks = async () =>
+            (await page.context().cookies(ORIGIN)).filter(
+              (cookie) => cookie.name === "openbot_connect_pressed",
+            );
+          try {
+            await row(page, "gmail")
+              .getByRole("button", { name: "Reconnect" })
+              .waitFor();
+
+            // OpenBot Desktop's Reconnect on Gmail: its page, and Gmail's sign-in started, once.
+            await leaveMark("/reconnect/gmail");
+            await page.goto(`${ORIGIN}/reconnect/gmail`);
+            await page.waitForURL(`${ORIGIN}/connections/composio-gmail`);
+            await page
+              .getByRole("dialog", { name: "Connecting Gmail" })
+              .waitFor();
+            await shoot(page, "desktop-press", engine, theme, window);
+            expect(server.connects).toEqual([
+              { appId: "composio-gmail", key: false },
+            ]);
+            await expectSettled(marks).toEqual([]);
+
+            // The same address on its own: Reconnect ready (focused), nothing started.
+            await page.goto(`${ORIGIN}/reconnect/gmail`);
+            const ready = row(page, "gmail").getByRole("button", {
+              name: "Reconnect",
+            });
+            await ready.waitFor();
+            await expectSettled(() =>
+              ready.evaluate((button) => document.activeElement === button),
+            ).toBe(true);
+            await shoot(page, "desktop-bare-link", engine, theme, window);
+
+            // Back from a sign-in with the press kept: the app's page goes on to its consent, once.
+            await leaveMark("/connections/composio-googlecalendar");
+            await page.goto(
+              `${ORIGIN}/connections/composio-googlecalendar?connect=true`,
+            );
+            await page
+              .getByRole("dialog", { name: "Connecting Google Calendar" })
+              .waitFor();
+            await shoot(page, "after-sign-in", engine, theme, window);
+            await expectSettled(marks).toEqual([]);
+
+            // That page's address on its own, pasted or reloaded: Connect ready, nothing started.
+            await page.goto(
+              `${ORIGIN}/connections/composio-googlecalendar?connect=true`,
+            );
+            await page
+              .getByRole("heading", { level: 1, name: "Google Calendar" })
+              .waitFor();
+            await page.waitForTimeout(500);
+            await shoot(page, "after-sign-in-bare-link", engine, theme, window);
+            expect(server.connects).toEqual([
+              { appId: "composio-gmail", key: false },
+              { appId: "composio-googlecalendar", key: false },
+            ]);
+          } finally {
+            await page.close();
+          }
+        }, 120_000);
+
   for (const engine of engines)
     test(`an app not added here waits for an admin, a dismissed app stays gone, and a failed sign-in stays on Connections, in ${engine}`, async () => {
       const server = new FakeServer([finishedMove([GMAIL, CALENDAR, SLACK])]);

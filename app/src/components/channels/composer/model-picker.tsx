@@ -1,5 +1,12 @@
 import { Combobox as ComboboxPrimitive } from "@base-ui/react";
-import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { reconnectPath } from "@/components/channels/stopped-connection-notice";
 import {
   IconAlertTriangle,
@@ -156,7 +163,14 @@ export function ModelPicker({
   stopped = false,
   connectMore = true,
   className,
+  openRequest = 0,
 }: {
+  /**
+   * Changed to open the picker from elsewhere: on a narrow Home its trigger leaves the bar and the
+   * message options open it (the design's narrow box, where "options that no longer fit move into the
+   * same message menu that opens the attachment picker").
+   */
+  openRequest?: number;
   catalogue: ModelCatalogue | undefined;
   allowSingle?: boolean;
   /**
@@ -193,6 +207,13 @@ export function ModelPicker({
   const [mode, setMode] = usePickerMode();
   /** The mode was just chosen inside a popup: that mode's popup opens in its place. */
   const [reopen, setReopen] = useState(false);
+  /** The last `openRequest` answered: the popup is drawn again, opened, for each new one. */
+  const [opened, setOpened] = useState(0);
+  useEffect(() => {
+    if (!openRequest) return;
+    setReopen(true);
+    setOpened(openRequest);
+  }, [openRequest]);
   if (!catalogue || (!canChoose(catalogue) && !allowSingle)) return null;
   const groups = pickerGroups(catalogue);
   const fallback = connectionOf(catalogue, null);
@@ -281,6 +302,7 @@ export function ModelPicker({
     shown === "all" ? (
       <Picker
         {...opening}
+        key={opened}
         catalogue={catalogue}
         className={className}
         connectMore={connectMore}
@@ -302,6 +324,7 @@ export function ModelPicker({
     ) : (
       <SimplePicker
         {...opening}
+        key={opened}
         autoOffered={autoPick !== undefined}
         withAuto={offerAuto}
         catalogue={catalogue}

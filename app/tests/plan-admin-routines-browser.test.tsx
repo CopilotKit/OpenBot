@@ -128,6 +128,25 @@ async function save(page: Page, name: string) {
   await page.screenshot({ path: join(shots, `${name}.png`) });
 }
 
+/** The writes the page sent with this method (and ending, when given): each path and its body. */
+async function writes(page: Page, method: string, ending?: string) {
+  const sent = await page.evaluate(
+    () => (window as unknown as { sent: string[] }).sent,
+  );
+  return sent
+    .map((line) => {
+      const [verb = "", path = "", ...rest] = line.split(" ");
+      const body = rest.join(" ");
+      return { verb, path, body: body ? JSON.parse(body) : null };
+    })
+    .filter(
+      (one) =>
+        one.verb === method &&
+        (ending === undefined || one.path.endsWith(ending)),
+    )
+    .map(({ path, body }) => ({ path, body }));
+}
+
 /** Every row of the panel inside the panel: nothing runs off its right edge. */
 async function expectInside(page: Page, rows: string) {
   const over = await page.evaluate((selector) => {
@@ -227,12 +246,168 @@ describe.skipIf(!asked)(
               await panel
                 .getByRole("button", { name: /^Trigger options for Webhook/ })
                 .click();
-              await page.locator("[data-trigger-sheet]").waitFor();
+              const sheet = page.locator("[data-trigger-sheet]");
+              await sheet.waitFor();
+              await sheet.locator("[data-sample-state]").waitFor();
               await style(page);
+              // Run sample, Edit trigger and Remove trigger: each a whole row inside the sheet.
+              const rows = await page.evaluate(() => {
+                const box = document
+                  .querySelector("[data-trigger-sheet]")
+                  ?.getBoundingClientRect();
+                return [
+                  ...document.querySelectorAll(
+                    "[data-trigger-actions] > button",
+                  ),
+                ].map((row) => {
+                  const inner = row.getBoundingClientRect();
+                  return {
+                    name: row.querySelector("b")?.textContent ?? "",
+                    inside:
+                      !!box &&
+                      inner.left >= box.left - 0.5 &&
+                      inner.right <= box.right + 0.5,
+                  };
+                });
+              });
+              expect(rows).toEqual([
+                { name: "Run sample", inside: true },
+                { name: "Edit trigger", inside: true },
+                { name: "Remove trigger", inside: true },
+              ]);
               await save(page, `trigger-sheet-${size}-${theme}-${engine}`);
+
+              await sheet.getByRole("button", { name: /Edit trigger/ }).click();
+              const editing = page.locator("[data-trigger-form=edit]");
+              await editing.waitFor();
+              await style(page);
+              await save(page, `trigger-edit-${size}-${theme}-${engine}`);
+              // A person's own key presses in every field, then Save: the request carries them.
+              const events = editing.getByLabel("Events (optional)");
+              await events.click();
+              await events.press("ControlOrMeta+a");
+              await events.pressSequentially("deal.updated, deal.won");
+              await editing
+                .getByRole("button", { name: /Match a field/ })
+                .click();
+              await editing.getByLabel("Field").pressSequentially("data.stage");
+              await editing.getByLabel("Equals").pressSequentially("won");
+              await editing.getByRole("button", { name: "Save" }).click();
+              // Save goes back to the trigger's options; Done closes them.
+              await editing.waitFor({ state: "detached" });
+              await expectSettled(() => writes(page, "PATCH")).toEqual([
+                {
+                  path: "/goals/goal_queue/triggers/trg_webhook",
+                  body: {
+                    config: {
+                      kind: "webhook",
+                      filter: {
+                        eventTypes: ["deal.updated", "deal.won"],
+                        field: { path: "data.stage", equals: "won" },
+                      },
+                    },
+                  },
+                },
+              ]);
+              await sheet.getByRole("button", { name: "Done" }).click();
+              await sheet.waitFor({ state: "detached" });
+
+              // Add trigger, GitHub: Source picked, then every field typed.
+              await panel
+                .getByRole("button", { name: "Trigger", exact: true })
+                .click();
+              const adding = page.locator("[data-trigger-form=add]");
+              await adding.waitFor();
+              await adding.getByLabel("Source").click();
+              await page.getByRole("option", { name: "GitHub" }).click();
+              await adding
+                .getByLabel("Repository (optional)")
+                .pressSequentially("acme/deal-desk");
+              await adding
+                .getByLabel("Events (optional)")
+                .pressSequentially("pull_request.opened");
+              await adding
+                .getByRole("button", { name: /Match a field/ })
+                .click();
+              await adding
+                .getByLabel("Field")
+                .pressSequentially("sender.login");
+              await adding.getByRole("button", { name: "Add trigger" }).click();
+              // Said beside the field, as the design says it, and nothing is sent.
+              await adding.getByText("Enter the value to match.").waitFor();
+              expect(await writes(page, "POST", "/triggers")).toEqual([]);
+              await style(page);
+              await save(page, `trigger-add-${size}-${theme}-${engine}`);
+              await adding.getByLabel("Equals").pressSequentially("octocat");
+              await adding.getByRole("button", { name: "Add trigger" }).click();
+              await adding.waitFor({ state: "detached" });
+              await expectSettled(() =>
+                writes(page, "POST", "/triggers"),
+              ).toEqual([
+                {
+                  path: "/goals/goal_queue/triggers",
+                  body: {
+                    config: {
+                      kind: "github",
+                      filter: {
+                        eventTypes: ["pull_request.opened"],
+                        field: { path: "sender.login", equals: "octocat" },
+                      },
+                      repository: "acme/deal-desk",
+                    },
+                  },
+                },
+              ]);
+              // Its options open at once with its new key.
+              await page.locator("[data-trigger-sheet]").waitFor();
+              await page
+                .locator("[data-trigger-sheet]")
+                .getByRole("button", { name: "Done" })
+                .click();
+
+              // Add trigger, Slack: its team, When, phrases and channels, typed.
+              await panel
+                .getByRole("button", { name: "Trigger", exact: true })
+                .click();
+              const slack = page.locator("[data-trigger-form=add]");
+              await slack.waitFor();
+              await slack.getByLabel("Source").click();
+              await page.getByRole("option", { name: "Slack" }).click();
+              await slack
+                .getByLabel("Slack team ID")
+                .pressSequentially("T0DEALS");
+              await slack.getByLabel("When").click();
+              await page
+                .getByRole("option", { name: "A message contains a phrase" })
+                .click();
+              await slack
+                .getByLabel("Phrases")
+                .pressSequentially("renewal, churn");
+              await slack
+                .getByLabel("Channel IDs (optional)")
+                .pressSequentially("C01, C02");
+              await slack.getByRole("button", { name: "Add trigger" }).click();
+              await slack.waitFor({ state: "detached" });
+              await expectSettled(async () =>
+                (await writes(page, "POST", "/triggers")).slice(1),
+              ).toEqual([
+                {
+                  path: "/goals/goal_queue/triggers",
+                  body: {
+                    config: {
+                      kind: "slack",
+                      teamId: "T0DEALS",
+                      mode: "phrase",
+                      phrases: ["renewal", "churn"],
+                      reactions: [],
+                      channels: ["C01", "C02"],
+                    },
+                  },
+                },
+              ]);
             } finally {
               await page.close();
             }
-          });
+          }, 120_000);
   },
 );

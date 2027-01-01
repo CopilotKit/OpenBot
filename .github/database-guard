@@ -1,2 +1,2 @@
-# release-policy.json compatibility.database (to 0353_attachments_private_session_backfill); written by bun scripts/database-guard.ts write
-827cf9d688c6be9329a2abb8df875cb96e576fb51d75454de3a2663ef4773e4d
+# release-policy.json compatibility.database (to 0356_attachments_private_session_backfill_again); written by bun scripts/database-guard.ts write
+5dd6f95ee306349fa394412b4721b9c6d3aef69f840d962655bb923ff580781f

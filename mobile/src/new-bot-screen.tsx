@@ -53,6 +53,7 @@ import {
   type MakerModel,
   makerGroups,
   modelSaid,
+  NEW_BOT_MOST,
   type NewBotErrors,
   type NewBotOffers,
   type NewBotVisibility,
@@ -338,6 +339,8 @@ export function NewBotForm({
               value={name}
               autoFocus={autoFocus}
               autoCapitalize="words"
+              // Typing stops at the server's limit, as the web app's New Bot stops it (NEW_BOT_MOST).
+              maxLength={NEW_BOT_MOST.name}
               invalid={Boolean(errors.name)}
               signal={paint.badge}
               onChangeText={(next) => {
@@ -387,6 +390,7 @@ export function NewBotForm({
             value={instructions}
             multiline
             textAlignVertical="top"
+            maxLength={NEW_BOT_MOST.instructions}
             invalid={Boolean(errors.instructions)}
             signal={paint.badge}
             onChangeText={setInstructions}

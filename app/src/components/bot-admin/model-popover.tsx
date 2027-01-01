@@ -78,8 +78,11 @@ export function ModelRow({ agent }: { agent: AgentProfile }) {
       }}
       open={editor.editing}
     >
-      <PopoverTrigger
-        render={<Item render={<button type="button" />} size="sm" />}
+      {/* The row renders the trigger, not the other way round, so it keeps the row's own marks
+       * (`data-slot=item`) and draws as every other row on the page. */}
+      <Item
+        render={<PopoverTrigger render={<button type="button" />} />}
+        size="sm"
       >
         <ItemContent>
           <ItemTitle>Model</ItemTitle>
@@ -93,7 +96,7 @@ export function ModelRow({ agent }: { agent: AgentProfile }) {
           </span>
           <IconChevronRight className="size-4 text-muted-foreground" />
         </ItemActions>
-      </PopoverTrigger>
+      </Item>
       <PopoverContent
         align="start"
         className="w-md max-w-(--available-width) gap-3 p-4"

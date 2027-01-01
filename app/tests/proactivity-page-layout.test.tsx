@@ -36,6 +36,7 @@ const VIEWS = {
   learned: "characters",
   "add-event": "Only if (optional)",
   settings: "Routines",
+  findings: "Show more",
 } as const;
 type View = keyof typeof VIEWS;
 
@@ -287,6 +288,15 @@ describe.skipIf(!asked)("a Bot's Proactivity tab", () => {
                 /[A-Z]+_[A-Z_]+|[a-z]+_[a-z]+\.|Trigger\b/,
               );
             }
+            // The new design's Findings list: each row says where it stands.
+            if (view === "findings")
+              expect(
+                await page
+                  .locator("[data-finding]")
+                  .evaluateAll((found) =>
+                    found.map((one) => one.getAttribute("data-finding-state")),
+                  ),
+              ).toEqual(["For review", "Opened", "Dismissed"]);
             if (view === "add-event") {
               const results = page.getByRole("region", {
                 name: "Test results",

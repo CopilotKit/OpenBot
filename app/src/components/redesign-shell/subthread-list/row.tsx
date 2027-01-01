@@ -13,6 +13,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { mayDeleteConversation } from "@/lib/channels/delete";
+import { ownsConversation } from "@/lib/channels/owner";
 import { countSaid } from "@/lib/channels/unread";
 import { ATTENTION_WORDS } from "@/lib/sidebar-layout/review-waits";
 import {
@@ -80,11 +81,32 @@ export type RowOption = {
 };
 
 /**
- * Whether somebody else started the conversation: the server says it isn't the person's to rename
- * (`canRename` is whether they started it). Absent, from a server that predates it, keeps today's menu.
+ * Whether somebody else owns the conversation (`ownsConversation`: who started it, until somebody
+ * else is made its owner). Unknown, from a server that says neither, keeps today's menu.
  */
-export function startedByOther(row: ListRow): boolean {
-  return row.channel.canRename === false;
+export function ownedByOther(row: ListRow): boolean {
+  return ownsConversation(row.channel) === false;
+}
+
+/**
+ * Whether Leave is in its menu: for anybody in a conversation somebody else owns, and for the owner
+ * of a shared conversation, whose Leave asks first and, while others are in it, says to make somebody
+ * else the owner (LeaveConversationDialog). Slack, Google Chat and Teams all offer the owner Leave
+ * beside Delete.
+ */
+export function offersLeave(row: ListRow): boolean {
+  return (
+    ownedByOther(row) ||
+    (row.channel.shared === true && ownsConversation(row.channel) === true)
+  );
+}
+
+/**
+ * Whether Delete is in its menu: never for somebody who doesn't own it (which would only take them
+ * out, as Leave says plainly); for the owner of a shared conversation it deletes it for everyone.
+ */
+function offersDelete(row: ListRow): boolean {
+  return !ownedByOther(row) && mayDeleteConversation(row.channel);
 }
 
 /** A row's options, in its menu's order: the one list the menu and a phone's preview both draw. */
@@ -118,7 +140,7 @@ export function rowOptions({
       label: row.pinned ? "Unpin" : "Pin",
       run: () => actions.togglePin(row),
     },
-    row.channel.canRename === true && {
+    ownsConversation(row.channel) === true && {
       key: "rename",
       icon: <ListIcon.draft />,
       label: "Rename",
@@ -180,26 +202,25 @@ export function rowOptions({
       run: () => actions.archive(row),
       ruleBefore: true,
     },
-    // Somebody else started it: no Delete, which would only take this person out; Leave says so, and
-    // asks first (the design's row and Subthread options menus for a group somebody else started).
-    startedByOther(row)
-      ? {
-          key: "leave",
-          icon: <ListIcon.leave />,
-          label: "Leave conversation",
-          run: () => actions.leave(row),
-          danger: true,
-          ruleBefore: !archive,
-        }
-      : mayDeleteConversation(row.channel) && {
-          key: "remove",
-          icon: <ListIcon.remove />,
-          // A shared conversation its owner deletes goes for everyone in it, and says so.
-          label: row.channel.shared === true ? "Delete for everyone" : "Delete",
-          run: () => actions.remove(row),
-          danger: true,
-          ruleBefore: !archive,
-        },
+    // Leave, asking first (the design's row and Subthread options menus for a group somebody else
+    // owns), and for a shared conversation's owner beside Delete for everyone.
+    offersLeave(row) && {
+      key: "leave",
+      icon: <ListIcon.leave />,
+      label: "Leave conversation",
+      run: () => actions.leave(row),
+      danger: true,
+      ruleBefore: !archive,
+    },
+    offersDelete(row) && {
+      key: "remove",
+      icon: <ListIcon.remove />,
+      // A shared conversation its owner deletes goes for everyone in it, and says so.
+      label: row.channel.shared === true ? "Delete for everyone" : "Delete",
+      run: () => actions.remove(row),
+      danger: true,
+      ruleBefore: !archive && !offersLeave(row),
+    },
   ];
   return options.filter((option): option is RowOption => option !== false);
 }

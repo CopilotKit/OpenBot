@@ -50,12 +50,23 @@ function filesUnder(dir: string): string[] {
   });
 }
 
-/** The code as a person could read it: no comments, and words split over lines joined again. */
+/**
+ * The design's own sentences that use one of those words in plain speech, not as a list's name. Each is the
+ * prototype's, word for word, and the web app says the same.
+ */
+const DESIGN_SAYS: readonly string[] = [
+  // The Proactivity row under Notifications (prototype.html:16309).
+  "Let your Bots look for work that needs you.",
+];
+
+/** The code as a person could read it: no comments, words split over lines joined again, the design's own sentences out. */
 function readable(source: string): string {
-  return source
+  let text = source
     .replace(/\/\*[\s\S]*?\*\//g, " ")
     .replace(/(^|[^:\\"'`])\/\/[^\n]*/g, "$1")
     .replace(/\s+/g, " ");
+  for (const sentence of DESIGN_SAYS) text = text.replaceAll(sentence, " ");
+  return text;
 }
 
 test("no screen of the phone says Needs you, Being handled or Chief of Staff", () => {

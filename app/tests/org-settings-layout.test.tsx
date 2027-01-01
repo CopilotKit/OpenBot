@@ -323,18 +323,19 @@ describe.skipIf(!asked)("The organization group in the new design", () => {
                 ).toBe(3);
                 // `.priceBreakdown{margin-block:21px}` (prototype 1880): 21 from the words above
                 // and to the note below.
-                const gaps = await page.evaluate(() => {
-                  const edge = (selector: string) =>
-                    document.querySelector(selector)?.getBoundingClientRect();
-                  const lead = edge(".org-estimate-lead");
-                  const breakdown = edge("[data-slot=price-breakdown]");
-                  const note = edge(".org-estimate-note");
-                  return [
-                    Math.round((breakdown?.top ?? 0) - (lead?.bottom ?? 0)),
-                    Math.round((note?.top ?? 0) - (breakdown?.bottom ?? 0)),
-                  ];
-                });
-                expect(gaps).toEqual([21, 21]);
+                const gaps = () =>
+                  page.evaluate(() => {
+                    const edge = (selector: string) =>
+                      document.querySelector(selector)?.getBoundingClientRect();
+                    const lead = edge(".org-estimate-lead");
+                    const breakdown = edge("[data-slot=price-breakdown]");
+                    const note = edge(".org-estimate-note");
+                    return [
+                      Math.round((breakdown?.top ?? 0) - (lead?.bottom ?? 0)),
+                      Math.round((note?.top ?? 0) - (breakdown?.bottom ?? 0)),
+                    ];
+                  });
+                await expectSettled(gaps).toEqual([21, 21]);
               }
               if (scene === "usage" || scene === "tokens") {
                 const chart = await box(page, "[data-slot=usage-days]");
@@ -357,7 +358,7 @@ describe.skipIf(!asked)("The organization group in the new design", () => {
                 expect(new Set(starts).size).toBe(1);
                 if (phone) {
                   // A 390 pane: `@container preferences (max-width:540px)` (prototype 1931-1934).
-                  expect(await narrowUsage(page)).toEqual({
+                  await expectSettled(() => narrowUsage(page)).toEqual({
                     total: "20px",
                     option: "7px",
                     reading: "13px",
@@ -370,7 +371,7 @@ describe.skipIf(!asked)("The organization group in the new design", () => {
                     width: 375,
                     height: PHONE.height,
                   });
-                  expect(await narrowUsage(page)).toEqual({
+                  await expectSettled(() => narrowUsage(page)).toEqual({
                     total: "18px",
                     option: "7px",
                     reading: "13px",
@@ -415,23 +416,24 @@ describe.skipIf(!asked)("The organization group in the new design", () => {
           await expectSettled(() => count.textContent()).toBe("212");
           // `#usageShortcut .miniMeter text`: 6.25 of the ring's 20, at 600 (prototype 4918), in
           // the middle of the ring.
-          const look = await count.evaluate((text) => {
-            const style = getComputedStyle(text);
-            const ring = text.closest("svg")?.getBoundingClientRect();
-            const box = text.getBoundingClientRect();
-            return {
-              fontSize: style.fontSize,
-              fontWeight: style.fontWeight,
-              off: ring
-                ? Math.round(
-                    Math.abs(
-                      box.left + box.width / 2 - (ring.left + ring.width / 2),
-                    ),
-                  )
-                : -1,
-            };
-          });
-          expect(look).toEqual({
+          const look = () =>
+            count.evaluate((text) => {
+              const style = getComputedStyle(text);
+              const ring = text.closest("svg")?.getBoundingClientRect();
+              const box = text.getBoundingClientRect();
+              return {
+                fontSize: style.fontSize,
+                fontWeight: style.fontWeight,
+                off: ring
+                  ? Math.round(
+                      Math.abs(
+                        box.left + box.width / 2 - (ring.left + ring.width / 2),
+                      ),
+                    )
+                  : -1,
+              };
+            });
+          await expectSettled(look).toEqual({
             fontSize: "6.25px",
             fontWeight: "600",
             off: 0,
@@ -449,19 +451,27 @@ describe.skipIf(!asked)("The organization group in the new design", () => {
 
   for (const engine of engines)
     test(`the rail's plan entry says no number when the server sends no count in ${engine}`, async () => {
+      // Billing's hero is drawn from the same plan the entry reads, so once it shows the plan is in.
       const page = await open(
-        `${SCENES.members}?no-runs-count`,
+        `${SCENES.billing}?no-runs-count`,
         engine,
         "light",
         WIDE,
-        READY.members,
+        READY.billing,
       );
       try {
         const entry = page.locator(".bot-rail [data-settings-opener=billing]");
         await expectSettled(() => entry.count()).toBe(1);
-        expect(await entry.locator(".runs-ring").count()).toBe(0);
-        expect(await entry.getAttribute("aria-description")).toBeNull();
-        expect((await entry.textContent())?.trim()).toBe("Billing");
+        await expectSettled(() =>
+          page.getByRole("meter", { name: "Trial runs used" }).count(),
+        ).toBe(0);
+        await expectSettled(() => entry.locator(".runs-ring").count()).toBe(0);
+        await expectSettled(() =>
+          entry.getAttribute("aria-description"),
+        ).toBeNull();
+        await expectSettled(async () =>
+          (await entry.textContent())?.trim(),
+        ).toBe("Billing");
       } finally {
         await page.close();
       }

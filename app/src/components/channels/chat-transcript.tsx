@@ -276,10 +276,10 @@ import { LateRenderersContext, LateRenderersWatch } from "./late-renderers";
 import { mendedSends } from "./mended-sends";
 import {
   DayLabel,
-  dayLabelsFor,
   OwnToolsRow,
   ReplyToolsRow,
   SENT_BUBBLE,
+  useDayLabels,
   useTapShowsTools,
 } from "./message-tools";
 import {
@@ -4713,6 +4713,25 @@ export function ChatTranscript({
   }, [shownThrough, onReadThrough]);
 
   /*
+   * DAY LABELS, in the new design: "Today", "Yesterday" or the date, over the first message written
+   * on each day (`dayStarts`), as the design's `.dayLabel` and Slack draw them. Counted over every
+   * message drawn as a row of its own, older pages included, so a day starts where it truly starts.
+   * Read here, above the placeholder's return, since it keeps what arrived while open (a hook).
+   */
+  const dayLabels = useDayLabels(
+    items.flatMap((item) =>
+      item.kind === "text" &&
+      !taskWork.folds.inside.has(item.id) &&
+      !taskWork.folds.at.has(item.id) &&
+      !inSubtaskList.has(item.id)
+        ? [{ id: item.id, createdAt: item.createdAt }]
+        : [],
+    ),
+    redesign,
+    !restoring,
+  );
+
+  /*
    * NOTHING BUT THE PLACEHOLDER UNTIL HISTORY IS COMPLETE, AND THE SCROLLER MOUNTED FRESH AFTER IT.
    *
    * History arrives in pieces: the gateway snapshot, then the stored thread merged into it, then
@@ -4931,22 +4950,6 @@ export function ChatTranscript({
    * inside that row.
    */
   const rowGuard = readOnly ? READ_ONLY_ROW : LIVE_ROW;
-  /*
-   * DAY LABELS, in the new design: "Today", "Yesterday" or the date, over the first message written
-   * on each day (`dayStarts`), as the design's `.dayLabel` and Slack draw them. Counted over every
-   * message drawn as a row of its own, older pages included, so a day starts where it truly starts.
-   */
-  const dayLabels = dayLabelsFor(
-    items.flatMap((item) =>
-      item.kind === "text" &&
-      !taskWork.folds.inside.has(item.id) &&
-      !taskWork.folds.at.has(item.id) &&
-      !inSubtaskList.has(item.id)
-        ? [{ id: item.id, createdAt: item.createdAt }]
-        : [],
-    ),
-    redesign,
-  );
   const firstDay = dayLabels.keys().next().value;
   const renderRow = (item: TranscriptItem, index: number) => {
     const work = taskWork.folds.at.get(item.id);

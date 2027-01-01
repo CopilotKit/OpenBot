@@ -8,6 +8,7 @@ import type { ConversationImportedFrom } from "./conversationImportedFrom";
 import type { ConversationMain } from "./conversationMain";
 import type { ConversationMemberAccess } from "./conversationMemberAccess";
 import type { ConversationOrigin } from "./conversationOrigin";
+import type { ConversationOwnedByCaller } from "./conversationOwnedByCaller";
 import type { ConversationRunNumber } from "./conversationRunNumber";
 import type { ConversationTookOver } from "./conversationTookOver";
 import type { ConversationUnread } from "./conversationUnread";
@@ -97,8 +98,9 @@ export interface ConversationSummary {
    * @nullable
    */
   lastReadMessageId?: string | null;
-  /** Whether the caller started it, and so may rename it. */
+  /** Whether the caller may rename it: whether they own it (owner), the person who started it until somebody else is made its owner. */
   canRename: boolean;
+  owner?: ConversationOwnedByCaller;
   /** Whether it is a task's own conversation, which holds one piece of work. */
   task: boolean;
   /** What a Bot is still working on in it. */

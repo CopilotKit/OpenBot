@@ -12,10 +12,11 @@ import { screenLinkLooks } from "./screen-link-style";
 
 /**
  * The cards the Routines app's tools draw for what starts a person's goals, in a real browser: a
- * trigger changed (`update_trigger`), the GitHub repositories whose events reach the person's goals
- * (`list_github_event_sources`), and one disconnected (`disconnect_github_events`). Answered,
- * running and refused, from the result as the server writes it, and the change and the disconnect
- * waiting on the person as their approval cards.
+ * trigger changed (`update_trigger`), a trigger's sample started (`run_trigger_sample`), the GitHub
+ * repositories whose events reach the person's goals (`list_github_event_sources`), and one
+ * disconnected (`disconnect_github_events`). Answered, running and refused, from the result as the
+ * server writes it, and the change, the sample and the disconnect waiting on the person as their
+ * approval cards.
  *
  * Each reads in its screen's words and opens that screen. In the app's stylesheet, light and dark, at
  * a laptop's width and a phone's: nothing scrolls sideways and every card and value is whole inside
@@ -111,7 +112,11 @@ async function open(
   await page
     .locator('[data-part="trigger-changed"] [data-settings-card]')
     .waitFor({ timeout: 15_000 });
-  for (const part of ["approval-update-trigger", "approval-disconnect-github"])
+  for (const part of [
+    "approval-update-trigger",
+    "approval-trigger-sample",
+    "approval-disconnect-github",
+  ])
     await page
       .locator(`[data-part="${part}"] [data-slot="decision-card"]`)
       .waitFor({ timeout: 15_000 });
@@ -150,7 +155,11 @@ function read(page: Page): Promise<Record<string, Drawn>> {
       out[part.getAttribute("data-part") ?? ""] = {
         state: card.getAttribute("data-state") ?? "",
         title: words(card.querySelector("figcaption p")),
-        badge: words(card.querySelector("figcaption span")),
+        // The state beside the title: the card's mark, a span too, sits before it.
+        badge: words(
+          card.querySelector("figcaption p")?.nextElementSibling ??
+            card.querySelector("figcaption span"),
+        ),
         text: words(card),
         lead: words(card.querySelector("[data-trigger-lead]")),
         settings: Object.fromEntries(
@@ -220,15 +229,51 @@ describe.skipIf(!asked)("the goal trigger cards", () => {
               ),
             ).toBe(false);
             const cards = await read(page);
-            expect(Object.keys(cards)).toHaveLength(9);
+            expect(Object.keys(cards)).toHaveLength(12);
             for (const card of Object.values(cards)) {
               expect(card.inside).toBe(true);
               expect(card.valuesInside).toBe(true);
               // Never the tool's own name, an id or raw JSON.
               expect(card.text).not.toMatch(
-                /update_trigger|github_event|source-|trigger-github|[{}]/,
+                /update_trigger|trigger_sample|github_event|source-|trigger-github|run-sample|[{}]/,
               );
             }
+
+            // A sample started: which goal, the event it started with, and the goal to open.
+            const sampled = cards["sample-started"];
+            expect(sampled).toMatchObject({
+              state: "done",
+              title: "Triage new issues",
+              badge: "Started",
+              links: [
+                { text: "Open goal", href: "/routines/goals/goal-triage" },
+              ],
+            });
+            expect(sampled?.settings).toMatchObject({
+              Trigger: "GitHub trigger",
+              Event: "issues.opened",
+            });
+            expect(sampled?.text).toContain(
+              "Its reply appears in the goal's conversation.",
+            );
+            expect(cards["sample-refused"]).toMatchObject({
+              state: "refused",
+              badge: "Not started",
+            });
+            expect(cards["sample-refused"]?.text).toContain(
+              "a paused trigger never starts its goal",
+            );
+
+            // Waiting on the person: that it is real work, the event and what the goal does.
+            const askSample = cards["approval-trigger-sample"];
+            expect(askSample?.title).toBe(
+              "Start the goal “Triage new issues” with a sample event",
+            );
+            expect(askSample?.settings).toMatchObject({
+              "Sample event": "issues.opened",
+              "What it does": "Label each new issue and reply with next steps.",
+            });
+            expect(askSample?.text).toContain("now, for real");
 
             // A trigger changed: which one, on which goal, before and after, and the goal to open.
             const changed = cards["trigger-changed"];

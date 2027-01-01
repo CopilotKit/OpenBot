@@ -211,6 +211,28 @@ export const ListTasksResponse = zod.object({
           .describe(
             "The latest thing the person told the task directly in its conversation, when the task had not asked them for anything. Null or absent when they have not.",
           ),
+        reconnect: zod
+          .union([
+            zod
+              .object({
+                appId: zod
+                  .string()
+                  .describe(
+                    "The app's id, as the connectors pages and app access name it.",
+                  ),
+                name: zod
+                  .string()
+                  .describe("The app's name, as the person knows it."),
+              })
+              .describe(
+                "An app a task's Bot found the person's account signed out of, which the person reconnects for the task to carry on.",
+              ),
+            zod.null(),
+          ])
+          .optional()
+          .describe(
+            "While the task waits on the person because its Bot found their account for an app signed out, that app, for Reconnect. Null otherwise, and once the person reconnects the app. Absent from a server that predates it.",
+          ),
         createdAt: zod.iso
           .datetime({ offset: true })
           .describe("When it was started."),
@@ -394,6 +416,28 @@ export const GetTaskResponse = zod.object({
         .optional()
         .describe(
           "The latest thing the person told the task directly in its conversation, when the task had not asked them for anything. Null or absent when they have not.",
+        ),
+      reconnect: zod
+        .union([
+          zod
+            .object({
+              appId: zod
+                .string()
+                .describe(
+                  "The app's id, as the connectors pages and app access name it.",
+                ),
+              name: zod
+                .string()
+                .describe("The app's name, as the person knows it."),
+            })
+            .describe(
+              "An app a task's Bot found the person's account signed out of, which the person reconnects for the task to carry on.",
+            ),
+          zod.null(),
+        ])
+        .optional()
+        .describe(
+          "While the task waits on the person because its Bot found their account for an app signed out, that app, for Reconnect. Null otherwise, and once the person reconnects the app. Absent from a server that predates it.",
         ),
       createdAt: zod.iso
         .datetime({ offset: true })
@@ -694,6 +738,28 @@ export const ResolveTaskResponse = zod.object({
         .describe(
           "The latest thing the person told the task directly in its conversation, when the task had not asked them for anything. Null or absent when they have not.",
         ),
+      reconnect: zod
+        .union([
+          zod
+            .object({
+              appId: zod
+                .string()
+                .describe(
+                  "The app's id, as the connectors pages and app access name it.",
+                ),
+              name: zod
+                .string()
+                .describe("The app's name, as the person knows it."),
+            })
+            .describe(
+              "An app a task's Bot found the person's account signed out of, which the person reconnects for the task to carry on.",
+            ),
+          zod.null(),
+        ])
+        .optional()
+        .describe(
+          "While the task waits on the person because its Bot found their account for an app signed out, that app, for Reconnect. Null otherwise, and once the person reconnects the app. Absent from a server that predates it.",
+        ),
       createdAt: zod.iso
         .datetime({ offset: true })
         .describe("When it was started."),
@@ -881,6 +947,28 @@ export const ReopenTaskResponse = zod.object({
         .optional()
         .describe(
           "The latest thing the person told the task directly in its conversation, when the task had not asked them for anything. Null or absent when they have not.",
+        ),
+      reconnect: zod
+        .union([
+          zod
+            .object({
+              appId: zod
+                .string()
+                .describe(
+                  "The app's id, as the connectors pages and app access name it.",
+                ),
+              name: zod
+                .string()
+                .describe("The app's name, as the person knows it."),
+            })
+            .describe(
+              "An app a task's Bot found the person's account signed out of, which the person reconnects for the task to carry on.",
+            ),
+          zod.null(),
+        ])
+        .optional()
+        .describe(
+          "While the task waits on the person because its Bot found their account for an app signed out, that app, for Reconnect. Null otherwise, and once the person reconnects the app. Absent from a server that predates it.",
         ),
       createdAt: zod.iso
         .datetime({ offset: true })
@@ -1070,6 +1158,28 @@ export const RetryTaskResponse = zod.object({
         .describe(
           "The latest thing the person told the task directly in its conversation, when the task had not asked them for anything. Null or absent when they have not.",
         ),
+      reconnect: zod
+        .union([
+          zod
+            .object({
+              appId: zod
+                .string()
+                .describe(
+                  "The app's id, as the connectors pages and app access name it.",
+                ),
+              name: zod
+                .string()
+                .describe("The app's name, as the person knows it."),
+            })
+            .describe(
+              "An app a task's Bot found the person's account signed out of, which the person reconnects for the task to carry on.",
+            ),
+          zod.null(),
+        ])
+        .optional()
+        .describe(
+          "While the task waits on the person because its Bot found their account for an app signed out, that app, for Reconnect. Null otherwise, and once the person reconnects the app. Absent from a server that predates it.",
+        ),
       createdAt: zod.iso
         .datetime({ offset: true })
         .describe("When it was started."),
@@ -1257,6 +1367,28 @@ export const StopTaskResponse = zod.object({
         .optional()
         .describe(
           "The latest thing the person told the task directly in its conversation, when the task had not asked them for anything. Null or absent when they have not.",
+        ),
+      reconnect: zod
+        .union([
+          zod
+            .object({
+              appId: zod
+                .string()
+                .describe(
+                  "The app's id, as the connectors pages and app access name it.",
+                ),
+              name: zod
+                .string()
+                .describe("The app's name, as the person knows it."),
+            })
+            .describe(
+              "An app a task's Bot found the person's account signed out of, which the person reconnects for the task to carry on.",
+            ),
+          zod.null(),
+        ])
+        .optional()
+        .describe(
+          "While the task waits on the person because its Bot found their account for an app signed out, that app, for Reconnect. Null otherwise, and once the person reconnects the app. Absent from a server that predates it.",
         ),
       createdAt: zod.iso
         .datetime({ offset: true })
@@ -1710,6 +1842,34 @@ export const ListTaskListEntriesResponse = zod.object({
             .describe(
               "On a task, what its last finished turn came to, for Copy. Null on every other kind, on a task whose turns have not finished with words yet, and on a task whose last turn ended before servers kept it. Absent from a server that predates it. Absent or null: no Copy.",
             ),
+          reconnect: zod
+            .union([
+              zod
+                .object({
+                  appId: zod
+                    .string()
+                    .describe(
+                      "The app's id, as the connectors pages and app access name it.",
+                    ),
+                  name: zod
+                    .string()
+                    .describe("The app's name, as the person knows it."),
+                })
+                .describe(
+                  "An app a task's Bot found the person's account signed out of, which the person reconnects for the task to carry on.",
+                ),
+              zod.null(),
+            ])
+            .optional()
+            .describe(
+              "On a task that stopped for the person because its Bot found their account for an app signed out, that app, for Reconnect. Null on every other entry, and once the person reconnects the app. Absent from a server that predates it.",
+            ),
+          tryingAgainAt: zod.iso
+            .datetime({ offset: true })
+            .nullish()
+            .describe(
+              "On a task in progress that waits to try its turn again after a failure that passes (a rate limit, a service that did not answer), when it will next try, as the task's own tryingAgainAt says. Null on every other entry. Absent from a server that predates it.",
+            ),
         })
         .describe("One entry on a person's Tasks list."),
     )
@@ -2123,6 +2283,34 @@ export const KeepTaskOpenResponse = zod
       .optional()
       .describe(
         "On a task, what its last finished turn came to, for Copy. Null on every other kind, on a task whose turns have not finished with words yet, and on a task whose last turn ended before servers kept it. Absent from a server that predates it. Absent or null: no Copy.",
+      ),
+    reconnect: zod
+      .union([
+        zod
+          .object({
+            appId: zod
+              .string()
+              .describe(
+                "The app's id, as the connectors pages and app access name it.",
+              ),
+            name: zod
+              .string()
+              .describe("The app's name, as the person knows it."),
+          })
+          .describe(
+            "An app a task's Bot found the person's account signed out of, which the person reconnects for the task to carry on.",
+          ),
+        zod.null(),
+      ])
+      .optional()
+      .describe(
+        "On a task that stopped for the person because its Bot found their account for an app signed out, that app, for Reconnect. Null on every other entry, and once the person reconnects the app. Absent from a server that predates it.",
+      ),
+    tryingAgainAt: zod.iso
+      .datetime({ offset: true })
+      .nullish()
+      .describe(
+        "On a task in progress that waits to try its turn again after a failure that passes (a rate limit, a service that did not answer), when it will next try, as the task's own tryingAgainAt says. Null on every other entry. Absent from a server that predates it.",
       ),
   })
   .describe("One entry on a person's Tasks list.");
@@ -2896,6 +3084,36 @@ export const GetMorningBriefResponse = zod
                       .describe(
                         "On a task, what its last finished turn came to, for Copy. Null on every other kind, on a task whose turns have not finished with words yet, and on a task whose last turn ended before servers kept it. Absent from a server that predates it. Absent or null: no Copy.",
                       ),
+                    reconnect: zod
+                      .union([
+                        zod
+                          .object({
+                            appId: zod
+                              .string()
+                              .describe(
+                                "The app's id, as the connectors pages and app access name it.",
+                              ),
+                            name: zod
+                              .string()
+                              .describe(
+                                "The app's name, as the person knows it.",
+                              ),
+                          })
+                          .describe(
+                            "An app a task's Bot found the person's account signed out of, which the person reconnects for the task to carry on.",
+                          ),
+                        zod.null(),
+                      ])
+                      .optional()
+                      .describe(
+                        "On a task that stopped for the person because its Bot found their account for an app signed out, that app, for Reconnect. Null on every other entry, and once the person reconnects the app. Absent from a server that predates it.",
+                      ),
+                    tryingAgainAt: zod.iso
+                      .datetime({ offset: true })
+                      .nullish()
+                      .describe(
+                        "On a task in progress that waits to try its turn again after a failure that passes (a rate limit, a service that did not answer), when it will next try, as the task's own tryingAgainAt says. Null on every other entry. Absent from a server that predates it.",
+                      ),
                   })
                   .describe("One entry on a person's Tasks list."),
                 zod.null(),
@@ -3276,6 +3494,36 @@ export const GetMorningBriefResponse = zod
                       .describe(
                         "On a task, what its last finished turn came to, for Copy. Null on every other kind, on a task whose turns have not finished with words yet, and on a task whose last turn ended before servers kept it. Absent from a server that predates it. Absent or null: no Copy.",
                       ),
+                    reconnect: zod
+                      .union([
+                        zod
+                          .object({
+                            appId: zod
+                              .string()
+                              .describe(
+                                "The app's id, as the connectors pages and app access name it.",
+                              ),
+                            name: zod
+                              .string()
+                              .describe(
+                                "The app's name, as the person knows it.",
+                              ),
+                          })
+                          .describe(
+                            "An app a task's Bot found the person's account signed out of, which the person reconnects for the task to carry on.",
+                          ),
+                        zod.null(),
+                      ])
+                      .optional()
+                      .describe(
+                        "On a task that stopped for the person because its Bot found their account for an app signed out, that app, for Reconnect. Null on every other entry, and once the person reconnects the app. Absent from a server that predates it.",
+                      ),
+                    tryingAgainAt: zod.iso
+                      .datetime({ offset: true })
+                      .nullish()
+                      .describe(
+                        "On a task in progress that waits to try its turn again after a failure that passes (a rate limit, a service that did not answer), when it will next try, as the task's own tryingAgainAt says. Null on every other entry. Absent from a server that predates it.",
+                      ),
                   })
                   .describe("One entry on a person's Tasks list."),
                 zod.null(),
@@ -3645,6 +3893,34 @@ export const RestoreTaskListEntryResponse = zod
       .optional()
       .describe(
         "On a task, what its last finished turn came to, for Copy. Null on every other kind, on a task whose turns have not finished with words yet, and on a task whose last turn ended before servers kept it. Absent from a server that predates it. Absent or null: no Copy.",
+      ),
+    reconnect: zod
+      .union([
+        zod
+          .object({
+            appId: zod
+              .string()
+              .describe(
+                "The app's id, as the connectors pages and app access name it.",
+              ),
+            name: zod
+              .string()
+              .describe("The app's name, as the person knows it."),
+          })
+          .describe(
+            "An app a task's Bot found the person's account signed out of, which the person reconnects for the task to carry on.",
+          ),
+        zod.null(),
+      ])
+      .optional()
+      .describe(
+        "On a task that stopped for the person because its Bot found their account for an app signed out, that app, for Reconnect. Null on every other entry, and once the person reconnects the app. Absent from a server that predates it.",
+      ),
+    tryingAgainAt: zod.iso
+      .datetime({ offset: true })
+      .nullish()
+      .describe(
+        "On a task in progress that waits to try its turn again after a failure that passes (a rate limit, a service that did not answer), when it will next try, as the task's own tryingAgainAt says. Null on every other entry. Absent from a server that predates it.",
       ),
   })
   .describe("One entry on a person's Tasks list.");
@@ -4041,6 +4317,34 @@ export const ListTaskListHistoryResponse = zod.object({
             .describe(
               "On a task, what its last finished turn came to, for Copy. Null on every other kind, on a task whose turns have not finished with words yet, and on a task whose last turn ended before servers kept it. Absent from a server that predates it. Absent or null: no Copy.",
             ),
+          reconnect: zod
+            .union([
+              zod
+                .object({
+                  appId: zod
+                    .string()
+                    .describe(
+                      "The app's id, as the connectors pages and app access name it.",
+                    ),
+                  name: zod
+                    .string()
+                    .describe("The app's name, as the person knows it."),
+                })
+                .describe(
+                  "An app a task's Bot found the person's account signed out of, which the person reconnects for the task to carry on.",
+                ),
+              zod.null(),
+            ])
+            .optional()
+            .describe(
+              "On a task that stopped for the person because its Bot found their account for an app signed out, that app, for Reconnect. Null on every other entry, and once the person reconnects the app. Absent from a server that predates it.",
+            ),
+          tryingAgainAt: zod.iso
+            .datetime({ offset: true })
+            .nullish()
+            .describe(
+              "On a task in progress that waits to try its turn again after a failure that passes (a rate limit, a service that did not answer), when it will next try, as the task's own tryingAgainAt says. Null on every other entry. Absent from a server that predates it.",
+            ),
         })
         .describe("One entry on a person's Tasks list."),
     )
@@ -4428,6 +4732,34 @@ export const DismissTaskListEntryResponse = zod
       .optional()
       .describe(
         "On a task, what its last finished turn came to, for Copy. Null on every other kind, on a task whose turns have not finished with words yet, and on a task whose last turn ended before servers kept it. Absent from a server that predates it. Absent or null: no Copy.",
+      ),
+    reconnect: zod
+      .union([
+        zod
+          .object({
+            appId: zod
+              .string()
+              .describe(
+                "The app's id, as the connectors pages and app access name it.",
+              ),
+            name: zod
+              .string()
+              .describe("The app's name, as the person knows it."),
+          })
+          .describe(
+            "An app a task's Bot found the person's account signed out of, which the person reconnects for the task to carry on.",
+          ),
+        zod.null(),
+      ])
+      .optional()
+      .describe(
+        "On a task that stopped for the person because its Bot found their account for an app signed out, that app, for Reconnect. Null on every other entry, and once the person reconnects the app. Absent from a server that predates it.",
+      ),
+    tryingAgainAt: zod.iso
+      .datetime({ offset: true })
+      .nullish()
+      .describe(
+        "On a task in progress that waits to try its turn again after a failure that passes (a rate limit, a service that did not answer), when it will next try, as the task's own tryingAgainAt says. Null on every other entry. Absent from a server that predates it.",
       ),
   })
   .describe("One entry on a person's Tasks list.");
