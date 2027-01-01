@@ -231,7 +231,8 @@ export function appsLockDownPreviewQueryOptions() {
   return queryOptions({
     queryKey: enterpriseKeys.appsLockDownPreview(),
     queryFn: ({ signal }): Promise<AppsLockDownPreview> =>
-      previewAppsLockDown(organizationId(), {
+      // No narrowing named: locking down, as before.
+      previewAppsLockDown(organizationId(), undefined, {
         signal,
         fallback: "Couldn't load which Bots would lose access.",
       }),
