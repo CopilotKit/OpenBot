@@ -119,6 +119,8 @@ function seed() {
 let runUsageAnswer: (person: string | null, days: number) => Response;
 /** Every run-count read, as `everyone` or `me`. */
 const runUsageReads: string[] = [];
+/** The range each run-count read asked for, in days. */
+const runUsageDays: number[] = [];
 
 /** The plan's price as the server answers it, in cents; null where it shows none. */
 let seatPrice: OrganizationSeatPrice | null = null;
@@ -129,6 +131,7 @@ beforeEach(() => {
   tokenUsage = true;
   seatPrice = null;
   runUsageReads.length = 0;
+  runUsageDays.length = 0;
   runUsageAnswer = () =>
     Response.json({ detail: "Not found." }, { status: 404 });
   document.documentElement.setAttribute("data-redesign", "");
@@ -141,6 +144,7 @@ beforeEach(() => {
       if (url.pathname === `/api/v2/organizations/${ORG}/run-usage`) {
         const person = url.searchParams.get("person");
         runUsageReads.push(person === "me" ? "me" : "everyone");
+        runUsageDays.push(Number(url.searchParams.get("days")));
         return runUsageAnswer(person, Number(url.searchParams.get("days")));
       }
       return Response.json({ members: [], bots: [], nextCursor: null });
@@ -506,6 +510,14 @@ test("Usage: an admin reads the whole organization's runs, and their own with Ju
       .getAttribute("aria-pressed"),
   ).toBe("true");
   expect(runUsageReads).toEqual(["everyone"]);
+  // It opens on the last 30 days, as the design does: asked of the server, and the option chosen.
+  expect(runUsageDays).toEqual([30]);
+  expect(
+    page()
+      .getByRole("button", { name: "30 days" })
+      .getAttribute("aria-pressed"),
+  ).toBe("true");
+  expect(page().getByText("Last 30 days")).toBeTruthy();
   // The day chart: one Tab stop, the last day, read out above it.
   const chart = page().getByRole("group", { name: /Daily runs/ });
   expect(chart.querySelectorAll('button[tabindex="0"]').length).toBe(1);
@@ -515,14 +527,20 @@ test("Usage: an admin reads the whole organization's runs, and their own with Ju
   await waitFor(() => expect(total()).toBe("7 runs"));
   expect(runUsageReads).toEqual(["everyone", "me"]);
 
-  // 30 days reads the range again.
-  fireEvent.click(page().getByRole("button", { name: "30 days" }));
-  await waitFor(() => expect(page().getByText("Last 30 days")).toBeTruthy());
+  expect(runUsageDays).toEqual([30, 30]);
+
+  // 7 days reads the range again, and the picked range stays while the page is open.
+  fireEvent.click(page().getByRole("button", { name: "7 days" }));
+  await waitFor(() => expect(page().getByText("Last 7 days")).toBeTruthy());
+  expect(runUsageDays).toEqual([30, 30, 7]);
   expect(
     page()
       .getByRole("group", { name: /Daily runs/ })
       .querySelectorAll("button").length,
-  ).toBe(30);
+  ).toBe(7);
+  expect(
+    page().getByRole("button", { name: "7 days" }).getAttribute("aria-pressed"),
+  ).toBe("true");
 });
 
 test("Usage: a member reads only their own runs, and never asks for everybody's", async () => {

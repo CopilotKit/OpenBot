@@ -22,6 +22,11 @@ import { queryClient } from "@/query-client";
  */
 const params = new URLSearchParams(location.search);
 const wheel = params.get("wheel") ?? "bot";
+/**
+ * `?computer=off` (not running), `in-use` (a Bot's run working on it) or left out (up and idle): the computer's
+ * status as `getComputer` answers it, which every place that names its state reads.
+ */
+const computer = params.get("computer");
 const ORG = { id: "org_acme", slug: "acme", name: "Acme" };
 const BOT = { id: "ops", name: "Operations", avatarSeed: "ops" };
 
@@ -130,7 +135,21 @@ async function answer(
       recordingIsMine: false,
     });
   if (path.endsWith(`/computers/${BOT.id}`))
-    return Response.json({ botId: BOT.id, state: "ready" });
+    return Response.json(
+      computer === "off"
+        ? { botId: BOT.id, state: "absent" }
+        : computer === "in-use"
+          ? {
+              botId: BOT.id,
+              state: "ready",
+              activity: {
+                state: "working",
+                since: "2026-12-31T00:00:00.000Z",
+                conversation: null,
+              },
+            }
+          : { botId: BOT.id, state: "ready" },
+    );
   if (path.endsWith("/screenshot"))
     return Response.json({
       base64: SCREEN,

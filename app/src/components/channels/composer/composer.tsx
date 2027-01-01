@@ -84,6 +84,7 @@ import {
 } from "./attachments";
 import {
   DictationButton,
+  DictationPanel,
   DictationSurface,
   LiveDictationNotice,
 } from "./dictation-controls";
@@ -337,6 +338,12 @@ export type ComposerProps = {
    * conversation, as the design's message box draws it). Compact box only.
    */
   mentionButton?: boolean;
+  /**
+   * What the @ button is called where it is (`mentionLabel` in lib/channels/message-box-words.ts):
+   * "Mention someone" in a group, the default; "Work with another Bot" in a main chat; "Mention a
+   * Bot" elsewhere.
+   */
+  mentionLabel?: string;
   /**
    * Why this box takes no files, where the screen would otherwise offer them: said in the + menu in
    * place of Attach a file, and for each file dropped or pasted on it. Absent, a box with no files
@@ -726,6 +733,7 @@ function MessageBox({
   modelPicker,
   menuRows = NO_MENU_ROWS,
   mentionButton = false,
+  mentionLabel = "Mention someone",
   noFilesReason,
   onTaggedChange,
   agents = [],
@@ -863,6 +871,14 @@ function MessageBox({
     promptAreaRef.current?.setCursorPosition(owed.at);
     return true;
   }, []);
+  /** Drawn as the new design's box, on its glass: see the branch that draws it, below. */
+  const redesign = useRedesign();
+  const onGlass = redesign && glass !== undefined;
+  /**
+   * What live dictation has heard so far, drawn in the new design's dictation line where a recording
+   * draws its waveform: the recognizer gives no sound to draw, and the words are what it heard.
+   */
+  const [liveHeard, setLiveHeard] = useState("");
   const dictation = useDictation(
     {
       onTranscript: (transcript, intent) => {
@@ -878,8 +894,10 @@ function MessageBox({
         liveBase.current = valueRef.current;
         liveLatest.current = valueRef.current;
         liveAt.current = pointIn(valueRef.current);
+        setLiveHeard("");
       },
       onLiveText: (transcript) => {
+        setLiveHeard(transcript);
         const next = insertDictation(
           liveBase.current,
           transcript,
@@ -891,7 +909,22 @@ function MessageBox({
       },
     },
     disabled || voiceCall?.active === true,
+    onGlass,
   );
+  /**
+   * CANCEL IN THE DICTATION LINE: stop listening and put the box back as it was when listening began.
+   * The words heard are dropped, and nothing is sent. Once listening has failed, what it wrote before
+   * it failed stays, as it does today, and Cancel only lets the problem go.
+   */
+  const cancelLiveDictation = useCallback(() => {
+    const phase = dictation.live.session.getSnapshot().phase;
+    dictation.live.session.release();
+    setLiveHeard("");
+    if (phase !== "listening" && phase !== "stopping") return;
+    dictationCaret.current = null;
+    liveLatest.current = liveBase.current;
+    setValue(liveBase.current);
+  }, [dictation.live.session]);
   /** `autoFocus` has been honoured once, and is not owed again for the life of this composer. */
   const claimedAutoFocus = useRef(false);
   /**
@@ -2810,6 +2843,18 @@ function MessageBox({
       editor.setCursorToEnd();
       return true;
     },
+    /*
+     * ATTACH A FILE from the Files panel or a file's preview opens this box's own file picker, as its
+     * + does: where the box takes files now.
+     */
+    canAttach
+      ? () => {
+          const input = fileInputRef.current;
+          if (!input) return false;
+          input.click();
+          return true;
+        }
+      : undefined,
   );
   /*
    * MENTION SOMEONE writes `@` at the caret, as typing it does, so the mention menu opens on the
@@ -2825,7 +2870,7 @@ function MessageBox({
         ...menuRows,
         {
           id: "mention",
-          label: "Mention someone",
+          label: mentionLabel,
           icon: <IconAt />,
           onSelect: writeMention,
         },
@@ -2859,9 +2904,6 @@ function MessageBox({
    * composer that has room for one.
    */
   const canStop = Boolean(onStop) && (stoppable ?? pending) && !parking;
-  /** Drawn as the new design's box, on its glass: see the branch that draws it, below. */
-  const redesign = useRedesign();
-  const onGlass = redesign && glass !== undefined;
   const glassFormRef = useRef<HTMLFormElement>(null);
   const fullDraft = useFullDraft(
     glassFormRef,
@@ -3086,7 +3128,6 @@ function MessageBox({
       >
         <RejectedFiles onDismiss={dismissRejections} rejected={rejected} />
         {tooManyStagedNotice}
-        <LiveDictationNotice dictation={dictation} />
         <MessageBoxStack
           place={glass}
           question={
@@ -3106,19 +3147,26 @@ function MessageBox({
             ref={glassFormRef}
           >
             {header}
-            <DictationSurface
+            {filePicker}
+            {pasteStatus}
+            {/* The files stay in sight while dictating, as the design's `#fileStrip` does. */}
+            <AttachmentStrip
+              files={files}
+              images={images}
+              onEdit={editPastedText}
+              onRemove={discardAttachment}
+            />
+            <DictationPanel
               dictation={dictation}
               canSend={canSendRecording}
+              live={{
+                heard: liveHeard,
+                sending: dictatedSend === "waiting",
+                onCancel: cancelLiveDictation,
+                onSend: sendWhileDictating,
+              }}
               onMouseDown={handleSurfaceMouseDown}
             >
-              {filePicker}
-              {pasteStatus}
-              <AttachmentStrip
-                files={files}
-                images={images}
-                onEdit={editPastedText}
-                onRemove={discardAttachment}
-              />
               <div data-slot="composer-bar">
                 <div data-slot="composer-bar-start">
                   <MessageBoxPlus
@@ -3129,17 +3177,18 @@ function MessageBox({
                     onAttach={() => fileInputRef.current?.click()}
                   />
                   {/*
-                   * @ BESIDE +, as the design's box draws it (`#tagBot`): in a group, "Mention
-                   * someone", which writes `@` at the caret so the one mention list opens.
+                   * @ BESIDE +, as the design's box draws it (`#tagBot`), named for where it is
+                   * (`mentionLabel`): it writes `@` at the caret so the one mention list opens. Not
+                   * while a recording is drawn in the box's place (`#tagBot` is off in dictation).
                    */}
                   {mentionButton ? (
                     <Button
-                      aria-label="Mention someone"
+                      aria-label={mentionLabel}
                       data-slot="composer-mention"
-                      disabled={disabled}
+                      disabled={disabled || dictation.busy}
                       onClick={writeMention}
                       size="icon"
-                      title="Mention someone"
+                      title={mentionLabel}
                       type="button"
                       variant="ghost"
                     >
@@ -3171,19 +3220,22 @@ function MessageBox({
                 ) : null}
                 <div data-slot="composer-bar-end">
                   {modelPicker}
+                  {/*
+                   * No `onStarted` here: the line takes the box's place as listening begins, and
+                   * its Cancel takes the caret (`DictationPanel`).
+                   */}
                   {dictates ? (
                     <DictationButton
                       dictation={dictation}
                       disabled={disabled || voiceCall?.active === true}
                       offBecause={dictationOffBecause}
                       onPress={markDictationPoint}
-                      onStarted={focusForDictation}
                     />
                   ) : null}
                   {primaryAction}
                 </div>
               </div>
-            </DictationSurface>
+            </DictationPanel>
           </form>
         </MessageBoxStack>
         <TrialNote />
@@ -3287,12 +3339,12 @@ function MessageBox({
                     explained nothing read as broken. */}
                 {mentionButton ? (
                   <Button
-                    aria-label="Mention someone"
+                    aria-label={mentionLabel}
                     data-slot="composer-mention"
                     disabled={disabled}
                     onClick={writeMention}
                     size="icon"
-                    title="Mention someone"
+                    title={mentionLabel}
                     type="button"
                     variant="ghost"
                   >
@@ -3345,6 +3397,7 @@ function MessageBox({
       <form
         aria-busy={isBusy}
         className={cn("overflow-hidden", MESSAGE_BOX_FRAME)}
+        data-one-line={oneLine ? "" : undefined}
         data-slot="composer"
         data-typing={draft.isEmpty ? undefined : ""}
         onSubmit={handleFormSubmit}

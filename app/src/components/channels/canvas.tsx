@@ -340,6 +340,8 @@ export function CanvasCard({ message }: { message: ActivityMessage }) {
         canvas && !replaced && "transition-colors hover:bg-muted",
       )}
       data-slot="canvas-card"
+      // Where the canvas's Show in conversation lands (`ChatPlace.surfaceId`).
+      data-surface-id={content.surfaceId}
       data-state={streaming ? "streaming" : replaced ? "replaced" : "ready"}
     >
       <span className="grid size-9 shrink-0 place-items-center rounded-md bg-background text-muted-foreground ring-1 ring-border">

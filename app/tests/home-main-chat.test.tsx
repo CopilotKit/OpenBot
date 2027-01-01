@@ -21,6 +21,8 @@ import { FirstGreeting } from "@/components/bots/first-greeting";
 import { MainChatHeading } from "@/components/main-chat/main-chat-heading";
 import { useStartSubthread } from "@/components/main-chat/use-start-subthread";
 import { RailFooter } from "@/components/redesign-shell/bot-rail/rail-footer";
+import { ShellProvider } from "@/components/redesign-shell/shell-state";
+import { SidePanelProvider } from "@/components/redesign-shell/side-panel/side-panel";
 import { type AgentProfile, agentKeys } from "@/lib/agents/queries";
 import { type AuthenticatedUser, authKeys } from "@/lib/auth/queries";
 import { takeFailedStart } from "@/lib/channels/pending-start";
@@ -367,6 +369,25 @@ test("the pill picks the Bot, keeps the words, and Home remembers it", async () 
   ).toBeTruthy();
 });
 
+test("Home's @ beside + is Mention a Bot, and writes @ in the box, as the design's box does", async () => {
+  installServer([]);
+  const view = renderHome(clientWith([GENERAL, WRITER]));
+  const user = userEvent.setup({ document: view.container.ownerDocument });
+  await view.findByRole("combobox", {
+    name: "Send to General Assistant, choose a Bot",
+  });
+  const at = await view.findByRole("button", { name: "Mention a Bot" });
+  expect(at.getAttribute("data-slot")).toBe("composer-mention");
+  await user.click(at);
+  // It writes @ at the caret, as typing it does, so the one mention list opens (a real browser's
+  // opening of that list from @ is held by shared-chat-layout.test.tsx).
+  await waitFor(() =>
+    expect(view.getByRole("textbox", { name: "Message" }).textContent).toBe(
+      "@",
+    ),
+  );
+});
+
 test("?bot=chief-of-staff picks the person's own Chief of Staff, with ?ask='s words in the box, sent only when they send", async () => {
   const writes: Write[] = [];
   installServer(writes);
@@ -600,7 +621,16 @@ function SubthreadScreen({ client }: { client: QueryClient }) {
  * router of their own.
  */
 function renderNewSubthread(client: QueryClient) {
-  const rootRoute = createRootRoute({ component: Outlet });
+  // In the new design's side panel, as the frame has it, so the head's Computer opens there.
+  const rootRoute = createRootRoute({
+    component: () => (
+      <ShellProvider>
+        <SidePanelProvider>
+          <Outlet />
+        </SidePanelProvider>
+      </ShellProvider>
+    ),
+  });
   const router = createRouter({
     routeTree: rootRoute.addChildren([
       createRoute({
@@ -656,6 +686,15 @@ test("New Subthread opens a draft that makes nothing; left untouched, nothing is
   expect(view.getByRole("heading", { level: 2, name: "Writer" })).toBeTruthy();
   expect(view.getByRole("button", { name: "Use a skill" })).toBeTruthy();
   expect(view.getByRole("button", { name: "Explore Bots" })).toBeTruthy();
+  // Its box is a subthread's in the new design: to the Bot by name, with @ as Mention a Bot.
+  expect(view.getByRole("textbox", { name: "Message Writer" })).toBeTruthy();
+  expect(
+    view
+      .getByRole("button", { name: "Mention a Bot" })
+      .getAttribute("data-slot"),
+  ).toBe("composer-mention");
+  // The Bot's computer is in its head before the first send, as a subthread's head has it.
+  expect(view.getByRole("button", { name: "Open computer" })).toBeTruthy();
   // Nothing was made on the press, and leaving the draft untouched makes nothing either.
   await view.router.navigate({ to: "/" });
   await view.findByRole("button", { name: "New Subthread" });
@@ -671,16 +710,16 @@ test("a draft's first send makes the subthread of the Bot's main chat, sends in 
     await view.findByRole("button", { name: "New Subthread" }),
   );
   await view.user.type(
-    await view.findByRole("textbox", { name: "Message" }),
+    await view.findByRole("textbox", { name: "Message Writer" }),
     "outline the launch",
   );
   await view.user.click(view.getByRole("button", { name: "Send message" }));
   // The first try's message is refused: the words stay, the draft stays, and it says why.
   await waitFor(() => {
     expect(view.getByRole("alert")).toBeTruthy();
-    expect(view.getByRole("textbox", { name: "Message" }).textContent).toBe(
-      "outline the launch",
-    );
+    expect(
+      view.getByRole("textbox", { name: "Message Writer" }).textContent,
+    ).toBe("outline the launch");
   });
   expect(view.router.state.location.pathname).toBe("/new-subthread");
   await view.user.click(view.getByRole("button", { name: "Send message" }));

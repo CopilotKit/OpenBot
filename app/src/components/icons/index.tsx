@@ -124,6 +124,7 @@ import {
   File01Icon,
   File02Icon,
   FileAddIcon,
+  FileAttachmentIcon,
   FileBracesIcon,
   FileRemoveIcon,
   FileScriptIcon,
@@ -227,6 +228,7 @@ import {
   PinIcon,
   PinOffIcon,
   Pizza01Icon,
+  PlayCircle02Icon,
   PlayIcon,
   Plug01Icon,
   PlugSocketIcon,
@@ -269,6 +271,7 @@ import {
   ShieldKeyIcon,
   ShoppingCart01Icon,
   SidebarLeftIcon,
+  SidebarRight01Icon,
   SlackIcon,
   SlidersHorizontalIcon,
   SmartPhone01Icon,
@@ -552,6 +555,10 @@ export const IconEye = defineIcon("eye", ViewIcon);
 export const IconEyeCheck = defineIcon("eye-check", CheckmarkBadge01Icon);
 export const IconEyeOff = defineIcon("eye-off", ViewOffSlashIcon);
 export const IconFile = defineIcon("file", File01Icon);
+export const IconFileAttachment = defineIcon(
+  "file-attachment",
+  FileAttachmentIcon,
+);
 export const IconFileCheck = defineIcon("file-check", FileValidationIcon);
 export const IconFileOff = defineIcon("file-off", FileRemoveIcon);
 export const IconFilePlus = defineIcon("file-plus", FileAddIcon);
@@ -605,6 +612,11 @@ export const IconLayoutDashboard = defineIcon(
 export const IconLayoutGrid = defineIcon("layout-grid", GridViewIcon);
 export const IconLayoutList = defineIcon("layout-list", ListViewIcon);
 export const IconLayoutSidebar = defineIcon("layout-sidebar", SidebarLeftIcon);
+/** Show or hide the work panels, in a Bot's chat head (the design's SidebarRight01). */
+export const IconLayoutSidebarRight = defineIcon(
+  "layout-sidebar-right",
+  SidebarRight01Icon,
+);
 export const IconLifebuoy = defineIcon("lifebuoy", LifebuoyIcon);
 export const IconLink = defineIcon("link", Link01Icon);
 export const IconList = defineIcon("list", Menu01Icon);
@@ -678,6 +690,11 @@ export const IconPlayerPauseCircle = defineIcon(
   PauseCircleIcon,
 );
 export const IconPlayerPlay = defineIcon("player-play", PlayIcon);
+/** Run now, on a routine's row in the work panels (the design's PlayCircle02). */
+export const IconPlayerPlayCircle = defineIcon(
+  "player-play-circle",
+  PlayCircle02Icon,
+);
 export const IconPlayerRecord = defineIcon("player-record", RecordIcon);
 export const IconPlayerRecordFilled = defineIcon(
   "player-record-filled",

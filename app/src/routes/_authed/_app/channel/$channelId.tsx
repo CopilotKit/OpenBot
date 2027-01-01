@@ -48,6 +48,7 @@ import {
   type ConversationNotHere,
   useConversationElsewhere,
 } from "@/components/channels/conversation-gone";
+import { useFilesSidePanel } from "@/components/channels/files-side-panel";
 import {
   HeaderCallButton,
   HeaderCallPanel,
@@ -84,7 +85,13 @@ import { SidebarToggle } from "@/components/layout/sidebar-toggle";
 import { ConversationOptions } from "@/components/main-chat/conversation-options";
 import { MainChatHeading } from "@/components/main-chat/main-chat-heading";
 import { chatPlaceOf } from "@/components/main-chat/use-main-chat-view";
+import { HeadSearchButton } from "@/components/navigation/head-search-button";
 import { PlanHeadingButtons } from "@/components/planning/plan-heading";
+import {
+  useWorkPanelsDrawn,
+  WorkLane,
+  WorkPanelsToggle,
+} from "@/components/planning/work-panels";
 import {
   SMALL_SCREEN,
   useMedia,
@@ -256,6 +263,13 @@ function RouteComponent() {
   const callSlot = useNewCallSlot();
   const phone = useMedia(SMALL_SCREEN);
   const toolsInOptions = mainHeading !== null && phone;
+  /*
+   * A Bot's work panels: beside its main chat in the new design, never on a phone (the head's Tasks,
+   * Routines and Goals are the way there), and not in a subthread (components/planning/work-panels).
+   */
+  const workPanels =
+    redesign && !phone && mainHeading !== null && channel.data?.main === true;
+  const workPanelsDrawn = useWorkPanelsDrawn() && workPanels;
   // Bot Admin: the private marker beside the name.
   const botAdmin = useBotAdmin();
   // The connection line says why nothing loads; the pane says only that the conversation will show.
@@ -386,6 +400,8 @@ function RouteComponent() {
   // The Bot's drawn analysis, beside the conversation; an artifact opened over it wins the pane.
   const threadId = channel.data?.threadId;
   const canvasPanel = useCanvasSidePanel(threadId, channelId, agentId ?? null);
+  // In the new design Files and links opens in the side panel too (`#chatFiles`), a file as a page of it.
+  const filesPanel = useFilesSidePanel(channelId, agentId ?? null, threadId);
   const isShowingCanvas =
     canvas === true && !isShowingArtifact && threadId !== undefined;
   // The conversation's Files and links, beside it; an artifact or the canvas wins the pane.
@@ -445,6 +461,24 @@ function RouteComponent() {
   // In the new design a conversation that is gone is the frame's unavailable state, in place of the
   // whole page: no header over it naming a conversation that isn't there.
   if (redesign && notHere === "gone") return <ConversationGone />;
+
+  const body = (
+    <ChannelBody
+      channel={channel.data}
+      intro={chief ? <ChiefOfStaffIntro /> : undefined}
+      isPending={channel.isPending}
+      notHere={notHere}
+      waitingForOpenBot={lost}
+      failure={
+        channel.error
+          ? loadFailure(
+              channel.error,
+              conversationLoadFailure(channel.error, organization),
+            )
+          : null
+      }
+    />
+  );
 
   return (
     <CanvasContext.Provider value={canvasControls}>
@@ -554,7 +588,12 @@ function RouteComponent() {
               value={reading.on ? reading.report : null}
             >
               <div
-                className="flex min-h-0 flex-1 flex-col"
+                className={
+                  // A Bot's main chat measures itself for its work panels (planning.css).
+                  workPanels
+                    ? "work-conversation flex min-h-0 flex-1 flex-col"
+                    : "flex min-h-0 flex-1 flex-col"
+                }
                 // On a phone the header steps aside while the person reads down (`useConversationReading`).
                 {...(reading.on ? reading.layerProps : {})}
               >
@@ -563,6 +602,7 @@ function RouteComponent() {
                     // A container, so what sits beside the name can give way to it when the header is narrow.
                     className="@container/conversation-header sticky top-0 flex flex-row justify-between gap-2 min-h-12 items-center px-3 py-2 md:min-h-14 md:px-5"
                     data-slot="conversation-header"
+                    data-work-panels={workPanelsDrawn ? "shown" : undefined}
                     {...(reading.on ? reading.headerProps : {})}
                   >
                     {/* Keyed on the displayed name so cold channel loads animate the resolved name, not the id. */}
@@ -707,9 +747,16 @@ function RouteComponent() {
                             conversationId={
                               channel.data ? channelId : undefined
                             }
-                            onOpenChange={(open) => show(open ? "files" : null)}
-                            open={isShowingFiles}
-                            overPanel={isShowingArtifact || isShowingCanvas}
+                            onOpenChange={(open) =>
+                              filesPanel
+                                ? filesPanel.setOpen(open)
+                                : show(open ? "files" : null)
+                            }
+                            open={filesPanel ? filesPanel.open : isShowingFiles}
+                            overPanel={
+                              !filesPanel &&
+                              (isShowingArtifact || isShowingCanvas)
+                            }
                           />
                           <CanvasButton
                             threadId={threadId}
@@ -754,6 +801,8 @@ function RouteComponent() {
                       >
                         <IconSettings className="size-4.5" />
                       </Button>
+                      {/* Show work panels: a Bot's main chat, where it is wide enough (planning.css). */}
+                      {workPanels ? <WorkPanelsToggle /> : null}
                       {/* Chat options on a main chat, Subthread options on a subthread. */}
                       {mainHeading && leadBot && channel.data ? (
                         <ConversationOptions
@@ -763,7 +812,10 @@ function RouteComponent() {
                           tools={
                             toolsInOptions
                               ? {
-                                  files: () => void show("files"),
+                                  files: () =>
+                                    filesPanel
+                                      ? filesPanel.setOpen(true)
+                                      : void show("files"),
                                   canvas: () =>
                                     canvasPanel
                                       ? canvasPanel.setOpen(true)
@@ -785,30 +837,28 @@ function RouteComponent() {
                           }
                         />
                       ) : null}
+                      <HeadSearchButton />
                     </div>
                   </div>
                 </div>
-                {agentId && channel.data?.agentIds.length === 1 ? (
+                {/* The new design says it in the message box's notice zone instead (channel-chat). */}
+                {!redesign && agentId && channel.data?.agentIds.length === 1 ? (
                   <BotPausedBanner agentId={agentId} />
                 ) : null}
                 {chief && channel.data ? (
                   <ChiefOfStaffOverConversation />
                 ) : null}
-                <ChannelBody
-                  channel={channel.data}
-                  intro={chief ? <ChiefOfStaffIntro /> : undefined}
-                  isPending={channel.isPending}
-                  notHere={notHere}
-                  waitingForOpenBot={lost}
-                  failure={
-                    channel.error
-                      ? loadFailure(
-                          channel.error,
-                          conversationLoadFailure(channel.error, organization),
-                        )
-                      : null
-                  }
-                />
+                {workPanels && leadBot ? (
+                  // The chat, and its work panels in a lane beside it while they show.
+                  <WorkLane
+                    bot={{ id: leadBot.id, name: leadBot.name }}
+                    chat={channelId}
+                  >
+                    {body}
+                  </WorkLane>
+                ) : (
+                  body
+                )}
               </div>
             </TranscriptScrollerReport.Provider>
           </DetailPanel>
@@ -886,10 +936,12 @@ function ChannelBody({
     ? undefined
     : channel.agentIds[0];
   // Two or more Bots, or a shared conversation, has its own shared transcript. Every link to a
-  // channel lands here, so this is the one redirect they all need.
+  // channel lands here, so this is the one redirect they all need. The message a link names
+  // (`#message-<id>`, `conversationAt`) goes with it, so the group lands there too.
   if (!runtimeAgentId) {
     return (
       <Navigate
+        hash={true}
         params={{ channelId: channel.id }}
         replace
         to="/group/$channelId"
