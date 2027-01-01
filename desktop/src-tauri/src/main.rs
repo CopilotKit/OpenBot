@@ -21239,6 +21239,76 @@ mod update_download_fallback_tests {
     }
 
     /**
+    Use the earlier version, through the real updater: the feed of the regular app is read, never
+    this build's own, and its app is taken though its version is this build's own. A download that
+    isn't there, or isn't what was signed, is said in a sentence, and nothing is installed or
+    stopped: the next try, or an update, can begin at once.
+    */
+    #[test]
+    fn the_earlier_version_comes_from_the_regular_apps_feed_and_a_failed_download_changes_nothing() {
+        for archive in ["genuine", "changed", "missing"] {
+            let base = Arc::new(Mutex::new(String::new()));
+            let at = base.clone();
+            let (address, asked) = serve(move |path| match (path, archive) {
+                ("/latest/regular.json", _) => Some(feed(&format!(
+                    "{}/latest/OpenBot.app.tar.gz",
+                    at.lock().unwrap()
+                ))),
+                ("/latest/OpenBot.app.tar.gz", "genuine") => Some(PACKAGE.to_vec()),
+                ("/latest/OpenBot.app.tar.gz", "changed") => {
+                    Some(b"not the archive that was signed\n".to_vec())
+                }
+                _ => None,
+            });
+            *base.lock().unwrap() = address.clone();
+            let mut context = tauri::test::mock_context(tauri::test::noop_assets());
+            context.package_info_mut().version = semver::Version::new(99, 0, 0);
+            context.config_mut().plugins.0.insert(
+                "updater".into(),
+                serde_json::json!({
+                    "pubkey": PUBKEY,
+                    "endpoints": [format!("{address}/latest/latest.json")],
+                    "dangerousInsecureTransportProtocol": true,
+                }),
+            );
+            use tauri_plugin_updater as updater_plugin;
+            let app = tauri::test::mock_builder()
+                .plugin(updater_plugin::Builder::new().build())
+                .manage(Shell::default())
+                .build(context)
+                .unwrap();
+            let regular =
+                vec![reqwest::Url::parse(&format!("{address}/latest/regular.json")).unwrap()];
+            if archive == "genuine" {
+                // As far as the install, which would replace this test's own program.
+                let (update, bytes) = tauri::async_runtime::block_on(download_app_update(
+                    &regular,
+                    |_| app_updater(app.handle(), regular.clone(), true, || {}),
+                    |_| {},
+                    |_, _| {},
+                ))
+                .unwrap_or_else(|failed| panic!("{failed:?}"));
+                assert_eq!(update.version, "99.0.0");
+                assert_eq!(bytes, PACKAGE);
+            } else {
+                let failed = tauri::async_runtime::block_on(install_app_update_steps(
+                    app.handle().clone(),
+                    Some(regular),
+                ))
+                .unwrap_err();
+                assert_eq!(failed.said, EARLIER_NOT_DOWNLOADED, "{archive}");
+                assert!(failed.detail.is_some_and(|detail| !detail.is_empty()));
+                assert!(RuntimeUpdateGuard::begin(app.handle()).is_ok());
+            }
+            assert_eq!(
+                *asked.lock().unwrap(),
+                ["/latest/regular.json", "/latest/OpenBot.app.tar.gz"],
+                "{archive}"
+            );
+        }
+    }
+
+    /**
     OpenBot updating itself, through the real updater, as `install_app_update_steps` downloads it:
     `update_started`, with this version and the one the feed names, as the download begins. An
     archive whose signature does not match is `update_failed` (`signature_invalid`), with both
@@ -21433,7 +21503,10 @@ mod update_download_fallback_tests {
             let (feeds, offered_from) = install_feeds(app.handle());
             let downloaded = tauri::async_runtime::block_on(download_app_update(
                 &feeds,
-                |feed| app_updater(app.handle(), feed.or_else(|| offered_from.clone()), || {}),
+                |feed| {
+                    let read = feed.or_else(|| offered_from.clone());
+                    app_updater(app.handle(), read.into_iter().collect(), false, || {})
+                },
                 |_| {},
                 |_, _| {},
             ))
@@ -21511,7 +21584,10 @@ mod update_download_fallback_tests {
             assert_eq!(feeds, std::slice::from_ref(&own_feed));
             let downloaded = tauri::async_runtime::block_on(download_app_update(
                 &feeds,
-                |feed| app_updater(app.handle(), feed.or_else(|| offered_from.clone()), || {}),
+                |feed| {
+                    let read = feed.or_else(|| offered_from.clone());
+                    app_updater(app.handle(), read.into_iter().collect(), false, || {})
+                },
                 |_| {},
                 |_, _| {},
             ));

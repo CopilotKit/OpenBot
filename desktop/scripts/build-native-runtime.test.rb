@@ -27,9 +27,8 @@ WINDOWS_EXECUTABLES = %w[
 ].freeze
 WINDOWS_FIRMWARE = "computer-vm/share/edk2-x86_64-code.fd"
 WINDOWS_DATA = [WINDOWS_FIRMWARE, "computer-vm/share/edk2-i386-vars.fd", MARKER].freeze
-# The native app's minimum macOS. Every Mach-O in a Mac runtime must load on it.
-NATIVE_MINIMUM = JSON.parse(File.read(File.join(__dir__, "../src-tauri/tauri.native-vnext-macos.conf.json")))
-    .dig("bundle", "macOS", "minimumSystemVersion")
+# The runtime's minimum macOS. Every Mach-O in a Mac runtime must load on it.
+NATIVE_MINIMUM = File.read(File.join(__dir__, "../src-tauri/native-runtime-macos-minimum.txt")).strip
 
 def assert(condition, message)
     raise message unless condition
