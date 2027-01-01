@@ -62,8 +62,18 @@ export type SkinVariant = {
    * the Bots and the subthreads, through the frame's own lists in its side panel.
    */
   rails: "shown" | "hidden";
-  /** Drawn at the top of the page's column, above the notices. */
+  /**
+   * Drawn at the top of the page's column, above the notices. The rails toggle is never drawn in a
+   * page's head below it, so that head keeps no room for one.
+   */
   Top?: ComponentType;
+  /**
+   * What `Top` names, so a conversation's own head doesn't name it a second time under it: `bot`,
+   * the Bot at the centre of the bar, which heads a Bot's main chat (OpenFuse); `page`, the page the
+   * person is on, which heads every conversation (OpenDots' breadcrumb). The head keeps its tools and
+   * its heading for screen readers. Absent, `Top` names neither and the head shows its own.
+   */
+  names?: "bot" | "page";
   /** Drawn at the foot of the page's column (a tab bar). */
   Bottom?: ComponentType;
   /** How wide the page's column is at `pathname`. Absent, `page` everywhere. */
