@@ -203,6 +203,11 @@
   .redesign-shell
   .shell-main
   > header
-  > a {
+  > a,
+:root[data-redesign][data-skin="openduet"][data-desktop-titlebar="overlay"]
+  .redesign-shell
+  .shell-main
+  > header
+  > [data-openduet-end] {
   margin-top: 0;
 }

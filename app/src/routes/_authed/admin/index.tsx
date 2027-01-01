@@ -33,7 +33,7 @@ import {
   asksForOpenBotUpdate,
   openbotUpdateQueryOptions,
 } from "@/lib/openbot-update/queries";
-import { useCurrentOrganizationName } from "@/lib/organizations/queries";
+import { useCurrentOrganizationInWords } from "@/lib/organizations/queries";
 import { useRedesignDrawn } from "@/lib/redesign-drawn";
 import { loadFirstScreenAfter } from "@/lib/route-data";
 
@@ -88,7 +88,7 @@ function RouteComponent() {
   const sections = useAdminSections();
   const redesign = useRedesignDrawn();
   const botAdmin = useBotAdmin();
-  const organizationName = useCurrentOrganizationName();
+  const organizationName = useCurrentOrganizationInWords();
   // The new design: "Admin settings", a search over every page, and the design's groups.
   if (redesign)
     return (

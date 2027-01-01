@@ -1,7 +1,7 @@
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { Link, useNavigate, useRouterState } from "@tanstack/react-router";
 import { type ReactNode, useEffect } from "react";
-import { AbstractAvatar } from "@/components/agents/abstract-avatar";
+import { BotOrb } from "@/components/agents/bot-orb";
 import { OpenBotOrb } from "@/components/agents/openbot-orb";
 import { waitingAcross } from "@/components/bot-profile/attention";
 import {
@@ -14,6 +14,8 @@ import {
   IconTable,
   IconTriangleSquareCircle,
 } from "@/components/icons";
+import { SkinHeadSlot } from "@/components/redesign-shell/head-slot";
+import { useShell } from "@/components/redesign-shell/shell-state";
 import { agentListQueryOptions } from "@/lib/agents/queries";
 import { botAttentionQueryOptions } from "@/lib/bot-lifecycle/queries";
 import { channelListQueryOptions } from "@/lib/channels/queries";
@@ -108,6 +110,7 @@ function FuseTop() {
   const forReview = useInboxCount() ?? 0;
   const mainChat = useOpenMainChat();
   const sheet = useFuseSheet();
+  const { small } = useShell();
 
   // Talking to a Bot puts it at the centre, and it stays there after the conversation closes.
   useEffect(() => {
@@ -152,10 +155,16 @@ function FuseTop() {
     >
       {/* The window's title bar in OpenBot Desktop on macOS: a press on it outside its buttons
           moves the window (`data-desktop-drag`, read by the desktop on macOS only). */}
+      {/*
+       * Three columns, so the page's tools in the bar (`SkinHeadSlot`, head-slot.tsx) never reach
+       * under the Bot at the centre: the menu, the Bot, then the page's tools and the bell.
+       */}
       <header
-        className="relative mx-5 h-[122px] shrink-0 pt-0.5 min-[900px]:h-[146px] min-[900px]:pt-3.5"
+        className="relative mx-5 grid h-[122px] shrink-0 grid-cols-[1fr_auto_1fr] items-start min-[900px]:h-[146px]"
         data-desktop-drag="deep"
       >
+        {/* The menu's room in the first column; the menu sits over it, placed from the header's edge. */}
+        <span aria-hidden="true" className="w-11" />
         <div className="absolute top-4 left-0" data-openfuse-menu="">
           <RoundButton
             aria-expanded={sheet === "menu"}
@@ -166,19 +175,22 @@ function FuseTop() {
             <NeedsYouDot />
           </RoundButton>
         </div>
-        <div className="pointer-events-none flex flex-col items-center">
+        <div className="pointer-events-none flex min-w-0 max-w-[min(360px,55vw)] flex-col items-center pt-0.5 min-[900px]:pt-3.5">
           <button
             aria-label={
               bot ? `${bot.name}, ${status}. Switch Bot` : "Choose a Bot"
             }
-            className="group pointer-events-auto flex max-w-[70%] flex-col items-center gap-px rounded-2xl outline-none transition-opacity active:opacity-65 focus-visible:ring-3 focus-visible:ring-ring/50 motion-reduce:transition-none"
+            className="group pointer-events-auto flex max-w-full flex-col items-center gap-px rounded-2xl outline-none transition-opacity active:opacity-65 focus-visible:ring-3 focus-visible:ring-ring/50 motion-reduce:transition-none"
             onClick={() => setFuseSheet("bots")}
             type="button"
           >
-            {/* The Bot's own avatar in its finish; with no Bot yet, the deployment's own mark. */}
+            {/*
+             * The Bot's one orb, in the finish it saved, as every other place in the new design draws
+             * it (`BotOrb`); with no Bot yet, the deployment's own mark.
+             */}
             <span className="mt-1 mb-1 flex size-11 items-center justify-center min-[900px]:size-[52px] [&>[role=img]]:size-full! [&_svg]:size-full">
               {bot ? (
-                <AbstractAvatar
+                <BotOrb
                   finish={bot.finish}
                   name={bot.name}
                   seed={bot.avatarSeed}
@@ -211,7 +223,13 @@ function FuseTop() {
             </span>
           </button>
         </div>
-        <div className="absolute top-4 right-0">
+        <div className="relative top-4 flex items-center gap-2 justify-self-end">
+          {/*
+           * The page's head tools (Home's Workspace and Search, a conversation's tools, Settings'
+           * search). A phone's bar has room beside the centred Bot for a few only, so a
+           * conversation's head keeps its row of tools there (head-slot.tsx).
+           */}
+          <SkinHeadSlot className="gap-1" few={small} />
           <Link
             aria-current={pathname === "/inbox" ? "page" : undefined}
             aria-label={

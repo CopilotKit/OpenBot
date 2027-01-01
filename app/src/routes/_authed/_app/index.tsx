@@ -38,18 +38,19 @@ import { BusinessLink } from "@/components/edition/business-link";
 import { HomeDots } from "@/components/home/home-dots";
 import { HomeField, useHomeIntro } from "@/components/home/home-field";
 import { SidebarToggleBar } from "@/components/layout/sidebar-toggle";
-import { HeadSearchButton } from "@/components/navigation/head-search-button";
-import { WorkspaceButton } from "@/components/workspace/workspace";
 import { HomeRecipient } from "@/components/main-chat/home-recipient";
 import { useHomeMainChat } from "@/components/main-chat/use-home-main-chat";
 import {
   BoxPickers,
   useNarrowBox,
 } from "@/components/main-chat/use-narrow-home-box";
+import { HeadSearchButton } from "@/components/navigation/head-search-button";
+import { InSkinHead, useSkinHead } from "@/components/redesign-shell/head-slot";
 import { StarterSuggestions } from "@/components/starter-tour/starter-suggestions";
 import { buttonVariants } from "@/components/ui/button";
 import { Empty, EmptyHeader, EmptyTitle } from "@/components/ui/empty";
 import { Skeleton } from "@/components/ui/skeleton";
+import { WorkspaceButton } from "@/components/workspace/workspace";
 import { CHIEF_OF_STAFF_LINK, linkedBot } from "@/lib/agents/linked-bot";
 import { agentListQueryOptions, isSharedWithYou } from "@/lib/agents/queries";
 import { firstConversationGreeting, wroteInAny } from "@/lib/auth/greeting";
@@ -565,6 +566,8 @@ function RouteComponent() {
    * is known which those are: a Bot the person can no longer use, or none handed over (a step from
    * before this was carried), goes to the Bot the starter tasks are offered for instead.
    */
+  // A skin's bar over Home holds its head tools (head-slot.tsx).
+  const skinHead = useSkinHead();
   const starterBot = main.on ? main.recipient : (lockedBot ?? fallback);
   useFirstTaskHandOff(
     (text, run, picked) => {
@@ -607,18 +610,26 @@ function RouteComponent() {
        * orb's field runs to the pane's top edge. Drawn above it, the field stopped 80px down
        * with a hard edge.
        */}
-      <div className="absolute inset-x-0 top-0 z-10">
-        <SidebarToggleBar>
-          {/* In the new design OpenBot for Business is in the account menu (rail-footer.tsx). */}
-          {main.on ? null : <BusinessLink />}
-          {/*
-           * The new design's Workspace (`#workspaceButton`) and corner Search (`#homeSearch`);
-           * nothing in today's design.
-           */}
+      {skinHead.element ? (
+        // Under a skin's bar, Workspace and Search are in it: one bar, never a second row under it.
+        <InSkinHead>
           <WorkspaceButton />
           <HeadSearchButton />
-        </SidebarToggleBar>
-      </div>
+        </InSkinHead>
+      ) : (
+        <div className="absolute inset-x-0 top-0 z-10">
+          <SidebarToggleBar>
+            {/* In the new design OpenBot for Business is in the account menu (rail-footer.tsx). */}
+            {main.on ? null : <BusinessLink />}
+            {/*
+             * The new design's Workspace (`#workspaceButton`) and corner Search (`#homeSearch`);
+             * nothing in today's design.
+             */}
+            <WorkspaceButton />
+            <HeadSearchButton />
+          </SidebarToggleBar>
+        </div>
+      )}
       {/*
        * Home scrolls inside the pane, so a long Explore list can be reached. The gutter is kept on
        * both sides from the first paint: where a scrollbar takes width (Windows, OpenBot Desktop's

@@ -6,6 +6,7 @@ import { BotMarkdown } from "./bot-markdown";
 import { BotOrb } from "./bot-orb";
 import { cn } from "./cn";
 import { Icon } from "./icon";
+import { MentionWords } from "./mention-words";
 import { Text } from "./text";
 
 /**
@@ -39,7 +40,9 @@ export const Message = memo(function Message({
           {sender}
         </Text>
         <View className="self-start rounded-xl bg-fill px-3.5 py-2.5">
-          <Text selectable>{text}</Text>
+          <Text selectable>
+            <MentionWords text={text} />
+          </Text>
         </View>
       </View>
     );
@@ -51,7 +54,9 @@ export const Message = memo(function Message({
           pending && "opacity-60",
         )}
       >
-        <Text selectable>{text}</Text>
+        <Text selectable>
+          <MentionWords text={text} />
+        </Text>
       </View>
     );
   }

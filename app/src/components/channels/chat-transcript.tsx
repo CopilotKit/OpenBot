@@ -145,6 +145,10 @@ import {
   useMessageScrollerScrollable,
 } from "@/components/ui/message-scroller";
 import { Skeleton } from "@/components/ui/skeleton";
+import {
+  MentionableContext,
+  MentionText,
+} from "@/components/shared-chat/mention-text";
 import { agentListQueryOptions } from "@/lib/agents/queries";
 import { useArtifactFromDrawing } from "@/lib/artifacts/from-drawing";
 import {
@@ -473,6 +477,11 @@ type ChatTranscriptProps = {
    * a turn that ended for a reason carrying on would not fix (a refusal, a Bot no longer shared).
    */
   onCarryOn?: () => void;
+  /**
+   * Send again a message that never reached the server, drawn as Try again beside `stopped`. Its
+   * words are back in the message box, and this sends them from there.
+   */
+  onSendUnsent?: () => void;
   /**
    * Stop a turn that goes on by itself at a usage limit's reset (`TurnEnding.resumesAt` on
    * `stopped`), before it does: drawn as Stop beside the time it goes on.
@@ -821,12 +830,15 @@ function Stopped({
   messageId,
   reason,
   onCarryOn,
+  onSendUnsent,
   onStopResume,
   onDismiss,
   notice,
   history = false,
 }: {
   reason: Failure;
+  /** A message that never reached the server can be sent again from here. See the transcript's. */
+  onSendUnsent?: () => void;
   threadId?: string;
   messageId?: string;
   /** Stops a turn that goes on by itself at a usage limit's reset. See the transcript's. */
@@ -911,6 +923,10 @@ function Stopped({
           Stop
         </Button>
       ) : null
+    ) : onSendUnsent ? (
+      <Button onClick={onSendUnsent} size="sm" variant="outline">
+        Try again
+      </Button>
     ) : onCarryOn ? (
       <>
         <Button onClick={onCarryOn} size="sm" variant="outline">
@@ -2143,6 +2159,9 @@ const TranscriptMessage = memo(function TranscriptMessage({
 }) {
   const isUser = role === "user";
   const redesign = useRedesign();
+  // The Bots a person's message can tag, each drawn as the design's chip (shared-chat/mention-text.tsx).
+  // Whom the person's words can tag (`BotMentionable`, around the conversation's transcript).
+  const mentionable = useContext(MentionableContext);
   const live = useArrivedLive();
   const [mode] = useState(() => messageMode(live, streaming));
   const writtenAt = useWrittenAt(createdAt, live);
@@ -2274,8 +2293,18 @@ const TranscriptMessage = memo(function TranscriptMessage({
                           <IconBox className="size-3 shrink-0" />
                           {invoked.chip}
                         </span>
-                        {invoked.rest}
+                        {redesign ? (
+                          <MentionText
+                            mentionable={mentionable}
+                            text={invoked.rest}
+                          />
+                        ) : (
+                          invoked.rest
+                        )}
                       </>
+                    ) : redesign ? (
+                      // A tag drawn as the chip it was in the box, as a group draws it.
+                      <MentionText mentionable={mentionable} text={said} />
                     ) : (
                       said
                     )}
@@ -4019,6 +4048,7 @@ export function ChatTranscript({
   refusals = NO_REFUSALS,
   stoppedNotice,
   onCarryOn,
+  onSendUnsent,
   onStopResume,
   onContinueStopped,
   onMakeArtifact,
@@ -5374,6 +5404,7 @@ export function ChatTranscript({
                                   : undefined
                               }
                               onCarryOn={onCarryOn}
+                              onSendUnsent={onSendUnsent}
                               onStopResume={onStopResume}
                               onDismiss={onDismissStopped}
                               reason={stopped}

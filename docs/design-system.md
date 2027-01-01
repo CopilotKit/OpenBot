@@ -39,10 +39,16 @@ exactly as before. This is the one switch between two looks the system allows, a
   [`app/src/skins/types.ts`](../app/src/skins/types.ts)): whether the Bot rail and subthread list
   show, its own chrome above and below the page, its column, its type and shapes, in its
   `variant.css` under `[data-redesign][data-skin="<id>"]`. It opens no live connection of its own:
-  the frame's serves it. A screen has one head: where the skin's own bar names the Bot or the page
-  (`SkinVariant.names`), a conversation's head doesn't name it again and keeps only its tools
-  ([`app/tests/skins-redesign.test.tsx`](../app/tests/skins-redesign.test.tsx) holds each skin to
-  it, in a main chat and a subthread). Today's skin (`skin.css`, its own `Frame`) applies only without the
+  the frame's serves it. A screen has one bar: a skin's bar holds one slot for the page's head
+  tools (`SkinHeadSlot` in
+  [`app/src/components/redesign-shell/head-slot.tsx`](../app/src/components/redesign-shell/head-slot.tsx)),
+  and a page draws its head tools through `InSkinHead`, so they sit in the skin's bar rather than
+  a second row under it. Where the skin's bar names the Bot or the page (`SkinVariant.names`), a
+  conversation's head doesn't name it again. A bar with its own search says so, and the page's
+  isn't drawn beside it. A skin's bars at the foot never cover the page, and a Bot is its one orb
+  (`BotOrb`, in its saved finish) in every skin
+  ([`app/tests/skins-redesign.test.tsx`](../app/tests/skins-redesign.test.tsx) holds every skin
+  to this on Home, a main chat, a subthread and Settings). Today's skin (`skin.css`, its own `Frame`) applies only without the
   switch (`:not([data-redesign])`), and goes with it at 1.5.
 - **A customer's theme still wins.** Its stylesheet comes after the new design's, so the standard
   shadcn variables it sets still restyle everything.

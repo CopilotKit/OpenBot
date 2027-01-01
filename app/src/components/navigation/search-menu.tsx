@@ -33,6 +33,7 @@ import { SearchInput } from "@/components/ui/search-input";
 import { agentListQueryOptions } from "@/lib/agents/queries";
 import { conversationAt } from "@/lib/channels/conversation-at";
 import { opensAsGroup } from "@/lib/channels/kind";
+import { conversationBotNames } from "@/lib/channels/label";
 import { isChannelSearchable } from "@/lib/channels/queries";
 import { useListedBot } from "@/lib/chief-of-staff/coordinator";
 import {
@@ -197,6 +198,8 @@ export function SearchMenuBody({
     listFilters: capabilities?.listFilters === true,
     personalOrder,
     searchWords: capabilities?.conversationSearchWords === true,
+    subthreadList: capabilities?.subthreadList === true,
+    subthreadSearch: capabilities?.subthreadSearch === true,
   };
   const fileSearch = capabilities?.fileSearch === true;
   // Only a server that reads the filters is offered them.
@@ -433,9 +436,20 @@ export function SearchMenuBody({
 
   // A word of one character finds no conversation unless a filter narrows the list.
   const listsConversations = !trimmed || enough || filtered;
+  // A main chat whose Bot is listed above already opens from that Bot's row: listed once.
+  const botListed = new Set((bots.bots ?? []).map((bot) => bot.id));
   const found = (
     listsConversations && !settling ? (conversations.data ?? []) : []
-  ).filter((channel) => listed.ready && listed.showsConversation(channel));
+  ).filter(
+    (channel) =>
+      listed.ready &&
+      listed.showsConversation(channel) &&
+      !(
+        channel.main === true &&
+        botResults.length > 0 &&
+        channel.agentIds.some((id) => botListed.has(id))
+      ),
+  );
   const shownLimit = trimmed || filtered ? limit : RECENT;
   const conversationRows = found.slice(0, shownLimit);
   const moreConversations =
@@ -456,7 +470,11 @@ export function SearchMenuBody({
       const archived = Boolean(channel.archivedAt);
       return {
         id: `conversation-${channel.id}`,
-        label: conversationTitle(channel),
+        // What the sidebar calls it: a main chat "Chat with {Bot}", by the Bot's name as listed now.
+        label: conversationTitle(
+          channel,
+          conversationBotNames(channel, myBots),
+        ),
         detail:
           (archived ? "Archived · " : "") +
           (trimmed ? matchLine(channel, trimmed) : channel.name),

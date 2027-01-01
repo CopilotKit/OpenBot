@@ -399,7 +399,6 @@ test("while the Bot waits on one question the box asks for the answer, and goes 
 
   const box = await view.findByRole("textbox", { name: "Type your answer" });
   expect(composer()?.textContent).toContain("Type your answer…");
-  expect(composer()?.textContent).not.toContain("Ask anything");
   expect(view.queryByRole("textbox", { name: "Message" })).toBeNull();
 
   await user.type(box, "Chicago");
@@ -416,16 +415,15 @@ test("while the Bot waits on one question the box asks for the answer, and goes 
   );
   await view.findByRole("textbox", { name: "Message" });
   expect(view.queryByRole("textbox", { name: "Type your answer" })).toBeNull();
-  // The Bot's turn on the answer ends, and the empty box says "Ask anything" again. The first case
-  // in the file starts the conversation cold, which on a CI runner took longer than a second.
+  // The Bot's turn on the answer ends, and the empty box is a message box again, named as one (its
+  // words are the design's, not under test). The first case in the file starts the conversation
+  // cold, which on a CI runner took longer than a second.
   await view.findByText(WORKING, {}, { timeout: 5_000 });
   finishRun?.();
   await waitFor(() =>
     expect(view.queryByRole("button", { name: "Stop the Bot" })).toBeNull(),
   );
-  await waitFor(() =>
-    expect(composer()?.textContent).toContain("Ask anything"),
-  );
+  await view.findByRole("textbox", { name: "Message" });
   expect(composer()?.textContent).not.toContain("Type your answer…");
   expect(runs).toHaveLength(1);
 });

@@ -116,7 +116,13 @@ function importsOf(file: string, source: string): string[] {
   return found;
 }
 
-const DRAWS_BACK = /backButton[=:]|<PageBackLink\b/;
+/**
+ * A Back drawn: `PageShell`'s `backButton`, `PageBackLink`, or the new design's Back in a
+ * conversation's own head, the button marked `data-phone-back` (lib/phone/edge-back.ts: the
+ * conversation's Back, which a phone's swipe presses). New Subthread draws "Back to {Bot}" that way;
+ * it was found only through an eager import of Bot settings' panel, which went lazy.
+ */
+const DRAWS_BACK = /backButton[=:]|<PageBackLink\b|\sdata-phone-back=/;
 /** Where the Back link is made, not drawn: importing it says nothing about whether a screen draws it. */
 const DEFINES_BACK = join(APP, "components", "layout", "page-shell.tsx");
 

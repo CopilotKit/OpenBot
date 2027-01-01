@@ -310,9 +310,10 @@
   }
   :root[data-redesign] [data-slot="subthread-title"] {
     display: -webkit-box;
-    max-height: 2.58em;
+    max-height: calc(2 * round(up, 1.23em, 1px));
     overflow: hidden;
-    line-height: 1.23;
+    /* Whole pixels: see the Bot's name below. */
+    line-height: round(up, 1.23em, 1px);
     white-space: normal;
     overflow-wrap: anywhere;
     -webkit-box-orient: vertical;
@@ -330,7 +331,12 @@
   :root[data-redesign] [data-slot="main-chat-bot-name"] {
     display: -webkit-box;
     overflow: hidden;
-    line-height: 1.16;
+    /*
+     * A line a whole number of pixels tall. Safari floors a fractional line (1.16 x 15px = 17.4px)
+     * inside a clamped box, so the box came out a fraction shorter than its text and clipped the
+     * name's foot (WebKit bug 261463); Chrome keeps the fraction. Rounded up, both draw it the same.
+     */
+    line-height: round(up, 1.16em, 1px);
     text-align: start;
     white-space: normal;
     text-wrap: balance;
