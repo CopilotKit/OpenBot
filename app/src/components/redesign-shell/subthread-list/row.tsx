@@ -14,6 +14,11 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { mayDeleteConversation } from "@/lib/channels/delete";
 import { countSaid } from "@/lib/channels/unread";
+import { ATTENTION_WORDS } from "@/lib/sidebar-layout/review-waits";
+import {
+  type Attention,
+  inReview,
+} from "@/lib/sidebar-layout/subthread-sections";
 import { ListIcon } from "./icons";
 import { type ListRow, rowFinish } from "./rows";
 
@@ -30,6 +35,18 @@ export type RowActions = {
   remove: (row: ListRow) => void;
   /** Move a pinned row up (-1) or down (1) among the pins shown. */
   shift: (row: ListRow, delta: -1 | 1) => void;
+  /** Dismiss from review and Restore to review, where the server offers them (it serves Inbox). */
+  dismiss?: (row: ListRow) => void;
+  restore?: (row: ListRow) => void;
+};
+
+/** The mark a row draws for what it waits on, as the design's `attention` table draws it. */
+const WAIT_MARK: Record<Attention, (typeof ListIcon)[keyof typeof ListIcon]> = {
+  approval: ListIcon.approvalMark,
+  input: ListIcon.replyMark,
+  error: ListIcon.attentionInfo,
+  offline: ListIcon.attentionInfo,
+  paused: ListIcon.paused,
 };
 
 /** One of a row's options: its menu's item anywhere, a phone sheet's item when held on a phone. */
@@ -39,6 +56,8 @@ export type RowOption = {
     | "open"
     | "pin"
     | "rename"
+    | "dismiss"
+    | "restore"
     | "up"
     | "down"
     | "options"
@@ -90,6 +109,25 @@ export function rowOptions({
       label: "Rename",
       run: () => actions.rename(row),
     },
+    inReview(row) &&
+      actions.dismiss !== undefined && {
+        key: "dismiss",
+        icon: <ListIcon.close />,
+        label: "Dismiss from review",
+        run: () => {
+          actions.dismiss?.(row);
+        },
+      },
+    !inReview(row) &&
+      row.dismissed === true &&
+      actions.restore !== undefined && {
+        key: "restore",
+        icon: <ListIcon.restore />,
+        label: "Restore to review",
+        run: () => {
+          actions.restore?.(row);
+        },
+      },
     group === "pinned" &&
       canMove &&
       index > 0 && {
@@ -181,6 +219,7 @@ export const SubthreadRowView = memo(function SubthreadRowView({
   unread,
   mentions = 0,
   working,
+  status,
   draft,
   botName,
   seed,
@@ -200,6 +239,11 @@ export const SubthreadRowView = memo(function SubthreadRowView({
   /** How many messages @mentioned the person since they last read it, drawn as a count. */
   mentions?: number;
   working: boolean;
+  /**
+   * What the working row is on, said with it ("Waiting on Research", "Waiting on another Bot",
+   * "Running a routine"); "Working" when not given.
+   */
+  status?: string | null;
   draft: boolean;
   /** Its Bot's name, said at Home where every Bot's subthreads are listed together. */
   botName: string | undefined;
@@ -213,14 +257,22 @@ export const SubthreadRowView = memo(function SubthreadRowView({
 }) {
   const [menu, setMenu] = useState(false);
   const pinned = row.pinned;
-  const flag = draft && !pinned && !current && !unread && !mentions;
+  // What it waits on the person for, with what is asked ("Needs a reply", the question): the mark
+  // stands in for the working dots and the draft flag, as the design's does.
+  const waiting = row.wait && !row.dismissed ? row.wait : undefined;
+  const mark = waiting?.attention;
+  const Mark = mark ? WAIT_MARK[mark] : undefined;
+  const flag = draft && !pinned && !current && !unread && !mentions && !mark;
+  const dismissable = inReview(row) && actions.dismiss !== undefined;
   const name = [
     row.title,
     botName ?? "",
     unread ? "Unread" : "",
     mentions ? `${mentions} ${mentions === 1 ? "mention" : "mentions"}` : "",
     pinned ? "Pinned" : "",
-    working ? "Working" : "",
+    mark ? ATTENTION_WORDS[mark] : "",
+    waiting?.lead.title ?? "",
+    working && !mark ? (status ?? "Working") : "",
     flag ? "Draft" : "",
   ]
     .filter(Boolean)
@@ -269,6 +321,7 @@ export const SubthreadRowView = memo(function SubthreadRowView({
         className={unread ? "is-unread" : undefined}
         data-driver={row.driver}
         data-ref={row.id}
+        data-state-key={mark}
         data-topic=""
         onClick={() => actions.open(row)}
         onContextMenu={(event) => {
@@ -282,19 +335,24 @@ export const SubthreadRowView = memo(function SubthreadRowView({
         <span className="topic-title" dir="auto">
           {row.title}
         </span>
-        {working && !flag ? (
-          <span aria-hidden="true" className="working-mark">
+        {working && !flag && !mark ? (
+          <span
+            aria-hidden="true"
+            className="working-mark"
+            title={status ?? "Working"}
+          >
             <span className="typing-dot" />
             <span className="typing-dot" />
             <span className="typing-dot" />
           </span>
         ) : null}
-        {flag || unread || mentions ? (
+        {Mark || flag || unread || mentions ? (
           <span
             aria-hidden="true"
             className="row-flag"
-            title={flag ? "Draft" : undefined}
+            title={mark ? ATTENTION_WORDS[mark] : flag ? "Draft" : undefined}
           >
+            {Mark ? <Mark /> : null}
             {flag ? <ListIcon.draft /> : null}
             {mentions ? (
               <span className="mention-count" data-mentions={mentions}>
@@ -340,16 +398,30 @@ export const SubthreadRowView = memo(function SubthreadRowView({
             ))}
           </DropdownMenuContent>
         </DropdownMenu>
-        <button
-          aria-label={`${pinned ? "Unpin" : "Pin"} ${row.title}`}
-          className="pin-shortcut"
-          data-row-pin=""
-          onClick={() => actions.togglePin(row)}
-          title={pinned ? "Unpin" : "Pin"}
-          type="button"
-        >
-          <ListIcon.pin aria-hidden="true" />
-        </button>
+        {dismissable ? (
+          // In For review the end slot dismisses it, where Pin is on every other row.
+          <button
+            aria-label={`Dismiss ${row.title} from review`}
+            className="chat-dismiss"
+            data-row-dismiss=""
+            onClick={() => actions.dismiss?.(row)}
+            title="Dismiss from review"
+            type="button"
+          >
+            <ListIcon.close aria-hidden="true" />
+          </button>
+        ) : (
+          <button
+            aria-label={`${pinned ? "Unpin" : "Pin"} ${row.title}`}
+            className="pin-shortcut"
+            data-row-pin=""
+            onClick={() => actions.togglePin(row)}
+            title={pinned ? "Unpin" : "Pin"}
+            type="button"
+          >
+            <ListIcon.pin aria-hidden="true" />
+          </button>
+        )}
       </div>
     </div>
   );

@@ -1,6 +1,8 @@
 import { conversationTitle } from "@/lib/channels/label";
 import type { ChannelSummary } from "@/lib/channels/queries";
 import { finishAttributes } from "@/lib/finish";
+import type { TaskListEntry } from "@/lib/api/generated/model";
+import type { RowWait } from "@/lib/sidebar-layout/review-waits";
 import type { SubthreadRow } from "@/lib/sidebar-layout/subthread-sections";
 
 /** A subthread as the list draws it: the rules' row, with the conversation it came from. */
@@ -10,9 +12,38 @@ export type ListRow = SubthreadRow & {
   title: string;
   /** The Bot it belongs to (its first), for its colours and, at Home, its name. */
   botId: string | undefined;
+  /** What it waits on the person for, from their Tasks list (`withWaits`). */
+  wait?: RowWait;
+  /** What of it the person dismissed from review and is still dismissed: Restore to review. */
+  dismissedEntries?: TaskListEntry[];
 };
 
-/** A conversation as a row of the list. For review is empty until the server says what waits. */
+/**
+ * The rows with what each waits on the person for (`waitsByConversation`) and what of each they
+ * dismissed (`dismissedByConversation`): For review's kind, Later, and Dismissed. A row with a new
+ * ask is in For review again whatever was dismissed before it.
+ */
+export function withWaits(
+  rows: readonly ListRow[],
+  waits: ReadonlyMap<string, RowWait>,
+  dismissed: ReadonlyMap<string, TaskListEntry[]>,
+): ListRow[] {
+  if (waits.size === 0 && dismissed.size === 0) return [...rows];
+  return rows.map((row) => {
+    const wait = waits.get(row.id);
+    const gone = dismissed.get(row.id);
+    if (!wait && !gone) return row;
+    return {
+      ...row,
+      ...(wait ? { wait, attention: wait.attention, later: wait.later } : {}),
+      ...(gone ? { dismissedEntries: gone } : {}),
+      // Dismissed only while nothing new waits: a new ask puts it back in For review.
+      dismissed: !wait && Boolean(gone?.length),
+    };
+  });
+}
+
+/** A conversation as a row of the list. What it waits on is added from the Tasks list (`withWaits`). */
 export function listRow(channel: ChannelSummary): ListRow {
   const at = Date.parse(channel.lastMessageAt ?? channel.createdAt);
   return {
