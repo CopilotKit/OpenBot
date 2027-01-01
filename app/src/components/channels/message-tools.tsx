@@ -87,8 +87,8 @@ export const REPLY_BUBBLE = {
  * the new design, the incoming bubble on the left (`REPLY_BUBBLE`), with what belongs to the reply
  * and not to its words (its tools, steps, cards, files) drawn outside it by the caller, as the design
  * places them. Today's design draws the words bare across the column, as before. Words not yet
- * arrived draw no bubble, so a reply about to stream is never an empty pill, and words framed by a
- * card of their own (a task's report) keep that card's layout.
+ * arrived draw no bubble, so a reply about to stream is never an empty pill. A job's report is a
+ * reply like any other in the new design, in the bubble with its tools (job-report.tsx).
  *
  * THE REPLY'S TOOLS (`tools`, its `ReplyToolsRow`), where the design puts them in a conversation: on
  * the bubble's line (the design's `.replyLine`), beside it with a mouse, floating over it on a touch
@@ -364,6 +364,7 @@ export function ReplyToolsRow({
   messageId,
   threadId,
   settled = true,
+  lead,
   children,
 }: {
   copy: string;
@@ -371,6 +372,11 @@ export function ReplyToolsRow({
   /** The thread the reply is in, where there is one: its copy is counted and its menu reports it. */
   threadId: string | undefined;
   settled?: boolean;
+  /**
+   * Before the tools: a job's report's Inspect work, the design's finished source joining the
+   * reply's actions ahead of them (`InspectWork`).
+   */
+  lead?: ReactNode;
   children?: ReactNode;
 }) {
   return (
@@ -384,6 +390,7 @@ export function ReplyToolsRow({
       data-reply-actions=""
       inert={!settled}
     >
+      {lead}
       <ReplyTools copy={words} messageId={messageId} threadId={threadId} />
       {children}
     </div>
