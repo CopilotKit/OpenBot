@@ -14,6 +14,7 @@ import { Composer } from "@/components/channels/composer/composer";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { agentListQueryOptions } from "@/lib/agents/queries";
 import { deploymentKeys } from "@/lib/deployment/queries";
+import { finishAttributes } from "@/lib/finish";
 import { setCurrentOrganization } from "@/lib/organizations/current";
 import { taskListQueryOptions } from "@/lib/tasks/queries";
 import { WatchedQueryClient } from "./watched-query-client";
@@ -165,6 +166,8 @@ function Conversation() {
     <div
       className="bg-background text-foreground"
       data-slot="conversation"
+      // The Bot's saved finish on the whole conversation, as the chat's view sets it.
+      {...finishAttributes("ledger", "gold")}
       style={{ display: "flex", flexDirection: "column", height: "100dvh" }}
     >
       <div

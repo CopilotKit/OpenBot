@@ -291,8 +291,8 @@
 
 /* `.priceBreakdown` and `.moneyLine` (prototype 1880-1883). */
 :root[data-redesign] .org-price {
-  /* The page's body already spaces its parts; the design's 21px is that space. */
-  margin-block: 0;
+  /* 21 above and below, in place of the 24 the page's body puts between its parts. */
+  margin-block: 21px;
   padding: 15px 21px;
   border-radius: var(--radius);
   background: var(--page-pale);
@@ -332,36 +332,12 @@
   margin-bottom: 12px;
 }
 
+/* The note starts at the breakdown's own 21 below, not 24 more. */
+:root[data-redesign] .org-price + .org-estimate-note {
+  margin-top: 0;
+}
+
 /* ---------- Usage ---------- */
-
-/*
- * Usage's steps down on a narrow pane. They come before Usage's own rules below, which are as
- * specific and so win: as things stand these change nothing. Moving them after those rules would
- * make Usage step down as the design does, which would change how the page looks.
- */
-@container org-page (max-width: 540px) {
-  :root[data-redesign] .org-tiny-bar {
-    width: 25%;
-  }
-  :root[data-redesign] .org-usage-top strong {
-    font-size: 20px;
-  }
-  :root[data-redesign] .org-chart-read {
-    margin-top: 13px;
-  }
-}
-
-@container org-page (max-width: 385px) {
-  :root[data-redesign] .org-tiny-bar {
-    width: 19%;
-  }
-  :root[data-redesign] .org-day > span {
-    width: 66%;
-  }
-  :root[data-redesign] .org-usage-top strong {
-    font-size: 18px;
-  }
-}
 
 /* `.usageTop`: the total and its days, and the range beside them. */
 :root[data-redesign] .org-usage-top {
@@ -553,6 +529,35 @@
   margin-block: 6px;
   color: var(--muted-foreground);
   line-height: 1.55;
+}
+
+/* Usage steps down with the pane, after the rules above so it wins (prototype 1931-1934). */
+@container org-page (max-width: 540px) {
+  :root[data-redesign] .org-tiny-bar {
+    width: 25%;
+  }
+  :root[data-redesign] .org-usage-top strong {
+    font-size: 20px;
+  }
+  :root[data-redesign] .org-usage-top [data-slot="segmented-option"] {
+    padding-inline: 7px;
+  }
+  :root[data-redesign] .org-chart-read {
+    margin-top: 13px;
+  }
+}
+
+/* prototype 1947-1949. */
+@container org-page (max-width: 385px) {
+  :root[data-redesign] .org-tiny-bar {
+    width: 19%;
+  }
+  :root[data-redesign] .org-day > span {
+    width: 66%;
+  }
+  :root[data-redesign] .org-usage-top strong {
+    font-size: 18px;
+  }
 }
 
 /* ---------- Billing ---------- */

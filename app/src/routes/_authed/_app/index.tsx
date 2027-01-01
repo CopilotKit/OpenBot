@@ -59,7 +59,7 @@ import {
 } from "@/lib/channels/pending-start";
 import { channelListQueryOptions } from "@/lib/channels/queries";
 import { fallbackBot, useStartChannel } from "@/lib/channels/start";
-import { useListedBot } from "@/lib/chief-of-staff/coordinator";
+import { useListedBot, useListedBots } from "@/lib/chief-of-staff/coordinator";
 import { chiefOfStaffQueryOptions } from "@/lib/chief-of-staff/queries";
 import {
   deploymentCapabilitiesQueryOptions,
@@ -218,6 +218,8 @@ function RouteComponent() {
   const explore = agents?.filter(
     (agent) => isSharedWithYou(agent) && listed.shows(agent.id),
   );
+  // What the box offers with `@` and sends to by default: the same rule.
+  const offered = useListedBots(agents);
   const capabilities = useQuery(deploymentCapabilitiesQueryOptions());
   const attachmentLimits = useAttachmentLimits();
   /*
@@ -266,7 +268,7 @@ function RouteComponent() {
   /** The Bots tagged with `@` in the box, in the new design where a tag starts a subthread. */
   const [tagged, setTagged] = useState<readonly string[]>([]);
   /** The default Bot: who a message with no `@` goes to. */
-  const fallback = fallbackBot(agents);
+  const fallback = fallbackBot(offered);
   /*
    * In the new design, where OpenBot keeps main chats, Home sends into the picked Bot's main chat,
    * and the box says who that is (`useHomeMainChat`). Off, Home is today's.
@@ -680,10 +682,12 @@ function RouteComponent() {
                 // subthread of that Bot's main chat, so it offers every Bot but that one.
                 agents={toAgentOptions(
                   main.on
-                    ? agents?.filter((agent) => agent.id !== main.recipient?.id)
+                    ? offered?.filter(
+                        (agent) => agent.id !== main.recipient?.id,
+                      )
                     : lockedBot
                       ? [lockedBot]
-                      : agents,
+                      : offered,
                 )}
                 lockedAgent={
                   lockedBot && !main.on

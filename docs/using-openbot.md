@@ -585,13 +585,14 @@ send the draft". The Bot shows who drives the subthread now on a card.
 
 ### Copy, quote and find your place in a chat
 
-In the new design, a message's tools show when you point at it or move to it with the keyboard. On a
-phone or a tablet they're always there.
+In the new design, your own messages sit in the Bot's color. A message's tools show when you point
+at it or move to it with the keyboard, the latest answer's too. On a phone or a tablet, tap the
+message to show them; tap somewhere else to hide them.
 
 - **Copy reply**, under a Bot's answer, copies its words. **Copy your message**, beside your own
   message, copies what you wrote. The time beside them shows the whole date when you point at it.
-- **Quote reply** puts the answer in the message box as a quote, with your cursor after it, ready
-  for your answer. It's only there when you can write in the chat: not in a subthread a Bot is
+- **Quote reply** puts the answer's first line in the message box as a quote, with your cursor
+  after it, ready for your answer. It's only there when you can write in the chat: not in a subthread a Bot is
   driving until you take it over.
 - **More reply options** has **Report a problem with this response**.
 - A request a Bot sent to start its work says **sent by** the Bot under it, with the Bot's color.

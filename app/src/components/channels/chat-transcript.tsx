@@ -274,7 +274,15 @@ import { FollowScroll, RESUME_PX, useFollowIntent } from "./follow-intent";
 import { useLandingMessage } from "./landing-message";
 import { LateRenderersContext, LateRenderersWatch } from "./late-renderers";
 import { mendedSends } from "./mended-sends";
-import { DayLabel, OwnMessageTools, ReplyTools } from "./message-tools";
+import {
+  DayLabel,
+  OWN_TOOLS_SHOWN,
+  OwnMessageTools,
+  REPLY_TOOLS_SHOWN,
+  ReplyTools,
+  SENT_BUBBLE,
+  useTapShowsTools,
+} from "./message-tools";
 import {
   firstUnreadAfter,
   newestAnswerStart,
@@ -599,9 +607,15 @@ const NO_DAY_LABELS: ReadonlyMap<string, string> = new Map();
  * The design's `#newUpdate`: a 44px target, transparent, with a 34px disc of the message box's glass
  * inside it (its edge, face, top light and shadow), a 17px arrow, and the inset face under the
  * pointer or the keyboard. In forced colours the disc keeps an edge.
+ *
+ * The glass is the design's tokens: its top light an inset 1px in `glass-light`, its shadow the
+ * message box's (`shadow-draft`). The inset face is `card` in the new design (the text colour at
+ * 3.2% over the page, tokens/src/redesign.ts), kept apart as what the disc turns to when pressed.
  */
-const JUMP_TO_LATEST =
-  "size-11 rounded-full border-0 bg-transparent p-0 text-foreground outline-none hover:bg-transparent before:absolute before:inset-[5px] before:rounded-full before:border before:border-draft-edge before:bg-glass-base before:shadow-[inset_0_1px_var(--glass-light),var(--elevation-draft)] before:content-[''] hover:before:bg-card focus-visible:before:bg-card focus-visible:ring-2 focus-visible:ring-ring forced-colors:before:border-[ButtonText] [&_svg]:relative [&_svg]:size-[17px]";
+const JUMP_DISC =
+  "size-11 rounded-full border-0 bg-transparent p-0 text-foreground outline-none hover:bg-transparent before:absolute before:inset-[5px] before:rounded-full before:border before:border-draft-edge before:bg-glass-base before:shadow-draft before:inset-shadow-2xs before:inset-shadow-glass-light before:content-[''] focus-visible:ring-2 focus-visible:ring-ring forced-colors:before:border-[ButtonText] [&_svg]:relative [&_svg]:size-[17px]";
+const JUMP_DISC_PRESSED = "hover:before:bg-card focus-visible:before:bg-card";
+const JUMP_TO_LATEST = `${JUMP_DISC} ${JUMP_DISC_PRESSED}`;
 
 /*
  * HELD, NOT INERT, AND PER ROW. A read-only row has to stop every press in it, including ones no
@@ -1227,6 +1241,7 @@ function Queued({
    * pictures above the words — because this IS their message, just not yet run.
    */
   const files = parkedTiles(attachments);
+  const redesign = useRedesign();
 
   return (
     <MessageRow align="end">
@@ -1240,8 +1255,22 @@ function Queued({
          * message sent by mistake rather than as a file waiting its turn.
          */}
         {text ? (
-          <Bubble align="end" className="opacity-60" variant="muted">
-            <BubbleContent>
+          // The new design's sent bubble, as a sent message is drawn, faded until it goes.
+          <Bubble
+            align="end"
+            className={cn("opacity-60", redesign && SENT_BUBBLE.wrap)}
+            variant={redesign ? null : "muted"}
+          >
+            <BubbleContent
+              className={
+                redesign
+                  ? cn(
+                      "text-(length:--text-conversation)/(--text-conversation--line-height)",
+                      SENT_BUBBLE.content,
+                    )
+                  : undefined
+              }
+            >
               {/* Shown exactly as typed, for the same reason a sent message is. */}
               <span className="whitespace-pre-wrap">{text}</span>
             </BubbleContent>
@@ -1966,8 +1995,9 @@ function ResponsibilityFiring({
  * It is also what keeps the entrance honest — no remount means no replay of the fade.
  */
 /**
- * Shown when the pointer is over the message, or the keyboard is in it. A screen with no hover (a
- * phone, a tablet) shows it always: there is no pointer to bring it out with.
+ * Today's design: shown when the pointer is over the message, or the keyboard is in it. A screen
+ * with no hover (a phone, a tablet) shows it always: there is no pointer to bring it out with. The
+ * new design's tools show as its own do instead (`REPLY_TOOLS_SHOWN`, message-tools.tsx).
  */
 const ON_HOVER =
   "transition-opacity focus-within:opacity-100 motion-reduce:transition-none [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover/message:opacity-100";
@@ -2004,7 +2034,8 @@ function ReplyActions({
           ? "mt-2 -ms-[5px] flex items-center gap-px"
           : "mt-3 flex items-center gap-2.5",
         !settled && "invisible",
-        !newestReply && ON_HOVER,
+        // The new design: the newest reply's too, and on a touch screen after a tap (message-tools.tsx).
+        redesign ? REPLY_TOOLS_SHOWN : !newestReply && ON_HOVER,
       )}
       data-reply-actions=""
       inert={!settled}
@@ -2035,7 +2066,7 @@ function useWrittenAt(createdAt: string | undefined, live: boolean) {
 /**
  * A message's time, beside its Copy, shown on hover as T3 Code shows one: "2:34 PM" today, the day
  * too before that, the whole date in its tooltip. On hover of its own even under the newest reply,
- * whose Copy always shows, so a conversation is not a column of times.
+ * whose Copy always shows in today's design, so a conversation is not a column of times.
  */
 function WrittenAt({ at, className }: { at: Date; className?: string }) {
   return (
@@ -2193,13 +2224,17 @@ const TranscriptMessage = memo(function TranscriptMessage({
           */}
           <Bubble
             align={align}
-            variant={isUser ? "muted" : "ghost"}
-            className={isUser ? undefined : "w-full"}
+            // The new design's sent bubble draws its own surface, in the Bot's finish (SENT_BUBBLE).
+            variant={isUser ? (redesign ? null : "muted") : "ghost"}
+            className={
+              isUser ? (redesign ? SENT_BUBBLE.wrap : undefined) : "w-full"
+            }
           >
             <BubbleContent
               className={cn(
                 "text-(length:--text-conversation)/(--text-conversation--line-height)",
                 !isUser && "w-full",
+                isUser && redesign && SENT_BUBBLE.content,
               )}
             >
               {isUser ? (
@@ -2292,8 +2327,8 @@ const TranscriptMessage = memo(function TranscriptMessage({
               // As wide as its button and pushed right: the SDK's toolbar fills what it is given.
               className={cn(
                 "mt-1 ml-auto flex w-fit items-center",
-                redesign ? "-me-px gap-2" : "gap-2.5",
-                ON_HOVER,
+                redesign ? cn("-me-px gap-2", OWN_TOOLS_SHOWN) : "gap-2.5",
+                !redesign && ON_HOVER,
               )}
               data-slot="own-message-copy"
             >
@@ -4232,6 +4267,8 @@ export function ChatTranscript({
       ? (retryingWords ?? "Thinking")
       : undefined;
   const viewportRef = useRef<HTMLDivElement | null>(null);
+  // The new design, on a touch screen: a tap on a message shows its tools (message-tools.tsx).
+  useTapShowsTools(viewportRef, redesign);
   // A screen whose header steps aside while reading on a phone is told the scroller (`useConversationReading`).
   const reportScroller = useContext(TranscriptScrollerReport);
   const viewportElement = useCallback(

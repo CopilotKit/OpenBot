@@ -8,8 +8,10 @@ import type { BotRequest } from "../api/generated/model";
 import { queries } from "../queries";
 import { queryClient } from "../query-client";
 import { HISTORY_WORDS } from "../shared-copy/inbox-words";
+import { useListedConversation } from "../use-listed-bots";
 import { useLoad } from "../use-load";
 import {
+  fromChecks,
   type InboxEntry,
   type InboxTarget,
   requestFor,
@@ -42,8 +44,11 @@ export function useInbox({
   served,
   requestsOn,
   target,
+  redesign,
 }: {
   signedIn: boolean;
+  /** The new design is on: what the coordinator's Bot found is from the checks across Bots. */
+  redesign: boolean;
   /** The server serves Inbox (`inbox` on getDeployment): its dismissal, restore and history. */
   served: boolean;
   /** The server serves requests (`requests`): Later and Bring back. */
@@ -112,9 +117,14 @@ export function useInbox({
   const [gone, setGone] = useState<ReadonlySet<string>>(new Set());
   const [dismissal, setDismissal] = useState<Dismissal | null>(null);
   const [error, setError] = useState("");
+  // Who each entry is from, by the one rule every list reads: the checks across Bots, never the coordinator's Bot.
+  const { from } = useListedConversation(redesign, signedIn);
   const shown = useMemo(
-    () => entries.filter((entry) => !gone.has(entry.id)),
-    [entries, gone],
+    () =>
+      entries
+        .filter((entry) => !gone.has(entry.id))
+        .map((entry) => fromChecks(entry, from)),
+    [entries, gone, from],
   );
 
   // A linked row: read page after page until it is found or the list ends, never giving up on page one.
