@@ -2428,6 +2428,12 @@ const OWN_TOOLS: Record<string, OwnTool> = {
     done: "Told a task more",
   },
   [STOP_TOOL]: { running: "Stopping a task", done: "Stopped a task" },
+  // The tasks this conversation handed out that are still open, read before the Bot decides whether a
+  // message is new work or more for one of them (`openbot_read_open_jobs`, offered while any is open).
+  openbot_read_open_jobs: {
+    running: "Checking open tasks",
+    done: "Checked open tasks",
+  },
   [REACT_TOOL]: { running: "Reacting", done: "Reacted" },
   [LINK_TOOL]: {
     running: "Finding the task thread",

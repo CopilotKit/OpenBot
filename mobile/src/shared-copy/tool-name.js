@@ -8152,6 +8152,10 @@ var OWN_TOOLS = {
     done: "Told a task more"
   },
   [STOP_TOOL]: { running: "Stopping a task", done: "Stopped a task" },
+  openbot_read_open_jobs: {
+    running: "Checking open tasks",
+    done: "Checked open tasks"
+  },
   [REACT_TOOL]: { running: "Reacting", done: "Reacted" },
   [LINK_TOOL]: {
     running: "Finding the task thread",
