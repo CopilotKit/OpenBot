@@ -77,8 +77,11 @@ export function FindingSource({ item }: { item: CheckInItem }) {
               <DialogTitle>{`${app} preview`}</DialogTitle>
             </DialogHeader>
             <article className="finding-source-preview">
-              <h3>{where}</h3>
-              <p>{item.excerpt}</p>
+              <h3 className="mb-2 font-medium">{where}</h3>
+              {/* The excerpt keeps its own lines, as it read where the Bot found it. */}
+              <p className="whitespace-pre-wrap text-muted-foreground">
+                {item.excerpt}
+              </p>
             </article>
             <DialogFooter>
               <DialogClose render={<Button type="button" variant="ghost" />}>
