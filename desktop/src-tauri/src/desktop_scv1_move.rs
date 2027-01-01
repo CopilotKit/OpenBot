@@ -2445,7 +2445,7 @@ The move from what `scv1_export_session` opened (`session`), once native's selec
 (`restored`). Every way it fails takes down what the session started (`stop`, off the async worker),
 and so leaves nothing of scv1 running untracked. Nothing of scv1 is removed for a failure.
 */
-async fn move_from_session<S: Send + 'static, T: Send + 'static>(
+pub(crate) async fn move_from_session<S: Send + 'static, T: Send + 'static>(
     scv1: &Path,
     session: Result<S, Problem>,
     restored: Result<(), Problem>,
@@ -2654,17 +2654,7 @@ async fn scv1_ready(
             rows: true,
             start_failed_containers: None,
         };
-        upgrade::recover(&target, &mut steps)?;
-        if upgrade::due(&target, &upgrade::own()).is_none() {
-            return Ok(());
-        }
-        match upgrade::run(&target, &mut steps) {
-            upgrade::Ran::Moved => Ok(()),
-            upgrade::Ran::Short(problem) | upgrade::Ran::Unhealthy { problem, .. } => Err(problem),
-            upgrade::Ran::Kept { failed, .. }
-            | upgrade::Ran::Back { failed, .. }
-            | upgrade::Ran::Stuck { failed, .. } => Err(failed),
-        }
+        scv1_at_release(&target, &upgrade::own(), &mut steps)
     })
     .await
     .map_err(|error| Problem::from(error.to_string()))??;
@@ -2696,6 +2686,26 @@ async fn scv1_ready(
     .await
     .map_err(|error| Problem::from(error.to_string()))??;
     Ok(address)
+}
+
+/// scv1 in `root` at this app's release, `own`: an update cut part way put back first, then
+/// updated when it is due (`scv1_ready`).
+pub(crate) fn scv1_at_release(
+    root: &Path,
+    own: &upgrade::Own,
+    steps: &mut dyn upgrade::Steps,
+) -> Result<(), Problem> {
+    upgrade::recover(root, steps)?;
+    if upgrade::due(root, own).is_none() {
+        return Ok(());
+    }
+    match upgrade::run(root, steps) {
+        upgrade::Ran::Moved => Ok(()),
+        upgrade::Ran::Short(problem) | upgrade::Ran::Unhealthy { problem, .. } => Err(problem),
+        upgrade::Ran::Kept { failed, .. }
+        | upgrade::Ran::Back { failed, .. }
+        | upgrade::Ran::Stuck { failed, .. } => Err(failed),
+    }
 }
 
 /**
