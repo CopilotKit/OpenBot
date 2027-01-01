@@ -21,6 +21,7 @@ import {
 } from "@/lib/embed/session";
 import { inBackground } from "@/lib/in-background";
 import { clearOnboardingAttempts } from "@/lib/onboarding/attempt";
+import { forgetThePage } from "@/lib/page-memory";
 import { forgetPersistedReads } from "@/lib/persisted-reads";
 import { forgetThisBrowser } from "@/lib/web-push/mutations";
 import { clearSkin } from "@/skins/store";
@@ -229,6 +230,12 @@ export function signOutMutationOptions(queryClient: QueryClient) {
       forgetTranscripts();
       // And each conversation's agent, kept so it could pick its thread up where it left off.
       forgetAgents();
+      /*
+       * And everything else the page keeps in memory for them, as a reload forgets it
+       * (`keptByThePage`): a first message's kept try with its words and run, a start that failed,
+       * queued and outgoing messages. The next person signed in on this tab never reads or sends any of it.
+       */
+      forgetThePage();
       queryClient.removeQueries({ queryKey: authKeys.all });
     },
   });
