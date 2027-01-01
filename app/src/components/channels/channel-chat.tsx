@@ -54,6 +54,7 @@ import {
   keepUnsent,
   putBackFirstMessage,
   putBackUnsent,
+  putInBox,
 } from "@/components/channels/composer/kept-first-message";
 import { sendBoxAgain } from "@/components/channels/composer/send-again";
 import { ModelPicker } from "@/components/channels/composer/model-picker";
@@ -399,6 +400,18 @@ const STOP_FAILED = "Couldn't stop the Bot. Try again.";
 
 /** What a turn that never left the browser says, with the person's words back in the box. */
 const NOT_SENT = "Your message wasn't sent. Try again.";
+
+/**
+ * NO SEND FAILS WITHOUT A WORD. A failure already said on screen (the notice under the transcript, a
+ * toast, the answer's own error) is marked here where it is thrown, so the one place that says every
+ * other failure of a send (`sayUnsaid`) says it once and never twice. Found on staging: a send whose
+ * first step failed left the message in the box with nothing said.
+ */
+const saidOnScreen = new WeakSet<object>();
+function markSaid<T>(error: T): T {
+  if (typeof error === "object" && error !== null) saidOnScreen.add(error);
+  return error;
+}
 
 /**
  * The longest a message drawn as sent waits for its conversation to join its thread before it is
@@ -3249,7 +3262,7 @@ export function ChannelChat({
         if (agentRef.current.isRunning) throw new StillWorkingError();
         turnFailure.current = NOT_SENT;
         setRunError({ message: NOT_SENT });
-        throw new Error(NOT_SENT);
+        throw markSaid(new Error(NOT_SENT));
       }
     }
     // Sent while a long history is still on its way (`pull`): the turn shows rather than waiting
@@ -3993,7 +4006,8 @@ export function ChannelChat({
        * from the box once and takes this copy of the message off the screen (`sendUnsentAgain`).
        */
       if (!began) setUnsentTurn(turnMessage.id);
-      throw new Error(turnFailure.current);
+      // Said already: `runError` was set by the same `fail` that set `turnFailure`.
+      throw markSaid(new Error(turnFailure.current));
     }
     return target.messages
       .filter(
@@ -4155,6 +4169,31 @@ export function ChannelChat({
     }
     setUnsentTurn(null);
   };
+
+  /**
+   * SAY A SEND THAT FAILED, UNLESS IT WAS SAID ALREADY (`saidOnScreen`): the message wasn't sent, with
+   * Try again, as Claude and ChatGPT say a message that failed and keep it to send again. Every step
+   * of a send comes through here: the run, the join, the files, and anything that throws on the way.
+   * A message queued behind a turn (`StillWorkingError`) is not a failure: the queue keeps it and
+   * draws it. `noBox`: the words came from no box (a starter, a button a Bot drew, a conversation's
+   * first message), so they go in this conversation's box, as a typed send's go back to it
+   * (composer.tsx), and Try again sends them from there.
+   */
+  const sayUnsaid = (
+    error: unknown,
+    {
+      noBox,
+    }: { noBox?: { text: string; attachments?: readonly Attachment[] } } = {},
+  ) => {
+    if (error instanceof StillWorkingError && !noBox) return;
+    if (noBox && putInBox(channel.id, noBox.text, noBox.attachments))
+      setComposerOpenings((count) => count + 1);
+    if (typeof error === "object" && error !== null && saidOnScreen.has(error))
+      return;
+    setRunError({ message: NOT_SENT });
+  };
+  const sayUnsaidRef = useRef(sayUnsaid);
+  sayUnsaidRef.current = sayUnsaid;
 
   /**
    * Send a message that was refused before it ran again, as itself: the same id, words, skill and
@@ -4563,11 +4602,16 @@ export function ChannelChat({
     if (!asked || stopIfReadOnly()) return;
     const sent = answerMessage(asked, text);
     const idle = turnsRef.current === 0 && !agentRef.current.isRunning;
-    const continueHere = await answer.mutateAsync({
-      id: asked.id,
-      response: text,
-      inConversation: idle,
-    });
+    const continueHere = await answer
+      .mutateAsync({
+        id: asked.id,
+        response: text,
+        inConversation: idle,
+      })
+      .catch((error: unknown) => {
+        // Said by the answer's own error, under the box (`answer.error`).
+        throw markSaid(error);
+      });
     if (continueHere) {
       await say(text, [], sent);
       return;
@@ -4696,17 +4740,19 @@ export function ChannelChat({
   /**
    * Component buttons speak as user turns without forcing every transcript card to re-render.
    *
-   * The rejection is swallowed HERE rather than left to the void, and that is not a style choice:
-   * `say` throws on a failed turn now (see `turnFailure`), and a voided promise with nothing on the
-   * end of it is an unhandled rejection — in this repository's test runner, a failure attributed to
-   * whichever test happened to be running when it surfaced. There is nothing to restore for this
-   * caller either way: the words came from a button inside a rendered card, not from a box somebody
-   * is still holding, and the failed turn is already reported by `runError` under the transcript.
+   * The rejection is caught HERE rather than left to the void: `say` throws on a failed turn (see
+   * `turnFailure`), and a voided promise with nothing on the end of it is an unhandled rejection. It
+   * is said, never dropped (`sayUnsaid`): the words came from a button inside a rendered card, not
+   * from a box, so they go in the conversation's box, and Try again sends them from there.
    */
   const askFromComponent = useCallback((text: string) => {
     // A button a Bot drew: Bots can't run until a card is added, and the dialog says why.
     if (stopIfNeedsCard()) return;
-    void sayRef.current(text).catch(() => undefined);
+    void sayRef
+      .current(text)
+      .catch((error: unknown) =>
+        sayUnsaidRef.current(error, { noBox: { text } }),
+      );
   }, []);
 
   /**
@@ -4737,10 +4783,9 @@ export function ChannelChat({
     if (!pending) return;
     seedRef.current = null;
 
-    // Swallowed for the reason `askFromComponent` above records: `say` throws on a failed turn, and
-    // the seed has no box to go back into — it was typed on a screen that has already navigated
-    // away. The transcript keeps the seeded message and the notice under it says what happened.
-    // A `/` skill is still at the start of its words, where the server finds it.
+    // Caught for the reason `askFromComponent` above records, and said, never dropped: the seed was
+    // typed on a screen that has already navigated away, so its words go in this conversation's box,
+    // for Try again. A `/` skill is still at the start of its words, where the server finds it.
     void sayRef
       .current(
         pending.text,
@@ -4748,7 +4793,11 @@ export function ChannelChat({
         pending.started ? pending.seed : undefined,
         pending.firstTaskRun,
       )
-      .catch(() => undefined);
+      .catch((error: unknown) =>
+        sayUnsaidRef.current(error, {
+          noBox: { text: pending.text, attachments: pending.attachments },
+        }),
+      );
 
     // Keep `seed` in state; transcriptMessages gives it up once the agent holds a user turn.
   }, []);
@@ -5182,8 +5231,12 @@ export function ChannelChat({
                   }
                   onSelect={async (text) => {
                     await runModel.beforeSend();
-                    // The transcript already reports a failed turn through runError.
-                    await sayRef.current(text).catch(() => undefined);
+                    // A starter has no box of its own: said, and its words go in the conversation's box.
+                    await sayRef
+                      .current(text)
+                      .catch((error: unknown) =>
+                        sayUnsaidRef.current(error, { noBox: { text } }),
+                      );
                   }}
                 />
               ) : undefined
@@ -5355,22 +5408,35 @@ export function ChannelChat({
               </>
             }
             onSubmit={async (draft) => {
-              await runModel.beforeSend();
-              // `draft.agentId` carries the @mentioned coworker, but nothing routes on it yet: this
-              // channel is pinned to one `runtimeAgentId` for the life of its thread, so honouring a
-              // per-message mention is a change to that binding, not to the composer.
-              //
-              // An answer is words only: a draft carrying files or a `/` skill is sent as a turn. The
-              // skill stays at the start of the words as `/<command>`, where the server finds it and
-              // gives the Bot its instructions (the server).
-              const asked = acceptsAnswer(draft)
-                ? await waitingQuestion()
-                : undefined;
-              if (asked) {
-                await answerTo(draft.text, asked);
-                return;
+              try {
+                // Said already, by the model picker's own notice.
+                await runModel.beforeSend().catch((error: unknown) => {
+                  throw markSaid(error);
+                });
+                // `draft.agentId` carries the @mentioned coworker, but nothing routes on it yet: this
+                // channel is pinned to one `runtimeAgentId` for the life of its thread, so honouring a
+                // per-message mention is a change to that binding, not to the composer.
+                //
+                // An answer is words only: a draft carrying files or a `/` skill is sent as a turn. The
+                // skill stays at the start of the words as `/<command>`, where the server finds it and
+                // gives the Bot its instructions (the server).
+                const asked = acceptsAnswer(draft)
+                  ? await waitingQuestion()
+                  : undefined;
+                if (asked) {
+                  await answerTo(draft.text, asked);
+                  return;
+                }
+                await say(draft.text, draft.attachments);
+              } catch (error) {
+                // Every step of a send that fails says so, once (`sayUnsaid`), and the words go back
+                // in the box (composer.tsx), for Try again.
+                sayUnsaid(error);
+                throw error;
+              } finally {
+                // Try again's id is for this one send, whichever way it went.
+                sendAgainAs.current = null;
               }
-              await say(draft.text, draft.attachments);
             }}
             /**
              * Stop through the core so the abort signal reaches frontend tools; `say` repairs any
