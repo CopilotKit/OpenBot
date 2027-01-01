@@ -2051,16 +2051,23 @@ page too, with **Leave organization**. **Teams** and, for an admin, **Admin sett
 
 **Billing** shows where the organization stands on its plan. On the free trial it shows how many of
 your free Bot runs you've used, how many are left, and **View usage**. An owner or an admin then has
-the plan's one action (**Add a card** while Bots wait for one, **Keep plan** for a canceled plan, or
-**Cancel plan**), **Estimate your bill** (**Price breakdown** once the plan has started), and
-**Payment**: the card, the billing address while it's missing, and **Invoices**. Adding or changing
-the card happens on the payment company's own page. A member sees who manages the plan, and **Ask an
-admin** while their runs wait for a card.
+the plan's one action (**Set up billing** on the free trial, **Add a card** while Bots wait for one,
+**Keep plan** for a canceled plan, or **Cancel plan**), what a seat costs, **Estimate your bill**
+(**Price breakdown** once the plan has started), and **Payment**: the card, **Billing details**, and
+**Invoices**. **Billing details** opens the payment company's page, where you change your billing
+address and the email your invoices go to. While the address is missing it says so, with **Add
+address**; nothing stops in the meantime. Adding or changing the card happens on the payment
+company's own page too. A member sees who manages the plan, and **Ask an admin** while their runs wait
+for a card.
 
-**Estimate your bill** shows what your plan costs each month as OpenBot prices it today: your seats
-(every member and every open invitation is one), what they cost a month, and what one more seat
-adds, in US dollars before tax. Looking at it changes nothing. Where there's no price to show, Billing
-offers **See pricing** instead.
+**Estimate your bill** shows what your plan costs each month, in US dollars before tax. Every member
+and every open invitation is a seat. Type a number into **Seats** to see what that many would cost:
+each seat costs the price of its band (the first few seats at one price, the next ones at another),
+and the breakdown lists each band's seats, what one more seat would add, and the monthly total. **All
+seat rates** lists every band. Past the last listed seat you pay for that many until you agree a
+price with sales. On the free trial, **Set up billing** opens the same payment page as **Add a card**,
+and **Back to billing** goes back. Trying numbers changes nothing. Where there's no price to show,
+Billing offers **See pricing** instead.
 
 You can also ask your Bot, as an owner or an admin, "What does our plan cost?" or "What would one
 more seat add?". It shows the same three numbers as Estimate your bill, with a link to open it. It
