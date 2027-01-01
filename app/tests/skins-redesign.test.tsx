@@ -236,6 +236,17 @@ describe.skipIf(!asked)("skins in the new design", () => {
                 expect(
                   await page.locator(".shell-rails-toggle:visible").count(),
                 ).toBe(variant?.rails === "hidden" ? 0 : 1);
+                // A skin with its own bar keeps the toggle in that bar's row, never in a page's
+                // head below it (OpenDots' bar is 64px).
+                if (variant?.Top && variant.rails !== "hidden") {
+                  const box = await page
+                    .locator(".shell-rails-toggle:visible")
+                    .first()
+                    .boundingBox();
+                  expect(
+                    (box?.y ?? 999) + (box?.height ?? 0),
+                  ).toBeLessThanOrEqual(64);
+                }
               }
 
               // A skin drawn in a phone's column keeps to it on a wide screen.
@@ -318,6 +329,17 @@ describe.skipIf(!asked)("skins in the new design", () => {
           expect((await row.getByRole("combobox").textContent())?.trim()).toBe(
             SKINS[id].name,
           );
+          // A skin that carries the page's title in its own bar carries the one shown, never the
+          // wide title and the phone's run together (OpenDuet once read "GeneralSettings").
+          if (id === "openduet")
+            expect(
+              (
+                await page
+                  .locator(".shell-main > header p")
+                  .first()
+                  .textContent()
+              )?.trim(),
+            ).toBe("General");
           await save(page, `skins-${id}-picker`);
         } finally {
           await page.close();
