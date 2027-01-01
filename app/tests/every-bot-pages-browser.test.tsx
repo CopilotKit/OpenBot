@@ -202,7 +202,11 @@ async function picture(page: Page, name: string) {
   await page.evaluate(() => document.fonts.ready);
   await still(page);
   mkdirSync(shots, { recursive: true });
-  await page.screenshot({ path: join(shots, `${name}.png`), fullPage: true });
+  await page.screenshot({ path: join(shots, `${name}.png`) });
+  // The page scrolls inside the frame, so By Bot gets a picture of its own.
+  await page.locator("#by-bot").scrollIntoViewIfNeeded();
+  await still(page);
+  await page.screenshot({ path: join(shots, `${name}-by-bot.png`) });
 }
 
 /** The Back a person sees (a desktop's and a phone's are separate links). */
@@ -257,12 +261,19 @@ async function broken(page: Page) {
     sideways: document.documentElement.scrollWidth > innerWidth,
     cut: [...document.querySelectorAll("button, a")]
       .filter((control) => {
+        // Not what a person sees: a shut panel's controls, inert and clipped to nothing.
+        if (control.closest("[inert]")) return false;
         const rect = control.getBoundingClientRect();
         return (
           rect.width > 0 && (rect.left < -0.5 || rect.right > innerWidth + 0.5)
         );
       })
-      .map((control) => control.textContent?.trim() || control.tagName),
+      .map(
+        (control) =>
+          control.textContent?.trim() ||
+          control.getAttribute("aria-label") ||
+          `${control.tagName}.${control.className}`,
+      ),
   }));
 }
 
