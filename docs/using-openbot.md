@@ -1675,7 +1675,10 @@ It asks before each of these:
   connector's page.
 - **Take Notion off a team?**, when you press **Save** in a connector's **Teams** dialog after
   unticking a team. **Back** returns to the teams as you ticked them. A save that only adds teams
-  takes nothing and asks nothing.
+  takes nothing and asks nothing, except the first:
+- **Give Notion to a team?**, when you press **Save** after ticking the first teams of a connector
+  no team had. Every Bot owner could give it before; after, only those teams' people can, so it
+  comes off the Bots of owners in none of them. Taking the teams off again doesn't give it back.
 - **Delete team**, on a team's page.
 - **Stop giving Notion to every Bot?**, when you turn off **Every Bot** on a connector's page. It
   comes off every Bot that switch gave it to, an admin's included, as no owner gave it; a Bot given
@@ -1696,7 +1699,8 @@ In the team edition an admin can let the people in chosen teams do more without 
 
 - **A connector:** open Admin → **Connectors**, choose the connector, and press **Teams**. Tick each
   team whose people can give it to Bots they own, and press **Save**. Nobody else's Bot can use it
-  unless an admin gives it. Unticking a team asks first and says how many Bots lose it (above).
+  unless an admin gives it. Unticking a team, or ticking the first ones, asks first and says how
+  many Bots lose it (above).
 - **A skill:** open Admin → **Skills**, choose the skill, and under **Manage** press **Teams**. Tick
   each team whose people can put it on Bots they own, and press **Save**. Unticking a team closes it
   to them, and takes it off each Bot whose owner put it there through that team and is in no team
