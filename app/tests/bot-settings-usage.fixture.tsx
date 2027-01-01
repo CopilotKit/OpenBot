@@ -33,7 +33,9 @@ async function answer(
       entries: page.entries.filter(
         (entry) =>
           kind === "all" ||
-          (kind === "changes" ? entry.kind === "change" : entry.kind !== "change"),
+          (kind === "changes"
+            ? entry.kind === "change"
+            : entry.kind !== "change"),
       ),
     });
   }
