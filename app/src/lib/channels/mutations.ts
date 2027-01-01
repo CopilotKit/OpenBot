@@ -86,16 +86,24 @@ export function createChannelMutationOptions(queryClient: QueryClient) {
     mutationFn: async (
       variables:
         | string[]
-        | { agentIds: string[]; run?: CreateConversationRequestRun },
+        | {
+            agentIds: string[];
+            run?: CreateConversationRequestRun;
+            /**
+             * The write's own key, where a try again must get the conversation the first try made
+             * (a first message's, `startTry`); else one for this press.
+             */
+            key?: string;
+          },
     ): Promise<AgentChannel & { firstRun?: FirstRunStart }> => {
       // With its first run, when the start flow built one to go with it (`lib/copilot/first-run.ts`).
-      const { agentIds, run } = Array.isArray(variables)
-        ? { agentIds: variables, run: undefined }
+      const { agentIds, run, key } = Array.isArray(variables)
+        ? { agentIds: variables, run: undefined, key: undefined }
         : variables;
       const made = await createConversation(
         organizationId(),
         { botIds: agentIds, ...(run ? { run } : {}) },
-        once(),
+        key ? { "Idempotency-Key": key } : once(),
         { fallback: "Couldn't start a conversation." },
       );
       const channel = channelOf(made.conversation);

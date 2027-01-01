@@ -8,11 +8,12 @@ import type { AppsLossPreview } from "@/lib/enterprise/queries";
 import { loadFailure } from "@/lib/load-failure";
 
 /**
- * WHO LOSES A CONNECTOR, SAID BEFORE IT IS TAKEN. Every change that narrows who may give a connector
- * takes it off the Bots whose owners can no longer give it, and nothing comes back when it widens
- * again: locking connectors down, keeping one to admins, taking teams off one, deleting a team. So
- * each of them asks first, and its dialog says how many Bots lose which connectors here, the same way
- * in every place: one count, one sentence, one mechanism.
+ * WHO LOSES A CONNECTOR OR A SKILL, SAID BEFORE IT IS TAKEN. Every change that narrows who may give a
+ * connector takes it off the Bots whose owners can no longer give it, and nothing comes back when it
+ * widens again: locking connectors down, keeping one to admins, taking teams off one, deleting a team.
+ * Taking teams off a skill, or deleting a team that holds one, does the same for the skill. So each of
+ * them asks first, and its dialog says how many Bots lose which connectors and skills here, the same
+ * way in every place: one count, one sentence, one mechanism.
  *
  * The confirm button waits for the count (`waiting`): it never confirms on a count that isn't there
  * yet. If the count can't be loaded, the dialog says so and that Bots still lose access, and lets the
@@ -79,9 +80,15 @@ export function BotsLoseAccess({
   loss,
   notBack,
   why = "their owners can no longer give",
+  failedNoun = "connectors",
 }: {
   loss: BotsLoseAccessState;
   notBack?: string;
+  /**
+   * What Bots still lose when the count couldn't be loaded, and so can't name it: connectors, by
+   * default; a skill's teams say skills, a deleted team what it holds.
+   */
+  failedNoun?: string;
   /**
    * Why they lose them, after "connectors": their owners can no longer give them, by default. A
    * change no owner's rule decides says its own (Every Bot turned off, a server made one person's).
@@ -89,6 +96,15 @@ export function BotsLoseAccess({
   why?: string;
 }) {
   const { offers, preview, takesAway } = loss;
+  const skills = preview.data?.skills ?? [];
+  const apps = preview.data?.apps ?? [];
+  // What is lost, by what the count names: connectors, skills, or both (a team deleted).
+  const lost =
+    skills.length === 0
+      ? "connectors"
+      : apps.length === 0
+        ? "skills"
+        : "connectors and skills";
   return (
     <>
       {offers === true && preview.isError ? (
@@ -97,12 +113,12 @@ export function BotsLoseAccess({
             preview.error,
             "Couldn't load which Bots would lose access.",
           )}{" "}
-          Bots still lose connectors {why}.
+          Bots still lose {failedNoun} {why}.
         </p>
       ) : offers === true && preview.data && preview.data.bots > 0 ? (
         <p className="text-sm">
-          {botsLose(preview.data.bots)} access to connectors {why}:{" "}
-          {connectorsWithCounts(preview.data.apps)}.
+          {botsLose(preview.data.bots)} access to {lost} {why}:{" "}
+          {connectorsWithCounts([...apps, ...skills])}.
         </p>
       ) : null}
       {takesAway && notBack ? (

@@ -92,6 +92,7 @@ import {
   toDraft,
 } from "./draft";
 import { CONTROLS_ROW, MESSAGE_BOX_FRAME } from "./frame";
+import { type PutBack, recordPutBack, sentUnderOf } from "./kept-first-message";
 import { keepLinesAsTyped } from "./line-breaks";
 import {
   attachesPaste,
@@ -118,6 +119,7 @@ import {
   wasHandedOn,
   writeSavedDraft,
 } from "./saved-draft";
+import { listenForSendAgain } from "./send-again";
 import { type AgentOption, buildTriggers } from "./triggers";
 import { useUnansweredPress } from "./unanswered-press";
 import { useDictation } from "./use-dictation";
@@ -389,6 +391,11 @@ export type ComposerProps = {
    * poster, the start placeholder and a group conversation.
    */
   channelId?: string;
+  /**
+   * The conversation whose Try again presses this box's Send (`sendBoxAgain`), for a box that has no
+   * `channelId` because it takes no files: a group's. Defaults to `channelId`.
+   */
+  sendAgainKey?: string;
   /**
    * For a screen whose conversation is created by its first message: `/channel/new` and the home
    * screen. Picked, pasted and dropped files are held in this tab and shown on the strip exactly as
@@ -691,6 +698,7 @@ function MessageBox({
   pending = false,
   autoFocus = false,
   channelId,
+  sendAgainKey = channelId,
   holdsFilesUntilSent = false,
   startsConversation: startsConversationAsked = false,
   dropArea,
@@ -1517,6 +1525,14 @@ function MessageBox({
   /** Where what was typed during a Send that makes a conversation was kept, until that Send is over. */
   const wroteFollowUp = useRef<string | undefined>(undefined);
   const followUpHeld = useRef(0);
+  /**
+   * A failed Send's words and files, put back in the box (`submitDraft`) under the id the message
+   * went under: recorded with the draft they are saved in, so a next page can take them out again if
+   * the server had the message after all (`recordPutBack`, kept-first-message.ts).
+   */
+  const putBackPending = useRef<Omit<PutBack, "whole" | "between"> | null>(
+    null,
+  );
   // biome-ignore lint/correctness/useExhaustiveDependencies: `draftRestored` is the trigger to save once the saved files are back.
   useEffect(() => {
     if (!savedKey) {
@@ -1591,6 +1607,16 @@ function MessageBox({
         : held.length,
       savedAt: Date.now(),
     });
+    // The first save after a failed Send put its words back: the box as the put-back left it.
+    const putBack = putBackPending.current;
+    if (putBack && !isSubmitting) {
+      putBackPending.current = null;
+      recordPutBack(savedKey, {
+        ...putBack,
+        between: " ",
+        whole: segmentsToPlainText(value),
+      });
+    }
     const before = savedHeld.current;
     if (
       holdsFilesUntilSent &&
@@ -2357,6 +2383,25 @@ function MessageBox({
          */
         for (const id of refusedHeldAttachments(error)) removeAttachment(id);
         /*
+         * RECORDED UNDER THE MESSAGE'S ID, WHEN IT GOT ONE (`sentUnderOf`). A page going away sees its
+         * Send fail though the server may have the message; the next page takes these words out of
+         * the box again if the thread has it, and the box is as this left it (`takeBackDelivered`).
+         */
+        const sentAs = sentUnderOf(error);
+        const refused = new Set(refusedHeldAttachments(error));
+        putBackPending.current = sentAs
+          ? {
+              id: sentAs,
+              words: segmentsToPlainText(segments),
+              files: submitted.attachments.flatMap((attachment) => {
+                const rowId = stagedRowId(attachment);
+                return rowId === undefined || refused.has(attachment.id)
+                  ? []
+                  : [rowId];
+              }),
+            }
+          : null;
+        /*
          * THE WORDS COME BACK IN FRONT OF WHATEVER ARRIVED WHILE THE SEND WAS OUT, NOT OVER IT.
          *
          * The editor is never disabled mid-turn, and that is deliberate — it is how a correction
@@ -2434,6 +2479,22 @@ function MessageBox({
     sendDictatedDraft.current = false;
     void submitDraft(value);
   }, [value, submitDraft]);
+
+  /*
+   * TRY AGAIN ON A MESSAGE THAT WASN'T SENT presses this box's Send (`sendBoxAgain`): its words are
+   * back in the box, and they go from here once, as a Send pressed by hand would send them.
+   */
+  const sendAgainRef = useRef<() => boolean>(() => false);
+  sendAgainRef.current = () => {
+    if (disabled || (isSegmentsEmpty(value) && staged.length === 0))
+      return false;
+    void submitDraft(value);
+    return true;
+  };
+  useEffect(() => {
+    if (sendAgainKey === undefined) return;
+    return listenForSendAgain(sendAgainKey, () => sendAgainRef.current());
+  }, [sendAgainKey]);
 
   /**
    * SEND WHILE LIVE DICTATION LISTENS STOPS IT AND SENDS, IN ONE PRESS.

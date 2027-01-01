@@ -112,6 +112,8 @@ function draw(
     email: "maya@example.test",
     role: "user",
   });
+  // The organization has Learning: the server said so (`learning` on the deployment).
+  client.setQueryData(learningKeys.offered, true);
   if (written) {
     client.setQueryData(
       skillKeys.list(),

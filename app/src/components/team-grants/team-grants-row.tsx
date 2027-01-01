@@ -26,7 +26,10 @@ import {
   ItemTitle,
 } from "@/components/ui/item";
 import { Separator } from "@/components/ui/separator";
-import { useOffersAppsNarrowingPreview } from "@/lib/deployment/queries";
+import {
+  useOffersAppsNarrowingPreview,
+  useOffersSkillsNarrowingPreview,
+} from "@/lib/deployment/queries";
 import {
   type AppsNarrowingChange,
   appsNarrowingPreviewQueryOptions,
@@ -55,7 +58,8 @@ import { queryClient } from "@/query-client";
  *
  * Granting an app or a skill to a team lets the people in that team put it on Bots they own without
  * asking an admin. More than one value, so the row is a summary and a chevron and the teams are
- * ticked in a dialog, the way a Bot's Publish dialog ticks them.
+ * ticked in a dialog, the way a Bot's Publish dialog ticks them. Taking teams off either takes it off
+ * the Bots only those teams let their owners give it to, so a save that does asks first how many.
  */
 
 /** How the row sits in the card it is drawn in. */
@@ -75,10 +79,13 @@ export function AppTeamGrantsRow({
 }: { appId: string; title: string } & Placement) {
   const granted = useQuery(appTeamGrantsQueryOptions(appId));
   const replace = useMutation(changeAppTeamGrantsMutationOptions(queryClient));
+  const offers = useOffersAppsNarrowingPreview();
   return (
     <TeamGrantsRow
       {...placement}
       granted={granted}
+      kind="app"
+      offers={offers}
       narrowing={(change) => ({
         app: appId,
         removeTeams: change.remove,
@@ -105,10 +112,18 @@ export function SkillTeamGrantsRow({
   const replace = useMutation(
     changeSkillTeamGrantsMutationOptions(queryClient),
   );
+  const offers = useOffersSkillsNarrowingPreview();
   return (
     <TeamGrantsRow
       {...placement}
       granted={granted}
+      kind="skill"
+      offers={offers}
+      narrowing={(change) => ({
+        skill: skillId,
+        removeTeams: change.remove,
+        ...(change.add.length > 0 ? { addTeams: change.add } : {}),
+      })}
       onOpen={replace.reset}
       onSave={(change, done) =>
         replace.mutate({ skillId, change }, { onSuccess: done })
@@ -134,13 +149,20 @@ type RowProps = Placement & {
   onOpen: () => void;
   /** Grant it to the teams ticked and take it from the ones unticked, and call `done` once saved. */
   onSave: (change: ListChange<string>, done: () => void) => void;
+  /** Whether it's a connector or a skill: what the dialogs say a team can do with it. */
+  kind: TeamGrantKind;
   /**
-   * An app's change as the count of who loses it reads it. Only an app's: taking teams off an app
-   * takes it off the Bots whose owners can no longer give it, and a save that takes teams off asks
-   * first where the server says who (`ConfirmTeamsOff`).
+   * The change as the count of who loses it reads it. Taking teams off a connector or a skill takes
+   * it off the Bots only those teams let their owners give it to, and a save that takes teams off
+   * asks first where the server says who (`ConfirmTeamsOff`).
    */
-  narrowing?: (change: ListChange<string>) => AppsNarrowingChange;
+  narrowing: (change: ListChange<string>) => AppsNarrowingChange;
+  /** Whether the server says that count for this kind: undefined while that is on its way. */
+  offers: boolean | undefined;
 };
+
+/** A connector or a skill. */
+type TeamGrantKind = "app" | "skill";
 
 function TeamGrantsRow({
   title,
@@ -149,7 +171,9 @@ function TeamGrantsRow({
   saveError,
   onOpen,
   onSave,
+  kind,
   narrowing,
+  offers,
   separator,
 }: RowProps) {
   // Only the granted teams are read, each by its id, never the whole organization.
@@ -203,7 +227,9 @@ function TeamGrantsRow({
           <TeamGrantsDialog
             error={saveError}
             granted={granted.data}
+            kind={kind}
             narrowing={narrowing}
+            offers={offers}
             onClose={() => setOpen(false)}
             onSave={onSave}
             saving={saving}
@@ -241,7 +267,9 @@ function TeamGrantsDialog({
   saving,
   error,
   onSave,
+  kind,
   narrowing,
+  offers,
   onClose,
 }: {
   title: string;
@@ -249,10 +277,11 @@ function TeamGrantsDialog({
   saving: boolean;
   error: Error | null;
   onSave: (change: ListChange<string>, done: () => void) => void;
-  narrowing?: (change: ListChange<string>) => AppsNarrowingChange;
+  kind: TeamGrantKind;
+  narrowing: (change: ListChange<string>) => AppsNarrowingChange;
+  offers: boolean | undefined;
   onClose: () => void;
 }) {
-  const offers = useOffersAppsNarrowingPreview();
   // A save that takes teams off, waiting on the admin to see who loses it (`ConfirmTeamsOff`).
   const [confirming, setConfirming] = useState<ListChange<string> | null>(null);
   /*
@@ -275,13 +304,14 @@ function TeamGrantsDialog({
         ? previous.filter((one) => one !== teamId)
         : [...previous, teamId],
     );
-  if (confirming && narrowing)
+  if (confirming)
     return (
       <Dialog onOpenChange={(next) => !next && onClose()} open>
         <DialogContent>
           <ConfirmTeamsOff
             change={confirming}
             error={error}
+            kind={kind}
             narrowing={narrowing(confirming)}
             offers={offers}
             onBack={() => setConfirming(null)}
@@ -298,9 +328,10 @@ function TeamGrantsDialog({
         <DialogHeader>
           <DialogTitle>Teams that can use {title}</DialogTitle>
           <DialogDescription>
-            People in the teams you tick can put {title} on their Bots without
-            asking an admin, starting with its actions that only read. Nobody
-            else's Bot in the organization can use it.
+            {kind === "app"
+              ? `People in the teams you tick can put ${title} on their Bots without asking an admin, starting with its actions that only read.`
+              : `People in the teams you tick can put ${title} on their Bots without asking an admin.`}{" "}
+            Nobody else's Bot in the organization can use it.
           </DialogDescription>
         </DialogHeader>
         <DialogBody className="mt-4 overflow-y-auto">
@@ -326,9 +357,9 @@ function TeamGrantsDialog({
             onClick={() => {
               const change = listChange(opened, chosen);
               if (!changesAnything(change)) return onClose();
-              // Taking teams off an app asks first where the server says who loses it.
+              // Taking teams off asks first where the server says who loses it.
               // While the capability is on its way it asks too, and that step's Save waits.
-              if (narrowing && asksFirst(offers) && change.remove.length > 0)
+              if (asksFirst(offers) && change.remove.length > 0)
                 return setConfirming(change);
               onSave(change, onClose);
             }}
@@ -344,13 +375,14 @@ function TeamGrantsDialog({
 }
 
 /**
- * The step a save that takes teams off an app goes through first: how many Bots lose it, as every
- * narrowing says it (`BotsLoseAccess`). Save waits for the count. Back returns to the teams as
- * ticked. Mounted only while shown, so the count is asked afresh each time.
+ * The step a save that takes teams off a connector or a skill goes through first: how many Bots lose
+ * it, as every narrowing says it (`BotsLoseAccess`). Save waits for the count. Back returns to the
+ * teams as ticked. Mounted only while shown, so the count is asked afresh each time.
  */
 function ConfirmTeamsOff({
   title,
   change,
+  kind,
   narrowing,
   offers,
   saving,
@@ -360,6 +392,7 @@ function ConfirmTeamsOff({
 }: {
   title: string;
   change: ListChange<string>;
+  kind: TeamGrantKind;
   narrowing: AppsNarrowingChange;
   offers: boolean | undefined;
   saving: boolean;
@@ -379,13 +412,15 @@ function ConfirmTeamsOff({
           Take {title} off {teams === 1 ? "a team" : `${teams} teams`}?
         </DialogTitle>
         <DialogDescription>
-          People in the teams you unticked can no longer put {title} on their
-          Bots without asking an admin.
+          {kind === "app"
+            ? `People in the teams you unticked can no longer put ${title} on their Bots without asking an admin.`
+            : `People in the teams you unticked can no longer put ${title} on their Bots.`}
         </DialogDescription>
       </DialogHeader>
       {loss.takesAway || error ? (
         <DialogBody className="mt-4 flex flex-col gap-3 overflow-y-auto">
           <BotsLoseAccess
+            failedNoun={kind === "app" ? "connectors" : "skills"}
             loss={loss}
             notBack="Giving it to those teams again won't give it back."
           />

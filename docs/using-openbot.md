@@ -400,6 +400,11 @@ want it to, or send a new message, which takes its place. It does this up to thr
 turn, and not for a reset more than a day away. A limit that doesn't say when it resets, or a plan
 out of credit, is yours to sort out, and the turn says so.
 
+If your AI server turns down every request a Bot sends (the model can't use tools, say), your routines
+and check-ins wait, and **AI providers** in Settings says why. A message you send is still tried, and
+the answer shows what the server said. Choose another model, or check that this one can use tools.
+OpenBot tests this when you connect an AI, so most are caught there.
+
 A Bot you connected at its own address that brings its own model isn't stopped by your connection.
 If it calls its model through OpenBot, those calls are refused in the same words.
 
@@ -1693,7 +1698,12 @@ In the team edition an admin can let the people in chosen teams do more without 
   unless an admin gives it. Unticking a team asks first and says how many Bots lose it (above).
 - **A skill:** open Admin → **Skills**, choose the skill, and under **Manage** press **Teams**. Tick
   each team whose people can put it on Bots they own, and press **Save**. Unticking a team closes it
-  to them.
+  to them, and takes it off each Bot whose owner put it there through that team and is in no team
+  still ticked. A Bot an admin owns keeps it. Undoing the change doesn't give it back. So
+  **Take Standup off a team?** asks first and says how many Bots lose it, such as "2 Bots lose access
+  to skills their owners can no longer give: Standup (2)." **Back** returns to the teams as you
+  ticked them. Deleting a team says the skills it takes too. On an older OpenBot that doesn't say the
+  count, unticking saves at once.
 
 You can also ask your Bot, for example "Let the Sales team give Notion to their Bots" or "Open the
 release-notes skill to Support". It shows the change on an approval card first, and only an admin's

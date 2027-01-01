@@ -341,6 +341,12 @@ export type DeploymentCapabilities = {
    */
   appsNarrowingPreviewAllChanges?: boolean;
   /**
+   * Whether taking teams off a skill, and deleting a team, say first how many Bots lose which skills
+   * (`skillsNarrowingPreview`). False from a server that doesn't say: there taking teams off a skill
+   * asks for no count.
+   */
+  skillsNarrowingPreview?: boolean;
+  /**
    * The event sources whose events this OpenBot matches to a goal's subscriptions
    * (`goalEventSources`): all New routine offers under "When something happens", and the ones a
    * goal's Events say start it. A server that doesn't say matches GitHub's alone, as every server
@@ -857,6 +863,7 @@ export function deploymentCapabilitiesQueryOptions() {
         appsNarrowingPreview: body.appsNarrowingPreview === true,
         appsNarrowingPreviewAllChanges:
           body.appsNarrowingPreviewAllChanges === true,
+        skillsNarrowingPreview: body.skillsNarrowingPreview === true,
         goalEventSources: Array.isArray(body.goalEventSources)
           ? body.goalEventSources.filter(
               (source): source is string => typeof source === "string",
@@ -1058,6 +1065,17 @@ export function useOffersAppsNarrowingPreviewAllChanges(): boolean | undefined {
   const capabilities = useQuery(deploymentCapabilitiesQueryOptions());
   if (capabilities.isPending) return undefined;
   return capabilities.data?.appsNarrowingPreviewAllChanges === true;
+}
+
+/**
+ * Whether taking teams off a skill says first how many Bots lose it (`skillsNarrowingPreview`): true
+ * once the server has said so, false from a server that doesn't, and `undefined` while the answer is
+ * on its way.
+ */
+export function useOffersSkillsNarrowingPreview(): boolean | undefined {
+  const capabilities = useQuery(deploymentCapabilitiesQueryOptions());
+  if (capabilities.isPending) return undefined;
+  return capabilities.data?.skillsNarrowingPreview === true;
 }
 
 export function useConversationSearchWords(): boolean {

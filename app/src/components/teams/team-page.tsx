@@ -63,7 +63,10 @@ import {
 import { Separator } from "@/components/ui/separator";
 import { Textarea } from "@/components/ui/textarea";
 import { changedFields } from "@/lib/changed-fields";
-import { useOffersAppsNarrowingPreview } from "@/lib/deployment/queries";
+import {
+  useOffersAppsNarrowingPreview,
+  useOffersSkillsNarrowingPreview,
+} from "@/lib/deployment/queries";
 import { appsNarrowingPreviewQueryOptions } from "@/lib/enterprise/queries";
 import { type Failure, failureOf, failureSaid } from "@/lib/load-failure";
 import { personName } from "@/lib/organizations/words";
@@ -838,11 +841,13 @@ function DeleteDialog({
 }) {
   const navigate = useNavigate();
   const remove = useMutation(deleteTeamMutationOptions(queryClient));
-  // Deleting a team takes its connectors off the Bots whose owners can no longer give them: said first.
+  // Deleting a team takes its connectors, and its skills where the server counts them, off the Bots
+  // whose owners can no longer give them: said first.
   const loss = useBotsLoseAccess(
     useOffersAppsNarrowingPreview(),
     appsNarrowingPreviewQueryOptions({ deleteTeam: team.id }),
   );
+  const skillsToo = useOffersSkillsNarrowingPreview() === true;
   return (
     <Dialog onOpenChange={(next) => !next && onClose()} open>
       <DialogContent>
@@ -855,7 +860,10 @@ function DeleteDialog({
         </DialogHeader>
         {loss.takesAway || remove.error ? (
           <DialogBody className="flex flex-col gap-3 overflow-y-auto">
-            <BotsLoseAccess loss={loss} />
+            <BotsLoseAccess
+              failedNoun={skillsToo ? "connectors and skills" : "connectors"}
+              loss={loss}
+            />
             {remove.error ? (
               <p className="text-destructive text-sm" role="alert">
                 {failureSaid(remove.error)}

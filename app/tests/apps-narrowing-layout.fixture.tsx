@@ -8,7 +8,10 @@ import {
 import { createRoot } from "react-dom/client";
 import { PageRows, PageShell } from "@/components/layout/page-shell";
 import { KeepAppToAdminsDialog } from "@/components/manage/keep-app-to-admins-dialog";
-import { AppTeamGrantsRow } from "@/components/team-grants/team-grants-row";
+import {
+  AppTeamGrantsRow,
+  SkillTeamGrantsRow,
+} from "@/components/team-grants/team-grants-row";
 import { TeamDetailPage } from "@/components/teams/team-page";
 import { deploymentKeys } from "@/lib/deployment/queries";
 import { setCurrentOrganization } from "@/lib/organizations/current";
@@ -21,9 +24,11 @@ import { queryClient } from "@/query-client";
  * - `?dialog=keep`: Keep Notion to admins?, as a connector's page opens it when "Bot owners can give
  *   it to their Bots" is turned off;
  * - `?dialog=teams`: a connector's Teams row, whose dialog asks before a save that takes teams off;
- * - `?dialog=delete`: a team's page, whose Delete team asks first.
+ * - `?dialog=delete`: a team's page, whose Delete team asks first;
+ * - `?dialog=skill`: a skill's Teams row, whose dialog asks before a save that takes teams off.
  *
- * `&preview=1` is a deployment that says `appsNarrowingPreview`; without it, one that doesn't, which
+ * `&preview=1` is a deployment that says `appsNarrowingPreview` (and, for a skill,
+ * `skillsNarrowingPreview`); without it, one that doesn't, which
  * draws each as it was before the count. What the server answers comes from the test's routes. The
  * page has no sign-in in front of it, so it starts in `default`, the organization those routes
  * answer for.
@@ -40,10 +45,23 @@ queryClient.setQueryData(deploymentKeys.capabilities(), {
   edition: "team",
   listEntryChanges: true,
   ...(offers ? { appsNarrowingPreview: true } : {}),
+  ...(offers && dialog === "skill" ? { skillsNarrowingPreview: true } : {}),
 });
 
 function Screen() {
   if (dialog === "delete") return <TeamDetailPage teamId="team_sales" />;
+  if (dialog === "skill")
+    return (
+      <PageShell description="Writes the daily standup." title="Standup">
+        <PageRows>
+          <SkillTeamGrantsRow
+            separator="after"
+            skillId="standup"
+            title="Standup"
+          />
+        </PageRows>
+      </PageShell>
+    );
   return (
     <PageShell description="Pages and databases." title="Notion">
       <PageRows>
