@@ -3,7 +3,6 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import {
   type ReactNode,
-  useCallback,
   useEffect,
   useLayoutEffect,
   useMemo,
@@ -13,6 +12,7 @@ import {
 import { HeadSearchButton } from "@/components/navigation/head-search-button";
 import { InboxOrigin } from "@/components/planning/inbox-origin";
 import { useProactivityOff } from "@/components/suggestions/proactive-panel";
+import { SCROLL_ROOT } from "@/hooks/use-scroll-parent";
 import { agentListQueryOptions } from "@/lib/agents/queries";
 import type { TaskListEntry } from "@/lib/api/generated/model";
 import { openBotMaker } from "@/lib/bot-maker";
@@ -40,6 +40,7 @@ import { entryPlace } from "@/lib/tasks-list/place";
 import { queryClient } from "@/query-client";
 import { CheckNow, InboxOptions } from "./header-controls";
 import { InboxHistory } from "./history";
+import { InboxRows } from "./inbox-rows";
 import { InboxRow, type InboxSwipeActions } from "./row";
 import { handoffBot, TaskAct, taskAct } from "./row-acts";
 import { UndoBar } from "./undo-bar";
@@ -107,34 +108,56 @@ export function InboxPage({
   }, [openedEntry]);
 
   const { lists } = inbox;
-  const visible = useCallback(
-    (rows: TaskListEntry[]) => rows.filter((one) => !held.has(one.id)),
-    [held],
-  );
-  const now = visible(lists.now);
-  const today = visible(lists.today);
-  const laterRows = visible(lists.later);
-  const rows =
-    tab === "review"
-      ? [...now, ...today]
-      : tab === "progress"
-        ? visible(lists.progress)
-        : visible(lists.done);
-  const keys = useMemo(
-    () =>
-      [...rows, ...(tab === "review" ? laterRows : [])].map((one) => one.id),
-    [rows, laterRows, tab],
-  );
+  const { now, today, laterRows, rows, keys } = useMemo(() => {
+    const visible = (items: TaskListEntry[]) =>
+      held.size ? items.filter((entry) => !held.has(entry.id)) : items;
+    const now = visible(lists.now);
+    const today = visible(lists.today);
+    const laterRows = visible(lists.later);
+    const rows =
+      tab === "review"
+        ? [...now, ...today]
+        : visible(tab === "progress" ? lists.progress : lists.done);
+    const keys = (tab === "review" ? [...rows, ...laterRows] : rows).map(
+      (entry) => entry.id,
+    );
+    return { now, today, laterRows, rows, keys };
+  }, [lists, held, tab]);
 
   // Put the row a link opened in view, once it is drawn.
   const scrolled = useRef<string | null>(null);
   useEffect(() => {
-    if (!openedEntry || scrolled.current === openedEntry) return;
-    const row = rowElement(page.current, openedEntry);
-    if (!row) return;
-    scrolled.current = openedEntry;
-    row.scrollIntoView?.({ block: "center" });
-  });
+    if (!openedEntry) {
+      scrolled.current = null;
+      return;
+    }
+    if (scrolled.current === openedEntry || !keys.includes(openedEntry)) return;
+    // On a cold link the route and entries can both arrive before the stylesheet. Scrolling
+    // then moves the document, leaving the Inbox at the top once its own scrollbar takes over.
+    const body = page.current?.querySelector<HTMLElement>(".inbox-body");
+    if (!body) return;
+    const reveal = () => {
+      const row = rowElement(body, openedEntry);
+      if (!row || getComputedStyle(body).overflowY === "visible") return;
+      scrolled.current = openedEntry;
+      resized?.disconnect();
+      added?.disconnect();
+      row.scrollIntoView?.({ block: "center" });
+    };
+    const resized =
+      typeof ResizeObserver === "undefined" ? null : new ResizeObserver(reveal);
+    const added =
+      typeof MutationObserver === "undefined"
+        ? null
+        : new MutationObserver(reveal);
+    resized?.observe(body);
+    added?.observe(body, { childList: true, subtree: true });
+    reveal();
+    return () => {
+      resized?.disconnect();
+      added?.disconnect();
+    };
+  }, [keys, openedEntry]);
 
   // Focus after a row left: the next row, else the one before, else the active tab.
   useLayoutEffect(() => {
@@ -307,7 +330,7 @@ export function InboxPage({
         <CheckNow zone={inbox.list.data?.day?.timeZone} />
         <InboxOptions />
       </header>
-      <div className="inbox-body">
+      <div className="inbox-body" {...SCROLL_ROOT}>
         {/* biome-ignore lint/a11y/useSemanticElements: pressed buttons that pick a view, as the design names them; a fieldset is a form's. */}
         <div aria-label="Inbox status" className="inbox-tabs" role="group">
           {INBOX_TABS.map((one) => (
@@ -420,7 +443,9 @@ export function InboxPage({
                 <h2 className="inbox-subhead" data-now="" id="inbox-now-title">
                   Now
                 </h2>
-                {now.map((one) => drawRow(one, true))}
+                <InboxRows entries={now} expanded={expanded}>
+                  {(one) => drawRow(one, true)}
+                </InboxRows>
               </section>
             ) : null}
             {today.length > 0 && now.length > 0 ? (
@@ -428,10 +453,14 @@ export function InboxPage({
                 <h2 className="inbox-subhead" id="inbox-today-title">
                   Today
                 </h2>
-                {today.map((one) => drawRow(one, true))}
+                <InboxRows entries={today} expanded={expanded}>
+                  {(one) => drawRow(one, true)}
+                </InboxRows>
               </section>
             ) : (
-              today.map((one) => drawRow(one, true))
+              <InboxRows entries={today} expanded={expanded}>
+                {(one) => drawRow(one, true)}
+              </InboxRows>
             )}
             {laterRows.length > 0 ? (
               <section
@@ -441,30 +470,34 @@ export function InboxPage({
                 <h2 className="inbox-subhead" id="inbox-later-title">
                   Later <span>{laterRows.length}</span>
                 </h2>
-                {laterRows.map((one) => {
-                  const request = inbox.requestOf.get(one.id);
-                  return (
-                    <div className="inbox-later-row" key={one.id}>
-                      {drawRow(one, false)}
-                      {request ? (
-                        <button
-                          aria-label={`Bring back · ${one.title}`}
-                          className="inbox-act"
-                          disabled={bringBack.isPending}
-                          onClick={() => bringBack.mutate(request)}
-                          type="button"
-                        >
-                          Bring back
-                        </button>
-                      ) : null}
-                    </div>
-                  );
-                })}
+                <InboxRows entries={laterRows} expanded={expanded}>
+                  {(one) => {
+                    const request = inbox.requestOf.get(one.id);
+                    return (
+                      <div className="inbox-later-row" key={one.id}>
+                        {drawRow(one, false)}
+                        {request ? (
+                          <button
+                            aria-label={`Bring back · ${one.title}`}
+                            className="inbox-act"
+                            disabled={bringBack.isPending}
+                            onClick={() => bringBack.mutate(request)}
+                            type="button"
+                          >
+                            Bring back
+                          </button>
+                        ) : null}
+                      </div>
+                    );
+                  }}
+                </InboxRows>
               </section>
             ) : null}
           </>
         ) : (
-          rows.map((one) => drawRow(one, false))
+          <InboxRows entries={rows} expanded={expanded}>
+            {(one) => drawRow(one, false)}
+          </InboxRows>
         )}
         {tab === "done" && inbox.offers.inbox
           ? // What came before: done before today and dismissed, where this server keeps them.

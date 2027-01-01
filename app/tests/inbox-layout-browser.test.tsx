@@ -537,6 +537,116 @@ describe.skipIf(!asked)("the Inbox", () => {
     ? [["webkit"]]
     : [["chromium"]]) {
     const suffix = engine === "webkit" ? "-webkit" : "";
+
+    test(`a long Inbox history reaches the oldest day with each load on a phone, in ${engine}`, async () => {
+      const { page } = await open(engine, "/inbox?tab=done&history=done", {
+        view: "phone",
+        theme: "light",
+        world: { ...WORLD, longHistory: true },
+      });
+      const history = page.locator('[data-history="done"]');
+      const more = history.locator(".inbox-history-more");
+      await more.click();
+      await more.click();
+      await more.waitFor({ state: "detached" });
+      const last = history.locator('[data-entry-key="task:complete_199"]');
+      await last.waitFor();
+      await restyle(page);
+      await page.locator(`${REGION} .inbox-body`).evaluate((el) => {
+        el.scrollTop = el.scrollHeight;
+      });
+      await last.scrollIntoViewIfNeeded();
+      await still(page);
+      await shoot(page, `inbox-history-last${suffix}`);
+      save(
+        `inbox-history-last${suffix}.json`,
+        await history.evaluate((el) => ({
+          rows: el.querySelectorAll("article").length,
+          items: el.querySelectorAll("*").length,
+        })),
+      );
+      await expectSettled(() =>
+        last.evaluate((el) => el.getBoundingClientRect().bottom <= innerHeight),
+      ).toBe(true);
+      await expectSettled(() =>
+        history.locator("article.inbox-row").count(),
+      ).toBeLessThan(48);
+      await expectSettled(() =>
+        history.getByRole("heading", { level: 3 }).count(),
+      ).toBeGreaterThan(0);
+    }, 120_000);
+
+    for (const view of ["desktop", "phone"] as const) {
+      test(`a long Inbox opens the linked task on page four and keeps focus when scrolled, ${view}, in ${engine}`, async () => {
+        const { page } = await open(engine, "/inbox?entry=task:targets", {
+          view,
+          theme: "dark",
+          world: { ...WORLD, additionalTasks: 300 },
+        });
+        const linked = page.locator(
+          '[data-entry-key="task:targets"] .inbox-review-toggle',
+        );
+        await linked.waitFor();
+        await restyle(page);
+        const entries = page.locator(`${REGION} article.inbox-row`);
+        const inView = () =>
+          linked.evaluate((el) => {
+            const top =
+              el
+                .closest(".inbox-body")
+                ?.querySelector(".inbox-tabs")
+                ?.getBoundingClientRect().bottom ?? 0;
+            const rect = el.getBoundingClientRect();
+            return rect.top >= top && rect.bottom <= innerHeight;
+          });
+        const counts = () =>
+          page.evaluate(() => ({
+            mounted: document.querySelectorAll(".inbox-row").length,
+            elements: document.querySelectorAll("*").length,
+          }));
+        await expectSettled(() => linked.getAttribute("aria-expanded")).toBe(
+          "true",
+        );
+        await still(page);
+        await shoot(page, `inbox-long-end-${view}${suffix}`);
+        save(`inbox-long-end-${view}${suffix}.json`, await counts());
+        await expectSettled(inView).toBe(true);
+        await expectSettled(() => entries.count()).toBeLessThan(48);
+        await linked.click();
+        await expectSettled(() => linked.getAttribute("aria-expanded")).toBe(
+          "false",
+        );
+        await linked.focus();
+        const body = page.locator(`${REGION} .inbox-body`);
+        await body.evaluate((el) => {
+          el.scrollTop = 0;
+        });
+        await page.locator('[data-entry-key="task:draft_0"]').waitFor();
+        await expectSettled(inView).toBe(false);
+        await expectSettled(() =>
+          linked.evaluate((el) => el === document.activeElement),
+        ).toBe(true);
+        // Option-Tab includes buttons with WebKit's default keyboard settings.
+        await page.keyboard.press(
+          engine === "webkit" ? "Alt+Shift+Tab" : "Shift+Tab",
+        );
+        await expectSettled(() =>
+          page.evaluate(
+            () => document.activeElement?.closest("article")?.dataset.entryKey,
+          ),
+        ).toBe("task:targets");
+        await body.evaluate((el) => {
+          el.scrollTop = el.scrollHeight / 2;
+        });
+        await expectSettled(() =>
+          page.locator(`${REGION} [data-entry-key="task:draft_150"]`).count(),
+        ).toBe(1);
+        await still(page);
+        await shoot(page, `inbox-long-middle-${view}${suffix}`);
+        save(`inbox-long-middle-${view}${suffix}.json`, await counts());
+        await expectSettled(() => entries.count()).toBeLessThan(48);
+      }, 120_000);
+    }
     for (const view of ["desktop", "phone"] as const)
       for (const theme of ["light", "dark"] as const) {
         const key = `${view}-${theme}`;

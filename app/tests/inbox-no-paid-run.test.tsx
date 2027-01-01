@@ -331,10 +331,17 @@ test("the Inbox's options open All routines and Notifications", async () => {
       .getAttribute("href"),
   ).toBe("/settings/notifications");
   fireEvent.click(within(menu).getByRole("menuitem", { name: "All routines" }));
+  // The new frame opens Routines beside Inbox or in a sheet at this test's narrow width.
   await waitFor(
-    () => expect(router.state.location.pathname).toBe("/routines"),
+    () => {
+      expect(
+        document.querySelector('#side-panel[data-panel="routines"]'),
+      ).toBeTruthy();
+      expect(router.state.location.search).toMatchObject({ panel: "routines" });
+    },
     { timeout: 10_000 },
   );
+  expect(router.state.location.pathname).toBe("/inbox");
 }, 60_000);
 
 test("Copy puts a finished result's words on the clipboard, and a task without one has no Copy", async () => {

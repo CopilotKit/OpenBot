@@ -180,12 +180,25 @@
     color: var(--foreground);
   }
 
+  & .inbox-window {
+    position: relative;
+    padding: 0;
+    margin: 0;
+    list-style: none;
+    overflow-anchor: none;
+  }
+  & .inbox-window > li {
+    position: absolute;
+    inset: 0 0 auto;
+    /* A row's normal vertical margins collapse with its neighbour's. Keep that gap here too. */
+    --row-gap: 1px;
+  }
   /* A row. */
   & .inbox-row {
     display: grid;
     grid-template-columns: minmax(0, 1fr) auto;
     align-items: center;
-    margin: 2px 0;
+    margin: var(--row-gap, 2px) 0;
     border-radius: var(--radius-md);
     line-height: 1.5;
   }

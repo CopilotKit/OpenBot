@@ -293,7 +293,13 @@ export function taskListPage(
   url: URL,
   world?: Pick<
     World,
-    "acrossBots" | "more" | "restored" | "reopened" | "served" | "answered"
+    | "acrossBots"
+    | "additionalTasks"
+    | "more"
+    | "restored"
+    | "reopened"
+    | "served"
+    | "answered"
   >,
 ): TaskListPage {
   // What was brought back from Dismissed, or reopened, stands for review again.
@@ -310,6 +316,25 @@ export function taskListPage(
     day: null,
   }));
   const open = [
+    ...Array.from({ length: world?.additionalTasks ?? 0 }, (_, n) =>
+      entry(
+        {
+          id: `task:draft_${n}`,
+          taskId: `draft_${n}`,
+          conversationId: `conv_draft_${n}`,
+          title: `Review draft ${n + 1}`,
+          detail: "Draft ready",
+          looksDone: {
+            botId: BOT.growth.id,
+            note: "Draft ready.",
+            at: at("10:15"),
+          },
+        },
+        "growth",
+        "10:15",
+        n,
+      ),
+    ),
     ...needsYou(scene).filter((one) => !world?.answered?.includes(one.id)),
     ...(world?.more ? MORE : []),
     ...(world?.served ? [OFFLINE] : []),
@@ -327,9 +352,11 @@ export function taskListPage(
   const entries = states.length
     ? all.filter((one) => states.includes(one.state))
     : all;
+  const start = Number(url.searchParams.get("cursor") ?? 0);
+  const end = start + Number(url.searchParams.get("limit") ?? 100);
   // The Inbox's fields (S4): the person's business day, and how many are saved for Later (none).
   return {
-    entries: entries.map((one) => ({ ...one, later: null })),
+    entries: entries.slice(start, end).map((one) => ({ ...one, later: null })),
     counts: {
       needsYou: open.length,
       beingHandled: handled.length,
@@ -337,7 +364,7 @@ export function taskListPage(
       now: open.filter((one) => one.speed === "now").length,
       later: 0,
     },
-    nextCursor: null,
+    nextCursor: end < entries.length ? String(end) : null,
     day: DAY,
   } as TaskListPage;
 }
@@ -447,8 +474,32 @@ function historyPage(world: World, url: URL) {
       ? [...DONE.map((one) => ({ ...one, day: TODAY })), ...HISTORY_DONE]
       : HISTORY_DISMISSED.filter((one) => !world.restored?.includes(one.id));
   const from = Number(url.searchParams.get("cursor") ?? "0") || 0;
-  const page = all.slice(from, from + HISTORY_PAGE);
-  const next = from + HISTORY_PAGE;
+  if (world.longHistory && view === "done") {
+    for (let n = 0; n < 200; n++) {
+      const day = new Date(Date.UTC(2026, 11, 27 - (n >> 1)))
+        .toISOString()
+        .slice(0, 10);
+      all.push(
+        entry(
+          {
+            id: `task:complete_${n}`,
+            title: `Completed draft ${n + 1}`,
+            taskId: `complete_${n}`,
+            conversationId: `conv_complete_${n}`,
+            state: "done",
+            ask: "working",
+            day,
+            doneAt: `${day}T10:00:00.000Z`,
+          },
+          "growth",
+          "08:00",
+          30 + n,
+        ),
+      );
+    }
+  }
+  const next = from + (world.longHistory ? 100 : HISTORY_PAGE);
+  const page = all.slice(from, next);
   return {
     entries: page,
     nextCursor: next < all.length ? String(next) : null,
@@ -795,6 +846,10 @@ export type World = {
   unavailable?: LostBotItems[];
   /** The Now finding is from Checks across Bots, which has no visible Bot. */
   acrossBots?: boolean;
+  /** More than a page of review tasks, before the linked task. */
+  additionalTasks?: number;
+  /** Two full history pages in front of the oldest row. */
+  longHistory?: boolean;
   /** The other kinds after the design's six (`MORE`): a stalled hand-off, a task stopped, one that can't run again. */
   more?: boolean;
   /** Entries brought back from Dismissed (restoreTaskListEntry), by entry id: for review again. */
