@@ -116,6 +116,7 @@ import {
   type MembershipEvent,
   membershipSaid,
 } from "../shared-copy/membership-words";
+import { mentionLabel } from "../shared-copy/mention-words";
 import { readToolName } from "../shared-copy/tool-name";
 import { StepCard } from "../step-card";
 import { useLoad } from "../use-load";
@@ -796,6 +797,8 @@ export function SharedConversation({
                   <MentionList
                     choices={choices}
                     bots={bots}
+                    // The design's head over the list, in the new design: a group's, Mention someone.
+                    {...(redesign ? { heading: mentionLabel("group") } : {})}
                     onPick={(one) => {
                       setText(withMention(text, one.name));
                       setPicked((now) =>
@@ -1275,21 +1278,39 @@ export function Waits({
   );
 }
 
-/** The @ list over the box: the people and Bots in the conversation whose names match what is typed after @. */
+/**
+ * The @ list over the box: the people and Bots in the conversation whose names match what is typed after @. In the new
+ * design it is headed with the @'s own words (the design's `.pickHead`, shared/mention-words.ts), and the menu is
+ * named by them.
+ */
 export function MentionList({
   choices,
   bots,
+  heading,
   onPick,
 }: {
   choices: readonly Pick[];
   bots: readonly Bot[];
+  heading?: string;
   onPick: (one: Pick) => void;
 }) {
   return (
     <View
       accessibilityRole="menu"
+      {...(heading ? { accessibilityLabel: heading } : {})}
       className="overflow-hidden rounded-xl border border-border bg-surface"
     >
+      {heading ? (
+        // The design's head in a list `@` opens: 12px, muted, 540, 9px 10px in, 3px over the rows.
+        <Text
+          accessibilityRole="header"
+          weight={540}
+          tone="muted"
+          className="mb-[3px] px-[10px] py-[9px] text-[12px]"
+        >
+          {heading}
+        </Text>
+      ) : null}
       {choices.map((one) => {
         const bot = bots.find((each) => each.id === one.id);
         return (

@@ -58,7 +58,7 @@
     "papaparse": "5.7.2",
     "pdfjs-dist": "6.5.438",
     "phoenix": "1.8.15",
-    "prompt-area": "^0.7.2",
+    "prompt-area": "^0.8.1",
     "react": "^19.2.0",
     "react-dom": "^19.2.0",
     "react-resizable-panels": "4.27.2",
