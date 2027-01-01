@@ -41,8 +41,9 @@ setDefaultTimeout(15_000);
  *
  * Through the real start hook (`useStartChannel`), the real generated client and the real router,
  * with a server that keeps what it is sent at the HTTP boundary: it makes the conversation, stores
- * the first message, drops the connection before answering, and on a delete takes the conversation
- * away for everybody (a failed start's discard it refuses once a message is in, as the server does).
+ * the first message, then loses its answer (the connection drops, or it times out with a 408). And on
+ * any delete, a failed start's included, it takes the conversation away for everybody and never
+ * refuses, as OpenBot's server does today.
  */
 const NativeResponse = globalThis.Response;
 const CONVERSATION = "made-for-the-first-message";
@@ -52,8 +53,18 @@ type Server = {
   conversations: Map<string, string[]>;
   /** Every delete it was asked for. */
   deletes: string[];
+  /** How the first message's answer is lost, after the message was stored. */
+  answer: "dropped" | "timed out";
+  /** The read of the conversation's messages fails too (the connection is still down). */
+  readFails: boolean;
 };
-let server: Server = { conversations: new Map(), deletes: [] };
+const fresh = (): Server => ({
+  conversations: new Map(),
+  deletes: [],
+  answer: "dropped",
+  readFails: false,
+});
+let server: Server = fresh();
 let originalFetch: typeof fetch;
 
 beforeAll(() => {
@@ -93,8 +104,11 @@ beforeAll(() => {
           const body = JSON.parse(String(init?.body ?? "{}")) as { id: string };
           messages?.push(body.id);
           // Stored, and the answer lost on its way back.
+          if (server.answer === "timed out")
+            return problem(408, "The request timed out.", "REQUEST_TIMEOUT");
           throw new TypeError("Failed to fetch");
         }
+        if (server.readFails) throw new TypeError("Failed to fetch");
         if (!messages)
           return problem(404, "Not found.", "CONVERSATION_NOT_FOUND");
         return NativeResponse.json({
@@ -117,13 +131,7 @@ beforeAll(() => {
         const failedStart =
           url.searchParams.get("discardFailedStart") === "true";
         server.deletes.push(failedStart ? "failed start" : "delete");
-        // The server's rule: a failed start is refused once a message is in.
-        if (failedStart && (messages?.length ?? 0) > 0)
-          return problem(
-            409,
-            "This conversation has messages.",
-            "CONVERSATION_HAS_MESSAGES",
-          );
+        // As the server does today: gone for everybody in it, whatever it holds, failed start or not.
         server.conversations.delete(CONVERSATION);
         return noContent();
       }
@@ -143,7 +151,7 @@ beforeAll(() => {
 afterEach(() => {
   cleanup();
   queryClient.clear();
-  server = { conversations: new Map(), deletes: [] };
+  server = fresh();
 });
 
 afterAll(() => {
@@ -194,9 +202,15 @@ function renderStart(how: "shared" | "group") {
   return { view, router, failures };
 }
 
-test.each(["shared", "group"] as const)(
-  "a %s conversation whose first message's answer was lost stays, with the message in it, and opens",
-  async (how) => {
+test.each([
+  ["shared", "dropped"],
+  ["group", "dropped"],
+  ["shared", "timed out"],
+  ["group", "timed out"],
+] as const)(
+  "a %s conversation whose first message's answer was lost (%s) stays, with the message in it, and opens",
+  async (how, answer) => {
+    server.answer = answer;
     const { view, router, failures } = renderStart(how);
     const user = userEvent.setup({ document: view.container.ownerDocument });
 
@@ -209,6 +223,29 @@ test.each(["shared", "group"] as const)(
     expect(failures).toEqual([]);
     // Nothing was taken away: not for the person, and not for anyone it was shared with.
     expect(server.conversations.get(CONVERSATION)?.length).toBe(1);
-    expect(server.deletes).not.toContain("delete");
+    expect(server.deletes).toEqual([]);
+  },
+);
+
+/*
+ * AND WHEN THE READ FAILS TOO, NOTHING IS TAKEN AWAY. The answer was lost and the read that would
+ * settle it failed as well (the connection is still down), so whether the server holds the message is
+ * unknown. A delete would take it away for everybody, so none is sent: the conversation stays, with the
+ * message if it went, and the send's error goes back to the screen, whose box keeps the words.
+ */
+test.each(["shared", "group"] as const)(
+  "a %s conversation whose first message's answer was lost and whose read failed is kept, and no delete of any kind is sent",
+  async (how) => {
+    server.readFails = true;
+    const { view, router, failures } = renderStart(how);
+    const user = userEvent.setup({ document: view.container.ownerDocument });
+
+    await user.click(await view.findByRole("button", { name: "Send" }));
+
+    // The send's own failure is what the screen gets, so its box keeps the words and says so.
+    await waitFor(() => expect(failures).toHaveLength(1));
+    expect(router.state.location.pathname).toBe("/");
+    expect(server.deletes).toEqual([]);
+    expect(server.conversations.get(CONVERSATION)?.length).toBe(1);
   },
 );
