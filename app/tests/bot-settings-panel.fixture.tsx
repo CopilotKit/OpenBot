@@ -10,6 +10,7 @@ import { openBotSettings } from "@/components/bot-settings/bot-settings-panel";
 import { RedesignFrame } from "@/components/redesign-shell/frame";
 import { useSidePanel } from "@/components/redesign-shell/side-panel/side-panel";
 import { queryClient } from "@/query-client";
+import { taskOf } from "./conversations-api";
 
 /**
  * Bot settings in the new design's frame, for bot-settings-panel-layout.test.tsx to bundle and load
@@ -168,6 +169,51 @@ const CONVERSATIONS = (
   task: false,
   work: [],
 }));
+
+/*
+ * The Bot's tasks, for Activity: one waiting on the person (Open, Stop and Mark done, under a line of
+ * what it waits for and the conversation that asked for it, the row FOUND ON STAGING squeezed to
+ * 140px by its actions), one working (Open and Stop), and one done (Open alone). The layout test
+ * holds each row's words to a readable width (TASK_ROWS there).
+ */
+const TASKS = (
+  [
+    [
+      "doors",
+      "Check tonight's doors time",
+      "needs_input",
+      "Waiting for your answer: which venue's doors?",
+    ],
+    ["pricing", "Draft the pricing page copy", "working", null],
+    [
+      "renewal",
+      "Draft a reply to Dana about the renewal",
+      "ready_for_review",
+      null,
+    ],
+  ] as const
+).map(([id, title, status, next]) =>
+  taskOf({
+    id,
+    agentId: BOT.id,
+    channelId: `task-${id}`,
+    threadId: `thread-task-${id}`,
+    title,
+    why: null,
+    origin: "delegated",
+    suggestionId: null,
+    sourceApp: null,
+    sourceLink: null,
+    originChannelId: "enterprise",
+    status,
+    failure: null,
+    failedAt: null,
+    next,
+    resolvedAt: null,
+    createdAt: "2026-12-31T06:00:00Z",
+    updatedAt: "2026-12-31T06:00:00Z",
+  }),
+);
 
 const MEMORIES = [
   ["weekly", "Weekly reports compare equal periods.", BOT.id],
@@ -542,7 +588,7 @@ async function answer(
       completedNextCursor: null,
     });
   if (method === "GET" && path === `${org}/tasks`)
-    return Response.json({ tasks: [], nextCursor: null });
+    return Response.json({ tasks: TASKS, nextCursor: null });
   if (method === "GET" && path === `${org}/routines`)
     return Response.json({ routines: [], nextCursor: null });
   if (method === "GET" && path === `${org}/check-ins`)

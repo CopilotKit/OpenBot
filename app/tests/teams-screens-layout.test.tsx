@@ -1,8 +1,7 @@
 import { afterAll, beforeAll, describe, expect } from "bun:test";
-import { existsSync, mkdirSync, readFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { existsSync, mkdirSync } from "node:fs";
+import { join } from "node:path";
 import type { Browser, BrowserType, Page } from "playwright-core";
-import { compile } from "tailwindcss";
 import { getGetBotResponseMock } from "@/lib/api/generated/bots/bots.msw";
 import type {
   OrganizationMember,
@@ -19,9 +18,11 @@ import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { personLearningBody, reviewBody } from "./learning-api";
 import { marksPlugin } from "./marks-plugin";
 import { still } from "./page-still";
-import { addStyle } from "./page-style";
+import { style, styler } from "./page-style";
 import { test } from "./renderer-crash";
 import { SKILLS_PATH, skillBody } from "./skills-api";
+
+const restyle = styler({ settle: "still" });
 
 /**
  * The team screens hold their layout at every width, in light and dark.
@@ -328,40 +329,6 @@ function packageDir(name: string): string {
   return dir;
 }
 
-/** Where `@import "<package>[/<file>]"` lands, by the package's `style` export as Vite reads it. */
-function packageStylesheet(id: string): string {
-  const parts = id.split("/");
-  const name = id.startsWith("@") ? parts.slice(0, 2).join("/") : parts[0];
-  const dir = packageDir(name);
-  const pkg = JSON.parse(readFileSync(join(dir, "package.json"), "utf8"));
-  const subpath = `.${id.slice(name.length)}`;
-  const entry = pkg.exports?.[subpath];
-  const file =
-    typeof entry === "string"
-      ? entry
-      : (entry?.style ?? entry?.default ?? pkg.main ?? "index.css");
-  return join(dir, file);
-}
-
-/** The app's stylesheet, built by Tailwind for these classes, as the app's build does. */
-async function stylesheet(classes: string[]): Promise<string> {
-  const tailwind = dirname(Bun.resolveSync("tailwindcss/package.json", APP));
-  const entry = join(APP, "src", "styles.css");
-  const compiler = await compile(readFileSync(entry, "utf8"), {
-    base: dirname(entry),
-    loadStylesheet: async (id, base) => {
-      const path =
-        id === "tailwindcss"
-          ? join(tailwind, "index.css")
-          : id.startsWith(".")
-            ? join(base, id)
-            : packageStylesheet(id);
-      return { path, base: dirname(path), content: readFileSync(path, "utf8") };
-    },
-  });
-  return compiler.build(classes);
-}
-
 const browsers = new Map<string, Browser>();
 let script: string;
 
@@ -663,8 +630,6 @@ function combinations(screen: Screen) {
   return all;
 }
 
-const css = new Map<string, string>();
-
 async function open(
   screen: Screen,
   engine: string,
@@ -724,27 +689,10 @@ async function open(
   });
   await page.goto(`${ORIGIN}${screen.path}`);
   await screen.ready(page);
-  // Built once a screen and width, for the classes it draws with its dialog open. A narrow
-  // window draws other things than a wide one (the sidebar as a sheet), so each has its own.
-  const style = async (key: string) => {
-    let sheet = css.get(key);
-    if (!sheet) {
-      const classes = await page.evaluate(() =>
-        [...document.querySelectorAll("[class]")].flatMap((element) => [
-          ...element.classList,
-        ]),
-      );
-      sheet = await stylesheet([...new Set(classes)]);
-      css.set(key, sheet);
-    }
-    await addStyle(page, sheet);
-  };
-  await style(`${screen.name}-${window.width}`);
-  await page.evaluate(() => document.fonts.ready);
+  await style(page);
   if (screen.press) {
     await screen.press(page);
-    // What that opened is drawn with classes of its own.
-    await style(`${screen.name}-${window.width}-pressed`);
+    await style(page);
   }
   await screen.lookAt?.(page);
   // Rows ease in and a dialog scales up: looked at once they are still.
@@ -924,17 +872,6 @@ describe.concurrent.skipIf(!asked)("the team screens", () => {
     }
   }
 });
-
-/** Styles what the page draws now: a click drew a page the first stylesheet was not built for. */
-async function restyle(page: Page) {
-  const classes = await page.evaluate(() =>
-    [...document.querySelectorAll("[class]")].flatMap((element) => [
-      ...element.classList,
-    ]),
-  );
-  await addStyle(page, await stylesheet([...new Set(classes)]));
-  await still(page);
-}
 
 /** Saves what the page shows now, when screenshots are asked for. */
 async function shoot(page: Page, name: string) {

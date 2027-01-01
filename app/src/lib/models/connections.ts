@@ -56,20 +56,43 @@ export function autoAlone(catalogue: ModelCatalogue | undefined): boolean {
 }
 
 /**
- * Whether a message box draws its model control: the one decision every box (Home, a new
- * conversation, a subthread's draft, a conversation) and its narrow `+` menu share.
- *
- * Today's design draws it only where there is something to pick. The new design draws it in every
- * box, even with one model (prototype `#models`, always in the bar, its menu opening on the Auto
- * switch): with nothing to pick it says Auto and offers Auto alone (`autoAlone`). Where a Bot runs
- * on a model of its own (`runsOnOpenBotModel` false) the box passes no catalogue, and nothing is
- * drawn in either design.
+ * How a Bot's conversation takes its model (lib/bot-agents/queries.ts `BotModelTaking`): the person
+ * picks; it hands work out and answers on its own default; it runs a model of its own; or that is
+ * still on its way.
  */
-export function offersModelControl(
+export type ModelTaking = "pick" | "handsOut" | "own" | "pending";
+
+/**
+ * What a message box's model control is: the person's picker, or Auto alone, held on, with nothing
+ * else to pick.
+ */
+export type ModelControl = "pick" | "auto";
+
+/**
+ * THE ONE RULE FOR A MESSAGE BOX'S MODEL CONTROL, shared by every box (Home, a new conversation, a
+ * subthread's draft, a conversation: a main chat or a subthread) and its narrow `+` menu, through
+ * `useBoxModelControl` (lib/models/model-control.ts). Null: no control.
+ *
+ * - A Bot on a model of its own (`own`): none, in either design. Nothing here would reach it.
+ * - A Bot that picks (`pick`), or one not chosen yet: the picker where there is something to pick.
+ *   With nothing to pick, today's design draws none and the new design Auto alone (`autoAlone`), as
+ *   the prototype's `#models` is in every bar, its menu opening on the Auto switch.
+ * - A Bot that hands work out (`handsOut`, the new design's General Assistant unless somebody set it
+ *   otherwise): Auto alone in the new design, since it answers on its own default and the server
+ *   uses no pick for it (the design's `returnChat` draws "Auto" in its box). Today's design never
+ *   reads a Bot so (`workingMode`).
+ * - Still on its way (`pending`): none yet, so no control shows for a moment and goes.
+ */
+export function modelControlFor(
   catalogue: ModelCatalogue | undefined,
   redesign: boolean,
-): boolean {
-  return canChoose(catalogue) || (redesign && autoAlone(catalogue));
+  taking: ModelTaking,
+): ModelControl | null {
+  if (taking === "own" || taking === "pending" || catalogue === undefined)
+    return null;
+  if (taking === "handsOut") return redesign ? "auto" : null;
+  if (canChoose(catalogue)) return "pick";
+  return redesign && autoAlone(catalogue) ? "auto" : null;
 }
 
 /**

@@ -1,21 +1,15 @@
 import { afterAll, beforeAll, describe, expect } from "bun:test";
-import {
-  existsSync,
-  mkdirSync,
-  readdirSync,
-  readFileSync,
-  statSync,
-} from "node:fs";
-import { basename, dirname, join } from "node:path";
+import { mkdirSync } from "node:fs";
+import { basename, join } from "node:path";
 import type { Browser, Page } from "playwright-core";
-import { compile } from "tailwindcss";
 import { BOOKING_CALENDAR_ORIGIN } from "@/lib/openbot-for-business";
+import { expectSettled } from "../../tests/support/settled-read";
+import { browserBuild } from "./browser-bundle";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { marksPlugin } from "./marks-plugin";
 import { still } from "./page-still";
+import { stylesheet } from "./page-style";
 import { test } from "./renderer-crash";
-import { expectSettled } from "../../tests/support/settled-read";
-import { browserBuild } from "./browser-bundle";
 
 /**
  * A COLOUR THAT CAN'T BE READ BACK OFF A CANVAS IS A COLOUR NOT HAD, NEVER A BROKEN SCREEN.
@@ -49,8 +43,6 @@ const engines = (process.env.OPENBOT_APP_ENGINES ?? "chromium")
   | "chromium"
   | "webkit"
 )[];
-
-const APP = join(import.meta.dir, "..");
 const ORIGIN = "http://openbot.test";
 /** diagram.tsx's fallback for `--muted`, which Mermaid fills a flowchart's boxes with. */
 const DEFAULT_BOX_FILL = "rgb(241, 245, 249)";
@@ -76,68 +68,6 @@ async function bundle(): Promise<Map<string, { type: string; body: Blob }>> {
       body: output,
     });
   return files;
-}
-
-/** Where `@import "<package>[/<file>]"` lands, by the package's `style` export as Vite reads it. */
-function packageStylesheet(id: string): string {
-  const parts = id.split("/");
-  const name = id.startsWith("@") ? parts.slice(0, 2).join("/") : parts[0];
-  const dir = [
-    join(APP, "node_modules", name),
-    join(APP, "..", "node_modules", name),
-  ].find(existsSync);
-  if (!dir) throw new Error(`no package for ${id}`);
-  const pkg = JSON.parse(readFileSync(join(dir, "package.json"), "utf8"));
-  const subpath = `.${id.slice(name.length)}`;
-  const entry = pkg.exports?.[subpath];
-  const file =
-    typeof entry === "string"
-      ? entry
-      : (entry?.style ?? entry?.default ?? pkg.main ?? "index.css");
-  return join(dir, file);
-}
-
-/** Every word in the source of what the fixture draws: Tailwind keeps the ones that are classes. */
-function candidates(): string[] {
-  const words = new Set<string>();
-  const read = (path: string) => {
-    if (statSync(path).isDirectory())
-      for (const name of readdirSync(path)) read(join(path, name));
-    else if (/\.tsx?$/.test(path)) {
-      const source = readFileSync(path, "utf8");
-      for (const word of source.split(/[\s"'`{}()]+/))
-        if (word) words.add(word);
-      // And whole, as a class list splits, so a class with brackets in it is drawn too
-      // (artifact-kinds-browser.test.tsx says what was missed without it).
-      for (const word of source.split(/[\s"'`]+/)) if (word) words.add(word);
-    }
-  };
-  for (const path of [
-    "src/components/artifacts/kinds/diagram.tsx",
-    "src/components/onboarding/booking-calendar.tsx",
-    "tests/canvas-colour-read.fixture.tsx",
-  ])
-    read(join(APP, path));
-  return [...words];
-}
-
-/** The app's stylesheet, built by Tailwind for these classes, as the app's build does. */
-async function stylesheet(): Promise<string> {
-  const tailwind = dirname(Bun.resolveSync("tailwindcss/package.json", APP));
-  const entry = join(APP, "src", "styles.css");
-  const compiler = await compile(readFileSync(entry, "utf8"), {
-    base: dirname(entry),
-    loadStylesheet: async (id, base) => {
-      const path =
-        id === "tailwindcss"
-          ? join(tailwind, "index.css")
-          : id.startsWith(".")
-            ? join(base, id)
-            : packageStylesheet(id);
-      return { path, base: dirname(path), content: readFileSync(path, "utf8") };
-    },
-  });
-  return compiler.build(candidates());
 }
 
 const browsers = new Map<string, Browser>();

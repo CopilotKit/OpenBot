@@ -105,6 +105,23 @@ function seatsCost({ seats, monthlyCents }: SeatPrice): string {
 }
 
 /**
+ * Under the plan's name on Billing before the plan starts (the design's "$5 per active user a month
+ * for the first 5"), from the server's price: its first band where it sends the price list, else what
+ * the seats cost now, else where the price is.
+ */
+export function planPriceLine(
+  plan: PlanStatus,
+  price: SeatPrice | null | undefined,
+): string {
+  const first = price?.rates?.bands[0];
+  if (first)
+    return first.toSeat === 1
+      ? `${money(first.centsPerSeat)} a seat a month for your first seat, before tax.`
+      : `${money(first.centsPerSeat)} a seat a month for your first ${first.toSeat.toLocaleString()} seats, before tax.`;
+  return price ? seatsCost(price) : pricingRow(plan);
+}
+
+/**
  * The dialog's plan card, on the right of its title: the amount, and what it is for. Null where it
  * isn't known, or not yet.
  */
@@ -223,6 +240,10 @@ export function cardRowWords(
         action: "Add a card",
       };
 }
+
+/** The Billing details row, which opens the payment company's page where both are kept. */
+export const BILLING_DETAILS_ROW =
+  "Change your billing address and the email your invoices go to.";
 
 /** The Billing address row, while the address is missing. Nothing stops for it. */
 export const ADDRESS_NEEDED = {

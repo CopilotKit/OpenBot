@@ -1,13 +1,13 @@
 import { afterAll, beforeAll, describe, expect } from "bun:test";
-import { existsSync, mkdirSync, readFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { existsSync, mkdirSync } from "node:fs";
+import { join } from "node:path";
 import type { Browser, BrowserType, Page } from "playwright-core";
-import { compile } from "tailwindcss";
 import { expectSettled } from "../../tests/support/settled-read";
 import { browserBuild } from "./browser-bundle";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { marksPlugin } from "./marks-plugin";
 import { still } from "./page-still";
+import { style } from "./page-style";
 import { test } from "./renderer-crash";
 
 /**
@@ -49,7 +49,9 @@ const SCENES = {
   inviting: "/settings/organization/invite",
   teams: "/settings/teams",
   billing: "/settings/billing",
+  billingAddress: "/settings/billing?address-needed",
   estimate: "/settings/billing/estimate",
+  estimateTotals: "/settings/billing/estimate?no-rates",
   usage: "/settings/usage",
   tokens: "/settings/usage/tokens",
   spend: "/admin/spend",
@@ -79,42 +81,8 @@ function packageDir(name: string): string {
   return dir;
 }
 
-function packageStylesheet(id: string): string {
-  const parts = id.split("/");
-  const name = id.startsWith("@") ? parts.slice(0, 2).join("/") : parts[0];
-  const dir = packageDir(name);
-  const pkg = JSON.parse(readFileSync(join(dir, "package.json"), "utf8"));
-  const subpath = `.${id.slice(name.length)}`;
-  const entry = pkg.exports?.[subpath];
-  const file =
-    typeof entry === "string"
-      ? entry
-      : (entry?.style ?? entry?.default ?? pkg.main ?? "index.css");
-  return join(dir, file);
-}
-
-/** The app's stylesheet, built by Tailwind for these classes, as the app's build does. */
-async function stylesheet(classes: string[]): Promise<string> {
-  const tailwind = dirname(Bun.resolveSync("tailwindcss/package.json", APP));
-  const entry = join(APP, "src", "styles.css");
-  const compiler = await compile(readFileSync(entry, "utf8"), {
-    base: dirname(entry),
-    loadStylesheet: async (id, base) => {
-      const path =
-        id === "tailwindcss"
-          ? join(tailwind, "index.css")
-          : id.startsWith(".")
-            ? join(base, id)
-            : packageStylesheet(id);
-      return { path, base: dirname(path), content: readFileSync(path, "utf8") };
-    },
-  });
-  return compiler.build(classes);
-}
-
 const browsers = new Map<string, Browser>();
 let script: string;
-const css = new Map<string, string>();
 
 beforeAll(async () => {
   if (!asked) return;
@@ -179,18 +147,7 @@ async function open(
     );
     throw error;
   }
-  const key = `${path}-${window.width}`;
-  let sheet = css.get(key);
-  if (!sheet) {
-    const classes = await page.evaluate(() =>
-      [...document.querySelectorAll("[class]")].flatMap((element) => [
-        ...element.classList,
-      ]),
-    );
-    sheet = await stylesheet([...new Set(classes)]);
-    css.set(key, sheet);
-  }
-  await page.addStyleTag({ content: sheet });
+  await style(page);
   await page.evaluate(() => document.fonts.ready);
   await still(page);
   return page;
@@ -218,7 +175,9 @@ const READY: Record<Scene, string> = {
   inviting: "form, .org-form",
   teams: "[data-slot=page-body]",
   billing: ".org-bill-hero",
-  estimate: "[data-slot=price-breakdown]",
+  billingAddress: "[data-row=billing-details]",
+  estimate: "[data-slot=price-breakdown][data-estimate]",
+  estimateTotals: "[data-slot=price-breakdown]",
   usage: "[data-slot=usage-days]",
   tokens: "[data-slot=usage-days]",
   spend: "[data-slot=page-rows] [data-slot=item]",
@@ -354,8 +313,157 @@ describe.skipIf(!asked)("The organization group in the new design", () => {
                     .getByRole("meter", { name: "Trial runs used" })
                     .getAttribute("aria-valuenow"),
                 ).toBe("212");
+                // The design's "Upgrade to Team" on the trial's plan row (`planOptions`, a 39 button):
+                // the payment page Add a card opens, the server's billingUrl.
+                const upgrade = page
+                  .locator(".org-plan-options")
+                  .getByRole("link", { name: "Set up billing" });
+                await expectSettled(() => upgrade.getAttribute("href")).toBe(
+                  "https://pay.example/session",
+                );
+                const button = await box(
+                  page,
+                  ".org-plan-options > .org-plan-action a",
+                );
+                expect(button.height).toBe(39);
+                // The plan's line prices from the server's list: its first band, $5 a seat.
+                await expectSettled(() =>
+                  page
+                    .locator(".org-plan-options > div:first-child > span")
+                    .textContent(),
+                ).toContain("$5");
+                // Billing details always shows, opening the payment page, as a row 70 tall (61 on a
+                // phone's pane, `.paymentRows`).
+                const details = page.locator("a[data-row=billing-details]");
+                await expectSettled(() => details.getAttribute("href")).toBe(
+                  "https://pay.example/session",
+                );
+                const row = await box(page, "[data-row=billing-details]");
+                expect(row.height).toBeGreaterThanOrEqual(phone ? 61 : 70);
+              }
+              if (scene === "billingAddress") {
+                // While the address is missing the row asks for it, and is no link of its own.
+                await expectSettled(() =>
+                  page
+                    .locator("[data-row=billing-details]")
+                    .getByRole("link", { name: "Add address" })
+                    .getAttribute("href"),
+                ).toBe("https://pay.example/session");
+                await expectSettled(() =>
+                  page.locator("a[data-row=billing-details]").count(),
+                ).toBe(0);
               }
               if (scene === "estimate") {
+                // `.formPair.estimateInput`: two to a row, 14 apart, in the 688 column (337 each);
+                // one to a row on a phone. Fields 44 tall.
+                const seats = page.getByRole("spinbutton", { name: "Seats" });
+                await expectSettled(() => seats.inputValue()).toBe("3");
+                const field = await seats.evaluate((input) => {
+                  const rect = input.getBoundingClientRect();
+                  const column = input
+                    .closest("[data-slot=page-body]")
+                    ?.getBoundingClientRect();
+                  return {
+                    width: Math.round(rect.width),
+                    height: Math.round(rect.height),
+                    column: Math.round(column?.width ?? 0),
+                  };
+                });
+                expect(field.height).toBe(44);
+                expect(field.width).toBe(
+                  phone ? field.column : (field.column - 14) / 2,
+                );
+                // `.moneyLine.total>span+span`: 17px at 610.
+                const amount = await box(
+                  page,
+                  "[data-slot=price-breakdown] > [data-total] dd",
+                );
+                expect([amount.fontSize, amount.fontWeight]).toEqual([
+                  "17px",
+                  "610",
+                ]);
+                // The design's gaps: 18 from the words to the fields, 21 around the breakdown.
+                const gaps = () =>
+                  page.evaluate(() => {
+                    const edge = (selector: string) =>
+                      document.querySelector(selector)?.getBoundingClientRect();
+                    const lead = edge(".org-estimate-lead");
+                    const fields = edge(".org-estimate-fields");
+                    const breakdown = edge("[data-slot=price-breakdown]");
+                    const note = edge(
+                      ".org-estimate-live + .org-estimate-note",
+                    );
+                    return [
+                      Math.round((fields?.top ?? 0) - (lead?.bottom ?? 0)),
+                      Math.round((breakdown?.top ?? 0) - (fields?.bottom ?? 0)),
+                      Math.round((note?.top ?? 0) - (breakdown?.bottom ?? 0)),
+                    ];
+                  });
+                await expectSettled(gaps).toEqual([18, 21, 21]);
+                // Ten seats: five at $5 and five at $29, by the server's list.
+                await seats.fill("10");
+                await expectSettled(() =>
+                  page
+                    .locator("[data-slot=price-breakdown] > [data-total] dd")
+                    .textContent(),
+                ).toBe("$170.00");
+                await expectSettled(() =>
+                  page
+                    .locator("[data-slot=price-breakdown] > [data-band]")
+                    .count(),
+                ).toBe(2);
+                // "All seat rates": the list's three bands, folded until opened.
+                const rates = page.locator("[data-slot=seat-rates]");
+                await rates.locator("summary").click();
+                await expectSettled(() =>
+                  rates.evaluate(
+                    (details) =>
+                      details instanceof HTMLDetailsElement && details.open,
+                  ),
+                ).toBe(true);
+                await expectSettled(() =>
+                  rates.locator("dl > [data-rate]").count(),
+                ).toBe(3);
+                const summary = await box(
+                  page,
+                  "[data-slot=seat-rates] summary",
+                );
+                expect(summary.height).toBe(44);
+                // The action bar, before the plan starts, for the owner.
+                const bar = page.locator("[data-slot=estimate-actions]");
+                await expectSettled(() =>
+                  bar
+                    .getByRole("link", { name: "Set up billing" })
+                    .getAttribute("href"),
+                ).toBe("https://pay.example/session");
+                await expectSettled(() =>
+                  bar
+                    .getByRole("link", { name: "Back to billing" })
+                    .getAttribute("href"),
+                ).toBe("/settings/billing");
+                // Past the last listed seat the breakdown says so, and nothing breaks sideways.
+                await seats.fill("150");
+                await expectSettled(() =>
+                  page.locator("[data-past-list]").count(),
+                ).toBe(1);
+                expect(await broken(page)).toEqual({
+                  sideways: false,
+                  cut: [],
+                });
+                if (shots)
+                  await page.screenshot({
+                    fullPage: true,
+                    path: join(
+                      shots,
+                      `estimate-typed-${engine}-${theme}-${size.width}.png`,
+                    ),
+                  });
+              }
+              if (scene === "estimateTotals") {
+                // A server without the price list: its three numbers as they are, no field.
+                await expectSettled(() =>
+                  page.getByRole("spinbutton").count(),
+                ).toBe(0);
                 // `.priceBreakdown`: the page's pale, 21px in; `.moneyLine.total` 14px.
                 const total = await box(
                   page,
@@ -366,20 +474,28 @@ describe.skipIf(!asked)("The organization group in the new design", () => {
                   page.locator("[data-slot=price-breakdown] > div").count(),
                 ).toBe(3);
                 // `.priceBreakdown{margin-block:21px}` (prototype 1880): 21 from the words above
-                // and to the note below.
+                // and to what comes below (the action bar here, for the owner on the trial).
                 const gaps = () =>
                   page.evaluate(() => {
                     const edge = (selector: string) =>
                       document.querySelector(selector)?.getBoundingClientRect();
                     const lead = edge(".org-estimate-lead");
                     const breakdown = edge("[data-slot=price-breakdown]");
-                    const note = edge(".org-estimate-note");
+                    const next = document
+                      .querySelector("[data-slot=price-breakdown]")
+                      ?.nextElementSibling?.getBoundingClientRect();
                     return [
                       Math.round((breakdown?.top ?? 0) - (lead?.bottom ?? 0)),
-                      Math.round((note?.top ?? 0) - (breakdown?.bottom ?? 0)),
+                      Math.round((next?.top ?? 0) - (breakdown?.bottom ?? 0)),
                     ];
                   });
                 await expectSettled(gaps).toEqual([21, 21]);
+                await expectSettled(() =>
+                  page
+                    .locator("[data-slot=estimate-actions]")
+                    .getByRole("link", { name: "Back to billing" })
+                    .count(),
+                ).toBe(1);
               }
               if (scene === "usage" || scene === "tokens") {
                 const chart = await box(page, "[data-slot=usage-days]");

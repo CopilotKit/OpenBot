@@ -6,7 +6,18 @@ import { BOT_ADMIN_SETTINGS_TOOLS } from "@openbot/shared/bot-admin-tools";
 import { toVisibleChatItems } from "@/components/channels/chat-messages";
 import { isLookupCard } from "@/components/channels/lookup-cards";
 import { groupToolSteps } from "@/components/channels/tool-activity";
+import {
+  cardedToolRefs,
+  LICENCE_CARDED_TOOLS,
+  ROUTINES_TOOLS_WITH_APPROVAL_BODIES,
+  SETTINGS_TOOLS_WITH_APPROVAL_BODIES,
+} from "@/components/settings-tools/carded-names";
+import {
+  drawnSettingsToolRefs,
+  settingsToolsWithApprovalBodies,
+} from "@/components/settings-tools/settings-tool-card";
 import { licenceSettingsToolCards } from "@/components/settings-tools/settings-tool-cards-licence";
+import { routinesApprovalBodies } from "@/components/settings-tools/settings-tool-cards-routines";
 import { foldTurnWork } from "@/components/tasks/turn-work";
 import {
   DRAWN_CARDS_PROP,
@@ -79,6 +90,25 @@ test("every card the app registers is one it declares", () => {
       : !declaration.includes(name),
   );
   expect(missing).toEqual([]);
+});
+
+/*
+ * The run declares the settings and Routines cards by name without loading them (carded-names.ts), so
+ * the signed-in layout that starts every run doesn't bring every card and chart into every page. The
+ * names are held here to the cards the app registers, in order: a card added without its name there
+ * would be drawn and never declared, and a name left after its card went would be declared and never
+ * drawn.
+ */
+test("the names a run declares without loading the cards are the cards the app draws", () => {
+  expect(cardedToolRefs()).toEqual(drawnSettingsToolRefs());
+  expect(LICENCE_CARDED_TOOLS).toEqual(Object.keys(licenceSettingsToolCards));
+  // And an approval card waits for a tool's own body exactly where the tool has one.
+  expect([...SETTINGS_TOOLS_WITH_APPROVAL_BODIES]).toEqual(
+    settingsToolsWithApprovalBodies(),
+  );
+  expect([...ROUTINES_TOOLS_WITH_APPROVAL_BODIES]).toEqual(
+    Object.keys(routinesApprovalBodies),
+  );
 });
 
 test("every run declares the cards, the app-access card and the settings cards among them", () => {
