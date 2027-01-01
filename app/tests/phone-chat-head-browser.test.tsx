@@ -154,12 +154,12 @@ async function open(
 ): Promise<Page> {
   const browser = browsers.find(([name]) => name === engine)?.[1];
   if (!browser) throw new Error(`no ${engine}`);
+  const phone = width < 600;
   const page = await browser.newPage({
-    viewport: { width, height: 844 },
+    viewport: { width, height: phone ? 844 : 800 },
     colorScheme: theme,
     reducedMotion: "reduce",
-    hasTouch: true,
-    isMobile: engine === "chromium",
+    ...(phone ? { hasTouch: true, isMobile: engine === "chromium" } : {}),
   });
   atTestEnd(() => page.close());
   page.on("pageerror", (error) => console.error(error));
@@ -168,7 +168,9 @@ async function open(
     document.documentElement.setAttribute("data-redesign", ""),
   );
   await page
-    .locator("[data-phone-header]")
+    .locator(
+      phone ? "[data-phone-header]" : '[data-slot="conversation-header"]',
+    )
     .waitFor({ state: "attached", timeout: 20_000 });
   return page;
 }
@@ -203,6 +205,16 @@ const headingAsSeen = (page: Page, selector: string) =>
           rect.bottom > box.top + 0.5,
       ),
       sideways: document.documentElement.scrollWidth > innerWidth,
+      // The head's first control sits at its inset (8px on a phone, 16px at a computer), with no
+      // blank room before it: room kept for a toggle the head already draws squeezed the name.
+      atEdge:
+        Math.min(...controls.map((rect) => rect.left)) -
+          (
+            head.closest('[data-slot="conversation-header"]') ??
+            head.querySelector('[data-slot="conversation-header"]') ??
+            head
+          ).getBoundingClientRect().left <=
+        16.5,
     };
   }, selector);
 
@@ -229,6 +241,7 @@ describe.skipIf(!asked)("a chat's head on a phone", () => {
             offScreen: false,
             overlaps: false,
             sideways: false,
+            atEdge: true,
           });
           await shoot(main, shots, `main-${width}-${theme}-${engine}`);
           // What the head gave up on a phone is a row in Chat options, not gone.
@@ -258,6 +271,7 @@ describe.skipIf(!asked)("a chat's head on a phone", () => {
             offScreen: false,
             overlaps: false,
             sideways: false,
+            atEdge: true,
           });
           await shoot(sub, shots, `subthread-${width}-${theme}-${engine}`);
           await sub.close();
@@ -282,9 +296,44 @@ describe.skipIf(!asked)("a chat's head on a phone", () => {
         offScreen: false,
         overlaps: false,
         sideways: false,
+        atEdge: true,
       });
       await shoot(page, shots, `main-long-375-light-${engine}`);
       await page.close();
       botName = NORMAL;
+    });
+
+  // At a computer the head is unchanged: the name in full, clear of every control.
+  for (const engine of engines)
+    test(`at a computer the head starts at its inset, the Bot's name in full, in ${engine}`, async () => {
+      botName = NORMAL;
+      for (const [conversation, selector, text] of [
+        [CONVERSATION, BOT_NAME, NORMAL],
+        [SUBTHREAD, SUBTHREAD_TITLE, TITLE],
+      ] as const) {
+        const page = await open(engine, "light", 1280, conversation);
+        await styleConversation(page);
+        // A subthread's title keeps one line at a computer and may be cut at the end of its room;
+        // this screen's width is not what is under test for it, only where the head starts.
+        const main = conversation === CONVERSATION;
+        await expectSettled(async () => {
+          const seen = await headingAsSeen(page, selector);
+          return seen && { ...seen, cut: main ? seen.cut : null };
+        }).toEqual({
+          text,
+          cut: main ? false : null,
+          width: expect.any(Number),
+          offScreen: false,
+          overlaps: false,
+          sideways: false,
+          atEdge: true,
+        });
+        await shoot(
+          page,
+          shots,
+          `computer-${main ? "main" : "subthread"}-${engine}`,
+        );
+        await page.close();
+      }
     });
 });
