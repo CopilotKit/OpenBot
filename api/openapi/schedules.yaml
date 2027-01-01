@@ -1153,7 +1153,7 @@ paths:
         "403":
           $ref: ./common.yaml#/components/responses/Forbidden
         "404":
-          $ref: ./common.yaml#/components/responses/OrganizationNotFound
+          $ref: "#/components/responses/CheckInBotNotFound"
         "429":
           $ref: ./common.yaml#/components/responses/TooManyRequests
         "500":
