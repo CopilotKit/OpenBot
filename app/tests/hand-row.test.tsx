@@ -166,11 +166,17 @@ async function open(theme: Theme, width: number) {
   });
   await page.goto(`${ORIGIN}/`);
   await page.getByText(DONE_WORDS).first().waitFor({ timeout: 15_000 });
-  for (const key of TASKS)
+  for (const key of TASKS.filter((key) => key !== "done"))
     await page
       .locator(`[data-slot=hand-row][data-state=${STATE[key]}]`)
       .first()
       .waitFor({ timeout: 15_000 });
+  // The finished task's link has gone; its result carries Inspect work instead.
+  await page
+    .locator(
+      `a[data-slot=quiet-thread][aria-label="Subthread: Inspect work: ${TITLES.done}"]`,
+    )
+    .waitFor({ state: "attached", timeout: 15_000 });
   await page
     .locator(`[data-slot=artifact-card][data-artifact-id="${MADE.id}"]`)
     .waitFor({ timeout: 15_000 });
@@ -269,32 +275,30 @@ describe.skipIf(!asked)("a Bot's hand-off in the new design", () => {
               inside: true,
               tucked: true,
             },
+            /*
+             * The finished task's link is gone, under its hand-off and under its result ("After
+             * success remove the persistent work link"): the result's reply carries Inspect work in
+             * its tools instead, into the same thread.
+             */
+          ]);
+          expect(
+            await page
+              .locator(`a[data-slot=quiet-thread]`)
+              .evaluateAll((links) =>
+                links.map((link) => ({
+                  name: link.getAttribute("aria-label"),
+                  href: link.getAttribute("href"),
+                  inResult:
+                    link.closest(
+                      "[data-slot=task-report][data-kind=result]",
+                    ) !== null,
+                })),
+              ),
+          ).toEqual([
             {
-              title: TITLES.done,
-              state: "done",
-              live: false,
-              orbs: 2,
-              dots: 0,
-              limit: null,
-              manage: null,
+              name: `Subthread: Inspect work: ${TITLES.done}`,
               href: "/channel/c-done",
-              oneLine: true,
-              inside: true,
-              tucked: true,
-            },
-            // The result that came back away from its row cites its task, quietly, once.
-            {
-              title: TITLES.done,
-              state: "done",
-              live: false,
-              orbs: 2,
-              dots: 0,
-              limit: null,
-              manage: null,
-              href: "/channel/c-done",
-              oneLine: true,
-              inside: true,
-              tucked: null,
+              inResult: true,
             },
           ]);
           // Today's boxed card is gone, and so is the second "Needs your input" card: with the dock

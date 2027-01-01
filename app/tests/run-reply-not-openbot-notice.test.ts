@@ -33,6 +33,7 @@ test("a stopped run's line is the Bot's last words, whatever the notice's id say
     expect(runReply(turn(id), new Set(["ask"]))).toEqual({
       id: "bot-answer",
       text: "I counted 100 of 150 shelves before the run stopped.",
+      messageId: "bot-answer",
     });
 });
 

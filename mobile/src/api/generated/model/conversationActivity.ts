@@ -19,4 +19,11 @@ export interface ConversationActivity {
   botId: string | null;
   /** When it was said. */
   at: string;
+  /**
+   * The id of the message that was said, as the conversation's messages name it, so a search that finds the conversation by these words opens it at this message (matchedMessage). Optional: left out, the words are kept as before and a search that finds them opens the conversation as it always has. A client sends it only where getDeployment says conversationActivityMessageId.
+   * @minLength 1
+   * @maxLength 500
+   * @pattern \S
+   */
+  messageId?: string;
 }

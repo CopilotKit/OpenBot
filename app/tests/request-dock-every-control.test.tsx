@@ -343,8 +343,8 @@ function Conversation() {
           agent={heldAgent}
           botName="Ledger"
           ready
-          run={async (resume) => {
-            resumed.push(resume);
+          run={async (input) => {
+            resumed.push(input.resume);
           }}
         />
       ) : null}

@@ -8,7 +8,9 @@ import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { marksPlugin } from "./marks-plugin";
 import { still } from "./page-still";
 import { style } from "./page-style";
-import { test } from "./renderer-crash";
+import { setDefaultTimeout, test } from "./renderer-crash";
+
+setDefaultTimeout(15_000);
 
 /**
  * The organization group's pages in the new design hold the design's measurements, in light and
@@ -52,6 +54,7 @@ const SCENES = {
   billingAddress: "/settings/billing?address-needed",
   estimate: "/settings/billing/estimate",
   estimateTotals: "/settings/billing/estimate?no-rates",
+  estimateNoPaymentPage: "/settings/billing/estimate?no-payment-page",
   usage: "/settings/usage",
   tokens: "/settings/usage/tokens",
   spend: "/admin/spend",
@@ -178,6 +181,7 @@ const READY: Record<Scene, string> = {
   billingAddress: "[data-row=billing-details]",
   estimate: "[data-slot=price-breakdown][data-estimate]",
   estimateTotals: "[data-slot=price-breakdown]",
+  estimateNoPaymentPage: "[data-slot=price-breakdown][data-estimate]",
   usage: "[data-slot=usage-days]",
   tokens: "[data-slot=usage-days]",
   spend: "[data-slot=page-rows] [data-slot=item]",
@@ -496,6 +500,31 @@ describe.skipIf(!asked)("The organization group in the new design", () => {
                     .getByRole("link", { name: "Back to billing" })
                     .count(),
                 ).toBe(1);
+              }
+              if (scene === "estimateNoPaymentPage") {
+                // Billing isn't switched on yet: the price list shows all the same, the way a
+                // pricing page shows it before checkout, and nothing offers to pay.
+                await expectSettled(() =>
+                  page.getByRole("spinbutton", { name: "Seats" }).inputValue(),
+                ).toBe("3");
+                await expectSettled(() =>
+                  page
+                    .locator("[data-slot=seat-rates] dl > [data-rate]")
+                    .count(),
+                ).toBe(3);
+                const bar = page.locator("[data-slot=estimate-actions]");
+                await expectSettled(() =>
+                  bar.getByRole("link", { name: "Set up billing" }).count(),
+                ).toBe(0);
+                await expectSettled(() =>
+                  bar
+                    .getByRole("link", { name: "Back to billing" })
+                    .getAttribute("href"),
+                ).toBe("/settings/billing");
+                expect(await broken(page)).toEqual({
+                  sideways: false,
+                  cut: [],
+                });
               }
               if (scene === "usage" || scene === "tokens") {
                 const chart = await box(page, "[data-slot=usage-days]");

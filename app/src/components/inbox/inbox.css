@@ -324,6 +324,16 @@
     rotate: 180deg;
   }
 
+  /* How a closed row closed (`RequestReceipt`), under its title, in line with its words. */
+  & .inbox-receipt {
+    grid-column: 1 / -1;
+    grid-row: 2;
+    margin: -8px var(--row-inset) 12px var(--task-indent);
+  }
+  & .inbox-answer .inbox-receipt {
+    margin: 4px 0 0;
+  }
+
   /* What opens under a row. */
   & .inbox-answer {
     grid-column: 1 / -1;

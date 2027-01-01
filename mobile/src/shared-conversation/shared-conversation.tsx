@@ -22,10 +22,6 @@ import * as Notifications from "expo-notifications";
 import { router, Stack, useFocusEffect } from "expo-router";
 import { Button } from "heroui-native/button";
 import {
-  type Mentionable,
-  MentionableContext,
-} from "../components/mention-words";
-import {
   createContext,
   memo,
   useCallback,
@@ -48,6 +44,7 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { withUniwind } from "uniwind";
 import { ApiError, ORGANIZATION_ID } from "../api";
 import {
+  addConversationBot,
   decideConversationApproval,
   listConversationMessages,
   respondToConversationQuestion,
@@ -84,6 +81,10 @@ import {
   Screen,
   Text,
 } from "../components";
+import {
+  type Mentionable,
+  MentionableContext,
+} from "../components/mention-words";
 import {
   botNames,
   botsHere,
@@ -122,8 +123,10 @@ import {
   membershipSaid,
 } from "../shared-copy/membership-words";
 import { mentionLabel } from "../shared-copy/mention-words";
+import { mentionableIds } from "../shared-copy/mentionable";
 import { readToolName } from "../shared-copy/tool-name";
 import { StepCard } from "../step-card";
+import { useShowsBot } from "../use-listed-bots";
 import { useLoad } from "../use-load";
 import { useRedesign } from "../use-redesign";
 import { READING, sideRoom } from "../wide";
@@ -391,6 +394,36 @@ export function SharedConversation({
     return namedBots(ids, members, former, botsHeld, "Bot");
   }, [members, former, botsHeld, conversation.botIds]);
   const bots = useMemo<Bot[]>(() => botsHere(everyBot), [everyBot]);
+  /*
+   * Whom @ offers beyond the Bots in it (the one rule, shared-copy/mentionable.ts): in the new design every other Bot
+   * the person can use, added to the conversation as the message goes, as the web app adds one.
+   */
+  const showsBot = useShowsBot(redesign, Boolean(me));
+  const botsToAdd = useMemo<Bot[]>(() => {
+    if (!redesign || !showsBot || !botsHeld) return [];
+    const inIt = bots.map((bot) => bot.id);
+    return mentionableIds({
+      usable: botsHeld,
+      inIt,
+      shows: showsBot,
+      anyBot: true,
+    })
+      .filter((id) => !inIt.includes(id))
+      .flatMap((id) => {
+        const own = botsHeld.find((bot) => bot.id === id);
+        return own
+          ? [
+              {
+                id,
+                name: own.name,
+                seed: own.avatarSeed ?? null,
+                finish: own.finish ?? null,
+                here: false,
+              },
+            ]
+          : [];
+      });
+  }, [redesign, showsBot, botsHeld, bots]);
   const names: Names = useMemo(
     () => ({
       me,
@@ -616,6 +649,11 @@ export function SharedConversation({
       } else {
         const id = Crypto.randomUUID();
         setSending({ id, text: words, owes: owesReply(alone, named) });
+        // A Bot picked that isn't in it yet is added first, as the web app adds one.
+        for (const botId of named.botIds.filter((one) =>
+          botsToAdd.some((bot) => bot.id === one),
+        ))
+          await addConversationBot(ORGANIZATION_ID, channelId, { botId });
         await sendConversationMessage(
           ORGANIZATION_ID,
           channelId,
@@ -640,7 +678,7 @@ export function SharedConversation({
     if (query === null) return [];
     const wanted = query.toLowerCase();
     const all: Pick[] = [
-      ...bots.map((bot) => ({
+      ...[...bots, ...botsToAdd].map((bot) => ({
         kind: "bot" as const,
         id: bot.id,
         name: bot.name,
@@ -652,7 +690,7 @@ export function SharedConversation({
     return all
       .filter((one) => one.name.toLowerCase().includes(wanted))
       .slice(0, 6);
-  }, [query, bots, people, me]);
+  }, [query, bots, botsToAdd, people, me]);
 
   // Stop as pressed now, from a row drawn earlier: the rows aren't drawn again for it.
   const stopNow = useRef(stop);
@@ -823,7 +861,7 @@ export function SharedConversation({
                   {choices.length ? (
                     <MentionList
                       choices={choices}
-                      bots={bots}
+                      bots={[...bots, ...botsToAdd]}
                       // The design's head over the list, in the new design: a group's, Mention someone.
                       {...(redesign ? { heading: mentionLabel("group") } : {})}
                       onPick={(one) => {

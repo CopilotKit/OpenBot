@@ -6,7 +6,11 @@ import { browserBuild } from "./browser-bundle";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
 import { stylesheet } from "./page-style";
-import { test } from "./renderer-crash";
+import { setDefaultTimeout, test } from "./renderer-crash";
+
+// It reads a directory tree and launches a browser (a BrowserType held in a variable, which
+// scripts/test-timeouts.ts does not see as a launch): at least 30 s, Playwright's own test default.
+setDefaultTimeout(30_000);
 
 /**
  * THE NEW DESIGN'S GLASS READS, AND A DIALOG DIMS THE PAGE BEHIND IT, IN EVERY BROWSER.
