@@ -33,6 +33,8 @@ import { useRedesign } from "@/lib/deployment/queries";
 import { useNow } from "@/lib/elapsed";
 import {
   type BotTask,
+  runLabel,
+  successLine,
   TASK_STOPPED_LABEL,
   taskQueryOptions,
   taskStateLabel,
@@ -55,7 +57,9 @@ import { cn } from "@/lib/utils";
  * - a finished task's result carries what it made, as the app's artifact card (`MadeByTask`);
  * - the title leads into the task's thread, and its state is said where the design says it: the dots,
  *   the row's description, and the hint beside it (the design's `threadHint`: who works on it, and
- *   where it stands, with how long it has worked and when it last did something);
+ *   where it stands, with how long it has worked and when it last did something; from its second
+ *   run on, which run it is, the design's one attempt of the work; and the goal it was handed out
+ *   with, and the limit OpenBot holds it to, where the server kept one);
  * - finished or stopped work is a quiet citation (16px orbs, 12.5px muted words, →).
  *
  * The switch is read here, so every place that drew the card draws the row in the new design
@@ -222,7 +226,10 @@ export function HandRow({
       : state === "stopped_short" && data
         ? (taskStateLabel(data) ?? TASK_STOPPED_LABEL)
         : labelOf(state);
-  const described = names ? `${names} · ${caption}` : caption;
+  // Which run this is, from the second on, and what the job was handed out to achieve.
+  const run = refusal ? null : runLabel(data);
+  const goal = refusal ? null : successLine(data);
+  const described = [names, caption, run, goal].filter(Boolean).join(" · ");
   // Open work carries its menu (`WorkItemMenu`: Review request, Write a reply, Later, Take over,
   // Open subthread, Stop); finished work is a citation and has none.
   const menu = live && Boolean(taskId) && Boolean(to);
@@ -302,8 +309,19 @@ export function HandRow({
             {names ? <span>{names}</span> : null}
             <strong className="font-[535]">{caption}</strong>
             {data ? (
-              <span className="text-background/80 text-xs">
+              // Its lines take the hint's own colour: the card's muted grey is unreadable on its fill.
+              <span className="text-background/80 text-xs *:text-inherit">
+                {run ? <span data-slot="hand-row-run">{run}</span> : null}
                 <TaskTimes now={now} state={state} task={data} />
+              </span>
+            ) : null}
+            {goal ? (
+              <span
+                className="line-clamp-2 text-background/80 text-xs"
+                data-slot="hand-row-goal"
+                dir="auto"
+              >
+                {goal}
               </span>
             ) : null}
             {brief && state === "working" ? (

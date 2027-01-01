@@ -3,6 +3,8 @@ import type {
   Reaction,
   RunStopReason,
   Task,
+  TaskJobState,
+  TaskSuccessRecord,
   TaskTurn,
 } from "@/lib/api/generated/model";
 import { listReactions } from "@/lib/api/generated/reactions/reactions";
@@ -104,6 +106,15 @@ export type BotTask = {
   agent?: { id: string; name: string } | null;
   /** The latest thing the person told it directly in its conversation, unasked. See `TaskSteer`. */
   steer?: { text: string; at: string } | null;
+  /**
+   * Where it stands as a job (`TaskJobState`). Unlike `status`, one the person stopped reads
+   * `stopped`. Absent from a server that does not say; a value this app doesn't know says nothing.
+   */
+  jobState?: TaskJobState;
+  /** Which run of it this is, from 1: a reply that carries it on, or Try again, starts the next. */
+  runNumber?: number;
+  /** What it was handed out to achieve, and the limit OpenBot holds it to. See `TaskSuccessRecord`. */
+  successRecord?: TaskSuccessRecord | null;
   createdAt: string;
   updatedAt: string;
 };
@@ -397,14 +408,77 @@ export function canTryAgain(task: {
   return task.status === "failed" && task.canTryAgain !== false;
 }
 
+/** The job states this app knows (`TaskJobState`), in the order a job moves through them. */
+export const JOB_STATES = [
+  "accepted",
+  "at_work",
+  "waiting_for_you",
+  "succeeded",
+  "failed",
+  "stopped",
+] as const;
+export type KnownJobState = (typeof JOB_STATES)[number];
+
 /**
- * Whether the person stopped this task. Its status is `failed` either way, and only a stop sets
- * `stoppedAt`. A stop is the person's own choice, so nothing that lists the task calls it a failure.
+ * A task's job state, when its server says one this app knows. Undefined for an older server, and
+ * for a state a newer server added: every reader then goes by `status`, as before.
+ */
+export function jobStateOf(
+  task: { jobState?: string } | undefined,
+): KnownJobState | undefined {
+  const said = task?.jobState;
+  return JOB_STATES.find((known) => known === said);
+}
+
+/**
+ * Whether the person stopped this task. A server that says the job's state says it: `stopped`,
+ * where OpenBot didn't stop it (`stoppedByOpenBot`). An older one keeps the status `failed` either
+ * way, and only a stop sets `stoppedAt`. A stop is the person's own choice, so nothing that lists
+ * the task calls it a failure.
  */
 export function stoppedByYou(
-  task: { status?: TaskStatus; stoppedAt?: string | null } | undefined,
+  task:
+    | { status?: TaskStatus; stoppedAt?: string | null; jobState?: string }
+    | undefined,
 ): boolean {
+  const job = jobStateOf(task);
+  if (job) return job === "stopped" && !stoppedByOpenBot(task ?? {});
   return task?.status === "failed" && Boolean(task.stoppedAt);
+}
+
+/**
+ * Which run of the task this is, as its hint says it: "Run 2" from the second run on (a reply that
+ * carried it on, Try again, or Redirect), nothing on the first or from a server that doesn't count.
+ */
+export function runLabel(
+  task: { runNumber?: number } | undefined,
+): string | null {
+  const run = task?.runNumber;
+  return typeof run === "number" && Number.isInteger(run) && run >= 2
+    ? `Run ${run}`
+    : null;
+}
+
+/** The limit a task's success record holds it to, in a few words; nothing for no limit. */
+const SUCCESS_LIMIT_WORDS: Partial<Record<string, string>> = {
+  read_only: "Read only, changes nothing",
+  draft_only: "Draft only, never sends",
+};
+
+/**
+ * What a task was handed out to achieve, in one line: its goal, and the limit OpenBot holds it to
+ * when there is one ("Goal: A list of renewals · Draft only, never sends"). Nothing for a task
+ * handed out without one, or from a server that doesn't keep it. A limit this app doesn't know says
+ * nothing.
+ */
+export function successLine(
+  task: { successRecord?: TaskSuccessRecord | null } | undefined,
+): string | null {
+  const record = task?.successRecord;
+  const result = record?.result.trim();
+  if (!record || !result) return null;
+  const limit = SUCCESS_LIMIT_WORDS[record.limit];
+  return limit ? `Goal: ${result} · ${limit}` : `Goal: ${result}`;
 }
 
 /**

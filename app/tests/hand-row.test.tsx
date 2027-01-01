@@ -10,6 +10,7 @@ import {
   MADE,
   MADE_FILES,
   MADE_RECORD,
+  NEEDS_RESULT,
   NEEDS_WORDS,
   TASKS,
   type TaskKey,
@@ -39,7 +40,11 @@ import { test } from "./renderer-crash";
  *
  *   OPENBOT_APP_BROWSER=1 bun test app/tests/hand-row.test.tsx
  *
- * With OPENBOT_APP_SHOTS=<dir> each page is saved as hand-row-<theme>-<width>.png.
+ * A row's hint, pointed at, also says which run of the work it is from the second on, and the goal
+ * the work was handed out with and the limit OpenBot holds it to (the task's job record).
+ *
+ * With OPENBOT_APP_SHOTS=<dir> each page is saved as hand-row-<theme>-<width>.png, and with the
+ * hint open as hand-row-hint-<theme>-<width>.png.
  */
 const asked = process.env.OPENBOT_APP_BROWSER === "1";
 const shots = process.env.OPENBOT_APP_SHOTS;
@@ -330,6 +335,62 @@ describe.skipIf(!asked)("a Bot's hand-off in the new design", () => {
               ours: true,
             },
           ]);
+
+          /*
+           * Pointed at, the row's hint says who is on it and where it stands; on its second run,
+           * which run it is; and the goal it was handed out with, with the limit OpenBot holds it to.
+           */
+          await page
+            .getByRole("link", { name: TITLES.needs, exact: false })
+            .hover();
+          const hint = page.locator("[data-slot=tooltip-content]");
+          await hint.waitFor();
+          await still(page);
+          expect(
+            await hint.evaluate((box) => {
+              const inside = (slot: string) => {
+                const line = box.querySelector(`[data-slot=${slot}]`);
+                if (!line) return null;
+                const at = line.getBoundingClientRect();
+                const outer = box.getBoundingClientRect();
+                return {
+                  text: line.textContent,
+                  // Inside the hint, and never cut off at its edge.
+                  inside:
+                    at.left >= outer.left - 0.5 &&
+                    at.right <= outer.right + 0.5 &&
+                    at.bottom <= outer.bottom + 0.5,
+                };
+              };
+              const words = getComputedStyle(
+                box.querySelector("[data-slot=hand-row-run]")?.parentElement ??
+                  box,
+              ).color;
+              return {
+                run: inside("hand-row-run"),
+                goal: inside("hand-row-goal"),
+                // Its times are drawn in the hint's own colour, never a grey lost on its fill.
+                activityInk:
+                  getComputedStyle(
+                    box.querySelector("[data-slot=task-last-activity]") ?? box,
+                  ).color === words,
+              };
+            }),
+          ).toEqual({
+            run: { text: "Run 2", inside: true },
+            goal: {
+              text: `Goal: ${NEEDS_RESULT} · Draft only, never sends`,
+              inside: true,
+            },
+            activityInk: true,
+          });
+          if (shots)
+            await page.screenshot({
+              path: join(shots, `hand-row-hint-${theme}-${width}.png`),
+              fullPage: true,
+            });
+          await page.mouse.move(0, 0);
+          await hint.waitFor({ state: "detached" });
 
           // The title leads into the task's thread.
           await page
