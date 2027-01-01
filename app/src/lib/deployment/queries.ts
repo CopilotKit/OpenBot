@@ -557,6 +557,7 @@ export const SERVED_PAGE_CHECK_MS = 5 * 60_000;
 export function servedPageQueryOptions() {
   return queryOptions({
     queryKey: deploymentKeys.servedPage(),
+    // signal not taken: one small page that never fails (`askServedBuild` answers null instead).
     queryFn: async () => (await askServedBuild())?.build ?? null,
     enabled: typeof document !== "undefined" && thisBuild() !== null,
     staleTime: 60_000,

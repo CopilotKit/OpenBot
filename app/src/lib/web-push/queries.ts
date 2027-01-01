@@ -41,6 +41,7 @@ export function webPushKeyQueryOptions() {
 export function thisBrowserQueryOptions() {
   return queryOptions({
     queryKey: webPushKeys.thisBrowser,
+    // no request: the browser's own push subscription, asked of the browser, not of a server.
     queryFn: async (): Promise<{ on: boolean }> => {
       if (
         webPushSupport() !== "supported" ||

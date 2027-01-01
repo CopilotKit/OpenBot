@@ -519,8 +519,18 @@ export function installAppErrorReporting(): void {
       event.error ?? event.message,
       thrownAt(event),
     );
-  const onRejection = (event: PromiseRejectionEvent) =>
+  const onRejection = (event: PromiseRejectionEvent) => {
+    /*
+     * A read given up on purpose, left with nobody waiting on it, is not a crash: nor reported, nor
+     * logged by the browser as an unhandled rejection (cancelling the event is what stops that log,
+     * https://html.spec.whatwg.org/multipage/webappapis.html#unhandled-promise-rejections).
+     */
+    if (cancelledRead(event.reason)) {
+      event.preventDefault();
+      return;
+    }
     reportAppError("unhandled_rejection", event.reason);
+  };
   window.addEventListener("error", onError);
   window.addEventListener("unhandledrejection", onRejection);
   uninstall = () => {
