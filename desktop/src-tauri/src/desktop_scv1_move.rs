@@ -33,8 +33,8 @@ use openbot_desktop_lib::scv1_export::{
 };
 use openbot_desktop_lib::scv1_move::{self, Journal, Next, RegularBefore, Step};
 use openbot_desktop_lib::{
-    env as openbot_env, local_eval, local_eval_state, own_podman, platform_writers, preparation,
-    stack, uninstall, upgrade,
+    deployment, env as openbot_env, local_eval, local_eval_state, own_podman, platform_writers,
+    preparation, stack, uninstall, upgrade,
 };
 use openbot_desktop_lib::{
     move_earlier, move_skills_left, move_waiting, scv1_computer_files, scv1_delivery,
@@ -2445,7 +2445,7 @@ The move from what `scv1_export_session` opened (`session`), once native's selec
 (`restored`). Every way it fails takes down what the session started (`stop`, off the async worker),
 and so leaves nothing of scv1 running untracked. Nothing of scv1 is removed for a failure.
 */
-async fn move_from_session<S: Send + 'static, T: Send + 'static>(
+pub(crate) async fn move_from_session<S: Send + 'static, T: Send + 'static>(
     scv1: &Path,
     session: Result<S, Problem>,
     restored: Result<(), Problem>,
@@ -2501,8 +2501,9 @@ from. Everything here is scv1's own code, kept for the move until scv1 itself is
 Start is removed, keep each of these.
 
 - `wake_installation_engine`, `engine_ready`: wake Docker Desktop or OpenBot's own Podman machine.
-- `upgrade::recover`, `upgrade::due`, `upgrade::run` with `DesktopSteps` (start left out):
-  scv1 moved to this app's release, its database backed up and put back on failure.
+- `upgrade::recover`, `upgrade::due`, `upgrade::run` with `DesktopSteps` and the start below
+  (`MoveUpdate`): scv1 moved to this app's release, its database backed up, and put back when the
+  new release fails or doesn't answer.
 - `back_end_started_again` over `local_eval_answer`: `local start`, then `local status` until the
   Platform cluster is ready.
 - `start_environment_with` (`compose_environment`), `stack::make_sign_in_folder`, `stack::up`,
@@ -2516,9 +2517,55 @@ pub(crate) async fn scv1_export_session(
     app: &tauri::AppHandle,
     root: &Path,
 ) -> Result<Scv1Session, Problem> {
-    let address = scv1_ready(app, root).await?;
+    let address = scv1_engine(app, root).await?;
+    let app = app.clone();
+    let root = root.to_path_buf();
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut steps = crate::DesktopSteps {
+            app: app.clone(),
+            root: root.clone(),
+            address: address.clone(),
+            harness: None,
+            start: None,
+            rows: true,
+            start_failed_containers: None,
+        };
+        // At this app's release, so the export is one this app's importer reads.
+        scv1_at_release(&root, &upgrade::own(), &mut steps, || {
+            scv1_started(&app, &root, &address)
+        })
+    })
+    .await
+    .map_err(|error| Problem::from(error.to_string()))?
+}
 
-    // Its containers, from what its last Start left (`export_host_token`).
+/// What is laid out in `root` started for the export, and its server answering: its local Platform
+/// cluster ready, then its containers, from what its last Start left.
+fn scv1_started(
+    app: &tauri::AppHandle,
+    root: &Path,
+    address: &openbot_desktop_lib::engine::Address,
+) -> Result<Scv1Session, Problem> {
+    let stack_id = local_eval_state::read(root, None)
+        .map(|state| state.stack_id())
+        .ok_or_else(|| {
+            Problem::refusal("The earlier OpenBot has no local Platform to move from.")
+        })?;
+    const WITHIN: std::time::Duration = std::time::Duration::from_secs(10 * 60);
+    const EVERY: std::time::Duration = std::time::Duration::from_secs(2);
+    platform_ready_for_export(
+        root,
+        &mut platform_writers::K3d {
+            engine: address,
+            stack: stack_id.as_str(),
+        },
+        platform_writers::looks_within(WITHIN, EVERY),
+        &mut || std::thread::sleep(EVERY),
+        |action| crate::local_eval_answer(root, "scv1-move", action, &stack_id),
+        &mut |wait| std::thread::sleep(wait),
+        WITHIN,
+    )?;
+
     let host_token = export_host_token(root).map_err(|error| {
         Problem::with(
             "OpenBot couldn't prepare your earlier OpenBot for the move.",
@@ -2527,54 +2574,54 @@ pub(crate) async fn scv1_export_session(
     })?;
     let mut secrets = crate::start_environment_with(app, root, &host_token)?;
     let ports = scv1_session_ports(root, &mut secrets)?;
-    let up_root = root.to_path_buf();
-    let up_on = address.clone();
-    tauri::async_runtime::spawn_blocking(move || {
-        let mut secrets = secrets;
-        raise_scv1(&up_on, &up_root, &mut secrets, |engine, root, secrets| {
-            // Nothing on its clock while the export reads (`paused_settings`): only the file's
-            // name goes to Compose, and the file is gone once Compose is done, made, failed or
-            // panicked.
-            let mut secrets = secrets.clone();
-            up_paused(root, |paused| {
-                secrets.insert(
-                    SERVER_SETTINGS_FILE.to_owned(),
-                    paused.to_string_lossy().into_owned(),
-                );
-                stack::up(engine, root, false, &secrets)
-            })
-            .map_err(|error| {
-                Problem::with(
-                    "OpenBot couldn't get your earlier OpenBot ready to move.",
-                    error.to_string(),
-                )
-            })??;
-            Ok(())
-        })?;
-        stack::wait_until_healthy(
-            &stack::Ready {
-                api: ports.server,
-                app: ports.app,
-            },
-            std::time::Duration::from_secs(180),
-            || true,
-            || stack::server_refusal(&up_on, &up_root),
-        )
-        .map_err(|not_ready| gave_up(format!("{not_ready:?}")))?;
-        let install_token = stack::server_install_token(&up_on, &up_root).map_err(|detail| {
-            Problem::with("OpenBot couldn't reach its earlier server.", detail)
-        })?;
-        let listing =
-            stack::server_publishing_within(&up_on, &up_root, stack::SERVER_PUBLISHES_WITHIN)?;
-        let server = scv1_server_at(&listing, ports.server, install_token.as_deref())?;
-        Ok::<_, Problem>(Scv1Session {
-            server,
-            install_token,
-            engine: up_on,
+    raise_scv1(address, root, &mut secrets, |engine, root, secrets| {
+        // Nothing on its clock while the export reads (`paused_settings`): only the file's
+        // name goes to Compose, and the file is gone once Compose is done, made, failed or
+        // panicked.
+        let mut secrets = secrets.clone();
+        up_paused(root, |paused| {
+            secrets.insert(
+                SERVER_SETTINGS_FILE.to_owned(),
+                paused.to_string_lossy().into_owned(),
+            );
+            stack::up(engine, root, false, &secrets)
         })
+        .map_err(|error| {
+            Problem::with(
+                "OpenBot couldn't get your earlier OpenBot ready to move.",
+                error.to_string(),
+            )
+        })??;
+        Ok(())
+    })?;
+    stack::wait_until_healthy(
+        &stack::Ready {
+            api: ports.server,
+            app: ports.app,
+        },
+        std::time::Duration::from_secs(180),
+        || true,
+        || stack::server_refusal(address, root),
+    )
+    .map_err(|not_ready| gave_up(format!("{not_ready:?}")))?;
+    let install_token = stack::server_install_token(address, root)
+        .map_err(|detail| Problem::with("OpenBot couldn't reach its earlier server.", detail))?;
+    let listing = stack::server_publishing_within(address, root, stack::SERVER_PUBLISHES_WITHIN)?;
+    let server = scv1_server_at(&listing, ports.server, install_token.as_deref())?;
+    scv1_answers_at_release(
+        root,
+        stack::server_image(address, root),
+        stack::server_setting(address, root, "OPENBOT_BUILD_VERSION")
+            .ok()
+            .flatten()
+            .as_deref(),
+        |reference| stack::image_id(address, root, reference),
+    )?;
+    Ok(Scv1Session {
+        server,
+        install_token,
+        engine: address.clone(),
     })
-    .await
-    .map_err(|error| Problem::from(error.to_string()))?
 }
 
 /// scv1's containers raised by `up` from `secrets`, as its own Start raises them: its database first
@@ -2614,12 +2661,8 @@ async fn woken_or_set_up<T>(
     set_up().await
 }
 
-/**
-What every start of scv1 needs before its containers, for the export (`scv1_export_session`): its
-engine awake, scv1 at this app's release (backed up and put back on failure), and its local
-Platform cluster ready. Its engine's address.
-*/
-async fn scv1_ready(
+/// scv1's engine, awake and ready for the export (`scv1_export_session`). Its address.
+async fn scv1_engine(
     app: &tauri::AppHandle,
     root: &Path,
 ) -> Result<openbot_desktop_lib::engine::Address, Problem> {
@@ -2631,76 +2674,118 @@ async fn scv1_ready(
             problem.detail.unwrap_or(problem.said),
         )
     };
-    let address = woken_or_set_up(
+    woken_or_set_up(
         async || crate::wake_installation_engine(app, saved).await,
         async || crate::engine_ready(app, saved).await,
     )
     .await
     .map_err(engine_problem)?
     .pin()
-    .map_err(|detail| engine_problem(Problem::plain(detail)))?;
+    .map_err(|detail| engine_problem(Problem::plain(detail)))
+}
 
-    // At this app's release, so the export is one this app's importer reads.
-    let handle = app.clone();
-    let target = root.to_path_buf();
-    let on = address.clone();
-    tauri::async_runtime::spawn_blocking(move || {
-        let mut steps = crate::DesktopSteps {
-            app: handle,
-            root: target.clone(),
-            address: on,
-            harness: None,
-            start: None,
-            rows: true,
-            start_failed_containers: None,
-        };
-        upgrade::recover(&target, &mut steps)?;
-        if upgrade::due(&target, &upgrade::own()).is_none() {
-            return Ok(());
-        }
-        match upgrade::run(&target, &mut steps) {
-            upgrade::Ran::Moved => Ok(()),
-            upgrade::Ran::Short(problem) | upgrade::Ran::Unhealthy { problem, .. } => Err(problem),
-            upgrade::Ran::Kept { failed, .. }
-            | upgrade::Ran::Back { failed, .. }
-            | upgrade::Ran::Stuck { failed, .. } => Err(failed),
-        }
-    })
-    .await
-    .map_err(|error| Problem::from(error.to_string()))??;
+/**
+scv1 in `root` at this app's release, `own`, and running for the export as `raise` starts it: an
+update cut part way put back first, then updated when it is due. What `raise` gave.
 
-    // Its local Platform cluster, ready.
-    let stack_id = local_eval_state::read(root, None)
-        .map(|state| state.stack_id())
-        .ok_or_else(|| {
-            Problem::refusal("The earlier OpenBot has no local Platform to move from.")
-        })?;
-    let cluster_root = root.to_path_buf();
-    let on = address.clone();
-    tauri::async_runtime::spawn_blocking(move || {
-        const WITHIN: std::time::Duration = std::time::Duration::from_secs(10 * 60);
-        const EVERY: std::time::Duration = std::time::Duration::from_secs(2);
-        platform_ready_for_export(
-            &cluster_root,
-            &mut platform_writers::K3d {
-                engine: &on,
-                stack: stack_id.as_str(),
-            },
-            platform_writers::looks_within(WITHIN, EVERY),
-            &mut || std::thread::sleep(EVERY),
-            |action| crate::local_eval_answer(&cluster_root, "scv1-move", action, &stack_id),
-            &mut |wait| std::thread::sleep(wait),
-            WITHIN,
-        )
-    })
-    .await
-    .map_err(|error| Problem::from(error.to_string()))??;
-    Ok(address)
+An update is done only once `raise` says the new release answered: that start is the update's own
+(`MoveUpdate`), so its backup is kept until then, and one that fails puts the earlier release and
+its database back (`upgrade::run`). scv1 already at the release is raised as it is.
+*/
+pub(crate) fn scv1_at_release<S>(
+    root: &Path,
+    own: &upgrade::Own,
+    steps: &mut dyn upgrade::Steps,
+    mut raise: impl FnMut() -> Result<S, Problem>,
+) -> Result<S, Problem> {
+    upgrade::recover(root, steps)?;
+    if upgrade::due(root, own).is_none() {
+        return raise();
+    }
+    let mut update = MoveUpdate {
+        root,
+        steps,
+        raise: &mut raise,
+        updated: false,
+        up: None,
+    };
+    match upgrade::run(root, &mut update) {
+        upgrade::Ran::Moved => update.up.ok_or_else(|| {
+            gave_up("the update ended before its new version was started".to_owned())
+        }),
+        upgrade::Ran::Short(problem) | upgrade::Ran::Unhealthy { problem, .. } => Err(problem),
+        upgrade::Ran::Kept { failed, .. }
+        | upgrade::Ran::Back { failed, .. }
+        | upgrade::Ran::Stuck { failed, .. } => Err(failed),
+    }
+}
+
+/**
+The update of scv1 during its move: `steps`, and a start that is the export's own (`raise`).
+
+Its start is the new release's alone: it first writes what `.env` says of that release, which is
+where Compose reads the images from and what only the window's Start wrote, then raises it. For the
+earlier release, put back, it does nothing: `.env` is back exactly as it was, and the move's put-back
+starts that release from it, if it ran before the move (`put_back`).
+*/
+struct MoveUpdate<'a, S> {
+    root: &'a Path,
+    steps: &'a mut dyn upgrade::Steps,
+    raise: &'a mut dyn FnMut() -> Result<S, Problem>,
+    /// The new release is installed and nothing has stopped it since.
+    updated: bool,
+    /// What `raise` gave for the new release.
+    up: Option<S>,
+}
+
+impl<S> upgrade::Steps for MoveUpdate<'_, S> {
+    fn now(&mut self, now: upgrade::Now) {
+        self.steps.now(now)
+    }
+    fn room(&mut self) -> Result<(), Problem> {
+        self.steps.room()
+    }
+    fn stop(&mut self) -> Result<(), Problem> {
+        self.updated = false;
+        self.steps.stop()
+    }
+    fn has_database(&mut self) -> Result<bool, Problem> {
+        self.steps.has_database()
+    }
+    fn back_up(&mut self, to: &Path) -> Result<(), Problem> {
+        self.steps.back_up(to)
+    }
+    fn lay_out(&mut self) -> Result<(), Problem> {
+        self.steps.lay_out()
+    }
+    fn install(&mut self) -> Result<(), Problem> {
+        self.steps.install()?;
+        self.updated = true;
+        Ok(())
+    }
+    fn start(&mut self) -> Result<(), Problem> {
+        if self.updated {
+            deployment::write_release_settings(self.root).map_err(|error| {
+                Problem::with(
+                    "OpenBot couldn't prepare your earlier OpenBot for the move.",
+                    error,
+                )
+            })?;
+            self.up = Some((self.raise)()?);
+        }
+        Ok(())
+    }
+    fn restore(&mut self, from: &Path) -> Result<(), Problem> {
+        self.steps.restore(from)
+    }
+    fn database_health(&mut self) -> Option<openbot_desktop_lib::database_health::Health> {
+        self.steps.database_health()
+    }
 }
 
 /**
 scv1's local Platform cluster in `root` started, then waited for until it is Ready with a valid
-licence (`back_end_started_again`), for the export (`scv1_ready`).
+licence (`back_end_started_again`), for the export (`scv1_started`).
 
 FOUND ON A MAC (Dec 28, 2026, K1 and K2): a try killed after it held the Platform's writers still
 (`platform_writers::RECORD`) leaves them held, and the move run again at the next launch waited for
@@ -2752,12 +2837,12 @@ fn platform_ready_for_export(
 
 /**
 The move gave up before anything moved: what the window says, in one sentence, and why (`detail`).
-It is true when said: `move_from_session` takes down what the session raised, and scv1's `.env`
-was never written (`scv1_session_ports`).
+It is true when said: `move_from_session` takes down what the session raised, and an update whose
+new release didn't answer is put back with its data (`scv1_at_release`).
 */
-/// What `gave_up` says. scv1 was updated to this release before the move (`scv1_ready`).
+/// What `gave_up` says.
 const GAVE_UP_SAID: &str = "Your earlier OpenBot didn't start, so OpenBot moved nothing; its data \
-                            is still there, updated for this version of OpenBot.";
+                            is still there.";
 
 fn gave_up(detail: String) -> Problem {
     Problem::with(GAVE_UP_SAID, detail)
@@ -2790,6 +2875,67 @@ fn scv1_server_at(
                 "nothing answered as its server where it publishes port {port}: {published:?}"
             ))
         })
+}
+
+/**
+Which version answers for the export, before anything of it is read: whether the server that runs
+(`running`) is made from the server image of the release laid out in `root`, by its name or by its
+id (`id_of`, asked only when the names differ). Another version, or one that can't be told, ends the
+move here with nothing removed. Written to the log either way.
+
+The image is what runs. The version the server reports (`reported`, `OPENBOT_BUILD_VERSION`) is only
+what Compose was told from `.env`, and one released image serves as more than one version, so it is
+logged and decides nothing. An engine may write a name its own way, which the id then settles.
+*/
+fn scv1_answers_at_release(
+    root: &Path,
+    running: Result<Option<stack::ServerImage>, String>,
+    reported: Option<&str>,
+    id_of: impl FnOnce(&str) -> Result<String, String>,
+) -> Result<(), Problem> {
+    let bare = |id: &str| id.trim_start_matches("sha256:").to_owned();
+    let found = running.and_then(|running| {
+        let running = running.ok_or("no server container runs")?;
+        let released = deployment::reference(root, "server")?;
+        let same = running.named == released || bare(&id_of(&released)?) == bare(&running.id);
+        Ok::<_, String>((running, released, same))
+    });
+    let laid_out = deployment::installed(root).map_or_else(
+        || "an unknown version".to_owned(),
+        |installed| installed.version,
+    );
+    let reported = reported.unwrap_or("no version");
+    match found {
+        Ok((running, _, true)) => {
+            log::info!(
+                "[scv1 move] its server answers as {laid_out}: it runs {} and reports {reported}",
+                running.named
+            );
+            Ok(())
+        }
+        Ok((running, released, false)) => {
+            let detail = format!(
+                "its server runs {} ({}) and reports {reported}, and {laid_out} is {released}",
+                running.named, running.id
+            );
+            log::warn!("[scv1 move] {detail}");
+            Err(Problem::with(
+                "Your earlier OpenBot isn't running the version this move needs, so OpenBot moved \
+                 nothing. Nothing was removed.",
+                detail,
+            ))
+        }
+        Err(error) => {
+            let detail =
+                format!("its server reports {reported}, and its image can't be told: {error}");
+            log::warn!("[scv1 move] {detail}");
+            Err(Problem::with(
+                "OpenBot couldn't tell which version of your earlier OpenBot is running, so it moved \
+                 nothing. Nothing was removed.",
+                detail,
+            ))
+        }
+    }
 }
 
 /**
@@ -8316,14 +8462,14 @@ mod tests {
     }
 
     /// The move gave up: the window says, in one sentence, that nothing moved and that the earlier
-    /// OpenBot's data is there, updated for this version.
+    /// OpenBot's data is there. It never says that data is updated: an update whose new version
+    /// didn't start is put back.
     #[test]
     fn a_move_that_gave_up_says_so_in_one_sentence() {
         let problem = gave_up("the API is not answering on port 3001.".into());
         assert_eq!(
             problem.said,
-            "Your earlier OpenBot didn't start, so OpenBot moved nothing; its data is still there, \
-             updated for this version of OpenBot."
+            "Your earlier OpenBot didn't start, so OpenBot moved nothing; its data is still there."
         );
         assert_eq!(problem.said.matches(['.', '!', '?']).count(), 1);
     }
@@ -9305,10 +9451,10 @@ mod tests {
                 );
                 let left = platform_writers::writers_stopped(&scv1);
                 let journal = Journal::read(&folder);
-                // Awake from here on (`scv1_ready`).
+                // Awake from here on (`scv1_engine`).
                 computer.asleep(false);
                 if asked.is_ok() {
-                    // An earlier try's hold is put back before it is held again (`scv1_ready`).
+                    // An earlier try's hold is put back before it is held again (`scv1_started`).
                     let _ = std::fs::remove_file(scv1.join(platform_writers::RECORD));
                     let engine = computer.engine();
                     let held = openbot_desktop_lib::move_look::platform_held(
@@ -10286,6 +10432,309 @@ mod tests {
         );
         assert_eq!(journal.regular_before, None);
         assert_eq!(database, "a conversation");
+    }
+
+    /// The settings that say which release's containers Compose starts.
+    const RELEASE_SETTINGS: [&str; 4] = [
+        "SERVER_IMAGE",
+        "SUPERVISOR_IMAGE",
+        "COMPUTER_IMAGE",
+        "OPENBOT_BUILD_VERSION",
+    ];
+
+    /// `RELEASE_SETTINGS` of the release `version`, as a Start of it writes them.
+    fn settings_of(version: &str) -> std::collections::BTreeMap<String, String> {
+        let image = |name: &str| format!("localhost/openbot-{name}-{version}@sha256:00");
+        RELEASE_SETTINGS
+            .into_iter()
+            .zip([
+                image("server"),
+                image("supervisor"),
+                image("agent-computer"),
+                version.to_owned(),
+            ])
+            .map(|(key, value)| (key.to_owned(), value))
+            .collect()
+    }
+
+    /// `RELEASE_SETTINGS` in `root`'s `.env`, which is where Compose reads them.
+    fn settings_in(root: &Path) -> std::collections::BTreeMap<String, String> {
+        openbot_env::read_already_set(&root.join(".env"), &RELEASE_SETTINGS).unwrap()
+    }
+
+    /// The release `version` laid out in `root`, as an install lays it out.
+    fn lay_release_out(root: &Path, version: &str) {
+        let of = settings_of(version);
+        let images = [
+            ("server", "SERVER_IMAGE"),
+            ("supervisor", "SUPERVISOR_IMAGE"),
+            ("agent-computer", "COMPUTER_IMAGE"),
+        ]
+        .into_iter()
+        .map(|(name, variable)| {
+            let reference = of[variable].clone();
+            (name.to_owned(), deployment::Image { reference })
+        })
+        .collect();
+        let list = deployment::Images {
+            version: version.to_owned(),
+            commit: None,
+            images,
+        };
+        std::fs::write(root.join("docker-compose.yml"), "services:\n  server: {}\n").unwrap();
+        std::fs::write(
+            deployment::images_path(root),
+            serde_json::to_string(&list).unwrap(),
+        )
+        .unwrap();
+        deployment::record(root, version, false).unwrap();
+    }
+
+    const EARLIER: &str = "v1.4.5";
+    const NEWER: &str = "v1.4.6";
+
+    /// An earlier OpenBot on `EARLIER` with a conversation in its database, whose `.env` names the
+    /// containers of `started`, the release it last started.
+    fn earlier_openbot(started: &str) -> (PathBuf, PathBuf) {
+        let (base, scv1, _) = regular_folders();
+        lay_release_out(&scv1, EARLIER);
+        openbot_env::write(
+            &scv1.join(".env"),
+            &settings_of(started),
+            &Default::default(),
+        )
+        .unwrap();
+        std::fs::write(scv1.join("database"), "a conversation").unwrap();
+        (base, scv1)
+    }
+
+    /// The move's update of `root` to `NEWER`, with the release it lays out on the disk and a
+    /// database that is a file. Its containers are started by what the move gives
+    /// `scv1_at_release`, never by these steps.
+    struct UpdatedByMove {
+        root: PathBuf,
+    }
+
+    impl upgrade::Steps for UpdatedByMove {
+        fn stop(&mut self) -> Result<(), Problem> {
+            Ok(())
+        }
+        fn back_up(&mut self, to: &Path) -> Result<(), Problem> {
+            std::fs::copy(self.root.join("database"), to).unwrap();
+            Ok(())
+        }
+        fn lay_out(&mut self) -> Result<(), Problem> {
+            lay_release_out(&self.root, NEWER);
+            Ok(())
+        }
+        fn install(&mut self) -> Result<(), Problem> {
+            Ok(())
+        }
+        fn start(&mut self) -> Result<(), Problem> {
+            Ok(())
+        }
+        fn restore(&mut self, from: &Path) -> Result<(), Problem> {
+            std::fs::copy(from, self.root.join("database")).unwrap();
+            Ok(())
+        }
+    }
+
+    /// `root` as the move runs it, this app being `NEWER`: updated when due, and started by `start`.
+    fn moved_to_newer(
+        root: &Path,
+        start: impl FnMut() -> Result<(), Problem>,
+    ) -> Result<(), Problem> {
+        let own = upgrade::Own {
+            version: NEWER.to_owned(),
+            pinned: false,
+        };
+        let mut steps = UpdatedByMove {
+            root: root.to_path_buf(),
+        };
+        scv1_at_release(root, &own, &mut steps, start)
+    }
+
+    fn database(root: &Path) -> String {
+        std::fs::read_to_string(root.join("database")).unwrap()
+    }
+
+    /// The backup the update took, while it is there.
+    fn backup(root: &Path) -> Option<String> {
+        std::fs::read_to_string(root.join(upgrade::PREVIOUS).join(upgrade::DUMP)).ok()
+    }
+
+    /// A move that updates the earlier OpenBot starts the containers of the release it laid out,
+    /// once, keeps the backup until they answered, and then has none.
+    #[test]
+    fn an_update_in_a_move_starts_the_new_release_and_keeps_the_backup_until_it_answers() {
+        let (base, scv1) = earlier_openbot(EARLIER);
+        let mut starts = Vec::new();
+        let moved = moved_to_newer(&scv1, || {
+            starts.push((settings_in(&scv1), backup(&scv1)));
+            Ok(())
+        });
+        let kept = std::fs::read_to_string(scv1.join(".env")).unwrap();
+        let left = scv1.join(upgrade::PREVIOUS).exists();
+        let _ = std::fs::remove_dir_all(&base);
+        assert!(moved.is_ok(), "{moved:?}");
+        assert_eq!(
+            starts,
+            [(settings_of(NEWER), Some("a conversation".to_owned()))]
+        );
+        assert!(kept.contains("KEPT=1"), "{kept}");
+        assert!(!left, "the backup stayed after the new version answered");
+    }
+
+    /// The new release changes the database and then doesn't answer: the earlier release, its
+    /// database and its `.env` are back exactly as they were, and the move ends with that problem.
+    /// So are the settings of an earlier OpenBot that named another release than its folder: what
+    /// ran on its database before runs on it again, never images that didn't.
+    #[test]
+    fn a_new_release_that_does_not_start_in_a_move_brings_the_earlier_one_and_its_data_back() {
+        for started in [EARLIER, "v1.4.4"] {
+            let (base, scv1) = earlier_openbot(started);
+            let before = std::fs::read_to_string(scv1.join(".env")).unwrap();
+            let mut backups = Vec::new();
+            let moved = moved_to_newer(&scv1, || {
+                std::fs::write(scv1.join("database"), "changed by the new release").unwrap();
+                backups.push(backup(&scv1));
+                Err(Problem::plain("The new release didn't answer."))
+            });
+            let version = deployment::installed(&scv1).map(|found| found.version);
+            let database = database(&scv1);
+            let after = std::fs::read_to_string(scv1.join(".env")).unwrap();
+            let left = scv1.join(upgrade::PREVIOUS).exists();
+            let _ = std::fs::remove_dir_all(&base);
+            assert_eq!(moved.unwrap_err().said, "The new release didn't answer.");
+            assert_eq!(database, "a conversation", "last started {started}");
+            assert_eq!(version.as_deref(), Some(EARLIER));
+            assert_eq!(after, before, "last started {started}");
+            assert_eq!(backups, [Some("a conversation".to_owned())]);
+            assert!(!left, "the backup stayed after it was put back");
+        }
+    }
+
+    /// OpenBot closed after the new release changed the database and before it answered: the next
+    /// try finds the backup, puts the database back from it, and only then updates again.
+    #[test]
+    fn an_update_in_a_move_cut_short_before_the_first_answer_is_taken_up_from_its_backup() {
+        let (base, scv1) = earlier_openbot(EARLIER);
+        let closed = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            moved_to_newer(&scv1, || {
+                std::fs::write(scv1.join("database"), "half changed").unwrap();
+                panic!("OpenBot was closed here");
+            })
+        }));
+        assert!(closed.is_err());
+        let found = backup(&scv1);
+        let mut started_on = Vec::new();
+        let again = moved_to_newer(&scv1, || {
+            started_on.push((database(&scv1), settings_in(&scv1)));
+            Ok(())
+        });
+        let left = scv1.join(upgrade::PREVIOUS).exists();
+        let _ = std::fs::remove_dir_all(&base);
+        assert_eq!(found.as_deref(), Some("a conversation"));
+        assert!(again.is_ok(), "{again:?}");
+        assert_eq!(
+            started_on,
+            [("a conversation".to_owned(), settings_of(NEWER))]
+        );
+        assert!(!left, "the backup stayed after the new version answered");
+    }
+
+    /// A server that isn't the release laid out, or that can't be told, is never exported from: the
+    /// move stops with what it found, and says that nothing was removed.
+    #[test]
+    fn a_move_stops_before_the_export_when_another_version_answers() {
+        let (base, scv1) = earlier_openbot(EARLIER);
+        lay_release_out(&scv1, NEWER);
+        let server = |version: &str| stack::ServerImage {
+            named: settings_of(version)["SERVER_IMAGE"].clone(),
+            id: format!("sha256:{version}"),
+        };
+        let of_newer = |_: &str| Ok(format!("sha256:{NEWER}"));
+
+        // It reports the new version, as Compose told it, and runs the earlier one's image.
+        let wrong =
+            scv1_answers_at_release(&scv1, Ok(Some(server(EARLIER))), Some(NEWER), of_newer);
+        let none = scv1_answers_at_release(&scv1, Ok(None), None, of_newer);
+        let unread =
+            scv1_answers_at_release(&scv1, Err("no answer".to_owned()), Some(NEWER), of_newer);
+        let no_image = scv1_answers_at_release(&scv1, Ok(Some(server(EARLIER))), None, |_| {
+            Err("No such image".to_owned())
+        });
+        std::fs::write(deployment::images_path(&scv1), "{").unwrap();
+        let no_list =
+            scv1_answers_at_release(&scv1, Ok(Some(server(NEWER))), Some(NEWER), of_newer);
+        let _ = std::fs::remove_dir_all(&base);
+        for (case, stopped) in [
+            ("another version", &wrong),
+            ("no server", &none),
+            ("not read", &unread),
+            ("no such image", &no_image),
+            ("no image list", &no_list),
+        ] {
+            let problem = stopped.as_ref().expect_err(case);
+            assert!(
+                problem.said.contains("Nothing was removed"),
+                "{case}: {problem:?}"
+            );
+            assert!(problem.detail.is_some(), "{case}: {problem:?}");
+        }
+        let detail = wrong.unwrap_err().detail.unwrap();
+        assert!(
+            detail.contains(&settings_of(EARLIER)["SERVER_IMAGE"]) && detail.contains(NEWER),
+            "{detail}"
+        );
+    }
+
+    /// The right server is never refused: by the name Compose gave it, whatever version it reports,
+    /// and by its id where the engine writes the name its own way, with the id's prefix or without.
+    #[test]
+    fn a_move_goes_on_when_the_release_laid_out_answers() {
+        let (base, scv1) = earlier_openbot(EARLIER);
+        lay_release_out(&scv1, NEWER);
+        let named = stack::ServerImage {
+            named: settings_of(NEWER)["SERVER_IMAGE"].clone(),
+            id: "sha256:cd34".to_owned(),
+        };
+        let renamed = stack::ServerImage {
+            named: "sha256:cd34".to_owned(),
+            id: "cd34".to_owned(),
+        };
+        let by_name =
+            scv1_answers_at_release(
+                &scv1,
+                Ok(Some(named)),
+                None,
+                |_| Err("not asked".to_owned()),
+            );
+        let by_id = scv1_answers_at_release(&scv1, Ok(Some(renamed)), Some(NEWER), |_| {
+            Ok("sha256:cd34".to_owned())
+        });
+        let _ = std::fs::remove_dir_all(&base);
+        assert!(by_name.is_ok(), "{by_name:?}");
+        assert!(by_id.is_ok(), "{by_id:?}");
+    }
+
+    /// An earlier OpenBot already at this app's release is started as it is: its settings stay as
+    /// they are on the disk.
+    #[test]
+    fn a_move_leaves_the_settings_of_an_earlier_openbot_at_this_release_alone() {
+        let (base, scv1) = earlier_openbot(EARLIER);
+        lay_release_out(&scv1, NEWER);
+        let before = std::fs::read(scv1.join(".env")).unwrap();
+        let mut starts = 0;
+        let moved = moved_to_newer(&scv1, || {
+            starts += 1;
+            Ok(())
+        });
+        let after = std::fs::read(scv1.join(".env")).unwrap();
+        let _ = std::fs::remove_dir_all(&base);
+        assert!(moved.is_ok(), "{moved:?}");
+        assert_eq!(starts, 1);
+        assert_eq!(after, before);
     }
 
     /**

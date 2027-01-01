@@ -118,6 +118,7 @@ import {
   wasHandedOn,
   writeSavedDraft,
 } from "./saved-draft";
+import { listenForSendAgain } from "./send-again";
 import { type AgentOption, buildTriggers } from "./triggers";
 import { useUnansweredPress } from "./unanswered-press";
 import { useDictation } from "./use-dictation";
@@ -2434,6 +2435,22 @@ function MessageBox({
     sendDictatedDraft.current = false;
     void submitDraft(value);
   }, [value, submitDraft]);
+
+  /*
+   * TRY AGAIN ON A MESSAGE THAT WASN'T SENT presses this box's Send (`sendBoxAgain`): its words are
+   * back in the box, and they go from here once, as a Send pressed by hand would send them.
+   */
+  const sendAgainRef = useRef<() => boolean>(() => false);
+  sendAgainRef.current = () => {
+    if (disabled || (isSegmentsEmpty(value) && staged.length === 0))
+      return false;
+    void submitDraft(value);
+    return true;
+  };
+  useEffect(() => {
+    if (channelId === undefined) return;
+    return listenForSendAgain(channelId, () => sendAgainRef.current());
+  }, [channelId]);
 
   /**
    * SEND WHILE LIVE DICTATION LISTENS STOPS IT AND SENDS, IN ONE PRESS.

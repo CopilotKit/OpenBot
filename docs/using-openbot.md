@@ -400,6 +400,11 @@ want it to, or send a new message, which takes its place. It does this up to thr
 turn, and not for a reset more than a day away. A limit that doesn't say when it resets, or a plan
 out of credit, is yours to sort out, and the turn says so.
 
+If your AI server turns down every request a Bot sends (the model can't use tools, say), your routines
+and check-ins wait, and **AI providers** in Settings says why. A message you send is still tried, and
+the answer shows what the server said. Choose another model, or check that this one can use tools.
+OpenBot tests this when you connect an AI, so most are caught there.
+
 A Bot you connected at its own address that brings its own model isn't stopped by your connection.
 If it calls its model through OpenBot, those calls are refused in the same words.
 
@@ -491,6 +496,36 @@ kind and size, and two buttons: **View** (the eye) and **Download**.
   instead, where you can save it to Files, open it in another app, AirDrop it or send it.
 
 An artifact opens in the panel beside the conversation, with its own download.
+
+## Send a screenshot to Slack, an email or another app
+
+A Bot can take a screenshot of its browser and attach it to what a connector sends: a Slack message,
+an email, a file in Google Drive. Ask for it in your own words, such as "take a screenshot of our
+status page and post it in #ops on Slack". The connector has to be connected, and it has to take
+files. Not every one does:
+
+- **These take a screenshot today:** Slack, Gmail, Outlook, Google Drive, OneDrive, SharePoint,
+  Dropbox, Notion, Jira, Confluence, Asana, ClickUp, monday.com and Zendesk. Microsoft Teams takes
+  one in a reply in a channel.
+- **These don't:** Linear, GitHub, HubSpot, Intercom, Google Calendar, Google Sheets and Google
+  Slides. Their connectors take text and web addresses only. The Bot tells you it couldn't attach the
+  screenshot, and can send it to you in the conversation so you can add it yourself.
+
+What to know when a Bot sends one:
+
+- **You see it first.** When the Bot asks before it sends, the approval card shows the screenshot.
+  Press it to see it full size. What you saw is exactly what is sent, however long you take to
+  answer.
+- **It isn't kept as a file.** A screenshot isn't in **Files and links**, search or an export. The
+  approval's copy is deleted once it is sent or you say no, and the card then says that OpenBot
+  didn't keep it.
+- **It works for up to 7 days.** Only the Bot that took it can send it, only for you, and only from
+  the conversation it was taken in. After that the Bot takes a new one.
+- **To keep one**, ask the Bot to send the screenshot to you in the conversation. It arrives as a
+  file, and stays like any other.
+
+One action sends up to 10 screenshots. Routines can send them too, and so can a Bot you connected
+over AG-UI that uses OpenBot's browser.
 
 ## Find a conversation's files and links
 
@@ -1145,7 +1180,10 @@ brought over. Select **Bring it over** to switch to this computer, then **Instal
 screen.
 
 The move adds your earlier Bots, conversations and files beside what you made since: nothing here
-is replaced. Before the move, OpenBot updates your earlier OpenBot and its data to this version.
+is replaced. Before the move, OpenBot updates your earlier OpenBot and its data to this version. If
+the updated one doesn't start, OpenBot puts its previous version and its data back and moves nothing.
+OpenBot also checks which version of it is running: if that isn't this version, or OpenBot can't
+tell, it moves and removes nothing.
 
 If your earlier OpenBot's license has ended, or ends within 14 days, OpenBot renews it before it
 starts the move. If CopilotKit asks for your agreement, the move's screen shows it with **Accept and
@@ -1619,6 +1657,57 @@ organization sees them under their own Standing instructions, in Settings → Ge
 You can also ask your Bot, for example "Tell every Bot to sign off with 'Regards, Acme'". It shows
 the change on an approval card before it saves it. Only an admin's Bot can change them; anybody's
 Bot can say what they are. [How the layers fit together](coworkers.md#instructions-for-every-bot).
+
+## See which Bots lose a connector before you take it away
+
+In the team edition, a change that narrows who may give a connector takes it off the Bots whose
+owners can no longer give it. Undoing the change doesn't give it back. So an admin is asked first,
+and the dialog says how many Bots lose which connectors, such as "3 Bots lose access to connectors
+their owners can no longer give: Notion (2), GitHub (1)." The confirm button waits until the count is
+there. If it can't be loaded, the dialog says so, says Bots still lose access, and lets you go on.
+
+It asks before each of these:
+
+- **Require approval for connector access?**, when you turn off **Give Bots access automatically**
+  on Admin → Connectors.
+- **Keep Notion to admins?**, when you turn off **Bot owners can give it to their Bots** on a
+  connector's page.
+- **Take Notion off a team?**, when you press **Save** in a connector's **Teams** dialog after
+  unticking a team. **Back** returns to the teams as you ticked them. A save that only adds teams
+  takes nothing and asks nothing.
+- **Delete team**, on a team's page.
+- **Stop giving Notion to every Bot?**, when you turn off **Every Bot** on a connector's page. It
+  comes off every Bot that switch gave it to, an admin's included, as no owner gave it; a Bot given
+  it any other way keeps it. Turning **Every Bot** on again gives it to every Bot again.
+- **Make RevOps data just yours?**, when you choose **Just me** for a server added by its address.
+  It comes off every Bot you don't own, an admin's included. See
+  [Who it's for](plugins/mcp-by-url.md#who-its-for).
+
+A Bot an admin owns keeps its connectors through every other change, along with the shared account
+its owner let people use through it. On an older OpenBot that doesn't say the count, only locking
+connectors down asks, and the other changes take nothing off Bots. Where it says the count for some
+changes and not yet for **Every Bot** and **Just me**, those two work as before: **Every Bot** turns
+off at once and **Just me** asks without a count.
+
+## Let teams give a connector or use a skill
+
+In the team edition an admin can let the people in chosen teams do more without asking an admin:
+
+- **A connector:** open Admin → **Connectors**, choose the connector, and press **Teams**. Tick each
+  team whose people can give it to Bots they own, and press **Save**. Nobody else's Bot can use it
+  unless an admin gives it. Unticking a team asks first and says how many Bots lose it (above).
+- **A skill:** open Admin → **Skills**, choose the skill, and under **Manage** press **Teams**. Tick
+  each team whose people can put it on Bots they own, and press **Save**. Unticking a team closes it
+  to them, and takes it off each Bot whose owner put it there through that team and is in no team
+  still ticked. A Bot an admin owns keeps it. Undoing the change doesn't give it back. So
+  **Take Standup off a team?** asks first and says how many Bots lose it, such as "2 Bots lose access
+  to skills their owners can no longer give: Standup (2)." **Back** returns to the teams as you
+  ticked them. Deleting a team says the skills it takes too. On an older OpenBot that doesn't say the
+  count, unticking saves at once.
+
+You can also ask your Bot, for example "Let the Sales team give Notion to their Bots" or "Open the
+release-notes skill to Support". It shows the change on an approval card first, and only an admin's
+Bot can make it.
 
 ## Look after your organization's Bots (Bot admin)
 

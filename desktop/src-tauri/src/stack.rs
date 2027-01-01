@@ -4990,6 +4990,60 @@ pub fn server_host_token(engine: &Address, root: &Path) -> Result<Option<String>
 /// The `{{json .Config.Env}}` of the installation's running `server` container, if one is running.
 /// Only reads; what it holds is never logged.
 fn server_environment(engine: &Address, root: &Path) -> Result<Option<Vec<u8>>, String> {
+    server_inspected(engine, root, "{{json .Config.Env}}")
+}
+
+/// The image a container was made from, as the engine says it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ServerImage {
+    /// The name Compose gave the engine: `SERVER_IMAGE`, on Docker word for word.
+    pub named: String,
+    /// The image's id, which a name can't be wrong about.
+    pub id: String,
+}
+
+/// The image the installation's running `server` container was made from, if one is running. What
+/// runs, whatever `.env`, the image list or the container's own settings say. Only reads.
+pub fn server_image(engine: &Address, root: &Path) -> Result<Option<ServerImage>, String> {
+    server_inspected(engine, root, "{{.Config.Image}}\t{{.Image}}")?
+        .map(|said| server_image_in(&String::from_utf8_lossy(&said)))
+        .transpose()
+}
+
+/// `server_image` over `container inspect`'s `{{.Config.Image}}\t{{.Image}}`. Pure, for the reason
+/// `published_in` is.
+fn server_image_in(said: &str) -> Result<ServerImage, String> {
+    said.trim()
+        .split_once('\t')
+        .map(|(named, id)| ServerImage {
+            named: named.trim().to_owned(),
+            id: id.trim().to_owned(),
+        })
+        .filter(|image| !image.id.is_empty())
+        .ok_or_else(|| "the server container's image could not be read".to_owned())
+}
+
+/// The id of the image `reference` names on `engine`. Only reads.
+pub fn image_id(engine: &Address, root: &Path, reference: &str) -> Result<String, String> {
+    let inspected = engine
+        .command()
+        .current_dir(root)
+        .args(["image", "inspect", "--format", "{{.Id}}", reference])
+        .output()
+        .map_err(|error| format!("could not read the image {reference}: {error}"))?;
+    if !inspected.status.success() {
+        return Err(command_said(&inspected.stderr));
+    }
+    Ok(String::from_utf8_lossy(&inspected.stdout).trim().to_owned())
+}
+
+/// What `container inspect --format <format>` says of the installation's running `server`
+/// container, if one is running. Only reads.
+fn server_inspected(
+    engine: &Address,
+    root: &Path,
+    format: &str,
+) -> Result<Option<Vec<u8>>, String> {
     let listed = compose_command(engine, root, &Secrets::new())
         .args(["ps", "--format", "{{.Service}}\t{{.ID}}"])
         .output()
@@ -5009,13 +5063,7 @@ fn server_environment(engine: &Address, root: &Path) -> Result<Option<Vec<u8>>, 
     let inspected = engine
         .command()
         .current_dir(root)
-        .args([
-            "container",
-            "inspect",
-            "--format",
-            "{{json .Config.Env}}",
-            &id,
-        ])
+        .args(["container", "inspect", "--format", format, &id])
         .output()
         .map_err(|error| format!("could not read the server container's settings: {error}"))?;
     if !inspected.status.success() {
@@ -16499,6 +16547,25 @@ fn main() {
         let other = br#"["NOT_OPENBOT_DESKTOP_HOST_TOKEN=x"]"#;
         assert_eq!(host_token_in(other), Ok(None));
         assert!(host_token_in(b"no such container").is_err());
+    }
+
+    /// The image a container runs, as Docker prints it and as Podman does, whose ids have no prefix.
+    #[test]
+    fn the_image_a_server_runs_is_read_from_its_container() {
+        let docker = "ghcr.io/copilotkit/openbot@sha256:ab12\tsha256:cd34\n";
+        assert_eq!(
+            server_image_in(docker),
+            Ok(ServerImage {
+                named: "ghcr.io/copilotkit/openbot@sha256:ab12".into(),
+                id: "sha256:cd34".into(),
+            })
+        );
+        assert_eq!(
+            server_image_in("ghcr.io/copilotkit/openbot@sha256:ab12\tcd34\n").map(|image| image.id),
+            Ok("cd34".into())
+        );
+        assert!(server_image_in("").is_err());
+        assert!(server_image_in("ghcr.io/copilotkit/openbot@sha256:ab12\t\n").is_err());
     }
 
     /// The same for the install's token, which an earlier session's deployment and the Recorder's

@@ -162,6 +162,111 @@ export const CreateConversationJoinTokenResponse = zod
   );
 
 /**
+ * Say whether a Bot's run is going in the conversation now, and how its last run ended, as createConversationJoinToken says them, without making a join token. A conversation no Bot has run in yet answers runId null and lastRun null. In a shared conversation, botId names the Bot whose thread to look at; without it a shared conversation answers CONVERSATION_NOT_JOINABLE, as a group does. Only a person in the conversation may ask, about the thread they see there.
+ * @summary See whether a Bot is working in a conversation
+ */
+export const getConversationRunStatusPathOrganizationIdMin = 1;
+
+export const getConversationRunStatusPathConversationIdMin = 1;
+
+export const getConversationRunStatusPathConversationIdRegExp = new RegExp(
+  "\\S",
+);
+
+export const GetConversationRunStatusParams = zod.object({
+  organizationId: zod
+    .string()
+    .min(getConversationRunStatusPathOrganizationIdMin)
+    .describe(
+      "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
+    ),
+  conversationId: zod
+    .string()
+    .min(getConversationRunStatusPathConversationIdMin)
+    .regex(getConversationRunStatusPathConversationIdRegExp)
+    .describe("The conversation's id."),
+});
+
+export const getConversationRunStatusQueryBotIdMin = 1;
+export const getConversationRunStatusQueryBotIdMax = 200;
+
+export const getConversationRunStatusQueryBotIdRegExp = new RegExp("\\S");
+
+export const GetConversationRunStatusQueryParams = zod.object({
+  botId: zod
+    .string()
+    .min(getConversationRunStatusQueryBotIdMin)
+    .max(getConversationRunStatusQueryBotIdMax)
+    .regex(getConversationRunStatusQueryBotIdRegExp)
+    .optional()
+    .describe("In a shared conversation, the Bot whose thread to look at."),
+});
+
+export const getConversationRunStatusResponseLastRunOneIdMin = 1;
+
+export const getConversationRunStatusResponseLastRunOneFailureMessageMin = 1;
+
+export const GetConversationRunStatusResponse = zod
+  .object({
+    runId: zod
+      .string()
+      .nullable()
+      .describe(
+        "The run in progress in the thread, or null when the Bot is not working.",
+      ),
+    lastRun: zod
+      .union([
+        zod
+          .object({
+            id: zod
+              .string()
+              .min(getConversationRunStatusResponseLastRunOneIdMin)
+              .describe("The run's id, as its events carry it."),
+            outcome: zod
+              .string()
+              .nullable()
+              .describe(
+                "How the run ended, as its own last event said. succeeded: it finished. interrupted: it stopped to ask a person (an approval, a missing value). cancelled: it was stopped. failed: it ended with an error, or its stream failed, or its server ended it on the way down. Null while the run is going, and for a run that ended without saying how.",
+              ),
+            endedAt: zod.iso
+              .datetime({ offset: true })
+              .nullable()
+              .describe("When the run ended, or null while outcome is null."),
+            failure: zod
+              .object({
+                message: zod
+                  .string()
+                  .min(
+                    getConversationRunStatusResponseLastRunOneFailureMessageMin,
+                  )
+                  .describe(
+                    "The sentence the run ended with, as everybody in the conversation was shown it. Never more than they were shown: what a Bot itself said as it failed is not here.",
+                  ),
+                code: zod
+                  .string()
+                  .nullable()
+                  .describe(
+                    "What kind of failure it was, in one word: the kind of refusal where a model or its provider refused the run (declined, usage_limit, malformed_request), otherwise the code its RUN_ERROR carried (BOT_KEY_REFUSED). Null where the run named neither. More words may come: read one you don't know as null.",
+                  ),
+              })
+              .optional()
+              .describe(
+                "Why a run failed, as the conversation said it when it did: for a client that opens the conversation without hearing the run's RUN_ERROR. getConversationRun gives it for a run whose outcome is failed. Absent for any other run, where the reason can't be read, from createConversationJoinToken's lastRun and stopConversationRun, and from a server before it said this: say then only that the run stopped before it finished.",
+              ),
+          })
+          .describe("One of a Bot's runs in a conversation, and how it ended."),
+        zod.null(),
+      ])
+      .optional()
+      .describe(
+        "The Bot's most recent run in the thread, and how it ended: the run in progress, while one is (its outcome null), and otherwise the last one. Null when this server keeps no record of a run in the thread. Absent when that record can't be read.",
+      ),
+  })
+  .describe(
+    "Whether a Bot's run is going in the conversation's thread, and its last run.",
+  );
+
+/**
  * Return one page of the caller's conversations: pinned ones first, then the most recently used. Each says what was last said in it, whether the caller has read it, and what a Bot is still working on there. With q the page holds only the conversations whose name or words match, for a search of the whole list; a search page holds at most 50. With botId it holds only the conversations that Bot takes part in, in the same order. A shared conversation is listed marked shared for a request that names the shared-conversations capability. For any other request one with two or more Bots is listed as the group conversation it would be, unmarked, so a member on an older app keeps it, and one with a single Bot is not listed. A missing cursor starts at the first page and nextCursor null ends the list.
  * @summary List conversations
  */
@@ -1530,6 +1635,20 @@ export const DecideConversationApprovalBody = zod.object({
 
 export const decideConversationApprovalResponseIdMin = 1;
 
+export const decideConversationApprovalResponseActionPicturesItemIdMin = 1;
+
+export const decideConversationApprovalResponseActionPicturesItemNameMin = 1;
+
+export const decideConversationApprovalResponseActionPicturesItemMimeTypeMin = 1;
+
+export const decideConversationApprovalResponseActionPicturesItemSizeBytesMin = 1;
+
+export const decideConversationApprovalResponseActionPicturesItemWidthMin = 1;
+
+export const decideConversationApprovalResponseActionPicturesItemHeightMin = 1;
+
+export const decideConversationApprovalResponseActionPicturesMax = 10;
+
 export const decideConversationApprovalResponseActionPolicySourceMin = 1;
 
 export const decideConversationApprovalResponseActionPolicySiteMin = 1;
@@ -1630,6 +1749,54 @@ export const DecideConversationApprovalResponse = zod
           .optional()
           .describe(
             "Which of the person's accounts at the app, where they hold several.",
+          ),
+        pictures: zod
+          .array(
+            zod
+              .object({
+                id: zod
+                  .string()
+                  .min(
+                    decideConversationApprovalResponseActionPicturesItemIdMin,
+                  ),
+                name: zod
+                  .string()
+                  .min(
+                    decideConversationApprovalResponseActionPicturesItemNameMin,
+                  )
+                  .describe("The file name it is sent under."),
+                mimeType: zod
+                  .string()
+                  .min(
+                    decideConversationApprovalResponseActionPicturesItemMimeTypeMin,
+                  )
+                  .describe("image/jpeg or image/png."),
+                sizeBytes: zod
+                  .int()
+                  .min(
+                    decideConversationApprovalResponseActionPicturesItemSizeBytesMin,
+                  ),
+                width: zod
+                  .int()
+                  .min(
+                    decideConversationApprovalResponseActionPicturesItemWidthMin,
+                  )
+                  .describe("In pixels."),
+                height: zod
+                  .int()
+                  .min(
+                    decideConversationApprovalResponseActionPicturesItemHeightMin,
+                  )
+                  .describe("In pixels."),
+              })
+              .describe(
+                "A screenshot a Bot took that an action would send. Read with getApprovalPicture while the approval waits.",
+              ),
+          )
+          .max(decideConversationApprovalResponseActionPicturesMax)
+          .optional()
+          .describe(
+            "The screenshots the action would send, in the order it names them. Still listed once the approval is over, when the pictures themselves are gone. Absent when it sends none.",
           ),
         policy: zod
           .object({
@@ -2077,6 +2244,20 @@ export const listConversationWaitsResponseWaitsItemQuestionIdMin = 1;
 
 export const listConversationWaitsResponseWaitsItemApprovalIdMin = 1;
 
+export const listConversationWaitsResponseWaitsItemApprovalActionPicturesItemIdMin = 1;
+
+export const listConversationWaitsResponseWaitsItemApprovalActionPicturesItemNameMin = 1;
+
+export const listConversationWaitsResponseWaitsItemApprovalActionPicturesItemMimeTypeMin = 1;
+
+export const listConversationWaitsResponseWaitsItemApprovalActionPicturesItemSizeBytesMin = 1;
+
+export const listConversationWaitsResponseWaitsItemApprovalActionPicturesItemWidthMin = 1;
+
+export const listConversationWaitsResponseWaitsItemApprovalActionPicturesItemHeightMin = 1;
+
+export const listConversationWaitsResponseWaitsItemApprovalActionPicturesMax = 10;
+
 export const listConversationWaitsResponseWaitsItemApprovalActionPolicySourceMin = 1;
 
 export const listConversationWaitsResponseWaitsItemApprovalActionPolicySiteMin = 1;
@@ -2261,6 +2442,56 @@ export const ListConversationWaitsResponse = zod.object({
                     .optional()
                     .describe(
                       "Which of the person's accounts at the app, where they hold several.",
+                    ),
+                  pictures: zod
+                    .array(
+                      zod
+                        .object({
+                          id: zod
+                            .string()
+                            .min(
+                              listConversationWaitsResponseWaitsItemApprovalActionPicturesItemIdMin,
+                            ),
+                          name: zod
+                            .string()
+                            .min(
+                              listConversationWaitsResponseWaitsItemApprovalActionPicturesItemNameMin,
+                            )
+                            .describe("The file name it is sent under."),
+                          mimeType: zod
+                            .string()
+                            .min(
+                              listConversationWaitsResponseWaitsItemApprovalActionPicturesItemMimeTypeMin,
+                            )
+                            .describe("image/jpeg or image/png."),
+                          sizeBytes: zod
+                            .int()
+                            .min(
+                              listConversationWaitsResponseWaitsItemApprovalActionPicturesItemSizeBytesMin,
+                            ),
+                          width: zod
+                            .int()
+                            .min(
+                              listConversationWaitsResponseWaitsItemApprovalActionPicturesItemWidthMin,
+                            )
+                            .describe("In pixels."),
+                          height: zod
+                            .int()
+                            .min(
+                              listConversationWaitsResponseWaitsItemApprovalActionPicturesItemHeightMin,
+                            )
+                            .describe("In pixels."),
+                        })
+                        .describe(
+                          "A screenshot a Bot took that an action would send. Read with getApprovalPicture while the approval waits.",
+                        ),
+                    )
+                    .max(
+                      listConversationWaitsResponseWaitsItemApprovalActionPicturesMax,
+                    )
+                    .optional()
+                    .describe(
+                      "The screenshots the action would send, in the order it names them. Still listed once the approval is over, when the pictures themselves are gone. Absent when it sends none.",
                     ),
                   policy: zod
                     .object({

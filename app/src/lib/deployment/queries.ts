@@ -285,6 +285,12 @@ export type DeploymentCapabilities = {
    */
   partialAppChanges?: boolean;
   /**
+   * Whether replaceApp takes who a server is for (`replaceAppVisibility`), written in the one write
+   * that adds it. False from a server that doesn't say, which refuses it: there the add is followed
+   * by updateApp's visibility, as before.
+   */
+  replaceAppVisibility?: boolean;
+  /**
    * Whether a network policy can be changed in part (`partialNetworkPolicyChanges`, updateNetworkPolicy),
    * every part a change leaves out keeping its value. False from a server that doesn't say: a change
    * there sets the whole policy, as the dialog holds it.
@@ -314,6 +320,32 @@ export type DeploymentCapabilities = {
    * links. False from a server that doesn't say: there the button isn't drawn.
    */
   conversationFiles?: boolean;
+  /**
+   * Whether this OpenBot says, before an admin locks the organization's apps down, how many Bots
+   * would lose which apps (`appsLockDownPreview`, previewAppsLockDown), and takes them off those
+   * Bots when it locks down. False from a server that doesn't say: there the dialog asks for no
+   * count, because none is taken back there either.
+   */
+  appsLockDownPreview?: boolean;
+  /**
+   * Whether this OpenBot says, before every other narrowing of who may give an app, how many Bots
+   * would lose which apps (`appsNarrowingPreview`, previewAppsNarrowing): an app kept to admins,
+   * teams taken off an app, and a team deleted. False from a server that doesn't say: there those
+   * changes ask for no count.
+   */
+  appsNarrowingPreview?: boolean;
+  /**
+   * Whether it also says so for the rest of the narrowings an app's settings make
+   * (`appsNarrowingPreviewAllChanges`): an app set back to the default, Every Bot turned off, and a
+   * server made just the caller's. False from a server that doesn't say: there those ask nothing new.
+   */
+  appsNarrowingPreviewAllChanges?: boolean;
+  /**
+   * Whether taking teams off a skill, and deleting a team, say first how many Bots lose which skills
+   * (`skillsNarrowingPreview`). False from a server that doesn't say: there taking teams off a skill
+   * asks for no count.
+   */
+  skillsNarrowingPreview?: boolean;
   /**
    * The event sources whose events this OpenBot matches to a goal's subscriptions
    * (`goalEventSources`): all New routine offers under "When something happens", and the ones a
@@ -819,6 +851,7 @@ export function deploymentCapabilitiesQueryOptions() {
         partialBotChanges: body.partialBotChanges === true,
         partialSkillChanges: body.partialSkillChanges === true,
         partialAppChanges: body.partialAppChanges === true,
+        replaceAppVisibility: body.replaceAppVisibility === true,
         partialNetworkPolicyChanges: body.partialNetworkPolicyChanges === true,
         partialWindowsAllowlistChanges:
           body.partialWindowsAllowlistChanges === true,
@@ -826,6 +859,11 @@ export function deploymentCapabilitiesQueryOptions() {
           body.partialComponentDraftChanges === true,
         conversationSearchWords: body.conversationSearchWords === true,
         conversationFiles: body.conversationFiles === true,
+        appsLockDownPreview: body.appsLockDownPreview === true,
+        appsNarrowingPreview: body.appsNarrowingPreview === true,
+        appsNarrowingPreviewAllChanges:
+          body.appsNarrowingPreviewAllChanges === true,
+        skillsNarrowingPreview: body.skillsNarrowingPreview === true,
         goalEventSources: Array.isArray(body.goalEventSources)
           ? body.goalEventSources.filter(
               (source): source is string => typeof source === "string",
@@ -992,6 +1030,52 @@ export function useChangesConversationBots(): boolean {
 export function useOffersConversationFiles(): boolean {
   const capabilities = useQuery(deploymentCapabilitiesQueryOptions());
   return capabilities.data?.conversationFiles === true;
+}
+
+/**
+ * Whether locking apps down here says first how many Bots lose which apps (`appsLockDownPreview`):
+ * true once the server has said so, false from a server that doesn't, and `undefined` while the
+ * answer is on its way, so the dialog never confirms before it knows whether a count is owed.
+ */
+export function useOffersAppsLockDownPreview(): boolean | undefined {
+  const capabilities = useQuery(deploymentCapabilitiesQueryOptions());
+  if (capabilities.isPending) return undefined;
+  return capabilities.data?.appsLockDownPreview === true;
+}
+
+/**
+ * Whether keeping an app to admins, taking teams off an app, or deleting a team says first how many
+ * Bots lose which apps (`appsNarrowingPreview`): true once the server has said so, false from a
+ * server that doesn't, and `undefined` while the answer is on its way. Whether a change asks is
+ * `asksFirst` (components/plugins/bots-lose-access.tsx), never `=== true`: loading isn't "no".
+ */
+export function useOffersAppsNarrowingPreview(): boolean | undefined {
+  const capabilities = useQuery(deploymentCapabilitiesQueryOptions());
+  if (capabilities.isPending) return undefined;
+  return capabilities.data?.appsNarrowingPreview === true;
+}
+
+/**
+ * Whether turning Every Bot off, or making a server just yours, says first how many Bots lose it
+ * (`appsNarrowingPreviewAllChanges`): true once the server has said so, false from a server that
+ * doesn't, and `undefined` while the answer is on its way. Whether a change asks is `asksFirst`
+ * (components/plugins/bots-lose-access.tsx), never `=== true`: loading isn't "no".
+ */
+export function useOffersAppsNarrowingPreviewAllChanges(): boolean | undefined {
+  const capabilities = useQuery(deploymentCapabilitiesQueryOptions());
+  if (capabilities.isPending) return undefined;
+  return capabilities.data?.appsNarrowingPreviewAllChanges === true;
+}
+
+/**
+ * Whether taking teams off a skill says first how many Bots lose it (`skillsNarrowingPreview`): true
+ * once the server has said so, false from a server that doesn't, and `undefined` while the answer is
+ * on its way.
+ */
+export function useOffersSkillsNarrowingPreview(): boolean | undefined {
+  const capabilities = useQuery(deploymentCapabilitiesQueryOptions());
+  if (capabilities.isPending) return undefined;
+  return capabilities.data?.skillsNarrowingPreview === true;
 }
 
 export function useConversationSearchWords(): boolean {

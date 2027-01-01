@@ -1186,6 +1186,7 @@ export type Tree = { file?: BudgetFile; workflows: Record<string, Workflow> };
 
 /** The .github under `root`, read as data. */
 export function readTree(root: string): Tree {
+  // ci-reads: .github/workflows/**
   const directory = join(root, ".github/workflows");
   const workflows: Record<string, Workflow> = {};
   if (existsSync(directory))

@@ -163,7 +163,7 @@ export const getDeleteTeamUrl = (organizationId: string, teamId: string) => {
 };
 
 /**
- * Delete a team. Its members stay in the organization and lose what was granted to the team, at once. Teams under it move up to its own parent. Only an owner or an admin of the organization can. A team that comes from the company's directory is removed there, not here. Deleting a team that is not there changes nothing.
+ * Delete a team. Its members stay in the organization and lose what was granted to the team, at once. Teams under it move up to its own parent. Only an owner or an admin of the organization can. A team that comes from the company's directory is removed there, not here. Deleting a team that is not there changes nothing. Where getDeployment says appsNarrowingPreview, previewAppsNarrowing with deleteTeam says first how many Bots lose which apps, and, where it says skillsNarrowingPreview, which skills.
  * @summary Delete a team
  */
 export const deleteTeam = async (
