@@ -46,7 +46,15 @@ import { settleReactWork } from "./settle-react-work";
  * The Bot OpenBot seeds into each organization (General Assistant) is included with OpenBot, never
  * "shared with you", and a public Bot is for everyone in the organization, never "everyone on
  * OpenBot". The server is faked at the API's own addresses, in the API's shapes.
+ *
+ * A person's own organization is labelled "Personal" wherever it is listed, and a sentence never
+ * puts that label where a place goes ("Everyone in Personal", "the only member of Personal"): it
+ * says "your Personal organization", or the name the person gave it. The label came in after these
+ * words were written, and they read "the only member of Personal" until this was pinned.
  */
+
+/** The label "Personal" read as a place in a sentence. */
+const LABEL_AS_A_PLACE = /\b(?:in|of) Personal\b/;
 
 beforeAll(() => GlobalRegistrator.register());
 afterEach(cleanup);
@@ -270,11 +278,24 @@ test("Cloud, alone: a public Bot says only you can use it, never 'not published'
   expect(await view.findByText("Only you can use it")).toBeTruthy();
   expect(
     view.getByText(
-      "It's public, and you're the only member of Sam's organization.",
+      "It's public, and you're the only member of your Personal organization.",
     ),
   ).toBeTruthy();
   expect(shown()).not.toMatch(/on OpenBot/);
   expect(shown()).not.toMatch(/not published/i);
+  expect(shown()).not.toMatch(LABEL_AS_A_PLACE);
+});
+
+test("Cloud, alone, in an organization they named: a public Bot names it, never 'Personal · Acme'", async () => {
+  serving({ ...CLOUD_ALONE, organizationName: "Acme Research" }, [
+    GENERAL_ASSISTANT,
+  ]);
+  const view = draw(() => <SharingSections agent={GENERAL_ASSISTANT} />);
+  expect(await view.findByText("Only you can use it")).toBeTruthy();
+  expect(
+    view.getByText("It's public, and you're the only member of Acme Research."),
+  ).toBeTruthy();
+  expect(shown()).not.toMatch(/Personal/);
 });
 
 test("a team: a public Bot says everyone in the organization, by name, can use it", async () => {
@@ -293,9 +314,10 @@ test("Cloud, alone: Setup says only you for now, and why a Bot has no computer o
   const view = draw(() => <SetupSections agent={GENERAL_ASSISTANT} />);
   expect(
     await view.findByText(
-      "Everyone in Sam's organization can find and use it. Right now that's only you.",
+      "Everyone in your Personal organization can find and use it. Right now that's only you.",
     ),
   ).toBeTruthy();
+  expect(shown()).not.toMatch(LABEL_AS_A_PLACE);
   expect(
     view.getByText(
       "OpenBot Cloud gives each person one computer, not one per Bot.",

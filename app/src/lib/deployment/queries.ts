@@ -731,6 +731,8 @@ export function redesignQueryOptions() {
   return queryOptions({
     queryKey: deploymentKeys.redesign(organization),
     staleTime: 60_000,
+    // The signed-in gate waits on it, so it is kept while the page is open (route-data.ts).
+    gcTime: KEPT_WHILE_OPEN,
     refetchOnWindowFocus: true,
     enabled: organization !== undefined,
     queryFn: async ({ signal }): Promise<boolean> =>
@@ -751,16 +753,12 @@ export function redesignQueryOptions() {
  * Drawn with no query client around it (a component's test, an embed's part), it asks nothing and
  * says no, as a server that never answered would: the switch is off by default, so every component
  * that branches on it can be drawn on its own, as `usePublicAppAddress` can.
+ *
+ * The frame itself never draws on "on its way" (`useRedesignAnswer`), and the signed-in gate waits
+ * for the answer (routes/_authed.tsx), so a page is never drawn in one design and then the other.
  */
 export function useRedesign(): boolean {
-  const client = useContext(QueryClientContext);
-  const options = redesignQueryOptions();
-  return (
-    useQuery(
-      { ...options, enabled: client !== undefined && options.enabled },
-      client ?? NO_CLIENT,
-    ).data === true
-  );
+  return useRedesignAnswer() === true;
 }
 
 /**
@@ -772,6 +770,15 @@ export function useRedesign(): boolean {
  * leave; a read that failed, or none to make (no organization, no query client), is no, as
  * `useRedesign` has it, so the page never waits for ever. The signed-in gate reads it before the
  * first page draws (routes/_authed.tsx), so a page under it has the answer from its first draw.
+ *
+ * THE FRAME WAITS FOR IT TOO (routes/_authed/_app.tsx), for an answer asked after the gate (another
+ * organization's). Drawn in today's frame while it was on its way and then in the new design's,
+ * a page was built twice: found by the whole-flows browser test (flows-errors-browser.test.tsx),
+ * New Bot's typed name was gone, a press landed on the leaving frame's layer, and parts drawn in
+ * both designs asked for the new frame's side panel outside it ("useSidePanel is used inside the
+ * new design's frame only." in WebKit on staging). Feature switches are read the way LaunchDarkly
+ * (`useInitializationStatus`) and Statsig (`loadingComponent`) read theirs: nothing that depends
+ * on the answer is drawn before it.
  */
 export function useRedesignAnswer(): boolean | undefined {
   const client = useContext(QueryClientContext);
