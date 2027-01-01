@@ -90,6 +90,11 @@ function wholeList(expression: string, file: string): boolean {
   // is the growing list. Only the selector's scalar is safe in the environment.
   if (file === ".github/workflows/ci.yml")
     rest = rest.replace(/\bneeds\.changes\.outputs\.components\b/g, "SCALAR");
+  // This snapshot of the PR draft flag is a single boolean or null.
+  rest = rest.replace(
+    /toJSON\(\s*github\.event\.pull_request\.draft\s*\)/g,
+    "SCALAR",
+  );
   if (/toJSON\(/.test(rest)) return true;
   for (const match of rest.matchAll(/\b(?:outputs|inputs)\.([\w-]+)/g))
     if (GROWING.has(match[1] ?? "")) return true;

@@ -28,7 +28,7 @@ export function desktopProof(run: Run, jobs: Job[], pull: Pull) {
   const plan = stamp(planner, "Ready Desktop plan: ");
   const match = plan?.match(/^(true|false) (true|false) (.+)$/);
   const action = prActivity(match?.[3], pull);
-  const event = eventScope(jobs, pull);
+  const event = eventScope(run, jobs, pull);
   const provenance = stamp(planner, "Desktop checkout: ")?.split(" ");
   const merge = provenance?.[0];
   if (

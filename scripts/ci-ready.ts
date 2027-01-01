@@ -88,14 +88,18 @@ export function requireCurrent(
   current: Pull,
   runId: number,
   runs: Run[],
+  guards = false,
 ) {
   if (
-    event.draft !== false ||
-    current.draft !== false ||
+    (guards
+      ? event.draft !== current.draft
+      : event.draft !== false || current.draft !== false) ||
     current.state !== "open"
   )
     throw new Error(
-      "This must be an open, ready pull request and a ready event.",
+      guards
+        ? "Guard evidence requires an open pull request in the same draft state."
+        : "This must be an open, ready pull request and a ready event.",
     );
   if (
     !event.head.sha ||
@@ -221,9 +225,7 @@ export function requireLifecycle(
 export function lifecycle(path: string, get = api) {
   const result: TimelineEvent[] = [];
   for (let page = 1; page <= 3; page++) {
-    const items = get<TimelineEvent[]>(
-      `${path}/timeline?per_page=100&page=${page}`,
-    );
+    const items = get<TimelineEvent[]>(`${path}?per_page=100&page=${page}`);
     if (!Array.isArray(items)) break;
     result.push(...items);
     if (items.length < 100) return result;
@@ -285,8 +287,8 @@ const apiSteps = [
   "The live channels' breaking-change check works",
 ];
 
-export function metadataAttempt(jobs: Job[], guards = false) {
-  if (validationEvent(jobs)?.kind === "metadata") {
+export function metadataAttempt(jobs: Job[], guards = false, run?: Run) {
+  if (validationEvent(jobs, run)?.kind === "metadata") {
     if (
       !guards &&
       jobs.some((job) => job.name === "changes" && job.conclusion !== "skipped")
@@ -326,7 +328,7 @@ export function readyProof(
   const planner = successfulJob(jobs, "changes");
   const checkout = stamp(planner, "Tested checkout ");
   const action = prActivity(stamp(planner, "Ready CI plan: "), pull);
-  const event = eventScope(jobs, pull);
+  const event = eventScope(run, jobs, pull);
   const verify = successfulJob(jobs, "verify");
   if (
     !checkout ||
@@ -387,7 +389,7 @@ function guardProof(run: Run, jobs: Job[], pull: Pull, sweep: boolean) {
     stamp(guard, `Guard validation: ${pull.draft} `),
     pull,
   );
-  const event = sweep ? undefined : eventScope(jobs, pull);
+  const event = sweep ? undefined : eventScope(run, jobs, pull);
   if (
     run.status !== "completed" ||
     run.conclusion !== "success" ||
@@ -469,15 +471,7 @@ if (import.meta.main) {
     throw new Error("Cannot identify this CI workflow and attempt.");
 
   const checkIdentity = (current: Pull, id: number, evidence: Run[]) => {
-    // Guard reports are required on drafts too. Only the CI gate needs ready evidence.
-    if (guards && pull.draft !== current.draft)
-      throw new Error("PR draft state changed.");
-    requireCurrent(
-      guards ? { ...pull, draft: false } : pull,
-      guards ? { ...current, draft: false } : current,
-      id,
-      evidence,
-    );
+    requireCurrent(pull, current, id, evidence, guards);
   };
   const list = (event: string) => {
     const { workflow_runs: runs, total_count } = api<{
@@ -488,7 +482,7 @@ if (import.meta.main) {
     );
     return completeList(runs, total_count, "same-head validation history");
   };
-  const history = () => lifecycle(`${path}/issues/${pull.number}`);
+  const history = () => lifecycle(`${path}/issues/${pull.number}/timeline`);
   const completed = new Map<string, Job[]>();
   const jobsOf = (run: Run) => {
     const key = `${run.id}/${run.run_attempt}`;
@@ -531,13 +525,13 @@ if (import.meta.main) {
         );
       const jobs = jobsOf(run);
       const source =
-        run.event === "pull_request" ? eventScope(jobs, pull) : undefined;
+        run.event === "pull_request" ? eventScope(run, jobs, pull) : undefined;
       if (
         source &&
         predatesLifecycle(timeline, validationOrigin(run, source.updatedAt))
       )
         continue;
-      if (!metadataAttempt(jobs, guards)) return { run, jobs };
+      if (!metadataAttempt(jobs, guards, run)) return { run, jobs };
     }
   };
   const deadline = Date.now() + (metadata ? 11 * 60_000 : 60_000);

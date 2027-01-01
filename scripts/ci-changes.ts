@@ -1857,12 +1857,13 @@ function liveDeps(
           if (run.status === "completed") checked.set(key, jobs);
           const event =
             pull && run.event === "pull_request"
-              ? eventScope(jobs, pull)
+              ? eventScope(run, jobs, pull)
               : undefined;
-          if (metadataAttempt(jobs) || event?.kind === "draft") continue;
+          if (metadataAttempt(jobs, false, run) || event?.kind === "draft")
+            continue;
           if (pull && run.event === "pull_request") {
             history ??= lifecycle(
-              `repos/${repository}/issues/${pull.number}`,
+              `repos/${repository}/issues/${pull.number}/timeline`,
               get,
             );
             if (
@@ -1899,7 +1900,10 @@ function liveDeps(
                 pull.head.repo.full_name === repository,
               )
             : desktopProof(run, jobs, pull);
-        history ??= lifecycle(`repos/${repository}/issues/${pull.number}`, get);
+        history ??= lifecycle(
+          `repos/${repository}/issues/${pull.number}/timeline`,
+          get,
+        );
         requireLifecycle(
           validationOrigin(run, proof.updatedAt),
           history,

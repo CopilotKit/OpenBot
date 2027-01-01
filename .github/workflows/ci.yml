@@ -1,4 +1,5 @@
 name: CI
+run-name: "${{ github.event_name == 'pull_request' && format('Validation event: {0} {1} PR {2} at {3} into {4} base {5}', ((github.event.action == 'edited' && !github.event.changes.base && 'metadata') || (toJSON(github.event.pull_request.draft) == 'true' && 'draft') || (toJSON(github.event.pull_request.draft) == 'false' && 'ready')), github.event.action, github.event.pull_request.number, github.event.pull_request.updated_at, github.event.pull_request.base.ref, github.event.pull_request.base.sha) || '' }}"
 
 on:
   pull_request:
@@ -93,8 +94,8 @@ env:
 
 jobs:
   activity:
-    # This skipped job classifies the event before its validation jobs receive runners.
-    name: "Validation event: ${{ github.event_name == 'pull_request' && ((github.event.action == 'edited' && !github.event.changes.base && 'metadata') || (toJSON(github.event.pull_request.draft) == 'true' && 'draft') || (toJSON(github.event.pull_request.draft) == 'false' && 'ready')) || 'other' }} ${{ github.event.action }} PR ${{ github.event.pull_request.number }} at ${{ github.event.pull_request.updated_at }} into ${{ github.event.pull_request.base.ref }} base ${{ github.event.pull_request.base.sha }}"
+    # A static marker identifies workflows that set the event receipt in run-name.
+    name: Validation event schema v2
     if: ${{ !always() }}
     runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || 'depot-ubuntu-24.04' }}
     timeout-minutes: 1
@@ -2666,7 +2667,7 @@ jobs:
     # minutes for the release's tag (below).
     timeout-minutes: 15
     if: always()
-    needs: [changes, settle, static, api, mobile, app-browser, app-browser-webkit, app-browser-desktop, app-browser-soak, test, test-total, changed-tests, startup, langgraph-ts, python-harness, python-harness-compose, build, component-list, component-dockerfiles, server, watched, budget]
+    needs: [activity, changes, settle, static, api, mobile, app-browser, app-browser-webkit, app-browser-desktop, app-browser-soak, test, test-total, changed-tests, startup, langgraph-ts, python-harness, python-harness-compose, build, component-list, component-dockerfiles, server, watched, budget]
     permissions:
       contents: read
       # To name the jobs that failed. A job that stopped its run at its first failure is recorded
@@ -2728,7 +2729,7 @@ jobs:
       # a green run reads nothing. Only a red one reads its jobs, once, to name what failed; a rate
       # limit there is a warning and never holds the answer (GH_RATE_LIMIT_MAX_WAIT 0).
       - name: Require every check
-        if: ${{ !(github.event_name == 'pull_request' && github.event.action == 'edited' && !github.event.changes.base) }}
+        if: ${{ always() && !(github.event_name == 'pull_request' && github.event.action == 'edited' && !github.event.changes.base) }}
         env:
           RESULTS: ${{ join(needs.*.result, ' ') }}
           CHANGES: ${{ needs.changes.result }}
@@ -2885,6 +2886,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_RATE_LIMIT_MAX_WAIT: "0"
           BROWSER_ENGINES: ${{ needs.changes.outputs.browser_engines }}
+          RESULT_ACTIVITY: ${{ needs.activity.result }}
           RESULT_CHANGES: ${{ needs.changes.result }}
           RESULT_SETTLE: ${{ needs.settle.result }}
           RESULT_STATIC: ${{ needs.static.result }}

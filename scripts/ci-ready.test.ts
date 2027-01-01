@@ -1,3 +1,4 @@
+// ci-reads: .github/workflows/*.yml, .github/api-budgets.json
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import {
   chmodSync,
@@ -73,6 +74,7 @@ function needs(selected = true, draft = false): Needs {
       { result: "success" },
     ]),
   ) as Needs;
+  results.activity = { result: "skipped" };
   results.changes = {
     result: "success",
     outputs: {
@@ -269,6 +271,7 @@ describe("draft lifecycle, runner allocation and the required gate", () => {
   test("selection and dependencies stay fail closed", () => {
     expect(new Set(workflow.jobs.verify?.needs)).toEqual(
       new Set([
+        "activity",
         "changes",
         "settle",
         "server",
@@ -615,10 +618,18 @@ esac
     const editMarker = eventMarker("metadata", "edited", 11);
     save(
       "runs",
-      listed({ ...candidate, status: "queued", conclusion: null }, own),
+      listed(
+        {
+          ...candidate,
+          display_title: editMarker.name,
+          status: "queued",
+          conclusion: null,
+        },
+        own,
+      ),
     );
     evidence([
-      editMarker,
+      { ...editMarker, name: "Validation event schema v2" },
       { name: "changes", conclusion: "skipped" },
       { name: "verify", status: "queued", conclusion: null },
     ]);

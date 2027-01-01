@@ -178,6 +178,7 @@ export type FakePull = {
   head: { sha: string; ref: string; repo: { full_name: string } };
 };
 export type FakeRun = {
+  display_title?: string;
   pull_requests?: { number: number; base?: { ref?: string } }[];
   marker?: string | false;
   created_at?: string;
@@ -185,6 +186,7 @@ export type FakeRun = {
   force_errors?: number;
   /** A concurrent API change between list and get. */
   on_read?: {
+    display_title?: string;
     head_sha?: string;
     status?: string;
     event?: string;

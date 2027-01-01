@@ -72,7 +72,7 @@ test("only job admission, event evidence and the required draft hold read the ev
     ".github/workflows/model-lock.yml: jobs.changed.if",
     ".github/workflows/desktop-macos-signing.yml: jobs.checks.if",
     ...["ci", "desktop", "desktop-upgrade", "guards"].map(
-      (name) => `.github/workflows/${name}.yml: jobs.activity.name`,
+      (name) => `.github/workflows/${name}.yml: run-name`,
     ),
     ".github/workflows/guards.yml: jobs.guards.steps[14].name",
     ".github/actions/stop-on-failure/action.yml: runs.steps[1].env.EVENT_KIND",

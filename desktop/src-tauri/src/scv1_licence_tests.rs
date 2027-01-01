@@ -73,16 +73,6 @@ fn the_earlier_openbots_licence_carries_over_with_its_dates() {
     let _ = fs::remove_dir_all(&home);
 }
 
-/// Bun, for the verifier helper: `OPENBOT_OPERATOR_BUN`, or the first `bun` on PATH.
-fn bun() -> Option<PathBuf> {
-    if let Some(bun) = std::env::var_os("OPENBOT_OPERATOR_BUN") {
-        return Some(PathBuf::from(bun));
-    }
-    std::env::split_paths(&std::env::var_os("PATH")?)
-        .map(|dir| dir.join("bun"))
-        .find(|bun| bun.is_file())
-}
-
 /// A licence as the stand-in helper below reads it: the verdict the real helper would give.
 fn licence(status: &str, org: &str, expires_at: &str) -> String {
     serde_json::json!({
@@ -107,7 +97,7 @@ in a test build: the same failure as a computer that is offline or whose CLI fai
 /// process's environment is never changed: other tests here read HOME at the same time.
 #[test]
 fn a_licence_that_cannot_carry_never_stops_the_move_or_replaces_scv2s() {
-    let Some(bun) = bun() else {
+    let Some(bun) = test_support::real_bun() else {
         eprintln!("skipped: no bun on PATH and no OPENBOT_OPERATOR_BUN");
         return;
     };
@@ -175,7 +165,7 @@ fn the_carry_in_its_own_home() {
         std::env::var_os("HOME"),
         Some(home.clone().into_os_string())
     );
-    let bun = bun().unwrap();
+    let bun = test_support::real_bun().unwrap();
     let helper = home.join("helper.mjs");
     fs::write(
         &helper,

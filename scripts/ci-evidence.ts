@@ -9,6 +9,7 @@ export type Pull = {
 export type Run = {
   id: number;
   head_sha: string;
+  display_title?: string;
   head_branch?: string | null;
   head_repository?: { full_name?: string } | null;
   event: string;
@@ -33,15 +34,27 @@ export type Job = {
 };
 
 export const SHA = /^[a-f0-9]{40}$/;
+const EVENT_SCHEMA = "Validation event schema v2";
+const EVENT_PREFIX = "Validation event: ";
+const eventMarker = (job: { name?: string }) =>
+  job.name === EVENT_SCHEMA || job.name?.startsWith(EVENT_PREFIX);
+
 export function validationEvent(
   jobs: { name?: string; status?: string; conclusion?: string | null }[],
+  run?: Pick<Run, "display_title" | "event">,
 ) {
-  const markers = jobs.filter((job) =>
-    job.name?.startsWith("Validation event: "),
-  );
+  const markers = jobs.filter(eventMarker);
   const marker = markers.length === 1 ? markers[0] : undefined;
   if (marker?.status !== "completed" || marker.conclusion !== "skipped") return;
-  const match = marker.name?.match(
+  // A plain PR title can also look like a receipt. Require the static marker
+  // from these exact attempt jobs before reading the workflow-defined run-name.
+  const receipt =
+    marker.name === EVENT_SCHEMA
+      ? run?.event === "pull_request"
+        ? run.display_title
+        : undefined
+      : marker.name;
+  const match = receipt?.match(
     /^Validation event: (ready|draft|metadata) ([a-z_]+) PR ([1-9]\d*) at (\S+) into (\S+) base ([a-f0-9]{40})$/,
   );
   if (
@@ -60,10 +73,10 @@ export function validationEvent(
   };
 }
 
-export function eventScope(jobs: Job[], pull: Pull) {
-  const event = validationEvent(jobs);
+export function eventScope(run: Run, jobs: Job[], pull: Pull) {
+  const event = validationEvent(jobs, run);
   if (
-    jobs.some((job) => job.name.startsWith("Validation event: ")) &&
+    jobs.some(eventMarker) &&
     (!event || event.number !== pull.number || event.target !== pull.base.ref)
   )
     throw new Error("Likely-current run has conflicting PR event evidence.");
@@ -142,6 +155,7 @@ export function sameAttempt(left: Run, right: Run) {
     workflowPath(run),
     run.event,
     run.head_sha,
+    run.display_title,
     run.head_branch,
     run.head_repository?.full_name,
     run.pull_requests?.map((pr) => [pr.number, pr.base?.ref, pr.base?.sha]),

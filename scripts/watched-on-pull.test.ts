@@ -241,6 +241,8 @@ test("Desktop on the same SHA needs the current ready attempt for the current ta
   };
   const readyAt = "2027-01-01T00:00:10Z";
   const formerReadyAt = "2027-01-01T00:00:06Z";
+  const receipt = (kind: string, action: string, at: string) =>
+    `Validation event: ${kind} ${action} PR 4112 at ${at} into main base ${pull.base.sha}`;
   const timeline = [
     { event: "ready_for_review", created_at: formerReadyAt },
     { event: "convert_to_draft", created_at: "2027-01-01T00:00:08Z" },
@@ -267,17 +269,27 @@ test("Desktop on the same SHA needs the current ready attempt for the current ta
   const skipped = {
     ...base,
     id: 101,
+    display_title: receipt("metadata", "edited", readyAt),
     created_at: readyAt,
     pull_requests: [{ number: 4112, base: { ref: "main" } }],
   };
-  const ready = { ...skipped, id: 102 };
+  const ready = {
+    ...skipped,
+    id: 102,
+    display_title: receipt("ready", "ready_for_review", readyAt),
+  };
   const red = {
     ...ready,
     id: 104,
     created_at: "2027-01-01T00:00:11Z",
     conclusion: "failure",
   };
-  const delayed = { ...ready, id: 105, created_at: "2027-01-01T00:00:20Z" };
+  const delayed = {
+    ...ready,
+    id: 105,
+    created_at: "2027-01-01T00:00:20Z",
+    display_title: receipt("ready", "ready_for_review", formerReadyAt),
+  };
   const step = (name: string) => ({
     name,
     status: "completed",
@@ -310,6 +322,7 @@ test("Desktop on the same SHA needs the current ready attempt for the current ta
   let includeAmbiguity = false;
   let incomplete = false;
   let wrongAttempt = false;
+  let missingSchema = false;
   let replayEarlierReady = false;
   let includeRed = false;
   let omit: string | undefined;
@@ -327,23 +340,18 @@ test("Desktop on the same SHA needs the current ready attempt for the current ta
       if (path.includes("/timeline?")) return timeline as T;
       const id = Number(path.match(/runs\/(\d+)\/attempts/)?.[1]);
       if (id) {
-        const marker = (kind: string, action: string, time: string) => ({
-          name: `Validation event: ${kind} ${action} PR 4112 at ${time} into main base ${pull.base.sha}`,
+        const marker = {
+          name: "Validation event schema v2",
           conclusion: "skipped",
-        });
-        const rows =
-          id === 101
-            ? [marker("metadata", "edited", readyAt)]
-            : [
-                marker(
-                  "ready",
-                  "ready_for_review",
-                  id === 105 ? formerReadyAt : readyAt,
-                ),
-                ...(id === 103 || id === 104
-                  ? [{ name: "changes", conclusion: "failure" }]
-                  : jobs.filter((job) => job.name !== omit)),
-              ];
+        };
+        const rows = [
+          ...(!missingSchema || id === 101 ? [marker] : []),
+          ...(id === 101
+            ? []
+            : id === 103 || id === 104
+              ? [{ name: "changes", conclusion: "failure" }]
+              : jobs.filter((job) => job.name !== omit)),
+        ];
         return {
           jobs: rows.map((job, index) => ({
             id: index + 1,
@@ -386,6 +394,9 @@ test("Desktop on the same SHA needs the current ready attempt for the current ta
     true,
   );
 
+  missingSchema = true;
+  expect((await judge(REPO, HEAD, options))[0]?.state).toBe("fail");
+  missingSchema = false;
   omit = "app / tests (windows, rust)";
   const [unproven] = await judge(REPO, HEAD, options);
   expect(unproven?.state).toBe("fail");
@@ -630,7 +641,7 @@ describe("every job main-is-green watches holds a pull request", () => {
     expect(WATCHED.map((w) => w.file)).toContain(OWN);
     expect([...verifyNeeds].sort()).toEqual(
       Object.keys(ci.jobs)
-        .filter((id) => id !== "verify" && id !== "activity")
+        .filter((id) => id !== "verify")
         .sort(),
     );
   });

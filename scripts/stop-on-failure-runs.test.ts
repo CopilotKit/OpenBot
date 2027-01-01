@@ -769,7 +769,27 @@ test("cross-workflow stops leave another PR, another target and metadata on the 
     },
     { ...run(44, "desktop.yml"), marker: false as const },
     { ...run(45, "desktop.yml"), run_attempt: 2 },
-    run(46, "desktop.yml"),
+    {
+      ...run(46, "desktop.yml"),
+      marker: "Validation event schema v2",
+      display_title: `Validation event: ready synchronize PR 1 at 2027-01-01T00:00:00Z into main base ${SHA}`,
+    },
+    {
+      ...run(47, "desktop.yml"),
+      marker: false as const,
+      display_title: `Validation event: ready synchronize PR 1 at 2027-01-01T00:00:00Z into main base ${SHA}`,
+    },
+    {
+      ...run(48, "desktop.yml"),
+      marker: "Validation event schema v2",
+      display_title: `Validation event: metadata edited PR 1 at 2027-01-01T00:00:00Z into main base ${SHA}`,
+    },
+    {
+      ...run(49, "desktop.yml"),
+      marker: "Validation event schema v2",
+      display_title: `Validation event: ready synchronize PR 1 at 2027-01-01T00:00:00Z into main base ${SHA}`,
+      on_read: { display_title: "receipt changed" },
+    },
   ];
   expect(runStop("ci.yml", input).cancelled).toEqual(["46"]);
   expect(

@@ -1,4 +1,5 @@
 name: Desktop
+run-name: "${{ github.event_name == 'pull_request' && format('Validation event: {0} {1} PR {2} at {3} into {4} base {5}', ((github.event.action == 'edited' && !github.event.changes.base && 'metadata') || (toJSON(github.event.pull_request.draft) == 'true' && 'draft') || (toJSON(github.event.pull_request.draft) == 'false' && 'ready')), github.event.action, github.event.pull_request.number, github.event.pull_request.updated_at, github.event.pull_request.base.ref, github.event.pull_request.base.sha) || '' }}"
 
 # The shell is the one thing here that cannot be proved by running it on Linux: it is a macOS app, a
 # Windows app and a Linux app built from one tree, and the ways they differ are exactly the ways
@@ -46,8 +47,8 @@ defaults:
 
 jobs:
   activity:
-    # This skipped job classifies the event before its validation jobs receive runners.
-    name: "Validation event: ${{ github.event_name == 'pull_request' && ((github.event.action == 'edited' && !github.event.changes.base && 'metadata') || (toJSON(github.event.pull_request.draft) == 'true' && 'draft') || (toJSON(github.event.pull_request.draft) == 'false' && 'ready')) || 'other' }} ${{ github.event.action }} PR ${{ github.event.pull_request.number }} at ${{ github.event.pull_request.updated_at }} into ${{ github.event.pull_request.base.ref }} base ${{ github.event.pull_request.base.sha }}"
+    # A static marker identifies workflows that set the event receipt in run-name.
+    name: Validation event schema v2
     if: ${{ !always() }}
     runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || 'depot-ubuntu-24.04' }}
     timeout-minutes: 1

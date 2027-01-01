@@ -111,12 +111,21 @@ function repositories(): string {
 
 const guard = (clone: string, baseRef: string) => {
   const githubEnv = join(tempDir("env"), "env");
+  const githubOutput = join(tempDir("output"), "output");
   writeFileSync(githubEnv, "");
+  writeFileSync(githubOutput, "");
+  const head = gitIn(clone)("rev-parse", "HEAD");
   const result = run(["bash", "-c", guardStep()], clone, {
     BASE_REF: baseRef,
     GITHUB_ENV: githubEnv,
+    GITHUB_OUTPUT: githubOutput,
+    HEAD_SHA: head,
   });
-  return { ...result, env: readFileSync(githubEnv, "utf8") };
+  return {
+    ...result,
+    env: readFileSync(githubEnv, "utf8"),
+    outputs: readFileSync(githubOutput, "utf8"),
+  };
 };
 
 const guardBase = (...args: string[]) =>
@@ -128,6 +137,9 @@ describe("guards on main's tip merges a pull request onto its own base", () => {
     const result = guard(clone, "harness-cc");
     expect({ code: result.code, out: result.out }).toMatchObject({ code: 0 });
     expect(result.env).toContain("TIP=the pull request merged onto harness-cc");
+    expect(result.outputs).toBe(
+      `sha=${gitIn(clone)("rev-parse", "FETCH_HEAD")}\ncheckout=${gitIn(clone)("rev-parse", "HEAD")}\n`,
+    );
     expect(readFileSync(join(clone, "shared.ts"), "utf8")).toContain(
       "harness-cc",
     );

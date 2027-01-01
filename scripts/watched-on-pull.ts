@@ -232,7 +232,7 @@ function desktopVerdict(
           `${prefix}/runs/${run.id}/attempts/${run.run_attempt}/jobs?per_page=100`,
         ),
       );
-      const event = eventScope(jobs, pull);
+      const event = eventScope(run, jobs, pull);
       if (
         event &&
         (event.kind === "metadata" ||
@@ -257,7 +257,7 @@ function desktopVerdict(
     requireLifecycle(origin, history, proof.action);
     const fresh = get<DesktopRun>(`${prefix}/runs/${run.id}`);
     const refreshed = lifecycle(
-      `repos/${repository}/issues/${pull.number}`,
+      `repos/${repository}/issues/${pull.number}/timeline`,
       get,
     );
     const current = latest(refreshed)?.run;
@@ -395,7 +395,7 @@ if (import.meta.main) {
         pull,
         expected,
         history: expected
-          ? lifecycle(`repos/${repository}/issues/${pull.number}`, api)
+          ? lifecycle(`repos/${repository}/issues/${pull.number}/timeline`, api)
           : [],
       };
     }

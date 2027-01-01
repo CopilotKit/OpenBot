@@ -69,6 +69,7 @@ export type Run = {
   status: string;
   conclusion: string | null;
   head_sha: string;
+  display_title?: string;
   created_at: string;
   run_started_at?: string;
   run_attempt?: number;
@@ -110,7 +111,7 @@ const WRITE = new Set(["admin", "write"]);
 
 /** The fork's open pull request whose head is this run's branch, if any. */
 export function pullOf(run: Run, facts: Facts): Pull | undefined {
-  const event = validationEvent(facts.jobsOf(run));
+  const event = validationEvent(facts.jobsOf(run), run);
   if (
     event?.kind !== "ready" ||
     !Array.isArray(run.pull_requests) ||
@@ -216,7 +217,7 @@ export function teamIsWaiting(
 function teamJobs(run: Run, jobsOf: (run: Run) => Job[]) {
   const jobs = jobsOf(run);
   if (run.event !== "pull_request") return jobs;
-  const proof = validationEvent(jobs);
+  const proof = validationEvent(jobs, run);
   const link = run.pull_requests?.[0];
   return proof?.kind === "ready" &&
     run.pull_requests?.length === 1 &&
@@ -396,7 +397,7 @@ function resume(
           )
         )
           return false;
-        const event = validationEvent(facts.jobsOf(other));
+        const event = validationEvent(facts.jobsOf(other), other);
         if (
           event &&
           (event.kind !== "ready" ||
@@ -618,7 +619,7 @@ if (import.meta.main) {
   );
   console.log(result.why);
   const currentPull = (run: Run, status: (state: Run) => boolean) => {
-    const event = facts && validationEvent(facts.jobsOf(run));
+    const event = facts && validationEvent(facts.jobsOf(run), run);
     const pull = facts && pullOf(run, facts);
     if (!event || !pull) return;
     try {
@@ -636,6 +637,7 @@ if (import.meta.main) {
         latest.run_attempt !== run.run_attempt ||
         latest.event !== run.event ||
         latest.head_sha !== run.head_sha ||
+        latest.display_title !== run.display_title ||
         latest.head_branch !== run.head_branch ||
         latest.head_repository?.full_name !== run.head_repository?.full_name ||
         workflowPath(latest) !== workflowPath(run) ||
@@ -644,8 +646,9 @@ if (import.meta.main) {
         return;
       requireLifecycle(
         validationOrigin(run, event.updatedAt),
-        lifecycle(`repos/${repository}/issues/${pull.number}`, (path) =>
-          json([path]),
+        lifecycle(
+          `repos/${repository}/issues/${pull.number}/timeline`,
+          (path) => json([path]),
         ),
         event.action,
       );

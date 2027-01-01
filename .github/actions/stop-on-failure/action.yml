@@ -263,26 +263,29 @@ runs:
             --argjson own "$RUN_ID" "$identity"'
               if (.workflow_runs | length) != .total_count then error("Incomplete run list") else
                 [.workflow_runs[] | select(.id != $own and ours) |
-                 [.id, .status, .conclusion // "-", .head_sha, (.path | split("@")[0]), .run_attempt] | @tsv] | .[]
+                 [.id, .status, .conclusion // "-", .head_sha, (.path | split("@")[0]), .run_attempt, (.display_title // "-")] | @tsv] | .[]
               end' <<< "$response"
         }
         matching_event() {
           local report
           report=$(bash "$GH_SH" api "repos/$REPOSITORY/actions/runs/$1/attempts/$2/jobs?per_page=100") || return 1
           jq -e --arg name "Validation event: $EVENT_KIND $ACTION PR $PR_NUMBER at $EVENT_UPDATE into $BASE_REF base $BASE_SHA" \
-            --argjson id "$1" --argjson attempt "$2" --arg sha "$HEAD_SHA" '
+            --argjson id "$1" --argjson attempt "$2" --arg sha "$HEAD_SHA" --arg title "$3" '
               (.total_count == (.jobs | length)) and
               all(.jobs[]; .run_id == $id and .run_attempt == $attempt and .head_sha == $sha) and
-              ([.jobs[] | select(.name | startswith("Validation event: "))] |
-                length == 1 and .[0].name == $name and .[0].status == "completed" and .[0].conclusion == "skipped")
+              ([.jobs[] | select(.name == "Validation event schema v2" or (.name | startswith("Validation event: ")))] |
+                length == 1 and
+                (.[0].name == $name or (.[0].name == "Validation event schema v2" and $title == $name)) and
+                .[0].status == "completed" and .[0].conclusion == "skipped")
             ' <<< "$report" >/dev/null
         }
         recheck() {
           local report
           report=$(bash "$GH_SH" api "repos/$REPOSITORY/actions/runs/$1") || return 1
           jq -e --arg branch "$HEAD_REF" --arg repo "$REPOSITORY" --argjson pr "$PR_NUMBER" --arg base "$BASE_REF" \
-            --argjson id "$1" --argjson attempt "$2" --arg sha "$3" "$identity"'
+            --argjson id "$1" --argjson attempt "$2" --arg sha "$3" --arg title "${4:-}" "$identity"'
               ours and .id == $id and .run_attempt == $attempt and .head_sha == $sha and
+              ($title == "" or (.display_title // "-") == $title) and
               (.status | IN("queued", "waiting", "pending", "requested", "in_progress"))
             ' <<< "$report" >/dev/null
         }
@@ -299,7 +302,7 @@ runs:
           [ "$CANCEL_OLDER_HEADS" = true ] && [ "$cohort" = true ] && [ "$ACTION" != opened ] || exit 0
           runs=$(list_runs) || exit 0
           started=" $workflow "
-          while IFS=$'	' read -r id status conclusion sha path attempt; do
+          while IFS=$'	' read -r id status conclusion sha path attempt title; do
             [ -n "${id:-}" ] && [ "$sha" = "$HEAD_SHA" ] && started="$started$path "
           done <<< "$runs"
           # Only a genuine push can make another head obsolete. Confirm that this event is
@@ -313,7 +316,7 @@ runs:
                 .head.ref == $ref and .head.repo.full_name == $repo and .base.ref == $base
               ' <<< "$pull" >/dev/null
           }
-          while IFS=$'	' read -r id status conclusion sha path attempt; do
+          while IFS=$'	' read -r id status conclusion sha path attempt title; do
             [[ "${id:-}" =~ ^[0-9]+$ && "${attempt:-}" =~ ^[1-9][0-9]*$ ]] || continue
             if [ "$sha" != "$HEAD_SHA" ]; then
               [ "$ACTION" = synchronize ] && ((id < RUN_ID)) && [ "$status" != completed ] || continue
@@ -322,7 +325,7 @@ runs:
                 echo "Cancelled run $id ($path): its head is no longer the pull request's."
               fi
             elif [ "$status" = completed ] && [ "$conclusion" = failure ] && [ "$path" != "$workflow" ] &&
-                [ "$attempt" = 1 ] && ! advisory "$path" && matching_event "$id" "$attempt"; then
+                [ "$attempt" = 1 ] && ! advisory "$path" && matching_event "$id" "$attempt" "$title"; then
               echo "::notice title=Stopped before it started::Run $id ($path) failed this validation event."
               cancel_run "$RUN_ID" || echo "::warning::Could not cancel this run."
               break
@@ -341,12 +344,12 @@ runs:
         waiting=""
         cancel_others() {
           [ "$cohort" = true ] || return 0
-          local list id status conclusion sha path attempt
+          local list id status conclusion sha path attempt title
           list=$(list_runs -f head_sha="$HEAD_SHA") || { echo "::warning::Could not list the pull request's other runs, so they run to the end."; return; }
-          while IFS=$'	' read -r id status conclusion sha path attempt; do
+          while IFS=$'	' read -r id status conclusion sha path attempt title; do
             [[ "${id:-}" =~ ^[0-9]+$ ]] && [ "$status" != completed ] &&
               [ "$sha" = "$HEAD_SHA" ] && [ "$attempt" = 1 ] &&
-              matching_event "$id" "$attempt" && recheck "$id" "$attempt" "$sha" || continue
+              matching_event "$id" "$attempt" "$title" && recheck "$id" "$attempt" "$sha" "$title" || continue
             case "$done_ids" in
               *" $id "*)
                 # Cancelled on the first pass and still waiting to start: GitHub can accept a cancel
