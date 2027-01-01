@@ -19,6 +19,7 @@ import type {
 
 import type {
   AdminOnlyResponse,
+  AppsLockDownPreview,
   AppsSetting,
   ArtifactCollaborationSetting,
   CheckSetupHeaders,
@@ -1170,7 +1171,7 @@ export const getUpdateAppsSettingUrl = (organizationId: string) => {
 };
 
 /**
- * Open the organization's apps or lock them down (AppsSetting). Locking down takes nothing back unless takeBackWhatOpenGave is sent too. The change, and anything taken back, is recorded on the audit trail. Only an administrator of the organization may change it.
+ * Open the organization's apps or lock them down (AppsSetting). Locking down takes an app off every Bot whose owner gave it and, locked down, may no longer give it, in the same change; a Bot an administrator owns keeps it. previewAppsLockDown says which before. takeBackWhatOpenGave also takes back what OpenBot gave by itself. Opening gives nothing back. The change, and anything taken back, is recorded on the audit trail. Only an administrator of the organization may change it.
  * @summary Open the organization's apps, or lock them down
  */
 export const updateAppsSetting = async (
@@ -1260,7 +1261,7 @@ export type UpdateAppsSettingMutationVariables = {
 };
 
 /**
- * Open the organization's apps or lock them down (AppsSetting). Locking down takes nothing back unless takeBackWhatOpenGave is sent too. The change, and anything taken back, is recorded on the audit trail. Only an administrator of the organization may change it.
+ * Open the organization's apps or lock them down (AppsSetting). Locking down takes an app off every Bot whose owner gave it and, locked down, may no longer give it, in the same change; a Bot an administrator owns keeps it. previewAppsLockDown says which before. takeBackWhatOpenGave also takes back what OpenBot gave by itself. Opening gives nothing back. The change, and anything taken back, is recorded on the audit trail. Only an administrator of the organization may change it.
  * @summary Open the organization's apps, or lock them down
  */
 export const useUpdateAppsSetting = <
@@ -1293,6 +1294,271 @@ export const useUpdateAppsSetting = <
 > => {
   return useMutation(getUpdateAppsSettingMutationOptions(options), queryClient);
 };
+export const getPreviewAppsLockDownUrl = (organizationId: string) => {
+  return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/settings/apps/lock-down-preview`;
+};
+
+/**
+ * Say what locking the organization's apps down would take back, without changing anything (AppsLockDownPreview): how many Bots would lose an app, and which apps, each with how many Bots. These are the apps a Bot's owner gave it that, locked down, they may no longer give; a Bot an administrator owns keeps them. Nothing comes back when apps are opened again. Already locked down, it answers none. Only an administrator may ask.
+ * @summary Preview what locking the organization's apps down takes back
+ */
+export const previewAppsLockDown = async (
+  organizationId: string,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<AppsLockDownPreview> => {
+  return apiRequest<AppsLockDownPreview>(
+    getPreviewAppsLockDownUrl(organizationId),
+    {
+      ...options,
+      method: "GET",
+    },
+  );
+};
+
+export const getPreviewAppsLockDownQueryKey = (organizationId: string) => {
+  const queryKey = [
+    `/api/v2/organizations/${organizationId}/settings/apps/lock-down-preview`,
+  ] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof previewAppsLockDown>>,
+    | UnauthenticatedResponse
+    | AdminOnlyResponse
+    | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse
+  >;
+};
+
+export const getPreviewAppsLockDownQueryOptions = <
+  TData = Awaited<ReturnType<typeof previewAppsLockDown>>,
+  TError =
+    | UnauthenticatedResponse
+    | AdminOnlyResponse
+    | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof previewAppsLockDown>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey =
+    queryOptions?.queryKey ?? getPreviewAppsLockDownQueryKey(organizationId);
+
+  const queryFn: QueryFunction<
+    Awaited<ReturnType<typeof previewAppsLockDown>>
+  > = ({ signal }) =>
+    previewAppsLockDown(organizationId, { signal, ...requestOptions });
+
+  return {
+    queryKey,
+    queryFn,
+    enabled: organizationId !== null && organizationId !== undefined,
+    ...queryOptions,
+  } as UseQueryOptions<
+    Awaited<ReturnType<typeof previewAppsLockDown>>,
+    TError,
+    TData
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof previewAppsLockDown>>,
+      TError
+    >;
+  };
+};
+
+export type PreviewAppsLockDownQueryResult = NonNullable<
+  Awaited<ReturnType<typeof previewAppsLockDown>>
+>;
+export type PreviewAppsLockDownQueryError =
+  | UnauthenticatedResponse
+  | AdminOnlyResponse
+  | OrganizationNotFoundResponse
+  | TooManyRequestsResponse
+  | ServerErrorResponse
+  | UnexpectedErrorResponse;
+
+/**
+ * Say what locking the organization's apps down would take back, without changing anything (AppsLockDownPreview): how many Bots would lose an app, and which apps, each with how many Bots. These are the apps a Bot's owner gave it that, locked down, they may no longer give; a Bot an administrator owns keeps them. Nothing comes back when apps are opened again. Already locked down, it answers none. Only an administrator may ask.
+ * @summary Preview what locking the organization's apps down takes back
+ */
+export function usePreviewAppsLockDown<
+  TData = Awaited<ReturnType<typeof previewAppsLockDown>>,
+  TError =
+    | UnauthenticatedResponse
+    | AdminOnlyResponse
+    | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  options: {
+    query: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof previewAppsLockDown>>,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof previewAppsLockDown>>,
+          TError,
+          Awaited<ReturnType<typeof previewAppsLockDown>>
+        >,
+        "initialData"
+      >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): DefinedUseQueryResult<TData, TError> & {
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof previewAppsLockDown>>,
+    TError
+  >;
+};
+/**
+ * Say what locking the organization's apps down would take back, without changing anything (AppsLockDownPreview): how many Bots would lose an app, and which apps, each with how many Bots. These are the apps a Bot's owner gave it that, locked down, they may no longer give; a Bot an administrator owns keeps them. Nothing comes back when apps are opened again. Already locked down, it answers none. Only an administrator may ask.
+ * @summary Preview what locking the organization's apps down takes back
+ */
+export function usePreviewAppsLockDown<
+  TData = Awaited<ReturnType<typeof previewAppsLockDown>>,
+  TError =
+    | UnauthenticatedResponse
+    | AdminOnlyResponse
+    | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof previewAppsLockDown>>,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof previewAppsLockDown>>,
+          TError,
+          Awaited<ReturnType<typeof previewAppsLockDown>>
+        >,
+        "initialData"
+      >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof previewAppsLockDown>>,
+    TError
+  >;
+};
+/**
+ * Say what locking the organization's apps down would take back, without changing anything (AppsLockDownPreview): how many Bots would lose an app, and which apps, each with how many Bots. These are the apps a Bot's owner gave it that, locked down, they may no longer give; a Bot an administrator owns keeps them. Nothing comes back when apps are opened again. Already locked down, it answers none. Only an administrator may ask.
+ * @summary Preview what locking the organization's apps down takes back
+ */
+export function usePreviewAppsLockDown<
+  TData = Awaited<ReturnType<typeof previewAppsLockDown>>,
+  TError =
+    | UnauthenticatedResponse
+    | AdminOnlyResponse
+    | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof previewAppsLockDown>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof previewAppsLockDown>>,
+    TError
+  >;
+};
+/**
+ * Say what locking the organization's apps down would take back, without changing anything (AppsLockDownPreview): how many Bots would lose an app, and which apps, each with how many Bots. These are the apps a Bot's owner gave it that, locked down, they may no longer give; a Bot an administrator owns keeps them. Nothing comes back when apps are opened again. Already locked down, it answers none. Only an administrator may ask.
+ * @summary Preview what locking the organization's apps down takes back
+ */
+export function usePreviewAppsLockDown<
+  TData = Awaited<ReturnType<typeof previewAppsLockDown>>,
+  TError =
+    | UnauthenticatedResponse
+    | AdminOnlyResponse
+    | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof previewAppsLockDown>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof previewAppsLockDown>>,
+    TError
+  >;
+} {
+  const queryOptions = getPreviewAppsLockDownQueryOptions(
+    organizationId,
+    options,
+  );
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<
+    TData,
+    TError
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof previewAppsLockDown>>,
+      TError
+    >;
+  };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
 export const getGetOrganizationInstructionsUrl = (organizationId: string) => {
   return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/instructions`;
 };
