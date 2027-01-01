@@ -1,8 +1,7 @@
 import { afterAll, describe, expect } from "bun:test";
-import { existsSync, mkdirSync, readFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { mkdirSync } from "node:fs";
+import { join } from "node:path";
 import type { Browser, Page, Route } from "playwright-core";
-import { compile } from "tailwindcss";
 import {
   GetOrganizationPlanResponse,
   ListOrganizationMembersResponse,
@@ -14,6 +13,7 @@ import {
   RevokePersonAccessResponse,
   UpdatePersonResponse,
 } from "@/lib/api/generated/people/people.zod";
+import { expectSettled } from "../../tests/support/settled-read";
 import { atTestEnd, waitUntil } from "../../tests/support/wait-until";
 import { ME_PATH, meBody, PEOPLE_PATH, personBody } from "./accounts-api";
 import {
@@ -22,11 +22,11 @@ import {
   SHARED_CONVERSATIONS_SETTING_PATH,
   sharedConversationsSettingBody,
 } from "./admin-settings-api";
+import { browserBuild } from "./browser-bundle";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
+import { styler } from "./page-style";
 import { test } from "./renderer-crash";
-import { expectSettled } from "../../tests/support/settled-read";
-import { browserBuild } from "./browser-bundle";
 
 /**
  * A person's role and membership answer the press, not the network: Admin's People and Organization
@@ -57,8 +57,6 @@ const engines = (process.env.OPENBOT_APP_ENGINES ?? "chromium")
   | "chromium"
   | "webkit"
 )[];
-
-const APP = join(import.meta.dir, "..");
 const ORIGIN = "http://openbot.test";
 const ORGANIZATION = "/api/v2/organizations/default";
 const MEMBERS_PATH = `${ORGANIZATION}/members`;
@@ -96,50 +94,6 @@ async function bundle(): Promise<string> {
   const script = built.outputs.find((output) => output.kind === "entry-point");
   if (!script) throw new Error("bundle has no entry point");
   return script.text();
-}
-
-/** The directory of an installed package, from the app or the repository root. */
-function packageDir(name: string): string {
-  const dir = [
-    join(APP, "node_modules", name),
-    join(APP, "..", "node_modules", name),
-  ].find(existsSync);
-  if (!dir) throw new Error(`no package ${name}`);
-  return dir;
-}
-
-/** Where `@import "<package>[/<file>]"` lands, by the package's `style` export as Vite reads it. */
-function packageStylesheet(id: string): string {
-  const parts = id.split("/");
-  const name = id.startsWith("@") ? parts.slice(0, 2).join("/") : parts[0];
-  const dir = packageDir(name);
-  const pkg = JSON.parse(readFileSync(join(dir, "package.json"), "utf8"));
-  const subpath = `.${id.slice(name.length)}`;
-  const entry = pkg.exports?.[subpath];
-  const file =
-    typeof entry === "string"
-      ? entry
-      : (entry?.style ?? entry?.default ?? pkg.main ?? "index.css");
-  return join(dir, file);
-}
-
-/** The app's stylesheet, built by Tailwind for these classes, as the app's build does. */
-async function stylesheet(classes: string[]): Promise<string> {
-  const tailwind = dirname(Bun.resolveSync("tailwindcss/package.json", APP));
-  const entry = join(APP, "src", "styles.css");
-  const compiler = await compile(readFileSync(entry, "utf8"), {
-    base: dirname(entry),
-    loadStylesheet: async (id, base) => {
-      const path =
-        id === "tailwindcss"
-          ? join(tailwind, "index.css")
-          : id.startsWith(".")
-            ? join(base, id)
-            : packageStylesheet(id);
-      return { path, base: dirname(path), content: readFileSync(path, "utf8") };
-    },
-  });
-  return compiler.build(classes);
 }
 
 let script: string;
@@ -291,23 +245,7 @@ function hold(
  * The app's stylesheet for every class on the page now, as the app's build styles it: again after a
  * dialog or a menu opens, whose classes were not on the page before.
  */
-async function restyle(page: Page) {
-  const classes = await page.evaluate(() =>
-    [...document.querySelectorAll("[class]")].flatMap((element) => [
-      ...element.classList,
-    ]),
-  );
-  const content = await stylesheet([...new Set(classes)]);
-  await page.evaluate((css) => {
-    const tag =
-      document.getElementById("app-styles") ??
-      document.head.appendChild(document.createElement("style"));
-    tag.id = "app-styles";
-    tag.textContent = css;
-  }, content);
-  await page.evaluate(() => document.fonts.ready);
-  await still(page);
-}
+const restyle = styler({ settle: "still" });
 
 type Open = {
   page: Page;

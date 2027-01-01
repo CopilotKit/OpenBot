@@ -38722,7 +38722,7 @@ paths:
         - Proactivity activity
       operationId: listProactivityActivity
       summary: List the looks Bots took for a person
-      description: 'Return one page of the person''s proactive looks, newest first: each look one of their Bots or their Chief of Staff took, and each app event a Bot checked and did not wake for. Each says when, what woke it, what it read, how it ended and what it cost in looks. A Chief of Staff''s look lists what it held back, each with whether the person raised it anyway. With botId, only that Bot''s looks, which is what a Bot''s Proactivity tab shows. With wake, only the looks one kind of wake-up started. The last 30 days. A missing cursor starts at the newest, and nextCursor null ends the list.'
+      description: 'Return one page of the person''s proactive looks, newest first: each look one of their Bots or their Chief of Staff took, and each app event a Bot checked and did not wake for. Each says when, what woke it, what it read, how it ended and what it cost in looks. A Chief of Staff''s look lists what it held back, each with whether the person raised it anyway. With botId, only that Bot''s looks and each Chief of Staff look that weighed what it raised, which is what a Bot''s Proactivity tab shows. With wake, only the looks one kind of wake-up started. The last 30 days. A missing cursor starts at the newest, and nextCursor null ends the list.'
       security:
         - webSession: []
         - appOAuth:
@@ -38731,7 +38731,7 @@ paths:
       parameters:
         - name: botId
           in: query
-          description: Only this Bot's looks.
+          description: Only this Bot's looks, and the Chief of Staff's looks that weighed what it raised.
           schema:
             type: string
             minLength: 1
@@ -49102,7 +49102,7 @@ components:
       description: Present and true for the caller's main chat with its Bot (openMainConversation). Absent otherwise, and from a server that predates main chats.
     ConversationOrigin:
       type: string
-      description: 'For a subthread: the main chat it was started from, or that its Bot handed the work out from. Absent for a conversation that is no subthread.'
+      description: 'For a subthread: the main chat it was started from, or that its Bot handed the work out from. For a check-in''s task, and for a routine''s own conversation (the one made with the routine, or one it begins as it runs), the caller''s main chat with that Bot, once they have one. Absent for a conversation that is no subthread.'
     ConversationTookOver:
       type: boolean
       description: 'For a subthread: true while the caller has taken it over from its Bot (takeOverConversation), so it can be handed back (handBackConversation). A subthread the caller started themselves is driven by them without being taken over.'

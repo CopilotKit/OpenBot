@@ -1,19 +1,19 @@
-import { isPhoenixFrame } from "./phoenix-frame";
 import { afterAll, beforeAll, describe, expect } from "bun:test";
-import { existsSync, mkdirSync, readFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { existsSync, mkdirSync } from "node:fs";
+import { join } from "node:path";
 import { GENERATE_IMAGE_TOOL } from "@openbot/shared/generate-image";
 import { SEND_FILE_TOOL } from "@openbot/shared/send-file";
 import type { Browser, BrowserType, Page } from "playwright-core";
-import { compile } from "tailwindcss";
 import { getGetBotResponseMock } from "@/lib/api/generated/bots/bots.msw";
 import { atTestEnd, waitUntil } from "../../tests/support/wait-until";
 import { personBody } from "./accounts-api";
 import { botGrantsBody } from "./bot-grants-api";
+import { browserBuild } from "./browser-bundle";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
+import { stylesheet as appStylesheet } from "./page-style";
+import { isPhoenixFrame } from "./phoenix-frame";
 import { test } from "./renderer-crash";
-import { browserBuild } from "./browser-bundle";
 
 /**
  * A long conversation opens at its newest message, in a real browser.
@@ -740,40 +740,6 @@ function packageDir(name: string): string {
   return dir;
 }
 
-/** Where `@import "<package>[/<file>]"` lands, by the package's `style` export as Vite reads it. */
-function packageStylesheet(id: string): string {
-  const parts = id.split("/");
-  const name = id.startsWith("@") ? parts.slice(0, 2).join("/") : parts[0];
-  const dir = packageDir(name ?? id);
-  const pkg = JSON.parse(readFileSync(join(dir, "package.json"), "utf8"));
-  const subpath = `.${id.slice((name ?? id).length)}`;
-  const entry = pkg.exports?.[subpath];
-  const file =
-    typeof entry === "string"
-      ? entry
-      : (entry?.style ?? entry?.default ?? pkg.main ?? "index.css");
-  return join(dir, file);
-}
-
-/** The app's stylesheet, built by Tailwind for these classes, as the app's build does. */
-async function stylesheet(classes: string[]): Promise<string> {
-  const tailwind = dirname(Bun.resolveSync("tailwindcss/package.json", APP));
-  const entry = join(APP, "src", "styles.css");
-  const compiler = await compile(readFileSync(entry, "utf8"), {
-    base: dirname(entry),
-    loadStylesheet: async (id, base) => {
-      const path =
-        id === "tailwindcss"
-          ? join(tailwind, "index.css")
-          : id.startsWith(".")
-            ? join(base, id)
-            : packageStylesheet(id);
-      return { path, base: dirname(path), content: readFileSync(path, "utf8") };
-    },
-  });
-  return compiler.build(classes);
-}
-
 /*
  * The pictures, as real PNGs: each drawn by the browser at its own size and saved as a screenshot,
  * so a card loads, measures and lays out a real image of that shape.
@@ -846,22 +812,6 @@ async function reply(request: Request, url: URL): Promise<Response> {
   return new Response(html(), { headers: { "content-type": "text/html" } });
 }
 
-/** Every class the page has drawn since it opened, gathered as it draws. */
-const GATHER_CLASSES = () => {
-  const seen = new Set<string>();
-  (window as { classesSeen?: Set<string> }).classesSeen = seen;
-  const gather = (root: ParentNode) => {
-    for (const element of root.querySelectorAll("[class]"))
-      for (const name of element.classList) seen.add(name);
-  };
-  new MutationObserver(() => gather(document)).observe(document, {
-    childList: true,
-    subtree: true,
-    attributes: true,
-    attributeFilter: ["class"],
-  });
-};
-
 beforeAll(async () => {
   if (!asked) return;
   server = Bun.serve({
@@ -923,37 +873,9 @@ beforeAll(async () => {
     pngs.set(shape.id, new Uint8Array(await page.screenshot({ type: "png" })));
     await page.close();
   }
-  /*
-   * A first pass through both conversations, unstyled, to know which classes the stylesheet needs:
-   * then every page the tests open is styled from its first frame, as the app is.
-   */
-  const page = await painter.newPage({
-    viewport: { width: 1280, height: 800 },
-  });
-  try {
-    await page.addInitScript(GATHER_CLASSES);
-    await page.goto(`${origin()}/channel/long-conversation`);
-    await page.getByText(NEWEST).waitFor({ timeout: 20_000 });
-    await switchTo(page, "Meeting notes");
-    await page
-      .getByText("Here are the notes from today.")
-      .waitFor({ timeout: 20_000 });
-    await switchTo(page, "Quarter review");
-    await page.getByText(NEWEST).waitFor({ timeout: 20_000 });
-    await switchTo(page, "Morning brief");
-    await page
-      .locator(`[data-message-id="${BRIEF_ANSWER}"]`)
-      .waitFor({ timeout: 20_000 });
-    await switchTo(page, "Quarter review");
-    await page.getByText(NEWEST).waitFor({ timeout: 20_000 });
-    await sleep(PICTURE_MS * 2);
-    const classes = await page.evaluate(() => [
-      ...((window as { classesSeen?: Set<string> }).classesSeen ?? []),
-    ]);
-    css = await stylesheet(classes);
-  } finally {
-    await page.close();
-  }
+  // The app's whole stylesheet: every page the tests open is styled from its first frame, as the
+  // app is.
+  css = await appStylesheet();
 }, 180_000);
 
 afterAll(async () => {

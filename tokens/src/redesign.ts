@@ -90,6 +90,12 @@ export const ADDED: Record<string, Pair> = {
   "glass-light": { light: "#FFFFFFDE", dark: "#FFFFFF19" },
   /** Glass's fine edge. */
   "glass-edge": { light: "#2022370B", dark: "#FFFFFF08" },
+  /**
+   * How much of the transcript shows under the decision dock's glass: a mask's strength, 3% (black at
+   * 3% alpha; a mask reads only alpha), so nothing is read through the dock even where the blur is
+   * skipped. One value in both modes.
+   */
+  "glass-under-dock": { light: "#00000008", dark: "#00000008" },
   /** New Bot's face: white at 96.4% in light, #1D1D1F at 96% in dark, over its blur (the design's `--mkFace`). */
   "maker-face": { light: "#FFFFFFF6", dark: "#1D1D1FF5" },
   /** The message box's edge. */
@@ -232,6 +238,10 @@ export const SHADOWS: Record<string, Pair> = {
   },
   /** The request dock, above the message box. */
   dock: { light: "0 -3px 14px -9px #0002", dark: "0 -3px 14px -9px #0002" },
+  /** A reply's tools floating over its bubble in a narrow column, on the page's paper. */
+  "reply-tools": { light: "0 4px 16px #0002", dark: "0 4px 16px #0002" },
+  /** A reply's tools floating over its bubble to a finger, on frosted glass (the design's `.replyContext`). */
+  "reply-tray": { light: "0 5px 18px #0002", dark: "0 5px 18px #0002" },
   /** A switch's thumb. A settings row's switch draws its thumb flat, with `shadow-none`. */
   thumb: { light: "0 1px 2px #0001", dark: "0 1px 2px #0001" },
   /**

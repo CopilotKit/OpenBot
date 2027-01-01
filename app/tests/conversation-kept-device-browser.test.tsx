@@ -9,10 +9,11 @@ import type {
 } from "playwright-core";
 import { getGetBotResponseMock } from "@/lib/api/generated/bots/bots.msw";
 import { personBody } from "./accounts-api";
-import { bundle, packageDir, stylesheet } from "./artifacts-screens.harness";
+import { bundle, packageDir } from "./artifacts-screens.harness";
 import { botGrantsBody } from "./bot-grants-api";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
+import { style } from "./page-style";
 import { isPhoenixFrame } from "./phoenix-frame";
 import { test } from "./renderer-crash";
 
@@ -454,12 +455,7 @@ afterAll(async () => {
 async function shoot(page: Page, step: string, engine: string) {
   if (!shots) return;
   mkdirSync(shots, { recursive: true });
-  const classes = await page.evaluate(() =>
-    [...document.querySelectorAll("[class]")].flatMap((element) => [
-      ...element.classList,
-    ]),
-  );
-  await page.addStyleTag({ content: await stylesheet([...new Set(classes)]) });
+  await style(page);
   // Past the colours' transition a stylesheet added late starts; a read may be held on purpose.
   await still(page, { heldReads: true });
   await page.screenshot({
