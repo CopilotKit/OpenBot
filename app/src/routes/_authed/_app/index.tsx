@@ -59,6 +59,7 @@ import {
 } from "@/lib/channels/pending-start";
 import { channelListQueryOptions } from "@/lib/channels/queries";
 import { fallbackBot, useStartChannel } from "@/lib/channels/start";
+import { useListedBot } from "@/lib/chief-of-staff/coordinator";
 import { chiefOfStaffQueryOptions } from "@/lib/chief-of-staff/queries";
 import {
   deploymentCapabilitiesQueryOptions,
@@ -212,7 +213,11 @@ function RouteComponent() {
     isError: failed,
     error: agentsError,
   } = useQuery(agentListQueryOptions());
-  const explore = agents?.filter(isSharedWithYou);
+  // The one rule of which Bots a list shows (lib/chief-of-staff/coordinator.ts).
+  const listed = useListedBot();
+  const explore = agents?.filter(
+    (agent) => isSharedWithYou(agent) && listed.shows(agent.id),
+  );
   const capabilities = useQuery(deploymentCapabilitiesQueryOptions());
   const attachmentLimits = useAttachmentLimits();
   /*

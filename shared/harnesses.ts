@@ -181,20 +181,10 @@ export function withCurrentFrameworkNames(title: string): string {
 }
 
 /**
- * What a Bot that runs inside OpenBot is powered by: its subtitle's "Powered by OpenBot", and the
- * framework it is told it runs on.
+ * What a Bot that runs inside OpenBot is powered by, and the engine a new one is made on: kept in
+ * ./new-bot.ts, which the phone reads too.
  */
-export const OPENBOT_HARNESS_NAME = "OpenBot";
-
-/**
- * The engine a new Bot that runs inside OpenBot is made on, by harness id: OpenBot's own LangGraph
- * agent in TypeScript (`agent-langgraph-ts`).
- *
- * The New Bot sheet sends it with a Bot that has no address, and the server records it on that Bot.
- * The server still decides what each run uses: a Claude plan keeps the Claude Agent SDK engine, and
- * a deployment whose administrator switched the default back runs its Bots on the built-in agent.
- */
-export const DEFAULT_BOT_ENGINE = "langgraph-ts";
+export { DEFAULT_BOT_ENGINE, OPENBOT_HARNESS_NAME } from "./new-bot";
 
 /**
  * A framework a person may declare for an agent they run themselves, by id: any named harness, never

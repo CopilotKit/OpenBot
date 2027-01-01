@@ -4,8 +4,10 @@ import {
   useNavigate,
   useSearch,
 } from "@tanstack/react-router";
+import { RunUsagePage } from "@/components/org-pages/run-usage-page";
 import { UsagePage } from "@/components/usage/usage-report";
 import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
+import { useRedesignDrawn } from "@/lib/redesign-drawn";
 import { type UsageSearch, usageSearch } from "@/lib/token-usage/view";
 
 /**
@@ -29,8 +31,11 @@ export const Route = createFileRoute("/_authed/settings/usage")({
 
 /** Search is read without `strict`, as on Admin's Usage, so a test can mount the page elsewhere. */
 function MyUsagePage() {
+  const drawn = useRedesignDrawn();
   const search = usageSearch(useSearch({ strict: false }));
   const navigate = useNavigate();
+  // The new design's Usage counts runs, and opens the tokens from a row (usage_.tokens.tsx).
+  if (drawn) return <RunUsagePage />;
   return (
     <UsagePage
       onSearch={(next) =>

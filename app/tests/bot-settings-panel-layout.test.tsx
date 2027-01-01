@@ -300,7 +300,100 @@ describe.skipIf(!asked)("Bot settings in the side panel", () => {
               .locator('.bot-settings[data-page="reach"] select')
               .waitFor();
             await style(page);
+            // #wsNotify: the label over a menu the page's width.
+            const notify = await measure(
+              page,
+              '.bot-settings[data-page="reach"] .bot-settings-select',
+            );
+            const menu = await measure(
+              page,
+              '.bot-settings[data-page="reach"] .bot-settings-select select',
+            );
+            near(menu.w, notify.w);
+            near(notify.gap, 8);
+            near(notify.padTop, 5);
             await save(page, `bot-notifications-${device}-${theme}-${engine}`);
+
+            // Sharing (botscope): three rows as every row, the chosen one ticked, the others not.
+            await page.getByRole("button", { name: "Back" }).click();
+            await page.getByRole("button", { name: /^Sharing/ }).click();
+            await page.locator('[data-choice][aria-pressed="true"]').waitFor();
+            await style(page);
+            const chosen = await measure(
+              page,
+              '[data-choice][aria-pressed="true"]',
+            );
+            near(chosen.h, want.twoLine.h);
+            near(chosen.padTop, want.row.padTop);
+            near(chosen.padLeft, want.row.padLeft);
+            near(chosen.gap, want.row.gap);
+            near(chosen.radius, want.row.radius);
+            const ticks = await page
+              .locator("[data-choice] > .bot-settings-chevron")
+              .evaluateAll((marks) =>
+                marks.map((mark) => getComputedStyle(mark).visibility),
+              );
+            expect(ticks).toEqual(["visible", "hidden"]);
+            await save(page, `bot-sharing-${device}-${theme}-${engine}`);
+
+            // Activity: the Bot's conversations, padded 12/10 with a 22px clock.
+            await page.getByRole("button", { name: "Back" }).click();
+            await page.getByRole("button", { name: /^Activity/ }).click();
+            await page
+              .locator("[data-conversations] .bot-settings-row")
+              .first()
+              .waitFor();
+            await style(page);
+            const talk = await measure(
+              page,
+              "[data-conversations] .bot-settings-row",
+            );
+            near(talk.padTop, 12);
+            near(talk.padLeft, 10);
+            near(talk.h, want.conversation.h);
+            near(
+              (await measure(page, "[data-conversations] .bot-settings-glyph"))
+                .w,
+              22,
+            );
+            await save(page, `bot-activity-${device}-${theme}-${engine}`);
+
+            // Memory: the Bot's facts, one line each, then Add fact.
+            await page.getByRole("button", { name: "Back" }).click();
+            await page.getByRole("button", { name: /^Memory/ }).click();
+            await page
+              .getByText("Weekly reports compare equal periods.")
+              .waitFor();
+            await style(page);
+            const fact = await measure(
+              page,
+              '.bot-settings[data-page="memory"] > a.bot-settings-row',
+            );
+            near(fact.h, want.row.h);
+            near(fact.padLeft, want.row.padLeft);
+            await save(page, `bot-memory-${device}-${theme}-${engine}`);
+
+            // Add fact, in the panel.
+            await page.getByRole("button", { name: /^Add fact/ }).click();
+            await page
+              .locator('.bot-settings[data-page="fact"] textarea')
+              .waitFor();
+            await style(page);
+            await save(page, `bot-fact-${device}-${theme}-${engine}`);
+
+            // Artifacts (botLibrary): what was made with this Bot, then All artifacts.
+            await page.getByRole("button", { name: "Back" }).click();
+            await page.getByRole("button", { name: "Back" }).click();
+            await page.getByRole("button", { name: /^Artifacts/ }).click();
+            await page.getByText("Weekly funnel brief").waitFor();
+            await style(page);
+            const made = await measure(
+              page,
+              '.bot-settings[data-page="library"] > a.bot-settings-row',
+            );
+            near(made.h, want.twoLine.h);
+            near(made.padTop, want.row.padTop);
+            await save(page, `bot-library-${device}-${theme}-${engine}`);
 
             // Explore Bots, in the panel: the design's `bots` list on a desktop (rows padded 11/10,
             // gap 12, 13.5px, a 24px orb, a 12px line under the name); the phone's Bots list on a phone.
@@ -312,7 +405,10 @@ describe.skipIf(!asked)("Bot settings in the side panel", () => {
               .waitFor();
             await style(page);
             if (device === "desktop") {
-              const bot = await measure(page, "[data-explore-bots] > button");
+              const bot = await measure(
+                page,
+                "[data-explore-bots] section > button",
+              );
               near(bot.padTop, 11);
               near(bot.padLeft, 10);
               near(bot.gap, 12);
@@ -321,7 +417,7 @@ describe.skipIf(!asked)("Bot settings in the side panel", () => {
               near(bot.h, 62.25);
               const orb = await measure(
                 page,
-                "[data-explore-bots] > button > span:first-child",
+                "[data-explore-bots] section > button > span:first-child",
               );
               near(orb.w, 24);
               const line = await measure(page, "[data-explore-bots] em");
@@ -390,6 +486,54 @@ describe.skipIf(!asked)("Bot settings in the side panel", () => {
               page,
               `computer-signed-out-${device}-${theme}-${engine}`,
             );
+
+            // What today's Computer page has beyond the design's frame, in the design's patterns: the
+            // notice on the inset card, a section's label, its hint lines, and its rows.
+            await page
+              .getByRole("switch", { name: "Work on your Windows computer" })
+              .waitFor();
+            await page.getByRole("button", { name: /^Reports/ }).waitFor();
+            await page.getByRole("link", { name: /^Growth Analyst/ }).waitFor();
+            await style(page);
+            const notice = await measure(page, ".computer-settings-notice");
+            near(notice.padTop, 14);
+            near(notice.padLeft, 14);
+            expect(notice.ruleTop).toBe(0);
+            const subhead = await measure(
+              page,
+              '.bot-settings[data-page="computer"] > .bot-settings-subhead',
+            );
+            near(subhead.size, 12);
+            const hint = await measure(page, ".bot-settings-hint");
+            // `.pcSettings>p`: 13px on a phone too.
+            near(hint.size, 13);
+            near(hint.padLeft, 10);
+            for (const row of [
+              await measure(page, '.bot-settings-row[role="switch"]'),
+              await measure(page, 'a.bot-settings-row[href^="/admin/"]'),
+            ]) {
+              near(row.padTop, want.row.padTop);
+              near(row.padLeft, want.row.padLeft);
+              near(row.size, want.row.size);
+              near(row.radius, want.row.radius);
+            }
+            await page
+              .locator("#side-panel-body")
+              .evaluate((body) => body.scrollTo(0, body.scrollHeight));
+            await still(page);
+            await save(page, `computer-more-${device}-${theme}-${engine}`);
+
+            // Files and links opens the conversation's list in the panel, with Back.
+            await page
+              .getByRole("button", { name: /^Files and links/ })
+              .click();
+            await page.getByText("No files or links yet").waitFor();
+            await style(page);
+            await save(page, `computer-files-${device}-${theme}-${engine}`);
+            await page.getByRole("button", { name: "Back" }).click();
+            await page
+              .getByRole("button", { name: /^Open computer/ })
+              .waitFor();
           } finally {
             await page.close();
           }

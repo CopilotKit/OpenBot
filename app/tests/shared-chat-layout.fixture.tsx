@@ -17,12 +17,14 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 import { collaborationSettingKeys } from "@/lib/artifacts/collaboration-settings/queries";
 import { deploymentKeys } from "@/lib/deployment/queries";
 import { setCurrentOrganization } from "@/lib/organizations/current";
+import { requestKeys } from "@/lib/requests/queries";
 import { queryClient } from "@/query-client";
 import { ME_PATH, meResponse } from "./accounts-api";
 import {
   answerGroupRead,
   conversationPath,
   type GroupFixture,
+  ORGANIZATION_PATH,
 } from "./conversations-api";
 
 /**
@@ -127,6 +129,33 @@ const SCENES: Record<string, GroupFixture> = {
       },
     ],
   },
+  // Courier stopped to ask Morgan something: the question waits in the dock above the box.
+  asked: {
+    bots: [
+      { id: "courier", name: "Courier" },
+      { id: "atlas", name: "Atlas" },
+    ],
+    people: [MORGAN, INES],
+    messages: [
+      {
+        id: "m1",
+        ownerUserId: MORGAN.userId,
+        agentId: null,
+        text: "@Courier draft the notice letters for the vendors that renew before the move",
+        status: "completed",
+        createdAt: at(0),
+      },
+      {
+        id: "m1:courier",
+        ownerUserId: MORGAN.userId,
+        agentId: "courier",
+        askedBy: MORGAN.userId,
+        text: "",
+        status: "waiting",
+        createdAt: at(1),
+      },
+    ],
+  },
   empty: {
     bots: [
       { id: "courier", name: "Courier" },
@@ -138,6 +167,33 @@ const SCENES: Record<string, GroupFixture> = {
 };
 
 const CHANNEL = "shared-layout";
+const REQUESTS = `${ORGANIZATION_PATH}/people/me/requests`;
+const ASKED = {
+  id: "q1",
+  version: 1,
+  kind: "question",
+  state: "open",
+  botId: "courier",
+  askingBotId: "courier",
+  conversationId: CHANNEL,
+  askedFor: MORGAN.userId,
+  canAnswer: true,
+  answeredIn: "here",
+  subject: "Send the notices from your address or the office's?",
+  message: "Three vendors need 30 days' notice before the move.",
+  options: ["My address", "The office's"],
+  raisedAt: at(1),
+  updatedAt: at(1),
+  expiresAt: null,
+  interruptId: null,
+  toolCallId: null,
+  responseSchema: null,
+  source: { kind: "question", id: "q1" },
+  job: null,
+  later: null,
+  receipt: null,
+};
+queryClient.setQueryData(requestKeys.served("default"), true);
 
 const original = window.fetch.bind(window);
 window.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -167,6 +223,15 @@ window.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
       ],
       nextCursor: null,
     });
+  // What waits on Morgan, as the requests API lists it: in the asked scene, Courier's question.
+  if (url.pathname === REQUESTS && method === "GET") {
+    const asked = scene === SCENES.asked;
+    return Response.json({
+      requests: asked ? [ASKED] : [],
+      counts: { open: asked ? 1 : 0, later: 0 },
+      nextCursor: null,
+    });
+  }
   if (scene) {
     const read = answerGroupRead(url, init, CHANNEL, scene);
     if (read) return read;

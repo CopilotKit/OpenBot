@@ -253,11 +253,13 @@ function usePhone(): boolean {
 function PhoneOptions({
   menuRows,
   attachments,
+  noFilesReason,
   disabled,
   onAttach,
 }: {
   menuRows: readonly MessageBoxMenuRow[];
   attachments: boolean;
+  noFilesReason?: string;
   disabled: boolean;
   onAttach: () => void;
 }) {
@@ -306,6 +308,14 @@ function PhoneOptions({
               <IconFile />
               Attach a file
             </button>
+          ) : noFilesReason ? (
+            <p
+              className="px-2.5 py-[9px] text-muted-foreground text-sm"
+              data-slot="composer-no-files"
+              role="note"
+            >
+              {noFilesReason}
+            </p>
           ) : null}
           {menuRows.map((one) => (
             <button
@@ -332,17 +342,23 @@ function PhoneOptions({
 export function MessageBoxPlus({
   menuRows = [],
   attachments,
+  noFilesReason,
   disabled,
   onAttach,
 }: {
   menuRows?: readonly MessageBoxMenuRow[];
   /** Files can be attached here. */
   attachments: boolean;
+  /**
+   * Where files can't be attached, why: said in the menu, where Attach a file would be, as today's
+   * box says it (`MessageOptions`). A choice taken away without a word reads as broken.
+   */
+  noFilesReason?: string;
   disabled: boolean;
   onAttach: () => void;
 }) {
   const phone = usePhone();
-  if (menuRows.length === 0)
+  if (menuRows.length === 0 && !(noFilesReason && !attachments))
     return attachments ? (
       <Button
         aria-label="Attach a file"
@@ -360,6 +376,7 @@ export function MessageBoxPlus({
   if (phone)
     return (
       <PhoneOptions
+        {...(noFilesReason ? { noFilesReason } : {})}
         attachments={attachments}
         disabled={disabled}
         menuRows={menuRows}
@@ -396,6 +413,14 @@ export function MessageBoxPlus({
               <IconFile />
               Attach a file
             </DropdownMenuItem>
+          ) : noFilesReason ? (
+            <p
+              className="max-w-64 px-2 py-1.5 text-muted-foreground text-xs"
+              data-slot="composer-no-files"
+              role="note"
+            >
+              {noFilesReason}
+            </p>
           ) : null}
           {menuRows.map((row) => (
             <DropdownMenuItem key={row.id} onClick={row.onSelect}>

@@ -103,6 +103,7 @@ export function BotsPanelConversations({
                 busy={isWorking(channel, delegating)}
                 canRename={channel.canRename ?? false}
                 channelId={channel.id}
+                main={channel.main === true}
                 data-slot="bots-search-conversation-row"
                 detail={[conversationBotNames(channel, bots), snippet]
                   .filter(Boolean)

@@ -344,11 +344,12 @@ describe("swiping an item away", () => {
     expect(failed).toHaveLength(1);
   });
 
-  test("an item swipes right to Work on it and left to hide, and keeps Useful and Not useful", () => {
+  test("an item swipes left to hide, never right to work, and keeps Useful and Not useful", () => {
     const card = source("src", "components", "swipe-card.tsx");
     expect(card).toContain("ReanimatedSwipeable");
-    // A screen reader reaches both without a swipe.
-    expect(card).toContain('name: "accept"');
+    // Only the left swipe: no swipe starts work (tests/with-packages/check-in-swipe.check.ts drives it).
+    expect(card).not.toContain("renderLeftActions");
+    // A screen reader reaches Hide and the card's buttons without a swipe.
     expect(card).toContain('name: "dismiss"');
     const items = source("src", "check-ins.tsx");
     expect(items).toContain("export function SwipeItemRow(");

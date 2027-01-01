@@ -8,6 +8,7 @@ import { describe, expect, test } from "bun:test";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import type { BotOrder, ChiefOfStaff } from "../src/api/generated/model";
+import { checksPart } from "../src/checks-words";
 import { coordinatorBotIds, listedBots } from "../src/coordinator";
 import { orderRows } from "../src/personal-order/rail-order";
 
@@ -143,10 +144,25 @@ describe("one rule every new-design list reads", () => {
     "%s reads the one rule, and filters no Bots itself",
     (path) => {
       const source = read(path);
-      expect(source).toContain("useListedBots(");
+      // Directly, or through every picker's rule, which reads it (src/use-pickable-bots.ts).
+      expect(source).toMatch(/\buse(Listed|Pickable)Bots\(/);
       expect(source).not.toMatch(/\.filter\(\s*\(bot\)\s*=>\s*!bot\.hidden/);
     },
   );
+
+  test("every picker's rule reads the one list rule", () => {
+    expect(read("src/use-pickable-bots.ts")).toContain("useListedBots(");
+  });
+});
+
+describe("Checks across Bots opens each part from its summary row", () => {
+  test("a link opens the part it names, and anything else the summary", () => {
+    expect(checksPart("bots")).toBe("bots");
+    expect(checksPart("held")).toBe("held");
+    expect(checksPart(undefined)).toBeNull();
+    expect(checksPart("which-bot")).toBeNull();
+    expect(checksPart("toString")).toBeNull();
+  });
 });
 
 describe("setup is offered only inside Checks across Bots", () => {

@@ -48,9 +48,9 @@ import {
   updateAgentMutationOptions,
 } from "@/lib/agents/mutations";
 import type { AgentProfile } from "@/lib/agents/queries";
-import { useBotSharing } from "@/lib/agents/sharing";
 import { shownSubtitle } from "@/lib/agents/subtitle";
 import { approvalSettingsOptions, botSkipQueryOptions } from "@/lib/approvals";
+import { useBotInstructionsText } from "@/lib/bot-determined/instructions-text";
 import { setBotPausedMutationOptions } from "@/lib/bot-lifecycle/mutations";
 import {
   type BotNotify,
@@ -73,6 +73,7 @@ import { mergeRoutines, working } from "@/lib/routines/merged";
 import { routinesQueryOptions } from "@/lib/routines/queries";
 import { instructionsQueryOptions } from "@/lib/settings/queries";
 import { queryClient } from "@/query-client";
+import { useSharingWords } from "./bot-page-lists";
 import {
   BOT_PAGE_TITLES,
   type BotPageScreen,
@@ -90,11 +91,11 @@ import { ButtonRow, LinkRow, SwitchRow, useFollow } from "./rows";
  * editing and duplicating it, and where and on what it runs.
  *
  * Every value is read as today's Bot page reads it. Each row the design opens as a page of the panel
- * (Plugins, Memory, Skills, Activity, Setup, Approvals, Sharing, Notifications, Computer settings; in
- * Setup, Edit setup, Default model, Connected agent and Computer settings; Explore Bots) opens there,
- * with Back (`openBotPage`, bot-pages.tsx, computer-settings.tsx and explore-bots.tsx). Routines and
- * Proactivity open the Bot's plan panel (`usePlanPanel`), with Back to here. A row the design sends
- * to another panel that isn't built yet (Artifacts) still opens today's page.
+ * (Plugins, Artifacts, Memory, Skills, Activity, Setup, Approvals, Sharing, Notifications, Computer
+ * settings; in Setup, Edit setup, Default model, Connected agent and Computer settings; in Sharing,
+ * People and teams; in Memory, Add fact; Explore Bots) opens there, with Back (`openBotPage`,
+ * bot-pages.tsx, bot-page-lists.tsx, computer-settings.tsx and explore-bots.tsx). Routines and
+ * Proactivity open the Bot's plan panel (`usePlanPanel`), with Back to here.
  */
 
 /** The panel's name, for the side panel's Back and for whoever asks which panel is shown. */
@@ -353,7 +354,6 @@ function Profile({
   });
   const approvals = useQuery(approvalSettingsOptions());
   const skip = useQuery(botSkipQueryOptions(id));
-  const sharing = useBotSharing(bot);
   const model = useDefaultModelEditor(bot, async () => undefined);
 
   const paused = lifecycle.data?.paused === true;
@@ -390,14 +390,7 @@ function Profile({
         : approvals.data
           ? "Manual"
           : "";
-  const sharingValue =
-    sharing === "everyone"
-      ? "Organization"
-      : sharing === "people"
-        ? "Shared"
-        : sharing === "private"
-          ? "Private"
-          : "";
+  const sharingValue = useSharingWords(bot);
   const refused = pause.error ?? hide.error;
   const identityAbout = [
     bot.title && bot.title !== bot.name ? shownSubtitle(bot.title) : "",
@@ -460,10 +453,10 @@ function Profile({
             plugins.data ? `${connectorCount(plugins.data)} connected` : ""
           }
         />
-        <LinkRow
+        <PageRow
+          at={here}
           icon={IconCanvas}
-          link={{ to: "/artifacts" }}
-          onFollow={follow}
+          screen="library"
           title="Artifacts"
           value=""
         />
@@ -572,16 +565,19 @@ function Setup({ bot, at: here }: { bot: AgentProfile; at: BotAt }) {
   const update = useMutation(updateAgentMutationOptions(queryClient));
   const duplicate = useDuplicateBot();
   const model = useDefaultModelEditor(bot, async () => undefined);
-  const sharing = useBotSharing(bot);
   const isolated = useIsolatedState(bot, ISOLATED_WORDS);
   const connected = hasConnection(bot);
+  // What it is told, in Bot Admin's order: INSTRUCTIONS.md, its instructions, What it does.
+  const told = useBotInstructionsText(bot);
+  const sharingWords = useSharingWords(bot);
 
   return (
     <div className="bot-settings" data-page="setup">
       <Intro about={bot.roleDescription} bot={bot} full title={bot.title} />
       <h3 className="bot-settings-subhead">Instructions</h3>
-      <p className="bot-settings-copy" data-standing="">
-        {bot.instructions ?? ""}
+      <p className="bot-settings-copy" data-instructions="" data-standing="">
+        {told.text ||
+          "No instructions yet. Tell this Bot what it's for and how it should work."}
       </p>
       {editable ? (
         <PageRow
@@ -640,15 +636,7 @@ function Setup({ bot, at: here }: { bot: AgentProfile; at: BotAt }) {
             at={here}
             icon={IconUsers}
             screen="sharing"
-            sub={
-              sharing === "everyone"
-                ? "Organization"
-                : sharing === "people"
-                  ? "Shared"
-                  : sharing === "private"
-                    ? "Private"
-                    : undefined
-            }
+            sub={sharingWords || undefined}
             title="Sharing"
           />
         )}

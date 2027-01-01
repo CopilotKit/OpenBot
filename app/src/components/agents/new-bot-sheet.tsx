@@ -19,6 +19,11 @@ import { Fragment, type ReactNode, useEffect, useRef, useState } from "react";
 import { CustomAgentCta } from "@/components/agents/custom-agent-cta";
 import { HarnessMark } from "@/components/agents/harness-mark";
 import { OpenBotOrb } from "@/components/agents/openbot-orb";
+import {
+  commandList,
+  moved,
+  movedWords,
+} from "@/components/agents/template-skill-words";
 import { BotMaker } from "@/components/bots/bot-maker";
 import { ModelPicker } from "@/components/channels/composer/model-picker";
 import { BusinessComputerLink } from "@/components/edition/team-features-dialog";
@@ -72,6 +77,10 @@ import {
   agentFormSchema,
   agentInputFrom,
 } from "@/lib/agents/form";
+import {
+  TRUSTED_GUIDANCE_SETUP,
+  TRUSTED_GUIDANCE_WORDS,
+} from "@/lib/agents/framework-docs";
 import {
   ISOLATION_NOT_ALLOWED,
   isolatedExplained,
@@ -943,40 +952,6 @@ function CreatedView({
   );
 }
 
-/** A template skill that went on under another slug than the template's own. */
-function moved(place: TemplateSkillPlace): boolean {
-  return place.slug !== place.wanted;
-}
-
-/**
- * A skill's command as a person types it, on one line: a narrow column broke `/whats-changed` at
- * its hyphen, and half a command reads as two words.
- */
-function Command({ slug }: { slug: string }) {
-  return <span className="whitespace-nowrap">/{slug}</span>;
-}
-
-/** `/a`, `/a, /b` or, with `and`, `/a and /b`, `/a, /b and /c`. */
-function commandList(slugs: readonly string[], last: ", " | " and ") {
-  return slugs.map((slug, index) => (
-    <Fragment key={slug}>
-      {index === 0 ? null : index === slugs.length - 1 ? last : ", "}
-      <Command slug={slug} />
-    </Fragment>
-  ));
-}
-
-/** What the skills that took another slug are called on this Bot, one sentence each. */
-function movedWords(places: readonly TemplateSkillPlace[]) {
-  return places.filter(moved).map((place) => (
-    <Fragment key={place.wanted}>
-      {" "}
-      <Command slug={place.wanted} /> is taken, so this Bot's is{" "}
-      <Command slug={place.slug} />.
-    </Fragment>
-  ));
-}
-
 /**
  * What the template's skills are on the Bot just made: the slugs they went under, any that took
  * another slug because theirs was taken, and any that couldn't be put on. Null when there is
@@ -1522,33 +1497,6 @@ export function RuntimeStep({
   );
 }
 
-/** Where docs/agent-frameworks.md is read, each framework's setup a section of it. */
-export const AGENT_FRAMEWORKS_DOCS =
-  "https://github.com/CopilotKit/OpenBot/blob/main/docs/agent-frameworks.md";
-
-/**
- * The frameworks whose AG-UI receivers take the Bot's role and tool guidance at full strength only
- * from a caller they trust, by harness id, with the docs section that sets each one up. LangChain is
- * the Python LangGraph receiver, Mastra the Mastra one. "An agent you already run" may be either, so
- * it links both. Every other framework passes the role through as it ships, and gets no hint.
- *
- * Nothing here says what an endpoint declared: the address step can't know that. It says what such a
- * receiver needs, and where to read how to give it.
- */
-const TRUSTED_GUIDANCE_SETUP: Record<
-  string,
-  readonly { name: string; href: string }[]
-> = {
-  langgraph: [
-    { name: "LangGraph", href: `${AGENT_FRAMEWORKS_DOCS}#langgraph` },
-  ],
-  mastra: [{ name: "Mastra", href: `${AGENT_FRAMEWORKS_DOCS}#mastra` }],
-  "byo-url": [
-    { name: "LangGraph", href: `${AGENT_FRAMEWORKS_DOCS}#langgraph` },
-    { name: "Mastra", href: `${AGENT_FRAMEWORKS_DOCS}#mastra` },
-  ],
-};
-
 /**
  * What a framework's receiver needs to give the Bot its full role and tool guidance, under the
  * address. Nothing for a framework that needs nothing.
@@ -1562,10 +1510,7 @@ function TrustedGuidanceHint({ harness }: { harness: string | null }) {
   if (!setup) return null;
   return (
     <FieldDescription className="text-pretty">
-      For the Bot to get its full role and tool guidance, your agent has to
-      trust OpenBot. Add your agent's key below, or give the address of a
-      listener only OpenBot can reach, with trusted ingress turned on. Set it up
-      for{" "}
+      {TRUSTED_GUIDANCE_WORDS}{" "}
       {setup.map((entry, index) => (
         // A fragment, not a span: the description underlines only the links that are its children.
         <Fragment key={entry.name}>
