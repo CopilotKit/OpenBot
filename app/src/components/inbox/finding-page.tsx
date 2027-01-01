@@ -413,9 +413,6 @@ function Frame({
       data-finding=""
       data-inbox-page=""
     >
-      <a className="inbox-skip" href="#inbox-title">
-        Skip to Finding
-      </a>
       <div className="inbox-bar">
         <Link
           aria-label="Back to Inbox"

@@ -1568,6 +1568,11 @@ instead, and ⌘/ opens it there.
 | Focus mode | ⇧⌘B or Ctrl+Shift+B, in the new design: hide your Bots and subthreads, then bring them back. |
 | Keyboard shortcuts | ⌘/ or Ctrl+/. |
 
+In the new design, the first Tab on a screen shows a skip link at its top left, so you can jump past
+the Bot rail and the subthread list: **Skip to composer** on Home; **Skip to messages**, **Skip to
+requests** (when a Bot is waiting on you) and **Skip to composer** in a conversation; **Skip to
+settings** in Settings and **Skip to inbox** in Inbox. Press Enter to move there.
+
 On a Mac, OpenBot Desktop's menu bar has them too, as other Mac apps do: **File → New
 Subthread** (⌘N) and **Close Window** (⌘W), **OpenBot → Settings…** (⌘,) and **Hide** (⌘H),
 and **Window → Minimize** (⌘M). OpenBot Desktop from before 1.5 calls the first **File → New
@@ -1698,6 +1703,11 @@ On OpenBot Mobile, a notification from another of your organizations switches to
 from an organization you're no longer in opens nothing: the app stays where you are and says "You're not in that
 organization". If the app can't check (you're offline, say), it says "Couldn't open that notification", with **Try
 again**. It never opens a notification in an organization it didn't come from.
+
+In the new design, OpenBot doesn't switch while a message box still holds attached files you haven't
+sent, or while you're on a voice call. The menu says why under the list: send or remove the files,
+or end the call, then switch. Your words and files stay where they were, and the words you leave
+unsent in each organization are kept for when you come back.
 
 ### A link to an organization you're not in
 

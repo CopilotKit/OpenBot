@@ -28,6 +28,7 @@ import {
   SidePanelProvider,
   useSidePanel,
 } from "./side-panel/side-panel";
+import { SkipLinks } from "./skip-links";
 import type { RowPreview, WrapRow } from "./subthread-list/row";
 import { SubthreadList } from "./subthread-list/subthread-list";
 import { UndoProvider } from "./subthread-list/undo-toast";
@@ -175,6 +176,7 @@ function Shell({ list }: { list?: ReactNode }) {
       data-focus-mode={shell.focusMode ? "" : undefined}
       data-small={shell.small ? "" : undefined}
     >
+      <SkipLinks settings={list !== undefined} />
       <div
         className="shell-rails"
         data-overlay={overlay ? "" : undefined}

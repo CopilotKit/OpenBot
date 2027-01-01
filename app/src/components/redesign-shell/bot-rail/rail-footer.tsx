@@ -79,20 +79,25 @@ function RailAccount() {
   const person = useQuery(currentUserQueryOptions()).data;
   const choices = useOrganizationChoices();
   const invitationsWaiting = useWaitingInvitationCount();
-  const switching = useSwitchOrganization();
+  // A refused switch is said under the menu's list of organizations (organization-menu.tsx).
+  const switching = useSwitchOrganization({ saysRefusal: true });
   const signOut = useSignOut();
   const signOutOffered = useSignOutOffered();
   const [open, setOpen] = useState(false);
   const business = useNavigationItems().find(
     (item) => item.id === "team-features",
   );
+  const openChange = (next: boolean) => {
+    setOpen(next);
+    if (!next) switching.forgetRefusal();
+  };
   const organization = choices?.organizations.find(
     (one) => one.id === choices.currentId,
   );
   const who = person?.name || person?.email || "";
   const where = organization ? organizationLabel(organization) : undefined;
   return (
-    <DropdownMenu modal={false} onOpenChange={setOpen} open={open}>
+    <DropdownMenu modal={false} onOpenChange={openChange} open={open}>
       <RailHint label={where ? `${who}, ${where}` : who}>
         <DropdownMenuTrigger
           aria-label={where ? `${who}, ${where}` : who}
