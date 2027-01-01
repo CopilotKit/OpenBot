@@ -38,7 +38,6 @@ import { failureSaid } from "@/lib/load-failure";
 import { queryClient } from "@/query-client";
 import {
   AddFactPage,
-  BotChanges,
   BotConversations,
   BotFacts,
   BotLibrary,
@@ -47,6 +46,8 @@ import {
   SharingChoices,
 } from "./bot-page-lists";
 import { BotPluginsSections } from "./bot-plugins";
+import { BotUsageGroup, BotUsagePage } from "./bot-usage";
+import { InstructionsFilePage } from "./instructions-files";
 import { ButtonRow, LinkRow, useFollow } from "./rows";
 import {
   AgentUrlPage,
@@ -81,6 +82,7 @@ export const BOT_PAGE_TITLES = {
   grants: "People and teams",
   fact: "Add fact",
   library: "Artifacts",
+  usage: "Usage",
   // Setup's pages for what today's Bot page has and the design doesn't draw (setup-pages.tsx).
   handoffs: "Bots it can ask",
   allowedModels: "Allowed models",
@@ -89,6 +91,8 @@ export const BOT_PAGE_TITLES = {
   removeKey: "Remove key?",
   reset: "Reset Bot?",
   delete: "Delete Bot?",
+  // Setup's files (instructions-files.tsx): INSTRUCTIONS.md, the one with an address.
+  instructionsFile: "INSTRUCTIONS.md",
 } as const;
 
 export type BotPageScreen = keyof typeof BOT_PAGE_TITLES;
@@ -196,7 +200,7 @@ function PageContent({
       return (
         <>
           <BotConversations bot={bot} />
-          <BotChanges bot={bot} />
+          <BotUsageGroup bot={bot} open={open} />
           <After>
             <Section>
               <BotActivitySections agentId={bot.id} />
@@ -206,6 +210,8 @@ function PageContent({
       );
     case "library":
       return <BotLibrary bot={bot} />;
+    case "usage":
+      return <BotUsagePage bot={bot} />;
     case "approvals":
       return (
         <>
@@ -314,6 +320,8 @@ function PageContent({
       return <ResetBotPage back={back} bot={bot} />;
     case "delete":
       return <DeleteBotPage back={back} bot={bot} />;
+    case "instructionsFile":
+      return <InstructionsFilePage bot={bot} />;
   }
 }
 

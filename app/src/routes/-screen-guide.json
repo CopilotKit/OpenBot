@@ -10,6 +10,9 @@
     "_authed/_app.tsx": {
       "notAScreen": "The frame every page with the sidebar is drawn in: today's sidebar, or, where the new design is on, the Bot rail, the subthread list and the side panel (their jobs are in the sidebar topic of the screen guide)."
     },
+    "_authed/_app/$.tsx": {
+      "notAScreen": "An address the app has no page for: where the new design is on, it says nothing is there, with the way back; today's design goes home. Nobody is sent here for a job."
+    },
     "_authed/_app/agents/index.tsx": {
       "oldAddress": true
     },
@@ -25,7 +28,7 @@
     },
     "_authed/_app/bot-admin.$botId.activity.tsx": {
       "partOf": "bot_admin_bot",
-      "why": "The Activity tab of a Bot in Bot admin: what it is doing and has finished."
+      "why": "The Activity tab of a Bot in Bot admin: what it is doing and has finished. In the new design it opens the Bot's Activity page in Bot settings (Changes and Usage)."
     },
     "_authed/_app/bot-admin.$botId.connectors.tsx": {
       "partOf": "bot_admin_bot",
@@ -48,7 +51,7 @@
     },
     "_authed/_app/bot-admin.$botId.skills.tsx": {
       "partOf": "bot_admin_bot",
-      "why": "The Instructions & skills tab of a Bot in Bot admin."
+      "why": "The Instructions & skills tab of a Bot in Bot admin. In the new design its address opens INSTRUCTIONS.md in Bot settings, under Setup (?settings=instructionsFile)."
     },
     "_authed/_app/bot-admin.$botId.tsx": {
       "notAScreen": "The frame a Bot's Bot admin tabs are drawn in, which opens the Bot's own page for anybody who doesn't set it up."
@@ -487,7 +490,10 @@
     },
     "_authed/admin/spend.tsx": {
       "partOf": "bot_admin_bot",
-      "why": "Monthly spend in the new design's Admin settings: every Bot's spend this month against its limit, each row opening the Bot in Bot admin, where its limit is set."
+      "why": "Monthly spend in the new design's Admin settings: every Bot's spend this month against its limit, each row opening that Bot's limit page, where an admin sets it."
+    },
+    "_authed/admin/spend_.$botId.tsx": {
+      "screen": "admin_bot_spend_limit"
     },
     "_authed/admin/support-access.tsx": {
       "screen": "admin_support_access"

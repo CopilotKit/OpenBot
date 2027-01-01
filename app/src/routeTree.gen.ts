@@ -23,6 +23,7 @@ import { Route as AuthedSettingsRouteRouteImport } from './routes/_authed/settin
 import { Route as AuthedTermsRouteImport } from './routes/_authed/terms'
 import { Route as DesktopSignedInRouteImport } from './routes/desktop.signed-in'
 import { Route as AuthedAppIndexRouteImport } from './routes/_authed/_app/index'
+import { Route as AuthedAppSplatRouteImport } from './routes/_authed/_app/$'
 import { Route as AuthedAppApprovalsRouteImport } from './routes/_authed/_app/approvals'
 import { Route as AuthedAppArtifactsRouteImport } from './routes/_authed/_app/artifacts'
 import { Route as AuthedAppBotRouteImport } from './routes/_authed/_app/bot'
@@ -144,6 +145,7 @@ import { Route as AuthedAdminProvidersProviderRouteImport } from './routes/_auth
 import { Route as AuthedAdminProvidersNewRouteImport } from './routes/_authed/admin/providers_.new'
 import { Route as AuthedAdminSkillsSlugRouteImport } from './routes/_authed/admin/skills_.$slug'
 import { Route as AuthedAdminSkillsNewRouteImport } from './routes/_authed/admin/skills_.new'
+import { Route as AuthedAdminSpendBotIdRouteImport } from './routes/_authed/admin/spend_.$botId'
 import { Route as AuthedAdminTeamsTeamIdRouteImport } from './routes/_authed/admin/teams_.$teamId'
 import { Route as AuthedAdminTeamsNewRouteImport } from './routes/_authed/admin/teams_.new'
 import { Route as AuthedSettingsPersonalActivityRouteImport } from './routes/_authed/settings/_personal/activity'
@@ -305,6 +307,11 @@ const DesktopSignedInRoute = DesktopSignedInRouteImport.update({
 const AuthedAppIndexRoute = AuthedAppIndexRouteImport.update({
   id: '/',
   path: '/',
+  getParentRoute: () => AuthedAppRoute,
+} as any)
+const AuthedAppSplatRoute = AuthedAppSplatRouteImport.update({
+  id: '/$',
+  path: '/$',
   getParentRoute: () => AuthedAppRoute,
 } as any)
 const AuthedAppApprovalsRoute = AuthedAppApprovalsRouteImport.update({
@@ -947,6 +954,11 @@ const AuthedAdminSkillsNewRoute = AuthedAdminSkillsNewRouteImport.update({
   path: '/skills/new',
   getParentRoute: () => AuthedAdminRouteRoute,
 } as any)
+const AuthedAdminSpendBotIdRoute = AuthedAdminSpendBotIdRouteImport.update({
+  id: '/spend_/$botId',
+  path: '/spend/$botId',
+  getParentRoute: () => AuthedAdminRouteRoute,
+} as any)
 const AuthedAdminTeamsTeamIdRoute = AuthedAdminTeamsTeamIdRouteImport.update({
   id: '/teams_/$teamId',
   path: '/teams/$teamId',
@@ -1522,6 +1534,7 @@ export interface FileRoutesByFullPath {
   '/onboarding': typeof AuthedOnboardingRoute
   '/terms': typeof AuthedTermsRoute
   '/desktop/signed-in': typeof DesktopSignedInRoute
+  '/$': typeof AuthedAppSplatRoute
   '/approvals': typeof AuthedAppApprovalsRoute
   '/artifacts': typeof AuthedAppArtifactsRoute
   '/bot': typeof AuthedAppBotRoute
@@ -1633,6 +1646,7 @@ export interface FileRoutesByFullPath {
   '/admin/providers/new': typeof AuthedAdminProvidersNewRoute
   '/admin/skills/$slug': typeof AuthedAdminSkillsSlugRoute
   '/admin/skills/new': typeof AuthedAdminSkillsNewRoute
+  '/admin/spend/$botId': typeof AuthedAdminSpendBotIdRoute
   '/admin/teams/$teamId': typeof AuthedAdminTeamsTeamIdRoute
   '/admin/teams/new': typeof AuthedAdminTeamsNewRoute
   '/settings/activity': typeof AuthedSettingsPersonalActivityRoute
@@ -1748,6 +1762,7 @@ export interface FileRoutesByTo {
   '/onboarding': typeof AuthedOnboardingRoute
   '/terms': typeof AuthedTermsRoute
   '/desktop/signed-in': typeof DesktopSignedInRoute
+  '/$': typeof AuthedAppSplatRoute
   '/approvals': typeof AuthedAppApprovalsRoute
   '/artifacts': typeof AuthedAppArtifactsRoute
   '/bot': typeof AuthedAppBotRoute
@@ -1857,6 +1872,7 @@ export interface FileRoutesByTo {
   '/admin/providers/new': typeof AuthedAdminProvidersNewRoute
   '/admin/skills/$slug': typeof AuthedAdminSkillsSlugRoute
   '/admin/skills/new': typeof AuthedAdminSkillsNewRoute
+  '/admin/spend/$botId': typeof AuthedAdminSpendBotIdRoute
   '/admin/teams/$teamId': typeof AuthedAdminTeamsTeamIdRoute
   '/admin/teams/new': typeof AuthedAdminTeamsNewRoute
   '/settings/activity': typeof AuthedSettingsPersonalActivityRoute
@@ -1976,6 +1992,7 @@ export interface FileRoutesById {
   '/_authed/onboarding': typeof AuthedOnboardingRoute
   '/_authed/terms': typeof AuthedTermsRoute
   '/desktop/signed-in': typeof DesktopSignedInRoute
+  '/_authed/_app/$': typeof AuthedAppSplatRoute
   '/_authed/_app/approvals': typeof AuthedAppApprovalsRoute
   '/_authed/_app/artifacts': typeof AuthedAppArtifactsRoute
   '/_authed/_app/bot': typeof AuthedAppBotRoute
@@ -2089,6 +2106,7 @@ export interface FileRoutesById {
   '/_authed/admin/providers_/new': typeof AuthedAdminProvidersNewRoute
   '/_authed/admin/skills_/$slug': typeof AuthedAdminSkillsSlugRoute
   '/_authed/admin/skills_/new': typeof AuthedAdminSkillsNewRoute
+  '/_authed/admin/spend_/$botId': typeof AuthedAdminSpendBotIdRoute
   '/_authed/admin/teams_/$teamId': typeof AuthedAdminTeamsTeamIdRoute
   '/_authed/admin/teams_/new': typeof AuthedAdminTeamsNewRoute
   '/_authed/settings/_personal/activity': typeof AuthedSettingsPersonalActivityRoute
@@ -2208,6 +2226,7 @@ export interface FileRouteTypes {
     | '/onboarding'
     | '/terms'
     | '/desktop/signed-in'
+    | '/$'
     | '/approvals'
     | '/artifacts'
     | '/bot'
@@ -2319,6 +2338,7 @@ export interface FileRouteTypes {
     | '/admin/providers/new'
     | '/admin/skills/$slug'
     | '/admin/skills/new'
+    | '/admin/spend/$botId'
     | '/admin/teams/$teamId'
     | '/admin/teams/new'
     | '/settings/activity'
@@ -2434,6 +2454,7 @@ export interface FileRouteTypes {
     | '/onboarding'
     | '/terms'
     | '/desktop/signed-in'
+    | '/$'
     | '/approvals'
     | '/artifacts'
     | '/bot'
@@ -2543,6 +2564,7 @@ export interface FileRouteTypes {
     | '/admin/providers/new'
     | '/admin/skills/$slug'
     | '/admin/skills/new'
+    | '/admin/spend/$botId'
     | '/admin/teams/$teamId'
     | '/admin/teams/new'
     | '/settings/activity'
@@ -2661,6 +2683,7 @@ export interface FileRouteTypes {
     | '/_authed/onboarding'
     | '/_authed/terms'
     | '/desktop/signed-in'
+    | '/_authed/_app/$'
     | '/_authed/_app/approvals'
     | '/_authed/_app/artifacts'
     | '/_authed/_app/bot'
@@ -2774,6 +2797,7 @@ export interface FileRouteTypes {
     | '/_authed/admin/providers_/new'
     | '/_authed/admin/skills_/$slug'
     | '/_authed/admin/skills_/new'
+    | '/_authed/admin/spend_/$botId'
     | '/_authed/admin/teams_/$teamId'
     | '/_authed/admin/teams_/new'
     | '/_authed/settings/_personal/activity'
@@ -2988,6 +3012,13 @@ declare module '@tanstack/react-router' {
       path: '/'
       fullPath: '/'
       preLoaderRoute: typeof AuthedAppIndexRouteImport
+      parentRoute: typeof AuthedAppRoute
+    }
+    '/_authed/_app/$': {
+      id: '/_authed/_app/$'
+      path: '/$'
+      fullPath: '/$'
+      preLoaderRoute: typeof AuthedAppSplatRouteImport
       parentRoute: typeof AuthedAppRoute
     }
     '/_authed/_app/approvals': {
@@ -3837,6 +3868,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthedAdminSkillsNewRouteImport
       parentRoute: typeof AuthedAdminRouteRoute
     }
+    '/_authed/admin/spend_/$botId': {
+      id: '/_authed/admin/spend_/$botId'
+      path: '/spend/$botId'
+      fullPath: '/admin/spend/$botId'
+      preLoaderRoute: typeof AuthedAdminSpendBotIdRouteImport
+      parentRoute: typeof AuthedAdminRouteRoute
+    }
     '/_authed/admin/teams_/$teamId': {
       id: '/_authed/admin/teams_/$teamId'
       path: '/teams/$teamId'
@@ -4543,6 +4581,7 @@ interface AuthedAdminRouteRouteChildren {
   AuthedAdminProvidersNewRoute: typeof AuthedAdminProvidersNewRoute
   AuthedAdminSkillsSlugRoute: typeof AuthedAdminSkillsSlugRoute
   AuthedAdminSkillsNewRoute: typeof AuthedAdminSkillsNewRoute
+  AuthedAdminSpendBotIdRoute: typeof AuthedAdminSpendBotIdRoute
   AuthedAdminTeamsTeamIdRoute: typeof AuthedAdminTeamsTeamIdRoute
   AuthedAdminTeamsNewRoute: typeof AuthedAdminTeamsNewRoute
   AuthedAdminComponentsIndexRoute: typeof AuthedAdminComponentsIndexRoute
@@ -4601,6 +4640,7 @@ const AuthedAdminRouteRouteChildren: AuthedAdminRouteRouteChildren = {
   AuthedAdminProvidersNewRoute: AuthedAdminProvidersNewRoute,
   AuthedAdminSkillsSlugRoute: AuthedAdminSkillsSlugRoute,
   AuthedAdminSkillsNewRoute: AuthedAdminSkillsNewRoute,
+  AuthedAdminSpendBotIdRoute: AuthedAdminSpendBotIdRoute,
   AuthedAdminTeamsTeamIdRoute: AuthedAdminTeamsTeamIdRoute,
   AuthedAdminTeamsNewRoute: AuthedAdminTeamsNewRoute,
   AuthedAdminComponentsIndexRoute: AuthedAdminComponentsIndexRoute,
@@ -4824,6 +4864,7 @@ const AuthedAppBotAdminRouteWithChildren =
   AuthedAppBotAdminRoute._addFileChildren(AuthedAppBotAdminRouteChildren)
 
 interface AuthedAppRouteChildren {
+  AuthedAppSplatRoute: typeof AuthedAppSplatRoute
   AuthedAppApprovalsRoute: typeof AuthedAppApprovalsRoute
   AuthedAppArtifactsRoute: typeof AuthedAppArtifactsRoute
   AuthedAppBotRoute: typeof AuthedAppBotRoute
@@ -4917,6 +4958,7 @@ interface AuthedAppRouteChildren {
 }
 
 const AuthedAppRouteChildren: AuthedAppRouteChildren = {
+  AuthedAppSplatRoute: AuthedAppSplatRoute,
   AuthedAppApprovalsRoute: AuthedAppApprovalsRoute,
   AuthedAppArtifactsRoute: AuthedAppArtifactsRoute,
   AuthedAppBotRoute: AuthedAppBotRoute,

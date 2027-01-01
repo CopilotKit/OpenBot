@@ -80,7 +80,7 @@ const line = (
 const membership = (
   id: string,
   minute: number,
-  event: Record<string, unknown>,
+  event: NonNullable<Line["event"]> & Record<string, unknown>,
   text: string,
 ): Line => line(id, String(event.actorId ?? ""), text, minute, { event });
 

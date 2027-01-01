@@ -1,4 +1,7 @@
-import { isBotSettingsPage } from "@openbot/shared/bot-settings-addresses";
+import {
+  isBotSettingsPage,
+  skillFileOf,
+} from "@openbot/shared/bot-settings-addresses";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { createFileRoute, Link, Navigate } from "@tanstack/react-router";
 import { motion, useReducedMotion } from "motion/react";
@@ -157,6 +160,15 @@ const chatSearchSchema = z.object({
     .optional()
     .transform((value) => (isBotSettingsPage(value) ? value : undefined))
     .catch(undefined),
+  /**
+   * With `botSettings=instructionsFile`, a skill's file to open on it, by its path in Bot admin's
+   * tree (`botFilePath`). Taken off with it.
+   */
+  botFile: z
+    .string()
+    .optional()
+    .transform((value) => (value && skillFileOf(value) ? value : undefined))
+    .catch(undefined),
   ...artifactPanelSearch,
 });
 
@@ -196,6 +208,7 @@ function RouteComponent() {
     artifactVersion,
     ask,
     botSettings,
+    botFile,
     startGroup,
   } = Route.useSearch();
   /*
@@ -284,7 +297,11 @@ function RouteComponent() {
     () =>
       void navigate({
         replace: true,
-        search: (previous) => ({ ...previous, botSettings: undefined }),
+        search: (previous) => ({
+          ...previous,
+          botSettings: undefined,
+          botFile: undefined,
+        }),
       }),
     [navigate],
   );
@@ -421,6 +438,10 @@ function RouteComponent() {
     [navigate, canvasPanel?.setOpen],
   );
 
+  // In the new design a conversation that is gone is the frame's unavailable state, in place of the
+  // whole page: no header over it naming a conversation that isn't there.
+  if (redesign && notHere === "gone") return <ConversationGone />;
+
   return (
     <CanvasContext.Provider value={canvasControls}>
       <VoiceCallSlot.Provider value={redesign ? callSlot : null}>
@@ -432,6 +453,7 @@ function RouteComponent() {
           {sidePanel && botSettings && agentId ? (
             <BotSettingsFromAddress
               at={{ botId: agentId, chatId: channelId }}
+              file={botFile}
               onOpened={settingsOpened}
               page={botSettings}
             />

@@ -1,3 +1,4 @@
+import { moreWaiting } from "@openbot/shared/inbox-words";
 import { formatDate } from "@openbot/shared/time-text";
 import { useQuery } from "@tanstack/react-query";
 import { Fragment, type ReactNode } from "react";
@@ -9,7 +10,7 @@ import { Card, CardTitle } from "@/components/ui/card";
 import { Separator } from "@/components/ui/separator";
 import { Skeleton } from "@/components/ui/skeleton";
 import type { MorningBriefEntry } from "@/lib/api/generated/model";
-import { useItemConversations } from "@/lib/deployment/queries";
+import { useItemConversations, useRedesign } from "@/lib/deployment/queries";
 import { useListWords } from "@/lib/inbox/design-words";
 import { failureSaid } from "@/lib/load-failure";
 import { groupBrief } from "@/lib/tasks-list/groups";
@@ -38,6 +39,7 @@ export function MorningBriefCard({
   recorded?: RecordedBrief;
 }) {
   const words = useListWords();
+  const redesign = useRedesign();
   const brief = useQuery({
     ...morningBriefQueryOptions(briefId ?? ""),
     enabled: Boolean(briefId),
@@ -152,7 +154,7 @@ export function MorningBriefCard({
             className="mr-auto text-muted-foreground text-sm"
             data-slot="morning-brief-more"
           >
-            {more === 1 ? "1 more needs you" : `${more} more need you`}
+            {moreWaiting(more, redesign)}
           </p>
         ) : null}
         <OpenTasksButton variant="ghost" />

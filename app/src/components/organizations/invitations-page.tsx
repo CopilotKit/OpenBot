@@ -2,7 +2,7 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import { Fragment, useState } from "react";
 import { IconMail, IconMailOff } from "@/components/icons";
 import { PageEmpty, PageRows, PageShell } from "@/components/layout/page-shell";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import {
   Item,
   ItemActions,
@@ -12,6 +12,8 @@ import {
   ItemTitle,
 } from "@/components/ui/item";
 import { Separator } from "@/components/ui/separator";
+import { hostedSignInAddress } from "@/lib/auth/hosted";
+import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
 import { failureSaid } from "@/lib/load-failure";
 import { useCurrentOrganizationId } from "@/lib/organizations/current";
 import {
@@ -25,6 +27,7 @@ import {
 } from "@/lib/organizations/queries";
 import { receivedInvitationLine } from "@/lib/organizations/words";
 import { useRedesignDrawn } from "@/lib/redesign-drawn";
+import { cn } from "@/lib/utils";
 import { queryClient } from "@/query-client";
 import { useSwitchOrganization } from "./use-switch-organization";
 
@@ -34,12 +37,37 @@ function initialOf(name: string): string {
 }
 
 /**
+ * Whether invitations are answered at OpenBot Cloud's hosted sign-in (`hostedSignIn`): there the
+ * invitation is the hosted sign-in's (Clerk's), and only the person's own session there can accept
+ * it, as Clerk's own organization switcher does (`getOrganizationInvitations`, then `accept()`).
+ */
+function useHostedInvitations(): boolean {
+  return (
+    useQuery(deploymentCapabilitiesQueryOptions()).data?.hostedSignIn === true
+  );
+}
+
+/**
+ * Accept on OpenBot Cloud: the hosted sign-in with the organization named. Signed in there, it
+ * accepts the person's waiting invitation to that organization with their own session and makes it
+ * active; the callback then takes the membership into OpenBot and lands them working in it, on Home.
+ * Somebody signed out there signs in first and comes back to the same step. A whole page load, as
+ * every hosted sign-in is. The server refuses the in-app accept on Cloud (the invitation isn't
+ * OpenBot's to accept), which is why a person who had signed up before being invited was stuck.
+ */
+export function acceptAtCloudHref(organizationId: string): string {
+  return hostedSignInAddress(window.location.origin, { organizationId });
+}
+
+/**
  * One invitation as the person it was sent to sees it, in whatever state it is in.
  *
  * Waiting, it offers Accept and Decline. Accepting does not move the person: they keep working
- * where they were, and the row then offers the switch. Expired, declined or canceled, it says so
- * and offers nothing. A refusal is drawn under the row in the server's own sentence while the
- * invitation still waits; one that expired or was canceled meanwhile is said by the row itself.
+ * where they were, and the row then offers the switch. On OpenBot Cloud, Accept goes through the
+ * hosted sign-in instead ({@link acceptAtCloudHref}) and lands them in the organization. Expired,
+ * declined or canceled, it says so and offers nothing. A refusal is drawn under the row in the
+ * server's own sentence while the invitation still waits; one that expired or was canceled
+ * meanwhile is said by the row itself.
  */
 export function InvitationRow({
   invitation,
@@ -64,6 +92,7 @@ export function InvitationRow({
     },
   });
   const decline = useMutation(declineInvitationMutationOptions(queryClient));
+  const hosted = useHostedInvitations();
   const switching = useSwitchOrganization();
   const current = useCurrentOrganizationId();
   const redesign = useRedesignDrawn();
@@ -91,7 +120,19 @@ export function InvitationRow({
       {decline.isPending ? "Declining…" : "Decline"}
     </Button>
   );
-  const accepter = (
+  const accepter = hosted ? (
+    <a
+      aria-disabled={busy || undefined}
+      aria-label={`Accept invitation to ${name}`}
+      className={cn(
+        buttonVariants({ size: redesign ? "default" : "sm" }),
+        busy && "pointer-events-none opacity-50",
+      )}
+      href={acceptAtCloudHref(invitation.organization.id)}
+    >
+      Accept
+    </a>
+  ) : (
     <Button
       aria-label={`Accept invitation to ${name}`}
       disabled={busy}
@@ -191,6 +232,7 @@ export function InvitationRow({
 export function InvitationsPage() {
   const invitations = useQuery(receivedInvitationsQueryOptions());
   const [accepted, setAccepted] = useState<ReceivedInvitation[]>([]);
+  const hosted = useHostedInvitations();
   const listed = invitations.data ?? [];
   const rows = [
     ...accepted.filter((one) => !listed.some((other) => other.id === one.id)),
@@ -214,7 +256,11 @@ export function InvitationsPage() {
             }
           : undefined
       }
-      description="Accept an invitation to join an organization. You keep working where you are until you switch."
+      description={
+        hosted
+          ? "Accept an invitation to join an organization and start working in it."
+          : "Accept an invitation to join an organization. You keep working where you are until you switch."
+      }
       title="Invitations"
     >
       {invitations.isPending ? null : invitations.error ? (

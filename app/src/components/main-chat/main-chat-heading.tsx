@@ -1,4 +1,5 @@
 import { Link } from "@tanstack/react-router";
+import type { ReactNode } from "react";
 import { BotOrb } from "@/components/agents/bot-orb";
 import {
   BOT_SETTINGS_PANEL,
@@ -10,6 +11,7 @@ import {
   IconChevronDown,
 } from "@/components/icons";
 import { useSidePanelIfAny } from "@/components/redesign-shell/side-panel/side-panel";
+import { subthreadTitle } from "@/lib/channels/label";
 import type { AgentChannel } from "@/lib/channels/queries";
 import { useMainChats } from "@/lib/deployment/queries";
 import { BACK_TYPE, BOT_DETAILS_TYPE, HEADING_TYPE } from "./type";
@@ -100,40 +102,76 @@ export function MainChatHeading({
       </h1>
     );
   }
-  const title = channel.name;
+  const origin = channel.originConversationId;
+  return (
+    <SubthreadHeading
+      back={
+        origin ? (
+          <Link
+            aria-label={`Back to ${bot.name}`}
+            className={BACK}
+            // A phone's swipe in from the left edge goes where this goes (lib/phone/edge-back.ts).
+            data-phone-back=""
+            params={{ channelId: origin }}
+            title={`Back to ${bot.name}`}
+            to="/channel/$channelId"
+          >
+            <BackFace bot={bot} />
+          </Link>
+        ) : null
+      }
+      title={subthreadTitle(channel)}
+    />
+  );
+}
+
+/** `#backMain`: the quiet 32px button, its Bot's 18px orb and name; an arrow alone where it's narrow. */
+export const BACK = `inline-flex h-8 min-w-8 max-w-[38%] flex-[0_1_auto] items-center gap-1.5 rounded-md ps-1.5 pe-2 text-foreground hover:bg-muted @max-[735px]/conversation-header:gap-0 phone:min-h-11 phone:min-w-11 phone:justify-center phone:gap-0 phone:p-0 ${BACK_TYPE}`;
+
+/** What Back to {Bot} shows: the Bot's orb and name, or an arrow where there's no room for them. */
+export function BackFace({
+  bot,
+}: {
+  bot: { name: string; seed: string | null; finish: string | null };
+}) {
+  return (
+    <>
+      {/* An arrow where there is no room for the orb and name. */}
+      <IconArrowLeft
+        aria-hidden
+        className="hidden size-4 text-muted-foreground @max-[735px]/conversation-header:block phone:block phone:size-5"
+      />
+      <span className="inline-flex shrink-0 @max-[735px]/conversation-header:hidden phone:hidden">
+        <BotOrb finish={bot.finish} name={bot.name} seed={bot.seed} size={18} />
+      </span>
+      <span className="min-w-0 truncate phone:hidden">
+        <bdi>{bot.name}</bdi>
+      </span>
+    </>
+  );
+}
+
+/**
+ * The top of a subthread in the new design (the design's `#location`): Back to its Bot when there is
+ * one to go back to, an arrow, then its title as the page's heading. A Bot's subthreads, groups and
+ * shared conversations are all headed so, by their title (`subthreadTitle`), never by their Bots.
+ */
+export function SubthreadHeading({
+  back,
+  title,
+}: {
+  /** Back to {Bot}: a link or a button drawn with `BACK` and `BackFace`, or nothing. */
+  back: ReactNode;
+  title: string;
+}) {
   return (
     <div
       className="flex min-w-0 flex-1 items-center gap-[5px]"
       data-slot="main-chat-heading"
     >
-      {channel.originConversationId ? (
+      {back ? (
         <>
-          <Link
-            aria-label={`Back to ${bot.name}`}
-            className={`inline-flex h-8 min-w-8 max-w-[38%] flex-[0_1_auto] items-center gap-1.5 rounded-md ps-1.5 pe-2 text-foreground hover:bg-muted @max-[735px]/conversation-header:gap-0 phone:min-h-11 phone:min-w-11 phone:justify-center phone:gap-0 phone:p-0 ${BACK_TYPE}`}
-            // A phone's swipe in from the left edge goes where this goes (lib/phone/edge-back.ts).
-            data-phone-back=""
-            params={{ channelId: channel.originConversationId }}
-            title={`Back to ${bot.name}`}
-            to="/channel/$channelId"
-          >
-            {/* An arrow where there is no room for the orb and name. */}
-            <IconArrowLeft
-              aria-hidden
-              className="hidden size-4 text-muted-foreground @max-[735px]/conversation-header:block phone:block phone:size-5"
-            />
-            <span className="inline-flex shrink-0 @max-[735px]/conversation-header:hidden phone:hidden">
-              <BotOrb
-                finish={bot.finish}
-                name={bot.name}
-                seed={bot.seed}
-                size={18}
-              />
-            </span>
-            <span className="min-w-0 truncate phone:hidden">
-              <bdi>{bot.name}</bdi>
-            </span>
-          </Link>
+          {back}
           <span aria-hidden className="inline-flex shrink-0 phone:hidden">
             <IconArrowRight className="size-3.5 text-soft" />
           </span>

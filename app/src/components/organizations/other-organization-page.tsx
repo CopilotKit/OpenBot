@@ -1,8 +1,20 @@
 import { useQuery } from "@tanstack/react-query";
-import { Link, useLocation } from "@tanstack/react-router";
+import {
+  Link,
+  useCanGoBack,
+  useLocation,
+  useNavigate,
+  useRouter,
+} from "@tanstack/react-router";
 import type { ReactNode } from "react";
 import { OpenBotOrb } from "@/components/agents/openbot-orb";
-import { buttonVariants } from "@/components/ui/button";
+import {
+  FirstVisitActions,
+  GateCard,
+  GateHeading,
+} from "@/components/onboarding/first-visit";
+import { Button, buttonVariants } from "@/components/ui/button";
+import { useGateRedesign } from "@/lib/deployment/gate-redesign";
 import { useCurrentOrganizationId } from "@/lib/organizations/current";
 import {
   linkedOrganizationOf,
@@ -10,6 +22,8 @@ import {
 } from "@/lib/organizations/link-organization";
 import { ownOrganizationsQueryOptions } from "@/lib/organizations/queries";
 import { cn } from "@/lib/utils";
+import { OrganizationAvatar } from "./organization-avatar";
+import { useSwitchOrganization } from "./use-switch-organization";
 
 /**
  * Pages that say an organization the person isn't in in their own words: a Bot's link
@@ -40,12 +54,23 @@ export function OtherOrganizationGate({ children }: { children: ReactNode }) {
   return children;
 }
 
+/** What the page says, in either design. */
+const TITLE = "You're not in that organization";
+const LINE =
+  "This link is to an organization you're not a member of. Ask whoever sent it to invite you.";
+
 /**
  * The page for a link into an organization the person isn't in, in the layout of the app's other
  * page about organizations (`NoOrganizationPage`). Being sent a link isn't joining its organization,
  * as on Slack and Teams, so it says who can let them in.
+ *
+ * In the new design it is the access-lost state the design asks for: switch, or go back (Sign-in,
+ * first run & deep links: "Keep a readable access-lost state without cached protected content.
+ * Offer switch, request or return"). Asking to be let in is still the sentence; OpenBot has no
+ * request to join an organization yet.
  */
 export function OtherOrganizationPage() {
+  if (useGateRedesign()) return <AccessLostCard />;
   return (
     <div
       className="flex min-h-dvh w-full flex-col items-center"
@@ -54,11 +79,10 @@ export function OtherOrganizationPage() {
       <div className="my-auto flex w-full max-w-82 flex-col items-center p-4">
         <OpenBotOrb size="56px" />
         <h1 className="mt-8 text-center font-medium text-2xl tracking-tight">
-          You're not in that organization
+          {TITLE}
         </h1>
         <p className="mt-3 text-pretty text-center text-muted-foreground text-sm">
-          This link is to an organization you're not a member of. Ask whoever
-          sent it to invite you.
+          {LINE}
         </p>
         <div className="mt-8 flex w-full flex-col gap-2">
           {/* A link that looks like a button: it goes somewhere, so it is a link to assistive technology too. */}
@@ -74,5 +98,77 @@ export function OtherOrganizationPage() {
         </div>
       </div>
     </div>
+  );
+}
+
+/**
+ * ACCESS LOST, IN THE NEW DESIGN: the first visit's card, never the signed-in rails (`GateCard`).
+ *
+ * It says only what the person already knows: the link is to an organization they aren't in. The
+ * organization the link names is never shown, and nothing of what it points to was read (the
+ * signed-in gate stopped at the address, and the server answers nobody outside an organization for
+ * its items), so the card can't leak what's behind it. Notion, Google Docs and ChatGPT do the same:
+ * a page you can't open says so, with a way to another account or back, and nothing of the page.
+ *
+ * The ways on: each of the person's own organizations (when they have more than one), where choosing
+ * one works in it and goes home, as the account menu's switch does (`useSwitchOrganization`); Go
+ * back, when there is somewhere to go back to; and Go home, as today.
+ */
+function AccessLostCard() {
+  const own = useQuery(ownOrganizationsQueryOptions()).data;
+  const here = useCurrentOrganizationId();
+  const switching = useSwitchOrganization();
+  const navigate = useNavigate();
+  const router = useRouter();
+  const canGoBack = useCanGoBack();
+  const mine = own?.organizations ?? [];
+  return (
+    <GateCard name="access-lost">
+      <GateHeading lead={LINE} title={TITLE} />
+      {mine.length > 1 ? (
+        <nav aria-label="Your organizations" className="fv-choices">
+          {mine.map((organization) => {
+            const current = organization.id === here;
+            return (
+              <button
+                aria-current={current ? "true" : undefined}
+                data-organization-choice={organization.id}
+                disabled={switching.pending}
+                key={organization.id}
+                onClick={() =>
+                  current
+                    ? void navigate({ to: "/" })
+                    : switching.run(organization.id)
+                }
+                type="button"
+              >
+                <OrganizationAvatar organization={organization} />
+                <span>{organization.name}</span>
+                {current ? <small>Current</small> : null}
+              </button>
+            );
+          })}
+        </nav>
+      ) : null}
+      <FirstVisitActions>
+        {canGoBack ? (
+          <Button
+            onClick={() => router.history.back()}
+            type="button"
+            variant="outline"
+          >
+            Go back
+          </Button>
+        ) : null}
+        <Link
+          className={buttonVariants()}
+          data-first-next=""
+          data-slot="button"
+          to="/"
+        >
+          Go home
+        </Link>
+      </FirstVisitActions>
+    </GateCard>
   );
 }

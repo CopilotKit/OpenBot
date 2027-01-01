@@ -3,9 +3,9 @@ import { Link, useRouterState } from "@tanstack/react-router";
 import { useState } from "react";
 import { AccountRow } from "@/components/app-sidebar/account-label";
 import { useSignOut } from "@/components/app-sidebar/use-sign-out";
-import { IconLogout, IconSettings, IconShieldLock } from "@/components/icons";
 import { OpenBotLogo } from "@/components/edition/openbot-logo";
 import { openTeamFeatures } from "@/components/edition/team-features-dialog";
+import { IconLogout, IconSettings, IconShieldLock } from "@/components/icons";
 import { openNewOrganization } from "@/components/organizations/new-organization-dialog";
 import {
   OrganizationMenuItems,
@@ -44,10 +44,14 @@ export function RailFooter() {
     <div className="rail-bottom">
       {/*
        * The plan entry opens Settings at Billing, as the design's does (data-do="billing"); on the
-       * free runs its hover card says how many are used.
+       * free runs its ring says how many are used, and so does its hover card.
        */}
       <RailHint label={<BillingHint />}>
-        <BillingEntry className="rail-usage" labelClassName="rail-label" />
+        <BillingEntry
+          className="rail-usage"
+          count
+          labelClassName="rail-label"
+        />
       </RailHint>
       <RailHint label={`Global settings  ${settingsKeys}`}>
         <Link
@@ -79,20 +83,25 @@ function RailAccount() {
   const person = useQuery(currentUserQueryOptions()).data;
   const choices = useOrganizationChoices();
   const invitationsWaiting = useWaitingInvitationCount();
-  const switching = useSwitchOrganization();
+  // A refused switch is said under the menu's list of organizations (organization-menu.tsx).
+  const switching = useSwitchOrganization({ saysRefusal: true });
   const signOut = useSignOut();
   const signOutOffered = useSignOutOffered();
   const [open, setOpen] = useState(false);
   const business = useNavigationItems().find(
     (item) => item.id === "team-features",
   );
+  const openChange = (next: boolean) => {
+    setOpen(next);
+    if (!next) switching.forgetRefusal();
+  };
   const organization = choices?.organizations.find(
     (one) => one.id === choices.currentId,
   );
   const who = person?.name || person?.email || "";
   const where = organization ? organizationLabel(organization) : undefined;
   return (
-    <DropdownMenu modal={false} onOpenChange={setOpen} open={open}>
+    <DropdownMenu modal={false} onOpenChange={openChange} open={open}>
       <RailHint label={where ? `${who}, ${where}` : who}>
         <DropdownMenuTrigger
           aria-label={where ? `${who}, ${where}` : who}

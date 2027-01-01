@@ -12,6 +12,7 @@ import {
   hotkeyHint,
   matchesHotkey,
 } from "@/lib/hotkeys/hotkeys";
+import { useActiveSkin } from "@/skins/registry";
 import { LIST_ID, RAILS_ID, RAILS_TOGGLE_ID, useShell } from "./shell-state";
 import { useSidePanel } from "./side-panel/side-panel";
 
@@ -66,10 +67,17 @@ export function RailsToggle({ inHead = false }: { inHead?: boolean }) {
   const shell = useShell();
   const navigate = useNavigation();
   const { claimToggle } = shell;
+  /*
+   * A skin that draws its own bar over the page (`SkinVariant.Top`) keeps the toggle there, as the
+   * frame's, and a page's head draws none of its own.
+   */
+  const skinBar = Boolean(useActiveSkin().variant?.Top);
+  const drawn = !(inHead && skinBar);
   useLayoutEffect(
-    () => (inHead ? claimToggle() : undefined),
-    [inHead, claimToggle],
+    () => (inHead && drawn ? claimToggle() : undefined),
+    [inHead, drawn, claimToggle],
   );
+  if (!drawn) return null;
   const expanded = shell.railsOpen && !shell.focusMode;
   const label = toggleLabel(shell);
   const hotkey = getHotkey(shell.focusMode ? "focus-mode" : "toggle-sidebar");

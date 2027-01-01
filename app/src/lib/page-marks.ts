@@ -3,8 +3,8 @@ import { useSyncExternalStore } from "react";
 /**
  * What `<html>` says about how the page is drawn:
  * - `dark`: `.dark`, the theme provider's.
- * - `redesign`: the new design is on in OpenBot's own look: `data-redesign` (RedesignRoot's) and no
- *   `data-skin` (a skin keeps its own look), the same rule app/src/redesign.css applies under.
+ * - `redesign`: the new design is on: `data-redesign` (RedesignRoot's), in every skin, the same rule
+ *   app/src/redesign.css applies under (a skin is a variant of the new design).
  *
  * Read off the page itself, so whatever reads them needs nothing round it: an orb in a menu, a
  * portal or a test reads the same as one in the sidebar. One observer watches `<html>` for every
@@ -19,10 +19,7 @@ let observer: MutationObserver | undefined;
 function read(): string {
   const root = document.documentElement;
   const dark = root.classList.contains("dark") ? "dark" : "light";
-  const redesign =
-    root.hasAttribute("data-redesign") && !root.hasAttribute("data-skin")
-      ? "redesign"
-      : "today";
+  const redesign = root.hasAttribute("data-redesign") ? "redesign" : "today";
   return `${dark} ${redesign}`;
 }
 
@@ -38,7 +35,7 @@ function subscribe(changed: () => void) {
     });
     observer.observe(document.documentElement, {
       attributes: true,
-      attributeFilter: ["class", "data-redesign", "data-skin"],
+      attributeFilter: ["class", "data-redesign"],
     });
   }
   return () => {

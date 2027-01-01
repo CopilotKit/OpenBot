@@ -36,6 +36,84 @@ export const INBOX_WORDS = {
   inputAnswered: "Needed your input",
 } as const;
 
+/**
+ * A Bot the person can no longer use (unshared, or deleted), as the Inbox says its items left their list. The
+ * server leaves those items out and names the Bot (`unavailable` on the first For review page, with its own
+ * sentence saying why and who to ask); both designs and both apps say it in these words.
+ */
+export function offYourList(items: number, botName: string): string {
+  return items === 1
+    ? `1 item from ${botName} is off your list`
+    : `${items} items from ${botName} are off your list`;
+}
+
+/**
+ * What an entry asks of the person (`ask` on a Tasks-list entry), as its tag says it: on the old Tasks list's
+ * badge, on manage_tasks_list's card, and on an Inbox row opened. A word a newer server sends says nothing.
+ */
+export const ASK_WORDS: Readonly<Record<string, string>> = {
+  decision: "Decision",
+  action: "Action",
+  information: "For information",
+  approval: "Approve",
+  question: "Answer",
+  review: "Review",
+  input: "Give input",
+  retry: "Try again",
+};
+
+/**
+ * What an entry its Bot is handling is on (`waitingOn`), as In progress says it in place of the time, and the
+ * old Tasks list said it. A word a newer server sends says nothing.
+ */
+export const WAITING_WORDS: Readonly<Record<string, string>> = {
+  working: "Working on it",
+  app: "Waiting on a connector",
+  bot: "Waiting on another Bot",
+  approval: "Finishing the rest, approval set aside",
+};
+
+/**
+ * What a check across Bots pressed for on Inbox found, said when it ends and kept on Check now's title ("Check
+ * now · No new findings"): as the design says it, naming the Bot when everything new came from one.
+ */
+export function checkFound(found: number, botName?: string | null): string {
+  if (found <= 0) return "No new findings";
+  if (found === 1)
+    return botName ? `One new finding from ${botName}` : "One new finding";
+  return botName
+    ? `${found} new findings from ${botName}`
+    : `${found} new findings`;
+}
+
+/** What Raise anyway says once what a check held back is on the person's list: in Inbox, under For review. */
+export const RAISED_ANYWAY = "Added to Inbox";
+
+/**
+ * The Inbox's history, under Done today in both apps: everything done before today and everything dismissed, a page
+ * at a time, forever (listTaskListHistory). Each part folds open by its title and folds shut by "Hide" and its title.
+ */
+export const HISTORY_WORDS = {
+  /** What the person marked done on an earlier day (view done, less today's, which are the tab itself). */
+  done: "Done before today",
+  /** What the person dismissed from review, on any day (view dismissed). */
+  dismissed: INBOX_WORDS.dismissed,
+  /** An open part's title, to fold it shut. */
+  hide: (title: string) => `Hide ${title.toLowerCase()}`,
+  nothingDone: "Nothing done before today",
+  nothingDismissed: "Nothing dismissed",
+  /** A dismissed entry's way back to For review (restoreTaskListEntry). */
+  restore: "Bring back to review",
+  /** The next page. */
+  more: "Load more",
+  loading: "Loading…",
+  /** A read of it that failed. */
+  failed: "Couldn't load what came before.",
+  /** On a server that doesn't keep the history: only what it still holds. */
+  partialDone: "This OpenBot keeps finished tasks for 7 days.",
+  partialDismissed: "This OpenBot lists only what a Bot raised and you hid.",
+} as const;
+
 /** What a Bot that reports to the checks across Bots says of their schedule, and of where it reports. */
 export const CHECKS_WORDS = {
   /** A covered Bot's route `reports`, as its row and its Reports to choice say it. */
@@ -65,6 +143,11 @@ export type ListWords = {
   input: string;
   /** The same, once the person has answered. */
   inputAnswered: string;
+  /**
+   * The chip on a card that waits on the person's answer (a question, an approval, a Bot or skill a
+   * Bot proposes, a Bot's call for help on its computer): the same one signal as a row's.
+   */
+  waiting: string;
 };
 
 export type ChecksWords = { [K in keyof typeof CHECKS_WORDS]: string };
@@ -78,6 +161,7 @@ export function listWords(newDesign: boolean): ListWords {
         doneToday: INBOX_WORDS.doneToday,
         input: INBOX_WORDS.input,
         inputAnswered: INBOX_WORDS.inputAnswered,
+        waiting: INBOX_WORDS.input,
       }
     : {
         review: OLD_INBOX_WORDS.needsYou,
@@ -85,7 +169,17 @@ export function listWords(newDesign: boolean): ListWords {
         doneToday: OLD_INBOX_WORDS.done,
         input: OLD_INBOX_WORDS.needsYou,
         inputAnswered: OLD_INBOX_WORDS.neededYou,
+        waiting: OLD_INBOX_WORDS.waitingOnYou,
       };
+}
+
+/**
+ * How many more wait on the person than a card names (a morning brief's foot): "3 more for review" in the new
+ * design, "3 more need you" in the old.
+ */
+export function moreWaiting(count: number, newDesign: boolean): string {
+  if (newDesign) return `${count} more for review`;
+  return count === 1 ? "1 more needs you" : `${count} more need you`;
 }
 
 /** The schedule and coverage words for the design that is on. */

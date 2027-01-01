@@ -1,5 +1,11 @@
 import { useQuery } from "@tanstack/react-query";
-import { createContext, type ReactNode, useContext, useState } from "react";
+import {
+  createContext,
+  type ReactNode,
+  useContext,
+  useLayoutEffect,
+  useState,
+} from "react";
 import { createPortal } from "react-dom";
 import { BotOrb } from "@/components/agents/bot-orb";
 import { OpenBotOrb } from "@/components/agents/openbot-orb";
@@ -18,6 +24,7 @@ import {
   deploymentCapabilitiesQueryOptions,
   redesignQueryOptions,
 } from "@/lib/deployment/queries";
+import { markRedesign } from "@/lib/deployment/redesign-root";
 import { finishAttributes } from "@/lib/finish";
 import { appConfig } from "@/lib/generated/application-config";
 import type { ActivityRow } from "@/lib/onboarding/activity";
@@ -211,6 +218,100 @@ function Summary({
         ))}
     </div>
   );
+}
+
+/**
+ * A GATE, IN THE FIRST VISIT'S CARD: sign-in, an invitation's link, the pages a sign-in or a
+ * connection comes back to, and the pages that say the person can't go on here (another
+ * organization's link, no organization). The same card as onboarding's, over the tinted page and
+ * never over the signed-in app: the OpenBot side with its orb and name, the page's heading and words
+ * where a step's are, and its buttons at the foot (`FirstVisitActions`, `FirstVisitFine`). No step
+ * bars and no Back: a gate is not a step of setup, but its header keeps their height, so nothing
+ * moves when a gate hands over to onboarding. `close` is drawn where the card's close is (Sign out,
+ * where the page has one).
+ *
+ * Drawn only in the new design (`useGateRedesign`). It marks the page with the new design while it
+ * is up, as `RedesignRoot` does inside the app, so the card wears the new design's tokens before
+ * anybody is signed in; it takes the mark off again only if it put it there.
+ */
+export function GateCard({
+  children,
+  close,
+  name,
+}: {
+  children: ReactNode;
+  close?: ReactNode;
+  /** Which gate this is, for tests and the screen guide (`data-gate`). */
+  name: string;
+}) {
+  const [fine, setFine] = useState<HTMLElement | null>(null);
+  const [actions, setActions] = useState<HTMLElement | null>(null);
+  useMarkedRedesign();
+  return (
+    <FirstVisitSlots.Provider value={{ back: null, fine, actions }}>
+      <div aria-hidden className="fv-backdrop" data-first-visit-backdrop="" />
+      <section
+        aria-labelledby="first-visit-heading"
+        className="fv-card"
+        data-first-visit=""
+        data-gate={name}
+      >
+        <aside aria-hidden className="fv-preview" data-first-visit-preview="">
+          <OpenBotOrb className="fv-logo" size={62} />
+          <strong>{PRODUCT}</strong>
+        </aside>
+        <div className="fv-shell">
+          <header className="fv-header">
+            <span className="fv-steps" />
+            {close ?? <span aria-hidden className="fv-close-place" />}
+          </header>
+          <div className="fv-body" data-first-visit-body="">
+            <div className="fv-mini" aria-hidden>
+              <OpenBotOrb className="fv-logo" size={62} />
+            </div>
+            {children}
+          </div>
+          <footer className="fv-footer">
+            <span className="fv-fine-place" ref={setFine} />
+            <span className="fv-actions" ref={setActions} />
+          </footer>
+        </div>
+      </section>
+    </FirstVisitSlots.Provider>
+  );
+}
+
+/**
+ * A gate's heading and the line under it, as Welcome draws its own. The line is a status, so a
+ * screen reader says it when it changes (a try that failed, a sign-in that didn't finish).
+ */
+export function GateHeading({
+  title,
+  lead,
+  alert = false,
+}: {
+  title: ReactNode;
+  lead?: ReactNode;
+  /** The line says something went wrong: read at once (`alert`), not politely (`status`). */
+  alert?: boolean;
+}) {
+  return (
+    <>
+      <h1 id="first-visit-heading" tabIndex={-1}>
+        {title}
+      </h1>
+      {lead ? <p role={alert ? "alert" : "status"}>{lead}</p> : null}
+    </>
+  );
+}
+
+/** The new design's mark on `<html>` while a gate is up, taken off only if this put it there. */
+function useMarkedRedesign() {
+  useLayoutEffect(() => {
+    if (document.documentElement.hasAttribute("data-redesign")) return;
+    markRedesign(true);
+    return () => markRedesign(false);
+  }, []);
 }
 
 /**

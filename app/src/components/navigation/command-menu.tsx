@@ -31,6 +31,7 @@ import {
   newestRosterRows,
 } from "@/lib/channels/queries";
 import { useRedesign } from "@/lib/deployment/queries";
+import { useListedBot } from "@/lib/chief-of-staff/coordinator";
 import {
   formatHotkey,
   getHotkey,
@@ -207,6 +208,7 @@ function CommandMenuBody({ onClose }: { onClose: () => void }) {
   });
   // The debounce hasn't caught up with the box yet: the last answer is for different words.
   const searchSettling = searching && settledText !== trimmed;
+  const listed = useListedBot();
 
   const go = (run: () => void) => () => {
     navigated.current = true;
@@ -266,13 +268,18 @@ function CommandMenuBody({ onClose }: { onClose: () => void }) {
     ),
   }));
 
-  const channels: ChannelSummary[] = searching
-    ? searchSettling
-      ? []
-      : (search.data ?? [])
-    : trimmed
-      ? []
-      : (recent.data ?? []).slice(0, RECENT);
+  const channels: ChannelSummary[] = (
+    searching
+      ? searchSettling
+        ? []
+        : (search.data ?? [])
+      : trimmed
+        ? []
+        : (recent.data ?? [])
+  )
+    // Never the coordinator's own conversation, in the new design (the one rule every list reads).
+    .filter((channel) => listed.ready && listed.showsConversation(channel))
+    .slice(0, searching ? undefined : RECENT);
   const conversationResults: Result[] = channels.map((channel) => ({
     id: `conversation-${channel.id}`,
     group: "Conversations" as const,

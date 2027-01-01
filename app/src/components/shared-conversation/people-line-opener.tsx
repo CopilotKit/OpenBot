@@ -6,17 +6,19 @@ import { SharedPeoplePanel } from "./people-panel";
 export const PEOPLE_PANEL = "shared-people";
 
 /**
- * "3 people · 2 Bots" at the top of a shared conversation, in the new design's frame: pressing it
- * opens People in this conversation in the side panel, beside the conversation on a wide window and
- * over it on a narrow one, with the side panel's own Back and Close. Leaving closes the panel; the
- * conversation then says the person no longer has access, as it does when someone takes them out.
+ * "3 people · 2 Bots" at the top of a shared conversation or a group, in the new design's frame:
+ * pressing it opens People in this conversation in the side panel, beside the conversation on a wide
+ * window and over it on a narrow one, with the side panel's own Back and Close. Leaving closes the
+ * panel; the conversation then says the person no longer has access, as it does when someone takes
+ * them out.
  */
 export function PeopleLineOpener({
   channelId,
-  title,
+  shared = true,
 }: {
   channelId: string;
-  title?: string;
+  /** A shared conversation; false for a plain group. */
+  shared?: boolean;
 }) {
   const panel = useSidePanel();
   const open = panel.current?.name === PEOPLE_PANEL;
@@ -33,7 +35,7 @@ export function PeopleLineOpener({
               <SharedPeoplePanel
                 channelId={channelId}
                 onLeft={() => panel.close({ focus: false })}
-                title={title}
+                shared={shared}
               />,
             )
       }

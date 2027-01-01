@@ -248,6 +248,10 @@
       "class": "exported",
       "said": "your Bot folders"
     },
+    "bot_groups": {
+      "class": "exported",
+      "said": "your Bot groups"
+    },
     "bot_instructions_files": {
       "class": "exported",
       "said": "your Bots' instructions"
@@ -275,6 +279,10 @@
     "bot_sharing_levels": {
       "class": "exported",
       "said": "how your Bots share"
+    },
+    "bot_skill_defaults": {
+      "class": "exported",
+      "said": "the skills you switched off on your Bots"
     },
     "bot_spend_limits": {
       "class": "exported",
@@ -1145,10 +1153,6 @@
     "work_items": {
       "class": "exported",
       "said": "your tasks"
-    },
-    "bot_groups": {
-      "class": "exported",
-      "said": "your Bot groups"
     }
   }
 }

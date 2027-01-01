@@ -21,6 +21,7 @@ import {
   whenWords,
 } from "@/lib/bot-audit/words";
 import { count } from "@/lib/bot-usage/words";
+import { useRedesign } from "@/lib/deployment/queries";
 import { cn } from "@/lib/utils";
 import { CardLabel } from "./admin-card-parts";
 import type {
@@ -63,7 +64,39 @@ function LogRow({ line }: { line: BotAuditLine }) {
   );
 }
 
+/** An entry as Changes on the Bot's Activity page draws it, in the new design. */
+function ChangeRow({ line }: { line: BotAuditLine }) {
+  const who = subjectWords({ id: line.whoId, name: line.who }, useViewerId());
+  return (
+    <li className="bot-settings-row" data-entry={line.kind}>
+      <IconHistory aria-hidden className="bot-settings-glyph" />
+      <span className="bot-settings-text">
+        <b>{`${who} ${line.what}`}</b>
+        <em>
+          <time dateTime={line.at}>{whenWords(line.at)}</time>
+        </em>
+      </span>
+    </li>
+  );
+}
+
 function LogPart({ log }: { log: NonNullable<BotAuditResult["log"]> }) {
+  const redesign = useRedesign();
+  if (log.entries.length > 0 && redesign)
+    return (
+      <section className="bot-settings -mx-2.5" data-section="Audit log">
+        <ol aria-label="Changes" className="bot-settings-list">
+          {log.entries.map((line) => (
+            <ChangeRow key={line.id} line={line} />
+          ))}
+        </ol>
+        {log.more ? (
+          <p className="bot-settings-copy" data-more>
+            {`${count(log.total)}${log.totalIsAtLeast ? "+" : ""} entries in all. The rest are in Changes, on the Bot's Activity page.`}
+          </p>
+        ) : null}
+      </section>
+    );
   if (log.entries.length === 0)
     return (
       <p className="text-muted-foreground text-sm">

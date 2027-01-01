@@ -4,10 +4,15 @@
  * ./use-listed-bots.ts; none filters its own Bots.
  */
 export {
+  CHECKS_FROM,
   type CoordinatorState,
   coordinatorBotIds,
+  coordinatorConversationId,
+  fromName,
   listedBots,
+  listedConversations,
   showsBot,
+  showsConversation,
 } from "./shared-copy/coordinator";
 
 /**
