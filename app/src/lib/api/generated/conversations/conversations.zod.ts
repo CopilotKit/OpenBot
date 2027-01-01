@@ -2800,6 +2800,8 @@ export const DecideConversationApprovalBody = zod.object({
 
 export const decideConversationApprovalResponseIdMin = 1;
 
+export const decideConversationApprovalResponseActionToolTitleMax = 81;
+
 export const decideConversationApprovalResponseActionPicturesItemIdMin = 1;
 
 export const decideConversationApprovalResponseActionPicturesItemNameMin = 1;
@@ -2914,6 +2916,19 @@ export const DecideConversationApprovalResponse = zod
           .optional()
           .describe(
             "Which of the person's accounts at the app, where they hold several.",
+          ),
+        toolTitle: zod
+          .string()
+          .max(decideConversationApprovalResponseActionToolTitleMax)
+          .optional()
+          .describe(
+            "The tool's own name for people, as its app listed it: an MCP tool's title (or its annotations' title), or a broker's display name. Absent where the app gave none, and for OpenBot's own tools, whose words are their own. A client shows it in place of the tool's name.",
+          ),
+        appTitle: zod
+          .string()
+          .optional()
+          .describe(
+            "The name of the app the action calls, as the Apps page shows it. Absent for OpenBot's own tools and for an action on no app.",
           ),
         pictures: zod
           .array(
@@ -3409,6 +3424,8 @@ export const listConversationWaitsResponseWaitsItemQuestionIdMin = 1;
 
 export const listConversationWaitsResponseWaitsItemApprovalIdMin = 1;
 
+export const listConversationWaitsResponseWaitsItemApprovalActionToolTitleMax = 81;
+
 export const listConversationWaitsResponseWaitsItemApprovalActionPicturesItemIdMin = 1;
 
 export const listConversationWaitsResponseWaitsItemApprovalActionPicturesItemNameMin = 1;
@@ -3607,6 +3624,21 @@ export const ListConversationWaitsResponse = zod.object({
                     .optional()
                     .describe(
                       "Which of the person's accounts at the app, where they hold several.",
+                    ),
+                  toolTitle: zod
+                    .string()
+                    .max(
+                      listConversationWaitsResponseWaitsItemApprovalActionToolTitleMax,
+                    )
+                    .optional()
+                    .describe(
+                      "The tool's own name for people, as its app listed it: an MCP tool's title (or its annotations' title), or a broker's display name. Absent where the app gave none, and for OpenBot's own tools, whose words are their own. A client shows it in place of the tool's name.",
+                    ),
+                  appTitle: zod
+                    .string()
+                    .optional()
+                    .describe(
+                      "The name of the app the action calls, as the Apps page shows it. Absent for OpenBot's own tools and for an action on no app.",
                     ),
                   pictures: zod
                     .array(

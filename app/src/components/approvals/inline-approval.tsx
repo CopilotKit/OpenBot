@@ -2,7 +2,7 @@ import { stopIfReadOnly } from "@/lib/licence/read-only";
 import { useCopilotChatConfiguration } from "@copilotkit/react-core/v2";
 import { answeredWords, choiceWords } from "@openbot/shared/approval-choices";
 import { offeredChoices } from "@openbot/shared/standing-rule";
-import { approvalPhrase } from "@openbot/shared/tool-name";
+import { approvalPhrase, approvalTitle } from "@openbot/shared/tool-name";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import {
@@ -187,10 +187,10 @@ function InlineApprovalDrawn({
   const titleOf = useAppTitleOf((lookup) =>
     request ? approvalPhrase(request.action, whose, lookup) : "",
   );
-  const title = request ? approvalPhrase(request.action, whose, titleOf) : "";
   // A share shows who reads it and what it would send, so the person sees what leaves the conversation.
   const share = request ? shareOf(request.action) : null;
-  const heading = title.charAt(0).toUpperCase() + title.slice(1);
+  // Headed as the decision dock heads it (`approvalTitle`): an app's tool by its own title, beside its app.
+  const heading = request ? approvalTitle(request.action, whose, titleOf) : "";
   const caption = request
     ? // A share says what it shares, with whom and why, before any rule's reason (shared/tool-name.ts).
       (share?.caption ??
