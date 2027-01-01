@@ -415,6 +415,26 @@
   font-size: var(--text-13);
 }
 
+/*
+ * The filter left nothing of subthreads that are there: its words, then the way to the ones it hides
+ * ("Show 5 driven by Bots"), as the design's small action (`.act`) under them.
+ */
+:is(#chatListRail, #phoneSubthreads) .filterEmpty .filterEmptyShow {
+  height: auto;
+  margin: 0 12px 8px;
+  padding: 5px 9px;
+  border: 1px solid var(--border);
+  box-shadow: none;
+  color: var(--muted-foreground);
+  font-size: var(--text-13);
+  font-weight: 510;
+}
+
+#phoneSubthreads .filterEmpty .filterEmptyShow {
+  min-height: 36px;
+  padding: 7px 11px;
+}
+
 /* One steady reading line per subthread. */
 :is(#topicList, #phoneTopics) .railItem {
   --threadFace: var(--list-face);

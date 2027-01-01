@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import {
   driverParam,
+  listEmptyState,
   pinMoveRequest,
   pinPositionMessage,
   reorderShown,
@@ -117,6 +118,109 @@ test("a pin with no place yet goes after the placed ones, newest first", () => {
       row("new-b", 9, { pinned: true }),
     ]).map((r) => r.id),
   ).toEqual(["p1", "new-b", "new-a"]);
+});
+
+/*
+ * FOUND ON STAGING (1.5, 293): one account's list of subthreads, as the server sent it to both a phone
+ * and a computer (13 rows under You're driving: 8 asking for a reply, 4 of those driven by a Bot,
+ * and 5 the person drives). The computer listed 8 for review and 5 subthreads; the phone drew the 8
+ * and nothing under Subthreads. Both draw from this one rule, so what it gives is what each shows.
+ */
+const staging293: SubthreadRow[] = [
+  ...["person", "bot", "person", "bot", "person", "bot", "person", "bot"].map(
+    (driver, i) =>
+      row(`ask-${i}`, 100 - i, {
+        driver: driver as "person" | "bot",
+        attention: "input",
+      }),
+  ),
+  ...[0, 1, 2, 3, 4].map((i) => row(`mine-${i}`, 50 - i)),
+];
+
+test("the list of subthreads the server sent gives the same sections to a phone and a computer", () => {
+  const sections = subthreadSections(staging293, "you");
+  expect(sections.review).toHaveLength(8);
+  expect(sections.rest.map((r) => r.id)).toEqual([
+    "mine-0",
+    "mine-1",
+    "mine-2",
+    "mine-3",
+    "mine-4",
+  ]);
+  // Drawn: no empty state, whatever the surface.
+  const shown =
+    sections.pinned.length + sections.review.length + sections.rest.length;
+  expect(
+    listEmptyState({
+      shown,
+      filter: "you",
+      counts: { you: 13, bot: 6, all: 13 },
+      home: true,
+    }),
+  ).toEqual({ kind: "none" });
+});
+
+test("a filter that leaves nothing says so, with a way to what it hides; a list with nothing says so", () => {
+  // Bots drive every subthread, and none waits on the person: You're driving shows nothing.
+  const botsOnly = [
+    row("b1", 3, { driver: "bot" }),
+    row("b2", 2, { driver: "bot" }),
+  ];
+  const mine = subthreadSections(botsOnly, "you");
+  const drawn = mine.pinned.length + mine.review.length + mine.rest.length;
+  expect(drawn).toBe(0);
+  expect(
+    listEmptyState({
+      shown: drawn,
+      filter: "you",
+      counts: { you: 0, bot: 2, all: 2 },
+      home: true,
+    }),
+  ).toEqual({
+    kind: "filtered",
+    words: "Subthreads you start or take over appear here.",
+    show: { filter: "bot", count: 2, label: "Show 2 driven by Bots" },
+  });
+  expect(
+    listEmptyState({
+      shown: 0,
+      filter: "bot",
+      counts: { you: 5, bot: 0, all: 5 },
+      home: false,
+    }),
+  ).toEqual({
+    kind: "filtered",
+    words: "No Bot is driving a subthread here.",
+    show: { filter: "you", count: 5, label: "Show 5 you're driving" },
+  });
+  // Counts not known yet: the words, and no count made up.
+  expect(
+    listEmptyState({ shown: 0, filter: "you", counts: null, home: true }),
+  ).toEqual({
+    kind: "filtered",
+    words: "Subthreads you start or take over appear here.",
+    show: null,
+  });
+  // Nothing at all, whoever drives it: the scope's empty list.
+  expect(
+    listEmptyState({
+      shown: 0,
+      filter: "you",
+      counts: { you: 0, bot: 0, all: 0 },
+      home: true,
+    }),
+  ).toEqual({ kind: "empty", words: "No subthreads yet." });
+  expect(
+    listEmptyState({
+      shown: 0,
+      filter: "bot",
+      counts: { you: 0, bot: 0, all: 0 },
+      home: false,
+    }),
+  ).toEqual({
+    kind: "empty",
+    words: "Subthreads you start or take over appear here.",
+  });
 });
 
 test("moving a pin names its shown neighbour, so other Bots' pins keep their places", () => {

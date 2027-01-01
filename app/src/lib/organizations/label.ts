@@ -34,6 +34,24 @@ export function organizationLabel(
 }
 
 /**
+ * What a sentence calls the organization, where the label would read as a place name: "Everyone in
+ * Personal can use it", "you're the only member of Personal · Acme". An organization of others is
+ * its name. The person's own one is the name they chose for it, and while it has only the name it
+ * was given, "your Personal organization", as ChatGPT says "your Personal workspace" beside its
+ * "Personal" label. A sentence that says who something reaches reads this
+ * (`useCurrentOrganizationInWords`), never {@link organizationLabel}.
+ */
+export function organizationInWords(
+  organization: Pick<Organization, "personal" | "name">,
+): string {
+  if (!organization.personal) return organization.name.trim();
+  return chosenName(organization) || OWN_ORGANIZATION_IN_WORDS;
+}
+
+/** The person's own organization, in a sentence, while nobody has named it. */
+export const OWN_ORGANIZATION_IN_WORDS = "your Personal organization";
+
+/**
  * FOUND ON STAGING (first run, 1 Jan 2027): About you's Organization box showed a new person's own
  * organization as it is stored, "Finn Tester's organization", and from the next step on every
  * screen called it "Personal" ({@link organizationLabel}), so the name on the setup screen looked

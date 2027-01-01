@@ -3,6 +3,7 @@ import {
   isOwnTool,
   readableValue,
 } from "@openbot/shared/tool-name";
+import { OWN_APPS } from "./own-apps";
 import { withoutOutcomeLine, withoutUntrustedEnvelope } from "./tool-result";
 
 /**
@@ -21,8 +22,8 @@ import { withoutOutcomeLine, withoutUntrustedEnvelope } from "./tool-result";
  * newer than this app counts too), and the apps OpenBot runs itself, its settings and Routines.
  */
 
-/** The apps OpenBot runs itself, whose answers are OpenBot's too (`ROUTINES_APP`, `SETTINGS_APP`). */
-const OWN_APP_PREFIXES = ["mcp__openbot-settings__", "mcp__routines__"];
+/** The apps OpenBot runs itself, whose answers are OpenBot's too (`own-apps.ts`). */
+const OWN_APP_PREFIXES = OWN_APPS.map((key) => `mcp__${key}__`);
 
 /** Whether a step is one of OpenBot's own: a tool it names, or a tool of an app it runs itself. */
 export function isOpenBotStep(name: string): boolean {

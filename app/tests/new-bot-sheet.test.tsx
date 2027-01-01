@@ -85,7 +85,8 @@ const { NewBotSheet } = await import("@/components/agents/new-bot-sheet");
  * description.
  */
 
-beforeAll(() => GlobalRegistrator.register());
+// An origin, as the app has: at about:blank a shipped mark's path can't resolve, and fails to load.
+beforeAll(() => GlobalRegistrator.register({ url: "http://openbot.test/" }));
 // These tests cover the full list of models and efforts: All models (lib/models/picker-mode.ts).
 beforeEach(() => window.localStorage.setItem(PICKER_MODE_STORAGE_KEY, "all"));
 afterEach(cleanup);
@@ -691,6 +692,29 @@ test("the person's own apps arrive ticked, and the ones left ticked are given on
 });
 
 /*
+ * A PLUG BESIDE GMAIL. The server keeps no logo for the app, and the row handed PluginLogo the logo
+ * alone, so the mark the app ships for Gmail was never found. Each row finds it by the app's key,
+ * in the one box New Bot's marks sit in (`ConnectorTile`).
+ */
+test("an app the server has no logo for shows the mark the app ships for it", async () => {
+  giveable = [
+    {
+      key: "composio-gmail",
+      displayName: "Gmail",
+      logo: null,
+      account: "personal",
+    },
+  ];
+  const { view, user } = await opened();
+  await user.type(await view.findByLabelText("Name"), "Research");
+  const gmail = await view.findByRole("checkbox", { name: "Gmail" });
+  const row = gmail.closest("label");
+  expect(
+    row?.querySelector("[data-connector-tile] img")?.getAttribute("src"),
+  ).toEndWith("/brands/gmail.svg");
+});
+
+/*
  * FOUND IN DOGFOODING (13 Dec 2026). A private Bot made with every app unticked opened with every
  * one of them on. Where an organization's apps are open, the server gives a person's own Bot each
  * app they connected unless the person decided that app on that Bot, and an untick sent nothing, so
@@ -906,9 +930,14 @@ test("personal: the sheet lists every app that is turned on, with nothing to unt
     "personal",
   );
   const list = await view.findByRole("list", { name: "Connectors it can use" });
-  expect(
-    Array.from(list.querySelectorAll("li")).map((item) => item.textContent),
-  ).toEqual([
+  // What a reader hears: an app with no mark shows its initial, hidden from screen readers.
+  const read = (item: Element) => {
+    const copy = item.cloneNode(true) as Element;
+    for (const hidden of copy.querySelectorAll("[aria-hidden=true]"))
+      hidden.remove();
+    return copy.textContent;
+  };
+  expect(Array.from(list.querySelectorAll("li")).map(read)).toEqual([
     "Gmail",
     "Parallel Search",
     // Routines says what asking for one sounds like, and where they all are.

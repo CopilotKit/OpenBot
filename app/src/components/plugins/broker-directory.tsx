@@ -592,7 +592,11 @@ export function BrokerDirectory({
                         data-testid={`directory-${directorySlug(entry.id) ?? entry.id}`}
                         size="sm"
                       >
-                        <DirectoryMark logo={entry.logo} name={entry.title} />
+                        <DirectoryMark
+                          appId={slug}
+                          logo={entry.logo}
+                          name={entry.title}
+                        />
                         <ItemContent>
                           <ItemTitle>{entry.title}</ItemTitle>
                           {/* The action a search matched, in words, where the server says one; else the summary. */}

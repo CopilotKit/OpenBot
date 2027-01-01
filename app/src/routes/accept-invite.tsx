@@ -21,7 +21,7 @@ import {
 import { useGateRedesign } from "@/lib/deployment/gate-redesign";
 import { appConfig } from "@/lib/generated/application-config";
 import { failureSaid } from "@/lib/load-failure";
-import { organizationLabel } from "@/lib/organizations/label";
+import { organizationInWords } from "@/lib/organizations/label";
 import {
   acceptInvitationMutationOptions,
   declineInvitationMutationOptions,
@@ -301,7 +301,7 @@ function SignedInInvitation({
     return (
       <AcceptInviteFrame
         description={`Signed in as ${who}.`}
-        title={`You're in ${organizationLabel(member)}`}
+        title={`You're in ${organizationInWords(member)}`}
       >
         <Button
           className="h-10 w-full tracking-tight"
@@ -310,7 +310,7 @@ function SignedInInvitation({
           onClick={() => switching.run(member.id)}
           size="lg"
         >
-          Open {organizationLabel(member)}
+          Open {organizationInWords(member)}
         </Button>
       </AcceptInviteFrame>
     );

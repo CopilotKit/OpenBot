@@ -42,7 +42,7 @@ import { organizationBotUsageQueryOptions } from "@/lib/bot-usage/queries";
 import { conversationsWords, usd } from "@/lib/bot-usage/words";
 import { useRedesign } from "@/lib/deployment/queries";
 import { loadFailure } from "@/lib/load-failure";
-import { useCurrentOrganizationName } from "@/lib/organizations/queries";
+import { useCurrentOrganizationInWords } from "@/lib/organizations/queries";
 import { BotAdminSidebar, useBotAdminNavigation } from "./bot-admin-sidebar";
 import { BotStatus, botStatusWord } from "./bot-status";
 import { BotAdminHomeStats } from "./home-stats";
@@ -69,7 +69,7 @@ const DAYS = 30;
  * the table: what needs them comes first.
  */
 export function BotAdminHome() {
-  const organization = useCurrentOrganizationName();
+  const organization = useCurrentOrganizationInWords();
   const { onPickBot, onNewBot } = useBotAdminNavigation();
   const summary = useQuery(botAdminSummaryQueryOptions(DAYS));
   const admin = isOrganizationAdmin(

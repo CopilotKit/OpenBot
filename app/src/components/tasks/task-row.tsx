@@ -185,6 +185,17 @@ function canMarkDone(listed: ListedTask, settled = false): boolean {
 }
 
 /**
+ * An action's words on a task's row, named for the task too: "Open Draft the pricing page copy".
+ * A list of tasks gives every row the same Open, Stop and Mark done, and a screen reader's list of
+ * buttons, or a person speaking "click Stop", can't tell them apart by their words alone. The name
+ * starts with what is drawn (WCAG 2.5.3, Label in Name), and the task's title follows in its label,
+ * as the rest of the app names a row's action ("Remove Sales", "More actions for …").
+ */
+function forTask(words: string, title: string, join = " "): string {
+  return `${words}${join}${title}`;
+}
+
+/**
  * One task: what Start made of an item, running in a conversation of its own. Its status, its Bot,
  * and what it needs next, with Open to read it and reply there, Mark done or Reopen, and Try again
  * once it couldn't finish.
@@ -220,6 +231,13 @@ export function TaskRow({
   const { state, Icon, dot: stateDot } = look(listed);
   const dot = settled ? undefined : stateDot;
   const next = nextLine(listed);
+  const againWords = again.isPending ? "Starting…" : "Try again";
+  const stopWords = stop.isPending ? "Stopping…" : "Stop";
+  const reopenWords = resolve.isPending ? "Reopening…" : "Reopen";
+  const markDoneWords = resolve.isPending ? "Saving…" : "Mark done";
+  const askedInWords = askedIn?.title
+    ? `Asked in ${askedIn.title}`
+    : "Asked in another conversation";
   const busy = resolve.isPending || again.isPending || stop.isPending;
   const error = resolve.error ?? again.error ?? stop.error;
   // Stop, as on its card: while it works or waits on the person.
@@ -264,13 +282,12 @@ export function TaskRow({
             data-slot="task-asked-in"
           >
             <Link
+              aria-label={forTask(askedInWords, task.title, ", for ")}
               className="rounded-sm outline-none hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50"
               params={{ channelId: askedIn.channelId }}
               to="/channel/$channelId"
             >
-              {askedIn.title
-                ? `Asked in ${askedIn.title}`
-                : "Asked in another conversation"}
+              {askedInWords}
             </Link>
           </ItemDescription>
         ) : null}
@@ -283,6 +300,7 @@ export function TaskRow({
       <ItemActions className="flex-wrap justify-end">
         {canTryAgain({ ...task, status }) ? (
           <WorkButton
+            aria-label={forTask(againWords, task.title)}
             disabled={busy}
             onClick={() => {
               // Bots can't run until a card is added: the dialog says why, in place of a run.
@@ -291,10 +309,11 @@ export function TaskRow({
             }}
             size="sm"
           >
-            {again.isPending ? "Starting…" : "Try again"}
+            {againWords}
           </WorkButton>
         ) : null}
         <Button
+          aria-label={forTask("Open", task.title)}
           render={
             <Link
               params={{ channelId: task.channelId }}
@@ -308,32 +327,35 @@ export function TaskRow({
         </Button>
         {canStop ? (
           <Button
+            aria-label={forTask(stopWords, task.title)}
             disabled={busy}
             onClick={() => stop.mutate(task.id)}
             size="sm"
             variant="ghost"
           >
             <IconPlayerStop data-icon="inline-start" />
-            {stop.isPending ? "Stopping…" : "Stop"}
+            {stopWords}
           </Button>
         ) : null}
         {status === "resolved" ? (
           <Button
+            aria-label={forTask(reopenWords, task.title)}
             disabled={busy}
             onClick={() => resolve.mutate({ id: task.id, done: false })}
             size="sm"
             variant="outline"
           >
-            {resolve.isPending ? "Reopening…" : "Reopen"}
+            {reopenWords}
           </Button>
         ) : canMarkDone(listed, settled) ? (
           <Button
+            aria-label={forTask(markDoneWords, task.title)}
             disabled={busy}
             onClick={() => resolve.mutate({ id: task.id, done: true })}
             size="sm"
             variant="ghost"
           >
-            {resolve.isPending ? "Saving…" : "Mark done"}
+            {markDoneWords}
           </Button>
         ) : null}
       </ItemActions>
@@ -388,6 +410,7 @@ export function TaskBoardRow({
             key: "stop",
             button: (
               <Button
+                aria-label={forTask(stopWords, task.title)}
                 disabled={busy}
                 onClick={() => stop.mutate(task.id)}
                 size="sm"
@@ -414,6 +437,7 @@ export function TaskBoardRow({
             key: "mark-done",
             button: (
               <Button
+                aria-label={forTask(markDoneWords, task.title)}
                 disabled={busy}
                 onClick={markDone}
                 size="sm"
@@ -433,7 +457,12 @@ export function TaskBoardRow({
     {
       key: "open",
       button: (
-        <Button render={openLink} size="sm" variant={openVariant}>
+        <Button
+          aria-label={forTask("Open", task.title)}
+          render={openLink}
+          size="sm"
+          variant={openVariant}
+        >
           Open
         </Button>
       ),
@@ -475,6 +504,10 @@ export function TaskBoardRow({
       actions={
         canTryAgain({ ...task, status }) ? (
           <WorkButton
+            aria-label={forTask(
+              again.isPending ? "Starting…" : "Try again",
+              task.title,
+            )}
             disabled={busy}
             onClick={() => {
               // Bots can't run until a card is added: the dialog says why, in place of a run.

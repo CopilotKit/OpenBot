@@ -13,11 +13,7 @@ import {
   IconPlug,
   IconWorld,
 } from "@/components/icons";
-import {
-  AppInitial,
-  appVendorLogo,
-  PluginLogo,
-} from "@/components/plugins/plugin-logo";
+import { PluginLogo } from "@/components/plugins/plugin-logo";
 import { Button } from "@/components/ui/button";
 import {
   Item,
@@ -258,14 +254,12 @@ function onDay(iso: string | null | undefined): string | null {
   return Number.isNaN(at.getTime()) ? null : day.format(at);
 }
 
-/** An app's mark on its tile: its logo where the app has one bundled, its initial otherwise. */
+/**
+ * An app's mark on its tile: the mark the app ships for the service, found by its key or name, else
+ * its initial (`PluginLogo`).
+ */
 function AppMark({ id, name }: { id: string; name: string }) {
-  const logo = appVendorLogo(id);
-  return logo ? (
-    <PluginLogo logo={logo} name={name} />
-  ) : (
-    <AppInitial name={name} />
-  );
+  return <PluginLogo appId={id} name={name} />;
 }
 
 /**
