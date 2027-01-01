@@ -147,21 +147,24 @@ test("what no list says is never guessed: Pin and Archive wait for it", () => {
   ).toEqual(["rename", "move", "schedule", "remove"]);
 });
 
-test("the bar's menu on a subthread puts Bot settings after the subthread's own rows, before Archive and Delete", () => {
+test("the bar's menu on a subthread puts the settings after the subthread's own rows, before Archive and Delete", () => {
   const rows = chatMenuRows({
     kind: "subthread",
     botName: "Research",
     addPeople: true,
+    files: true,
     subthread: bar(),
   });
   expect(ids(rows)).toEqual([
     "back-to-bot",
     "add-people",
+    "files",
     "rename",
     "pin",
     "move",
     "schedule",
     "bot-settings",
+    "global-settings",
     "archive",
     "remove",
   ]);

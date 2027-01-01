@@ -697,6 +697,9 @@ export default function Gallery() {
         <Part only={params.only} title="Subthread menus">
           <SubthreadMenusGallery />
         </Part>
+        <Part only={params.only} title="Chat menus">
+          <SubthreadMenusGallery bars />
+        </Part>
         <Part only={params.only} title="A list's rows, to the screen's edges">
           <View className="-mx-4">
             <ListRow

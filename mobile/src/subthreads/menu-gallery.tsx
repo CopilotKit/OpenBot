@@ -8,9 +8,10 @@ import { type MenuItem, menuActions, rowMenu, subthreadMenu } from "./menu";
 /**
  * The development gallery's look at a subthread's menus (./menu.ts): what the system menu lists for a row and for an
  * open subthread's bar, for the person who started it and for somebody else in a group, and each as the real menu
- * (press to open it). A system menu can't be drawn open in a still, so the rows are listed beside it.
+ * (press to open it). A system menu can't be drawn open in a still, so the rows are listed beside it. `bars` shows the
+ * more (...) menus on a chat's bar, a main chat's first; otherwise a row's.
  */
-export function SubthreadMenusGallery() {
+export function SubthreadMenusGallery({ bars = false }: { bars?: boolean }) {
   const owned = {
     pinned: false,
     archived: false,
@@ -21,7 +22,7 @@ export function SubthreadMenusGallery() {
     routine: false,
     archive: true,
   };
-  const samples: { title: string; items: MenuItem<string>[] }[] = [
+  const rows: { title: string; items: MenuItem<string>[] }[] = [
     {
       title: "Row, yours",
       items: rowMenu({
@@ -46,12 +47,24 @@ export function SubthreadMenusGallery() {
         archive: true,
       }),
     },
+  ];
+  const barMenus: { title: string; items: MenuItem<string>[] }[] = [
+    {
+      title: "Main chat bar",
+      items: chatMenuRows({
+        kind: "main",
+        botName: "Research",
+        addPeople: true,
+        files: true,
+      }),
+    },
     {
       title: "Subthread bar, yours",
       items: chatMenuRows({
         kind: "subthread",
         botName: "Research",
         addPeople: true,
+        files: true,
         subthread: { ...owned, owner: true },
       }),
     },
@@ -71,7 +84,7 @@ export function SubthreadMenusGallery() {
   ];
   return (
     <View className="gap-4">
-      {samples.map((sample) => (
+      {(bars ? barMenus : rows).map((sample) => (
         <View key={sample.title} className="gap-1.5">
           <MenuView title={sample.title} actions={menuActions(sample.items)}>
             <Text weight={590} className="text-[13px] text-muted">
