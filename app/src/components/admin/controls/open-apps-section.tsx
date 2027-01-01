@@ -2,6 +2,10 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import { useId, useState } from "react";
 import { useEdition } from "@/components/edition/for-a-team";
 import { PageRows } from "@/components/layout/page-shell";
+import {
+  BotsLoseAccess,
+  useBotsLoseAccess,
+} from "@/components/plugins/bots-lose-access";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
@@ -139,11 +143,6 @@ export function OpenAppsSection() {
   );
 }
 
-/** "1 Bot loses", "3 Bots lose". */
-function botsLose(count: number): string {
-  return count === 1 ? "1 Bot loses" : `${count} Bots lose`;
-}
-
 /**
  * The dialog's body and footer. Drawn only while the dialog is open, so the count it asks for is
  * asked afresh each time it opens (`appsLockDownPreviewQueryOptions`).
@@ -151,9 +150,7 @@ function botsLose(count: number): string {
  * Where the server says `appsLockDownPreview`, locking down takes each connector off the Bots whose
  * owners can no longer give it, and nothing comes back when access is automatic again. So the dialog
  * says how many Bots lose which connectors before the admin confirms, and Require approval waits for
- * that count: it never confirms on a count that isn't there yet. If the count can't be loaded, the
- * dialog says so and still lets the admin go on. A server that doesn't say takes nothing back
- * by itself, so nothing is asked and nothing claimed there.
+ * that count, as every narrowing's dialog does (`BotsLoseAccess`).
  */
 function ConfirmLockDown({
   confirm,
@@ -170,46 +167,18 @@ function ConfirmLockDown({
   takeBack: boolean;
   takeBackId: string;
 }) {
-  const offers = useOffersAppsLockDownPreview();
-  const preview = useQuery({
-    ...appsLockDownPreviewQueryOptions(),
-    enabled: offers === true,
-  });
-  // Whether this lock-down takes connectors off Bots: as the count says, or, when it couldn't be
-  // loaded, as the server promises.
-  const takesAway =
-    offers === true &&
-    (preview.isError || (preview.data !== undefined && preview.data.bots > 0));
-  const waiting =
-    offers === undefined ||
-    (offers === true && (preview.isPending || preview.isFetching));
+  const loss = useBotsLoseAccess(
+    useOffersAppsLockDownPreview(),
+    appsLockDownPreviewQueryOptions(),
+  );
+  const { takesAway, waiting } = loss;
   return (
     <>
       <DialogBody className="mt-4 flex flex-col gap-3 overflow-y-auto">
-        {offers === true && preview.isError ? (
-          <p className="text-destructive text-sm" role="alert">
-            {loadFailure(
-              preview.error,
-              "Couldn't load which Bots would lose access.",
-            )}{" "}
-            Bots still lose connectors their owners can no longer give.
-          </p>
-        ) : offers === true && preview.data && preview.data.bots > 0 ? (
-          <p className="text-sm">
-            {botsLose(preview.data.bots)} access to connectors their owners can
-            no longer give:{" "}
-            {preview.data.apps
-              // A connector's count never wraps away from its name.
-              .map((app) => `${app.name}\u00a0(${app.bots})`)
-              .join(", ")}
-            .
-          </p>
-        ) : null}
-        {takesAway ? (
-          <p className="text-muted-foreground text-sm">
-            Turning automatic access back on won't give it back.
-          </p>
-        ) : null}
+        <BotsLoseAccess
+          loss={loss}
+          notBack="Turning automatic access back on won't give it back."
+        />
         <p className="text-muted-foreground text-sm">
           {takesAway
             ? "Other access stays unless you take it back here."
