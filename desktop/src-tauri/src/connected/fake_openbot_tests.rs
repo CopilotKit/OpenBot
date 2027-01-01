@@ -250,6 +250,9 @@ struct State {
     kept_homes: usize,
     /// What that page reported, in order.
     kept: Vec<serde_json::Value>,
+    /// What an app's reconnect page, shown through the relay, reported it found of the press's
+    /// mark, in order (`RECONNECT_REPORTS`).
+    reconnects: Vec<serde_json::Value>,
     /// Whether the home page, shown through the relay, runs a Bot's task while the OpenBot is
     /// updated under it (`run_at_home`, `HOME_RUNS`).
     run_at_home: bool,
@@ -433,6 +436,33 @@ const HOME_KEEPS: &str = r#"<!doctype html><meta charset="utf-8"><title>OpenBot<
     body: JSON.stringify({ origin: location.origin, before, now: "__KEPT__" }),
   });
   setTimeout(() => window.__TAURI_INTERNALS__?.invoke("plugin:openbot-desktop|quit"), 2500);
+})();
+</script>"#;
+
+/// Where an app's reconnect page reports what it found.
+const RECONNECT_PATH: &str = "/test/reconnect";
+
+/// An app's reconnect page (`/reconnect/<app>`), shown through the relay: it reports its address
+/// and the cookies it can read, then takes the press's mark as the web app does (the mark is read
+/// once), loads itself again, the same address with no press, and reports again; then the app quits
+/// through the page's own Quit.
+const RECONNECT_REPORTS: &str = r#"<!doctype html><meta charset="utf-8"><title>OpenBot</title>
+<p id="who">Reconnect</p>
+<script>
+(async () => {
+  const again = sessionStorage.getItem("openbot-e2e-reconnect") === "again";
+  await fetch("/test/reconnect", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ origin: location.origin, path: location.pathname, cookie: document.cookie }),
+  });
+  if (again) {
+    setTimeout(() => window.__TAURI_INTERNALS__?.invoke("plugin:openbot-desktop|quit"), 1000);
+    return;
+  }
+  sessionStorage.setItem("openbot-e2e-reconnect", "again");
+  document.cookie = "openbot_connect_pressed=; Path=/; Max-Age=0; SameSite=Lax";
+  location.reload();
 })();
 </script>"#;
 
@@ -794,6 +824,12 @@ impl FakeOpenBot {
     /// From now on the home page, shown through the relay, runs a Bot's task (`HOME_RUNS`): its
     /// answer streams in while the OpenBot is updated under it, and the page reports how it went,
     /// then quits.
+    /// What each app's reconnect page reported, in order: its `origin`, `path` and `cookie`
+    /// (`RECONNECT_REPORTS`).
+    pub fn reconnects(&self) -> Vec<serde_json::Value> {
+        self.state.lock().unwrap().reconnects.clone()
+    }
+
     pub fn run_at_home(&self, runs: bool) {
         self.state.lock().unwrap().run_at_home = runs;
     }
@@ -1420,6 +1456,19 @@ async fn answer(
                 .header("cache-control", "no-store")
                 .body(full(page))
                 .unwrap()
+        }
+        ("GET", reconnect) if shape == Shape::Current && reconnect.starts_with("/reconnect/") => {
+            Response::builder()
+                .header("content-type", "text/html; charset=utf-8")
+                .header("cache-control", "no-store")
+                .body(full(RECONNECT_REPORTS.to_owned()))
+                .unwrap()
+        }
+        ("POST", RECONNECT_PATH) if shape == Shape::Current => {
+            let body = request.into_body().collect().await.unwrap().to_bytes();
+            let said: serde_json::Value = serde_json::from_slice(&body).unwrap_or_default();
+            state.lock().unwrap().reconnects.push(said);
+            json(StatusCode::OK, serde_json::json!({}))
         }
         ("POST", KEPT_PATH) if shape == Shape::Current => {
             let body = request.into_body().collect().await.unwrap().to_bytes();
