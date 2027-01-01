@@ -41,8 +41,15 @@ fn version() -> Option<String> {
     FOR_TEST.with_borrow(Clone::clone).or_else(macos_version)
 }
 
-/// The macOS this test's thread runs on, as far as `too_old` knows.
-#[cfg(test)]
+/// The macOS this test's thread runs on, as far as `too_old` knows. For `native_lifecycle_tests`,
+/// so only where those are compiled.
+#[cfg(all(
+    test,
+    any(
+        all(target_os = "macos", target_arch = "aarch64"),
+        all(target_os = "windows", target_arch = "x86_64")
+    )
+))]
 pub(crate) fn set_for_test(version: &str) {
     FOR_TEST.set(Some(version.to_owned()));
 }
