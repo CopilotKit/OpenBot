@@ -233,7 +233,9 @@ test("the organization allows Notion and Avery has an account: Allow access give
   // Its mark sits in the one connector tile, so its name starts where every other row's does.
   expect(notionRow()?.querySelector("[data-connector-tile]")).toBeTruthy();
   // Nothing under the Bot's name yet.
-  expect(view.queryByRole("switch", { name: "Let Drafts use Notion" })).toBeNull();
+  expect(
+    view.queryByRole("switch", { name: "Let Drafts use Notion" }),
+  ).toBeNull();
 
   const person = userEvent.setup({ document });
   await person.click(
