@@ -2771,7 +2771,7 @@ paths:
         - Organization settings
       operationId: previewAppsNarrowing
       summary: Preview which Bots lose an app when who may give it narrows
-      description: 'Say what one narrowing of who may give an app, named in the body (AppsNarrowing), would take back, without changing anything, the same way previewAppsLockDown says it for locking down (AppsLockDownPreview): one app kept to administrators (app with ownerGrants, as updateApp sets it), teams taken off one app (app with removeTeams, as updateAppTeamGrants takes them, the last one included, and with addTeams where the same change grants it to others), or a team deleted (deleteTeam, as deleteTeam drops its grants). A Bot loses the app when its owner may no longer give it once the change is made, or, where the app stays granted to teams, when its owner is in a team that has it now and in none that will; a Bot an administrator owns keeps it. An app or a team that isn''t there takes nothing back, so it answers none. Any other mix is refused. The narrowing travels in the body, so a change of any size is asked about whole. It is safe: it writes nothing and keeps no answer, and sending it again, with the same Idempotency-Key or another, reads it afresh. Only an administrator may ask. Where appsNarrowingPreview in getDeployment is absent or false, as from an older OpenBot, this is not served.'
+      description: 'Say what one narrowing of who may give an app, named in the body (AppsNarrowing), would take back, without changing anything, the same way previewAppsLockDown says it for locking down (AppsLockDownPreview): one app kept to administrators (app with ownerGrants, as updateApp sets it), teams taken off one app (app with removeTeams, as updateAppTeamGrants takes them, the last one included, and with addTeams where the same change grants it to others), or a team deleted (deleteTeam, as deleteTeam drops its grants). A Bot loses the app when its owner may no longer give it once the change is made, or, where the app stays granted to teams, when its owner is in a team that has it now and in none that will; a Bot an administrator owns keeps it. Where getDeployment says appsNarrowingPreviewAllChanges, it also says it for the other narrowings updateApp makes: an app put back to the default for who may give it (app with ownerGrants null, which takes it only where the default keeps it to administrators), an app no longer given to every Bot (app with everyBot false), and a server added by its address made just the caller''s (app with visibility private). Those last two take back what no owner gave, so every Bot that loses it counts, an administrator''s included: what giving it to every Bot gave, and the server from every Bot the caller doesn''t own. An app or a team that isn''t there takes nothing back, so it answers none, and so does a change updateApp would refuse or that changes nothing. Any other mix is refused. The narrowing travels in the body, so a change of any size is asked about whole. It is safe: it writes nothing and keeps no answer, and sending it again, with the same Idempotency-Key or another, reads it afresh. Only an administrator may ask, apart from app with visibility private, which whoever updateApp lets make that server just theirs may ask too. Where appsNarrowingPreview in getDeployment is absent or false, as from an older OpenBot, this is not served.'
       x-openbot-singleton: true
       security:
         - webSession: []
@@ -2804,6 +2804,21 @@ paths:
                 summary: A team deleted.
                 value:
                   deleteTeam: k3J9mQ2xR7vT1nB5cW8zYp4d
+              backToDefault:
+                summary: GitHub put back to the default for who may give it.
+                value:
+                  app: github
+                  ownerGrants: null
+              everyBotOff:
+                summary: GitHub no longer given to every Bot.
+                value:
+                  app: github
+                  everyBot: false
+              justMe:
+                summary: A server added by its address made just the caller's.
+                value:
+                  app: build-status
+                  visibility: private
       responses:
         '200':
           description: What the narrowing would take back.
@@ -8413,7 +8428,7 @@ paths:
         - Apps
       operationId: updateApp
       summary: Change who may give an app to a Bot, give it to every Bot, or change who it's for
-      description: 'visibility changes who a server added by its address is for. private makes it just the caller''s: every other person''s connection to it is ended, and it is taken from every Bot the caller doesn''t own. The person who added it may, and an administrator may for a server added for everyone; while the organization''s apps are locked down, only an administrator. public adds it for everyone in the organization, and only an administrator may. Changing who it''s for never removes it. Refused for any other app. Recorded on the audit trail. Change who may give the app to a Bot: any Bot''s owner, for their own Bot (any), only an administrator (admin), or null for the default (AppOwnerGrants). Recorded on the audit trail. When owners stop deciding, the approvals to use the app''s shared account that their gifts made are withdrawn. What they gave stays, for an administrator to keep or take back. everyBot gives the app to every Bot in the organization, Bots made later included, or takes back what giving it to every Bot gave, with one row on the audit trail for the change. Only an administrator may change ownerGrants or everyBot.'
+      description: 'visibility changes who a server added by its address is for. private makes it just the caller''s: every other person''s connection to it is ended, and it is taken from every Bot the caller doesn''t own. The person who added it may, and an administrator may for a server added for everyone; while the organization''s apps are locked down, only an administrator. public adds it for everyone in the organization, and only an administrator may. Changing who it''s for never removes it. Refused for any other app. Recorded on the audit trail. Change who may give the app to a Bot: any Bot''s owner, for their own Bot (any), only an administrator (admin), or null for the default (AppOwnerGrants). Recorded on the audit trail. When owners stop deciding, the approvals to use the app''s shared account that their gifts made are withdrawn, and the app comes off each Bot whose owner may no longer give it; a Bot an administrator owns keeps both. everyBot gives the app to every Bot in the organization, Bots made later included, or takes back what giving it to every Bot gave, with one row on the audit trail for the change. Only an administrator may change ownerGrants or everyBot. Where getDeployment says appsNarrowingPreviewAllChanges, previewAppsNarrowing says first how many Bots lose the app when ownerGrants becomes admin or null, everyBot false or visibility private.'
       security:
         - webSession: []
         - appOAuth:
@@ -44574,6 +44589,9 @@ components:
         appsNarrowingPreview:
           type: boolean
           description: 'Whether previewAppsNarrowing answers: what each other narrowing of who may give an app would take back, one app kept to administrators, teams taken off an app, and a team deleted. Absent or false, as from an older OpenBot, it isn''t served, and an app says no count before those changes.'
+        appsNarrowingPreviewAllChanges:
+          type: boolean
+          description: 'Whether previewAppsNarrowing also takes the other narrowings updateApp makes: an app put back to the default for who may give it (ownerGrants null), an app no longer given to every Bot (everyBot false), and a server added by its address made just the caller''s (visibility private). Absent or false, as from an older OpenBot, it refuses those, and an app says no count before them.'
         api:
           type: array
           description: 'The API versions this OpenBot serves, by major, such as v2. An app that speaks none of them can''t use it: when they are all newer than the app''s, the app needs an update; when they are all older, this OpenBot does. Absent from a release before it was published, which serves v2.'
@@ -46831,7 +46849,7 @@ components:
             $ref: '#/components/schemas/AppsLockDownPreviewApp'
     AppsNarrowing:
       type: object
-      description: 'One narrowing of who may give an app, as previewAppsNarrowing reads it: app with ownerGrants, app with removeTeams (and any addTeams), or deleteTeam alone. Any other mix is refused.'
+      description: 'One narrowing of who may give an app, as previewAppsNarrowing reads it: app with ownerGrants, app with removeTeams (and any addTeams), deleteTeam alone, or, where getDeployment says appsNarrowingPreviewAllChanges, app with everyBot or app with visibility. Any other mix is refused.'
       additionalProperties: false
       properties:
         app:
@@ -46839,12 +46857,24 @@ components:
           minLength: 1
           maxLength: 200
           pattern: \S
-          description: The app whose audience narrows, as listApps names it. Sent with ownerGrants or with removeTeams.
+          description: The app whose audience narrows, as listApps names it. Sent with ownerGrants, removeTeams, everyBot or visibility.
         ownerGrants:
+          oneOf:
+            - type: string
+              enum:
+                - admin
+            - type: 'null'
+          description: 'With app: that app kept to administrators, so only an administrator gives it to a Bot (updateApp with ownerGrants admin), or, where getDeployment says appsNarrowingPreviewAllChanges, null for that app put back to the default for who may give it (updateApp with ownerGrants null).'
+        everyBot:
+          type: boolean
+          enum:
+            - false
+          description: 'With app, where getDeployment says appsNarrowingPreviewAllChanges: that app no longer given to every Bot (updateApp with everyBot false), which takes back what giving it to every Bot gave.'
+        visibility:
           type: string
           enum:
-            - admin
-          description: 'With app: that app kept to administrators, so only an administrator gives it to a Bot (updateApp with ownerGrants admin).'
+            - private
+          description: 'With app, where getDeployment says appsNarrowingPreviewAllChanges: that server, added by its address, made just the caller''s (updateApp with visibility private), which takes it from every Bot the caller doesn''t own.'
         removeTeams:
           type: array
           minItems: 1
