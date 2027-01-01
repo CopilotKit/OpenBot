@@ -1228,6 +1228,23 @@ back with your words, so you can send again.
 
 A Bot can send you any of these files too, with the same exceptions; they arrive as the same card.
 
+### When a Bot asks you for a file
+
+A Bot that needs a file only you have, such as a report, a spreadsheet or an export, asks you for
+it instead of asking you to paste it. Its question is marked with a file, says **Needs a source**
+in the chat, and offers **Add a source** above the message box and on its row under **For review**
+in Inbox. Any Bot can ask this way, one you connected included.
+
+- Press **Add a source**. In the picker, drop one file or press **Choose a file**, add a note if you
+  like, then press **Send file**. The file goes into that conversation and to the Bot with your
+  answer, and nowhere else. Your Bot reads it the way it reads any file you attach.
+- Don't have it? Press **I don't have it**, and the Bot is told once and carries on without it. Or
+  press **Write a reply** and paste the part it needs.
+- Closing the picker answers nothing: the question still waits for you.
+- The chat keeps what happened: **Source added** with the file's name, **Answered without a file**,
+  or **Request ended** if the Bot withdrew it.
+- In a group, a question can't take a file. Attach the file to a message in the group instead.
+
 ## View or download a file in a conversation
 
 A file a Bot sends you, and a file you attach, sits in the conversation as a card with its name,
