@@ -1,10 +1,3 @@
-import {
-  CONVERSATIONS_PATH,
-  conversationPath,
-  ORGANIZATION_PATH,
-  problem,
-} from "./conversations-api";
-
 import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { QueryClientProvider } from "@tanstack/react-query";
@@ -17,11 +10,11 @@ import {
   RouterProvider,
   useParams,
 } from "@tanstack/react-router";
-import { cleanup, render } from "@testing-library/react";
+import { cleanup, render, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useRequestDock } from "@/components/channels/requests/request-dock";
 import { useDockTakeOver } from "@/components/main-chat/use-dock-take-over";
-import type { AgentChannel } from "@/lib/channels/queries";
+import { type AgentChannel, channelQueryOptions } from "@/lib/channels/queries";
 import {
   type DeploymentCapabilities,
   deploymentKeys,
@@ -29,6 +22,12 @@ import {
 import { currentOrganizationId } from "@/lib/organizations/current";
 import { requestKeys } from "@/lib/requests/queries";
 import { queryClient } from "@/query-client";
+import {
+  CONVERSATIONS_PATH,
+  conversationPath,
+  ORGANIZATION_PATH,
+  problem,
+} from "./conversations-api";
 import { settleReactWork } from "./settle-react-work";
 
 /**
@@ -50,6 +49,14 @@ const LEDGER = "ledger";
 const REQUESTS = `${ORGANIZATION_PATH}/people/me/requests`;
 
 let run = 6;
+/** Who drives the subthread the Bot drives, as the server has it now. */
+let driver = "bot";
+/**
+ * Whether the main chat's page of subthreads holds the ones the requests were raised in. A main chat
+ * has more subthreads than one page, and work is handed out after the page was read: the dock can't
+ * lean on it.
+ */
+let listed = true;
 let asked: { path: string; body: unknown }[] = [];
 let originalFetch: typeof fetch;
 
@@ -100,6 +107,13 @@ const request = (id: string, conversationId: string, subject: string) => {
   };
 };
 
+const EVERY_REQUEST = [
+  request("q-main", MAIN, "Which week counts as last week?"),
+  request("q-driven", DRIVEN, "Include the enterprise tier?"),
+];
+/** What the server lists as waiting on the person. */
+let waiting: ReturnType<typeof request>[] = EVERY_REQUEST;
+
 beforeAll(() => {
   GlobalRegistrator.register({ url: "http://localhost/" });
   originalFetch = globalThis.fetch;
@@ -117,11 +131,8 @@ beforeAll(() => {
         init?.method ?? (input instanceof Request ? input.method : "GET");
       if (url.pathname === REQUESTS)
         return NativeResponse.json({
-          requests: [
-            request("q-main", MAIN, "Which week counts as last week?"),
-            request("q-driven", DRIVEN, "Include the enterprise tier?"),
-          ],
-          counts: { open: 2, later: 0 },
+          requests: waiting,
+          counts: { open: waiting.length, later: 0 },
           nextCursor: null,
         });
       if (
@@ -129,15 +140,29 @@ beforeAll(() => {
         url.searchParams.get("subthreadsOf") === MAIN
       )
         return NativeResponse.json({
-          conversations: [
-            subthread(DRIVEN, "Pricing page draft", "bot", run),
-            subthread(MINE, "Renewals", "person", 2),
-          ],
+          conversations: listed
+            ? [
+                subthread(DRIVEN, "Pricing page draft", "bot", run),
+                subthread(MINE, "Renewals", "person", 2),
+              ]
+            : [],
           nextCursor: null,
         });
       if (url.pathname === conversationPath(DRIVEN) && method === "GET")
         return NativeResponse.json({
-          conversation: subthread(DRIVEN, "Pricing page draft", "bot", run),
+          conversation: subthread(DRIVEN, "Pricing page draft", driver, run),
+        });
+      if (url.pathname === conversationPath(MINE) && method === "GET")
+        return NativeResponse.json({
+          conversation: subthread(MINE, "Renewals", "person", 2),
+        });
+      if (url.pathname === conversationPath(MAIN) && method === "GET")
+        return NativeResponse.json({
+          conversation: {
+            ...subthread(MAIN, "Ledger", "person", 0),
+            main: true,
+            originConversationId: null,
+          },
         });
       if (url.pathname === conversationPath(DRIVEN, "/take-over")) {
         const body = JSON.parse(String(init?.body ?? "{}")) as {
@@ -151,6 +176,7 @@ beforeAll(() => {
             "DRIVER_CHANGED",
           );
         run += 1;
+        driver = "person";
         return NativeResponse.json({
           conversationId: DRIVEN,
           driver: "person",
@@ -167,6 +193,9 @@ beforeAll(() => {
 afterEach(() => {
   cleanup();
   asked = [];
+  driver = "bot";
+  listed = true;
+  waiting = EVERY_REQUEST;
   queryClient.clear();
 });
 
@@ -246,7 +275,10 @@ test("from a main chat, Take over beside a subthread's request takes that subthr
   run = 6;
   const view = draw();
   const user = userEvent.setup({ document });
-  // The newest request shows first: the one the Bot raised in the subthread it drives.
+  // The main chat's own question leads, with nothing to take over; next, the Bot's work.
+  await view.findByRole("heading", { name: "Which week counts as last week?" });
+  expect(view.queryByRole("button", { name: "Take over" })).toBeNull();
+  await user.click(view.getByRole("button", { name: "Next request" }));
   await view.findByRole("heading", { name: "Include the enterprise tier?" });
   const takeOver = await view.findByRole("button", { name: "Take over" });
 
@@ -256,4 +288,72 @@ test("from a main chat, Take over beside a subthread's request takes that subthr
   expect(asked).toEqual([
     { path: conversationPath(DRIVEN, "/take-over"), body: { expectedRun: 6 } },
   ]);
+});
+
+/*
+ * Staging builds 261 and 262 lost Take over in the main chat's dock: it was decided from the first page
+ * of the main chat's subthreads, which leaves out older work and work handed out since the page was
+ * read. Who drives is read from the subthread the request was raised in, by its id, as the driver
+ * bar and the work item's menu read it.
+ */
+test("Take over shows beside work the main chat's page of subthreads doesn't hold", async () => {
+  run = 6;
+  listed = false;
+  waiting = [request("q-driven", DRIVEN, "Include the enterprise tier?")];
+  const view = draw();
+  const user = userEvent.setup({ document });
+  await view.findByRole("heading", { name: "Include the enterprise tier?" });
+  await user.click(await view.findByRole("button", { name: "Take over" }));
+  await view.findByText(`Opened ${DRIVEN}`);
+  expect(asked).toEqual([
+    { path: conversationPath(DRIVEN, "/take-over"), body: { expectedRun: 6 } },
+  ]);
+});
+
+/*
+ * The design's main dock leads with the work its Bot drives. Staging's main chat showed first a newer
+ * question from a subthread the person drives, with nothing to take over, and the Bot's work, with
+ * Take over, behind it. The person's own questions stay in the dock, after.
+ */
+test("with both kinds waiting, the first card is the Bot's work, with Take over; the person's own follows", async () => {
+  run = 6;
+  waiting = [
+    // Newer, from a subthread the person drives.
+    request("q-mine-newest", MINE, "Which renewal first?"),
+    request("q-driven", DRIVEN, "Include the enterprise tier?"),
+  ];
+  const view = draw();
+  const user = userEvent.setup({ document });
+  await view.findByRole("heading", { name: "Include the enterprise tier?" });
+  await view.findByRole("button", { name: "Take over" });
+  expect(
+    view.queryByRole("heading", { name: "Which renewal first?" }),
+  ).toBeNull();
+  await user.click(view.getByRole("button", { name: "Next request" }));
+  await view.findByRole("heading", { name: "Which renewal first?" });
+  expect(view.queryByRole("button", { name: "Take over" })).toBeNull();
+});
+
+test("beside the main chat's own request, and work the person already drives, there is nothing to take over", async () => {
+  for (const [id, conversation, subject] of [
+    ["q-main", MAIN, "Which week counts as last week?"],
+    ["q-mine", MINE, "Which renewal first?"],
+  ] as const) {
+    waiting = [request(id, conversation, subject)];
+    const view = draw();
+    await view.findByRole("heading", { name: subject });
+    // Once the conversation it was raised in is read, the dock has decided.
+    await waitFor(() =>
+      expect(
+        queryClient.getQueryState(channelQueryOptions(conversation).queryKey)
+          ?.status,
+      ).toBe("success"),
+    );
+    await settleReactWork();
+    await view.findByRole("button", { name: "Later" });
+    expect(view.queryByRole("button", { name: "Take over" })).toBeNull();
+    cleanup();
+    queryClient.clear();
+  }
+  expect(asked).toEqual([]);
 });

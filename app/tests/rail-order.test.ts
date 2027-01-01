@@ -16,6 +16,7 @@ import {
   railSignalLabel,
   shownBots,
   stepRequest,
+  withUnplaced,
 } from "@/lib/sidebar-layout/rail-order";
 
 /*
@@ -195,4 +196,49 @@ test("rail signals: something to answer beats unread; nothing is idle", () => {
   expect(railSignal(0, 0)).toBe("idle");
   expect(railSignalLabel("input")).toBe("Needs your input");
   expect(railSignalLabel("unread")).toBe("Unread messages");
+});
+
+test("a Bot the order doesn't name yet goes where the server puts one nobody placed", () => {
+  const unplaced = (botId: string, pinned = false): BotOrderBot => ({
+    botId,
+    pinned,
+    placed: false,
+  });
+  // Growth pinned and placed, Old pinned and never placed; Sales and the group placed; Dusty never.
+  const read: BotOrder = {
+    entries: [
+      { kind: "bot", bot: bot("a", true) },
+      { kind: "bot", bot: unplaced("old", true) },
+      ...order.entries.slice(1, 3),
+      { kind: "bot", bot: unplaced("dusty") },
+    ],
+  };
+  // Nothing new: the order as read.
+  expect(withUnplaced(read, [{ botId: "b", pinned: false }])).toBe(read);
+  // Two made, newest first, after what the person placed and ahead of Dusty; one assigned, pinned.
+  const drawn = withUnplaced(read, [
+    { botId: "n1", pinned: false, createdAt: "2026-12-31T10:00:00Z" },
+    { botId: "n2", pinned: false, createdAt: "2026-12-31T11:00:00Z" },
+    { botId: "given", pinned: true, createdAt: "2026-12-31T09:00:00Z" },
+  ]);
+  expect(arranged(drawn)).toEqual([
+    "a",
+    "given",
+    "old",
+    "b",
+    "c",
+    "d",
+    "n2",
+    "n1",
+    "dusty",
+  ]);
+  // With every Bot placed: at the end, and at the end of the pinned run.
+  expect(
+    arranged(
+      withUnplaced(order, [
+        { botId: "n1", pinned: false },
+        { botId: "p1", pinned: true },
+      ]),
+    ),
+  ).toEqual(["a", "p1", "b", "c", "d", "e", "f", "n1"]);
 });

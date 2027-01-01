@@ -1139,6 +1139,12 @@ export function ChannelChat({
     };
   });
   const seed = first?.seed ?? null;
+  /**
+   * The person's messages sent from this screen since it opened, each id taken as it is sent (the
+   * compose screen's first message included): the canvas opens only for what answers them. Nothing
+   * kept from an earlier visit, a pending question or a run that seems to go counts.
+   */
+  const sentHere = useRef<Set<string>>(new Set(seed ? [seed.id] : undefined));
 
   /*
    * A CONVERSATION THIS PAGE HAS JUST MADE SENDS ITS FIRST MESSAGE AT ONCE. Its thread is new, so
@@ -3002,19 +3008,8 @@ export function ChannelChat({
       carryingOn ||
       carriedByServer,
   );
-  /*
-   * Whether the Bot is working on a turn now, as of now: the canvas asks it the moment a surface
-   * changes, which CopilotKit reads off the agent before the next render (see `CanvasHost`). A turn
-   * sent from here counts for all of it (`turnsRef`), the gaps between its runs and the read back of a
-   * stream that went quiet included, not only while a run is on the wire.
-   */
-  const liveNow = useCallback(
-    () =>
-      turnsRef.current > 0 ||
-      (agentRef.current.isRunning && !replayingRef.current) ||
-      carriedByServerRef.current,
-    [],
-  );
+  // What the canvas opens for (`CanvasHost`): only what answers a send from this screen.
+  const sentNow = useCallback(() => sentHere.current, []);
   // The last of the server's runs this conversation followed, which says how its carried turn ended.
   const lastCarriedRun = useRef<string | null>(null);
   /*
@@ -3451,6 +3446,7 @@ export function ChannelChat({
       role: "user" as const,
     };
     turnMessageId.current = turnMessage.id;
+    sentHere.current.add(turnMessage.id);
     target.addMessage(turnMessage);
     // The agent draws it from here on (`outgoing`).
     setOutgoing((drawn) => (drawn?.id === turnMessage.id ? null : drawn));
@@ -5306,8 +5302,9 @@ export function ChannelChat({
           {canvas ? (
             <CanvasHost
               agentId={localAgentId}
-              // Opened by a drawing only while a turn goes: a replayed history opens nothing.
-              live={liveNow}
+              // Opened only by a drawing that answers a send from here: history, a join and a
+              // routine's or another person's run open nothing.
+              sent={sentNow}
               messages={transcript}
               onOpen={canvas.open}
               threadId={channel.threadId}
