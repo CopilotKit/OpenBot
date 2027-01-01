@@ -8,6 +8,8 @@ import {
   redirect,
 } from "@tanstack/react-router";
 import type { ReactNode } from "react";
+import { useRedesign } from "@/lib/deployment/queries";
+import { RedesignRoot } from "@/lib/deployment/redesign-root";
 import { LastConversationProvider } from "@/lib/sections";
 import { BotLookProvider } from "../components/agents/bot-look";
 import { AppOpenedReport } from "../components/auth/app-opened";
@@ -72,8 +74,8 @@ import {
 } from "../lib/embed/session";
 import { ReportedErrorComponent } from "../lib/error-reporting";
 import { AppHotkeys } from "../lib/hotkeys/app-hotkeys";
-import { standingInWhileLoadingAgain } from "../lib/load-again";
 import { firstBillingAnswer } from "../lib/licence/billing";
+import { standingInWhileLoadingAgain } from "../lib/load-again";
 import { PickerModeAccountSync } from "../lib/models/picker-mode-account-sync";
 import { onboardingDestination } from "../lib/onboarding/destination";
 import {
@@ -95,7 +97,6 @@ import {
   noteSupportEntry,
   supportSessionMemory,
 } from "../lib/support-access/session-memory";
-import { RedesignRoot } from "@/lib/deployment/redesign-root";
 import { SkinAccountSync } from "../skins/account-sync";
 import { useActiveSkin } from "../skins/registry";
 
@@ -572,10 +573,16 @@ function AuthedApp() {
   );
 }
 
-/** Bots are drawn the way the active skin asks for, on every authed page and in every dialog over one. */
+/**
+ * Bots are drawn the way the active skin asks for, on every authed page and in every dialog over one.
+ * In the new design a Bot is its one orb, in the finish it saved, in every skin: a skin is a variant
+ * of the new design's frame, and a Bot drawn as a face in one place and an orb in the next is two
+ * Bots to the person.
+ */
 function SkinBotLook({ children }: { children: ReactNode }) {
+  const skinLook = useActiveSkin().botLook ?? "face";
   return (
-    <BotLookProvider value={useActiveSkin().botLook ?? "face"}>
+    <BotLookProvider value={useRedesign() ? "orb" : skinLook}>
       {children}
     </BotLookProvider>
   );

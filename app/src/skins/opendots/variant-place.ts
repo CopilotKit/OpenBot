@@ -1,5 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { useRouterState } from "@tanstack/react-router";
+import { useSkinPageTitle } from "@/components/redesign-shell/head-slot";
+import { inSettings } from "@/components/settings-frame/places";
 import { agentListQueryOptions } from "@/lib/agents/queries";
 import { conversationTitle } from "@/lib/channels/label";
 import { type AgentChannel, channelQueryOptions } from "@/lib/channels/queries";
@@ -16,7 +18,9 @@ import { botName, parsePlace } from "./place";
  * bar asks the server nothing the page did not.
  */
 export type DotsPlace = {
-  /** The page's name: a Bot's name on its chats and pages, else the page's. */
+  /** What the page sits under, the breadcrumb's first crumb: Bots for a Bot's place, Settings for a settings page, else none. */
+  trail?: string;
+  /** The page's name: a Bot's name on its chats and pages, else the page's own title. */
   label: string;
   /** The subthread's title, or a Bot page's tab. */
   detail?: string;
@@ -64,8 +68,30 @@ export function useDotsPlace(): DotsPlace {
     botName(agents.data, botId) ??
     (parsed.channelId ? inChat?.name : undefined);
   const path = pathname.replace(/\/+$/, "") || "/";
+  // The page's own title, as the page gives it (head-slot.tsx): the one name a page has.
+  const pageTitle = useSkinPageTitle();
+  const settings = inSettings(pathname);
+  const botPlace = parsed.section === "chat" || parsed.section === "bots";
+  const label =
+    path === "/"
+      ? "Home"
+      : settings || parsed.section === "other"
+        ? (pageTitle ?? (settings ? "Settings" : parsed.label))
+        : typeof parsed.label === "string"
+          ? parsed.label
+          : parsed.label(name);
   return {
-    label: typeof parsed.label === "string" ? parsed.label : parsed.label(name),
+    trail:
+      path === "/"
+        ? undefined
+        : settings
+          ? pageTitle && pageTitle !== "Settings"
+            ? "Settings"
+            : undefined
+          : botPlace
+            ? "Bots"
+            : undefined,
+    label: typeof label === "string" ? label : label(name),
     detail: parsed.detail ?? chatDetail(inChat),
     botId,
     channelId: parsed.channelId,
