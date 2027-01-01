@@ -23,7 +23,7 @@ import {
 import {
   BOT_SETTINGS_PANEL,
   openBotSettings,
-} from "@/components/bot-settings/bot-settings-panel";
+} from "@/components/bot-settings/open-bot-settings";
 import {
   conversationDraftKey,
   readSavedDraft,

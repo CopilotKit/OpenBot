@@ -87,8 +87,8 @@ import {
   loadFailure,
   unavailableSaid,
 } from "@/lib/load-failure";
-import { offersModelControl } from "@/lib/models/connections";
-import { usePickedBotModel, usePickerCatalogue } from "@/lib/models/run-model";
+import { useBoxModelControl } from "@/lib/models/model-control";
+import { usePickedBotModel } from "@/lib/models/run-model";
 import { newId } from "@/lib/new-id";
 import {
   type FirstTaskRun,
@@ -97,7 +97,6 @@ import {
 } from "@/lib/onboarding/first-task";
 import { takeInvitationLink } from "@/lib/organizations/invitation-link";
 import { useAnyBotSkillCommands } from "@/lib/plugins/skill-commands";
-import { useRedesignDrawn } from "@/lib/redesign-drawn";
 import { loadFirstScreen } from "@/lib/route-data";
 import { cn } from "@/lib/utils";
 
@@ -389,7 +388,11 @@ function RouteComponent() {
    * the catalogue's default, or on the Bot's own when the box already names one, and is saved with the conversation the Bot answers in, before the first
    * message runs, as `/channel/new` saves it.
    */
-  const models = usePickerCatalogue({ botId: addressed?.id });
+  // The one rule every box shares (`useBoxModelControl`); a Bot not named yet takes the pick.
+  const modelControl = useBoxModelControl(addressed ?? null, {
+    botId: addressed?.id,
+  });
+  const models = modelControl.models;
   const draftModel = usePickedBotModel(
     models.data,
     agents,
@@ -403,11 +406,7 @@ function RouteComponent() {
    * `@container (max-width:588px)`). Their buttons stay in the box, unseen, for their menus to open
    * from (message-box.css `home-pickers`).
    */
-  const redesignDrawn = useRedesignDrawn();
-  // The picker's own rule (`offersModelControl`): in the new design, Auto where one model is all there is.
-  const modelOffered =
-    addressed?.runsOnOpenBotModel !== false &&
-    offersModelControl(models.data, redesignDrawn);
+  const modelOffered = modelControl.control !== null;
   const narrowRows: ComposerMenuRow[] = narrowBox.rows({
     model: modelOffered,
     approvals: Boolean(skipApprovals.picker),
@@ -819,12 +818,9 @@ function RouteComponent() {
                   // Unseen on a narrow Home, where the message options open them (`narrowRows`).
                   <BoxPickers box={narrowBox}>
                     <ModelPicker
-                      // A Bot connected from outside OpenBot picks its own model: nothing to pick here.
-                      catalogue={
-                        addressed?.runsOnOpenBotModel === false
-                          ? undefined
-                          : models.data
-                      }
+                      // None for a Bot on a model of its own; Auto alone for one that hands work out.
+                      autoOnly={modelControl.autoOnly}
+                      catalogue={modelControl.catalogue}
                       defaultModel={draftModel.defaultModel}
                       defaultPick={draftModel.defaultPick}
                       disabled={!fallback}

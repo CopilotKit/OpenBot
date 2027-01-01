@@ -1,6 +1,7 @@
 import { localStore } from "@openbot/shared/browser-storage";
 import type { ModelPickerChoice } from "@openbot/shared/user-preferences";
 import { useCallback, useSyncExternalStore } from "react";
+import { useRedesignDrawn } from "@/lib/redesign-drawn";
 
 /**
  * How the model picker offers models.
@@ -12,7 +13,8 @@ import { useCallback, useSyncExternalStore } from "react";
  *   - `simplified`: a slider of five sizes, Extra small to Extra large, on one provider
  *     (lib/models/sizes.ts).
  *
- * Simplified unless the person chose otherwise. Turning Auto off goes back to the way last used.
+ * Unless the person chose otherwise: Auto in the new design, Simplified in today's
+ * (`defaultPickerMode`). Turning Auto off goes back to the way last used, Simplified where none was.
  *
  * WHERE IT IS KEPT. On the person's account, so it follows them to every device and outlives
  * whatever a browser or a webview forgets (`PickerModeAccountSync`, which saves each choice made
@@ -34,6 +36,16 @@ export function readPickerMode(stored: string | null): PickerMode {
   return stored === "auto" || stored === "all" ? stored : "simplified";
 }
 
+/**
+ * The mode for a person who never chose one: Auto in the new design, where the picker starts on
+ * OpenBot's pick (the prototype's `preferences()`, whose `mode` is Auto unless the Bot has a model
+ * of its own), Simplified in today's. A default, not a choice: it is never kept, here or on the
+ * account, so a person who chose keeps their choice in either design.
+ */
+export function defaultPickerMode(redesignDrawn: boolean): PickerMode {
+  return redesignDrawn ? "auto" : "simplified";
+}
+
 const listeners = new Set<() => void>();
 /** Told of each choice the person makes here, and only those: not one drawn from the account. */
 const choiceListeners = new Set<(choice: ModelPickerChoice) => void>();
@@ -41,13 +53,17 @@ const choiceListeners = new Set<(choice: ModelPickerChoice) => void>();
 let chosen: PickerMode | null = null;
 let chosenManual: ManualMode | null = null;
 
-function stored(): PickerMode {
+/**
+ * The mode this browser holds, or null where it holds none: nothing chosen, or storage that refuses
+ * (a private window, blocked site data). Null reads as the default (`defaultPickerMode`).
+ */
+function stored(): PickerMode | null {
   if (chosen) return chosen;
   try {
-    return readPickerMode(localStore().getItem(PICKER_MODE_STORAGE_KEY));
+    const value = localStore().getItem(PICKER_MODE_STORAGE_KEY);
+    return value === null ? null : readPickerMode(value);
   } catch {
-    // Storage refused (a private window, blocked site data): the default, every time.
-    return "simplified";
+    return null;
   }
 }
 
@@ -69,13 +85,8 @@ export function lastManualMode(): ManualMode {
  * that refuses to say. A default is not a choice, so it is never put on the account as one.
  */
 export function storedPickerChoice(): ModelPickerChoice | null {
-  if (chosen) return { mode: chosen, manualMode: lastManualMode() };
-  try {
-    if (localStore().getItem(PICKER_MODE_STORAGE_KEY) === null) return null;
-  } catch {
-    return null;
-  }
-  return { mode: stored(), manualMode: lastManualMode() };
+  const mode = stored();
+  return mode === null ? null : { mode, manualMode: lastManualMode() };
 }
 
 /** Keep `mode` (and, with Auto off, it as the way last used), and redraw every picker. */
@@ -115,14 +126,14 @@ function subscribe(listener: () => void) {
 
 /**
  * The picker's mode, and a way to change it that every picker on the page sees at once: the home
- * page's, a conversation's and a Bot's default model all switch together.
+ * page's, a conversation's and a Bot's default model all switch together. With nothing chosen, the
+ * design's default (`defaultPickerMode`), which follows the design as it is drawn.
  */
 export function usePickerMode(): [PickerMode, (mode: PickerMode) => void] {
-  const mode = useSyncExternalStore<PickerMode>(
-    subscribe,
-    stored,
-    () => "simplified",
-  );
+  const redesignDrawn = useRedesignDrawn();
+  const mode =
+    useSyncExternalStore<PickerMode | null>(subscribe, stored, () => null) ??
+    defaultPickerMode(redesignDrawn);
   const change = useCallback((next: PickerMode) => {
     const manualMode = next === "auto" ? lastManualMode() : next;
     remember(next, manualMode);
