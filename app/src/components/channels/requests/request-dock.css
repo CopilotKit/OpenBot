@@ -664,6 +664,17 @@
   min-width: 0;
 }
 
+.request-dock .rd-earlier {
+  max-height: min(4.5em, 16dvh);
+  overflow: auto;
+  overflow-wrap: anywhere;
+  font-size: 13px;
+}
+
+.request-dock .rd-earlier + .rd-orphan {
+  margin-top: 0;
+}
+
 .request-dock .rd-receipt svg {
   width: 16px;
   height: 16px;

@@ -643,6 +643,9 @@ describe.skipIf(!asked)("the decision dock", () => {
       await page.keyboard.press("Enter");
       await expectSettled(() => api.answers.length).toBe(1);
       await dock(page).getByRole("button", { name: "Copy reply" }).waitFor();
+      await expectSettled(() =>
+        page.getByRole("button", { name: "Try again", exact: true }).count(),
+      ).toBe(0);
       // Sending is off: the words stay only to copy.
       await expectSettled(() =>
         page.locator('[data-slot="composer-send"]').isDisabled(),
@@ -653,67 +656,125 @@ describe.skipIf(!asked)("the decision dock", () => {
       expect(server.scene().runs).toEqual([]);
     }, 120_000);
 
-    for (const outcome of ["answered", "closed elsewhere"]) {
-      test(`a late answer (${outcome}) leaves the next reply with its own words in ${engine}`, async () => {
-        api.requests = [
-          request({ id: "venue", subject: "Which venue?" }),
-          request({ id: "date", subject: "Which date?" }),
-        ];
-        const page = await open(engine, LAPTOP, "dark");
-        await docked(page);
-        const gate = Promise.withResolvers<void>();
-        api.holdAnswer = { id: "date", until: gate.promise };
-        if (outcome === "closed elsewhere") api.closedElsewhere = "date";
-        const write = dock(page).getByRole("button", { name: "Write a reply" });
-        try {
-          await write.click();
-          await replying(page).click();
-          await page.keyboard.insertText("Friday");
-          await page.keyboard.press("Enter");
-          await expectSettled(() => api.answers[0]?.id).toBe("date");
-          await dock(page)
-            .getByRole("button", { name: /show all requests/ })
-            .click();
-          await dock(page).locator('[data-select-request="venue"]').click();
-          await write.click();
-          await replying(page).click();
-          await page.keyboard.insertText("Civic Hall");
-          await expectSettled(() => replying(page).innerText()).toBe(
-            "Civic Hall",
+    for (const phone of [false, true])
+      for (const outcome of ["answered", "closed elsewhere"]) {
+        test(`a late answer (${outcome}) leaves the next reply with its own words in ${engine}, ${phone ? "phone" : "desktop"}`, async () => {
+          api.requests = [
+            request({ id: "venue", subject: "Which venue?" }),
+            request({ id: "date", subject: "Which date?" }),
+          ];
+          const page = await open(
+            engine,
+            phone ? PHONE : LAPTOP,
+            "dark",
+            phone,
           );
-          // The first answer causes the list to be read again. Wait for that acknowledgement
-          // before looking at the editor and trying the second answer.
-          const refreshed = page.waitForResponse(
-            (r) => new URL(r.url()).pathname === REQUESTS,
-          );
-          gate.resolve();
-          await refreshed;
-          await dock(page)
-            .getByRole("button", { name: /show all requests/ })
-            .waitFor({ state: "detached" });
-          await shoot(
-            page,
-            shots,
-            `dock-late-${engine}-${outcome.split(" ")[0]}`,
-          );
-          await expectSettled(() =>
-            page
-              .locator(
-                '[contenteditable="true"][aria-label="Reply to Which venue?"]',
-              )
-              .allTextContents(),
-          ).toEqual(["Civic Hall"]);
-          await page.keyboard.press("Enter");
-          await expectSettled(() => api.answers[1]?.id).toBe("venue");
-          expect(api.answers[1]?.body).toEqual({
-            version: 1,
-            response: "Civic Hall",
+          const send = () =>
+            phone
+              ? page.locator('[data-slot="composer-send"]').tap()
+              : page.keyboard.press("Enter");
+          await docked(page);
+          const gate = Promise.withResolvers<void>();
+          api.holdAnswer = { id: "date", until: gate.promise };
+          if (outcome === "closed elsewhere") api.closedElsewhere = "date";
+          const write = dock(page).getByRole("button", {
+            name: "Write a reply",
           });
-        } finally {
-          gate.resolve();
-        }
-      }, 120_000);
-    }
+          try {
+            await write.click();
+            await replying(page).click();
+            await page.keyboard.insertText("Friday");
+            await send();
+            await expectSettled(() => api.answers[0]?.id).toBe("date");
+            await dock(page)
+              .getByRole("button", { name: /show all requests/ })
+              .click();
+            await dock(page).locator('[data-select-request="venue"]').click();
+            await write.click();
+            await replying(page).click();
+            await page.keyboard.insertText("Civic Hall");
+            await expectSettled(() => replying(page).innerText()).toBe(
+              "Civic Hall",
+            );
+            // The first answer causes the list to be read again. Wait for that acknowledgement
+            // before looking at the editor and trying the second answer.
+            const refreshed = page.waitForResponse(
+              (r) => new URL(r.url()).pathname === REQUESTS,
+            );
+            gate.resolve();
+            await refreshed;
+            await dock(page)
+              .getByRole("button", { name: /show all requests/ })
+              .waitFor({ state: "detached" });
+            if (outcome === "closed elsewhere") {
+              await page.getByRole("button", { name: "Copy reply" }).waitFor();
+              await dock(page)
+                .getByRole("alert")
+                .filter({ hasText: "Which date?" })
+                .waitFor();
+            }
+            await shoot(
+              page,
+              shots,
+              `dock-late-${engine}-${outcome.split(" ")[0]}${phone ? "-phone" : ""}`,
+            );
+            await expectSettled(() =>
+              page
+                .locator(
+                  '[contenteditable="true"][aria-label="Reply to Which venue?"]',
+                )
+                .allTextContents(),
+            ).toEqual(["Civic Hall"]);
+            // Trying the earlier send again must not submit the new answer or put it in chat.
+            await expectSettled(() =>
+              page
+                .getByRole("button", { name: "Try again", exact: true })
+                .count(),
+            ).toBe(0);
+            expect(api.answers).toHaveLength(1);
+            // A notice about the old question cannot cover the current Send button.
+            expect(
+              await page
+                .locator('[data-slot="composer-send"]')
+                .evaluate((button) => {
+                  const { left, top, width, height } =
+                    button.getBoundingClientRect();
+                  return button.contains(
+                    document.elementFromPoint(
+                      left + width / 2,
+                      top + height / 2,
+                    ),
+                  );
+                }),
+            ).toBe(true);
+            if (outcome === "closed elsewhere" && engine === "chromium") {
+              await page
+                .context()
+                .grantPermissions(["clipboard-read", "clipboard-write"], {
+                  origin: server.origin,
+                });
+              await page.getByRole("button", { name: "Copy reply" }).click();
+              await expectSettled(() =>
+                page.evaluate(() => navigator.clipboard.readText()),
+              ).toBe("Friday");
+              await dock(page).getByRole("button", { name: "Discard" }).click();
+              await expectSettled(() =>
+                replying(page).evaluate(
+                  (box) => box === document.activeElement,
+                ),
+              ).toBe(true);
+            }
+            await send();
+            await expectSettled(() => api.answers[1]?.id).toBe("venue");
+            expect(api.answers[1]?.body).toEqual({
+              version: 1,
+              response: "Civic Hall",
+            });
+          } finally {
+            gate.resolve();
+          }
+        }, 120_000);
+      }
 
     test(`stays put while the conversation scrolls, and keeps its place across a reload, in ${engine}`, async () => {
       api.requests = [

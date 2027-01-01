@@ -6188,6 +6188,9 @@ export function ChannelChat({
                   addsUnder = null;
                   await say(draft.text, draft.attachments);
                 } catch (error) {
+                  // The dock explains a failed answer. Restore its words without offering
+                  // Try again on the conversation or on the next request.
+                  if (dockReply?.answersHere) throw error;
                   // Every step of a send that fails says so, once (`sayUnsaid`), and the words go back
                   // in the box (composer.tsx), for Try again. The Bots it was for: the ones it tagged
                   // to add, else this conversation's.

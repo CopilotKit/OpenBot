@@ -81,6 +81,15 @@ import { RequestReceipt } from "./request-receipt";
 /** The most receipts the dock holds at once: the newest, so a stop that closes many can't fill it. */
 const RECEIPTS_SHOWN = 3;
 
+/** Keep a failed earlier reply available to copy, apart from whatever is being written now. */
+type EarlierReply = {
+  list: string;
+  visit: AbortSignal;
+  subject: string;
+  text: string;
+  reason: string;
+};
+
 /** How long after the phone's keyboard goes down the dock opens again, so it doesn't jump mid-gesture. */
 export const KEYBOARD_SETTLE_MS = 140;
 
@@ -169,6 +178,8 @@ export type RequestReply = {
   describedBy: string;
   /** False once the request was answered elsewhere or changed: the words can be copied, not sent. */
   sendable: boolean;
+  /** The request shows its own answer errors. It cannot be retried as a chat message. */
+  answersHere?: boolean;
   send: (text: string) => Promise<void>;
 };
 
@@ -317,6 +328,10 @@ export function useRequestDock(options: RequestDockOptions): RequestDock {
    * Compared list to list of the same conversation only, so opening another one closes nothing.
    */
   const listKey = `${options.botId ?? ""}\u0000${options.allWork ? "" : conversationId}`;
+  const [earlierReplies, setEarlierReplies] = useState<EarlierReply[]>([]);
+  const earlier = earlierReplies.find(
+    (one) => one.list === listKey && !one.visit.aborted,
+  );
   const [closedIds, setClosedIds] = useState<string[]>([]);
   const before = useRef<{
     key: string;
@@ -327,7 +342,10 @@ export function useRequestDock(options: RequestDockOptions): RequestDock {
     const previous = before.current;
     before.current = { key: listKey, byId };
     if (previous?.key !== listKey) {
-      if (previous) setClosedIds([]);
+      if (previous) {
+        setClosedIds([]);
+        setEarlierReplies([]);
+      }
       return;
     }
     const gone = [...previous.byId.values()].flatMap((request) =>
@@ -514,7 +532,12 @@ export function useRequestDock(options: RequestDockOptions): RequestDock {
   const focusShown = () => {
     const dock = dockRef.current;
     if (!dock) return;
-    if (state.view === "focus" && state.selectedId) {
+    if (state.view === "reply") {
+      dock
+        .closest('[data-slot="composer-column"]')
+        ?.querySelector<HTMLElement>('[contenteditable="true"]')
+        ?.focus({ preventScroll: true });
+    } else if (state.view === "focus" && state.selectedId) {
       dock
         .querySelector<HTMLElement>(
           `#request-title-${CSS.escape(state.selectedId)}`,
@@ -591,7 +614,10 @@ export function useRequestDock(options: RequestDockOptions): RequestDock {
     "requests",
     on &&
       options.active &&
-      (state.order.length > 0 || orphan !== null || loadFailed),
+      (state.order.length > 0 ||
+        orphan !== null ||
+        earlier !== undefined ||
+        loadFailed),
     () => {
       focusShown();
       // A reply being written has none of those: its first control, then.
@@ -698,6 +724,7 @@ export function useRequestDock(options: RequestDockOptions): RequestDock {
     });
 
   const openReply = (request: BotRequest) => {
+    answer.reset();
     setOrphan(null);
     replyRef.current = {
       id: request.id,
@@ -761,6 +788,8 @@ export function useRequestDock(options: RequestDockOptions): RequestDock {
             label: `Reply to ${replying.subject}`,
             describedBy: "request-reply-context",
             sendable: true,
+            answersHere:
+              replying.answeredIn === "here" && replying.kind === "question",
             send: async (text: string) => {
               const owner = replyRef.current;
               if (
@@ -795,8 +824,26 @@ export function useRequestDock(options: RequestDockOptions): RequestDock {
                 replyRef.current = null;
                 dispatch({ type: "closeReply" });
               } catch (error) {
+                if (visit.aborted) return;
                 const conflict = conflictOf(error);
-                if (conflict && !visit.aborted && replyRef.current === owner)
+                if (replyRef.current !== owner) {
+                  setEarlierReplies((current) => [
+                    ...current,
+                    {
+                      list: listKey,
+                      visit,
+                      subject: replying.subject,
+                      text,
+                      reason: conflict
+                        ? conflict.code === "REQUEST_CHANGED"
+                          ? "The Bot changed this request."
+                          : "This request is closed."
+                        : "Check the request before trying again.",
+                    },
+                  ]);
+                  return;
+                }
+                if (conflict)
                   setOrphan({
                     request: conflict.request ?? replying,
                     draftKey: replyDraftKey(
@@ -869,6 +916,7 @@ export function useRequestDock(options: RequestDockOptions): RequestDock {
     !options.active ||
     (state.order.length === 0 &&
       !orphan &&
+      !earlier &&
       receipts.length === 0 &&
       !loadFailed)
   )
@@ -1278,6 +1326,44 @@ export function useRequestDock(options: RequestDockOptions): RequestDock {
         ref={dockRef}
       >
         {loadProblem}
+        {earlier ? (
+          <div className="rd-receipts">
+            <div className="rd-receipts-list">
+              <p role="alert" className="rd-earlier">
+                Your reply to “<bdi>{earlier.subject}</bdi>” wasn't sent.{" "}
+                {earlier.reason}
+              </p>
+              <div className="rd-orphan">
+                <button
+                  type="button"
+                  onClick={async () => {
+                    if (earlier.visit.aborted) return;
+                    try {
+                      await navigator.clipboard.writeText(earlier.text);
+                      if (!earlier.visit.aborted) setNews("Reply copied.");
+                    } catch {
+                      if (!earlier.visit.aborted)
+                        setNews("Couldn't copy your reply.");
+                    }
+                  }}
+                >
+                  Copy reply
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setEarlierReplies((current) =>
+                      current.filter((one) => one !== earlier),
+                    );
+                    focusNext.current = true;
+                  }}
+                >
+                  Discard
+                </button>
+              </div>
+            </div>
+          </div>
+        ) : null}
         {!writing && receipts.length > 0 ? (
           // What closed somewhere else while it waited here: how it closed, until put away.
           <div className="rd-receipts" data-slot="request-receipts">
