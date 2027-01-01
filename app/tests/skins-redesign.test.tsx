@@ -1020,6 +1020,24 @@ describe.skipIf(!asked)("skins in the new design", () => {
           await expectSettled(() =>
             appearance.getByRole("button", { pressed: true }).count(),
           ).toBe(1);
+          if (id === SKIN_IDS[0]) {
+            const link = page.locator(".settings-nav-item[href]").first();
+            await link.hover();
+            await expectSettled(() =>
+              link.evaluate((el) => {
+                const { x, y, width, height } = el.getBoundingClientRect();
+                const target = document.elementFromPoint(
+                  x + width / 2,
+                  y + height / 2,
+                );
+                return (
+                  target &&
+                  el.contains(target) &&
+                  getComputedStyle(target).cursor
+                );
+              }),
+            ).toBe("pointer");
+          }
           for (const name of [
             "Skin",
             "Conversation list",

@@ -76,6 +76,7 @@
 @layer base {
   :root[data-redesign]
     :where(
+      a[href],
       button,
       summary,
       select,
