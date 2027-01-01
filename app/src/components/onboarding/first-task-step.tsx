@@ -37,6 +37,7 @@ import {
   WHO_SCALE,
 } from "@/lib/onboarding/first-task-move";
 import { asValue, trackOnboarding } from "@/lib/onboarding/telemetry";
+import { stopIfNeedsCard } from "@/lib/plan/queries";
 import { connectionsQueryOptions } from "@/lib/plugins/queries";
 import { CONVERSATIONS } from "@/lib/sections";
 import { cn } from "@/lib/utils";
@@ -276,7 +277,8 @@ export function FirstTaskStep({ finish }: StepProps) {
   const [error, setError] = React.useState<Failure | null>(null);
   const go = (text: string, typed: boolean) => {
     const words = text.trim();
-    if (going.current || words === "") return;
+    // Home runs it as it opens: the press is where the card is checked, as the message box does.
+    if (going.current || words === "" || stopIfNeedsCard()) return;
     going.current = true;
     setBusy(true);
     setError(null);

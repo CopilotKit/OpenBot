@@ -28,7 +28,7 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
-import { forgetFirstLooks } from "@/components/chief-of-staff/sees-more";
+import { forgetWorkOnOpen } from "@/lib/plan/work-on-open";
 import { forgetFollowedLooks } from "@/components/proactivity/look-answer";
 import { Toaster } from "@/components/ui/toast";
 import type { ProactivityLook } from "@/lib/api/generated/model";
@@ -286,7 +286,7 @@ beforeAll(() => {
 });
 beforeEach(() => {
   // A first look another file's test started is not this page load's.
-  forgetFirstLooks();
+  forgetWorkOnOpen();
   globalThis.fetch = serve;
   server.lastRun = null;
   server.hasLooked = false;

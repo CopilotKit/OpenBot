@@ -127,6 +127,7 @@ const rowsOffTheColumn = (page: Page) =>
 const WHOLE = new Set([
   "tasks",
   "tasks-empty",
+  "tasks-never-looked-empty",
   "tasks-lost-bot",
   "made",
   "made-empty",
@@ -198,6 +199,20 @@ const SCREENS: Record<string, Screen> = {
   "tasks-empty": {
     ready: "Nothing needs you",
     check: tasksHeader,
+  },
+  // Opened by a notification's link for one that never looked: no look starts, so none is shown as
+  // under way, and Look now is there, in the header and in the empty list.
+  "tasks-never-looked-empty": {
+    ready: "It hasn't looked yet.",
+    check: async (page) => {
+      await tasksHeader(page);
+      await expectSettled(() =>
+        page.locator('[data-empty="first-look"]').count(),
+      ).toBe(0);
+      await expectSettled(() =>
+        page.getByRole("button", { name: "Look now", exact: true }).count(),
+      ).toBe(2);
+    },
   },
   // A Bot the person lost: which Bot, how many items, why and who to ask, above the list.
   "tasks-lost-bot": {

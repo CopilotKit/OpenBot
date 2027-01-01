@@ -731,6 +731,9 @@ pub struct ToConfirm {
     /// not known, or every one came.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub skills_left_out: Option<crate::move_waiting::SkillsLeftOut>,
+    /// Of those Skills, the ones the new OpenBot didn't take: a line for each, with why.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub skills_not_taken: Vec<String>,
     /// The person may have the earlier OpenBot removed with those Skills (`Waiting::skills_choice`).
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub skills_choice: bool,
@@ -875,29 +878,33 @@ impl NotMatching {
     */
     pub fn said(&self) -> String {
         let word = self.word(true);
-        let name = self.name.as_deref().map(|name| {
-            crate::move_earlier::shown(&name.replace(['\n', '\t'], " "), NAME_CHARS)
-                .trim()
-                .to_owned()
-        });
-        match name.filter(|name| !name.is_empty()) {
+        match self.name.as_deref().and_then(name_shown) {
             Some(name) => format!("{word} “{name}”"),
             None => word,
         }
     }
 }
 
-/// The items for the screen: at most `MOST_NAMED`, then how many more.
-fn items_shown(items: &[NotMatching]) -> String {
-    let mut said: Vec<String> = items
-        .iter()
+/// A name for the screen, without control or direction characters, cut to `NAME_CHARS`. None when
+/// nothing of it is left to show.
+pub(crate) fn name_shown(name: &str) -> Option<String> {
+    let shown = crate::move_earlier::shown(&name.replace(['\n', '\t'], " "), NAME_CHARS);
+    let shown = shown.trim();
+    (!shown.is_empty()).then(|| shown.to_owned())
+}
+
+/// Names for the screen: at most `MOST_NAMED`, then how many more.
+pub(crate) fn names_shown(names: impl ExactSizeIterator<Item = String>) -> Vec<String> {
+    let more = names.len().saturating_sub(MOST_NAMED);
+    names
         .take(MOST_NAMED)
-        .map(NotMatching::said)
-        .collect();
-    if items.len() > MOST_NAMED {
-        said.push(format!("and {} more", items.len() - MOST_NAMED));
-    }
-    said.join(", ")
+        .chain((more > 0).then(|| format!("and {more} more")))
+        .collect()
+}
+
+/// The items for the screen (`names_shown`).
+fn items_shown(items: &[NotMatching]) -> String {
+    names_shown(items.iter().map(NotMatching::said)).join(", ")
 }
 
 /// The items for the log: how many of each kind, never a name (`2 memories, 1 file`).
@@ -1197,6 +1204,9 @@ pub trait Here {
     ) -> Option<crate::move_waiting::SkillsLeftOut> {
         None
     }
+    /// The check didn't show everything here, and the move ends on it: what of the learned Skills isn't
+    /// here is kept for the window (`scv1_learning::not_here`). Nothing by default.
+    fn check_short(&mut self, _verification: &Verification) {}
     /// The move came to an end, whatever it came to: what the look before the removal started is
     /// turned off again, unless the removal took it. Nothing by default.
     fn look_ended(&mut self) {}
@@ -2001,6 +2011,7 @@ fn moved_once_checked(
         )
     });
     if let Some(short) = short {
+        here.check_short(&verification);
         // Where what was kept aside is, or why it couldn't be, as one more line.
         let with_aside = |short: String| match &aside_said {
             Some(said) => format!("{short}\n{said}"),
@@ -2188,6 +2199,7 @@ fn moved_once_checked(
             }
         }
         if let Some(short) = short {
+            here.check_short(&confirmed);
             let shown = short_shown(&export.counts, &confirmed)
                 .filter(|shown| *shown != short)
                 .map(|shown| format!("the check asked as confirmed: {shown}"));
@@ -2390,6 +2402,9 @@ fn skills_before_check(here: &mut dyn Here) -> (Option<crate::move_waiting::Skil
         "renamed": [], "leftOutNames": [], "leftOutOthers": 0
     });
     let not_read = here.skills_left_out(&answer(all_brought));
+    if not_read.as_ref().is_none_or(|skills| !skills.is_empty()) {
+        log::info!("[move] learned Skills the move didn't read: {not_read:?}");
+    }
     let sent = here
         .skills_left_out(&answer(serde_json::Value::Null))
         .is_none();
@@ -2591,6 +2606,13 @@ fn short(
                 short.push(format!("{}: {there} of {}", kind.kind, kind.expected));
             }
         }
+    }
+    // A match that leaves learned Skills out without a clear reason isn't one.
+    let unexplained = crate::scv1_learning::unexplained(verification);
+    if verification.matches && unexplained > 0 {
+        short.push(format!(
+            "learned Skills left out without a clear reason: {unexplained}"
+        ));
     }
     for count in exported.iter().filter(|count| count.count > 0) {
         let there = verification
