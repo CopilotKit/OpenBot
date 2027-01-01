@@ -39,6 +39,9 @@
  *   same rows first, presets, AWS Regions, names and marks as the web app and OpenBot Desktop.
  * - app-note.ts: shared/app-note.ts, word for word, so a message OpenBot made for a Bot's model is never drawn
  *   on the phone as the person's own, as the web app never draws it.
+ * - person-answer.ts: shared/person-answer.ts, word for word, so a person's answer to a Bot's question shows on the
+ *   phone as in the web app: only their words, never the question it quotes or the line naming a file, which are
+ *   for the Bot. The phone drew the quoted question on every answer (1 Jan 2027).
  * - approval-choices.ts: shared/approval-choices.ts, word for word, so an approval's answers on the phone name
  *   how far each reaches in the web app's words ("Always allow for this Bot").
  * - approval-outcomes.ts: shared/approval-outcomes.ts, word for word, so a step the person declined, or one
@@ -125,6 +128,7 @@ const TOOL_NAME_HEADER = `/**
 export const COPIED = [
   "account-places.ts",
   "app-note.ts",
+  "person-answer.ts",
   "ai-providers.ts",
   "ai-provider-brands.ts",
   "approval-choices.ts",
