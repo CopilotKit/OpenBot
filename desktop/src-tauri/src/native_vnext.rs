@@ -237,12 +237,15 @@ impl NativeHost {
         &self.policy
     }
 
+    /// This build runs under the identifier OpenBot had before, whose update installs it in place, or
+    /// under its provider's own, as a development build does.
     pub(super) fn check_bundle_id(&self, identifier: &str) -> Result<(), Problem> {
-        if identifier
-            != format!(
-                "ai.copilotkit.openbot.desktop.native.{}",
-                self.provider.directory()
-            )
+        if identifier != openbot_desktop_lib::regular_leftovers::REGULAR_IDENTIFIER
+            && identifier
+                != format!(
+                    "ai.copilotkit.openbot.desktop.native.{}",
+                    self.provider.directory()
+                )
         {
             return Err(invalid_package(
                 "The application identity does not match the native provider.",

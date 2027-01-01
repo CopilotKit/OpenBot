@@ -8,6 +8,10 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
 
 ## Unreleased
 
+**OpenBot Desktop.**
+
+- **Changed: OpenBot Self-Contained takes over the OpenBot Desktop it updates.** It uses the same settings: connected to OpenBot Cloud or to a company's OpenBot, you stay connected and signed in, and nothing is set up or downloaded on your computer. An OpenBot on your computer is found in the folder you chose for it, also after a move that failed.
+
 ## 1.4.5
 
 **Before upgrading.**
