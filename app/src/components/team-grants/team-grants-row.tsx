@@ -445,7 +445,9 @@ function ConfirmTeamsOff({
     <>
       <DialogHeader>
         <DialogTitle>
-          {first ? `Give ${title} to ${someTeams}?` : `Take ${title} off ${someTeams}?`}
+          {first
+            ? `Give ${title} to ${someTeams}?`
+            : `Take ${title} off ${someTeams}?`}
         </DialogTitle>
         <DialogDescription>
           {first
