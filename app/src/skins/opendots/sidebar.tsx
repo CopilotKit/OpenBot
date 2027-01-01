@@ -48,6 +48,7 @@ import {
 import { currentUserQueryOptions } from "@/lib/auth/queries";
 import { useSignOutOffered } from "@/lib/auth/sign-out-offered";
 import { orderBots } from "@/lib/bots/order";
+import { mayDeleteConversation } from "@/lib/channels/delete";
 import { opensAsGroup } from "@/lib/channels/kind";
 import { conversationTitle, untitledLine } from "@/lib/channels/label";
 import { mayMoveConversation } from "@/lib/channels/move";
@@ -337,8 +338,10 @@ function ThreadRow({
     botCount: channel.agentIds.length,
     startedByYou: channel.canRename,
     task: channel.task,
+    main: channel.main,
   });
   const botId = channel.agentIds[0];
+  const deletable = mayDeleteConversation(channel);
   const [pinProblem, setPinProblem] = useState<Failure | null>(null);
   const unread = isUnread(channel, open ? channel.id : undefined);
   const title = channel.summary || untitledLine(channel) || channel.name;
@@ -401,13 +404,15 @@ function ThreadRow({
               Move to…
             </ContextMenuItem>
           ) : null}
-          <ContextMenuItem
-            onClick={() => setConfirming(true)}
-            variant="destructive"
-          >
-            <IconTrash />
-            Delete conversation…
-          </ContextMenuItem>
+          {deletable ? (
+            <ContextMenuItem
+              onClick={() => setConfirming(true)}
+              variant="destructive"
+            >
+              <IconTrash />
+              Delete conversation…
+            </ContextMenuItem>
+          ) : null}
         </ContextMenuContent>
       </ContextMenu>
       {pinProblem ? (
@@ -424,13 +429,15 @@ function ThreadRow({
           open={moving}
         />
       ) : null}
-      <DeleteConversationDialog
-        channelId={channel.id}
-        leave={open ? () => navigate({ to: "/" }) : undefined}
-        onOpenChange={setConfirming}
-        open={confirming}
-        title={conversationTitle(channel)}
-      />
+      {deletable ? (
+        <DeleteConversationDialog
+          channelId={channel.id}
+          leave={open ? () => navigate({ to: "/" }) : undefined}
+          onOpenChange={setConfirming}
+          open={confirming}
+          title={conversationTitle(channel)}
+        />
+      ) : null}
     </>
   );
 }

@@ -16,4 +16,8 @@ export interface ComputerStatus {
   recoverable?: boolean;
   /** Whether it is in use now, and by what. Absent from a server that doesn't say. */
   activity?: ComputerActivity;
+  /** Whether the caller may pause the Bot's use of this computer (pauseComputer): true on their own computer, false on an isolated Bot's, which everyone who uses the Bot shares. Absent from a server that can't pause computers. */
+  pausable?: boolean;
+  /** True while the caller has paused the Bot's use of this computer: nothing starts, wakes or acts on it for them until resumeComputer. Absent from a server that can't pause computers. */
+  paused?: boolean;
 }

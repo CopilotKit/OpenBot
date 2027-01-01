@@ -1,11 +1,10 @@
 import { Redirect } from "expo-router";
-import { Alert, Linking, View } from "react-native";
+import { Alert, View } from "react-native";
 import { accessQueries, revokeApiKey } from "../src/account-access/api";
 import {
   apiKeyDescription,
   keyName,
   WEB_PATHS,
-  webPage,
 } from "../src/account-access/model";
 import {
   AccessRow,
@@ -13,12 +12,13 @@ import {
   BrowserHandoff,
 } from "../src/account-access/rows";
 import type { ApiKey } from "../src/api/generated/model";
-import { authClient, serverUrl } from "../src/auth";
+import { authClient } from "../src/auth";
 import { EmptyState, Notice, ScrollScreen, Text } from "../src/components";
 import { IconExternalLink, IconKey, IconPlus } from "../src/icons";
 import { useAction } from "../src/use-action";
 import { useFocusRefresh } from "../src/use-focus-refresh";
 import { useLoad } from "../src/use-load";
+import { useOpenWebPage } from "../src/use-web-page";
 
 /**
  * API keys, opened from Account access: the keys the person made for their own scripts and programs, as the web app's
@@ -34,6 +34,7 @@ export default function ApiKeys() {
   const { data: session, isPending } = authClient.useSession();
   const apiKeys = useLoad(accessQueries.apiKeys(), Boolean(session));
   const action = useAction();
+  const openWebPage = useOpenWebPage();
   // A key made in the browser this screen opened: listed on coming back.
   useFocusRefresh(apiKeys.refresh);
   if (!session && !isPending) return <Redirect href="/" />;
@@ -65,11 +66,7 @@ export default function ApiKeys() {
       // It opens a page in the phone's browser, not a screen here.
       endIcon={IconExternalLink}
       accessibilityLabel="Create key in your browser"
-      onPress={() =>
-        void Linking.openURL(webPage(serverUrl, WEB_PATHS.apiKeys)).catch(
-          () => {},
-        )
-      }
+      onPress={() => openWebPage(WEB_PATHS.apiKeys)}
     />
   );
 

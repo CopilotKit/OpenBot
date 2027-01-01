@@ -87,10 +87,13 @@ test("every row has words and a system symbol, and none is a job the phone can't
 });
 
 test("Tasks, Routines, Global settings and home open phone screens; Goals and Files and links the web app's page", () => {
+  // A self-hosted OpenBot that names no appUrl: the web app is served beside the phone's server.
   const at = {
     botId: "bot research",
     conversationId: "c_1",
+    appUrl: undefined,
     serverUrl: "https://openbot.example.com/",
+    organizationId: undefined,
   };
   expect(chatExtraPlace("tasks", at)).toEqual({ app: "/notifications" });
   expect(chatExtraPlace("routines", at)).toEqual({ app: "/routines" });
@@ -101,6 +104,20 @@ test("Tasks, Routines, Global settings and home open phone screens; Goals and Fi
   });
   expect(chatExtraPlace("files", at)).toEqual({
     web: "https://openbot.example.com/channel/c_1?files=true",
+  });
+  // OpenBot Cloud: the phone talks to api.open.bot, but a browser opens my.open.bot, in the person's organization.
+  // FOUND (31 Dec 2026): these rows built the page on the phone's server address, which nobody opens in a browser.
+  const cloud = {
+    ...at,
+    appUrl: "https://my.open.bot/",
+    serverUrl: "https://api.open.bot",
+    organizationId: "org_work",
+  };
+  expect(chatExtraPlace("goals", cloud)).toEqual({
+    web: "https://my.open.bot/bots/bot%20research/routines?organization=org_work",
+  });
+  expect(chatExtraPlace("files", cloud)).toEqual({
+    web: "https://my.open.bot/channel/c_1?files=true&organization=org_work",
   });
   // Each phone screen it names is one the app has, so no row is dead.
   const app = join(import.meta.dir, "..", "app");

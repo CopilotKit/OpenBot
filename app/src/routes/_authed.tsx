@@ -15,6 +15,7 @@ import { OpenFromApp } from "../components/desktop/open-from-app";
 import { TeamFeaturesDialog } from "../components/edition/team-features-dialog";
 import { AppFrameSkeleton } from "../components/layout/app-frame-skeleton";
 import { ConnectionBanner } from "../components/layout/connection-banner";
+import { LiveUpdates } from "../components/layout/live-updates";
 import { SupportSessionLayer } from "../components/layout/support-session-banner";
 import { BillingLayer } from "../components/licence/billing-bar";
 import { CommandMenu } from "../components/navigation/command-menu";
@@ -486,6 +487,11 @@ function AuthedApp() {
           <AppHotkeys />
           {/* Nobody signed in any more, found out by a socket or a read refused: the gate again, so the tab signs in. */}
           <SignedOutWatch />
+          {/*
+           * Every screen kept live (the conversation events socket) and the browser's notices, once,
+           * above every frame: no frame has to remember them, and changing frames never drops them.
+           */}
+          <LiveUpdates />
           {/* That the person opened the signed-in app, once per load, session new or kept. */}
           <AppOpenedReport />
           {/* The same load, counted with the usage pixel: OpenBot Cloud and OpenBot Desktop only, as the server says. */}

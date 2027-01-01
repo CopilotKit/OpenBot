@@ -25,7 +25,9 @@
  * - for a conversation with one Bot. A group conversation keeps the Bots it was started with;
  * - to the person who started it, as only the owner of a chat moves it in ChatGPT and Claude. Anybody else in it sees
  *   it move with them;
- * - never for a task's own conversation, which stays with the Bot doing the task.
+ * - never for a task's own conversation, which stays with the Bot doing the task;
+ * - never for a Bot's main chat, in any menu: it stays the person's one chat with that Bot, as it is never deleted
+ *   either. Its subthreads move.
  *
  * A conversation the server refuses for another reason (one OpenBot made itself, or a Bot still working in it) is told
  * in the server's own words when the person asks.
@@ -35,6 +37,7 @@ export function mayMoveConversation({
   botCount,
   startedByYou,
   task,
+  main,
 }: {
   /** The server's `conversationBotChange`. */
   offered: boolean;
@@ -44,8 +47,16 @@ export function mayMoveConversation({
   startedByYou: boolean | undefined;
   /** Whether it is a task's own conversation. */
   task: boolean | undefined;
+  /** Whether it is a Bot's main chat (`main`). Required, so no menu forgets to ask. */
+  main: boolean | undefined;
 }): boolean {
-  return offered && botCount === 1 && startedByYou !== false && task !== true;
+  return (
+    offered &&
+    botCount === 1 &&
+    startedByYou !== false &&
+    task !== true &&
+    main !== true
+  );
 }
 
 /** How much of a name a delete question quotes before it is cut. */

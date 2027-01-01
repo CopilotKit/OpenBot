@@ -15,6 +15,7 @@ import { PersonFace } from "./person-face";
 export function AnsweringLine({
   bot,
   person,
+  waiting,
   onTakeOver,
   pending = false,
 }: {
@@ -22,6 +23,12 @@ export function AnsweringLine({
   bot: { name: string; seed: string | null; finish: string | null };
   /** The person the Bot is working for: the one driving it. */
   person: { id: string; name: string };
+  /**
+   * The Bot stopped to ask that person something: "{Bot} is waiting on {Person} to answer" (or "to
+   * approve something"). Only they answer it, in their own dock; everyone else reads whom it waits
+   * on, and never what it asked (an onlooker sees who is awaited, not the question's body).
+   */
+  waiting?: "answer" | "approve";
   onTakeOver?: () => void;
   pending?: boolean;
 }) {
@@ -33,6 +40,7 @@ export function AnsweringLine({
         className="flex min-h-[38px] items-center justify-between gap-3 ps-[7px] @max-[490px]/composer:gap-2 @max-[490px]/composer:ps-[5px] tap:min-h-11 phone:gap-1.5 phone:ps-2"
         data-driver-id={person.id}
         data-slot="answering-line"
+        data-waiting={waiting}
         role="status"
       >
         <div
@@ -46,9 +54,14 @@ export function AnsweringLine({
             size={24}
           />
           <span className="min-w-0 truncate @max-[370px]/composer:text-driver-name">
-            <bdi className="font-[535] text-foreground">{bot.name}</bdi> is
-            answering{" "}
+            <bdi className="font-[535] text-foreground">{bot.name}</bdi> is{" "}
+            {waiting ? "waiting on" : "answering"}{" "}
             <bdi className="font-[535] text-foreground">{person.name}</bdi>
+            {waiting === "answer"
+              ? " to answer"
+              : waiting === "approve"
+                ? " to approve something"
+                : null}
           </span>
         </div>
         {onTakeOver ? (

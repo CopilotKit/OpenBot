@@ -131,6 +131,10 @@ stays at the top of your list, for you alone. Deleting can't be undone. In a con
 people are in, deleting takes only you out, as leaving does: everyone else keeps it, with everything
 said in it, and is told you left.
 
+Your main chat with a Bot has no **Delete**, and a Bot can't delete it for you either. Resetting the
+Bot, deleting your account or moving to another organization takes it, and the next time you open that
+Bot a new main chat starts.
+
 In a group conversation, **People in this group** lists who is in it. Anyone in the group can add
 someone from the organization, who then sees everything said in it so far. The person who started
 the group can take others out, and anyone else can leave. The person who started it stays while
@@ -187,12 +191,35 @@ Home.
 - Drag a Bot to move it, or focus it and press Alt+↑ or Alt+↓. Drop one Bot on another to make a
   group. The order and groups work as in [Arrange your Bots](#arrange-your-bots).
 
+### Make a Bot (New Bot)
+
+Press **+** on the Bot rail, or **New Bot** wherever it shows (Explore Bots, Planning, the Bots list
+on a phone). New Bot opens over the page you're on; close it and you're back where you were.
+
+- **Templates** starts the Bot from one. Under the template's chip, New Bot says what the Bot still
+  needs from you and the skills it comes with. **Browse all** opens the whole library: search it,
+  pick a category, open a template to see what it does, what it needs, what to ask it and the skills
+  it brings, then press **Use template**.
+- **Model** sets the model new conversations with the Bot start on; you can change it later in its
+  Setup. **Connect an agent**, under it, connects an agent you already run: press **Framework** to
+  choose what it's built with, each with a line on what it is, then give its address. For some
+  frameworks New Bot links the docs that let your agent trust OpenBot.
+- **Connectors & computer** chooses the accounts the Bot can use. A connector always uses the
+  account of whoever is asking. **Routines** is always on, and its line opens Routines.
+- If an admin hasn't turned on built-in hosting, New Bot says so, and a Bot can only be an agent you
+  connect.
+- Opened from an agent's link, New Bot shows the address the link gave. Name the Bot, then choose
+  your agent's framework and check its address.
+
 ### Pin, archive and filter subthreads
 
 - Pinned subthreads stay at the top of the list. Drag a pin to change its place among your pins.
 - **Archive** takes a subthread out of the list without deleting it. **Undo** brings it straight
   back. Find it later in Search, under **Archived**, and unarchive it there. A routine that posts to
   an archived subthread doesn't bring it back.
+- A subthread row's options have **Move to…** for a subthread you're driving alone with its Bot
+  (see [Chat options and Subthread options](#chat-options-and-subthread-options)), and **All
+  subthread options** opens the subthread with its options open.
 - The filter at the top of the list shows the subthreads you're driving, the ones a Bot is driving,
   or both.
 
@@ -240,20 +267,39 @@ top are the Bot's orb, its name and what it does. Under them:
   **Activity** each say what the Bot has, and open it.
 - **Setup**, **Computer**, **Approvals**, **Sharing** and **Notifications** say how the Bot is set
   up, and open the page that changes each.
-- **Plugins**, **Memory**, **Skills**, **Activity**, **Setup**, **Computer**, **Approvals**,
-  **Sharing**, **Notifications** and **Explore Bots** open their page in the panel itself.
-  **Back**, at the top of the panel, returns to Bot settings. Routines, Proactivity and Artifacts
-  open their own page.
+- **Plugins**, **Artifacts**, **Memory**, **Skills**, **Activity**, **Setup**, **Computer**,
+  **Approvals**, **Sharing**, **Notifications** and **Explore Bots** open their page in the panel
+  itself. **Back**, at the top of the panel, returns to Bot settings. Routines and Proactivity open
+  the Bot's plan in the panel.
+- **Sharing** says who can use the Bot: **Only you**, **People and teams** (it shows how many, such
+  as "1 person, 2 teams") or **Everyone in** your organization. Press one to change it. People and
+  teams opens a page to choose people and teams; press **Save**, and everyone else loses access.
+  Only the Bot's owner publishes it to people and teams. A Bot on its own computer says first that
+  the people who use it share that computer's files and sign-ins. If the Bot isn't yours to
+  change, Sharing says its owner manages access. Your private conversations stay private.
+- Where Bot Admin is on, Sharing also has **Share conversations**: turn it on, then choose who can
+  see the Bot's conversations, everyone with access (**Read** or **Read & reply**) or only some
+  people and teams, each at their own level.
+- **Activity** lists your conversations with the Bot, the latest first, each with what it's doing
+  and when; press one to open it. For the organization's admins, where Bot Admin is on,
+  **Changes** follows: who changed the Bot (its settings, sharing, roles, exports) and when, newest
+  first. The Bot's work follows.
+- **Memory** lists what the Bot has learned about you, then **Add fact**. A fact you add is
+  remembered by every one of your Bots. **Manage shared facts** opens your memory.
+- **Artifacts** lists what was made in your conversations with the Bot; press one to open it.
+  **All artifacts** opens the Artifacts page.
 - **Notifications** sets how much of the Bot's work reaches you: everything, only when it needs
   you, or nothing but badges. Under it are where updates go for every Bot, and the places outside
   OpenBot where you can continue a conversation with the Bot.
 - **Approvals** has your rules for this Bot, **Approval mode** for every Bot, and **Connector
   actions**, which opens Plugins.
 - **Hide from my list** takes the Bot off your list of Bots, and **Show in my list** brings it back.
-- **Explore Bots** lists your Bots in your own order, each with what it does, and a pin on the ones
-  you pinned. Press a Bot to open your chat with it. Bots you hid wait under the list, in
-  **Hidden**, each with **Show** to put it back. **New Bot**, at the top of the panel, makes a Bot.
-  On a phone it is the same list as the Bots tab.
+- **Explore Bots** lists every Bot you can use, in sections: **Pinned**, **Yours**, **Shared with
+  you** and **Included with OpenBot**, each with what it does, and a pin on the ones you pinned.
+  **Show more** under a section lists more of it. The search at the top finds a Bot by name across
+  every section, the ones you hid too. Press a Bot to open your chat with it. Bots you hid wait
+  under the list, in **Hidden**, each with **Show** to put it back. **New Bot**, at the top of the
+  panel, makes a Bot. On a phone it is the same list as the Bots tab.
 
 **Pin Bot**, beside **Close panel**, keeps the Bot at the top of your Bots. Only your list changes.
 
@@ -270,7 +316,8 @@ connector you connect after that goes to all your Bots, the copy included. The c
 with. Duplicate Bot is there for a Bot you may change that runs on OpenBot; a Bot connected from
 outside OpenBot can't be copied this way.
 
-**Setup** also shows the Bot's instructions, **Edit setup** for its name, title and instructions,
+**Setup** also shows what the Bot is told (its INSTRUCTIONS.md where it keeps one, as Bot Admin
+shows it), **Edit setup** for its name, title and instructions,
 its default model (or the agent it's connected to), who it's shared with, and, if you may change
 it, the **Isolated computer** switch: the Bot gets a computer of its own, at extra cost, and
 everybody who uses it shares that computer's files and sign-ins. Edit setup, the default model, the
@@ -290,13 +337,42 @@ you were.
   its browser forgets that sign-in. **Saved copies**, where your OpenBot keeps them, lists the
   computer's saved copies: press one, then **Restore it**. Both ask first, in the page, and wait
   while a Bot is using the computer or you have control of it.
-- **Files and links** opens the files of the conversation you came from.
-
-Stopping a computer, resetting it, and Windows computers stay on the Bot's **Computer** page and
-under **Computers** in Admin settings.
+- If the computer hasn't been used for a while and is about to lose its files and sign-ins, a notice
+  under **Open computer** says on which day. Using the Bot before then keeps everything.
+- **Folders on this computer**, in OpenBot Desktop, lists the folders the Bot may read, each with
+  **Revoke**. **Choose folder** asks the desktop app for another, and **Stop folder access** stops
+  every Bot reading folders until you choose them again. Both ask first, in the page.
+- **Windows computer**, where your OpenBot has Windows computers: **Work on your Windows computer**
+  has the Bot use yours instead of its browser, and **Open your Windows computer** opens it.
+- An admin also sees the Bot's computer as Admin lists it. Opening it goes to its page under
+  **Computers** in Admin settings, where it is stopped, cleared, reset or updated.
+- **Files and links** opens the files, artifacts and links of the conversation you came from, in the
+  panel. Back returns to Computer settings.
 
 You can also ask a Bot to do these: "draw Scout in Gold" or "duplicate Scout". It asks before it
 changes anything.
+
+**A Bot's Plugins.** **Plugins** in Bot settings lists the connectors the Bot can use, under its
+name, each with the account it uses. Under **Add connector** are the rest, each with the step that
+gives it to this Bot: **Allow access**, **Connect account**, **Request access**, or **Requested**
+while an admin decides. Press one to open that connector. **All connectors** opens every connector.
+
+**A connector's page.** Once your account is connected, a connector's page shows **Your account**,
+then **Bot access** and **Tools**:
+
+- **Bot access** has a switch for each of your Bots: on, the Bot may use the connector. A Bot always
+  uses the account of whoever is asking. Under **Other Bots** are Bots of other people that an admin
+  gave this connector. Where an admin decides which Bots use it, the switches are locked.
+- **Tools** lists what the connector can do, and for each, whether your Bots ask you first.
+- **Disconnect account** asks before it signs your account out of the connector.
+
+**Add a custom connector.** In **Add custom MCP connector**, type a **Name** and the **Server
+address**, then press **Review**. The review shows the connector, who it's for and how its Bots
+reach it. Nothing is added until you press **Add connector**; **Back** returns to the form with what
+you typed. You choose Bot access separately, on the connector's page.
+
+You can also ask a Bot: "add Figma's MCP server", "give Research my Notion" or "disconnect my
+Notion". It asks before it changes anything.
 
 You can also ask a Bot: "show how my Bots are arranged", "move Atlas under Ledger", "group Scout and
 Atlas as Sales", "rename the Sales group to Revenue", "fold Sales", "archive this subthread",
@@ -376,6 +452,32 @@ start. Choose the first to send it as your first message, **Work with another Bo
 
 You can also ask a Bot: "take over the pricing subthread" or "hand it back to Ledger and tell it to
 send the draft". The Bot shows who drives the subthread now on a card.
+
+### Chat options and Subthread options
+
+**...** at the end of the bar at the top of a chat (**Conversation options**) opens its options.
+
+- **Chat options**, in your chat with a Bot: **New Subthread** (a new subthread with the Bot),
+  **Start a group** (where your OpenBot offers shared conversations), the Bot's **Tasks**,
+  **Routines** and **Goals**, **Bot settings**, **Global settings** and **OpenBot home**. Your chat
+  with a Bot can't be deleted or moved to another Bot: it is your one chat with it.
+- **Subthread options**, in a subthread: **Back to** the Bot, **Rename** (for a subthread you
+  started), **Pin** or **Unpin**, **Move to…**, **Schedule a routine** (or **Edit routine** when one
+  posts there), **Bot settings**, **Global settings**, **Archive** and **Delete subthread**.
+  **Archive** says "Subthread archived" with **Undo** for a moment, as the list does.
+- **Move to…** moves a subthread to another Bot, with everything said in it. It is offered for a
+  subthread you're driving, with its one Bot, while no Bot is working in it and no call is on. A
+  subthread row's options in the list have it too.
+- On a phone, **Files and links**, **Open canvas** and **Computer** are in the options rather than
+  the bar, and on the narrowest phones **Start voice call** is too.
+
+### Call a Bot from the top of a chat
+
+**Call** is at the top of a chat, beside the Bot's Tasks, Routines and Goals; **Send** in the
+message box stays **Send**. While the call is on, the bar shows what the call is doing and how long
+it has run, with **Show captions**, **Mute** and **End voice call**. Call waits while you dictate
+("Finish dictation to call"), and the message box's microphone waits while you're on a call ("End
+the call to dictate a message").
 
 ## Write to a Bot while it works
 
@@ -1036,6 +1138,20 @@ The card stays until you answer it, also after you leave the conversation and co
 answer it on your computer instead: answering in one place clears it everywhere. Once it's
 answered, one line under the step says what came of it.
 
+## When a Bot's computer is off
+
+A Bot's computer starts when the Bot next uses it. Looking at it never starts it: the Computer
+beside a conversation, its **Terminal** tab and a Bot's computer on your phone show a computer that
+is off as off, and it stays off.
+
+- To start it yourself, press **Turn on** in the Computer. It shows **Starting** while it comes up,
+  then its screen.
+- Or ask your Bot to turn its computer on. It asks you first, showing the computer going from
+  **Off** to **Starting**, and its card says when it's starting, or why it couldn't start.
+- On your phone, the Bot's computer opens for you to watch. Press **Take control** to take it over,
+  which starts it if it's off. Going back hands control back to the Bot.
+- On **Teach a Bot**, your browser opens when you press **Open browser**, not when you arrive.
+
 ## Restore a Bot's computer from a saved copy
 
 Where your OpenBot keeps saved copies of computers, it saves each Bot computer's files and browser
@@ -1060,6 +1176,28 @@ settings; the conversation shows only to people who are in it.
 
 You can also ask a Bot: "Is your computer busy?" Any Bot answers, a connected one too, from the same
 status.
+
+## Pause a Bot's computer
+
+To stop a Bot using its computer for you, open the Bot's page, and on its **Settings** tab open
+**Computer**, then press **Pause computer**. The Bot's browser there closes, and the Bot does nothing
+on the computer for you until you press **Resume computer**: a routine or a task that needs it stops
+and says the computer is paused. Its files and sign-ins stay, and your other Bots, and other people,
+carry on. Pause shows only while nothing is using the computer.
+
+An isolated Bot's computer is shared by everyone who uses the Bot, so nobody can pause it for
+themselves; an admin can stop it under **Computers** in Admin settings.
+
+You can also ask a Bot: "Pause your computer" or "Resume your computer." It shows you what changes
+and waits for you to allow it.
+
+## See a Bot's saved login
+
+When you sign a Bot in to a site and tick **Save to Vault**, the Bot's **Computer** page lists that
+login, by site and username, never its password. Press **Forget** beside it to remove it from your
+Vault: the Bot's browser stays signed in, and the next time it needs to sign in there, it asks you.
+Your Vault
+under **Account access** lists every login you've saved, for all your Bots.
 
 ## Clear a Bot's browser (admins)
 
@@ -1325,6 +1463,12 @@ organization's name, **Organization**, **Billing**, **Usage** and, for an admin,
 On a phone, General is the whole list. **Admin settings** has a search at the top that finds a page
 by its name or by what it's about: "sso" finds Identity providers, "mcp" finds Connectors.
 
+**Usage** shows how many runs your Bots started over the last **7 days** or **30 days**: the total,
+a bar for each day (choose a bar, or move between days with the arrow keys, to read its count), and
+**Runs by Bot**, most first. A new request or a scheduled task starts a run; an approval inside a
+run doesn't count again. Days are in UTC. You see your own runs; an admin can also read the
+organization's, everybody's together.
+
 General starts with your own row: your name and email. Choose it to open **Your profile**, where you
 change your name and the standing instructions every Bot follows. **Help**, under Preferences, has
 **Report a bug**, **Get troubleshooting logs**, the keyboard shortcuts and which version of OpenBot
@@ -1362,6 +1506,43 @@ it's already on your OpenBot. Press a row to open that connector's page, or Add 
 that isn't added yet. Finding a connector adds nothing; your Bot offers the one you want with
 **Connect**.
 
+**Organization** starts with your organization's row: its name, how many members it has and, for an
+owner or an admin, **Invite**, which opens **Invite a member** as a page of its own: their email, the
+role they join with, what the seat costs where there is a plan, then **Invite**. **Your
+invitations** lists the invitations waiting for your answer. **People** lists everyone in it with
+their role. An owner or an admin chooses a person to open their page, where they change the person's
+role with **Save role** or remove them with **Remove from organization**. Your own row opens your
+page too, with **Leave organization**. **Teams** and, for an admin, **Admin settings** come after.
+
+**Billing** shows where the organization stands on its plan. On the free trial it shows how many of
+your free Bot runs you've used, how many are left, and **View usage**. An owner or an admin then has
+the plan's one action (**Add a card** while Bots wait for one, **Keep plan** for a canceled plan, or
+**Cancel plan**), **Estimate your bill** (**Price breakdown** once the plan has started), and
+**Payment**: the card, the billing address while it's missing, and **Invoices**. Adding or changing
+the card happens on the payment company's own page. A member sees who manages the plan, and **Ask an
+admin** while their runs wait for a card.
+
+**Estimate your bill** shows what your plan costs each month as OpenBot prices it today: your seats
+(every member and every open invitation is one), what they cost a month, and what one more seat
+adds, in US dollars before tax. Looking at it changes nothing. Where there's no price to show, Billing
+offers **See pricing** instead.
+
+**Usage** shows how many runs were started over the last 7 or 30 days, one bar a day. A run is a new
+request or a scheduled task; approvals inside a run don't count again, and days start at midnight
+UTC. Point at a bar, or Tab to the chart and use the arrow keys, Home and End, to read that day's
+count above it. **Runs by Bot** lists each Bot's runs, most first. An owner or an admin sees the
+whole organization's runs, and their own with **Just me**; everyone else sees their own. **Tokens**,
+under the chart, opens how many tokens your Bots used over the last 7, 30 or 90 days or 12 months,
+by Bot or by model, with **Export CSV**.
+
+In **Admin settings**, **Monthly spend** (under Controls, where Bot admin is on) lists every Bot with
+its estimated spend this month against its limit, and **At limit** on a Bot that can't start anything
+new until the month turns. Choose a Bot to open it in Bot admin, where you set its limit.
+
+A run that stops at its limit asks **Keep going?** in the conversation: how many steps it took, what
+it has done so far, and two answers, **Keep going** and **Stop here**, each saying what it does. Pick
+one and press the button, which is named for the answer you picked.
+
 Press Esc to clear a search, then to go up a level (from an Admin page to Admin settings), then to
 leave Settings and go back to where you were. When you leave Settings, the button or box you opened
 it from has the focus again, so you can carry on with the keyboard. The search button at the top
@@ -1374,6 +1555,11 @@ working in. Choose it to see the others and switch. Your own organization is **P
 a name of its own, such as your company's, it shows beside it: **Personal · Acme**. That's the name
 the sign-in page and your organization's settings use for it too. An organization you're added to
 shows the next time you open this list, without signing out.
+
+On OpenBot Mobile, a notification from another of your organizations switches to it, then opens what it's about. One
+from an organization you're no longer in opens nothing: the app stays where you are and says "You're not in that
+organization". If the app can't check (you're offline, say), it says "Couldn't open that notification", with **Try
+again**. It never opens a notification in an organization it didn't come from.
 
 ## Report a bug
 
@@ -2249,7 +2435,12 @@ and **@** tags other Bots: the line at the top of the box says what Send will do
 Finance", and Send starts a subthread from your chat with the Bot, with the Bots you tagged, and opens it. Your files
 go with your message, wherever it goes. On a narrow phone, such as an iPhone SE, **@** is in the **+** menu as **Tag a
 Bot**. Where your OpenBot doesn't keep a chat per Bot, Home has no **@**, and **+** only where your OpenBot sends files
-with a message. **Account** follows the web app's Settings (below).
+with a message. Home lists your Bots, for the Bot and for **@**, in the same order as the Bots tab, and until you pick
+one it sends to the first. Everywhere you pick a Bot on the phone (Home, **@** in a chat, New chat, a new routine, and
+adding a Bot to a shared conversation) lists them in that order and leaves out the Bots you hid. On OpenBot Cloud, while you're on your free trial, Home's header shows how much of it you've
+used, such as **Free trial 212 / 500 runs**. From 80% used it says **Trial ending** and how many runs are left, and
+**Trial ended** once they're all used. To add a card, use Settings in the web app. **Account** follows the web app's
+Settings (below).
 
 **Your Bots, in your own order.** The Bots tab lists your Bots in your order, with your groups and pins. Nobody else
 sees it, and changing it changes nothing about a Bot, its chats or who can use it.
@@ -2265,8 +2456,42 @@ sees it, and changing it changes nothing about a Bot, its chats or who can use i
 - To make a group, tap the folder button in the header, name it (up to 48 characters, a name you don't already use)
   and tick its Bots. You can have up to 50. A group's **...** button has **Edit group**, **Move up**, **Move down** and
   **Remove group**; removing it keeps every Bot and chat. Tap a group's name to fold or unfold it.
+- Bots you hid wait at the foot of the list under **Hidden · 2** (with how many). Tap it to unfold them; tap a hidden
+  Bot to open your chat with it, or **Show** to put it back on your list. Hiding a Bot, on its page, changes only your
+  own list.
 - A Bot you make with **New Bot**, or copy with **Duplicate**, starts with none of your connected apps, as on the
   web. Give it the apps it needs on its page; it keeps them until you take them back.
+
+**New Bot** asks what it asks on the web: the Bot's orb, **Name** (up to 80 characters, one none of your Bots has) and
+**Instructions**, which are optional and are what the Bot works from (up to 5,000 characters). Leave them empty and it
+is told to keep answers concise and to ask you before making changes or sharing anything. The orb starts in a colour
+none of your Bots has; tap it to pick from the sixteen finishes, and tap the one it has to close them. **Create Bot**
+is drawn in the colour you picked. The new Bot shows "Powered by OpenBot" under its name.
+
+Under the fields, as on the web:
+
+- **Templates**, at the top, fills New Bot in from a template: its name, its instructions and its colour (unless you
+  picked one). The template's name then sits beside Instructions; tap its **×** to take the template's words out again.
+  Once the Bot is made, the template's skills are added to it, each as your own skill; one whose name somebody else's
+  skill already has is added under the next free name, and theirs stays as it is.
+- **Model** picks the model it starts new conversations on: **OpenBot's default**, or one of the models your OpenBot
+  offers, grouped by who makes them. Connecting an agent you run yourself is on the web and OpenBot Desktop.
+- **Connectors & computer** picks the accounts it can use, each with a switch (its routines start on, everything else
+  off), and, where your OpenBot offers one, **Isolated computer**, a computer of its own at extra cost. In the personal
+  edition every connector you turn on is every Bot's, so the row says **All** and lists them.
+- **Private**, at the bottom, is who can use it: **Private**, only you, or **Organization**, everyone in your
+  organization. Not in the personal edition, where every Bot is yours alone.
+
+**A Bot's colour.** At the top of a Bot's page, its orb sits small beside its name and the line under it. If you may
+change the Bot (you own it, or you're an admin for a Bot everyone can use), the orb has a small arrow: tap it for the
+sixteen finishes, under the name. Picking one saves it at once, for everybody who sees the Bot; tap the one it has to
+close them. Anyone else sees the orb alone.
+
+With the new design off, New Bot asks **Name**, **What it does** (the line under its name) and **Instructions**. The
+Bot works from the Instructions you write there; left empty, it works from what it does.
+
+**Setup** takes the same lengths as the web: a name up to 80 characters, a title up to 120, and what it does up to
+5,000, counted as OpenBot counts them, so a Bot written on the web saves from the phone whole.
 
 **A Bot's chat.** Each Bot has one chat with you, the same on every device; tap its name at the top to open the Bot.
 To bring other Bots in, tap **@** in the message box and pick them: the line above the box says what Send will do,
@@ -2291,6 +2516,18 @@ search finds archived ones under **Archived**. A subthread that waits on you car
 colour at the row's end: a shield when a Bot needs your approval, a speech bubble when it asked you a question. The
 title turns heavier only while there is something you haven't read. With two or more pins, each pinned row has a grip
 at its start. On an iPad, the subthread open beside the list is filled in its Bot's colour.
+
+**One Bot's subthreads.** The Subthreads tab's title says whose subthreads it shows: **All Bots**, or a Bot's name.
+Tap it for **Show subthreads from**: All Bots, then your Bots in your own order (the Bots tab's), with a tick on the
+one shown. Pick one to see only its subthreads; pick **All Bots** to see everyone's again. Choosing changes nothing
+about a Bot or its subthreads. One Bot's list starts with **Chat with** the Bot, which opens your chat with it, a
+sliders button for its settings, and **New subthread**, which starts one with that Bot. If the Bot goes away (you hid
+it, or it was deleted or is no longer shared with you), the list shows All Bots again.
+
+**Peek at a subthread.** On an iPhone or iPad, press and hold a row in **Subthreads**: a preview shows its Bot, what
+it's waiting on you for (or "Working", or when it last changed), its title and the start of its last message ("You ·"
+first when you wrote it), with the row's menu under it. Tap **Open subthread** to open it, or tap outside to close
+the preview. On Android, holding a row opens its menu.
 
 **Inbox** is where your Bots bring you work, in three tabs: **For review** (what can't wait under **Now**, the rest
 under **Today**, and what you saved under **Later**), **In progress**, and **Done today**, with **Done before today**
@@ -2320,6 +2557,16 @@ refuses (say someone else made a change first), the sheet says why in OpenBot's 
 System follows your phone's own light or dark setting, and is where everybody starts. Your choice changes the whole
 app at once, its bars and menus included, and stays the same the next time you open it. It applies to this device
 only: OpenBot on your computer, and on your other phones, keeps its own.
+
+**Notifications**, under Preferences, starts with **Proactivity**, a switch that lets your Bots look for work that needs
+you (an admin can turn it off for everyone, and the row then says so). Under it, **Morning brief** says when your
+brief comes, such as "Weekdays · 8:00 AM", or "Off", and **Checks across Bots** opens their schedule, the Bots and
+connections they check, and what they found. Tap **Morning brief** to turn it on or off and pick its time, from 6:00 to
+11:00 AM; it's read in your own time zone, and if this phone is in another one the page offers to move it. Under
+**Where updates go**, each kind of update (**Progress**, **Decisions**, **Questions**, **Something needs your input**)
+says where it goes, such as "Push · Slack", or "OpenBot only". Tap one to switch each way on or off for it; every update
+also stays in OpenBot. Only the ways your OpenBot can send by are listed. An admin also has **Connector requests**
+there, with email among its ways. Each change is saved as you make it, and is the same in OpenBot on your computer.
 
 **Account access**, under Preferences after Notifications, keeps your sign-ins, your keys and your saved logins apart,
 each a row of its own:
@@ -2358,10 +2605,26 @@ To report a problem, use **Report a problem** on Account.
 
 **Account** follows the web app's Settings. Your name and email head it: tap them to open **General**, where you set
 your name. Under **Preferences** come Appearance, **Notifications**, Account access, Import and Help. Under **Your
-Bots** come **Every Bot** and **Connectors**. Under your organization's name comes **Organization** (or
-**Organizations**, if you're in more than one). **Every Bot** opens a page with what you set once for all your Bots:
+Bots** come **Every Bot** and **Connectors**. **Every Bot** opens a page with what you set once for all your Bots:
 **AI providers**, **Routines**, **Memory**, **Skills**, **Connectors** and **Approvals**. Each opens the same screen
 it always has. Checks across Bots, which was the Chief of Staff, is under **Notifications**.
+
+Under your organization's name:
+
+- **Switch organization** lists your organizations. Tap one to work in it, or swipe to leave it (or delete it, if
+  it's yours).
+- **Organization** opens your organization's page. A number beside it says how many invitations are waiting for your
+  answer.
+- **Billing** shows where your plan stands (**Free trial**, **Active**, **Payment failed**, **Trial ended** or **No
+  plan yet**) and opens the page with your plan, card and invoices. It's there only where your OpenBot bills for
+  Bots.
+- **Usage** shows how many tokens your Bots used, where your OpenBot counts them.
+- **Admin settings**, for owners and admins only, opens Admin.
+
+Under **More** come **Explore Bots**, **Artifacts** and **Inbox**, then Report a problem, Sign out and Delete account.
+Organization, Billing, Usage, Admin settings, Explore Bots and Artifacts open in your phone's browser, in the
+organization you're working in. Sign in there first if your browser asks. Switch organization and Inbox stay in the
+app.
 
 **The bar at the top of a chat.** In a Bot's main chat, the bar shows the way back, then the Bot's name (tap it for
 the Bot's settings), then **...**: **New subthread**, **Add people** (where your OpenBot offers shared conversations)

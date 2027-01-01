@@ -24,6 +24,8 @@ export default function SubthreadOptions() {
   const bots = useLoad(queries.bots(), Boolean(session));
   const deployment = useLoad(queries.deployment(), Boolean(session)).data;
   const offered = useSharedOffered(Boolean(session));
+  const organizationId = useLoad(queries.organizations(), Boolean(session)).data
+    ?.currentId;
   const conversation = read.data?.conversation;
   const place = conversation ? chatPlaceOf(conversation) : null;
   const leadId = place?.lead ?? conversation?.botIds[0];
@@ -60,7 +62,13 @@ export default function SubthreadOptions() {
         rows={rows}
         onPress={(row) => {
           router.back();
-          runChatRow(row, { conversation, leadId, runOwn: own.run });
+          runChatRow(row, {
+            conversation,
+            leadId,
+            runOwn: own.run,
+            appUrl: deployment?.appUrl,
+            organizationId,
+          });
         }}
       />
     </ScrollScreen>

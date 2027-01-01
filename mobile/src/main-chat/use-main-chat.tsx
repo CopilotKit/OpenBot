@@ -69,8 +69,13 @@ export type MainChatInput = {
   mainChats: boolean;
   channelId: string;
   conversation: Conversation | undefined;
-  /** Every Bot the person can reach, from the Bot list the screen reads. */
+  /** Every Bot the person can reach, from the Bot list the screen reads: for names and orbs, hidden ones included. */
   bots: readonly ListedBot[] | undefined;
+  /**
+   * The Bots the person picks from (../use-pickable-bots.ts): none hidden, not the coordinator's, in their own order.
+   * Only these are offered to tag.
+   */
+  pickable: readonly ListedBot[] | undefined;
   /** The transcript as drawn, newest first. */
   messages: readonly ConversationMessage[];
   /** What waits on the person here: an approval on its card. */
@@ -169,9 +174,13 @@ export function useMainChat(input: MainChatInput): MainChat {
   });
   // Files and links is offered where the server lists a conversation's files.
   const { data: session } = authClient.useSession();
-  const files =
-    useLoad(queries.deployment(), on && Boolean(session)).data
-      ?.conversationFiles === true;
+  const deployment = useLoad(queries.deployment(), on && Boolean(session)).data;
+  const files = deployment?.conversationFiles === true;
+  // A web page opens where people open this OpenBot, in the organization they work in here (../web-app-page.ts).
+  const organizationId = useLoad(
+    queries.organizations(),
+    on && Boolean(session),
+  ).data?.currentId;
 
   // Oldest first, as the rules read them: the people's and the Bots' messages, each with its work tag.
   const read = useMemo(
@@ -276,7 +285,7 @@ export function useMainChat(input: MainChatInput): MainChat {
       named(id),
     ]),
   );
-  const taggable = (bots ?? [])
+  const taggable = (input.pickable ?? [])
     .filter((bot) => canTag(place, bot.id))
     .map((bot) => named(bot.id));
   const title = conversation.name;
@@ -303,7 +312,13 @@ export function useMainChat(input: MainChatInput): MainChat {
   const backToBot = () => backToBotOf(conversation, lead.id);
   // Every row's press, the same as on a row's options sheet (./run-chat-row.ts).
   const menuPressed = (row: ChatMenuRowId) =>
-    runChatRow(row, { conversation, leadId: lead.id, runOwn: ownMenu.run });
+    runChatRow(row, {
+      conversation,
+      leadId: lead.id,
+      runOwn: ownMenu.run,
+      appUrl: deployment?.appUrl,
+      organizationId,
+    });
   const kind = place.kind;
   const inSubthread = kind === "subthread" && conversation.originConversationId;
 

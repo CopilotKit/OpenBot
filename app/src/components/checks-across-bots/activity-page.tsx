@@ -64,8 +64,11 @@ export function RecentChecksPage() {
   const activity = useInfiniteQuery(
     chiefOfStaffActivityQueryOptions(bot === EVERY_BOT ? undefined : bot),
   );
+  // The checks' own runs go by the service's name, never the Bot behind them (checks-page.tsx).
   const choices = [
-    ...(coordinator ? [{ id: coordinator.botId, name: coordinator.name }] : []),
+    ...(coordinator
+      ? [{ id: coordinator.botId, name: BACK_TO_CHECKS.label }]
+      : []),
     ...(coverage.data ?? []).map((covered) => ({
       id: covered.botId,
       name: covered.name,

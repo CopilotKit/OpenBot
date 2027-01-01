@@ -748,8 +748,9 @@ pub const LEARNED_SAID: &str = "the skills your Bots learned";
 /**
 What was carried and the check doesn't show arrived, by the window's words: each `exported` or
 `read-here` table that left with more rows (`carried`) than the import answers came or left out on
-purpose (`rows:<table>`, found plus left out, as `move_to_cloud::short_of` counts them). A table
-scv1 held rows of that the check doesn't answer for at all is named too, when any of its rows left.
+purpose (`rows:<table>`, found plus left out, as `move_to_cloud::short_of` counts them). The rows of
+`GRANTS` also count by the account of every row (`grants_accounted`). A table scv1 held rows of that
+the check doesn't answer for at all is named too, when any of its rows left.
 */
 pub fn not_arrived(carried: &HashMap<String, u64>, verification: &Verification) -> Vec<String> {
     let mut said = Vec::new();
@@ -781,6 +782,11 @@ pub fn not_arrived(carried: &HashMap<String, u64>, verification: &Verification) 
                 verified.found + left_out + verified.no_longer_here
             })
             .unwrap_or(0);
+        let found = if table == GRANTS {
+            found.max(grants_accounted(*left, verification))
+        } else {
+            found
+        };
         if found < *left {
             log::info!("[scv1 move] {table}: {left} left, {found} arrived or left out");
             let what = if learned {
@@ -795,6 +801,33 @@ pub fn not_arrived(carried: &HashMap<String, u64>, verification: &Verification) 
     }
     said.sort();
     said
+}
+
+/**
+How many of the `left` rows of `GRANTS` the check's account of every row shows brought or there
+already. A row there can say that something is switched off: there is nothing to write for it, so
+only the account of every row counts it. 0 unless there is exactly one account of them, it is of as
+many rows as left, it adds up, and it has none left out or kept as an earlier import brought it.
+*/
+fn grants_accounted(left: u64, verification: &Verification) -> u64 {
+    let kind = format!("{ROWS}{GRANTS}");
+    let accounts: Vec<_> = verification
+        .accounted
+        .iter()
+        .flatten()
+        .filter(|account| account.kind == kind)
+        .collect();
+    match accounts.as_slice() {
+        [account]
+            if account.in_package == left
+                && account.adds_up()
+                && account.left_out == 0
+                && account.kept_first_copy == 0 =>
+        {
+            account.imported + account.already_there
+        }
+        _ => 0,
+    }
 }
 
 /// How many learned skills the check says weren't brought: by their row count or by
@@ -2191,6 +2224,7 @@ fn lines(mut read: impl std::io::Read) -> Vec<String> {
 mod tests {
     use super::*;
     use crate::move_to_cloud::VerifiedKind;
+    use crate::move_waiting::{Accounted, LeftOutReason};
 
     fn verified(kinds: &[(&str, u64)]) -> Verification {
         Verification {
@@ -2374,6 +2408,105 @@ mod tests {
         let short = not_arrived(&carried, &answer(0));
         assert_eq!(short.len(), 1, "{short:?}");
         assert!(!keeps(&held, Some(&carried), &answer(0)).is_empty());
+    }
+
+    /// What `not_arrived` and `keeps` say of 22 rows of `table` that left, where the table's own count
+    /// shows 20 and the account of every row is `accounted`.
+    fn said_of_22(table: &str, accounted: Option<Vec<Accounted>>) -> (Vec<String>, Vec<String>) {
+        let carried: HashMap<String, u64> = [(table.to_owned(), 22)].into();
+        let held: BTreeMap<String, u64> = [(table.to_owned(), 22)].into();
+        let mut answer = verified(&[(&format!("{ROWS}{table}"), 20)]);
+        answer.accounted = accounted;
+        (
+            not_arrived(&carried, &answer),
+            keeps(&held, Some(&carried), &answer),
+        )
+    }
+
+    /// An account of 22 rows of `table`, every one brought or there already.
+    fn account_of_22(table: &str) -> Accounted {
+        Accounted {
+            kind: format!("{ROWS}{table}"),
+            in_package: 22,
+            imported: 14,
+            already_there: 8,
+            ..Default::default()
+        }
+    }
+
+    fn is_short(accounted: Option<Vec<Accounted>>) -> bool {
+        let (missing, keeps) = said_of_22(GRANTS, accounted);
+        !missing.is_empty() && !keeps.is_empty()
+    }
+
+    /// A row that says something is switched off has nothing to write: the table's own count leaves it
+    /// out, and the account of every row counts it.
+    #[test]
+    fn a_row_that_says_switched_off_counts_by_the_account_of_every_row() {
+        let (missing, keeps) = said_of_22(GRANTS, Some(vec![account_of_22(GRANTS)]));
+        assert_eq!(missing, Vec::<String>::new());
+        assert_eq!(keeps, Vec::<String>::new());
+    }
+
+    #[test]
+    fn an_account_with_a_row_missing_leaves_the_grants_short() {
+        let one_missing = Accounted {
+            already_there: 7,
+            ..account_of_22(GRANTS)
+        };
+        assert!(is_short(Some(vec![one_missing])));
+    }
+
+    #[test]
+    fn an_account_with_a_row_left_out_or_kept_as_it_was_leaves_the_grants_short() {
+        let left_out = Accounted {
+            already_there: 7,
+            left_out: 1,
+            left_out_reasons: vec![LeftOutReason {
+                reason: "not-allowed".to_owned(),
+                count: 1,
+            }],
+            ..account_of_22(GRANTS)
+        };
+        assert!(left_out.adds_up());
+        assert!(is_short(Some(vec![left_out])));
+        let kept_as_it_was = Accounted {
+            already_there: 7,
+            kept_first_copy: 1,
+            ..account_of_22(GRANTS)
+        };
+        assert!(kept_as_it_was.adds_up());
+        assert!(is_short(Some(vec![kept_as_it_was])));
+    }
+
+    #[test]
+    fn no_account_two_accounts_or_one_of_another_number_leaves_the_grants_short() {
+        assert!(is_short(None));
+        assert!(is_short(Some(vec![
+            account_of_22(GRANTS),
+            account_of_22(GRANTS)
+        ])));
+        let of_21 = Accounted {
+            in_package: 21,
+            already_there: 7,
+            ..account_of_22(GRANTS)
+        };
+        assert!(of_21.adds_up());
+        assert!(is_short(Some(vec![of_21])));
+        let of_23 = Accounted {
+            in_package: 23,
+            already_there: 9,
+            ..account_of_22(GRANTS)
+        };
+        assert!(of_23.adds_up());
+        assert!(is_short(Some(vec![of_23])));
+    }
+
+    #[test]
+    fn the_account_of_every_row_counts_for_no_other_table() {
+        let (missing, keeps) = said_of_22("channels", Some(vec![account_of_22("channels")]));
+        assert_eq!(missing.len(), 1, "{missing:?}");
+        assert!(!keeps.is_empty());
     }
 
     #[test]

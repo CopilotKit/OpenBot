@@ -123,6 +123,11 @@ export type DeploymentCapabilities = {
    */
   mainConversations?: boolean;
   /**
+   * Whether listConversations and listArtifacts read their narrowing filters, `botId` on artifacts
+   * among them. Absent from a server older than it, which lists every artifact whatever is asked.
+   */
+  listFilters?: boolean;
+  /**
    * Whether the audit trail's list and export take `search`, so the Activity page's search box asks
    * the server over the whole trail and Export CSV holds what the table shows. Absent from a server
    * older than it, which ignores `search`: there the box narrows only the rows already loaded.
@@ -921,6 +926,7 @@ export function deploymentCapabilitiesQueryOptions() {
         eventWakeUps: body.eventWakeUps === true,
         itemConversations: body.itemConversations === true,
         mainConversations: body.mainConversations === true,
+        listFilters: body.listFilters === true,
         auditSearch: body.auditSearch === true,
         auditFacets: body.auditFacets === true,
         tokenUsage: body.tokenUsage === true,

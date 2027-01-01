@@ -174,6 +174,42 @@ test("Delete is confirmed, and leaves the conversation before deleting it", asyn
   expect(order).toEqual(["leave after 1 requests"]);
 });
 
+test("a main chat is never offered Delete, whichever read says it is one", async () => {
+  const offered = async (channel: ChannelSummary, main?: boolean) => {
+    serving([channel]);
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    const view = render(
+      <QueryClientProvider client={client}>
+        <ConversationActions
+          botIds={["expenses"]}
+          channelId="c1"
+          leave={async () => {}}
+          main={main}
+        />
+      </QueryClientProvider>,
+    );
+    const pin = await view.findByRole("button", { name: "Pin conversation" });
+    await waitFor(() => expect(pin.hasAttribute("disabled")).toBe(false));
+    await settleReactWork();
+    const shown =
+      view.queryByRole("button", { name: "Delete conversation…" }) !== null;
+    cleanup();
+    return shown;
+  };
+
+  // Any other conversation is offered it.
+  expect(await offered(summary("c1", false))).toBe(true);
+  // The conversation's own read says it is the main chat.
+  expect(await offered(summary("c1", false), true)).toBe(false);
+  // Its row in the list says so.
+  expect(
+    await offered(summary("c1", false, null, { canRename: true, main: true })),
+  ).toBe(false);
+  expect(requests.some((request) => request.startsWith("DELETE"))).toBe(false);
+});
+
 test("Delete asks about the conversation by its name, not its Bot's", async () => {
   // The channel's `name` is its Bot's ("Expenses"); the conversation is called by its summary.
   serving([summary("c1", false, "Kingfisher Back Colour")]);

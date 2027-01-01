@@ -28,8 +28,36 @@ const BOTS = NAMES.map((name) => ({
   mine: true,
 }));
 
+/*
+ * The person's Chief of Staff, a Bot of theirs that the server lists and keeps in their order like
+ * any other. In the new design it is Checks across Bots, not a Bot, so the rail never draws it
+ * (`useListedBot`): the rail's six places are the six Bots above.
+ */
+const CHIEF = {
+  id: "cos",
+  name: "Chief of Staff",
+  title: "Looks across your Bots",
+  avatarSeed: "cos",
+  mine: true,
+};
+const CHIEF_STATE = {
+  botId: "cos",
+  name: "Chief of Staff",
+  conversationId: "main-cos",
+  checkInId: "chk_cos",
+  createdAt: "2026-12-01T09:00:00.000Z",
+  lastRun: null,
+  nextSweepAt: "2026-12-31T16:00:00.000Z",
+  intervalMinutes: 240,
+  covered: 6,
+  apps: 0,
+  paused: false,
+  hasLooked: true,
+  builtIn: true,
+};
+
 let order: BotOrder = {
-  entries: BOTS.map((bot) => ({
+  entries: [...BOTS, CHIEF].map((bot) => ({
     kind: "bot" as const,
     bot: { botId: bot.id, pinned: false, placed: true },
   })),
@@ -128,7 +156,45 @@ async function answer(
       openbotVersion: "main-20261231-1",
     });
   if (method === "GET" && path === `${ORG}/bots`)
-    return Response.json({ bots: BOTS, nextCursor: null });
+    return Response.json({ bots: [...BOTS, CHIEF], nextCursor: null });
+  // It looked this week, so the app knows it is there and reads which Bot it is.
+  if (method === "GET" && path === `${ORG}/people/me/proactivity/usage`)
+    return Response.json({
+      looksPerDay: 24,
+      timeZone: "Europe/London",
+      today: {
+        from: "2026-12-31T00:00:00.000Z",
+        to: "2026-12-31T12:00:00.000Z",
+        looks: 1,
+        checkedNotWoken: 0,
+        byBot: [],
+        byWake: [],
+      },
+      week: {
+        from: "2026-12-24T00:00:00.000Z",
+        to: "2026-12-31T12:00:00.000Z",
+        looks: 3,
+        checkedNotWoken: 0,
+        byBot: [
+          {
+            bot: {
+              id: CHIEF.id,
+              name: CHIEF.name,
+              avatarSeed: CHIEF.avatarSeed,
+            },
+            chiefOfStaff: true,
+            looks: 3,
+            inRounds: 0,
+            runNow: 0,
+            skipped: 0,
+            allowanceUsed: 3,
+          },
+        ],
+        byWake: [],
+      },
+    });
+  if (method === "GET" && path === `${ORG}/people/me/chief-of-staff`)
+    return Response.json({ chiefOfStaff: CHIEF_STATE, off: null });
   if (method === "GET" && path === `${ORG}/conversations`)
     return Response.json({ conversations: [], nextCursor: null });
   if (method === "GET" && path === `${ORG}/people/me/bot-attention`)

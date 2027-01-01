@@ -39,12 +39,18 @@ export function runChatRow(
     conversation,
     leadId,
     runOwn,
+    appUrl,
+    organizationId,
   }: {
     conversation: Conversation;
     /** The chat's own Bot. */
     leadId: string;
     /** The subthread's own rows (src/subthreads/use-subthread-menu.ts). */
     runOwn: (row: SubthreadMenuId) => void;
+    /** The server's `appUrl`, where a web page opens (../web-app-page.ts). */
+    appUrl: string | undefined;
+    /** The organization the person works in here, for a web page. */
+    organizationId: string | undefined;
   },
 ) {
   if (OWN.includes(row)) runOwn(row as SubthreadMenuId);
@@ -68,7 +74,9 @@ export function runChatRow(
     const there = chatExtraPlace(row, {
       botId: leadId,
       conversationId: conversation.id,
+      appUrl,
       serverUrl,
+      organizationId,
     });
     if ("web" in there) void Linking.openURL(there.web).catch(() => {});
     // A tab is gone to, not stacked: Inbox and Account are the tab bar's own.

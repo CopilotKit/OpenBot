@@ -1,0 +1,13 @@
+/**
+ * THE BOTS LIST'S WORDS FOR HIDDEN BOTS, in one place for the web app and OpenBot Mobile (the phone reads them through
+ * mobile/src/shared-copy/, written by scripts/generate-mobile-shared.ts). Bots a person hid from their own list wait,
+ * folded away, at the foot of the Bots list, each with Show, which puts it back on the list (unhideBot).
+ */
+export const HIDDEN_BOTS_WORDS = {
+  /** The folded section's heading, with how many Bots wait under it. */
+  heading: (count: number) => `Hidden · ${count}`,
+  /** The button on each hidden Bot that puts it back on the list. */
+  show: "Show",
+  /** The same button, as a screen reader names it. */
+  showBot: (name: string) => `Show ${name}`,
+} as const;

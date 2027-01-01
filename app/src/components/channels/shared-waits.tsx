@@ -28,18 +28,23 @@ export function SharedWaits({
   waits,
   bots,
   people,
+  named,
   meId,
 }: {
   channelId: string;
   waits: readonly SharedWait[];
   bots: readonly GroupBot[];
   people: readonly GroupPerson[];
+  /** Everyone the transcript names, those who left included (`namedPeople`). */
+  named?: ReadonlyMap<string, string>;
   meId: string | undefined;
 }) {
   const names = new Map(bots.map((bot) => [bot.id, bot.name]));
   const personName = (userId: string) => {
     const person = people.find((one) => one.userId === userId);
-    return person ? (person.name ?? person.email) : "someone who left";
+    return person
+      ? (person.name ?? person.email)
+      : (named?.get(userId) ?? "someone who left");
   };
   // A card only where the server takes an answer from this reader (`sharedChoices`).
   const answerable = (wait: SharedWait) =>

@@ -400,12 +400,129 @@
   outline-offset: 2px;
 }
 
+/*
+ * ---------- The design's own pages (bot-page-lists.tsx) ----------
+ * Notifications' level: its label over the menu, the menu the page's width (#wsNotify: a grid, gap 8,
+ * 5px above and below). A choice of several: its tick where the chevron is, the ink while chosen and
+ * hidden otherwise. Activity's conversations: 12px above and below, a 22px clock, the title at 560.
+ * A page's form: its label, its note, its alert, and Cancel and Save at its end (margin 14, gap 8).
+ */
+:root[data-redesign]
+  .bot-settings:is([data-page="reach"], [data-page="sharing"])
+  .bot-settings-select {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+  padding-block: 5px;
+}
+:root[data-redesign]
+  .bot-settings:is([data-page="reach"], [data-page="sharing"])
+  .bot-settings-select
+  select {
+  width: 100%;
+  max-width: 100%;
+}
+:root[data-redesign] .bot-settings-row[aria-pressed] > .bot-settings-chevron {
+  color: var(--foreground);
+}
+:root[data-redesign]
+  .bot-settings-row[aria-pressed="false"]
+  > .bot-settings-chevron {
+  visibility: hidden;
+}
+:root[data-redesign] [data-conversations] .bot-settings-row {
+  padding-block: 12px;
+}
+:root[data-redesign]
+  [data-conversations]
+  .bot-settings-row
+  > .bot-settings-glyph {
+  width: 22px;
+  height: 22px;
+}
+:root[data-redesign] [data-conversations] .bot-settings-text b {
+  font-weight: 560;
+}
+:root[data-redesign] .bot-settings-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+:root[data-redesign] .bot-settings-copy[data-empty] {
+  padding-block: 12px;
+}
+:root[data-redesign] .bot-settings-form .bot-settings-copy {
+  margin-inline: 0;
+}
+:root[data-redesign] .bot-settings-choices {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+:root[data-redesign] .bot-settings-label {
+  font-size: 14px;
+  font-weight: 515;
+  line-height: 1.4;
+}
+:root[data-redesign] .bot-settings-people {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+:root[data-redesign] .bot-settings-people ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+:root[data-redesign] .bot-settings-people li {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  max-width: 100%;
+  padding-left: 6px;
+  border-radius: var(--radius-md);
+  background: var(--muted);
+  font-size: 12px;
+  font-weight: 510;
+}
+:root[data-redesign] .bot-settings-people li > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+:root[data-redesign] .bot-settings-form [role="alert"] {
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--alert);
+}
+:root[data-redesign] .bot-settings-form [aria-invalid="true"] {
+  border-color: var(--alert);
+}
+:root[data-redesign] .bot-settings-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 14px;
+}
+
 /* ---------- Phone (the panel's own phone layout, `data-phone`) ---------- */
 
 :root[data-redesign]
   .side-panel[data-phone]
   :is(.bot-settings-row, .bot-settings-section [data-slot="item-title"]) {
   font-size: 15px;
+}
+/* A title with a line under it, on a phone: the row's own 1.42 (#work .wRow, 64.7 tall in botscope). */
+:root[data-redesign] .side-panel[data-phone] .bot-settings-text b {
+  line-height: 1.42;
 }
 :root[data-redesign]
   .side-panel[data-phone]
@@ -500,13 +617,58 @@
   gap: 6px;
   margin-top: 14px;
 }
+/*
+ * The design's hint line (`.pcSettings>p`): 13px, muted, on 1.5, 5px under what it is about. A
+ * warning (the desktop app offline, a request still waiting) in the warning ink.
+ */
+:root[data-redesign] .bot-settings-hint {
+  margin: 5px 0 0;
+  padding-inline: 10px;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--muted-foreground);
+  overflow-wrap: anywhere;
+}
+:root[data-redesign] .bot-settings-hint[data-tone="warning"] {
+  color: color-mix(in srgb, var(--warning) 72%, var(--foreground));
+}
+:root[data-redesign] .bot-settings-hint + .bot-settings-row {
+  margin-top: 4px;
+}
+/* The notice that an unused computer will lose its files: the design's inset card, not a bordered alert. */
+:root[data-redesign] .bot-settings .computer-settings-notice {
+  margin: 10px 0 4px;
+  padding: 14px;
+  border: 0;
+  border-radius: var(--radius-md);
+  background: color-mix(in srgb, var(--foreground) 3.2%, var(--background));
+  font-size: 13px;
+}
+:root[data-redesign].dark .bot-settings .computer-settings-notice {
+  background: color-mix(in srgb, white 4.4%, var(--background));
+}
+/* As the design's question card: what it says in the ink at 530, then the rest muted. */
+:root[data-redesign]
+  .bot-settings
+  .computer-settings-notice
+  [data-slot="alert-title"] {
+  font-weight: 530;
+  color: var(--foreground);
+}
+:root[data-redesign]
+  .bot-settings
+  .computer-settings-notice
+  [data-slot="alert-description"] {
+  margin-top: 5px;
+  color: var(--muted-foreground);
+}
+:root[data-redesign]
+  .bot-settings[data-page="computer"]
+  > .computer-settings-notice
+  + .bot-settings-copy {
+  margin-top: 12px;
+}
 :root[data-redesign] .computer-settings-restore {
   margin: 0 10px 6px;
   font-size: 13px;
-}
-:root[data-redesign]
-  .side-panel[data-phone]
-  .bot-settings[data-page="computer"]
-  > .bot-settings-copy {
-  font-size: 15px;
 }
