@@ -282,14 +282,17 @@ describe.skipIf(!asked)("a task that finishes while its chat is open", () => {
 
       world.done = true;
 
-      await page
-        .locator(`[data-slot=hand-row][data-title="${TITLE}"][data-state=done]`)
-        .first()
-        .waitFor();
       const report = page.locator("[data-slot=task-report]", {
         hasText: REPORT,
       });
       await report.waitFor();
+      // The task's link went as it succeeded; its result carries Inspect work into its thread.
+      await page
+        .locator(`[data-slot=hand-row][data-title="${TITLE}"]`)
+        .waitFor({ state: "detached" });
+      await report
+        .locator(`a[data-slot=quiet-thread][href="/channel/${TASK_THREAD}"]`)
+        .waitFor({ state: "attached" });
       await report
         .locator(`[data-slot=artifact-card][data-artifact-id="${MADE.id}"]`)
         .waitFor();

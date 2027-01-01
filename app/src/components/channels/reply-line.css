@@ -58,6 +58,20 @@
   color: var(--foreground);
 }
 
+/*
+ * A finished job's Inspect work (the design's `.quietThread`, `InspectWork` in job-report.tsx): first
+ * among the tools, a square the tools' height (29px) with its 16px glyph, its label unseen.
+ */
+:root:where([data-redesign])
+  [data-slot="reply-line"]
+  > [data-reply-actions]
+  [data-slot="quiet-thread"] {
+  width: var(--reply-tool);
+  min-width: var(--reply-tool);
+  height: var(--reply-tool);
+  padding: 0;
+}
+
 /* Where a finger may press them, or a phone's window draws them: 44px, as every target there. */
 @media (max-width: 820px), (pointer: coarse), (hover: none) {
   :root:where([data-redesign])
@@ -68,6 +82,58 @@
     min-width: 44px;
     max-width: 44px;
     height: 44px;
+  }
+  :root:where([data-redesign])
+    [data-slot="reply-line"]
+    > [data-reply-actions]
+    [data-slot="quiet-thread"] {
+    width: 44px;
+    min-width: 44px;
+    height: 44px;
+  }
+}
+
+/*
+ * To a finger, Inspect work says "Subthread" beside its glyph, in the tray's ink (13px at 520, 9px
+ * in, 6px between), as wide as that takes and never under 44px. Where the column is 338px or
+ * narrower, its glyph alone, 4px in.
+ */
+@media (pointer: coarse), (hover: none) {
+  :root:where([data-redesign]) [data-slot="quiet-thread"],
+  :root:where([data-redesign])
+    [data-slot="reply-line"]
+    > [data-reply-actions]
+    [data-slot="quiet-thread"] {
+    width: auto;
+    min-width: 44px;
+    height: 44px;
+    gap: 6px;
+    padding: 0 9px;
+    font-size: var(--text-13);
+    font-weight: 520;
+    white-space: nowrap;
+    color: var(--foreground);
+  }
+  :root:where([data-redesign])
+    [data-slot="quiet-thread"]
+    > [data-slot="quiet-thread-label"] {
+    display: inline;
+  }
+  @container reply-line (max-width: 338px) {
+    :root:where([data-redesign])
+      [data-slot="reply-line"]
+      > [data-reply-actions]
+      [data-slot="quiet-thread"] {
+      gap: 3px;
+      padding-inline: 4px;
+    }
+    :root:where([data-redesign])
+      [data-slot="reply-line"]
+      > [data-reply-actions]
+      [data-slot="quiet-thread"]
+      > [data-slot="quiet-thread-label"] {
+      display: none;
+    }
   }
 }
 

@@ -33,7 +33,10 @@ export type WorkTag = {
   requestId?: string;
   /** The subthread the job is worked in. */
   subthreadId?: string;
-  /** A result saying the job failed or was stopped; on a combined result, that one of its jobs did. */
+  /**
+   * A result saying the job failed or was stopped (a Stop's receipt and its outcome included); on an
+   * older combined result, that one of its jobs did.
+   */
   failed?: boolean;
 };
 
@@ -62,9 +65,10 @@ export function workTag(work: unknown): WorkTag | null {
   const requestId = text(raw.requestId);
   // A kind this app doesn't know is a plain message; only the request it answers still counts.
   if (!kind) return requestId ? { jobIds: [], requestId } : null;
-  /* One result for several jobs started by one message names them all (`taskIds`, in the order they
-   * started): the server holds their results and posts it once every one has finished or failed, so
-   * the person reads one combined report. A lone job's result names it in `taskId`. */
+  /* Each job's result is its own message now, naming its job in `taskId`. `taskIds` is read only for
+   * older messages: before that, one result for several jobs started by one message named them all
+   * (in the order they started), posted once every one had finished or failed. History keeps those
+   * combined results, so they still tag every job they cover. */
   const many = raw.taskIds;
   const jobIds = [
     ...new Set(

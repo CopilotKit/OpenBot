@@ -745,10 +745,12 @@ started that has nothing in it yet opens as its draft does (see **Start a subthr
 - **Work the Bot does for you.** When a Bot works on something you asked, it says so in your chat and
   links to the work. Only its latest word on a piece of work is a live link: an older progress line
   is left out once a newer one arrives, and a question it moved past without your answer is left out
-  too. A question you answered stays, as what was asked. When one message of yours started several
-  pieces of work, the Bot reports once, when all of them are done. A piece of work waiting on your
-  answer doesn't hold the others back: the report names it as waiting, and its own result comes
-  later, on its own.
+  too. A question you answered stays, as what was asked. Each piece of work reports on its own, in a
+  reply of its own, as soon as it's done or can't go on; when other work of the chat ran at the same
+  time, the reply starts with the work's title. A result that could only be done in part says what's
+  done and what's on hold, and what you can do to let the rest go ahead. When you stop a piece of
+  work, the Bot says at once that it got your Stop, then, in another reply, what stopped and what had
+  already happened before it did.
 - **What's new.** Come back to the chat and a line marks **New since you left**. Something that arrives
   while you read further up is marked **New messages**. The line stays until you send. A Bot saying
   it has started, or how far it has got, doesn't count as new.
@@ -779,9 +781,12 @@ started that has nothing in it yet opens as its draft does (see **Start a subthr
   above the message box, never again as a line in the chat.
 - **Follow a piece of work.** The line under the Bot's reply shows both Bots' pictures and the
   work's title, with three dots while it's working; point at it to see who's on it and where it
-  stands. Press the title to open its subthread. Once the work is done or stopped, the line turns
-  quiet and has no menu. When the work made an artifact, the artifact's card shows with the result
-  in your chat, as well as in the work's subthread.
+  stands. Press the title to open its subthread. Once the work is stopped, the line turns quiet and
+  has no menu. Once it's done, the line goes, and the work's result in your chat
+  carries **Inspect work** among its reply's buttons (point at the reply, tab to it, or tap it on a
+  phone, where it reads **Subthread**), which opens the work's subthread. When the work made an
+  artifact, the artifact's card shows with the result in your chat, as well as in the work's
+  subthread.
 - **Hand back.** In a subthread you took over, the message box's **+** menu has **Hand back to** the
   Bot. Say what it should do next if you want to (up to 2,000 characters), and the Bot carries on and
   reports back in your chat. You can't hand back during a call, while a message of yours is still
