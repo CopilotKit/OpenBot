@@ -601,14 +601,13 @@ describe.skipIf(!asked)("the Inbox", () => {
             theme,
             world: { ...WORLD, more: true },
           });
-          const history = page.locator(`${REGION} section[data-history="done"]`);
+          const history = page.locator(
+            `${REGION} section[data-history="done"]`,
+          );
           await history.locator("article.inbox-row").first().waitFor();
           await restyle(page);
           await expectSettled(() =>
-            history
-              .getByRole("button", { expanded: true })
-              .first()
-              .isVisible(),
+            history.getByRole("button", { expanded: true }).first().isVisible(),
           ).toBe(true);
           // Nothing in it runs past the page's own edge.
           const over = await page.evaluate((region) => {

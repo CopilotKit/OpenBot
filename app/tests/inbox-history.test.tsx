@@ -134,6 +134,9 @@ const historyReads = () =>
       return `${search.get("view")} ${search.get("cursor") ?? "first"}`;
     });
 
+/** The reads of what was done before today. */
+const doneReads = () => historyReads().filter((one) => one.startsWith("done "));
+
 async function settled() {
   await waitFor(() => expect(queryClient.isFetching()).toBe(0), LONG);
   await settleReactWork();
@@ -143,8 +146,9 @@ test("Done before today and Dismissed read a page at a time, and Bring back to r
   const router = openApp("/inbox?tab=done");
   await page();
   await settled();
-  // Nothing of the history is read until a part is opened.
-  expect(historyReads()).toEqual([]);
+  // Nothing done before today is read until its part is opened. (What is dismissed has one more
+  // reader: the subthread list reads its newest page for Restore to review.)
+  expect(doneReads()).toEqual([]);
 
   // Done before today: the first page, less today's (the tab itself), then the next by its cursor.
   const doneToggle = await waitFor(
@@ -177,7 +181,7 @@ test("Done before today and Dismissed read a page at a time, and Bring back to r
   await row("task:audit", part("done"));
   await row("task:survey", part("done"));
   await settled();
-  expect(historyReads()).toEqual(["done first", "done 2"]);
+  expect(doneReads()).toEqual(["done first", "done 2"]);
   // The last page: no Load more.
   expect(part("done")()?.querySelector(".inbox-history-more")).toBeNull();
 
