@@ -286,7 +286,10 @@ export function needsYouCount(list: TaskList): number {
    */
   const later = list.counts?.later;
   return typeof counted === "number" && counted >= 0
-    ? Math.max(0, counted - (typeof later === "number" && later > 0 ? later : 0))
+    ? Math.max(
+        0,
+        counted - (typeof later === "number" && later > 0 ? later : 0),
+      )
     : list.needs_you.length;
 }
 

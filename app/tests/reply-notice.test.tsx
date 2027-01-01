@@ -585,18 +585,28 @@ const speaker = (
 test("several Bots waiting at once: the one the server puts first is announced alone, then the next once it is dealt with", async () => {
   const { queryClient } = await openPage({
     badge: true,
-    bots: [marked("expenses", "Expenses", "none"), marked("travel", "Travel", "none")],
+    bots: [
+      marked("expenses", "Expenses", "none"),
+      marked("travel", "Travel", "none"),
+    ],
     speaksFirst: null,
   });
   await settle();
 
   served = {
     bots: [
-      marked("expenses", "Expenses", "needs_input", { waitingIn: "march-receipts" }),
+      marked("expenses", "Expenses", "needs_input", {
+        waitingIn: "march-receipts",
+      }),
       marked("travel", "Travel", "needs_input", { waitingIn: "flights" }),
     ],
     lastPingId: null,
-    speaksFirst: speaker("expenses", "needs_input", "2027-01-01T09:00:00.000Z", "march-receipts"),
+    speaksFirst: speaker(
+      "expenses",
+      "needs_input",
+      "2027-01-01T09:00:00.000Z",
+      "march-receipts",
+    ),
   };
   await act(() =>
     queryClient.refetchQueries({ queryKey: botLifecycleKeys.attention }),
@@ -613,7 +623,12 @@ test("several Bots waiting at once: the one the server puts first is announced a
       marked("travel", "Travel", "needs_input", { waitingIn: "flights" }),
     ],
     lastPingId: null,
-    speaksFirst: speaker("travel", "needs_input", "2027-01-01T09:05:00.000Z", "flights"),
+    speaksFirst: speaker(
+      "travel",
+      "needs_input",
+      "2027-01-01T09:05:00.000Z",
+      "flights",
+    ),
   };
   await act(() =>
     queryClient.refetchQueries({ queryKey: botLifecycleKeys.attention }),
@@ -637,16 +652,28 @@ test("a reply speaks only in a conversation the person directs, and never while 
     lastPingId: null,
     speaksFirst: null,
   };
-  aTurn(socket, { channelId: "bot-research", firstLine: "Read four more sources." });
+  aTurn(socket, {
+    channelId: "bot-research",
+    firstLine: "Read four more sources.",
+  });
   await settle();
   await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
   expect(shown).toEqual([]);
 
   // In their own conversation with it: a mark, and the reply speaks.
   served = {
-    bots: [marked("expenses", "Expenses", "unread", { unreadIn: ["march-receipts"] })],
+    bots: [
+      marked("expenses", "Expenses", "unread", {
+        unreadIn: ["march-receipts"],
+      }),
+    ],
     lastPingId: null,
-    speaksFirst: speaker("expenses", "unread", "2027-01-01T09:00:00.000Z", "march-receipts"),
+    speaksFirst: speaker(
+      "expenses",
+      "unread",
+      "2027-01-01T09:00:00.000Z",
+      "march-receipts",
+    ),
   };
   aTurn(socket, { firstLine: "Categorized three expenses." });
   await waitFor(() =>
@@ -656,11 +683,18 @@ test("a reply speaks only in a conversation the person directs, and never while 
   // Another Bot's request speaks first: the reply waits as its Bot's mark.
   served = {
     bots: [
-      marked("expenses", "Expenses", "unread", { unreadIn: ["march-receipts"] }),
+      marked("expenses", "Expenses", "unread", {
+        unreadIn: ["march-receipts"],
+      }),
       marked("travel", "Travel", "needs_input", { waitingIn: "flights" }),
     ],
     lastPingId: null,
-    speaksFirst: speaker("travel", "needs_input", "2027-01-01T08:00:00.000Z", "flights"),
+    speaksFirst: speaker(
+      "travel",
+      "needs_input",
+      "2027-01-01T08:00:00.000Z",
+      "flights",
+    ),
   };
   aTurn(socket, { firstLine: "Two more receipts came in." });
   await settle();

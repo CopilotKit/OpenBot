@@ -23,16 +23,27 @@ const bot = (more: Partial<BotAttention>): BotAttention =>
 test("the rail shows the server's mark, whatever the older counts say", () => {
   // The older counts still name a question (a server from before the Later fix would); the mark says
   // it is put off, so the Bot is quiet.
-  const putOff = bot({ questions: 1, mark: "none", needsInput: 0, unreadIn: [] });
+  const putOff = bot({
+    questions: 1,
+    mark: "none",
+    needsInput: 0,
+    unreadIn: [],
+  });
   expect(botSignal(putOff)).toBe("idle");
   expect(asksOf(putOff)).toBe(0);
 
-  expect(botSignal(bot({ mark: "needs_input", needsInput: 2, unreadIn: [] }))).toBe("input");
   expect(
-    botSignal(bot({ unread: 3, mark: "unread", needsInput: 0, unreadIn: ["a"] })),
+    botSignal(bot({ mark: "needs_input", needsInput: 2, unreadIn: [] })),
+  ).toBe("input");
+  expect(
+    botSignal(
+      bot({ unread: 3, mark: "unread", needsInput: 0, unreadIn: ["a"] }),
+    ),
   ).toBe("unread");
   // A Bot's own subthread: unread by the older count, no mark.
-  expect(botSignal(bot({ unread: 1, mark: "none", needsInput: 0, unreadIn: [] }))).toBe("idle");
+  expect(
+    botSignal(bot({ unread: 1, mark: "none", needsInput: 0, unreadIn: [] })),
+  ).toBe("idle");
 });
 
 test("a server from before the marks keeps the older rule", () => {
