@@ -342,6 +342,67 @@ async function oneCard(page: Page, first: string, second: string) {
   );
 }
 
+/**
+ * The page's sticky search, once the page has scrolled under it: whether its face hides what is under
+ * it (a solid fill, or see-through glass only with a blur), and whatever of the page's lists shows
+ * above it or at its edges. A short window, so there is always something under it.
+ */
+async function underTheSearch(page: Page, size: Size) {
+  await page.setViewportSize({ width: size.width, height: 480 });
+  await page.evaluate(() => {
+    const scroller = document.querySelector(
+      ".redesign-page [data-slot=page-scroll]",
+    );
+    if (scroller) scroller.scrollTop = scroller.scrollHeight;
+  });
+  await still(page);
+  return page.evaluate(() => {
+    const head = document.querySelector<HTMLElement>("[data-sticky-head]");
+    const scroller = document.querySelector(
+      ".redesign-page [data-slot=page-scroll]",
+    );
+    if (!head || !scroller) return { head: false };
+    const style = getComputedStyle(head);
+    const alpha = (() => {
+      const probe = document.createElement("canvas").getContext("2d");
+      if (!probe) return 1;
+      probe.fillStyle = style.backgroundColor;
+      probe.fillRect(0, 0, 1, 1);
+      return probe.getImageData(0, 0, 1, 1).data[3] / 255;
+    })();
+    const blurred =
+      style.backdropFilter.includes("blur") ||
+      (
+        style as CSSStyleDeclaration & { webkitBackdropFilter?: string }
+      ).webkitBackdropFilter?.includes("blur") === true;
+    const bar = head.getBoundingClientRect();
+    const view = scroller.getBoundingClientRect();
+    // Anything of a list that is hit, on the strip between the page's top and the bar, and along
+    // the bar's own top and bottom lines from one side of the page to the other.
+    const seen = new Set<string>();
+    const lines = [bar.top + 1, bar.bottom - 1];
+    for (let y = view.top + 1; y < bar.top; y += 2) lines.push(y);
+    for (const y of lines)
+      for (let x = view.left + 1; x < view.right - 1; x += 6) {
+        const hit = document.elementFromPoint(x, y);
+        if (!hit || head.contains(hit)) continue;
+        const list = hit.closest(
+          "[data-slot=page-rows], [data-slot=page-section]",
+        );
+        if (list)
+          seen.add(
+            hit.closest("[data-row]")?.getAttribute("data-row") ?? hit.tagName,
+          );
+      }
+    return {
+      head: true,
+      stuck: Math.abs(bar.top - view.top) < 1,
+      hides: alpha === 1 || blurred,
+      through: [...seen],
+    };
+  });
+}
+
 /** Settings, then Every Bot: the rail's gear and the navigation, or the Account tab and its list. */
 async function toEveryBot(page: Page, phone: boolean) {
   const settings = phone
@@ -372,7 +433,8 @@ describe.skipIf(!asked)("Every Bot's Memory and Skills in Settings", () => {
           await page.waitForURL(`${ORIGIN}/memory`);
           await inEveryBot(page, "Memory", phone);
           // Every Bot, with the facts it holds of its own that count: Research's waiting and
-          // paused ones are left out, as Research's own Memory page leaves them out.
+          // paused ones are left out, as Research's own Memory page leaves them out. Not the Chief
+          // of Staff, whose work is in the Inbox.
           await expectSettled(() =>
             byBot(page).then((rows) => rows.length),
           ).toBe(2);
@@ -413,7 +475,8 @@ describe.skipIf(!asked)("Every Bot's Memory and Skills in Settings", () => {
             .click();
           await page.waitForURL(`${ORIGIN}/skills`);
           await inEveryBot(page, "Skills", phone);
-          // Every Bot with the skills it has, the organization's and Tyler's alike.
+          // Every Bot with the skills it has, the organization's and Tyler's alike. Not the Chief of
+          // Staff.
           await expectSettled(() =>
             byBot(page).then((rows) =>
               rows.map(({ bot, href, value }) => ({ bot, href, value })),
@@ -478,14 +541,16 @@ describe.skipIf(!asked)("Every Bot's Memory and Skills in Settings", () => {
               exact: true,
             });
             await expectSettled(() => add.count()).toBe(1);
-            expect(await add.getAttribute("data-row")).toBe("add-fact");
+            await expectSettled(() => add.getAttribute("data-row")).toBe(
+              "add-fact",
+            );
             const importFacts = page.getByRole("link", {
               name: "Import facts",
               exact: true,
             });
-            expect(await importFacts.getAttribute("data-row")).toBe(
-              "import-facts",
-            );
+            await expectSettled(() =>
+              importFacts.getAttribute("data-row"),
+            ).toBe("import-facts");
             await still(page);
             await holdsTheDesign(page, phone);
             await picture(page, `memory-rows-${engine}-${theme}-${size.width}`);
@@ -543,22 +608,50 @@ describe.skipIf(!asked)("Every Bot's Memory and Skills in Settings", () => {
               page.getByRole("searchbox", { name: "Search skills" }).count(),
             ).toBe(1);
             // The toolbar's Add skill menu is gone: its two choices are the rows.
-            expect(
-              await page.getByRole("button", { name: /Add skill/ }).count(),
+            await expectSettled(() =>
+              page.getByRole("button", { name: /Add skill/ }).count(),
             ).toBe(0);
             const newSkill = page.getByRole("link", {
               name: "New skill",
               exact: true,
             });
-            expect(await newSkill.getAttribute("data-row")).toBe("new-skill");
+            await expectSettled(() => newSkill.getAttribute("data-row")).toBe(
+              "new-skill",
+            );
             const upload = page.getByRole("button", {
               name: "Upload skill",
               exact: true,
             });
-            expect(await upload.getAttribute("data-row")).toBe("upload-skill");
+            await expectSettled(() => upload.getAttribute("data-row")).toBe(
+              "upload-skill",
+            );
             await still(page);
             await holdsTheDesign(page, phone);
             await picture(page, `skills-rows-${engine}-${theme}-${size.width}`);
+
+            // Scrolled, the search stays at the top with a face that hides what passes under it,
+            // and nothing of the list shows above it or beside it.
+            expect(await underTheSearch(page, size)).toEqual({
+              head: true,
+              stuck: true,
+              hides: true,
+              through: [],
+            });
+            if (shots)
+              await page.screenshot({
+                path: join(
+                  shots,
+                  `skills-scrolled-${engine}-${theme}-${size.width}.png`,
+                ),
+              });
+            await page.setViewportSize(size);
+            await page.evaluate(() => {
+              const scroller = document.querySelector(
+                ".redesign-page [data-slot=page-scroll]",
+              );
+              if (scroller) scroller.scrollTop = 0;
+            });
+            await still(page);
 
             // Upload skill opens today's file picker.
             const chooser = page.waitForEvent("filechooser");
@@ -593,6 +686,11 @@ describe.skipIf(!asked)("Every Bot's Memory and Skills in Settings", () => {
                 rows.every((row) => row.value !== null),
               ),
             ).toBe(true);
+            // The Chief of Staff is in the Inbox, not By Bot.
+            expect((await byBot(page)).map((row) => row.bot)).toEqual([
+              "by-bot-research",
+              "by-bot-inbox",
+            ]);
             await still(page);
             await holdsTheDesign(page, phone);
             await picture(page, `${scene}-${engine}-dark-${size.width}`);

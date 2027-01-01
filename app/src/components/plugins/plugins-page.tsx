@@ -65,6 +65,7 @@ export function PluginsPage({
           // The search takes the row where there is no Add button beside it.
           addHere ? "grid-cols-[minmax(0,1fr)_8rem]" : "grid-cols-1",
         )}
+        data-sticky-head=""
         ref={toolbarRef}
       >
         <SearchInput
