@@ -933,9 +933,11 @@ const routes = [
  */
 const redesign = new URLSearchParams(location.search).has("redesign");
 const delegate = new URLSearchParams(location.search).get("who") === "delegate";
+/* Whether the organization has the new design, already answered as the app's shell has it by the
+ * time Bot admin opens: off for today's screens, on for `&redesign=1`. */
+queryClient.setQueryData(deploymentKeys.redesign("default"), redesign);
 if (redesign) {
   document.documentElement.dataset.redesign = "";
-  queryClient.setQueryData(deploymentKeys.redesign("default"), true);
   if (delegate)
     queryClient.setQueryData(authKeys.currentUser(), {
       id: "u-dana",
