@@ -666,7 +666,7 @@ export const ListConversationsResponse = zod.object({
           .string()
           .optional()
           .describe(
-            "For a subthread: the main chat it was started from, or that its Bot handed the work out from. Absent for a conversation that is no subthread.",
+            "For a subthread: the main chat it was started from, or that its Bot handed the work out from, or, for the work on a finding (Work on it), the main chat with the Bot that found it. Absent for a conversation that is no subthread.",
           ),
         tookOver: zod
           .boolean()
@@ -1007,7 +1007,7 @@ export const CreateConversationResponse = zod.object({
         .string()
         .optional()
         .describe(
-          "For a subthread: the main chat it was started from, or that its Bot handed the work out from. Absent for a conversation that is no subthread.",
+          "For a subthread: the main chat it was started from, or that its Bot handed the work out from, or, for the work on a finding (Work on it), the main chat with the Bot that found it. Absent for a conversation that is no subthread.",
         ),
       driver: zod
         .string()
@@ -1348,7 +1348,7 @@ export const GetConversationResponse = zod.object({
         .string()
         .optional()
         .describe(
-          "For a subthread: the main chat it was started from, or that its Bot handed the work out from. Absent for a conversation that is no subthread.",
+          "For a subthread: the main chat it was started from, or that its Bot handed the work out from, or, for the work on a finding (Work on it), the main chat with the Bot that found it. Absent for a conversation that is no subthread.",
         ),
       driver: zod
         .string()
@@ -1840,7 +1840,7 @@ export const OpenMainConversationResponse = zod.object({
         .string()
         .optional()
         .describe(
-          "For a subthread: the main chat it was started from, or that its Bot handed the work out from. Absent for a conversation that is no subthread.",
+          "For a subthread: the main chat it was started from, or that its Bot handed the work out from, or, for the work on a finding (Work on it), the main chat with the Bot that found it. Absent for a conversation that is no subthread.",
         ),
       driver: zod
         .string()
@@ -2130,7 +2130,7 @@ export const CreateSubthreadResponse = zod.object({
         .string()
         .optional()
         .describe(
-          "For a subthread: the main chat it was started from, or that its Bot handed the work out from. Absent for a conversation that is no subthread.",
+          "For a subthread: the main chat it was started from, or that its Bot handed the work out from, or, for the work on a finding (Work on it), the main chat with the Bot that found it. Absent for a conversation that is no subthread.",
         ),
       driver: zod
         .string()

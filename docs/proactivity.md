@@ -181,7 +181,13 @@ The new conversation is a subthread named after the finding. It opens on the fin
 proactive check** (it leads to that Bot's proactive checks), what the Bot found, what it was asked to
 do, marked **sent by** the Bot (or your reply, if you wrote one), and then the Bot's answer. When the
 Bot says the work looks done, its row in the Inbox opens to the result, with **Copy**, **Mark done**
-and **Keep open**.
+and **Keep open**. If the Bot's work couldn't start or finish, the subthread still opens on the
+finding, says **Couldn't finish** with the reason, and offers **Try again**.
+
+The Bot drives that subthread: it is listed under **Bots are driving**, and above the message box it
+says **{Bot} is driving** with **Take over**. Take over to write in it yourself; the Bot stops, and
+waits while you drive. **Hand back to {Bot}**, in the message box's **+** menu, gives it back, and
+the Bot carries on from where you left it.
 
 **Now or Today.** A Bot says how soon something needs you. **Now** is a decision or a risk that
 can't wait: you get a notification within a minute, and it goes to the top of **For review**.

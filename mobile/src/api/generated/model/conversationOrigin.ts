@@ -3,6 +3,6 @@
  */
 
 /**
- * For a subthread: the main chat it was started from, or that its Bot handed the work out from. Absent for a conversation that is no subthread.
+ * For a subthread: the main chat it was started from, or that its Bot handed the work out from, or, for the work on a finding (Work on it), the main chat with the Bot that found it. Absent for a conversation that is no subthread.
  */
 export type ConversationOrigin = string;

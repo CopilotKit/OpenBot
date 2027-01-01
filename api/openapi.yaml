@@ -49043,7 +49043,7 @@ components:
       description: Present and true for the caller's main chat with its Bot (openMainConversation). Absent otherwise, and from a server that predates main chats.
     ConversationOrigin:
       type: string
-      description: 'For a subthread: the main chat it was started from, or that its Bot handed the work out from. Absent for a conversation that is no subthread.'
+      description: 'For a subthread: the main chat it was started from, or that its Bot handed the work out from, or, for the work on a finding (Work on it), the main chat with the Bot that found it. Absent for a conversation that is no subthread.'
     ConversationTookOver:
       type: boolean
       description: 'For a subthread: true while the caller has taken it over from its Bot (takeOverConversation), so it can be handed back (handBackConversation). A subthread the caller started themselves is driven by them without being taken over.'
