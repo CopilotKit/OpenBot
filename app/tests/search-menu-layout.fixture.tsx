@@ -64,7 +64,11 @@ const conversation = (
   id: string,
   summary: string | null,
   botId: string,
-  more: { main?: boolean; driver?: "person" | "bot"; lastMessage?: string } = {},
+  more: {
+    main?: boolean;
+    driver?: "person" | "bot";
+    lastMessage?: string;
+  } = {},
 ) => ({
   id,
   name: botNameOf(botId),
