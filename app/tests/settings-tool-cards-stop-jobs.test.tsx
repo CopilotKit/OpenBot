@@ -237,10 +237,16 @@ for (const redesign of [false, true])
       ),
       redesign,
     );
-    await waitFor(() => {
-      const [done] = cardsOf(view.container);
-      expect(done?.querySelectorAll("[data-stop-job] a[href]").length).toBe(3);
-    });
+    // A lazy card's first draw waits on its chunk: under load it took past the one-second default.
+    await waitFor(
+      () => {
+        const [done] = cardsOf(view.container);
+        expect(done?.querySelectorAll("[data-stop-job] a[href]").length).toBe(
+          3,
+        );
+      },
+      { timeout: 4_000 },
+    );
     const [done, refused] = cardsOf(view.container);
     if (!done || !refused) throw new Error("no cards");
     expect(done.getAttribute("data-state")).toBe("done");
@@ -292,12 +298,14 @@ for (const redesign of [false, true])
       ),
       redesign,
     );
-    await waitFor(() =>
-      expect(rowsOf(view.container).map((row) => row.state)).toEqual([
-        "at_work",
-        "waiting_for_you",
-        "succeeded",
-      ]),
+    await waitFor(
+      () =>
+        expect(rowsOf(view.container).map((row) => row.state)).toEqual([
+          "at_work",
+          "waiting_for_you",
+          "succeeded",
+        ]),
+      { timeout: 4_000 },
     );
     expect(rowsOf(view.container).map((row) => row.job)).toEqual(
       JOBS.map((job) => job.taskId),

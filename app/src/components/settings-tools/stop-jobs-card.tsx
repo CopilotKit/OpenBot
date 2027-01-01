@@ -71,7 +71,7 @@ const STATE_WORDS: Record<JobState, string> = {
   accepted: "Queued",
   at_work: "Working",
   waiting_for_you: "Waiting for you",
-  succeeded: "Finished",
+  succeeded: "Done",
   failed: "Couldn't finish",
   stopped: "Stopped",
 };
@@ -79,7 +79,7 @@ const STATE_WORDS: Record<JobState, string> = {
 /** A job that had already ended when the stop reached it, in words. */
 const OVER_WORDS: Record<JobState, string> = {
   ...STATE_WORDS,
-  succeeded: "Already finished",
+  succeeded: "Already done",
   stopped: "Already stopped",
 };
 
