@@ -14,10 +14,16 @@ import { ClientError } from "@/lib/client";
  * hold with 400. A server from before `after` answers the newest page whatever the id (the API's own
  * words), so a page alone proves nothing. So the server first shows it reads `after`: the same read
  * without it is answered, and with an id no conversation holds it is refused with 400. Only then is
- * its answer for the message taken. A server that answers the made-up id, or refuses the read itself,
- * proves nothing, and won't on asking again: "unproven", which the caller settles quietly, as where
- * there is nothing to ask. A read that fails (the network, the server down) is null. A shared
+ * its answer for the message taken. A server that answers the made-up id has shown it doesn't read
+ * `after`: "unproven", which the caller settles quietly, as where there is nothing to ask. A shared
  * conversation lists its own lines, under ids of their own: "unproven", never asked.
+ *
+ * ONLY A PROVEN ANSWER SETTLES. Anything else is null, "couldn't ask now", and the copy stays for
+ * the next page to ask: a sign-in that expired a moment ago (401, renewed in the background as any
+ * read renews it), access refused (403), an address not found (404), a timeout or too many requests
+ * (408, 429), a conflict, a server that broke (5xx), a page answering in the server's place, no answer
+ * at all, and a 400 to any read but the two that ask for one. A 401 taken as final dropped the kept
+ * message with nothing said. A copy nobody can ask about goes with the drafts, after 30 days.
  */
 export async function serverHasMessage(
   conversation: { id: string; shared?: boolean },
@@ -32,8 +38,8 @@ export async function serverHasMessage(
     ...(signal ? { signal } : {}),
   };
   /**
-   * The server's answer to a read of one message, `after` the id given: answered, refused as asked
-   * (400), refused otherwise (another 4xx: final, as asking again gets the same), or failed.
+   * The server's answer to a read of one message, `after` the id given: answered, refused as not in
+   * the conversation (400), or anything else, which proves nothing.
    */
   const read = async (after?: string) => {
     try {
@@ -45,28 +51,17 @@ export async function serverHasMessage(
       );
       return "answered" as const;
     } catch (error) {
-      if (!(error instanceof ClientError) || error.status >= 500)
-        return "failed" as const;
-      if (error.status === 429) return "failed" as const;
-      return error.status === 400
+      return error instanceof ClientError && error.status === 400
         ? ("refused" as const)
-        : ("refused otherwise" as const);
+        : ("no answer" as const);
     }
   };
-  const plain = await read();
-  if (plain === "failed") return null;
-  // The read itself is one the server refuses: nothing it says about `after` proves anything.
-  if (plain !== "answered") return "unproven";
+  // The read itself is one the server answers.
+  if ((await read()) !== "answered") return null;
   // And it reads `after`: an id it can't hold is refused, not answered with the newest page.
   const probe = await read(`openbot-no-such-message-${crypto.randomUUID()}`);
-  if (probe === "failed") return null;
-  if (probe !== "refused") return "unproven";
+  if (probe === "answered") return "unproven";
+  if (probe !== "refused") return null;
   const answer = await read(messageId);
-  return answer === "answered"
-    ? true
-    : answer === "refused"
-      ? false
-      : answer === "failed"
-        ? null
-        : "unproven";
+  return answer === "answered" ? true : answer === "refused" ? false : null;
 }
