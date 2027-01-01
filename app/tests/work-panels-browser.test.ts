@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Browser, Page } from "playwright-core";
 import { compile } from "tailwindcss";
+import { expectSettled } from "../../tests/support/settled-read";
 import { browserBuild } from "./browser-bundle";
 import { selectedEngines } from "./browser-engines";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
@@ -237,16 +238,16 @@ describe.skipIf(!asked)("a Bot's work panels", () => {
         try {
           const toggle = page.getByRole("button", { name: "Show work panels" });
           await toggle.waitFor();
-          expect(await toggle.getAttribute("aria-expanded")).toBe("false");
+          await expectSettled(() => toggle.getAttribute("aria-expanded")).toBe(
+            "false",
+          );
           await style(page);
           // Hidden: the head's Tasks, Routines and Goals are the way in.
-          expect(
-            await page
-              .locator('.plan-heading-button[data-tab="tasks"]')
-              .isVisible(),
+          await expectSettled(() =>
+            page.locator('.plan-heading-button[data-tab="tasks"]').isVisible(),
           ).toBe(true);
-          expect(
-            await page
+          await expectSettled(() =>
+            page
               .getByRole("complementary", { name: "Bot work panels" })
               .count(),
           ).toBe(0);
@@ -267,13 +268,11 @@ describe.skipIf(!asked)("a Bot's work panels", () => {
           near(tile.padBottom, TILE.padBottom);
           near(tile.radius, TILE.radius);
           // Shown: the head's three step aside, and the toggle says it hides them.
-          expect(
-            await page
-              .locator('.plan-heading-button[data-tab="tasks"]')
-              .isVisible(),
+          await expectSettled(() =>
+            page.locator('.plan-heading-button[data-tab="tasks"]').isVisible(),
           ).toBe(false);
-          expect(
-            await page
+          await expectSettled(() =>
+            page
               .getByRole("button", { name: "Hide work panels" })
               .getAttribute("aria-expanded"),
           ).toBe("true");
@@ -305,10 +304,8 @@ describe.skipIf(!asked)("a Bot's work panels", () => {
           document.activeElement?.closest('[data-entry="question:q_budget"]'),
         );
         // The panel stands in for the summaries while it is open.
-        expect(
-          await page
-            .getByRole("complementary", { name: "Bot work panels" })
-            .count(),
+        await expectSettled(() =>
+          page.getByRole("complementary", { name: "Bot work panels" }).count(),
         ).toBe(0);
         await style(page);
         await save(page, `${engine}-desktop-light-task-opened`);
@@ -328,17 +325,13 @@ describe.skipIf(!asked)("a Bot's work panels", () => {
           try {
             await page.locator(".plan-heading").waitFor();
             await style(page);
-            expect(
-              await page
-                .getByRole("button", { name: /work panels$/ })
-                .isVisible()
-                .catch(() => false),
+            await expectSettled(() =>
+              page.getByRole("button", { name: /work panels$/ }).isVisible(),
             ).toBe(false);
-            expect(
-              await page
+            await expectSettled(() =>
+              page
                 .getByRole("complementary", { name: "Bot work panels" })
-                .isVisible()
-                .catch(() => false),
+                .isVisible(),
             ).toBe(false);
             await save(page, `${engine}-${name}-${theme}`);
           } finally {
