@@ -40,10 +40,7 @@ import { useMainChatSend } from "@/components/main-chat/use-main-chat-send";
 import { keepHomeList } from "@/components/redesign-shell/shell-state";
 import { useSidePanelIfAny } from "@/components/redesign-shell/side-panel/side-panel";
 import { agentListQueryOptions } from "@/lib/agents/queries";
-import {
-  takesNoModelChoice,
-  useBotTakesModelChoice,
-} from "@/lib/bot-agents/queries";
+import { takesNoModelChoice } from "@/lib/bot-agents/queries";
 import {
   deploymentCapabilitiesQueryOptions,
   redesignQueryOptions,
@@ -55,16 +52,15 @@ import {
 import { mentionLabel, messagePrompt } from "@/lib/channels/message-box-words";
 import { finishAttributes } from "@/lib/finish";
 import { type Failure, failureOf, failureSaid } from "@/lib/load-failure";
-import { offersModelControl } from "@/lib/models/connections";
 import { openMainChatNow, useOpenMainChat } from "@/lib/main-chat/mutations";
 import {
   sendNewSubthread,
   startNewSubthread,
 } from "@/lib/main-chat/new-subthread";
 import { sendScope } from "@/lib/main-chat/send-scope";
-import { useDraftModel, usePickerCatalogue } from "@/lib/models/run-model";
+import { useBoxModelControl } from "@/lib/models/model-control";
+import { useDraftModel } from "@/lib/models/run-model";
 import { newId } from "@/lib/new-id";
-import { useRedesignDrawn } from "@/lib/redesign-drawn";
 import { stopIfNeedsCard } from "@/lib/plan/queries";
 import { useSkillCommands } from "@/lib/plugins/skill-commands";
 import { searchTextEntry } from "@/lib/search-text";
@@ -128,11 +124,10 @@ function NewSubthread() {
     kept("skipApprovals"),
     narrowBox.opens.approvals,
   );
-  const takesModel = useBotTakesModelChoice(bot);
-  const redesignDrawn = useRedesignDrawn();
-  const models = usePickerCatalogue({ botId: bot?.id }, takesModel);
+  // The one rule every box shares (`useBoxModelControl`).
+  const modelControl = useBoxModelControl(bot, { botId: bot?.id });
   const draftModel = useDraftModel(
-    takesModel ? models.data : undefined,
+    modelControl.pickFrom,
     bot?.defaultModel,
     kept("chosenBotModel"),
   );
@@ -390,8 +385,7 @@ function NewSubthread() {
           : {})}
         holdsFilesUntilSent
         composerMenuRows={narrowBox.rows({
-          // The picker's own rule (`offersModelControl`): in the new design, Auto where one model is all there is.
-          model: takesModel && offersModelControl(models.data, redesignDrawn),
+          model: modelControl.control !== null,
           approvals: Boolean(skipApprovals.picker),
         })}
         // The box as a subthread's is in the new design: Message {Bot}…, and @ is Mention a Bot.
@@ -416,7 +410,8 @@ function NewSubthread() {
               />
               <BoxPickers box={narrowBox}>
                 <ModelPicker
-                  catalogue={takesModel ? models.data : undefined}
+                  autoOnly={modelControl.autoOnly}
+                  catalogue={modelControl.catalogue}
                   defaultModel={draftModel.defaultModel}
                   defaultPick={draftModel.defaultPick}
                   onChange={draftModel.choose}

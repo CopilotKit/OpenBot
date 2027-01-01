@@ -364,7 +364,9 @@ export function SidePanelProvider({
     opener.current = null;
     if (!focus) return;
     // After the panel is gone: the opener may sit under it, or be inert while it is open.
+    // Opened again before then, the new panel's title keeps the focus it took.
     requestAnimationFrame(() => {
+      if (shownRef.current) return;
       (visible(target)
         ? target
         : document.getElementById(RAILS_TOGGLE_ID)

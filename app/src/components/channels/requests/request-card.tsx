@@ -249,11 +249,12 @@ export function RequestCard({
             {asked ? <p>{asked}</p> : null}
           </>
         )}
-        {/* The tool's own body, as the conversation's card draws it: a change's before and after, a
-            share, a command. One component for both, so no tool's is left out here. */}
+        {/* The tool's own body, as the conversation's card draws it: the screenshots it would send, a
+            change's before and after, a share, a command. One component for both, so nothing is left
+            out here; the screenshots are a row of thumbnails, to fit the dock's short box. */}
         {request.kind === "approval" && request.approval ? (
           <div className="rd-body" data-approval-body>
-            <ApprovalBody action={request.approval.action} />
+            <ApprovalBody approval={request.approval} pictures="row" />
           </div>
         ) : null}
         {inConversation && (live || sentToCard) ? (

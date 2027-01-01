@@ -702,6 +702,80 @@ describe.skipIf(!asked)("Bot settings in the side panel", () => {
             ).toBe(0);
             await save(page, `bot-activity-usage-${device}-${theme}-${engine}`);
 
+            // Its tasks: each task's words keep a readable width (240px). In the panel a row's
+            // actions go under its words, from where the words start, once there is no room for
+            // both side by side: the waiting task's Open, Stop and Mark done always do here. FOUND
+            // ON STAGING: they stood beside the words and squeezed them to 140px.
+            const waiting = page.locator('[data-task-state]:has-text("doors")');
+            await waiting.scrollIntoViewIfNeeded();
+            await style(page);
+            const taskRows = () =>
+              page
+                .locator(
+                  '.bot-settings[data-page="activity"] [data-task-state]',
+                )
+                .evaluateAll((found) =>
+                  found.map((row) => {
+                    const part = (slot: string) =>
+                      row
+                        .querySelector(`:scope > [data-slot="${slot}"]`)
+                        ?.getBoundingClientRect() ?? null;
+                    const words = part("item-content");
+                    const actions = part("item-actions");
+                    const box = row.getBoundingClientRect();
+                    if (!words || !actions) return null;
+                    return {
+                      title:
+                        row.querySelector('[data-slot="item-title"]')
+                          ?.textContent ?? "",
+                      controls: row.querySelectorAll(
+                        ':scope > [data-slot="item-actions"] > *',
+                      ).length,
+                      words: words.width,
+                      under:
+                        actions.top >= words.bottom - 1 &&
+                        Math.abs(actions.left - words.left) < 1,
+                      beside:
+                        actions.left >= words.right - 1 &&
+                        actions.top < words.bottom,
+                      inside:
+                        words.right <= box.right + 1 &&
+                        actions.right <= box.right + 1,
+                    };
+                  }),
+                );
+            await expectSettled(async () => (await taskRows()).length).toBe(3);
+            const narrow = await taskRows();
+            for (const row of narrow) {
+              expect(row).not.toBeNull();
+              expect(row?.words ?? 0).toBeGreaterThanOrEqual(240);
+              expect(row?.inside).toBe(true);
+              expect(row?.under || row?.beside).toBe(true);
+            }
+            expect(
+              narrow.find((row) => row?.title === "Check tonight's doors time"),
+            ).toMatchObject({ controls: 3, under: true });
+            await save(page, `bot-activity-tasks-${device}-${theme}-${engine}`);
+            // A wide panel (its grip, as a person widens it) has room: the same actions go beside
+            // the words, which still keep their width.
+            if (device === "desktop") {
+              await page
+                .getByRole("button", { name: "Toggle wider panel" })
+                .click();
+              await expectSettled(async () =>
+                (await taskRows()).every((row) => row?.beside),
+              ).toBe(true);
+              for (const row of await taskRows())
+                expect(row?.words ?? 0).toBeGreaterThanOrEqual(240);
+              await save(
+                page,
+                `bot-activity-tasks-wide-${device}-${theme}-${engine}`,
+              );
+              await page
+                .getByRole("button", { name: "Toggle wider panel" })
+                .click();
+            }
+
             // Memory: the Bot's facts, one line each, then Add fact.
             await page.getByRole("button", { name: "Back" }).click();
             await page.getByRole("button", { name: /^Memory/ }).click();
