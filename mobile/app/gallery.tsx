@@ -101,19 +101,19 @@ import {
 import { ImportGallery } from "../src/imports/gallery";
 import { InboxGallery } from "../src/inbox/inbox-gallery";
 import { MainChatGallery } from "../src/main-chat/gallery";
+import {
+  BotColorGallery,
+  NewBotGallery,
+  NewBotResourcesGallery,
+} from "../src/new-bot-gallery";
+import { NotificationBlockedView } from "../src/notification-blocked-view";
 import { NotificationsGallery } from "../src/notification-gallery";
 import { FINISH_SAMPLES } from "../src/orb-samples";
 import {
   BotsTabGallery,
   HiddenBotsGallery,
 } from "../src/personal-order/bots-gallery";
-import { NotificationBlockedView } from "../src/notification-blocked-view";
 import { REDESIGN_OFF, type RedesignOffer } from "../src/redesign";
-import {
-  BotColorGallery,
-  NewBotGallery,
-  NewBotResourcesGallery,
-} from "../src/new-bot-gallery";
 import { PHONE_PROVIDERS, startingForm } from "../src/setup";
 // The new design's shared conversation (M7).
 import { DriverBar } from "../src/shared-conversation/driver-bar";

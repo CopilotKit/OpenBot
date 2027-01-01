@@ -174,9 +174,13 @@ export function useMainChat(input: MainChatInput): MainChat {
   });
   // Files and links is offered where the server lists a conversation's files.
   const { data: session } = authClient.useSession();
-  const files =
-    useLoad(queries.deployment(), on && Boolean(session)).data
-      ?.conversationFiles === true;
+  const deployment = useLoad(queries.deployment(), on && Boolean(session)).data;
+  const files = deployment?.conversationFiles === true;
+  // A web page opens where people open this OpenBot, in the organization they work in here (../web-app-page.ts).
+  const organizationId = useLoad(
+    queries.organizations(),
+    on && Boolean(session),
+  ).data?.currentId;
 
   // Oldest first, as the rules read them: the people's and the Bots' messages, each with its work tag.
   const read = useMemo(
@@ -337,7 +341,9 @@ export function useMainChat(input: MainChatInput): MainChat {
       const there = chatExtraPlace(row, {
         botId: lead.id,
         conversationId: conversation.id,
+        appUrl: deployment?.appUrl,
         serverUrl,
+        organizationId,
       });
       if ("web" in there) void Linking.openURL(there.web).catch(() => {});
       // A tab is gone to, not stacked: Inbox and Account are the tab bar's own.
