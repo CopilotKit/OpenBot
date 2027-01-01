@@ -9,7 +9,10 @@ import { ownBrowsersAsked } from "./browser-engines";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
 // A WebKit renderer crash under CI's load runs the test again (renderer-crash.ts).
-import { test } from "./renderer-crash";
+import { setDefaultTimeout, test } from "./renderer-crash";
+
+// Each test opens three pages of a Bot in a real browser, as the panel layout test does: its time.
+setDefaultTimeout(120_000);
 
 /**
  * Activity's Changes and Usage, the Usage page and a run's Agent trace in Bot settings, in a real
