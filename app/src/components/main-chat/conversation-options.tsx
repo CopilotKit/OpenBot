@@ -1,0 +1,492 @@
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useNavigate } from "@tanstack/react-router";
+import {
+  type ReactNode,
+  useEffect,
+  useState,
+  useSyncExternalStore,
+} from "react";
+import { openBotSettings } from "@/components/bot-settings/bot-settings-panel";
+import { useHasCanvas } from "@/components/channels/canvas";
+import { DeleteConversationDialog } from "@/components/channels/delete-conversation-dialog";
+import { MoveConversationDialog } from "@/components/channels/move-conversation-dialog";
+import { RenameConversationDialog } from "@/components/channels/rename-conversation-dialog";
+import {
+  type CallSlot,
+  useCallSlot,
+} from "@/components/channels/voice-call-slot";
+import { ChatIcon } from "@/components/icons";
+import { usePlanPanel } from "@/components/planning/openers";
+import { useMedia, useShell } from "@/components/redesign-shell/shell-state";
+import { useSidePanel } from "@/components/redesign-shell/side-panel/side-panel";
+import {
+  useArchive,
+  useSharedUndo,
+} from "@/components/redesign-shell/subthread-list/undo-toast";
+import { Button } from "@/components/ui/button";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import { toast } from "@/components/ui/toast";
+import { conversationTitle } from "@/lib/channels/label";
+import { mayDeleteConversation, maySubthreadMove } from "@/lib/channels/move";
+import { setChannelPinnedMutationOptions } from "@/lib/channels/mutations";
+import type { AgentChannel, ChannelSummary } from "@/lib/channels/queries";
+import { channelKeys } from "@/lib/channels/queries";
+import {
+  useChangesConversationBots,
+  useOffersConversationFiles,
+  useSharedConversations,
+} from "@/lib/deployment/queries";
+import { failureToastType, loadFailureText } from "@/lib/load-failure";
+import { createSubthreadMutationOptions } from "@/lib/main-chat/mutations";
+import { stopIfNeedsCard } from "@/lib/plan/queries";
+import { routinesQueryOptions } from "@/lib/routines/queries";
+import { queryClient as appQueryClient } from "@/query-client";
+import { takeOptionsAsk } from "./conversation-options-request";
+import { chatPlaceOf } from "./use-main-chat-view";
+
+/**
+ * A CONVERSATION'S OPTIONS, at the end of its head in the new design: **Chat options** on a Bot's
+ * main chat and **Subthread options** on a subthread (prototype `conversationMenu`, its `#chatMore`).
+ * Each row opens what 1.5 already has for it; nothing here is a second way of doing a thing.
+ *
+ * - The main chat's keeps its Delete and Move to… where they were (the Bot's panel behind the gear):
+ *   the design leaves them off it, and neither is changed here.
+ * - A subthread's Move to… is offered only where the design offers it (`maySubthreadMove`): one the
+ *   person drives, alone with its Bot, idle, with no call on.
+ * - Archive offers Undo through the frame's one Undo, the list's own (`useSharedUndo`). Pin has none,
+ *   as in the design.
+ * - On a phone the head's Files, Canvas and Computer give way to rows here (`tools`), and on the
+ *   narrowest phones Call does too.
+ */
+
+/** What the head hands over on a phone, where its own buttons for them are hidden. */
+export type HeadTools = {
+  files?: () => void;
+  canvas?: () => void;
+  computer?: () => void;
+};
+
+type Row = {
+  key: string;
+  label: string;
+  icon: ReactNode;
+  run: () => void;
+  danger?: boolean;
+  /** A rule before it. */
+  ruleBefore?: boolean;
+};
+
+/**
+ * The open conversation as the lists carry it: its pin, archive, name and who started it, which its
+ * own read does not. Read from whichever list has it (the roster, a Bot's list, its subthreads), so
+ * it is current wherever the person came from.
+ */
+function useListedSummary(channelId: string): ChannelSummary | undefined {
+  const queryClient = useQueryClient();
+  const cache = queryClient.getQueryCache();
+  return useSyncExternalStore(
+    cache.subscribe,
+    () => findListed(queryClient, channelId),
+    () => undefined,
+  );
+}
+
+type ListCache = { pages?: { channels?: ChannelSummary[] }[] };
+
+function findListed(
+  queryClient: ReturnType<typeof useQueryClient>,
+  channelId: string,
+): ChannelSummary | undefined {
+  for (const [key, data] of queryClient.getQueriesData<ListCache>({
+    queryKey: channelKeys.all,
+  })) {
+    // A search's pages are its own answer, and a read by id is not a list.
+    if (key[1] === "search" || key[1] === "detail") continue;
+    for (const page of data?.pages ?? [])
+      for (const one of page.channels ?? [])
+        if (one.id === channelId) return one;
+  }
+  return undefined;
+}
+
+function said(error: Error) {
+  toast.add({
+    type: failureToastType(error),
+    description: loadFailureText(error, error.message),
+  });
+}
+
+const NO_SESSION = () => () => {};
+const IDLE = () => "idle" as const;
+
+/** What the head's call is doing: no call is "idle". */
+function useCallPhase(slot: CallSlot | null) {
+  const { call } = useCallSlot(slot);
+  const session = call?.session;
+  return useSyncExternalStore(
+    session?.subscribe ?? NO_SESSION,
+    session ? () => session.getSnapshot().phase : IDLE,
+    IDLE,
+  );
+}
+
+export function ConversationOptions({
+  channel,
+  bot,
+  tools = {},
+  callSlot = null,
+}: {
+  channel: AgentChannel;
+  /** The Bot the conversation is headed by: the main chat's own. */
+  bot: { id: string; name: string };
+  tools?: HeadTools;
+  /** The head's call: no Move to… while one is on; Call here where the head has no room for it. */
+  callSlot?: CallSlot | null;
+}) {
+  const place = chatPlaceOf(channel);
+  const slotted = useCallSlot(callSlot);
+  const phase = useCallPhase(callSlot);
+  const inCall = phase !== "idle";
+  // The narrowest phones have no room for Call in the head (the design's 380px).
+  const narrow = useMedia("(max-width: 379px)");
+  const startCall =
+    narrow &&
+    slotted.call &&
+    phase === "idle" &&
+    slotted.call.supported &&
+    !slotted.dictating
+      ? slotted.call.open
+      : undefined;
+  const navigate = useNavigate();
+  const panel = useSidePanel();
+  const plan = usePlanPanel();
+  const shell = useShell();
+  const undo = useSharedUndo();
+  const summary = useListedSummary(channel.id);
+  const sharedOffered = useSharedConversations();
+  const movesBots = useChangesConversationBots();
+  const hasCanvas = useHasCanvas(channel.threadId);
+  const offersFiles = useOffersConversationFiles();
+  const { data: routine } = useQuery({
+    ...routinesQueryOptions(),
+    select: (data) =>
+      data.routines.find((one) => one.conversation.id === channel.id),
+    enabled: place?.kind === "subthread",
+  });
+  const [open, setOpen] = useState(false);
+  const [renaming, setRenaming] = useState(false);
+  const [moving, setMoving] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  // "All subthread options" in the list opens the subthread with this open.
+  useEffect(() => {
+    if (takeOptionsAsk(channel.id)) setOpen(true);
+  }, [channel.id]);
+  const newSubthread = useMutation(
+    createSubthreadMutationOptions(appQueryClient),
+  );
+  const setPinned = useMutation(
+    setChannelPinnedMutationOptions(appQueryClient),
+  );
+  const archive = useArchive({
+    offer: undo ?? ((text) => shell.announce(text)),
+    announce: shell.announce,
+    failed: said,
+  });
+  if (!place) return null;
+
+  const main = place.kind === "main";
+  const chat = { chat: channel.id };
+  const title = summary ? conversationTitle(summary) : "";
+  const pinned = summary?.pinned === true;
+  const archived = Boolean(summary?.archivedAt);
+  // A shared conversation opens on its own screen, with its people: here it is never one.
+  const group = channel.shared === true || summary?.shared === true;
+  const movable = maySubthreadMove({
+    offered: movesBots,
+    botCount: channel.agentIds.length,
+    startedByYou: summary?.canRename,
+    task: summary?.task,
+    main: channel.main,
+    shared: group,
+    driver: summary?.driver ?? channel.driver,
+    busy: summary?.busy,
+    inCall,
+  });
+
+  const people: Row[] =
+    sharedOffered && !group
+      ? [
+          {
+            key: "group",
+            label: "Start a group",
+            icon: <ChatIcon.people />,
+            // Start a group's own dialog (start-group-dialog.tsx), opened over this chat by its
+            // address, as Add people opens it.
+            run: () =>
+              void navigate({
+                to: "/channel/$channelId",
+                params: { channelId: channel.id },
+                search: (prev) => ({ ...prev, startGroup: true }),
+              }),
+          },
+        ]
+      : [];
+  const maybeTools: (Row | false | undefined | null)[] = [
+    startCall && {
+      key: "call",
+      label: "Start voice call",
+      icon: <ChatIcon.call />,
+      run: startCall,
+    },
+    tools.computer && {
+      key: "computer",
+      label: "Computer",
+      icon: <ChatIcon.computer />,
+      run: tools.computer,
+    },
+    tools.canvas &&
+      hasCanvas && {
+        key: "canvas",
+        label: "Open canvas",
+        icon: <ChatIcon.canvas />,
+        run: tools.canvas,
+      },
+    tools.files &&
+      offersFiles && {
+        key: "files",
+        label: "Files and links",
+        icon: <ChatIcon.files />,
+        run: tools.files,
+      },
+  ];
+  const toolRows = maybeTools.filter((row): row is Row => Boolean(row));
+  const more: Row[] = [
+    {
+      key: "bot-settings",
+      label: "Bot settings",
+      icon: <ChatIcon.botSettings />,
+      run: () => openBotSettings(panel, { botId: bot.id, chatId: channel.id }),
+    },
+    {
+      key: "settings",
+      label: "Global settings",
+      icon: <ChatIcon.globalSettings />,
+      run: () => void navigate({ to: "/settings" }),
+    },
+  ];
+
+  const rows: Row[] = main
+    ? [
+        {
+          key: "new",
+          label: "New Subthread",
+          icon: <ChatIcon.newSubthread />,
+          run: () => {
+            // Bots can't run until a card is added: the dialog says why, in place of a subthread.
+            if (stopIfNeedsCard()) return;
+            newSubthread.mutate(
+              { mainId: channel.id },
+              {
+                onSuccess: (made) =>
+                  void navigate({
+                    to: "/channel/$channelId",
+                    params: { channelId: made.id },
+                  }),
+                onError: said,
+              },
+            );
+          },
+        },
+        ...people,
+        ...toolRows,
+        {
+          key: "tasks",
+          label: "Tasks",
+          icon: <ChatIcon.tasks />,
+          run: () => plan.openTasks(bot, chat),
+          ruleBefore: true,
+        },
+        {
+          key: "routines",
+          label: "Routines",
+          icon: <ChatIcon.routines />,
+          run: () => plan.openRoutines(bot, chat),
+        },
+        {
+          key: "goals",
+          label: "Goals",
+          icon: <ChatIcon.goals />,
+          run: () => plan.openGoals(bot, chat),
+        },
+        { ...(more[0] as Row), ruleBefore: true },
+        ...more.slice(1),
+        {
+          key: "home",
+          label: "OpenBot home",
+          icon: <ChatIcon.home />,
+          run: () => void navigate({ to: "/" }),
+        },
+      ]
+    : [
+        {
+          key: "back",
+          label: `Back to ${bot.name}`,
+          icon: <ChatIcon.back />,
+          run: () =>
+            void navigate({
+              to: "/channel/$channelId",
+              params: { channelId: place.lead },
+            }),
+        },
+        ...people,
+        ...toolRows,
+        ...(summary?.canRename === true
+          ? [
+              {
+                key: "rename",
+                label: "Rename",
+                icon: <ChatIcon.rename />,
+                run: () => setRenaming(true),
+              },
+            ]
+          : []),
+        {
+          key: "pin",
+          label: pinned ? "Unpin" : "Pin",
+          icon: <ChatIcon.pin />,
+          run: () =>
+            setPinned.mutate(
+              { channelId: channel.id, pinned: !pinned },
+              { onError: said },
+            ),
+        },
+        ...(movable
+          ? [
+              {
+                key: "move",
+                label: "Move to…",
+                icon: <ChatIcon.move />,
+                run: () => setMoving(true),
+              },
+            ]
+          : []),
+        routine
+          ? {
+              key: "routine",
+              label: "Edit routine",
+              icon: <ChatIcon.routines />,
+              run: () =>
+                void navigate({
+                  to: "/routines/schedules/$routineId/edit",
+                  params: { routineId: routine.id },
+                }),
+            }
+          : {
+              key: "routine",
+              label: "Schedule a routine",
+              icon: <ChatIcon.routines />,
+              run: () =>
+                void navigate({
+                  to: "/routines/new",
+                  search: { agentId: bot.id, channelId: channel.id },
+                }),
+            },
+        ...more,
+        {
+          key: "archive",
+          label: archived ? "Unarchive" : "Archive",
+          icon: archived ? <ChatIcon.unarchive /> : <ChatIcon.archive />,
+          run: () =>
+            archive(
+              { id: channel.id, title: title || "Subthread" },
+              !archived,
+              true,
+            ),
+          ruleBefore: true,
+        },
+        ...(mayDeleteConversation(channel)
+          ? [
+              {
+                key: "delete",
+                label: "Delete subthread",
+                icon: <ChatIcon.remove />,
+                run: () => setDeleting(true),
+                danger: true,
+              },
+            ]
+          : []),
+      ];
+
+  const name = main ? "Chat options" : "Subthread options";
+  return (
+    <>
+      <DropdownMenu open={open} onOpenChange={setOpen}>
+        <DropdownMenuTrigger
+          aria-label="Conversation options"
+          render={<Button size="icon" variant="ghost" />}
+          title="Conversation options"
+        >
+          <ChatIcon.more className="size-5" />
+        </DropdownMenuTrigger>
+        <DropdownMenuContent
+          aria-label={name}
+          align="end"
+          className="conversation-options"
+          data-place={place.kind}
+          sideOffset={5}
+        >
+          {rows.map((row, index) => [
+            row.ruleBefore && index > 0 ? (
+              <DropdownMenuSeparator key={`${row.key}:rule`} />
+            ) : null,
+            <DropdownMenuItem
+              data-action={row.key}
+              key={row.key}
+              onClick={row.run}
+              variant={row.danger ? "destructive" : "default"}
+            >
+              {row.icon}
+              <span>{row.label}</span>
+            </DropdownMenuItem>,
+          ])}
+        </DropdownMenuContent>
+      </DropdownMenu>
+      {renaming ? (
+        <RenameConversationDialog
+          channelId={channel.id}
+          onOpenChange={setRenaming}
+          open
+          title={summary?.summary ?? ""}
+        />
+      ) : null}
+      {moving ? (
+        <MoveConversationDialog
+          botId={bot.id}
+          busy={summary?.busy === true}
+          channelId={channel.id}
+          onOpenChange={setMoving}
+          open
+        />
+      ) : null}
+      <DeleteConversationDialog
+        channelId={channel.id}
+        // Out of the subthread before it goes: back to the Bot's main chat.
+        leave={() =>
+          navigate({
+            to: "/channel/$channelId",
+            params: { channelId: place.lead },
+          })
+        }
+        onOpenChange={setDeleting}
+        open={deleting}
+        title={title}
+      />
+    </>
+  );
+}

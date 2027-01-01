@@ -12,7 +12,10 @@ import {
 } from "@/components/icons";
 import { Button } from "@/components/ui/button";
 import { conversationTitle } from "@/lib/channels/label";
-import { mayMoveConversation } from "@/lib/channels/move";
+import {
+  mayDeleteConversation,
+  mayMoveConversation,
+} from "@/lib/channels/move";
 import { setChannelPinnedMutationOptions } from "@/lib/channels/mutations";
 import { channelListQueryOptions } from "@/lib/channels/queries";
 import { useChangesConversationBots } from "@/lib/deployment/queries";
@@ -40,11 +43,14 @@ import { MoveConversationDialog } from "./move-conversation-dialog";
 export function ConversationActions({
   channelId,
   botIds,
+  main,
   leave,
 }: {
   channelId: string;
   /** The Bots in it, from the conversation's own read. */
   botIds: readonly string[];
+  /** A Bot's main chat, from the conversation's own read: no Move to… and no Delete on it. */
+  main: boolean | undefined;
   leave: () => Promise<unknown>;
 }) {
   const queryClient = useQueryClient();
@@ -74,7 +80,9 @@ export function ConversationActions({
       botCount: botIds.length,
       startedByYou: row?.canRename,
       task: row?.task,
+      main,
     }) && botId !== undefined;
+  const deletable = mayDeleteConversation({ main });
 
   return (
     <section className="grid gap-2">
@@ -105,15 +113,17 @@ export function ConversationActions({
             Move to…
           </Button>
         ) : null}
-        <Button
-          aria-label="Delete conversation…"
-          className="w-full text-sm!"
-          onClick={() => setConfirming(true)}
-          variant="destructive"
-        >
-          <IconTrash />
-          Delete…
-        </Button>
+        {deletable ? (
+          <Button
+            aria-label="Delete conversation…"
+            className="w-full text-sm!"
+            onClick={() => setConfirming(true)}
+            variant="destructive"
+          >
+            <IconTrash />
+            Delete…
+          </Button>
+        ) : null}
       </div>
       {/* No toast in this app: why a pin did not take is said where it was asked for. */}
       {setPinned.error ? (
@@ -130,13 +140,15 @@ export function ConversationActions({
           open={moving}
         />
       ) : null}
-      <DeleteConversationDialog
-        channelId={channelId}
-        leave={leave}
-        onOpenChange={setConfirming}
-        open={confirming}
-        title={row?.title ?? ""}
-      />
+      {deletable ? (
+        <DeleteConversationDialog
+          channelId={channelId}
+          leave={leave}
+          onOpenChange={setConfirming}
+          open={confirming}
+          title={row?.title ?? ""}
+        />
+      ) : null}
     </section>
   );
 }

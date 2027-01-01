@@ -81,6 +81,7 @@ function Row() {
       channelId={CONVERSATION}
       emphasis="thread"
       lastMessageAt="2m"
+      main={channel.main}
       name={channel.name}
       participantIds={channel.agentIds}
       pinned={false}
@@ -98,6 +99,7 @@ function Panel() {
       botIds={channel.agentIds}
       channelId={CONVERSATION}
       leave={async () => {}}
+      main={channel.main}
     />
   );
 }

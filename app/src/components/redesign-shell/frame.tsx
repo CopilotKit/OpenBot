@@ -40,6 +40,7 @@ import {
 } from "./side-panel/side-panel";
 import type { RowPreview, WrapRow } from "./subthread-list/row";
 import { SubthreadList } from "./subthread-list/subthread-list";
+import { UndoProvider } from "./subthread-list/undo-toast";
 
 /**
  * THE NEW DESIGN'S FRAME, drawn only where the server offers the new design (`useRedesign`): the Bot
@@ -65,7 +66,10 @@ export function RedesignFrame({
       <DuplicateBotProvider open={openDuplicateInMaker}>
         <ShellProvider>
           <SidePanelProvider>
-            <Shell list={list} />
+            {/* One Undo for the list and a conversation's own options. */}
+            <UndoProvider>
+              <Shell list={list} />
+            </UndoProvider>
           </SidePanelProvider>
         </ShellProvider>
       </DuplicateBotProvider>

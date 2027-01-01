@@ -43,6 +43,7 @@ function List() {
             emphasis="thread"
             key={row.id}
             lastMessageAt="2m"
+            main={false}
             name="Inbox"
             participantIds={["inbox"]}
             pinned={false}

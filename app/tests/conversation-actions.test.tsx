@@ -113,7 +113,12 @@ function draw(
   });
   return render(
     <QueryClientProvider client={client}>
-      <ConversationActions botIds={botIds} channelId="c1" leave={leave} />
+      <ConversationActions
+        botIds={botIds}
+        channelId="c1"
+        leave={leave}
+        main={false}
+      />
     </QueryClientProvider>,
   );
 }

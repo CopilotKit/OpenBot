@@ -159,7 +159,9 @@ deleting a file asks every time.
 
 A conversation with one Bot can go on with another. Right-click the conversation in the
 list, or open the Bot's panel beside it and find **This conversation**, then choose **Move to…** and
-pick the Bot. It moves at once.
+pick the Bot. It moves at once. In the new design, a subthread's **Subthread options**, and its row's
+options in the list, have **Move to…**. A Bot's main chat, your one chat with it, is never moved or
+deleted; its subthreads are.
 
 You can also ask any Bot, built in or connected over AG-UI, for this conversation or for one you
 name: "move this conversation to the Sales Bot", or "move my CEO talks conversation to the Sales

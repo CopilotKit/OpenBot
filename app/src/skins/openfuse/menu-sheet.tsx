@@ -42,7 +42,10 @@ import { currentUserQueryOptions } from "@/lib/auth/queries";
 import { useSignOutOffered } from "@/lib/auth/sign-out-offered";
 import { opensAsGroup } from "@/lib/channels/kind";
 import { conversationTitle, untitledLine } from "@/lib/channels/label";
-import { mayMoveConversation } from "@/lib/channels/move";
+import {
+  mayDeleteConversation,
+  mayMoveConversation,
+} from "@/lib/channels/move";
 import { setChannelPinnedMutationOptions } from "@/lib/channels/mutations";
 import {
   type ChannelSummary,
@@ -245,7 +248,9 @@ function ConversationRow({
     botCount: channel.agentIds.length,
     startedByYou: channel.canRename,
     task: channel.task,
+    main: channel.main,
   });
+  const deletable = mayDeleteConversation(channel);
   const botId = channel.agentIds[0];
   const group = opensAsGroup(channel);
   const unread = isUnread(channel, openId);
@@ -339,9 +344,15 @@ function ConversationRow({
             Move to…
           </FuseButton>
         ) : null}
-        <FuseButton icon={IconTrash} onClick={() => setConfirming(true)} small>
-          Delete
-        </FuseButton>
+        {deletable ? (
+          <FuseButton
+            icon={IconTrash}
+            onClick={() => setConfirming(true)}
+            small
+          >
+            Delete
+          </FuseButton>
+        ) : null}
       </div>
       <ErrorNotice failure={setPinned.error} />
       {movable && botId ? (
@@ -353,13 +364,17 @@ function ConversationRow({
           open={moving}
         />
       ) : null}
-      <DeleteConversationDialog
-        channelId={channel.id}
-        leave={channel.id === openId ? () => navigate({ to: "/" }) : undefined}
-        onOpenChange={setConfirming}
-        open={confirming}
-        title={conversationTitle(channel)}
-      />
+      {deletable ? (
+        <DeleteConversationDialog
+          channelId={channel.id}
+          leave={
+            channel.id === openId ? () => navigate({ to: "/" }) : undefined
+          }
+          onOpenChange={setConfirming}
+          open={confirming}
+          title={conversationTitle(channel)}
+        />
+      ) : null}
     </div>
   );
 }
