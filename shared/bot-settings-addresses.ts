@@ -106,6 +106,39 @@ export function botSettingsPath(
   return `/bots/${encodeURIComponent(botId)}?${query.toString()}`;
 }
 
+/**
+ * ONE OF A BOT'S FILES HAS AN ADDRESS TOO. Its INSTRUCTIONS.md and each file of the skills its Bot
+ * admins wrote are pages of Bot settings under Setup. `?file=` names one by its path in Bot admin's
+ * Instructions & skills tree, the same path that tab's own `?file=` takes, so a link to the tab's file
+ * lands on the same file: `determined/INSTRUCTIONS.md`, `determined/skills/<skill>/<file>`.
+ */
+export const BOT_FILE_PARAM = "file";
+
+/** INSTRUCTIONS.md's path in Bot admin's tree: the files page itself. */
+export const INSTRUCTIONS_FILE = "determined/INSTRUCTIONS.md";
+
+/**
+ * The address of one of a Bot's files: INSTRUCTIONS.md's page of Bot settings, with `?file=` for a
+ * skill's file.
+ */
+export function botFilePath(
+  botId: string,
+  file: string,
+  organizationId?: string,
+): string {
+  const path = botSettingsPath(botId, "instructionsFile", organizationId);
+  if (file === INSTRUCTIONS_FILE) return path;
+  return `${path}&${new URLSearchParams({ [BOT_FILE_PARAM]: file }).toString()}`;
+}
+
+/** The skill and its file a path of Bot admin's tree names, or null for any other path. */
+export function skillFileOf(
+  file: string,
+): { slug: string; path: string } | null {
+  const match = /^determined\/skills\/([^/]+)\/(.+)$/.exec(file);
+  return match?.[1] && match[2] ? { slug: match[1], path: match[2] } : null;
+}
+
 /** Today's page for a page of Bot settings: where its address opens in today's design. */
 export function todaysBotPagePath(
   botId: string,

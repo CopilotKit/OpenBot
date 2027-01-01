@@ -399,8 +399,12 @@ here instead in the new design, as does a link to it.
 - **New skill** asks its name, when to use it, its instructions and any reference files, and
   **Add skill** gives it to this Bot alone.
 
-A link to the file page is `/bots/<id>?settings=instructionsFile`. You can also ask your Bot to read
-or change INSTRUCTIONS.md or a skill's file; it shows the change on a card first.
+A link to the file page is `/bots/<id>?settings=instructionsFile`. A skill's file has a link too, with
+`&file=determined/skills/<skill>/<file>` added: it opens that file, and Back goes to its skill, then
+Setup. A link to a file in Bot admin's Instructions & skills tab opens the same file here. A text
+file that isn't markdown, such as a CSV, shows as the file's text. You can also ask your Bot to read
+or change INSTRUCTIONS.md or a skill's file; it shows the change on a card first, whose link opens
+that file.
 A Bot that comes with OpenBot says **System owned** under its instructions.
 
 At the top of Bot settings, under the Bot's name, a team's OpenBot says whose the Bot is: **Your
