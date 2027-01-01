@@ -312,25 +312,31 @@ describe.skipIf(!asked)("working with another Bot from a main chat", () => {
 
           // The Bot's one line, in the main chat.
           await page.getByText(SAID).waitFor({ timeout: 20_000 });
+          // The person's own bubble draws the tag as the chip it was in the box, with Knowledge's orb.
+          const chip = page.locator(
+            `[data-slot="mention-chip"][data-mention="${KNOWLEDGE.id}"]`,
+          );
+          await expectSettled(() => chip.count()).toBe(1);
+          await expectSettled(() => chip.locator("svg").count()).toBe(1);
           // The hand-off row: the Bot's title, never the person's words, with both Bots' orbs.
           const row = page.locator('[data-slot="hand-row"]');
           await row.waitFor({ timeout: 20_000 });
-          expect(await row.getAttribute("data-title")).toBe(TITLE);
+          await expectSettled(() => row.getAttribute("data-title")).toBe(TITLE);
           await expectSettled(() =>
             row.locator('[data-slot="hand-row-orb"]').count(),
           ).toBe(2);
           // It leads into the task's thread, the one the Bot drives.
-          expect(
-            await row
-              .locator('[data-slot="hand-row-link"]')
-              .getAttribute("href"),
+          await expectSettled(() =>
+            row.locator('[data-slot="hand-row-link"]').getAttribute("href"),
           ).toBe(`/channel/${TASK.conversationId}`);
 
           // The person is still in the main chat: no group, no subthread, the message went here.
-          expect(new URL(page.url()).pathname).toBe(`/channel/${CONVERSATION}`);
-          expect(await page.locator('[data-slot="group-screen"]').count()).toBe(
-            0,
+          await expectSettled(() => new URL(page.url()).pathname).toBe(
+            `/channel/${CONVERSATION}`,
           );
+          await expectSettled(() =>
+            page.locator('[data-slot="group-screen"]').count(),
+          ).toBe(0);
           expect(
             writes.filter((write) => write.includes("/subthreads")),
           ).toEqual([]);

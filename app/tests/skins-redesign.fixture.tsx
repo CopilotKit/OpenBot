@@ -29,9 +29,11 @@ applySkin(skin, {
   },
 });
 
+// Atlas has a finish somebody chose, one its seed never gives, so a place that draws it from its seed
+// (or as a face) shows a different Bot from the rest of the screen.
 const bots = [
-  { id: "bot_atlas", name: "Atlas", avatarSeed: "atlas" },
-  { id: "bot_juno", name: "Juno", avatarSeed: "juno" },
+  { id: "bot_atlas", name: "Atlas", avatarSeed: "atlas", finish: "cobalt" },
+  { id: "bot_juno", name: "Juno", avatarSeed: "juno", finish: null },
 ];
 const at = "2026-12-30T12:00:00.000Z";
 const conversations = bots.flatMap((bot) =>

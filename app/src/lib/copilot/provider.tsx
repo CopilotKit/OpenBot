@@ -4,7 +4,8 @@ import {
   PERSON_TIME_ZONE_PROP,
 } from "@openbot/shared/person-time-zone";
 import { useQuery } from "@tanstack/react-query";
-import { type ReactNode, useMemo } from "react";
+import { type ReactNode, useEffect, useMemo } from "react";
+import { preloadSettingsCards } from "@/components/settings-tools/lazy-cards";
 import { useBotAdmin } from "@/lib/bot-admin/use-bot-admin";
 import { withClientName } from "@/lib/client";
 import {
@@ -82,6 +83,11 @@ export function CopilotProvider({ children }: { children: ReactNode }) {
    * it in the one named, when the person is a member of it.
    */
   const organization = useCurrentOrganizationId();
+  // The settings cards load once the page has drawn, so a conversation draws one at once
+  // (components/settings-tools/lazy-cards.tsx).
+  useEffect(() => {
+    void preloadSettingsCards();
+  }, []);
   // And this app, as every request to OpenBot names it (lib/client.ts).
   const headers = useMemo(
     () => withClientName(organizationHeaders(organization)),

@@ -2,12 +2,12 @@ import { afterAll, beforeAll, describe, expect } from "bun:test";
 import { existsSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import type { Browser, BrowserType, Page } from "playwright-core";
-import { expectSettled } from "../../tests/support/settled-read";
 import { getListBotRoutinesAndTriggersResponseMock } from "@/lib/api/generated/bot-routines-and-triggers/bot-routines-and-triggers.msw";
 import type {
   BotRoutineOrTrigger,
   BotRoutineOrTriggerRun,
 } from "@/lib/api/generated/model";
+import { expectSettled } from "../../tests/support/settled-read";
 import { personBody } from "./accounts-api";
 import { deploymentBody } from "./admin-settings-api";
 import { approvalInboxResponse } from "./approvals-api";
@@ -16,12 +16,12 @@ import {
   ORIGIN,
   PHONE,
   packageDir,
-  stylesheet,
   THEMES,
   WIDE,
 } from "./artifacts-screens.harness";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
+import { style } from "./page-style";
 import { test } from "./renderer-crash";
 import {
   CALLS,
@@ -316,8 +316,6 @@ const SCREENS: Screen[] = [
   },
 ];
 
-const css = new Map<string, string>();
-
 async function open(
   screen: Screen,
   engine: string,
@@ -361,18 +359,7 @@ async function open(
   });
   await page.goto(`${ORIGIN}${screen.path}`);
   await screen.ready(page);
-  const key = `${screen.name}-${window.width}`;
-  let sheet = css.get(key);
-  if (!sheet) {
-    const classes = await page.evaluate(() =>
-      [...document.querySelectorAll("[class]")].flatMap((element) => [
-        ...element.classList,
-      ]),
-    );
-    sheet = await stylesheet([...new Set(classes)]);
-    css.set(key, sheet);
-  }
-  await page.addStyleTag({ content: sheet });
+  await style(page);
   await page.evaluate(() => document.fonts.ready);
   await still(page);
   return page;

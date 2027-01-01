@@ -13,7 +13,6 @@ import {
 import { REMOVE_KEY_SAID } from "@/components/bot-profile/key-page";
 import { ConnectionSection } from "@/components/bot-profile/setup";
 import { IdentityForm } from "@/components/bot-profile/setup-fields";
-import { SharingSections } from "@/components/bot-profile/sharing";
 import { ReachingYou } from "@/components/delivery/reaching-you";
 import {
   IconBell,
@@ -46,8 +45,10 @@ import {
   SharingChoices,
 } from "./bot-page-lists";
 import { BotPluginsSections } from "./bot-plugins";
+import { SharingAccess } from "./bot-sharing-access";
 import { BotUsageGroup, BotUsagePage } from "./bot-usage";
 import { InstructionsFilePage } from "./instructions-files";
+import { BOT_PAGE_TITLES, type BotPageScreen } from "./page-titles";
 import { ButtonRow, LinkRow, useFollow } from "./rows";
 import {
   AgentUrlPage,
@@ -64,38 +65,8 @@ import {
  * each area's reads, writes and rules, and adds the rows the design puts under it.
  */
 
-/** Every page Bot settings opens in the panel, by the design's name for it, with its title. */
-export const BOT_PAGE_TITLES = {
-  setup: "Setup",
-  skills: "Skills",
-  connectors: "Plugins",
-  memory: "Memory",
-  activity: "Activity",
-  approvals: "Approvals",
-  sharing: "Sharing",
-  reach: "Notifications",
-  identity: "Edit setup",
-  model: "Default model",
-  agent: "Connected agent",
-  bots: "Explore Bots",
-  computer: "Computer settings",
-  grants: "People and teams",
-  fact: "Add fact",
-  library: "Artifacts",
-  usage: "Usage",
-  // Setup's pages for what today's Bot page has and the design doesn't draw (setup-pages.tsx).
-  handoffs: "Bots it can ask",
-  allowedModels: "Allowed models",
-  agentUrl: "Agent URL",
-  key: "Key",
-  removeKey: "Remove key?",
-  reset: "Reset Bot?",
-  delete: "Delete Bot?",
-  // Setup's files (instructions-files.tsx): INSTRUCTIONS.md, the one with an address.
-  instructionsFile: "INSTRUCTIONS.md",
-} as const;
-
-export type BotPageScreen = keyof typeof BOT_PAGE_TITLES;
+// The titles are light, for the openers that load without the pages (open-bot-settings.tsx).
+export { BOT_PAGE_TITLES, type BotPageScreen };
 
 /**
  * The pages drawn here; Setup is drawn with the profile (bot-settings-panel.tsx), Explore Bots,
@@ -237,17 +208,14 @@ function PageContent({
       );
     case "sharing":
       // The design's three choices, which with People and teams and Copy link publish and unpublish
-      // it; then what today's page has beyond them: Bot Admin's Shared with and Check access, its
-      // assignments and whose accounts its apps use. Not its Published and Publish sections.
+      // it; then what today's page has beyond them, each once and in the design's rows
+      // (bot-sharing-access.tsx): whose accounts its apps use, Share conversations, Bot Admin's
+      // Shared with and Check access, and its assignments. Never today's sections under them.
       return (
         <>
           <SharingChoices bot={bot} open={open} />
           <ConversationSharing bot={bot} />
-          <After>
-            <Section>
-              <SharingSections agent={bot} withPublishing={false} />
-            </Section>
-          </After>
+          <SharingAccess bot={bot} />
         </>
       );
     case "grants":

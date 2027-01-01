@@ -1,14 +1,14 @@
 import { afterAll, beforeAll, describe, expect } from "bun:test";
-import { existsSync, mkdirSync, readFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { existsSync, mkdirSync } from "node:fs";
+import { join } from "node:path";
 import type { Browser, BrowserType, Page } from "playwright-core";
-import { compile } from "tailwindcss";
+import { expectSettled } from "../../tests/support/settled-read";
+import { browserBuild } from "./browser-bundle";
 import { selectedEngines } from "./browser-engines";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
+import { style } from "./page-style";
 import { test } from "./renderer-crash";
-import { expectSettled } from "../../tests/support/settled-read";
-import { browserBuild } from "./browser-bundle";
 
 /**
  * Add source on a Bot's Memory page, picking what to read from a long list, in a real browser.
@@ -85,66 +85,8 @@ function packageDir(name: string): string {
   return dir;
 }
 
-/** Where `@import "<package>[/<file>]"` lands, by the package's `style` export as Vite reads it. */
-function packageStylesheet(id: string): string {
-  const parts = id.split("/");
-  const name = id.startsWith("@") ? parts.slice(0, 2).join("/") : parts[0];
-  const dir = packageDir(name);
-  const pkg = JSON.parse(readFileSync(join(dir, "package.json"), "utf8"));
-  const subpath = `.${id.slice(name.length)}`;
-  const entry = pkg.exports?.[subpath];
-  const file =
-    typeof entry === "string"
-      ? entry
-      : (entry?.style ?? entry?.default ?? pkg.main ?? "index.css");
-  return join(dir, file);
-}
-
-/** The app's stylesheet, built by Tailwind for these classes, as the app's build does. */
-async function stylesheet(classes: string[]): Promise<string> {
-  const tailwind = dirname(Bun.resolveSync("tailwindcss/package.json", APP));
-  const entry = join(APP, "src", "styles.css");
-  const compiler = await compile(readFileSync(entry, "utf8"), {
-    base: dirname(entry),
-    loadStylesheet: async (id, base) => {
-      const path =
-        id === "tailwindcss"
-          ? join(tailwind, "index.css")
-          : id.startsWith(".")
-            ? join(base, id)
-            : packageStylesheet(id);
-      return { path, base: dirname(path), content: readFileSync(path, "utf8") };
-    },
-  });
-  return compiler.build(classes);
-}
-
-/**
- * The classes of the screen and of what it opens, read from source: a popup's classes are drawn
- * only once it is open. The picker's own file is read where there is one.
- */
-const SOURCES = [
-  "components/ui/button.tsx",
-  "components/ui/combobox.tsx",
-  "components/ui/select.tsx",
-  "components/ui/dialog.tsx",
-  "components/ui/field.tsx",
-  "components/ui/input.tsx",
-  "components/ui/input-group.tsx",
-  "components/ui/empty.tsx",
-  "components/ui/item.tsx",
-  "components/layout/page-parts.tsx",
-  "components/layout/page-shell.tsx",
-  "components/memory/sources.tsx",
-  "components/memory/source-picker.tsx",
-]
-  .map((file) => join(APP, "src", file))
-  .filter(existsSync)
-  .flatMap((file) => readFileSync(file, "utf8").split(/[\s"'`{}]+/));
-
 const browsers = new Map<string, Browser>();
 let script: string;
-let css: string | undefined;
 
 beforeAll(async () => {
   if (!asked) return;
@@ -205,17 +147,8 @@ async function open(
   });
   await page.goto(`${ORIGIN}/?tools=${tools}`);
   await page.getByText("Receipts in Gmail").waitFor({ timeout: 15_000 });
-  if (!css) {
-    const drawn = await page.evaluate(() =>
-      [...document.querySelectorAll("[class]")].flatMap((element) => [
-        ...element.classList,
-      ]),
-    );
-    css = await stylesheet([...new Set([...drawn, ...SOURCES])]);
-  }
-  await page.addStyleTag({ content: css });
-  await page.evaluate(() => document.fonts.ready);
-  await still(page);
+  // The app's whole stylesheet: a popup's classes too, drawn only once it is open.
+  await style(page, { settle: "still" });
   return page;
 }
 

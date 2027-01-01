@@ -105,6 +105,8 @@ export const SHADOW_NAMES = [
   "dialog",
   "desk",
   "dock",
+  "reply-tools",
+  "reply-tray",
   "thumb",
   "set-tabs",
   "call-detail",

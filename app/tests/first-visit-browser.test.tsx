@@ -40,7 +40,8 @@ setDefaultTimeout(90_000);
  *   where they were headed; somebody who hasn't, sent by a deep link, gets the card and keeps the link.
  * - The design's close (the X at the header's right, "Close setup") finishes setup from any step and
  *   lands on Home, which a reload keeps; on the first task it sends nothing. There is none on the
- *   terms, or while OpenBot Cloud waits for an AI. Sign out is at the card's foot, and signs out.
+ *   terms. A name still to give is kept from the sign-in (or the email). Where OpenBot Cloud waits
+ *   for an AI, it finishes setup but for Your AI, which has none. Sign out is at the card's foot.
  *
  * The server is onboarding's own fake (onboarding-api.ts), answering at the API's address.
  *
@@ -717,35 +718,65 @@ describe.skipIf(!asked)("the first visit in the new design", () => {
       });
     }
 
-    test(`${engine}: Close setup on an earlier step finishes setup with what is saved, and Home stays`, async () => {
-      const api = serve("company-member");
-      const page = await open(engine, "/onboarding?step=about");
-      await page.locator('[data-onboarding-step="about"]').waitFor();
-      await page.getByRole("button", { name: "Close setup" }).click();
-      await page.locator("[data-app-home]").waitFor();
-      expect(new URL(page.url()).pathname).toBe("/");
-      expect(api.completions).toBe(1);
-      await page.reload();
-      await page.locator("[data-app-home]").waitFor();
-      expect(new URL(page.url()).pathname).toBe("/");
-    });
+    for (const [profile, kept] of [
+      ["Maya Lopez", "Maya Lopez"],
+      ["maya@example.com", "maya"],
+    ] as const) {
+      test(`${engine}: Close setup on About you, with no name chosen, keeps "${kept}" and Home stays`, async () => {
+        // A name still to give: the sign-in's own, or only the email.
+        const api = serve("company-member", {
+          user: { needsName: true, name: profile },
+        });
+        const page = await open(engine, "/onboarding?step=about");
+        await page.locator('[data-onboarding-step="about"]').waitFor();
+        const at = await measured(page);
+        // The close where the design draws it, on setup's first step as on every other.
+        near(at.close?.right, 1148);
+        near(at.close?.y, 146);
+        await page.getByRole("button", { name: "Close setup" }).click();
+        await page.locator("[data-app-home]").waitFor();
+        expect(new URL(page.url()).pathname).toBe("/");
+        expect(api.names).toEqual([kept]);
+        expect(api.completions).toBe(1);
+        await page.reload();
+        await page.locator("[data-app-home]").waitFor();
+        expect(new URL(page.url()).pathname).toBe("/");
+      });
+    }
 
-    test(`${engine}: while OpenBot Cloud waits for an AI there is no close, and Sign out at the card's foot signs out`, async () => {
+    test(`${engine}: on OpenBot Cloud with no AI, About you has the close, which finishes setup but for Your AI; Sign out signs out`, async () => {
       const api = serve("cloud-owner");
       const page = await open(engine, "/onboarding");
-      await page.locator("#first-visit-heading").waitFor();
+      await page.locator('[data-onboarding-step="about"]').waitFor();
       const at = await measured(page);
-      // Leaving would only bring the person back to connect an AI: no close, its place kept.
-      expect(at.close).toBeNull();
-      near(at.bars?.width, 114);
+      // The design's close, at its place, on setup's first step.
+      expect(at.closeName).toBe("Close setup");
+      near(at.close?.right, 1148);
+      near(at.close?.y, 146);
       near(at.signOut?.x, 294);
       near(at.signOut?.bottom, 732);
-      await shoot(page, shots, `first-visit-cloud-hold-${engine}-light-1440`);
+      await shoot(page, shots, `first-visit-cloud-about-${engine}-light-1440`);
+      await page.getByRole("button", { name: "Close setup" }).click();
+      // Setup is done but for the one thing OpenBot can't run without: Your AI, its one step.
+      await page.locator('[data-onboarding-step="ai"]').waitFor();
+      await expectSettled(() =>
+        new URL(page.url()).searchParams.get("step"),
+      ).toBe("ai");
+      expect(api.completions).toBe(1);
+      // Your AI is where it holds: no close there, and no way on without an AI.
+      await expectSettled(() =>
+        page.locator("[data-first-visit-close]").count(),
+      ).toBe(0);
+      await shoot(page, shots, `first-visit-cloud-ai-${engine}-light-1440`);
+      // A reload keeps them on it: not setup again, not the app without an AI.
+      await page.reload();
+      await page.locator('[data-onboarding-step="ai"]').waitFor();
+      expect(new URL(page.url()).pathname).toBe("/onboarding");
+      expect(api.completions).toBe(1);
       await page.getByRole("button", { name: "Sign out" }).click();
       await page.locator("[data-sign-in]").waitFor();
       expect(new URL(page.url()).pathname).toBe("/sign");
       expect(api.signOuts).toBe(1);
-      expect(api.completions).toBe(0);
     });
 
     for (const theme of ["light", "dark"] as const) {

@@ -81,6 +81,13 @@ export type SearchServes = {
   personalOrder: boolean;
   /** `conversationSearchWords`: words matched against a conversation's own words only. */
   searchWords: boolean;
+  /** `subthreadList`: the new design's list of subthreads, which the sidebar lists. */
+  subthreadList?: boolean;
+  /**
+   * `subthreadSearch`: a search (`q`) of everything the sidebar lists, the list of subthreads and the
+   * main chats, matched by the sidebar's own titles.
+   */
+  subthreadSearch?: boolean;
 };
 
 /** The listConversations query, without its page, for the words and filters on this server. */
@@ -99,6 +106,13 @@ export function serverSearch(
     ...(searching && serves.searchWords ? { match: "words" as const } : {}),
   };
   if (!serves.listFilters) return base;
+  /*
+   * ONE SET FOR THE SIDEBAR AND ITS SEARCH: the sidebar's own list of subthreads (subthreads), and
+   * with words a search of it and the main chats above it. FOUND ON STAGING (1.5): search read the
+   * old roster, which leaves every subthread and task thread out, so an exact title from the sidebar
+   * found nothing. Sent only where the server serves it; an older server is searched as before.
+   */
+  const sidebar = searching ? serves.subthreadSearch : serves.subthreadList;
   const has = (trait: SearchTrait) => filters.traits.includes(trait);
   const driver = serves.personalOrder ? driverParam(filters.driver) : undefined;
   // Archived only when asked for; words with no filter find archived ones too, marked as such.
@@ -109,6 +123,7 @@ export function serverSearch(
       : false;
   return {
     ...base,
+    ...(sidebar === true && serves.personalOrder ? { subthreads: true } : {}),
     ...(searching ? { order: "title-first" as const } : {}),
     ...(filters.botId ? { botId: filters.botId } : {}),
     ...(driver ? { driver } : {}),

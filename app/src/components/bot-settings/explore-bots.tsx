@@ -21,10 +21,7 @@ import {
   specialty,
 } from "@/components/redesign-shell/bot-rail/phone-bot-list";
 import { useOpenPhoneList } from "@/components/redesign-shell/side-panel/phone-list";
-import {
-  type SidePanel,
-  useSidePanel,
-} from "@/components/redesign-shell/side-panel/side-panel";
+import { useSidePanel } from "@/components/redesign-shell/side-panel/side-panel";
 import { Button } from "@/components/ui/button";
 import { SearchInput } from "@/components/ui/search-input";
 import {
@@ -55,22 +52,8 @@ import { LinkRow, useFollow } from "./rows";
  * On a phone the design draws the phone's own Bots list instead (`PhoneBotList`), with its grips,
  * groups and subthreads, as the Bots tab draws it.
  */
-/** The panel's name when Explore Bots is opened on its own, not from a Bot's settings. */
-export const EXPLORE_BOTS_PANEL = "explore-bots";
-
-/**
- * Open Explore Bots as a panel of its own, beside whatever is on screen: from the search, Workspace's
- * Explore Bots row, and every address of today's Bots page (bots-address.tsx). From a Bot's settings
- * it opens as a page of them instead, with Back (`openBotPage`).
- */
-export function openExploreBots(panel: SidePanel) {
-  panel.open(
-    { name: EXPLORE_BOTS_PANEL, view: null, chat: null, bot: null },
-    "Explore Bots",
-    <ExploreBots />,
-    { actions: <ExploreBotsActions /> },
-  );
-}
+// Its openers load without it (open-bot-settings.tsx).
+export { EXPLORE_BOTS_PANEL, openExploreBots } from "./open-bot-settings";
 
 export function ExploreBots() {
   const phone = usePhone();

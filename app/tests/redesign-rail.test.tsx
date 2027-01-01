@@ -1,8 +1,7 @@
 import { afterAll, beforeAll, describe, expect } from "bun:test";
-import { existsSync, mkdirSync, readFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { mkdirSync } from "node:fs";
+import { join } from "node:path";
 import type { Browser, Page } from "playwright-core";
-import { compile } from "tailwindcss";
 import { expectSettled } from "../../tests/support/settled-read";
 import { steadyBox } from "../../tests/support/steady-box";
 import { stepRequest } from "../src/lib/sidebar-layout/rail-order";
@@ -10,7 +9,10 @@ import { browserBuild } from "./browser-bundle";
 import { ownBrowsersAsked } from "./browser-engines";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
+import { style, styler } from "./page-style";
 import { test } from "./renderer-crash";
+
+const restyle = styler({ settle: "still" });
 
 /**
  * The new design's Bot rail, in the whole app against a stand-in server (redesign-rail.fixture.tsx)
@@ -29,7 +31,6 @@ import { test } from "./renderer-crash";
  */
 const asked = ownBrowsersAsked();
 const shots = process.env.OPENBOT_APP_SHOTS;
-const APP = join(import.meta.dir, "..");
 const ORIGIN = "http://openbot.test";
 const IDS = ["atlas", "juniper", "ledger", "scout", "harbor", "quill"];
 
@@ -66,43 +67,6 @@ async function bundle(): Promise<string> {
   return script.text();
 }
 
-function packageStylesheet(id: string): string {
-  const parts = id.split("/");
-  const name = id.startsWith("@")
-    ? parts.slice(0, 2).join("/")
-    : (parts[0] ?? id);
-  const dir = [
-    join(APP, "node_modules", name),
-    join(APP, "..", "node_modules", name),
-  ].find(existsSync);
-  if (!dir) throw new Error(`no package ${name}`);
-  const pkg = JSON.parse(readFileSync(join(dir, "package.json"), "utf8"));
-  const entry = pkg.exports?.[`.${id.slice(name.length)}`];
-  const file =
-    typeof entry === "string"
-      ? entry
-      : (entry?.style ?? entry?.default ?? pkg.main ?? "index.css");
-  return join(dir, file);
-}
-
-async function stylesheet(classes: string[]): Promise<string> {
-  const tailwind = dirname(Bun.resolveSync("tailwindcss/package.json", APP));
-  const entry = join(APP, "src", "styles.css");
-  const compiler = await compile(readFileSync(entry, "utf8"), {
-    base: dirname(entry),
-    loadStylesheet: async (id, base) => {
-      const path =
-        id === "tailwindcss"
-          ? join(tailwind, "index.css")
-          : id.startsWith(".")
-            ? join(base, id)
-            : packageStylesheet(id);
-      return { path, base: dirname(path), content: readFileSync(path, "utf8") };
-    },
-  });
-  return compiler.build(classes);
-}
-
 let script: string;
 const browsers: Browser[] = [];
 const launched = new Map<string, Promise<Browser>>();
@@ -123,6 +87,7 @@ async function open(
   theme: Theme,
   width = 1440,
   path = "/",
+  height = width < 768 ? 844 : 900,
 ): Promise<Page> {
   const playwright = await import("playwright-core");
   let browser = launched.get(engine);
@@ -138,7 +103,7 @@ async function open(
     launched.set(engine, browser);
   }
   const page = await (await browser).newPage({
-    viewport: { width, height: width < 768 ? 844 : 900 },
+    viewport: { width, height },
     colorScheme: theme,
   });
   page.on("pageerror", (error) => console.error(error));
@@ -163,23 +128,7 @@ async function ready(page: Page, rows = 6) {
     (n) => document.querySelectorAll("[data-bot-row]").length === n,
     rows,
   );
-  const classes = await page.evaluate(() =>
-    [...document.querySelectorAll("[class]")].flatMap((element) => [
-      ...element.classList,
-    ]),
-  );
-  await page.addStyleTag({ content: await stylesheet([...new Set(classes)]) });
-  await still(page);
-}
-
-/** Style what opened since (a menu's own classes weren't on the page when it was styled). */
-async function restyle(page: Page) {
-  const classes = await page.evaluate(() =>
-    [...document.querySelectorAll("[class]")].flatMap((element) => [
-      ...element.classList,
-    ]),
-  );
-  await page.addStyleTag({ content: await stylesheet([...new Set(classes)]) });
+  await style(page);
   await still(page);
 }
 
@@ -298,6 +247,82 @@ describe.skipIf(!asked)("the Bot rail", () => {
         await page.close();
       }
     }, 120_000);
+
+    /*
+     * A short window shows whole orbs and scrolls the rest, with the fade that says there's more: in
+     * a window 460 high the list's box cut an orb in half above Show bot names (the new design's
+     * end-to-end run, in WebKit, 1 Jan 2027). 537 is a height no row pitch divides.
+     */
+    for (const height of [460, 537])
+      test(`in a window ${height} high shows whole orbs and scrolls to every Bot, with names hidden and shown, in ${engine}`, async () => {
+        const page = await open(engine, "light", 1440, "/", height);
+        try {
+          await ready(page);
+          for (const names of [false, true]) {
+            if (names) {
+              await page
+                .getByRole("button", { name: "Show bot names" })
+                .click();
+              await page.waitForSelector(".redesign-shell[data-names-open]");
+              await still(page);
+            }
+            // At rest: every row is whole inside the list's box or wholly beyond it.
+            const rest = await page.evaluate(() => {
+              const list = document.querySelector<HTMLElement>(".rail-list");
+              if (!list) return null;
+              const box = list.getBoundingClientRect();
+              const rows = [
+                ...list.querySelectorAll<HTMLElement>("[data-bot-row]"),
+              ].map((row) => {
+                const r = row.getBoundingClientRect();
+                return {
+                  id: row.dataset.botRow,
+                  shown: r.top >= box.top - 0.5 && r.bottom <= box.bottom + 0.5,
+                  beyond:
+                    r.top >= box.bottom - 0.5 || r.bottom <= box.top + 0.5,
+                };
+              });
+              return {
+                cut: rows
+                  .filter((row) => !row.shown && !row.beyond)
+                  .map((row) => row.id),
+                beyond: rows.filter((row) => row.beyond).length,
+                moreBelow: list.hasAttribute("data-more-below"),
+              };
+            });
+            expect(rest).toEqual({
+              cut: [],
+              beyond: expect.any(Number),
+              moreBelow: true,
+            });
+            expect(rest?.beyond).toBeGreaterThan(0);
+            // The rest is a scroll away: the last Bot comes wholly into the list's box.
+            await page.evaluate(() => {
+              const list = document.querySelector<HTMLElement>(".rail-list");
+              if (list) list.scrollTop = list.scrollHeight;
+            });
+            await expectSettled(() =>
+              page.evaluate(() => {
+                const list = document.querySelector(".rail-list");
+                const last = [
+                  ...document.querySelectorAll("[data-bot-row]"),
+                ].at(-1);
+                if (!list || !last) return false;
+                const box = list.getBoundingClientRect();
+                const r = last.getBoundingClientRect();
+                return r.top >= box.top - 0.5 && r.bottom <= box.bottom + 0.5;
+              }),
+            ).toBe(true);
+            await shoot(page, `short-${height}-${names ? "wide" : "compact"}`);
+            await page.evaluate(() => {
+              const list = document.querySelector<HTMLElement>(".rail-list");
+              if (list) list.scrollTop = 0;
+            });
+          }
+        } finally {
+          await page.close();
+        }
+      }, 120_000);
 
     test(`says the open destination with aria-current, and a Bot opens its chat, in ${engine}`, async () => {
       const page = await open(engine, "light");

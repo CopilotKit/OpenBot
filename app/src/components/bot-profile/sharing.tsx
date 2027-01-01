@@ -73,8 +73,8 @@ import { type TeamSummary, teamOfValue, teamValue } from "@/lib/teams/queries";
 import { queryClient } from "@/query-client";
 
 /** Everybody in the organization, as an assignment carries it. */
-const EVERYONE = "*";
-const EVERYONE_WORDS = "Everyone in the organization";
+export const EVERYONE = "*";
+export const EVERYONE_WORDS = "Everyone in the organization";
 
 /**
  * Who else can use this Bot. Its owner publishes it to everyone in the organization or to named
@@ -89,17 +89,7 @@ const EVERYONE_WORDS = "Everyone in the organization";
  * short page at a time (`TeamChecklist`, `TeamCombobox`). The page once read every team, 100 at a
  * time to the end, before it said a name.
  */
-export function SharingSections({
-  agent,
-  withPublishing = true,
-}: {
-  agent: AgentProfile;
-  /**
-   * Whether to draw Published and Publish (who it is published to, its link, the Audience). The new
-   * design's Sharing page leaves them out: its choices, People and teams and Copy link do all of it.
-   */
-  withPublishing?: boolean;
-}) {
+export function SharingSections({ agent }: { agent: AgentProfile }) {
   const data = useQuery(teamBotsQueryOptions());
   const sharing = useBotSharing(agent);
   const me = useQuery(currentUserQueryOptions()).data;
@@ -162,126 +152,119 @@ export function SharingSections({
           ) : null}
         </>
       ) : null}
-      {withPublishing ? (
-        <>
-          <PageSection title="Published">
-            {unpublish.error ? (
-              <p className="mt-4 text-destructive text-sm" role="alert">
-                {failureSaid(unpublish.error)}
-              </p>
-            ) : null}
-            {published ? (
-              <PageRows>
-                <Item size="sm">
-                  <ItemContent className="min-w-0">
-                    {/*
-                     * Every name is read, so the line wraps instead of being cut at one. An address
-                     * has nowhere to break, so it may break anywhere before it runs under the button.
-                     */}
-                    <ItemTitle className="line-clamp-none block w-auto [overflow-wrap:anywhere]">
-                      {publishedTo(published, teams)}
-                    </ItemTitle>
-                    <ItemDescription>
-                      {published.visibleToTeam
-                        ? "Each person's conversations with it are private."
-                        : "Other people can't see it until it has a real name and a description."}
-                    </ItemDescription>
-                  </ItemContent>
-                  {agent.mine ? (
-                    // On a phone the names keep the row's width and the button goes under them.
-                    <ItemActions className="max-sm:basis-full">
-                      <Button
-                        disabled={unpublish.isPending}
-                        onClick={() => unpublish.mutate(agent.id)}
-                        size="sm"
-                        variant="outline"
-                      >
-                        Unpublish
-                      </Button>
-                    </ItemActions>
-                  ) : null}
-                </Item>
-                <Separator />
-                <Item size="sm">
-                  <ItemContent>
-                    <ItemTitle>Link</ItemTitle>
-                    <ItemDescription>
-                      {link.onlyHere
-                        ? `Opens a private conversation with it. ${ONLY_ON_THIS_COMPUTER}`
-                        : "Opens a private conversation with it."}
-                    </ItemDescription>
-                  </ItemContent>
-                  <ItemActions>
-                    <Button
-                      onClick={() =>
-                        void navigator.clipboard
-                          .writeText(link.href)
-                          .then(() => setCopied(true))
-                      }
-                      size="sm"
-                      variant="outline"
-                    >
-                      {copied ? "Copied" : "Copy link"}
-                    </Button>
-                  </ItemActions>
-                </Item>
-              </PageRows>
-            ) : agent.visibility === "public" ? (
-              // Public: who can use it, said once. Never "not published" beside "public".
-              <PageEmpty icon={IconShare} title={publicWords.title}>
-                {publicWords.description}
-              </PageEmpty>
-            ) : (
-              <PageEmpty icon={IconShare} title="Not published">
-                {agent.mine && sharing === "private"
-                  ? "Only you can use it."
-                  : null}
-              </PageEmpty>
-            )}
-          </PageSection>
-          {agent.mine && (published || publishable) ? (
-            <PageSection
-              description={
-                // A public Bot is everyone's in the organization already: publishing it doesn't narrow that.
-                agent.visibility === "public"
-                  ? "It's public already. Publish it to get a link to share."
-                  : "The people and teams you publish it to can use it. You can unpublish at any time."
-              }
-              title={published ? "Who it is published to" : "Publish"}
-            >
-              {/* More than one value (an audience, then people and teams), so a summary row and a
-              dialog, not a form on the page. */}
-              <PageRows>
-                <Item
-                  render={
-                    <button onClick={() => setPublishing(true)} type="button" />
+      <PageSection title="Published">
+        {unpublish.error ? (
+          <p className="mt-4 text-destructive text-sm" role="alert">
+            {failureSaid(unpublish.error)}
+          </p>
+        ) : null}
+        {published ? (
+          <PageRows>
+            <Item size="sm">
+              <ItemContent className="min-w-0">
+                {/*
+                 * Every name is read, so the line wraps instead of being cut at one. An address
+                 * has nowhere to break, so it may break anywhere before it runs under the button.
+                 */}
+                <ItemTitle className="line-clamp-none block w-auto [overflow-wrap:anywhere]">
+                  {publishedTo(published, teams)}
+                </ItemTitle>
+                <ItemDescription>
+                  {published.visibleToTeam
+                    ? "Each person's conversations with it are private."
+                    : "Other people can't see it until it has a real name and a description."}
+                </ItemDescription>
+              </ItemContent>
+              {agent.mine ? (
+                // On a phone the names keep the row's width and the button goes under them.
+                <ItemActions className="max-sm:basis-full">
+                  <Button
+                    disabled={unpublish.isPending}
+                    onClick={() => unpublish.mutate(agent.id)}
+                    size="sm"
+                    variant="outline"
+                  >
+                    Unpublish
+                  </Button>
+                </ItemActions>
+              ) : null}
+            </Item>
+            <Separator />
+            <Item size="sm">
+              <ItemContent>
+                <ItemTitle>Link</ItemTitle>
+                <ItemDescription>
+                  {link.onlyHere
+                    ? `Opens a private conversation with it. ${ONLY_ON_THIS_COMPUTER}`
+                    : "Opens a private conversation with it."}
+                </ItemDescription>
+              </ItemContent>
+              <ItemActions>
+                <Button
+                  onClick={() =>
+                    void navigator.clipboard
+                      .writeText(link.href)
+                      .then(() => setCopied(true))
                   }
                   size="sm"
+                  variant="outline"
                 >
-                  <ItemContent>
-                    <ItemTitle>Audience</ItemTitle>
-                    <ItemDescription>
-                      {audienceSummary(
-                        published,
-                        agent.visibility === "public",
-                      )}
-                    </ItemDescription>
-                  </ItemContent>
-                  <ItemActions>
-                    <IconChevronRight className="size-4 text-muted-foreground" />
-                  </ItemActions>
-                </Item>
-              </PageRows>
-              {publishing ? (
-                <PublishDialog
-                  botId={agent.id}
-                  current={published}
-                  onClose={() => setPublishing(false)}
-                />
-              ) : null}
-            </PageSection>
+                  {copied ? "Copied" : "Copy link"}
+                </Button>
+              </ItemActions>
+            </Item>
+          </PageRows>
+        ) : agent.visibility === "public" ? (
+          // Public: who can use it, said once. Never "not published" beside "public".
+          <PageEmpty icon={IconShare} title={publicWords.title}>
+            {publicWords.description}
+          </PageEmpty>
+        ) : (
+          <PageEmpty icon={IconShare} title="Not published">
+            {agent.mine && sharing === "private"
+              ? "Only you can use it."
+              : null}
+          </PageEmpty>
+        )}
+      </PageSection>
+      {agent.mine && (published || publishable) ? (
+        <PageSection
+          description={
+            // A public Bot is everyone's in the organization already: publishing it doesn't narrow that.
+            agent.visibility === "public"
+              ? "It's public already. Publish it to get a link to share."
+              : "The people and teams you publish it to can use it. You can unpublish at any time."
+          }
+          title={published ? "Who it is published to" : "Publish"}
+        >
+          {/* More than one value (an audience, then people and teams), so a summary row and a
+              dialog, not a form on the page. */}
+          <PageRows>
+            <Item
+              render={
+                <button onClick={() => setPublishing(true)} type="button" />
+              }
+              size="sm"
+            >
+              <ItemContent>
+                <ItemTitle>Audience</ItemTitle>
+                <ItemDescription>
+                  {audienceSummary(published, agent.visibility === "public")}
+                </ItemDescription>
+              </ItemContent>
+              <ItemActions>
+                <IconChevronRight className="size-4 text-muted-foreground" />
+              </ItemActions>
+            </Item>
+          </PageRows>
+          {publishing ? (
+            <PublishDialog
+              botId={agent.id}
+              current={published}
+              onClose={() => setPublishing(false)}
+            />
           ) : null}
-        </>
+        </PageSection>
       ) : null}
       {isOrganizationAdmin(me?.role) && published ? (
         <PageSection
@@ -580,7 +563,7 @@ function PublishDialog({
 }
 
 /** What an assignment is called: everyone, a team by its name, or a directory group by its own. */
-function assignmentName(value: string, teams: NamedTeams): string {
+export function assignmentName(value: string, teams: NamedTeams): string {
   if (value === EVERYONE) return EVERYONE_WORDS;
   const teamId = teamOfValue(value);
   if (teamId === null) return `Group ${value}`;
@@ -655,7 +638,7 @@ function Assignments({ bot, teams }: { bot: TeamBot; teams: NamedTeams }) {
   );
 }
 
-const ASSIGN_TO = {
+export const ASSIGN_TO = {
   everyone: EVERYONE_WORDS,
   team: "A team",
 } as const;
