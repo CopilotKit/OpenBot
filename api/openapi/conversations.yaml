@@ -629,11 +629,10 @@ paths:
             a search of everything the new design's sidebar lists: that list
             and the caller's main chats, which the sidebar lists above each
             Bot's subthreads (main true). A conversation is matched by what the
-            sidebar calls it (what it is called, else the person's first words,
-            else the last thing said; a main chat by none of these, since the
-            sidebar calls it by its Bot), its first words and the last thing
-            said, and order title-first puts first those whose sidebar title
-            holds q. A server older than subthreadSearch refuses it with q.
+            sidebar calls it (its name, else the person's first words; a main
+            chat by neither, since the sidebar calls it by its Bot), its first
+            words and the last thing said, and order title-first puts first
+            those whose sidebar title holds q. A server older than subthreadSearch refuses it with q.
             Absent or false, the list is as before. A client sends it only
             where getDeployment says subthreadList, and with q only where it
             says subthreadSearch.
@@ -670,6 +669,20 @@ paths:
             they narrow the rest. Read only without q and subthreadsOf. Absent
             or false, the list is as before. A client sends it only where
             getDeployment says mainConversations.
+          schema:
+            type: boolean
+        - name: mainChats
+          in: query
+          description: >-
+            true, with subthreads and without q, to list the caller's main
+            chats too (main true): everything the new design's sidebar lists,
+            the set its search reads, as a Bot's Activity lists it with botId.
+            archived, driver and the traits narrow them as they narrow the
+            rest; the first page's driverCounts still count the list of
+            subthreads alone. Read only with subthreads; a search with
+            subthreads already holds them. Absent or false, the list is as
+            before. A client sends it only where getDeployment says
+            subthreadSearch.
           schema:
             type: boolean
         - name: unread
