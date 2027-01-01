@@ -146,7 +146,9 @@ async function open(
     if (at === "/screens.js")
       return route.fulfill({ contentType: "text/javascript", body: script });
     const font = join(inter, at.split("/").pop() ?? "");
-    if (at.startsWith("/files/") && existsSync(font))
+    // The stylesheet names the font beside the page (`./files/`), so a page deeper than one step
+    // (`/settings/organizations`) asks for it under its own folder.
+    if (at.includes("/files/") && existsSync(font))
       return route.fulfill({ path: font });
     if (at.startsWith("/api/"))
       return route.fulfill({ status: 404, json: { detail: "Not found." } });
@@ -706,10 +708,10 @@ describe.skipIf(!asked)("Settings in the new design", () => {
       const wrong: string[] = [];
       for (const size of HEAD_SIZES) {
         const search: Record<string, number | null> = {};
-        for (const path of ["/settings", "/admin", "/settings/usage"]) {
+        for (const path of ["/settings", "/admin", "/settings/usage/tokens"]) {
           const page = await open(path, engine, "light", size);
           try {
-            if (path === "/settings/usage")
+            if (path === "/settings/usage/tokens")
               await expectSettled(() =>
                 page.locator("[data-slot=page-action]").count(),
               ).toBe(1);
@@ -738,7 +740,7 @@ describe.skipIf(!asked)("Settings in the new design", () => {
         }
         expect({
           width: size.width,
-          search: search["/settings/usage"],
+          search: search["/settings/usage/tokens"],
         }).toEqual({ width: size.width, search: search["/settings"] });
       }
       expect(wrong).toEqual([]);
@@ -850,58 +852,104 @@ describe.skipIf(!asked)("Settings in the new design", () => {
               path: join(shots, `mobileAccount-end-${engine}-390.png`),
             });
           }
+          // Switch organization opens its own page, Northstar ticked.
           await switchRow.click();
-          const current = page.getByRole("menuitemradio", {
-            name: "Northstar",
-          });
-          await expectSettled(() => current.getAttribute("aria-checked")).toBe(
-            "true",
-          );
+          await page.waitForURL(`${ORIGIN}/settings/organizations`);
+          const option = (id: string) =>
+            page.locator(`[data-slot=page-body] [data-organization-id=${id}]`);
           await expectSettled(() =>
-            page.getByRole("menuitemradio", { name: "Personal" }).isVisible(),
-          ).toBe(true);
-          // The menu's own classes, which weren't on the page when its stylesheet was built.
-          const classes = await page.evaluate(() =>
-            [...document.querySelectorAll("[class]")].flatMap((element) => [
-              ...element.classList,
-            ]),
-          );
-          await page.addStyleTag({
-            content: await stylesheet([...new Set(classes)]),
-          });
-          // The menu is drawn where a person sees it: whole in the window, over the page.
-          await still(page);
-          const menu = await page.evaluate(() => {
-            const popup = document.querySelector(
-              "[data-slot=dropdown-menu-content]",
-            );
-            if (!popup) return null;
-            const box = popup.getBoundingClientRect();
-            const at = document.elementFromPoint(
-              box.left + box.width / 2,
-              box.top + box.height / 2,
-            );
-            return {
-              inside:
-                box.top >= 0 &&
-                box.left >= 0 &&
-                box.bottom <= innerHeight &&
-                box.right <= innerWidth,
-              onTop: !!at && popup.contains(at),
-              opacity: getComputedStyle(popup).opacity,
-              box: [box.left, box.top, box.width, box.height].map(Math.round),
-            };
-          });
-          expect(menu).toMatchObject({
-            inside: true,
-            onTop: true,
-            opacity: "1",
-          });
-          if (shots) {
+            option("default").getAttribute("aria-current"),
+          ).toBe("true");
+          // Choosing Personal switches the server to it, and the app lands at home there.
+          await option("own").click();
+          await page.waitForURL(`${ORIGIN}/`);
+          // Back on the page, the one worked in now is Personal.
+          await page.goBack();
+          await page.waitForURL(`${ORIGIN}/settings/organizations`);
+          await expectSettled(() =>
+            option("own").getAttribute("aria-current"),
+          ).toBe("true");
+          await expectSettled(() =>
+            option("default").getAttribute("aria-current"),
+          ).toBe(null);
+        } finally {
+          await page.close();
+        }
+      }, 60_000);
+
+  // Switch organization, the design's `organizations` page on a phone: the organizations, the one
+  // worked in ticked and doing nothing, each other one a row that works in it; then, under the
+  // current organization's name, Organization settings, Invite members (an admin of a shared one)
+  // and Your invitations with how many wait. Back goes to General.
+  for (const engine of engines)
+    for (const theme of THEMES)
+      test(`Switch organization's page in ${engine}, ${theme}, 390px`, async () => {
+        const page = await open(
+          "/settings/organizations",
+          engine,
+          theme,
+          PHONE,
+        );
+        try {
+          if (shots)
             await page.screenshot({
-              path: join(shots, `mobileAccount-switch-${engine}-390.png`),
+              path: join(shots, `organizations-${engine}-${theme}-390.png`),
             });
-          }
+          expect(await broken(page)).toEqual({ sideways: false, cut: [] });
+          await expectSettled(() =>
+            page
+              .getByRole("heading", { name: "Switch organization" })
+              .isVisible(),
+          ).toBe(true);
+          const drawn = await page.evaluate(() =>
+            [
+              ...document.querySelectorAll(
+                "[data-slot=page-body] [data-slot=item]",
+              ),
+            ].map((row) => ({
+              words: row.textContent?.trim(),
+              tag: row.localName,
+              current: row.getAttribute("aria-current"),
+              height: Math.round(row.getBoundingClientRect().height),
+              // Drawn as General's rows: the design's 15px at 535.
+              weight: getComputedStyle(
+                row.querySelector("[data-slot=item-title]") ?? row,
+              ).fontWeight,
+            })),
+          );
+          // In the design's own font, not a fallback drawn heavier.
+          expect(
+            await page.evaluate(() =>
+              document.fonts.check("535 15px 'Inter Variable'"),
+            ),
+          ).toBe(true);
+          expect(drawn.map((row) => row.weight)).toEqual(
+            drawn.map(() => "535"),
+          );
+          expect(drawn.map(({ weight: _, ...row }) => row)).toEqual([
+            { words: "Northstar", tag: "div", current: "true", height: 48 },
+            { words: "Personal", tag: "button", current: null, height: 48 },
+            {
+              words: "Organization settings",
+              tag: "a",
+              current: null,
+              height: 48,
+            },
+            { words: "Invite members", tag: "a", current: null, height: 48 },
+            { words: "Your invitations1", tag: "a", current: null, height: 48 },
+          ]);
+          // The second list is under the organization's name.
+          await expectSettled(() =>
+            page
+              .locator("[data-slot=page-body] [data-slot=page-section]")
+              .nth(1)
+              .getByText("Northstar", { exact: true })
+              .isVisible(),
+          ).toBe(true);
+          // Back goes to General.
+          await expectSettled(() =>
+            page.locator(".settings-back").first().getAttribute("href"),
+          ).toBe("/settings");
         } finally {
           await page.close();
         }

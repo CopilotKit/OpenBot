@@ -657,8 +657,10 @@ export function mergeStoredMessages(
     }
   }
   let lengthened = false;
-  const current = local.map((message) => {
-    const later = storedFor.get(message.id);
+  const current = local.map((held) => {
+    const later = storedFor.get(held.id);
+    const message = withStoredTime(held, later);
+    if (message !== held) lengthened = true;
     if (message.role !== "assistant" || later?.role !== "assistant")
       return message;
     const content =
@@ -686,6 +688,24 @@ export function mergeStoredMessages(
     ]),
     ...pending,
   ];
+}
+
+/**
+ * The screen's message with the time the store says it was written (`createdAt`), when the screen's
+ * copy has none. The same message otherwise.
+ *
+ * WHEN A MESSAGE WAS WRITTEN IS THE STORE'S WORD, WHOEVER HOLDS ITS WORDS. Found on staging (1.5,
+ * candidate 237): no day label over any message, in any chat. A conversation opened while its thread
+ * could be joined took its messages from the gateway's snapshot, which carries no times, and the
+ * store's copy of each, which does, was read and then dropped because the screen already held that
+ * message. With no message timed, nothing says what day it is (`dayStarts`), and the time beside a
+ * message was only ever the moment this tab saw it.
+ */
+function withStoredTime(local: Message, stored: Message | undefined): Message {
+  const at = stored && (stored as { createdAt?: unknown }).createdAt;
+  if (typeof at !== "string" || (local as { createdAt?: unknown }).createdAt)
+    return local;
+  return Object.assign({}, local, { createdAt: at });
 }
 
 type ToolCalls = Extract<Message, { role: "assistant" }>["toolCalls"];

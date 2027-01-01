@@ -25,6 +25,7 @@ import {
 import { botsByIdQueryOptions } from "@/lib/agents/queries";
 import { mayMoveConversation, maySubthreadMove } from "@/lib/channels/move";
 import { changeChannelBotMutationOptions } from "@/lib/channels/mutations";
+import { ownsConversation } from "@/lib/channels/owner";
 import { channelListQueryOptions } from "@/lib/channels/queries";
 import {
   useChangesConversationBots,
@@ -60,14 +61,14 @@ export function useMayChangeBot(
         .flatMap((page) => page.channels)
         .find((candidate) => candidate.id === channelId);
       return channel
-        ? { canRename: channel.canRename, task: channel.task }
+        ? { owner: ownsConversation(channel), task: channel.task }
         : undefined;
     },
   }).data;
   const conversation = {
     offered,
     botCount,
-    startedByYou: row?.canRename,
+    startedByYou: row?.owner,
     task: row?.task,
     main,
   };

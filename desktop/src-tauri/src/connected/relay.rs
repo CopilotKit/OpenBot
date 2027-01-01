@@ -258,6 +258,85 @@ fn query_value(uri: &hyper::Uri, name: &str) -> Option<String> {
         .map(|(_, value)| value.into_owned())
 }
 
+/**
+The mark a press leaves for the app's page it opens, when something comes between the press and the
+page: the app's own name for it (`PRESS_MARK_COOKIE` in `app/src/lib/connections/connect-press.ts`),
+its value `encodeURIComponent(JSON.stringify({ page, user }))`, readable by the page (not
+`HttpOnly`), `SameSite=Lax`, for as long as a connect's consent lasts. The page that arrives takes
+it, and goes on with the press once, only for the person it names.
+
+WHY THE ENTRY SETS IT. Reconnect on the move's last screen opens one app's reconnect page in the
+window, through the entry. Since opening a page stopped starting a connect (a link alone starts
+nothing), that page only focused Reconnect there, and the person pressed it a second time. The
+address can't say "pressed": any link could. The entry's address holds the run's secret, which only
+the shell has, so `pressed=1` on it is the shell's word, never a link's; and the mark names the
+person the relay is signed in as, read from OpenBot (`getPerson`), so it acts for nobody else.
+*/
+const PRESS_MARK_COOKIE: &str = "openbot_connect_pressed";
+const PRESS_MARK_SECONDS: u64 = 600;
+/// How long the entry waits to learn who pressed, at most. Past it the page opens with no mark, and
+/// lands with Reconnect focused: one press more, never a press for somebody else.
+const PRESSED_BY_WAIT: Duration = Duration::from_secs(5);
+
+/// The `Set-Cookie` of the press mark for the app's page `to` (its path: the page compares only
+/// that), pressed by `person`.
+fn press_mark(to: &str, person: &str) -> String {
+    let page = to.split('?').next().unwrap_or(to);
+    let value = serde_json::json!({ "page": page, "user": person }).to_string();
+    // encodeURIComponent's way, stricter: every byte but letters, digits and `-_.~` escaped, which
+    // the page's decodeURIComponent reads back whole, and no `;`, `,`, space or quote reaches the
+    // cookie.
+    let encoded: String = value
+        .bytes()
+        .map(|byte| match byte {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
+                (byte as char).to_string()
+            }
+            _ => format!("%{byte:02X}"),
+        })
+        .collect();
+    format!("{PRESS_MARK_COOKIE}={encoded}; Path=/; SameSite=Lax; Max-Age={PRESS_MARK_SECONDS}")
+}
+
+/// Who the relay is signed in as, by their id in OpenBot (`getPerson`'s `person.id`), in the
+/// organisation the window works in (the person's own when the shell named none). None when it
+/// can't be learnt in `PRESSED_BY_WAIT`: then no mark is left.
+async fn pressed_by(shared: &Arc<Shared>) -> Option<String> {
+    let access = token(shared, None).await.ok()?;
+    let get = |path: &str| {
+        shared
+            .client
+            .get(format!("{}{path}", shared.session.address()))
+            .bearer_auth(&access)
+            .header(header::ACCEPT, "application/json")
+            .timeout(PRESSED_BY_WAIT)
+    };
+    let named = shared.organization.lock().unwrap().clone();
+    let organization = match named.and_then(|named| named.to_str().ok().map(str::to_owned)) {
+        Some(organization) => organization,
+        None => {
+            #[derive(serde::Deserialize)]
+            struct Page {
+                organizations: Vec<crate::move_to_cloud::Organization>,
+            }
+            let answered = get("/api/v2/people/me/organizations").send().await.ok()?;
+            let page: Page = answered.error_for_status().ok()?.json().await.ok()?;
+            crate::move_to_cloud::their_own_organization(&page.organizations)?
+        }
+    };
+    let answered = get(&format!("/api/v2/organizations/{organization}/people/me"))
+        .header(ORGANIZATION_HEADER, organization.as_str())
+        .send()
+        .await
+        .ok()?;
+    let person: serde_json::Value = answered.error_for_status().ok()?.json().await.ok()?;
+    person
+        .pointer("/person/id")
+        .and_then(|id| id.as_str())
+        .filter(|id| !id.is_empty())
+        .map(str::to_owned)
+}
+
 /// The request header that names the organisation the person is working in. A token carries no
 /// session, and a person can belong to several, so every request says which. Set by the shell
 /// from the person's choice (`choice::Choice::organization_id`), never taken from the page.
@@ -526,6 +605,18 @@ impl Relay {
         format!("{}&{encoded}", self.entry())
     }
 
+    /// The entry to the app's page `to`, as a press of the person's opens it (Reconnect on the
+    /// move's last screen): the entry leaves the page the press's mark (`press_mark`), so the page
+    /// goes on with it once. Home, or a page the relay can't carry, is opened as `entry_to` opens
+    /// it, with no mark.
+    pub fn entry_pressed_to(&self, to: &str) -> String {
+        let entry = self.entry_to(to);
+        if to == "/" || !app_page(to) {
+            return entry;
+        }
+        format!("{entry}&pressed=1")
+    }
+
     /// Whether the window has shown the run's cookie at `WINDOW_CHECK_PATH` since `since`.
     pub fn window_proved_since(&self, since: Instant) -> bool {
         self.window_proved
@@ -767,16 +858,28 @@ async fn answer(mut request: Request<Incoming>, shared: Arc<Shared>) -> Response
             .unwrap_or_else(|| "/".to_owned());
         // The window is entering again: whatever page it was refused before, it is let in now.
         *shared.refused_page.lock().unwrap() = None;
+        // A press of the person's opened this page: it is left the press's mark, for them.
+        let pressed = to != "/" && query_value(request.uri(), "pressed").as_deref() == Some("1");
+        let mark = if pressed {
+            pressed_by(&shared)
+                .await
+                .map(|person| press_mark(&to, &person))
+        } else {
+            None
+        };
         // A page, not a redirect: see the module's documentation.
-        return Response::builder()
-            .status(StatusCode::OK)
-            .header(
-                header::SET_COOKIE,
-                format!(
-                    "{COOKIE}={}; HttpOnly; SameSite=Strict; Path=/",
-                    shared.secret
-                ),
-            )
+        let answer = Response::builder().status(StatusCode::OK).header(
+            header::SET_COOKIE,
+            format!(
+                "{COOKIE}={}; HttpOnly; SameSite=Strict; Path=/",
+                shared.secret
+            ),
+        );
+        let answer = match mark {
+            Some(mark) => answer.header(header::SET_COOKIE, mark),
+            None => answer,
+        };
+        return answer
             .header(header::CONTENT_TYPE, "text/html; charset=utf-8")
             .header(header::CACHE_CONTROL, "no-store")
             // The address this page was opened at holds the secret: the app is not told it.
@@ -1424,6 +1527,97 @@ mod tests {
 
     fn status(answer: &str) -> &str {
         answer.lines().next().unwrap_or("")
+    }
+
+    /// The press mark the entry left, as the page reads it: its page and person, and the rest of
+    /// the cookie's attributes. None when it left none.
+    fn press_mark_of(
+        answered: &reqwest::blocking::Response,
+    ) -> Option<(serde_json::Value, String)> {
+        answered
+            .headers()
+            .get_all("set-cookie")
+            .iter()
+            .filter_map(|set| set.to_str().ok())
+            .find_map(|set| set.strip_prefix(&format!("{PRESS_MARK_COOKIE}=")))
+            .map(|set| {
+                let (value, attributes) = set.split_once("; ").unwrap();
+                let decoded = reqwest::Url::parse(&format!("http://x.invalid/?m={value}"))
+                    .unwrap()
+                    .query_pairs()
+                    .next()
+                    .unwrap()
+                    .1
+                    .into_owned();
+                (
+                    serde_json::from_str(&decoded).unwrap(),
+                    attributes.to_owned(),
+                )
+            })
+    }
+
+    /**
+    Reconnect for one app on the move's last screen opens that app's reconnect page in the window,
+    and the page used to ask for Reconnect a second time (a link alone starts nothing). The shell's
+    entry, which only it can open, now leaves the page the press's mark, naming the person the relay
+    is signed in as; anything else (the same page with no press, home, a `pressed` with no secret)
+    leaves none.
+    */
+    #[test]
+    fn a_press_through_the_entry_leaves_its_page_a_mark_for_the_person_and_nothing_else_does() {
+        let rig = rig();
+        let entered = http()
+            .get(rig.relay.entry_pressed_to("/reconnect/notion"))
+            .send()
+            .unwrap();
+        assert_eq!(entered.status(), 200);
+        let (mark, attributes) = press_mark_of(&entered).expect("the press's mark");
+        assert_eq!(
+            mark,
+            serde_json::json!({ "page": "/reconnect/notion", "user": "2fn8w1c6y4tq7h0mbe3s" })
+        );
+        // The page reads it (no HttpOnly); it lasts as long as a connect's consent.
+        assert_eq!(attributes, "Path=/; SameSite=Lax; Max-Age=600");
+        // The window's own cookie is still given, as on every entry.
+        let cookies: Vec<_> = entered.headers().get_all("set-cookie").iter().collect();
+        assert_eq!(cookies.len(), 2);
+        assert!(entered.text().unwrap().contains("url=/reconnect/notion\""));
+
+        // The same page opened with no press, home, and a page the relay can't carry: no mark.
+        for entry in [
+            rig.relay.entry_to("/reconnect/notion"),
+            rig.relay.entry_pressed_to("/"),
+            rig.relay
+                .entry_pressed_to("//elsewhere.example/reconnect/notion"),
+        ] {
+            let answered = http().get(entry).send().unwrap();
+            assert_eq!(answered.status(), 200);
+            assert!(press_mark_of(&answered).is_none());
+        }
+        // A link that says `pressed` without the run's secret is refused, mark and all.
+        let origin = rig.relay.origin();
+        for forged in [
+            format!("{origin}{ENTER_PATH}?to=%2Freconnect%2Fnotion&pressed=1"),
+            format!("{origin}{ENTER_PATH}?key=guessed&to=%2Freconnect%2Fnotion&pressed=1"),
+        ] {
+            let answered = http().get(forged).send().unwrap();
+            assert_eq!(answered.status(), 403);
+            assert!(answered.headers().get("set-cookie").is_none());
+        }
+    }
+
+    /// Who pressed can't be learnt (OpenBot refuses the question): the page opens with no mark, one
+    /// press more, never a mark for somebody else or with no person.
+    #[test]
+    fn a_press_whose_person_cant_be_learnt_leaves_no_mark() {
+        let rig = rig();
+        rig.openbot.end_sessions();
+        let answered = http()
+            .get(rig.relay.entry_pressed_to("/reconnect/notion"))
+            .send()
+            .unwrap();
+        assert_eq!(answered.status(), 200);
+        assert!(press_mark_of(&answered).is_none());
     }
 
     #[test]

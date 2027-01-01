@@ -241,6 +241,12 @@ export const ListConversationsQueryParams = zod.object({
     .describe(
       "Only the conversations a person drives (person) or a Bot drives (bot), as each one's driver says. Absent, both. A client sends it only where getDeployment says personalOrder.",
     ),
+  withSubthreads: zod
+    .boolean()
+    .optional()
+    .describe(
+      "true to list subthreads beside the caller's other conversations: the ones they started from a main chat and the work Bots handed out for them, which the list leaves out otherwise. With botId, that Bot's; without, every Bot's. archived and driver narrow them as they narrow the rest. Read only without q and subthreadsOf. Absent or false, the list is as before. A client sends it only where getDeployment says mainConversations.",
+    ),
   unread: zod
     .boolean()
     .optional()
@@ -416,7 +422,15 @@ export const ListConversationsResponse = zod.object({
           ),
         canRename: zod
           .boolean()
-          .describe("Whether the caller started it, and so may rename it."),
+          .describe(
+            "Whether the caller may rename it: whether they own it (owner), the person who started it until somebody else is made its owner.",
+          ),
+        owner: zod
+          .boolean()
+          .optional()
+          .describe(
+            "Whether the caller owns the conversation: the person who started it, until somebody else is made its owner (setConversationOwner), and from then the one made the owner last. The same owner listConversationMembers marks creator. Its owner alone renames it, changes its Bot, takes others out, and deletes a shared conversation for everyone in it (deleteConversation forEveryone); anybody else in it archives it or leaves it. Absent from a server that predates it, which an app reads as canRename, where the list has it.",
+          ),
         task: zod
           .boolean()
           .describe(
@@ -694,6 +708,24 @@ export const CreateConversationResponse = zod.object({
         .describe(
           "When something was last said in it. Null for a conversation nobody has used.",
         ),
+      summary: zod
+        .string()
+        .nullish()
+        .describe(
+          "What the conversation is called, as its row in the list says it (the name its owner gave it, or the few words OpenBot wrote), so a screen opened on it alone is named the same. Null until it has one. Present when the conversation is read by its id; absent from a server that predates it, where an app names it from its row in the list.",
+        ),
+      opening: zod
+        .string()
+        .nullish()
+        .describe(
+          "The person's first words in it, which name it until it has a summary, as its row in the list says them. Present when the conversation is read by its id; absent from a server that predates it.",
+        ),
+      lastMessage: zod
+        .string()
+        .nullish()
+        .describe(
+          "The last thing said in it, as its row in the list says it. Present when the conversation is read by its id; absent from a server that predates it.",
+        ),
       work: zod
         .array(
           zod
@@ -855,6 +887,12 @@ export const CreateConversationResponse = zod.object({
         .describe(
           "Whether something in it is new to the caller, as the server decides it: a message from a Bot or another person since they last read it. A Bot saying it took a piece of work on, or how far it has got, is never new, so it doesn't make a conversation unread; its result, a question for the caller, or a failure does. Absent from a server that predates it, where an app decides from lastMessageAt and lastReadAt as before.",
         ),
+      owner: zod
+        .boolean()
+        .optional()
+        .describe(
+          "Whether the caller owns the conversation: the person who started it, until somebody else is made its owner (setConversationOwner), and from then the one made the owner last. The same owner listConversationMembers marks creator. Its owner alone renames it, changes its Bot, takes others out, and deletes a shared conversation for everyone in it (deleteConversation forEveryone); anybody else in it archives it or leaves it. Absent from a server that predates it, which an app reads as canRename, where the list has it.",
+        ),
       archivedAt: zod.iso
         .datetime({ offset: true })
         .nullish()
@@ -1012,6 +1050,24 @@ export const GetConversationResponse = zod.object({
         .nullable()
         .describe(
           "When something was last said in it. Null for a conversation nobody has used.",
+        ),
+      summary: zod
+        .string()
+        .nullish()
+        .describe(
+          "What the conversation is called, as its row in the list says it (the name its owner gave it, or the few words OpenBot wrote), so a screen opened on it alone is named the same. Null until it has one. Present when the conversation is read by its id; absent from a server that predates it, where an app names it from its row in the list.",
+        ),
+      opening: zod
+        .string()
+        .nullish()
+        .describe(
+          "The person's first words in it, which name it until it has a summary, as its row in the list says them. Present when the conversation is read by its id; absent from a server that predates it.",
+        ),
+      lastMessage: zod
+        .string()
+        .nullish()
+        .describe(
+          "The last thing said in it, as its row in the list says it. Present when the conversation is read by its id; absent from a server that predates it.",
         ),
       work: zod
         .array(
@@ -1172,6 +1228,12 @@ export const GetConversationResponse = zod.object({
         .describe(
           "Whether something in it is new to the caller, as the server decides it: a message from a Bot or another person since they last read it. A Bot saying it took a piece of work on, or how far it has got, is never new, so it doesn't make a conversation unread; its result, a question for the caller, or a failure does. Absent from a server that predates it, where an app decides from lastMessageAt and lastReadAt as before.",
         ),
+      owner: zod
+        .boolean()
+        .optional()
+        .describe(
+          "Whether the caller owns the conversation: the person who started it, until somebody else is made its owner (setConversationOwner), and from then the one made the owner last. The same owner listConversationMembers marks creator. Its owner alone renames it, changes its Bot, takes others out, and deletes a shared conversation for everyone in it (deleteConversation forEveryone); anybody else in it archives it or leaves it. Absent from a server that predates it, which an app reads as canRename, where the list has it.",
+        ),
       archivedAt: zod.iso
         .datetime({ offset: true })
         .nullish()
@@ -1183,7 +1245,7 @@ export const GetConversationResponse = zod.object({
 });
 
 /**
- * Change what the conversation is called, whether the caller has it pinned, whether they archived it, which Bot carries it on, or any of them. Only the person who started a conversation may rename it or change its Bot; title null, or blank, gives the name back to OpenBot to write. A pin is the caller's own and moves nothing for anybody else. A new pin goes at the end of the caller's pins (see pinRank and placePinnedConversation), and a person keeps at most 50 pins in an organization: one more is refused 409 with PIN_LIMIT_REACHED. An archive is the caller's own too: it takes the conversation out of their sidebar and nothing else. It stops no work, answers no request, leaves every member and Bot in it, and keeps its pin and pinRank. A routine keeps posting into it, and new messages don't bring it back: only archived false does, the Undo after archiving included. The answer holds what was changed. botId is refused 404 with BOT_NOT_FOUND for a Bot the caller can't use, and 409 with CONFLICT for a group conversation, a task's own conversation, or one a Bot is still answering in.
+ * Change what the conversation is called, whether the caller has it pinned, whether they archived it, which Bot carries it on, or any of them. Only the conversation's owner (owner: the person who started it, until somebody else is made its owner) may rename it or change its Bot; title null, or blank, gives the name back to OpenBot to write. A pin is the caller's own and moves nothing for anybody else. A new pin goes at the end of the caller's pins (see pinRank and placePinnedConversation), and a person keeps at most 50 pins in an organization: one more is refused 409 with PIN_LIMIT_REACHED. An archive is the caller's own too: it takes the conversation out of their sidebar and nothing else. It stops no work, answers no request, leaves every member and Bot in it, and keeps its pin and pinRank. A routine keeps posting into it, and new messages don't bring it back: only archived false does, the Undo after archiving included. The answer holds what was changed. botId is refused 404 with BOT_NOT_FOUND for a Bot the caller can't use, and 409 with CONFLICT for a group conversation, a task's own conversation, or one a Bot is still answering in.
  * @summary Rename, pin or archive a conversation, or change its Bot
  */
 export const updateConversationPathOrganizationIdMin = 1;
@@ -1479,6 +1541,24 @@ export const OpenMainConversationResponse = zod.object({
         .describe(
           "When something was last said in it. Null for a conversation nobody has used.",
         ),
+      summary: zod
+        .string()
+        .nullish()
+        .describe(
+          "What the conversation is called, as its row in the list says it (the name its owner gave it, or the few words OpenBot wrote), so a screen opened on it alone is named the same. Null until it has one. Present when the conversation is read by its id; absent from a server that predates it, where an app names it from its row in the list.",
+        ),
+      opening: zod
+        .string()
+        .nullish()
+        .describe(
+          "The person's first words in it, which name it until it has a summary, as its row in the list says them. Present when the conversation is read by its id; absent from a server that predates it.",
+        ),
+      lastMessage: zod
+        .string()
+        .nullish()
+        .describe(
+          "The last thing said in it, as its row in the list says it. Present when the conversation is read by its id; absent from a server that predates it.",
+        ),
       work: zod
         .array(
           zod
@@ -1640,6 +1720,12 @@ export const OpenMainConversationResponse = zod.object({
         .describe(
           "Whether something in it is new to the caller, as the server decides it: a message from a Bot or another person since they last read it. A Bot saying it took a piece of work on, or how far it has got, is never new, so it doesn't make a conversation unread; its result, a question for the caller, or a failure does. Absent from a server that predates it, where an app decides from lastMessageAt and lastReadAt as before.",
         ),
+      owner: zod
+        .boolean()
+        .optional()
+        .describe(
+          "Whether the caller owns the conversation: the person who started it, until somebody else is made its owner (setConversationOwner), and from then the one made the owner last. The same owner listConversationMembers marks creator. Its owner alone renames it, changes its Bot, takes others out, and deletes a shared conversation for everyone in it (deleteConversation forEveryone); anybody else in it archives it or leaves it. Absent from a server that predates it, which an app reads as canRename, where the list has it.",
+        ),
       archivedAt: zod.iso
         .datetime({ offset: true })
         .nullish()
@@ -1746,6 +1832,24 @@ export const CreateSubthreadResponse = zod.object({
         .nullable()
         .describe(
           "When something was last said in it. Null for a conversation nobody has used.",
+        ),
+      summary: zod
+        .string()
+        .nullish()
+        .describe(
+          "What the conversation is called, as its row in the list says it (the name its owner gave it, or the few words OpenBot wrote), so a screen opened on it alone is named the same. Null until it has one. Present when the conversation is read by its id; absent from a server that predates it, where an app names it from its row in the list.",
+        ),
+      opening: zod
+        .string()
+        .nullish()
+        .describe(
+          "The person's first words in it, which name it until it has a summary, as its row in the list says them. Present when the conversation is read by its id; absent from a server that predates it.",
+        ),
+      lastMessage: zod
+        .string()
+        .nullish()
+        .describe(
+          "The last thing said in it, as its row in the list says it. Present when the conversation is read by its id; absent from a server that predates it.",
         ),
       work: zod
         .array(
@@ -1905,6 +2009,12 @@ export const CreateSubthreadResponse = zod.object({
         .optional()
         .describe(
           "Whether something in it is new to the caller, as the server decides it: a message from a Bot or another person since they last read it. A Bot saying it took a piece of work on, or how far it has got, is never new, so it doesn't make a conversation unread; its result, a question for the caller, or a failure does. Absent from a server that predates it, where an app decides from lastMessageAt and lastReadAt as before.",
+        ),
+      owner: zod
+        .boolean()
+        .optional()
+        .describe(
+          "Whether the caller owns the conversation: the person who started it, until somebody else is made its owner (setConversationOwner), and from then the one made the owner last. The same owner listConversationMembers marks creator. Its owner alone renames it, changes its Bot, takes others out, and deletes a shared conversation for everyone in it (deleteConversation forEveryone); anybody else in it archives it or leaves it. Absent from a server that predates it, which an app reads as canRename, where the list has it.",
         ),
       archivedAt: zod.iso
         .datetime({ offset: true })

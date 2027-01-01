@@ -21,7 +21,8 @@ import {
 
 /**
  * The cards the Routines app's tools draw for what starts a person's goals: `update_trigger` (a
- * trigger under Triggers on a goal's page), and `list_github_event_sources` and
+ * trigger under Triggers on a goal's page), `run_trigger_sample` (Run sample in a trigger's options),
+ * and `list_github_event_sources` and
  * `disconnect_github_events` (Repositories on GitHub's page in Apps). Each reads as that screen, in
  * its words and with its marks (a trigger's kind, GitHub's mark), and opens it.
  *
@@ -105,6 +106,77 @@ export const UpdateTriggerApproval: SettingsApprovalBody = ({ change }) => {
       <p className="text-sm">{change.summary}</p>
       {kind ? <TriggerLead kind={kind} /> : null}
       <SettingsChangeRows change={change} state="waiting" />
+    </div>
+  );
+};
+
+/* ------------------------------------------------------------------------------------------------
+ * run_trigger_sample
+ * ---------------------------------------------------------------------------------------------- */
+
+/**
+ * A trigger's sample, as Run sample in its options starts it: which trigger, the event it was
+ * started with, and where the goal's reply appears.
+ */
+export function RunTriggerSampleCard({
+  args,
+  output,
+  state,
+  reason,
+}: SettingsToolCardProps) {
+  const trigger = object(output?.trigger);
+  const goal = object(trigger?.goal);
+  const goalId = text(goal?.id) ?? text(args.goalId);
+  const kind = text(trigger?.kind);
+  const event = text(output?.event);
+  return (
+    <SettingsChangeCard
+      change={
+        typeof output?.summary === "string" ? { summary: output.summary } : null
+      }
+      icon={kindOf(kind).Icon}
+      state={state}
+      stateLabels={{
+        running: "Starting",
+        done: "Started",
+        refused: "Not started",
+      }}
+      title={text(goal?.title) ?? (kind ? kindOf(kind).label : "A trigger")}
+      {...(reason ? { reason } : {})}
+      {...(goalId && state === "done"
+        ? { link: { to: `/routines/goals/${goalId}`, label: "Open goal" } }
+        : {})}
+    >
+      {kind && state === "done" ? (
+        <SettingsSection title="Sample">
+          <SettingsRow label="Trigger">{kindOf(kind).label}</SettingsRow>
+          {event ? <SettingsRow label="Event">{event}</SettingsRow> : null}
+        </SettingsSection>
+      ) : null}
+    </SettingsChangeCard>
+  );
+}
+
+/**
+ * The ask before a sample runs: that it is real work, the event it starts with and what the goal
+ * does. Nothing about the trigger changes, so these are what happens, not a before and after.
+ */
+export const RunTriggerSampleApproval: SettingsApprovalBody = ({ change }) => {
+  const rows = (change.changes ?? []).filter(
+    (row): row is typeof row & { after: string } => Boolean(row.after?.trim()),
+  );
+  return (
+    <div className="flex flex-col gap-3" data-run-trigger-sample-approval>
+      <p className="text-sm">{change.summary}</p>
+      {rows.length > 0 ? (
+        <SettingsSection title="Sample">
+          {rows.map((row) => (
+            <SettingsRow key={row.label} label={row.label} stacked>
+              {row.after}
+            </SettingsRow>
+          ))}
+        </SettingsSection>
+      ) : null}
     </div>
   );
 };

@@ -45,3 +45,20 @@ test("keeps the order the API answered in", () => {
   ];
   expect(shownMessages(messages)).toEqual(messages);
 });
+
+test("never shows a message made for the Bot's model as the person's own", () => {
+  const picture =
+    '<system-reminder>\nThe image "screenshot.jpg" returned by tool call call_1 (not a message from the person):\n</system-reminder>';
+  const messages = [
+    message("result-1-images", "person", picture),
+    message("openbot:working-rules:1", "person", "Work step by step."),
+    message("openbot-send-back:progress:1", "person", "Say a line."),
+    // Somebody who types the tags wrote this, and sees it.
+    message("typed", "person", picture),
+    message("asked", "person", "Update my security settings"),
+  ];
+  expect(shownMessages(messages).map((shown) => shown.id)).toEqual([
+    "typed",
+    "asked",
+  ]);
+});
