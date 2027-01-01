@@ -84,7 +84,15 @@ export function PhoneSubthreadList({
     : { kind: "home" };
   return (
     <div className="phone-subthreads" id="phoneSubthreads">
-      <ScopedList key={scopeKey(scope)} phone scope={scope} wrapRow={wrapRow} />
+      <ScopedList
+        emptyAction={
+          scope.kind === "home" ? <NewSubthreadAction labelled /> : undefined
+        }
+        key={scopeKey(scope)}
+        phone
+        scope={scope}
+        wrapRow={wrapRow}
+      />
     </div>
   );
 }
@@ -135,8 +143,11 @@ export function phoneSubthreadListActions(): ReactNode {
   return <NewSubthreadAction />;
 }
 
-/** New Subthread at All Bots: choose the Bot, then write to it. */
-function NewSubthreadAction() {
+/**
+ * New Subthread at All Bots: choose the Bot, then write to it. The head's is an icon; `labelled`, it
+ * says its name, as under the empty list.
+ */
+function NewSubthreadAction({ labelled = false }: { labelled?: boolean }) {
   const botId = useShownBot();
   const bots = useBots();
   const newSubthread = useStartSubthread();
@@ -145,18 +156,29 @@ function NewSubthreadAction() {
   if (botId !== undefined) return null;
   return (
     <>
-      <Button
-        aria-haspopup="dialog"
-        aria-label="New Subthread"
-        className="tap:size-11"
-        data-new-subthread=""
-        onClick={() => setChoosing(true)}
-        size="icon"
-        title="New Subthread"
-        variant="ghost"
-      >
-        <ListIcon.draft aria-hidden="true" />
-      </Button>
+      {labelled ? (
+        <Button
+          aria-haspopup="dialog"
+          data-empty-new-subthread=""
+          onClick={() => setChoosing(true)}
+          variant="outline"
+        >
+          New Subthread
+        </Button>
+      ) : (
+        <Button
+          aria-haspopup="dialog"
+          aria-label="New Subthread"
+          className="tap:size-11"
+          data-new-subthread=""
+          onClick={() => setChoosing(true)}
+          size="icon"
+          title="New Subthread"
+          variant="ghost"
+        >
+          <ListIcon.draft aria-hidden="true" />
+        </Button>
+      )}
       <BotChoices
         bots={bots}
         onOpenChange={setChoosing}

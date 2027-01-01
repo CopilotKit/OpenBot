@@ -104,6 +104,11 @@ for (const [index, mentions] of [
   row.unreadMentions = mentions;
 }
 
+// `empty=1`: a person with no subthreads at all, for the empty list.
+if (new URLSearchParams(location.search).has("empty")) conversations.length = 0;
+// `long=1`: a person and an organization with long names, as the account menu meets them.
+const longNames = new URLSearchParams(location.search).has("long");
+
 /*
  * `&review=1`: the server serves Inbox, and two of Juno's subthreads wait on the person on their
  * Tasks list, an approval and a question, so For review fills. Dismiss and restore are kept as the
@@ -233,7 +238,14 @@ async function answer(
     });
   if (path === "/api/v2/people/me/organizations")
     return Response.json({
-      organizations: [{ ...ACME, role: "owner", active: true }],
+      organizations: [
+        {
+          ...ACME,
+          name: longNames ? "Personal workspace" : ACME.name,
+          role: "owner",
+          active: true,
+        },
+      ],
       canCreate: true,
       nextCursor: null,
     });
@@ -244,8 +256,10 @@ async function answer(
     return Response.json({
       person: {
         id: "dana",
-        email: "dana@example.com",
-        name: "Dana Fresh",
+        email: longNames
+          ? "openbot-riley.walkthrough@example.com"
+          : "dana@example.com",
+        name: longNames ? "Riley Walkthrough" : "Dana Fresh",
         needsName: false,
         image: null,
         role: "admin",

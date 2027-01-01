@@ -42,8 +42,8 @@ import { type AgentProfile, agentListQueryOptions } from "@/lib/agents/queries";
 import { mayDeleteConversation } from "@/lib/channels/delete";
 import { opensAsGroup } from "@/lib/channels/kind";
 import { maySubthreadMove } from "@/lib/channels/move";
-import { ownsConversation } from "@/lib/channels/owner";
 import { setChannelPinnedMutationOptions } from "@/lib/channels/mutations";
+import { ownsConversation } from "@/lib/channels/owner";
 import { channelQueryOptions } from "@/lib/channels/queries";
 import { isUnread, mentionCount } from "@/lib/channels/unread";
 import { useChangesConversationBots } from "@/lib/deployment/queries";
@@ -278,10 +278,13 @@ export function ScopedList({
   scope,
   wrapRow,
   phone = false,
+  emptyAction,
 }: {
   scope: ShellScope;
   wrapRow?: WrapRow;
   phone?: boolean;
+  /** Under the phone's empty list, what starts one (New Subthread, at All Bots). */
+  emptyAction?: ReactNode;
 }) {
   const shell = useShell();
   const panel = useSidePanel();
@@ -591,10 +594,30 @@ export function ScopedList({
     );
   };
 
-  const nothing =
-    !subthreads.pending && !subthreads.error && shown === 0 ? (
-      <p className="noHits">{DRIVER_FILTER_EMPTY[shownFilter]}</p>
-    ) : null;
+  const empty = !subthreads.pending && !subthreads.error && shown === 0;
+  /*
+   * Nothing in this list at all, whoever drives it (known once every row is read): the design's
+   * empty list, in the scope's words, and on a phone centred with what starts one. Otherwise the
+   * filter left nothing, and says so in its own words.
+   */
+  const noneAtAll =
+    empty && subthreads.complete && subthreads.counts().all === 0;
+  const emptyWords =
+    scope.kind === "home" ? DRIVER_FILTER_EMPTY.all : DRIVER_FILTER_EMPTY.you;
+  const nothing = !empty ? null : noneAtAll && phone ? (
+    <div
+      className="phoneEmpty"
+      data-empty-list=""
+      data-scoped={scope.kind === "bot" ? "" : undefined}
+    >
+      <p>{emptyWords}</p>
+      {emptyAction}
+    </div>
+  ) : (
+    <p className="noHits" data-empty-list={noneAtAll ? "" : undefined}>
+      {noneAtAll ? emptyWords : DRIVER_FILTER_EMPTY[shownFilter]}
+    </p>
+  );
 
   const bucket = phone ? "phoneBucket" : "railBucket";
   const botTools =
@@ -670,7 +693,8 @@ export function ScopedList({
       <Section
         count={sections.rest.length}
         filter={
-          personalOrder ? (
+          // With nothing in the list there is nothing to filter: the design draws no funnel.
+          personalOrder && !noneAtAll ? (
             <DriverFilterMenu
               choose={choose}
               counts={subthreads.complete ? subthreads.counts : noCounts}
