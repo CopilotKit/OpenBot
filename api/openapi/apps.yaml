@@ -237,8 +237,11 @@ paths:
         entraScope or hostToken keeps the one the server has, and null takes
         it away. On a server already at the id, an absent title or url keeps
         the one it has too, so a change sends only what changes (where the
-        deployment says partialAppChanges); adding one needs both. Recorded on
-        the audit trail.
+        deployment says partialAppChanges); adding one needs both. A server
+        added at a new id is for whoever `visibility` names from the same
+        write that adds it, so it is never for anybody wider in between
+        (where the deployment says replaceAppVisibility). Recorded on the
+        audit trail.
         Answers the server, whether it was added or replaced. Only an
         administrator may.
       security:
@@ -268,6 +271,16 @@ paths:
                   hostToken:
                     tokenEndpoint: https://auth.example.com/oauth/token
                     scope: orders:read
+              hostAppJustMe:
+                summary: >-
+                  A server reached as the person the host app signed in, added
+                  just for the administrator adding it.
+                value:
+                  title: Orders
+                  url: https://orders.example.com/mcp
+                  hostToken:
+                    tokenEndpoint: https://auth.example.com/oauth/token
+                  visibility: private
               key:
                 summary: A server reached with a vault credential.
                 value:
@@ -1440,9 +1453,10 @@ components:
       description: >-
         Every field is optional on a server that is already at the id: an
         absent one keeps what the server has, so a change sends only what
-        changes. Adding a server at a new id needs title and url. Where the
-        deployment doesn't say partialAppChanges, the server needs title and
-        url every time.
+        changes. Adding a server at a new id needs title and url, and takes
+        who it is for (visibility) in the same write. Where the deployment
+        doesn't say partialAppChanges, the server needs title and url every
+        time.
       properties:
         title:
           type: string
@@ -1506,6 +1520,20 @@ components:
             HTTP itself uses (Host, Content-Length, Cookie, Connection,
             Transfer-Encoding and the like) is refused. Null sends the key as
             Authorization: Bearer again; absent keeps what the server has.
+        visibility:
+          allOf:
+            - $ref: '#/components/schemas/AppVisibility'
+          description: >-
+            Who the server is for: just the administrator sending it and their
+            Bots (private), or everyone in the organization (public). Adding a
+            server at a new id, it is written in the same write that adds it,
+            so the server is never for anybody wider in between; absent there,
+            public, as before. On a server already at the id it changes who the
+            server is for as updateApp's visibility does, and absent keeps who
+            it is for. In the personal edition, whose one person is everyone,
+            the server is everyone's whatever it says, as createApp's is.
+            Taken where the deployment says replaceAppVisibility; a server
+            older than that refuses it.
     AppHostToken:
       type: object
       additionalProperties: false
