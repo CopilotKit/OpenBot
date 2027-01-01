@@ -2677,7 +2677,7 @@ export const getReplaceAppTeamGrantsUrl = (
 };
 
 /**
- * Grant the app to exactly these teams of the organization, taking it from any team left out. An empty list takes it from every team. A person in one of those teams, or in a team beneath one, may give the app to a Bot they own without an access request, and the Bot may use it only while they stay in such a team; nobody else in the organization may give it to their own Bot. A team of another organization is not found. Only an admin of the organization may do this. Recorded on the audit trail.
+ * Grant the app to exactly these teams of the organization, taking it from any team left out. An empty list takes it from every team. A person in one of those teams, or in a team beneath one, may give the app to a Bot they own without an access request, and the Bot may use it only while they stay in such a team; nobody else in the organization may give it to their own Bot. A team of another organization is not found. Only an admin of the organization may do this. Recorded on the audit trail. Where getDeployment says appsNarrowingPreviewFirstTeams, granting an app no team had its first teams takes it off Bots as updateAppTeamGrants does, and previewAppsNarrowing says first how many.
  * @summary Grant an app to teams
  */
 export const replaceAppTeamGrants = async (
@@ -2778,7 +2778,7 @@ export type ReplaceAppTeamGrantsMutationVariables = {
 };
 
 /**
- * Grant the app to exactly these teams of the organization, taking it from any team left out. An empty list takes it from every team. A person in one of those teams, or in a team beneath one, may give the app to a Bot they own without an access request, and the Bot may use it only while they stay in such a team; nobody else in the organization may give it to their own Bot. A team of another organization is not found. Only an admin of the organization may do this. Recorded on the audit trail.
+ * Grant the app to exactly these teams of the organization, taking it from any team left out. An empty list takes it from every team. A person in one of those teams, or in a team beneath one, may give the app to a Bot they own without an access request, and the Bot may use it only while they stay in such a team; nobody else in the organization may give it to their own Bot. A team of another organization is not found. Only an admin of the organization may do this. Recorded on the audit trail. Where getDeployment says appsNarrowingPreviewFirstTeams, granting an app no team had its first teams takes it off Bots as updateAppTeamGrants does, and previewAppsNarrowing says first how many.
  * @summary Grant an app to teams
  */
 export const useReplaceAppTeamGrants = <
@@ -2822,7 +2822,7 @@ export const getUpdateAppTeamGrantsUrl = (
 };
 
 /**
- * Grant the app to the teams named in addTeams and take it from the ones named in removeTeams, and leave every other team as it is, so a team another admin granted or took it from since the caller read the list stays as they left it. A team already granted it, or one taken from that wasn't, changes nothing. A team added that is not one of this organization is not found. Only an admin of the organization may do this. Recorded on the audit trail. getDeployment says listEntryChanges where this is served. Where getDeployment says appsNarrowingPreview, previewAppsNarrowing with app and removeTeams says first how many Bots lose the app.
+ * Grant the app to the teams named in addTeams and take it from the ones named in removeTeams, and leave every other team as it is, so a team another admin granted or took it from since the caller read the list stays as they left it. A team already granted it, or one taken from that wasn't, changes nothing. A team added that is not one of this organization is not found. Only an admin of the organization may do this. Recorded on the audit trail. getDeployment says listEntryChanges where this is served. Where getDeployment says appsNarrowingPreview, previewAppsNarrowing with app and removeTeams says first how many Bots lose the app. Where getDeployment says appsNarrowingPreviewFirstTeams, granting an app no team had its first teams takes it at once off each Bot whose owner is in none of them, apart from a Bot an admin owns, and taking those teams off again gives none of it back; previewAppsNarrowing with app and addTeams alone says first how many Bots lose it.
  * @summary Grant an app to some teams, or take it from some
  */
 export const updateAppTeamGrants = async (
@@ -2923,7 +2923,7 @@ export type UpdateAppTeamGrantsMutationVariables = {
 };
 
 /**
- * Grant the app to the teams named in addTeams and take it from the ones named in removeTeams, and leave every other team as it is, so a team another admin granted or took it from since the caller read the list stays as they left it. A team already granted it, or one taken from that wasn't, changes nothing. A team added that is not one of this organization is not found. Only an admin of the organization may do this. Recorded on the audit trail. getDeployment says listEntryChanges where this is served. Where getDeployment says appsNarrowingPreview, previewAppsNarrowing with app and removeTeams says first how many Bots lose the app.
+ * Grant the app to the teams named in addTeams and take it from the ones named in removeTeams, and leave every other team as it is, so a team another admin granted or took it from since the caller read the list stays as they left it. A team already granted it, or one taken from that wasn't, changes nothing. A team added that is not one of this organization is not found. Only an admin of the organization may do this. Recorded on the audit trail. getDeployment says listEntryChanges where this is served. Where getDeployment says appsNarrowingPreview, previewAppsNarrowing with app and removeTeams says first how many Bots lose the app. Where getDeployment says appsNarrowingPreviewFirstTeams, granting an app no team had its first teams takes it at once off each Bot whose owner is in none of them, apart from a Bot an admin owns, and taking those teams off again gives none of it back; previewAppsNarrowing with app and addTeams alone says first how many Bots lose it.
  * @summary Grant an app to some teams, or take it from some
  */
 export const useUpdateAppTeamGrants = <
