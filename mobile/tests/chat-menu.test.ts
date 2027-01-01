@@ -9,12 +9,15 @@
  * FOUND IN THE SWEEP (31 Dec 2026): a main chat's menu had only New subthread, Add people and Bot settings; Tasks,
  * Routines, Goals, Files and links, Global settings and OpenBot home were left out, with no way to reach them from a chat.
  */
-import { expect, test } from "bun:test";
+import { expect, setDefaultTimeout, test } from "bun:test";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
 import { chatExtraPlace } from "../src/main-chat/chat-extras";
 import { chatMenuLabel, chatMenuRows } from "../src/main-chat/chat-menu";
 import { newSubthreadHref } from "../src/main-chat/new-subthread";
+
+// It reads a directory tree: 5x its slowest test, at least 15 s, not bun's default 5 s (scripts/test-timeouts.ts).
+setDefaultTimeout(15_000);
 
 const ids = (rows: { id: string }[]) => rows.map((row) => row.id);
 

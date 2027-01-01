@@ -170,6 +170,30 @@ export const ROUTINES = [
     title: "Quarterly pipeline review",
     schedule: "Every Friday at 10:00 AM",
   }),
+  // A run of it waits on the person's approval, in a conversation of its own, and two of its times
+  // were skipped since: its newest run is a skipped one, so only `waiting` says it waits.
+  routine({
+    id: "rt_expenses",
+    botId: SALES.id,
+    title: "Send the expense report",
+    instruction: "Send the day's expense report to finance.",
+    conversation: {
+      id: "conv_expenses",
+      name: "Sales",
+      title: "Send the expense report",
+      gone: false,
+      started: true,
+    },
+    schedule: "Every day at 6:00 PM",
+    cron: "0 18 * * *",
+    lastRun: { status: "skipped", at: ago(60) },
+    waiting: {
+      runId: "run_expenses_asking",
+      conversationId: "conv_expenses_asking",
+      since: ago(2940),
+      skippedRuns: 2,
+    },
+  }),
 ];
 
 export const GOALS = [

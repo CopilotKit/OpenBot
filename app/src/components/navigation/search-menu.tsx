@@ -60,6 +60,7 @@ import {
 } from "@/lib/search/match";
 import {
   conversationSearchQueryOptions,
+  drivenBy,
   fileSearchQueryOptions,
   isFiltered,
   NO_FILTERS,
@@ -141,6 +142,7 @@ type Tag = { key: string; text: string; without: SearchFilters };
 function tagsOf(
   filters: SearchFilters,
   botName: (id: string) => string | undefined,
+  searching: boolean,
 ): Tag[] {
   const tags: Tag[] = [];
   if (filters.botId)
@@ -149,12 +151,21 @@ function tagsOf(
       text: botName(filters.botId) ?? "One Bot",
       without: { ...filters, botId: undefined },
     });
-  if (filters.driver !== "you")
+  // The design's default is no chip; with words, a "You" the person picked narrows them, so shows.
+  const leader = drivenBy(filters, searching);
+  if (leader && (leader !== "you" || searching)) {
+    const { driverPicked: _picked, ...rest } = filters;
     tags.push({
       key: "driver",
-      text: filters.driver === "all" ? "All subthreads" : "Bot-led",
-      without: { ...filters, driver: "you" },
+      text:
+        leader === "all"
+          ? "All subthreads"
+          : leader === "bot"
+            ? "Bot-led"
+            : "Led by you",
+      without: { ...rest, driver: "you" },
     });
+  }
   for (const trait of filters.traits)
     tags.push({
       key: trait,
@@ -211,6 +222,8 @@ export function SearchMenuBody({
     subthreadSearch: capabilities?.subthreadSearch === true,
   };
   const fileSearch = capabilities?.fileSearch === true;
+  // The server names the message a search found, and quotes it (`matchedMessage`).
+  const serverQuotes = capabilities?.conversationActivityMessageId === true;
   // Only a server that reads the filters is offered them.
   const chosen = serves.listFilters ? filters : NO_FILTERS;
   const filtered = isFiltered(chosen);
@@ -400,7 +413,9 @@ export function SearchMenuBody({
     filtersChosen.current = true;
     setFilters({ ...NO_FILTERS, botId: scopeBot });
   }, [scopeBot]);
-  const tags = serves.listFilters ? tagsOf(filters, botName) : [];
+  const tags = serves.listFilters ? tagsOf(filters, botName, enough) : [];
+  // Who leads what the words find: not set while the design's default gives way to words.
+  const leader = drivenBy(filters, enough);
 
   const shownActions = filtered
     ? []
@@ -477,6 +492,8 @@ export function SearchMenuBody({
   const conversationResults: Result[] = [
     ...conversationRows.map((channel) => {
       const archived = Boolean(channel.archivedAt);
+      // The message the words were found in, where the server can name it: it opens there.
+      const at = trimmed ? channel.matchedMessage?.id : undefined;
       return {
         id: `conversation-${channel.id}`,
         // What the sidebar calls it: a main chat "Chat with {Bot}", by the Bot's name as listed now.
@@ -486,20 +503,26 @@ export function SearchMenuBody({
         ),
         detail:
           (archived ? "Archived · " : "") +
-          (trimmed ? matchLine(channel, trimmed) : channel.name),
+          (trimmed ? matchLine(channel, trimmed, serverQuotes) : channel.name),
         media: archived ? (
           <ListIcon.archive aria-hidden="true" className="search-menu-icon" />
         ) : (
           <ListIcon.chat aria-hidden="true" className="search-menu-icon" />
         ),
-        run: go(
-          () =>
-            void navigate({
-              to: opensAsGroup(channel)
-                ? "/group/$channelId"
-                : "/channel/$channelId",
-              params: { channelId: channel.id },
-            }),
+        /*
+         * At the message the words were in, marked, as Slack opens a search hit (`conversationAt`: a
+         * group's page is reached through the channel page's redirect, its hash kept). Found by what
+         * it is called, or where the message can't be named, it opens as it always has.
+         */
+        run: go(() =>
+          at
+            ? void navigate(conversationAt(channel.id, at))
+            : void navigate({
+                to: opensAsGroup(channel)
+                  ? "/group/$channelId"
+                  : "/channel/$channelId",
+                params: { channelId: channel.id },
+              }),
         ),
       };
     }),
@@ -784,12 +807,16 @@ export function SearchMenuBody({
                   ] as const
                 ).map(([value, label]) => (
                   <Choice
-                    checked={filters.driver === value}
+                    checked={leader === value}
                     key={value}
                     label={label}
                     name={`${id}-leader`}
                     onChange={() =>
-                      change({ ...filters, driver: value as SearchDriver })
+                      change({
+                        ...filters,
+                        driver: value as SearchDriver,
+                        driverPicked: true,
+                      })
                     }
                     type="radio"
                   />

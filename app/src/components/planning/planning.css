@@ -210,6 +210,62 @@
   color: var(--muted-foreground);
 }
 
+/*
+ * A routine whose run waits on the person: its row, then Review run beside it, where the design puts a
+ * routine row's one quick action (.routineRow and its glyph), borderless as one answer beside its row
+ * is (.plan-task[data-short]).
+ */
+:root[data-redesign] .plan-record[data-plan-waiting] {
+  display: flex;
+  gap: 3px;
+  align-items: center;
+}
+
+:root[data-redesign] .plan-record[data-plan-waiting] > .plan-row {
+  flex: 1;
+  min-width: 0;
+}
+
+/* An action that opens somewhere, drawn as the view's buttons are (.act). */
+:root[data-redesign] .plan-act-link {
+  display: inline-flex;
+  align-items: center;
+  white-space: nowrap;
+  text-decoration: none;
+}
+
+/* The row's one quick action, its icon alone (the design's .routineRow .iconBtn). */
+:root[data-redesign] .plan-record-glyph {
+  flex: none;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border-radius: var(--radius-md);
+  color: var(--muted-foreground);
+}
+
+:root[data-redesign] .plan-record-glyph:hover {
+  background: var(--accent);
+  color: var(--foreground);
+}
+
+:root[data-redesign] .plan-record-glyph > svg {
+  width: 16px;
+  height: 16px;
+}
+
+@media (pointer: coarse) {
+  :root[data-redesign] .plan-record-glyph {
+    width: 44px;
+    height: 44px;
+  }
+}
+
+:root[data-redesign] .plan-act-link:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: -2px;
+}
+
 /* A deleted conversation, or a last run that couldn't finish: the line to stop for. */
 :root[data-redesign] .plan-record[data-plan-warning] .plan-row-words > em {
   color: var(--plan-alert);
