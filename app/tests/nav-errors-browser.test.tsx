@@ -145,14 +145,17 @@ function refused(page: Page) {
     };
     return {
       refused: seen.refused,
-      joinTokens: seen.unanswered.filter((asked) => asked.includes("/join-tokens")),
+      joinTokens: seen.unanswered.filter((asked) =>
+        asked.includes("/join-tokens"),
+      ),
       /*
        * A write sent again under its own Idempotency-Key while the first is on its way: the server
        * refuses the second with 409 IDEMPOTENCY_IN_PROGRESS, as staging refused the app's opening
        * report. A write is sent once; asking again is a new write with a new key.
        */
       twice: seen.writes.filter(
-        (write, at) => !write.endsWith("(no key)") && seen.writes.indexOf(write) !== at,
+        (write, at) =>
+          !write.endsWith("(no key)") && seen.writes.indexOf(write) !== at,
       ),
     };
   });
@@ -185,10 +188,7 @@ const PAGES = [
 ];
 
 /** Settings pages left mid-load on staging, where WebKit raised a cancelled read as an error. */
-const LEFT_LOADING = [
-  { to: "/settings/teams" },
-  { to: "/settings" },
-];
+const LEFT_LOADING = [{ to: "/settings/teams" }, { to: "/settings" }];
 
 describe.skipIf(!asked)("the new design on a slow server", () => {
   for (const engine of selectedEngines(process.env.OPENBOT_APP_ENGINES)) {
@@ -214,7 +214,11 @@ describe.skipIf(!asked)("the new design on a slow server", () => {
             });
         }
         // at once: every page has drawn; what the app raised and asked is the whole record.
-        expect(await refused(page)).toEqual({ refused: [], joinTokens: [], twice: [] });
+        expect(await refused(page)).toEqual({
+          refused: [],
+          joinTokens: [],
+          twice: [],
+        });
         expect(errors).toEqual([]);
       } finally {
         await page.close();
@@ -235,10 +239,16 @@ describe.skipIf(!asked)("the new design on a slow server", () => {
         await page.locator(last.ready).first().waitFor({ timeout: 30_000 });
         // Every read asked, the given-up ones included, has been answered or dropped.
         await expectSettled(() =>
-          page.evaluate(() => (window as unknown as { inFlight: number }).inFlight),
+          page.evaluate(
+            () => (window as unknown as { inFlight: number }).inFlight,
+          ),
         ).toBe(0);
         // at once: everything the pages asked has settled; what they raised is the whole record.
-        expect(await refused(page)).toEqual({ refused: [], joinTokens: [], twice: [] });
+        expect(await refused(page)).toEqual({
+          refused: [],
+          joinTokens: [],
+          twice: [],
+        });
         expect(errors).toEqual([]);
       } finally {
         await page.close();
@@ -258,16 +268,28 @@ describe.skipIf(!asked)("the new design on a slow server", () => {
           `/channel/main-ledger?slow=${SLOW_MS}&design=${design}`,
         );
         try {
-          await page.locator("[data-slot=composer]").first().waitFor({ timeout: 30_000 });
+          await page
+            .locator("[data-slot=composer]")
+            .first()
+            .waitFor({ timeout: 30_000 });
           await go(page, "/artifacts");
-          await page.locator("[data-artifact-id]").first().waitFor({ timeout: 30_000 });
+          await page
+            .locator("[data-artifact-id]")
+            .first()
+            .waitFor({ timeout: 30_000 });
           await go(page, "/artifacts", { artifact: PLAN_ID });
           await page
-            .locator("[data-slot=artifact-full-page] h1, [data-slot=artifact-full-page] h2")
+            .locator(
+              "[data-slot=artifact-full-page] h1, [data-slot=artifact-full-page] h2",
+            )
             .first()
             .waitFor({ timeout: 30_000 });
           // at once: both pages have drawn; what they raised and asked is the whole record.
-          expect(await refused(page)).toEqual({ refused: [], joinTokens: [], twice: [] });
+          expect(await refused(page)).toEqual({
+            refused: [],
+            joinTokens: [],
+            twice: [],
+          });
           expect(errors).toEqual([]);
         } finally {
           await page.close();

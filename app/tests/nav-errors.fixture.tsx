@@ -216,7 +216,9 @@ async function answer(
   const oneBot = BOTS.find((one) => path === `${O}/bots/${one.id}`);
   if (method === "GET" && oneBot) return Response.json({ bot: oneBot });
   // A Bot's main chat, made the first time it is opened, as the server makes it.
-  const mainOf = path.match(new RegExp(`^${O}/bots/([^/]+)/main-conversation$`));
+  const mainOf = path.match(
+    new RegExp(`^${O}/bots/([^/]+)/main-conversation$`),
+  );
   if (mainOf) {
     let main = CONVERSATIONS.find(
       (one) => one.main === true && one.botIds[0] === mainOf[1],
@@ -238,8 +240,7 @@ async function answer(
   const conversation = CONVERSATIONS.find(
     (one) => path === `${O}/conversations/${one.id}`,
   );
-  if (method === "GET" && conversation)
-    return Response.json({ conversation });
+  if (method === "GET" && conversation) return Response.json({ conversation });
   const messagesOf = CONVERSATIONS.find(
     (one) => path === `${O}/conversations/${one.id}/messages`,
   );
@@ -257,14 +258,23 @@ async function answer(
     return Response.json({
       version: "fixture",
       agents: Object.fromEntries(
-        BOTS.map((one) => [one.id, { description: one.name, capabilities: {} }]),
+        BOTS.map((one) => [
+          one.id,
+          { description: one.name, capabilities: {} },
+        ]),
       ),
       mode: "sse",
       telemetryDisabled: true,
     });
   // A join of a conversation nothing has run in: its history, empty, as the runtime streams it.
-  if (method === "POST" && path.startsWith("/api/copilotkit/") && path.endsWith("/connect")) {
-    const asked = JSON.parse(String(init?.body ?? "{}")) as { threadId?: string };
+  if (
+    method === "POST" &&
+    path.startsWith("/api/copilotkit/") &&
+    path.endsWith("/connect")
+  ) {
+    const asked = JSON.parse(String(init?.body ?? "{}")) as {
+      threadId?: string;
+    };
     const threadId = asked.threadId ?? "thread";
     const events = [
       { type: "RUN_STARTED", threadId, runId: "history" },
