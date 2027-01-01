@@ -57,6 +57,8 @@
 @import "./components/navigation/search-menu.css";
 /* Artifacts in the new design: the side panel's list and artifact, and the Artifacts page's rows. */
 @import "./components/artifacts/panel/artifacts-panel.css";
+/* The new design's Home field: two sparse rings of dots round the box, drawn only on its Home. */
+@import "./components/home/home-dots.css";
 
 /*
  * Streamdown draws a Bot's prose, and Tailwind only ships classes it can see used. Its markup lives
