@@ -37,8 +37,8 @@ import { useLoad } from "../use-load";
 import { useLoadPages } from "../use-load-pages";
 import { useNewestPages } from "../use-newest-pages";
 import { usePull } from "../use-pull";
-import { BotSubthreadsHeader } from "./bot-header";
 import { confirmDelete, openRename } from "./actions";
+import { BotSubthreadsHeader } from "./bot-header";
 import { rowPaint } from "./paint";
 import {
   NoHits,
