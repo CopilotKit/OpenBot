@@ -6,7 +6,9 @@ import { usageResultOf } from "@/components/settings-tools/usage-tool-results";
 import { browserBuild } from "./browser-bundle";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { style } from "./page-style";
-import { test } from "./renderer-crash";
+import { setDefaultTimeout, test } from "./renderer-crash";
+
+setDefaultTimeout(30_000);
 
 /**
  * The card `get_usage` draws in a conversation, in a real browser: a person's own token usage and

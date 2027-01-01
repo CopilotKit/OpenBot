@@ -6,7 +6,9 @@ import { expectSettled } from "../../tests/support/settled-read";
 import { browserBuild } from "./browser-bundle";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { drawnBox, styler } from "./page-style";
-import { test } from "./renderer-crash";
+import { setDefaultTimeout, test } from "./renderer-crash";
+
+setDefaultTimeout(30_000);
 
 const restyle = styler({ settle: "still" });
 

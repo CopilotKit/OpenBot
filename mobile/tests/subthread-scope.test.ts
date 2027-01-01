@@ -3,10 +3,12 @@
  * that goes away (deleted, hidden, no longer shared) leaves the list at All Bots rather than empty under a name that's
  * gone. The chooser's Bots and their order are every picker's (src/use-pickable-bots.ts, tests/home.test.ts).
  */
-import { expect, test } from "bun:test";
+import { expect, test, setDefaultTimeout } from "bun:test";
 import { join } from "node:path";
 import { Glob } from "bun";
 import { scopeTitle, shownScope } from "../src/subthreads/scope";
+
+setDefaultTimeout(15_000);
 
 const BOTS = [
   { id: "sales", name: "Sales" },

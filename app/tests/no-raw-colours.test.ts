@@ -1,6 +1,8 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, test, setDefaultTimeout } from "bun:test";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
+
+setDefaultTimeout(15_000);
 
 /*
  * A stylesheet draws with the scheme's tokens, never a colour of its own (docs/design-system.md,

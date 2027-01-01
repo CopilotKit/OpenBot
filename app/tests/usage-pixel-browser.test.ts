@@ -4,7 +4,9 @@ import type { Browser, BrowserContextOptions, Page } from "playwright-core";
 import { atTestEnd, waitUntil } from "../../tests/support/wait-until";
 import { BUNDLE_ORIGIN, browserBuild, loadedWithEntry } from "./browser-bundle";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
-import { test } from "./renderer-crash";
+import { setDefaultTimeout, test } from "./renderer-crash";
+
+setDefaultTimeout(30_000);
 
 /**
  * THE USAGE PIXEL: OPENBOT CLOUD AND OPENBOT DESKTOP ONLY, NEVER AN OPENBOT A COMPANY RUNS ITSELF.

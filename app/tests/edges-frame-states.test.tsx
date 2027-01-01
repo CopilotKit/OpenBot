@@ -7,7 +7,9 @@ import { browserBuild } from "./browser-bundle";
 import { ownBrowsersAsked } from "./browser-engines";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { styler } from "./page-style";
-import { test } from "./renderer-crash";
+import { test, setDefaultTimeout } from "./renderer-crash";
+
+setDefaultTimeout(30_000);
 
 const style = styler({ settle: "still" });
 

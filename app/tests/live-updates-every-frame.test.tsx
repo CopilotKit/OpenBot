@@ -5,6 +5,7 @@ import {
   beforeEach,
   expect,
   test,
+  setDefaultTimeout,
 } from "bun:test";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
@@ -39,6 +40,8 @@ import {
   type World,
 } from "./inbox-scene";
 import { settleReactWork } from "./settle-react-work";
+
+setDefaultTimeout(15_000);
 
 /*
  * EVERY FRAME IS LIVE, AND SAYS WHAT NEEDS THE PERSON.

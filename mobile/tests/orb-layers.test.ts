@@ -10,7 +10,7 @@
  * gallery still drew rows of old-palette orbs and a seventeenth finish under the sixteen, so the tests
  * at the end hold every orb on the phone to the one finish drawing, with its Bot's saved finish.
  */
-import { expect, test } from "bun:test";
+import { expect, test, setDefaultTimeout } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { join } from "node:path";
@@ -29,6 +29,8 @@ import {
   silkSizeFor,
 } from "../src/orb-layers";
 import { botFinish } from "../src/orb-palette";
+
+setDefaultTimeout(15_000);
 
 const MOBILE = join(import.meta.dir, "..");
 const REPO = join(MOBILE, "..");

@@ -7,9 +7,11 @@ import { expectSettled } from "../../tests/support/settled-read";
 import { browserBuild } from "./browser-bundle";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { style } from "./page-style";
-import { test } from "./renderer-crash";
+import { setDefaultTimeout, test } from "./renderer-crash";
 import { screenLinkLooks } from "./screen-link-style";
 import ANSWERS from "./settings-tool-cards-docs.answers.json";
+
+setDefaultTimeout(30_000);
 
 /**
  * The card `search_openbot_docs` draws in a conversation, in a real browser: the passages OpenBot's

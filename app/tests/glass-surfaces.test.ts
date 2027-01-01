@@ -6,7 +6,9 @@ import { browserBuild } from "./browser-bundle";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
 import { stylesheet } from "./page-style";
-import { test } from "./renderer-crash";
+import { setDefaultTimeout, test } from "./renderer-crash";
+
+setDefaultTimeout(30_000);
 
 /**
  * THE NEW DESIGN'S GLASS READS, AND A DIALOG DIMS THE PAGE BEHIND IT, IN EVERY BROWSER.

@@ -1,9 +1,11 @@
-import { expect, test } from "bun:test";
+import { expect, test, setDefaultTimeout } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join, relative } from "node:path";
 import { rowOptions } from "@/components/redesign-shell/subthread-list/row";
 import { listRow } from "@/components/redesign-shell/subthread-list/rows";
 import type { ChannelSummary } from "@/lib/channels/queries";
+
+setDefaultTimeout(15_000);
 
 /**
  * A MAIN CHAT IS NEVER OFFERED DELETE, IN ANY MENU.

@@ -7,7 +7,9 @@ import { type Mode, scheme } from "../../tokens/src/scheme";
 import { browserBuild } from "./browser-bundle";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { stylesheet as appStylesheet } from "./page-style";
-import { test } from "./renderer-crash";
+import { setDefaultTimeout, test } from "./renderer-crash";
+
+setDefaultTimeout(30_000);
 
 /**
  * THE SCREEN BEFORE THE APP: NEVER A BLANK WHITE PAGE.

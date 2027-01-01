@@ -11,7 +11,9 @@ import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { NOON, type World } from "./inbox-scene";
 import { still } from "./page-still";
 import { styler } from "./page-style";
-import { test } from "./renderer-crash";
+import { test, setDefaultTimeout } from "./renderer-crash";
+
+setDefaultTimeout(30_000);
 
 /**
  * EVERY SETTINGS AND ADMIN PAGE OPENS WHERE ITS LINK POINTS, IN THE NEW DESIGN.

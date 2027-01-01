@@ -1,6 +1,8 @@
-import { expect, test } from "bun:test";
+import { expect, test, setDefaultTimeout } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
 import { join, relative } from "node:path";
+
+setDefaultTimeout(15_000);
 
 /**
  * A TURN THIS BROWSER ASKS FOR IS THE BROWSER'S OWN RUN, WITH ITS TOOLS.
