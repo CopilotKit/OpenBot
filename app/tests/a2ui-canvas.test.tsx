@@ -999,6 +999,44 @@ describe.skipIf(!asked)("the canvas beside the conversation", () => {
       }
     }, 120_000);
 
+    /*
+     * STAGING, BUILD 282: opening a conversation whose history holds a drawing, on a first load in a
+     * new browser or on coming back to it, opened its hours-old canvas (over the whole screen on a
+     * phone). The screen counted a run going (a question the Bot asked still waiting), so the old
+     * drawing read on opening passed for this turn's. The canvas opens only for what answers a
+     * message sent from this screen: every visit here, in and out and in again, leaves it shut.
+     */
+    test(`opening a conversation whose history holds a drawing leaves the canvas shut, on a first load and every revisit, with or without a question waiting, on a laptop and a phone, in ${engine}`, async () => {
+      const history = [
+        { id: "asked-0", role: "user", content: "Bookings by region?" },
+        {
+          id: surfaceMessage(SURFACE),
+          role: "activity",
+          activityType: "generative-ui-surface",
+          content: (whole() as { content: unknown }).content,
+        },
+        { id: "reply-1", role: "assistant", content: "EMEA led the rise." },
+      ];
+      for (const size of [
+        { width: 1280, height: 860 },
+        { width: 390, height: 844 },
+      ])
+        for (const query of ["", "pending"])
+          for (const visit of [1, 2]) {
+            const shown = `${size.width} wide, ${query || "nothing waiting"}, visit ${visit}`;
+            const page = await open(engine, { seed: history, size, query });
+            try {
+              await cards(page).first().waitFor();
+              await settle(page);
+              await expectSettled(
+                async () => `${shown}: ${await canvas(page).count()}`,
+              ).toBe(`${shown}: 0`);
+            } finally {
+              await page.close();
+            }
+          }
+    }, 120_000);
+
     test(`one part that doesn't fit leaves the rest drawn, says so, and a follow-up fixes it, in ${engine}`, async () => {
       const page = await open(engine);
       try {

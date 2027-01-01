@@ -56,7 +56,11 @@ import { WatchedQueryClient } from "./watched-query-client";
  * - `?lag=<ms>`: the screen's own state says the Bot is working, and that it stopped, this long after
  *   it did. A busy screen renders late, and a stock agent's first surface comes 15ms into its run.
  * - `?carried`: the screen holds the conversation as history being replayed, nothing live, until
- *   `window.__carry()`, as a join does until it finds the Bot still answering in it.
+ *   `window.__carry()`, as a join does until it finds the Bot still answering in it. Its asks count
+ *   as sent elsewhere.
+ *
+ * `?pending`: the screen counts a run going from the moment it opens, as the conversation screen
+ * does while a question the Bot asked waits, or a turn left running on an earlier visit goes on.
  */
 type Entry =
   | Record<string, unknown>
@@ -81,6 +85,7 @@ page.__inputs = [];
 const THREAD = "thread-canvas";
 const query = new URLSearchParams(location.search);
 const LAG = Number(query.get("lag") ?? 0);
+const PENDING = query.has("pending");
 
 if (query.get("theme") === "dark") {
   document.documentElement.classList.add("dark");
@@ -147,7 +152,14 @@ function Conversation() {
   // `replaying` as of now, as the conversation screen keeps it, for the canvas to ask at any moment.
   const replaying = useRef(query.has("carried"));
   const [, setReplaying] = useState(replaying.current);
-  const live = useCallback(() => bot.isRunning && !replaying.current, []);
+  const live = useCallback(
+    () => PENDING || (bot.isRunning && !replaying.current),
+    [],
+  );
+  // The person's messages sent from this page, as the conversation screen keeps them. A carried
+  // conversation's turn was sent elsewhere: the join finds it going.
+  const sentHere = useRef(new Set<string>());
+  const sent = useCallback(() => sentHere.current, []);
   useEffect(() => {
     const working = (now: boolean) => {
       if (LAG > 0) setTimeout(() => setBusy(now), LAG);
@@ -169,12 +181,10 @@ function Conversation() {
       setMessages([...bot.messages]);
     };
     page.__ask = async (text: string) => {
-      bot.addMessage({
-        // Counted, not timed: the test pins the page's clock.
-        id: `asked-${bot.messages.length}`,
-        role: "user",
-        content: text,
-      });
+      // Counted, not timed: the test pins the page's clock.
+      const id = `asked-${bot.messages.length}`;
+      if (!query.has("carried")) sentHere.current.add(id);
+      bot.addMessage({ id, role: "user", content: text });
       setMessages([...bot.messages]);
       await copilotkit.runAgent({ agent: bot });
     };
@@ -187,6 +197,7 @@ function Conversation() {
         agentId="bot"
         live={live}
         messages={messages}
+        sent={sent}
         onOpen={canvas.open}
         threadId={THREAD}
       />
