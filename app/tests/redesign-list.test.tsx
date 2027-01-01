@@ -488,6 +488,39 @@ describe.skipIf(!asked)("the new design's subthread list", () => {
         }
       }, 120_000);
 
+    test(`All Bots names the subthread, Bot and request shown on its two lines, in ${engine}`, async () => {
+      // The conversation itself asks for approval. Its Inbox entry is not loaded.
+      const page = await open(
+        engine,
+        "/?frame=phone&served=1&pages=review",
+        "dark",
+        390,
+        "#open-phone-rows",
+      );
+      try {
+        await page.locator("#open-phone-rows").click();
+        const review = page.locator('#phoneTopics [data-bucket="review"]');
+        const row = review.locator('[data-ref="bot_atlas_c0"]');
+        await row.waitFor();
+        await still(page);
+        const title = await row.locator(".topic-title").innerText();
+        const detail = await row.locator(".topic-bot").innerText();
+        // A speech command must find two separate words where the visual line breaks.
+        const spoken = await row.locator(".topic-text").textContent();
+        expect(spoken).toBe(`${title} ${detail}`);
+        await expectSettled(() => row.getAttribute("data-state-key")).toBe(
+          "approval",
+        );
+        const request = await row.locator(".row-flag").getAttribute("title");
+        expect(detail).toBe(`Atlas · ${request}`);
+        await review
+          .getByRole("button", { name: `${title}, ${detail}`, exact: true })
+          .waitFor();
+      } finally {
+        await page.close();
+      }
+    }, 120_000);
+
     for (const width of [1440, 390] as const)
       test(`50 pins and 950 waiting subthreads stay reachable without drawing them all, ${width}px in ${engine}`, async () => {
         const phone = width === 390;
