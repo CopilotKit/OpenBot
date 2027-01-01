@@ -7202,6 +7202,10 @@ var ROUTINES_SCREEN_TOOLS = {
   },
   run_check_in: { running: "Starting a look", done: "Started a look" },
   update_trigger: { running: "Changing a trigger", done: "Changed a trigger" },
+  run_trigger_sample: {
+    running: "Running a trigger's sample",
+    done: "Ran a trigger's sample"
+  },
   list_github_event_sources: {
     running: "Checking GitHub repositories",
     done: "Checked GitHub repositories"
@@ -7600,6 +7604,8 @@ function routinesAsk(tool, target) {
       return name ? `have ${name} look now` : "have a check-in look now";
     case "update_trigger":
       return name ? `change a trigger on the goal ${name}` : "change a goal's trigger";
+    case "run_trigger_sample":
+      return name ? `start the goal ${name} with a sample event` : "start a goal with a sample event";
     case "disconnect_github_events":
       return name ? `stop ${name} sending events to your goals` : "stop a repository sending events to your goals";
     default:

@@ -194,8 +194,12 @@ function htmlTitle(content: unknown): string | undefined {
   return tidy(match?.[1]?.replace(/<[^>]*>/g, ""));
 }
 
-/** A drawn answer, by its row, with the title it shows when one can be read. */
-export type DrawnAnswer = { id: string; title?: string };
+/**
+ * A drawn answer, by its row, with the title it shows when one can be read, and the id it was drawn
+ * under (`surfaceId`) where it has one: an interface from the native catalog does, the id a Bot names
+ * as artifact_create's `drawing`. An HTML interface and a component call have none.
+ */
+export type DrawnAnswer = { id: string; title?: string; surfaceId?: string };
 
 function drawnActivity(message: ActivityMessage): DrawnAnswer | undefined {
   if (!DRAWN_ACTIVITIES.has(message.activityType)) return undefined;
@@ -208,7 +212,28 @@ function drawnActivity(message: ActivityMessage): DrawnAnswer | undefined {
     message.activityType === "open-generative-ui"
       ? htmlTitle(content)
       : surfaceTitle(content);
-  return { id: message.id, ...(title ? { title } : {}) };
+  const surfaceId =
+    message.activityType !== "open-generative-ui" &&
+    typeof content?.surfaceId === "string" &&
+    content.surfaceId !== ""
+      ? content.surfaceId
+      : undefined;
+  return {
+    id: message.id,
+    ...(title ? { title } : {}),
+    ...(surfaceId ? { surfaceId } : {}),
+  };
+}
+
+/** The id each drawn answer was drawn under, by its row, for those that have one. */
+export function drawnSurfaceIds(
+  items: readonly TranscriptItem[],
+): Map<string, string> {
+  return new Map(
+    drawnAnswers(items).flatMap((answer) =>
+      answer.surfaceId ? [[answer.id, answer.surfaceId] as const] : [],
+    ),
+  );
 }
 
 function drawnCall(

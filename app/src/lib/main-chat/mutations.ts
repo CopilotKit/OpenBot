@@ -147,6 +147,10 @@ function applyDriverChange(
   inBackground(
     queryClient.invalidateQueries({ queryKey: mainChatKeys.subthreadLists() }),
   );
+  // Home's and each Bot's list of subthreads, and the counts of their filter: it changed choice.
+  inBackground(
+    queryClient.invalidateQueries({ queryKey: channelKeys.subthreadLists() }),
+  );
   /*
    * WHAT THE PERSON DID SHOWS AT ONCE, WITHOUT THE LIVE CONNECTION: the server writes "You took over
    * this conversation" (or handed it back) into the transcript, and the transcript and its people are

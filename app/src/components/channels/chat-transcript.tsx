@@ -56,7 +56,9 @@ import {
   useSyncExternalStore,
 } from "react";
 import { InlineApproval } from "@/components/approvals/inline-approval";
+import { useOpenArtifact } from "@/components/artifacts/artifact-tool-cards";
 import { AddModelKeyLink } from "@/components/channels/add-model-key-link";
+import { useArtifactFromDrawing } from "@/lib/artifacts/from-drawing";
 import {
   BrowserWaitContext,
   BrowserWaitFor,
@@ -269,7 +271,7 @@ import { splitChatOrigin } from "./chat-origin";
 import { ChatReportAction } from "./chat-report-action";
 import type { QueuedMessage } from "./composer";
 import { transcriptColumn } from "./conversation-columns";
-import { makeArtifactAsks } from "./drawn-answers";
+import { drawnSurfaceIds, makeArtifactAsks } from "./drawn-answers";
 import { FileTypeIcon } from "./file-icon";
 import { FileViewer } from "./file-viewer";
 import { FollowScroll, RESUME_PX, useFollowIntent } from "./follow-intent";
@@ -279,6 +281,7 @@ import { mendedSends } from "./mended-sends";
 import {
   DayLabel,
   OwnToolsRow,
+  ReplyBubble,
   ReplyToolsRow,
   SENT_BUBBLE,
   useDayLabels,
@@ -602,6 +605,7 @@ function NewerMessagesRow({ newer }: { newer: NewerMessages }) {
 const EMPTY_QUEUE: readonly QueuedMessage[] = [];
 const NO_REFUSALS: ReadonlyMap<string, string> = new Map();
 const NO_ARTIFACT_ASKS: ReadonlyMap<string, string> = new Map();
+const NO_SURFACES: ReadonlyMap<string, string> = new Map();
 
 /**
  * The design's `#newUpdate`: a 44px target, transparent, with a 34px disc of the message box's glass
@@ -2223,56 +2227,63 @@ const TranscriptMessage = memo(function TranscriptMessage({
         <Arriving>
           {answerer ? <AnswererName botId={answerer} /> : null}
           {/*
-            A Bot's message takes the whole column, not the width of its words: block content
-            inside it — a fenced code block, a table — should span the transcript rather than
-            shrink to its own text. A person's bubble keeps fitting what they said.
+            A person's bubble fits what they said. A Bot's words: today, across the whole column, so
+            block content inside them (a fenced code block, a table) spans the transcript rather
+            than shrinking to its own text; in the new design, the incoming bubble (`ReplyBubble`).
           */}
-          <Bubble
-            align={align}
-            // The new design's sent bubble draws its own surface, in the Bot's finish (SENT_BUBBLE).
-            variant={isUser ? (redesign ? null : "muted") : "ghost"}
-            className={
-              isUser ? (redesign ? SENT_BUBBLE.wrap : undefined) : "w-full"
-            }
-          >
-            <BubbleContent
-              className={cn(
-                "text-(length:--text-conversation)/(--text-conversation--line-height)",
-                !isUser && "w-full",
-                isUser && redesign && SENT_BUBBLE.content,
-              )}
+          {isUser ? (
+            <Bubble
+              align={align}
+              // The new design's sent bubble draws its own surface, in the Bot's finish (SENT_BUBBLE).
+              variant={redesign ? null : "muted"}
+              className={redesign ? SENT_BUBBLE.wrap : undefined}
             >
-              {isUser ? (
-                // A person's own message is shown exactly as they typed it. Rendering it as markdown
-                // would silently reformat what they said, and an asterisk in a sentence is not
-                // emphasis. The chip is the one exception, and it is not reformatting: it is drawing
-                // the thing that was already a chip in the composer as a chip here too, so the
-                // transcript shows a skill was used rather than a slash that was typed.
-                <span className="whitespace-pre-wrap">
-                  {origin && (
-                    <span className="mr-1.5 inline-flex items-center rounded bg-foreground/10 px-1.5 py-0.5 align-middle text-foreground/70 text-xs">
-                      via {origin.via}
-                    </span>
-                  )}
-                  {invoked ? (
-                    <>
-                      {/*
-                       * The same icon the sidebar uses for Skills, so the badge says WHAT KIND of
-                       * thing was invoked before it says which one. `inline-flex` with
-                       * `align-middle` rather than a block: this sits mid-sentence, and a badge that
-                       * breaks the line it is in reads as a separate message.
-                       */}
-                      <span className="mr-1 inline-flex items-center gap-1 rounded bg-foreground/10 px-1.5 py-0.5 align-middle text-foreground/80 text-xs">
-                        <IconBox className="size-3 shrink-0" />
-                        {invoked.chip}
+              <BubbleContent
+                className={cn(
+                  "text-(length:--text-conversation)/(--text-conversation--line-height)",
+                  redesign && SENT_BUBBLE.content,
+                )}
+              >
+                {
+                  // A person's own message is shown exactly as they typed it. Rendering it as markdown
+                  // would silently reformat what they said, and an asterisk in a sentence is not
+                  // emphasis. The chip is the one exception, and it is not reformatting: it is drawing
+                  // the thing that was already a chip in the composer as a chip here too, so the
+                  // transcript shows a skill was used rather than a slash that was typed.
+                  <span className="whitespace-pre-wrap">
+                    {origin && (
+                      <span className="mr-1.5 inline-flex items-center rounded bg-foreground/10 px-1.5 py-0.5 align-middle text-foreground/70 text-xs">
+                        via {origin.via}
                       </span>
-                      {invoked.rest}
-                    </>
-                  ) : (
-                    said
-                  )}
-                </span>
-              ) : (
+                    )}
+                    {invoked ? (
+                      <>
+                        {/*
+                         * The same icon the sidebar uses for Skills, so the badge says WHAT KIND of
+                         * thing was invoked before it says which one. `inline-flex` with
+                         * `align-middle` rather than a block: this sits mid-sentence, and a badge that
+                         * breaks the line it is in reads as a separate message.
+                         */}
+                        <span className="mr-1 inline-flex items-center gap-1 rounded bg-foreground/10 px-1.5 py-0.5 align-middle text-foreground/80 text-xs">
+                          <IconBox className="size-3 shrink-0" />
+                          {invoked.chip}
+                        </span>
+                        {invoked.rest}
+                      </>
+                    ) : (
+                      said
+                    )}
+                  </span>
+                }
+              </BubbleContent>
+            </Bubble>
+          ) : (
+            <ReplyBubble
+              // A task's report keeps its own card's frame; a reply not yet begun, no empty pill.
+              bare={report !== null || revealed.trim() === ""}
+              contentClassName="text-(length:--text-conversation)/(--text-conversation--line-height)"
+            >
+              {
                 /*
                  * A Bot's prose is markdown, and it arrives in pieces.
                  *
@@ -2318,9 +2329,9 @@ const TranscriptMessage = memo(function TranscriptMessage({
                     </BotMarkdown>
                   )}
                 </div>
-              )}
-            </BubbleContent>
-          </Bubble>
+              }
+            </ReplyBubble>
+          )}
           {/*
            * Copy for the person's own message, on hover, under the bubble at its right edge, as
            * ChatGPT and Claude put it. Its row is kept whether or not it shows, so nothing moves when
@@ -2392,16 +2403,27 @@ const TranscriptMessage = memo(function TranscriptMessage({
  */
 const MakeArtifactAction = memo(function MakeArtifactAction({
   ask,
+  conversationId,
   newest,
   onMakeArtifact,
   settled,
+  surfaceId,
 }: {
   ask: string;
+  conversationId: string | undefined;
   newest: boolean;
   onMakeArtifact: (ask: string) => void;
   /** The drawn answer's turn is over. */
   settled: boolean;
+  /** The id the answer was drawn under, where it has one. */
+  surfaceId: string | undefined;
 }) {
+  /*
+   * Open artifact, once the drawing was made into one: the canvas's read of the same drawing, so the
+   * two change together (`useArtifactFromDrawing`).
+   */
+  const made = useArtifactFromDrawing(conversationId, surfaceId);
+  const openArtifact = useOpenArtifact();
   return (
     <div
       aria-hidden={settled ? undefined : true}
@@ -2413,7 +2435,11 @@ const MakeArtifactAction = memo(function MakeArtifactAction({
       data-drawn-actions=""
       inert={!settled}
     >
-      <MakeArtifactToolbar onPress={() => onMakeArtifact(ask)} />
+      {made ? (
+        <MakeArtifactToolbar onPress={() => openArtifact(made.id)} opens />
+      ) : (
+        <MakeArtifactToolbar onPress={() => onMakeArtifact(ask)} />
+      )}
     </div>
   );
 });
@@ -4138,6 +4164,8 @@ export function ChatTranscript({
     ? makeArtifactAsks(items)
     : NO_ARTIFACT_ASKS;
   const newestDrawn = [...artifactAsks.keys()].at(-1);
+  // The id each drawn answer was drawn under, where it has one: how its row finds the artifact it became.
+  const drawnSurfaces = onMakeArtifact ? drawnSurfaceIds(items) : NO_SURFACES;
   /*
    * The folders this conversation's "Check your folders" steps named, for its other folder steps.
    * The same map while the names are the same: a new one on every render is a new context value,
@@ -5141,7 +5169,9 @@ export function ChatTranscript({
         {offersArtifact ? (
           <MakeArtifactAction
             ask={ask}
+            conversationId={conversationId}
             newest={item.id === newestDrawn}
+            surfaceId={drawnSurfaces.get(item.id)}
             onMakeArtifact={onMakeArtifact}
             settled={!busy || index < turnStart}
           />

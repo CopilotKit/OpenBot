@@ -64,6 +64,14 @@ export const ADDED: Record<string, Pair> = {
   alert: { light: "oklch(0.477 0.143 44)", dark: "oklch(0.783 0.156 60.7)" },
   /** A settings page's filled Delete button, and a settings field's error. */
   "page-danger": { light: "#B22636", dark: "#FF98A4" },
+  /**
+   * A Bot's reply: the neutral bubble its words sit in, on the left (the design's `--inBubble`), the
+   * text colour at 5.9% over the canvas in light and 6.7% in dark.
+   */
+  "reply-bubble": {
+    light: "color-mix(in srgb, #101116 5.9%, #FFFFFF)",
+    dark: "color-mix(in srgb, #F2F2F4 6.7%, #171719)",
+  },
   /** The message box's solid face, and what it shows where glass isn't drawn. */
   "composer-face": { light: "#FFFFFF", dark: "#262626" },
   /** The request dock above the message box: its fill, the canvas with a little text colour in it. */

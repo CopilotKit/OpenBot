@@ -126,6 +126,7 @@ export function redesignStylesheet() {
   --hero: var(--primary);
   --alert: var(--destructive);
   --page-danger: var(--destructive);
+  --reply-bubble: var(--muted);
   --composer-face: var(--card);
   --dock-fill: var(--card);
   --dock-edge: var(--border);
