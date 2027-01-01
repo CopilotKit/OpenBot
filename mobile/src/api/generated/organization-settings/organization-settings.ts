@@ -245,7 +245,7 @@ export const getUpdateAppsSettingUrl = (organizationId: string) => {
 };
 
 /**
- * Open the organization's apps or lock them down (AppsSetting). Locking down takes an app off every Bot whose owner gave it and, locked down, may no longer give it, in the same change; a Bot an administrator owns keeps it. previewAppsLockDown says which before. takeBackWhatOpenGave also takes back what OpenBot gave by itself. Opening gives nothing back. The change, and anything taken back, is recorded on the audit trail. Only an administrator of the organization may change it.
+ * Open the organization's apps or lock them down (AppsSetting). Locking down takes an app off every Bot whose owner gave it and, locked down, may no longer give it, in the same change; a Bot an administrator owns keeps it. previewAppsLockDown says which before. The answer to a lock says what it took back (takenBack), counted from what the change removed. takeBackWhatOpenGave also takes back what OpenBot gave by itself. Opening gives nothing back. The change, and anything taken back, is recorded on the audit trail. Only an administrator of the organization may change it.
  * @summary Open the organization's apps, or lock them down
  */
 export const updateAppsSetting = async (

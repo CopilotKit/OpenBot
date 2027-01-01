@@ -191,6 +191,7 @@ const REGISTRY_COMMAND =
   /imagetools (create|inspect)|\bcrane |\bcosign (sign|verify|attest|copy|triangulate)\b|docker manifest inspect|\boras |\bskopeo |\bregctl /;
 
 type Step = { name?: string; id?: string; run?: string };
+// ci-reads: .github/workflows/** .github/actions/**
 const files = [
   ...readdirSync(join(root, ".github/workflows"))
     .filter((f) => /\.ya?ml$/.test(f))

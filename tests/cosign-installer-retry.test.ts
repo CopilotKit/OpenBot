@@ -34,6 +34,7 @@ type Workflow = { jobs?: Record<string, { steps?: Step[] }> };
 /** Every installer step in every workflow, with the step before it. */
 function installerSteps() {
   const found: { where: string; step: Step; before?: Step }[] = [];
+  // ci-reads: .github/workflows/**
   for (const file of readdirSync(WORKFLOWS).filter((name) =>
     /\.ya?ml$/.test(name),
   )) {
