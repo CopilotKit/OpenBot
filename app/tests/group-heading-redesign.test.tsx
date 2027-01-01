@@ -29,6 +29,7 @@ import {
   SidePanelHost,
   SidePanelProvider,
 } from "@/components/redesign-shell/side-panel/side-panel";
+import { channelKeys } from "@/lib/channels/queries";
 import { setCurrentOrganization } from "@/lib/organizations/current";
 import { queryClient } from "@/query-client";
 import { Route as GroupRoute } from "@/routes/_authed/_app/group/$channelId";
@@ -39,6 +40,7 @@ import {
   answerGroupRead,
   conversationPath,
   type GroupFixture,
+  problem,
 } from "./conversations-api";
 import { settleReactWork } from "./settle-react-work";
 
@@ -66,6 +68,8 @@ const GROUP: GroupFixture = {
 
 /** A shared conversation, or a plain group as every release has had them. */
 let shared = true;
+/** Morgan is in it; taken out while it's open; or opening it again after being taken out. */
+let outOf: "none" | "transcript" | "all" = "none";
 const originalFetch = globalThis.fetch;
 
 beforeAll(() => {
@@ -95,6 +99,19 @@ beforeAll(() => {
       return meResponse({
         user: { id: MORGAN.userId, role: "user", email: MORGAN.email },
       });
+    // Taken out: the server no longer finds the conversation's transcript and people for her, or,
+    // opened again afterwards, the conversation itself.
+    const refused =
+      outOf === "all"
+        ? url.pathname.startsWith(conversationPath(CHANNEL))
+        : outOf === "transcript" &&
+          url.pathname.startsWith(conversationPath(CHANNEL, "/"));
+    if (refused)
+      return problem(
+        404,
+        "Couldn't find that conversation.",
+        "CONVERSATION_NOT_FOUND",
+      );
     // As the server answers it: named by its Bots, titled by what it's about, and kept to the people
     // in it (Bot Admin's `audience.private`), which a shared conversation always is.
     if (url.pathname === conversationPath(CHANNEL))
@@ -137,6 +154,7 @@ afterEach(() => {
   cleanup();
   queryClient.clear();
   shared = true;
+  outOf = "none";
 });
 afterAll(async () => {
   await settleReactWork();
@@ -261,3 +279,64 @@ test("a plain group is headed the same way, keeps its Private tag, and opens the
       ?.getAttribute("data-kind"),
   ).toBe("group");
 }, 15_000);
+
+const accessLost = () =>
+  document.querySelector('[data-slot="access-lost"]') as HTMLElement | null;
+
+/** What her lists answer once she is in it again: its row, as the roster's next read lands. */
+function listedAgain() {
+  queryClient.setQueryData(channelKeys.list(), {
+    pages: [
+      {
+        channels: [
+          { id: CHANNEL, name: "General Assistant, Courier", shared: true },
+        ],
+        nextCursor: null,
+      },
+    ],
+    pageParams: [null],
+  });
+}
+
+test("taken out while it's open, the top of the page shows nothing of the conversation", async () => {
+  outOf = "transcript";
+  const view = opened();
+  await waitFor(() => expect(accessLost()).not.toBeNull(), { timeout: 5_000 });
+  // The conversation was read before she was taken out; none of it is shown to her now.
+  await settleReactWork();
+  expect(header().querySelector("#pageHeading")).toBeNull();
+  expect(within(header()).queryByRole("button", { name: /^Back to/ })).toBe(
+    null,
+  );
+  expect(header().querySelector('[data-slot="conversation-privacy"]')).toBe(
+    null,
+  );
+  expect(header().querySelector('[data-slot="here-now-faces"]')).toBeNull();
+  expect(
+    within(header()).queryByRole("button", { name: "Files and links" }),
+  ).toBeNull();
+  expect(header().textContent).not.toContain("General Assistant");
+  expect(view.queryByRole("textbox")).toBeNull();
+}, 15_000);
+
+for (const [how, out] of [
+  ["while it's open", "transcript"],
+  ["opened again after being taken out", "all"],
+] as const)
+  test(`added back (${how}), the page comes back by itself once her list has it again`, async () => {
+    outOf = out;
+    const view = opened();
+    await waitFor(() => expect(accessLost()).not.toBeNull(), {
+      timeout: 5_000,
+    });
+    // Let back in: the server answers again, and her list gains the row.
+    outOf = "none";
+    listedAgain();
+    await view.findByRole(
+      "heading",
+      { level: 1, name: "Launch plan" },
+      { timeout: 5_000 },
+    );
+    await view.findByRole("button", { name: "2 people · 2 Bots" });
+    expect(accessLost()).toBeNull();
+  }, 15_000);

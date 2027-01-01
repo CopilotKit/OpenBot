@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { createFileRoute } from "@tanstack/react-router";
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { z } from "zod";
 import {
   ARTIFACT_PANEL_WIDTH,
@@ -40,10 +40,12 @@ import { agentListQueryOptions } from "@/lib/agents/queries";
 import type { ConversationAudience } from "@/lib/api/generated/model";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
 import { useBotAdmin } from "@/lib/bot-admin/use-bot-admin";
+import { useAccessReturns } from "@/lib/channels/access-returns";
 import { subthreadTitle } from "@/lib/channels/label";
 import { useMarkOpenChannelRead } from "@/lib/channels/mark-read";
 import { type AgentChannel, channelQueryOptions } from "@/lib/channels/queries";
 import { type ChatPlace, showInChat } from "@/lib/channels/show-in-chat";
+import { ClientError } from "@/lib/client";
 import { useRedesign, useSharedConversations } from "@/lib/deployment/queries";
 import { groupQueryOptions } from "@/lib/groups";
 import { useOpensFromHere } from "@/lib/history-trail";
@@ -78,6 +80,23 @@ function RouteComponent() {
   const shared = offered && channel.data?.shared === true;
   // Not where the person works: opened in their organization that has it, or said to be gone.
   const notHere = useConversationElsewhere(channelId, channel.error);
+  /*
+   * OUT OF IT: opened after being taken out (the conversation itself is refused), or taken out while
+   * it is open (its transcript is refused; the live reply's close reads it again at once). The page
+   * says they no longer have access, shows nothing of the conversation at its top, and comes back by
+   * itself when they are let back in (`useAccessReturns`).
+   */
+  const transcript = useQuery({
+    ...groupQueryOptions(channelId, { shared }),
+    enabled: false,
+  });
+  const out =
+    notHere === "gone" ||
+    (offered && notHere === "unknown") ||
+    (shared && isNotFound(transcript.error));
+  useAccessReturns(channelId, out);
+  // Back in, the transcript starts again from nothing: its live replies were left for good.
+  const round = useRoundsBackIn(out);
   useMarkOpenChannelRead(channelId);
   const opensFromHere = useOpensFromHere();
   // The group's Files and links, beside it, as in a conversation with one Bot; an artifact wins.
@@ -156,6 +175,8 @@ function RouteComponent() {
           audience={channel.data?.audience}
           notHere={notHere}
           offered={offered}
+          out={out}
+          round={round}
           shared={shared}
           threadId={channel.data?.threadId}
           filesButton={
@@ -182,6 +203,8 @@ function GroupBody({
   notHere,
   filesButton,
   offered,
+  out,
+  round,
   shared,
   threadId,
 }: {
@@ -195,6 +218,10 @@ function GroupBody({
   notHere: ConversationNotHere | undefined;
   /** Shared conversations are offered to this person, so a gone one may be one they were taken out of. */
   offered: boolean;
+  /** The person is out of it: nothing of it at the top, as the design draws a page without access. */
+  out: boolean;
+  /** How many times the person has come back in while it was open; the transcript starts again. */
+  round: number;
   /** Files and links, at the end of the header, as in a conversation with one Bot. */
   filesButton: ReactNode;
   /** A shared conversation, offered to this person: its people, who's here, and live turns. */
@@ -210,40 +237,50 @@ function GroupBody({
         data-slot="conversation-header"
       >
         <SidebarToggle />
-        {redesign ? (
-          <GroupHeading channel={channel} />
-        ) : (
+        {/*
+         * OUT OF IT, NOTHING OF IT: not its name, its Bots, its privacy, who is in it or its files, as
+         * the design takes every action away from someone without access. The page below says why.
+         */}
+        {out ? null : (
           <>
-            <ChannelAvatar participantIds={agentIds} size={24} />
-            <span className="min-w-0 truncate font-medium text-sm">
-              {name ?? "Group"}
-            </span>
+            {redesign ? (
+              <GroupHeading channel={channel} />
+            ) : (
+              <>
+                <ChannelAvatar participantIds={agentIds} size={24} />
+                <span className="min-w-0 truncate font-medium text-sm">
+                  {name ?? "Group"}
+                </span>
+              </>
+            )}
+            {audience ? (
+              <GroupPrivacy
+                audience={audience}
+                channelId={channelId}
+                shared={shared}
+              />
+            ) : null}
+            {/*
+             * In the new design the people of a shared conversation and of a group alike open from
+             * "N people · M Bots" at the top of its transcript (`PeopleLineOpener`), the design's one
+             * People panel, so the header doesn't offer them twice.
+             */}
+            {redesign ? null : (
+              <GroupPeopleButton channelId={channelId} shared={shared} />
+            )}
+            <div className="ml-auto flex shrink-0 flex-row items-center gap-1.5">
+              {/* Who else has it open: a shared conversation's people only. */}
+              <HereNow channelId={channelId} enabled={shared} />
+              {filesButton}
+            </div>
           </>
         )}
-        {audience ? (
-          <GroupPrivacy
-            audience={audience}
-            channelId={channelId}
-            shared={shared}
-          />
-        ) : null}
-        {/*
-         * In the new design the people of a shared conversation and of a group alike open from
-         * "N people · M Bots" at the top of its transcript (`PeopleLineOpener`), the design's one
-         * People panel, so the header doesn't offer them twice.
-         */}
-        {redesign ? null : (
-          <GroupPeopleButton channelId={channelId} shared={shared} />
-        )}
-        <div className="ml-auto flex shrink-0 flex-row items-center gap-1.5">
-          {/* Who else has it open: a shared conversation's people only. */}
-          <HereNow channelId={channelId} enabled={shared} />
-          {filesButton}
-        </div>
       </div>
-      {agentIds.map((agentId) => (
-        <BotPausedBanner agentId={agentId} key={agentId} />
-      ))}
+      {out
+        ? null
+        : agentIds.map((agentId) => (
+            <BotPausedBanner agentId={agentId} key={agentId} />
+          ))}
       {notHere === "looking" ? null : notHere === "gone" ||
         (offered && notHere === "unknown") ? (
         /*
@@ -268,13 +305,28 @@ function GroupBody({
               <PeopleLineOpener channelId={channelId} shared={shared} />
             ) : undefined
           }
-          key={channelId}
+          key={`${channelId}:${round}`}
           shared={shared}
           threadId={threadId}
         />
       )}
     </div>
   );
+}
+
+/** The server doesn't find it for this person: deleted, or they're no longer in it. */
+const isNotFound = (error: unknown) =>
+  error instanceof ClientError && error.status === 404;
+
+/** Counts each time the person comes back in while the page is open. */
+function useRoundsBackIn(out: boolean): number {
+  const [round, setRound] = useState(0);
+  const wasOut = useRef(out);
+  useEffect(() => {
+    if (wasOut.current && !out) setRound((now) => now + 1);
+    wasOut.current = out;
+  }, [out]);
+  return round;
 }
 
 /**

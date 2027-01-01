@@ -46,6 +46,22 @@ async function bundle(): Promise<string> {
   const built = await browserBuild({
     entrypoints: [join(import.meta.dir, "shared-chat-layout.fixture.tsx")],
     target: "browser",
+    // The frame's Bot marks come from Vite's import.meta.glob, which this bundler doesn't have.
+    plugins: [
+      {
+        name: "no-marks",
+        setup(build) {
+          build.onResolve({ filter: /^@\/lib\/marks$/ }, () => ({
+            path: "marks",
+            namespace: "no-marks",
+          }));
+          build.onLoad({ filter: /.*/, namespace: "no-marks" }, () => ({
+            contents: "export const markFor = () => null;",
+            loader: "js",
+          }));
+        },
+      },
+    ],
     define: { "process.env.NODE_ENV": JSON.stringify("production") },
   });
   if (!built.success) throw new AggregateError(built.logs, "bundle failed");
