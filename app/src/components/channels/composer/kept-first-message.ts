@@ -181,11 +181,128 @@ export function forgetUnsent(channelId: string): void {
   for (const key of [unsentKey(channelId), handedBackKey(channelId)])
     if (key) writeTabDraft(key, undefined);
   const idKey = unsentIdKey(channelId);
+  const boxed = boxedKey(channelId);
   try {
     if (idKey) sessionStore().removeItem(idKey);
+    if (boxed) sessionStore().removeItem(boxed);
   } catch {
     /* Nothing was kept. */
   }
+}
+
+/**
+ * WHAT A FAILED SEND WITH NO BOX OF ITS OWN PUT IN THE BOX, RECORDED UNDER THE MESSAGE'S ID
+ * (`putInBox`). A page that goes away while the run's request is out sees that request fail, though
+ * the server may have the message: its words went in the box, and the next page showed the message,
+ * its answer, and the same words ready to send twice (CI on #4776; a starter and a Bot's button go the
+ * same way). So the next page takes them out again (`takeBackDelivered`), only when this record says
+ * that message put them there and the thread has it under its id: never by the words alone, which
+ * the person may have typed themselves. In this tab only, as the kept copy is.
+ */
+type Boxed = { id: string; words: string; files: string[] };
+
+function boxedKey(channelId: string): string | undefined {
+  return savedDraftKey(`unsent-boxed:${channelId}`);
+}
+
+function readBoxed(channelId: string): Boxed | null {
+  const key = boxedKey(channelId);
+  if (!key) return null;
+  try {
+    const raw = sessionStore().getItem(key);
+    const parsed: unknown = raw ? JSON.parse(raw) : null;
+    if (
+      typeof parsed === "object" &&
+      parsed !== null &&
+      "id" in parsed &&
+      typeof parsed.id === "string" &&
+      "words" in parsed &&
+      typeof parsed.words === "string" &&
+      "files" in parsed &&
+      Array.isArray(parsed.files) &&
+      parsed.files.every((file) => typeof file === "string")
+    )
+      return { id: parsed.id, words: parsed.words, files: parsed.files };
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+function writeBoxed(channelId: string, boxed: Boxed | null): void {
+  const key = boxedKey(channelId);
+  if (!key) return;
+  try {
+    if (boxed) sessionStore().setItem(key, JSON.stringify(boxed));
+    else sessionStore().removeItem(key);
+  } catch {
+    /* Without storage the record lasts as long as the page, as the kept copy does. */
+  }
+}
+
+/**
+ * The box's segments without `words` at their start, as `putInBox` put them there: alone, or ahead of
+ * what was typed a blank line apart. Null when they are not there as put: edited, or never there.
+ */
+function withoutLeading(
+  segments: SavedDraft["segments"],
+  words: string,
+): SavedDraft["segments"] | null {
+  const [first, ...rest] = segments;
+  if (!words) return segments;
+  if (first?.type !== "text" || !first.text.startsWith(words))
+    return null;
+  const after = first.text.slice(words.length);
+  if (after === "") {
+    if (rest.length === 0) return [];
+    const next = rest[0];
+    if (next?.type === "text" && next.text.startsWith("\n\n")) {
+      const left = next.text.slice(2);
+      return left ? [{ ...next, text: left }, ...rest.slice(1)] : rest.slice(1);
+    }
+    return null;
+  }
+  if (!after.startsWith("\n\n")) return null;
+  const left = after.slice(2);
+  return left ? [{ ...first, text: left }, ...rest] : rest;
+}
+
+/**
+ * Settle what an earlier page's failed send put in the box (`putInBox`), once the thread has been
+ * read: `inThread`, the ids of its messages. The server has that message after all, so its words come
+ * out of the box again, with nothing said, unless the person has changed them since, when the box is
+ * theirs and is left alone. Answers whether the box changed, so it reads the draft again. The record
+ * goes either way: decided.
+ */
+export function takeBackDelivered(
+  channelId: string,
+  inThread: ReadonlySet<string>,
+): boolean {
+  if (sendingHere.has(channelId)) return false;
+  const boxed = readBoxed(channelId);
+  if (!boxed) return false;
+  writeBoxed(channelId, null);
+  if (!inThread.has(boxed.id)) return false;
+  const draftKey = draftKeyOf(channelId);
+  if (!draftKey) return false;
+  const typed = readSavedDraft(draftKey);
+  if (!typed) return false;
+  const segments = withoutLeading(typed.segments, boxed.words);
+  const staged = typed.staged.slice(0, boxed.files.length);
+  if (
+    !segments ||
+    staged.length !== boxed.files.length ||
+    staged.some((file, at) => file.attachmentId !== boxed.files[at])
+  )
+    return false;
+  const rest = typed.staged.slice(boxed.files.length);
+  writeSavedDraft(
+    draftKey,
+    segments.length === 0 && rest.length === 0
+      ? undefined
+      : { ...typed, segments, staged: rest, savedAt: Date.now() },
+  );
+  return true;
 }
 
 /**
@@ -290,11 +407,14 @@ export function putBackUnsent(
  * send with no box of its own (a starter, a button a Bot drew, a conversation's first message) that
  * failed is never lost, and Try again sends it from the box, as it sends one typed there. Nothing when
  * they are at the start of the box already. Answers whether they went in, so the box reads them.
+ * `id`: the id the message went under, if it went: what went in is recorded under it, for the next
+ * page to take out again if the server had the message after all (`takeBackDelivered`).
  */
 export function putInBox(
   channelId: string,
   text: string,
   attachments: readonly Attachment[] = [],
+  id?: string,
 ): boolean {
   const draftKey = draftKeyOf(channelId);
   const words = text.trim();
@@ -323,6 +443,12 @@ export function putInBox(
         }
       : { segments, staged, heldFiles: 0, savedAt: now },
   );
+  if (id)
+    writeBoxed(channelId, {
+      id,
+      words,
+      files: staged.map((file) => file.attachmentId),
+    });
   return true;
 }
 

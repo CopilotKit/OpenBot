@@ -48,8 +48,8 @@ const WRITERS: Record<string, { calls: number; when: string }> = {
     when: "a person queues or sends a message (sessionStorage)",
   },
   "app/src/components/channels/composer/kept-first-message.ts": {
-    calls: 1,
-    when: "a person sends a message: its id, kept in the tab until the server has it (sessionStorage)",
+    calls: 2,
+    when: "a person sends a message: its id, kept in the tab until the server has it, and what a failed send with no box of its own put in the box (sessionStorage)",
   },
   "app/src/components/channels/composer/saved-draft.ts": {
     calls: 4,
