@@ -120,6 +120,7 @@ async function open(
   theme: (typeof THEMES)[number],
   width: number,
   at: string,
+  query = "",
 ): Promise<Page> {
   if (!browser) throw new Error("no browser");
   const early = await stylesheet(
@@ -156,8 +157,13 @@ async function open(
       body: `<!doctype html><html lang="en" class="${theme}" data-redesign="" style="color-scheme: ${theme}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><style>${early}</style></head><body class="bg-background text-foreground"><div id="root"></div><script type="module" src="/transcript.js"></script></body></html>`,
     });
   });
-  await page.goto(`${ORIGIN}/?at=${encodeURIComponent(at)}`);
-  await page.locator("[data-message-id]").first().waitFor({ timeout: 15_000 });
+  // A stated moment: the rows' day labels and times never depend on when the test runs.
+  await page.clock.setFixedTime(new Date("2026-12-15T12:00:00Z"));
+  await page.goto(`${ORIGIN}/?at=${encodeURIComponent(at)}${query}`);
+  await page
+    .locator(query.includes("from=artifact") ? "a" : "[data-message-id]")
+    .first()
+    .waitFor({ timeout: 15_000 });
   return page;
 }
 
@@ -277,6 +283,42 @@ describe.skipIf(!asked)("a conversation opened at a message", () => {
       await page.close();
     }
   }, 90_000);
+
+  /*
+   * REGRESSION (staging, 1 Jan 2027). A task's artifact, Show in conversation: the subthread opened
+   * at `#message-<id>`, said "This message is no longer in the conversation" with the artifact's card
+   * on screen, and marked nothing. The artifact's source is the Bot's message that called the tool;
+   * a message that only calls tools has no row named by its id (each call is a row of its own), so
+   * it was looked for by an id nothing was drawn with. And a conversation opened again on its kept
+   * copy decided "gone" from that copy, before its history was in.
+   */
+  for (const kept of [false, true])
+    test(`a task's artifact, Show in conversation, lands on the call that made it and marks it${kept ? " (opened on its kept copy)" : ""}`, async () => {
+      const page = await open(
+        "light",
+        1440,
+        "",
+        `&from=artifact${kept ? "&kept=1" : ""}`,
+      );
+      try {
+        await page.getByRole("link", { name: "Show in conversation" }).click();
+        await expectSettled(async () =>
+          /call_artifact/.test((await markedId(page)) ?? ""),
+        ).toBe(true);
+        const marked = (await markedId(page)) ?? "";
+        await expectSettled(
+          async () => (await placeOf(page, marked))?.inView,
+        ).toBe(true);
+        // The reply under it has arrived, and still nothing says the message is gone.
+        await page
+          .locator('[data-message-id="msg_reply"]')
+          .waitFor({ state: "attached" });
+        await expectSettled(() => page.getByText(PLACE_GONE).count()).toBe(0);
+        await shoot(page, `artifact-landed${kept ? "-kept" : ""}-1440-light`);
+      } finally {
+        await page.close();
+      }
+    }, 90_000);
 
   for (const width of WIDTHS)
     test(`a message that isn't there is said to be gone, and it stays at the end (${width}px)`, async () => {
