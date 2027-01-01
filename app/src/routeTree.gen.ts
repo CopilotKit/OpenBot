@@ -31,6 +31,7 @@ import { Route as AuthedAppBotAdminRouteImport } from './routes/_authed/_app/bot
 import { Route as AuthedAppBrowserRouteImport } from './routes/_authed/_app/browser'
 import { Route as AuthedAppInboxRouteImport } from './routes/_authed/_app/inbox'
 import { Route as AuthedAppMemoryRouteImport } from './routes/_authed/_app/memory'
+import { Route as AuthedAppNewSubthreadRouteImport } from './routes/_authed/_app/new-subthread'
 import { Route as AuthedAppReachabilityRouteImport } from './routes/_authed/_app/reachability'
 import { Route as AuthedAppReconnectRouteImport } from './routes/_authed/_app/reconnect'
 import { Route as AuthedAppReportABugRouteImport } from './routes/_authed/_app/report-a-bug'
@@ -346,6 +347,11 @@ const AuthedAppInboxRoute = AuthedAppInboxRouteImport.update({
 const AuthedAppMemoryRoute = AuthedAppMemoryRouteImport.update({
   id: '/memory',
   path: '/memory',
+  getParentRoute: () => AuthedAppRoute,
+} as any)
+const AuthedAppNewSubthreadRoute = AuthedAppNewSubthreadRouteImport.update({
+  id: '/new-subthread',
+  path: '/new-subthread',
   getParentRoute: () => AuthedAppRoute,
 } as any)
 const AuthedAppReachabilityRoute = AuthedAppReachabilityRouteImport.update({
@@ -1536,6 +1542,7 @@ export interface FileRoutesByFullPath {
   '/browser': typeof AuthedAppBrowserRoute
   '/inbox': typeof AuthedAppInboxRoute
   '/memory': typeof AuthedAppMemoryRoute
+  '/new-subthread': typeof AuthedAppNewSubthreadRoute
   '/reachability': typeof AuthedAppReachabilityRoute
   '/reconnect': typeof AuthedAppReconnectRoute
   '/report-a-bug': typeof AuthedAppReportABugRoute
@@ -1762,6 +1769,7 @@ export interface FileRoutesByTo {
   '/browser': typeof AuthedAppBrowserRoute
   '/inbox': typeof AuthedAppInboxRoute
   '/memory': typeof AuthedAppMemoryRoute
+  '/new-subthread': typeof AuthedAppNewSubthreadRoute
   '/reachability': typeof AuthedAppReachabilityRoute
   '/reconnect': typeof AuthedAppReconnectRoute
   '/report-a-bug': typeof AuthedAppReportABugRoute
@@ -1992,6 +2000,7 @@ export interface FileRoutesById {
   '/_authed/_app/browser': typeof AuthedAppBrowserRoute
   '/_authed/_app/inbox': typeof AuthedAppInboxRoute
   '/_authed/_app/memory': typeof AuthedAppMemoryRoute
+  '/_authed/_app/new-subthread': typeof AuthedAppNewSubthreadRoute
   '/_authed/_app/reachability': typeof AuthedAppReachabilityRoute
   '/_authed/_app/reconnect': typeof AuthedAppReconnectRoute
   '/_authed/_app/report-a-bug': typeof AuthedAppReportABugRoute
@@ -2225,6 +2234,7 @@ export interface FileRouteTypes {
     | '/browser'
     | '/inbox'
     | '/memory'
+    | '/new-subthread'
     | '/reachability'
     | '/reconnect'
     | '/report-a-bug'
@@ -2451,6 +2461,7 @@ export interface FileRouteTypes {
     | '/browser'
     | '/inbox'
     | '/memory'
+    | '/new-subthread'
     | '/reachability'
     | '/reconnect'
     | '/report-a-bug'
@@ -2680,6 +2691,7 @@ export interface FileRouteTypes {
     | '/_authed/_app/browser'
     | '/_authed/_app/inbox'
     | '/_authed/_app/memory'
+    | '/_authed/_app/new-subthread'
     | '/_authed/_app/reachability'
     | '/_authed/_app/reconnect'
     | '/_authed/_app/report-a-bug'
@@ -3056,6 +3068,13 @@ declare module '@tanstack/react-router' {
       path: '/memory'
       fullPath: '/memory'
       preLoaderRoute: typeof AuthedAppMemoryRouteImport
+      parentRoute: typeof AuthedAppRoute
+    }
+    '/_authed/_app/new-subthread': {
+      id: '/_authed/_app/new-subthread'
+      path: '/new-subthread'
+      fullPath: '/new-subthread'
+      preLoaderRoute: typeof AuthedAppNewSubthreadRouteImport
       parentRoute: typeof AuthedAppRoute
     }
     '/_authed/_app/reachability': {
@@ -4853,6 +4872,7 @@ interface AuthedAppRouteChildren {
   AuthedAppBrowserRoute: typeof AuthedAppBrowserRoute
   AuthedAppInboxRoute: typeof AuthedAppInboxRoute
   AuthedAppMemoryRoute: typeof AuthedAppMemoryRoute
+  AuthedAppNewSubthreadRoute: typeof AuthedAppNewSubthreadRoute
   AuthedAppReachabilityRoute: typeof AuthedAppReachabilityRoute
   AuthedAppReconnectRoute: typeof AuthedAppReconnectRoute
   AuthedAppReportABugRoute: typeof AuthedAppReportABugRoute
@@ -4946,6 +4966,7 @@ const AuthedAppRouteChildren: AuthedAppRouteChildren = {
   AuthedAppBrowserRoute: AuthedAppBrowserRoute,
   AuthedAppInboxRoute: AuthedAppInboxRoute,
   AuthedAppMemoryRoute: AuthedAppMemoryRoute,
+  AuthedAppNewSubthreadRoute: AuthedAppNewSubthreadRoute,
   AuthedAppReachabilityRoute: AuthedAppReachabilityRoute,
   AuthedAppReconnectRoute: AuthedAppReconnectRoute,
   AuthedAppReportABugRoute: AuthedAppReportABugRoute,

@@ -27,6 +27,7 @@ export function HomeRecipient({
   current,
   onChoose,
   disabled = false,
+  inConversation = false,
 }: {
   /** The person's Bots, in their own order. */
   bots: readonly AgentProfile[];
@@ -34,6 +35,11 @@ export function HomeRecipient({
   current: AgentProfile;
   onChoose: (botId: string) => void;
   disabled?: boolean;
+  /**
+   * In a conversation's box (a new subthread's draft) rather than Home's: the pill is the height of
+   * the controls beside it, and its list opens above the box, which sits at the foot of the page.
+   */
+  inConversation?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
@@ -67,6 +73,7 @@ export function HomeRecipient({
       <ComboboxPrimitive.Trigger
         aria-label={`Send to ${current.name}, choose a Bot`}
         className="home-recipient"
+        data-in-conversation={inConversation ? "" : undefined}
         data-slot="home-recipient"
         nativeButton
         ref={trigger}
@@ -77,7 +84,7 @@ export function HomeRecipient({
             finish={current.finish}
             name={current.name}
             seed={current.avatarSeed}
-            size={22}
+            size={inConversation ? 16 : 22}
           />
         </span>
         <span className="home-recipient-name" dir="auto">
@@ -96,7 +103,7 @@ export function HomeRecipient({
             ?.querySelector<HTMLElement>("[contenteditable]") ?? true
         }
         collisionPadding={16}
-        side="bottom"
+        side={inConversation ? "top" : "bottom"}
         sideOffset={8}
       >
         <p className="px-3 pt-3 pb-1 font-[560] text-13 text-muted-foreground">

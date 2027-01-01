@@ -16,8 +16,8 @@ import { type SendScope, sendScope } from "@/lib/main-chat/send-scope";
 import type { ConversationModelInput } from "@/lib/models/queries";
 import { newId } from "@/lib/new-id";
 import type { FirstTaskRun } from "@/lib/onboarding/first-task";
-import { arranged } from "@/lib/sidebar-layout/rail-order";
 import { useDevicePreference } from "@/lib/sidebar-layout/device";
+import { arranged } from "@/lib/sidebar-layout/rail-order";
 import { SendScopeLine } from "./send-scope-line";
 import { useMainChatSend } from "./use-main-chat-send";
 
@@ -26,6 +26,25 @@ const REMEMBERED = "home-recipient";
 
 const idOrNothing = (stored: unknown) =>
   typeof stored === "string" ? stored : undefined;
+
+/**
+ * The person's Bots in their own order, as every Bot picker offers them: the rail's, or today's order
+ * while it is read. Home's pill and a new subthread's draft offer them so.
+ */
+export function useBotsInOwnOrder(
+  agents: readonly AgentProfile[] | undefined,
+): AgentProfile[] {
+  const rail = useRailModel();
+  return useMemo(() => {
+    const byId = new Map((agents ?? []).map((bot) => [bot.id, bot]));
+    const inRail = arranged(rail.order).flatMap((id) => {
+      const bot = byId.get(id);
+      return bot ? [bot] : [];
+    });
+    const rest = orderBots(agents ?? []).filter((bot) => !inRail.includes(bot));
+    return [...inRail, ...rest];
+  }, [agents, rail.order]);
+}
 
 /**
  * HOME, IN THE NEW DESIGN, WHERE OPENBOT KEEPS MAIN CHATS: a message goes into the picked Bot's main
@@ -69,7 +88,6 @@ export function useHomeMainChat({
   const queryClient = useQueryClient();
   const navigate = useNavigate();
   const sendTagged = useMainChatSend();
-  const rail = useRailModel();
   const [chosen, setChosen] = useState<string | null>(null);
   const [remembered, remember] = useDevicePreference<string | null>(
     REMEMBERED,
@@ -82,16 +100,7 @@ export function useHomeMainChat({
     null,
   );
 
-  /** The person's Bots in their own order: the rail's, or today's order while it is read. */
-  const bots = useMemo(() => {
-    const byId = new Map((agents ?? []).map((bot) => [bot.id, bot]));
-    const inRail = arranged(rail.order).flatMap((id) => {
-      const bot = byId.get(id);
-      return bot ? [bot] : [];
-    });
-    const rest = orderBots(agents ?? []).filter((bot) => !inRail.includes(bot));
-    return [...inRail, ...rest];
-  }, [agents, rail.order]);
+  const bots = useBotsInOwnOrder(agents);
 
   // Words that name a Bot pick it; a Bot's `@` chip is a tag, not the recipient.
   const byWords = addressed && !tagged.includes(addressed) ? addressed : null;
