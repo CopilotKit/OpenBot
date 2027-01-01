@@ -1375,6 +1375,11 @@ a name of its own, such as your company's, it shows beside it: **Personal · Acm
 the sign-in page and your organization's settings use for it too. An organization you're added to
 shows the next time you open this list, without signing out.
 
+On OpenBot Mobile, a notification from another of your organizations switches to it, then opens what it's about. One
+from an organization you're no longer in opens nothing: the app stays where you are and says "You're not in that
+organization". If the app can't check (you're offline, say), it says "Couldn't open that notification", with **Try
+again**. It never opens a notification in an organization it didn't come from.
+
 ## Report a bug
 
 Press your picture at the bottom of the sidebar, open **Help**, and choose **Report a bug**. Under
