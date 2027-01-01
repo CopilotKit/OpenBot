@@ -873,7 +873,7 @@ What you queued stays queued when you open another conversation or another Bot, 
 sent when the turn ends.
 
 When a Bot stops to ask you before it uses a tool, see
-[Approvals, "When a Bot asks by itself"](approvals.md#when-a-bot-asks-by-itself).
+[Approvals, "When a Bot asks by itself to allow a tool"](approvals.md#when-a-bot-asks-by-itself-to-allow-a-tool).
 
 ## When a question says "Not answered"
 
