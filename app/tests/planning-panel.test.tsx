@@ -781,6 +781,10 @@ describe.skipIf(!asked)("a Bot's plan in the side panel", () => {
         await form.waitFor();
         await page.keyboard.press("Escape");
         await form.waitFor({ state: "hidden" });
+        // The goal's view stays under it: Escape is the dialog's, not the panel's.
+        await view
+          .getByRole("heading", { name: "Publish four launch posts" })
+          .waitFor();
         await expectSettled(() =>
           edit.evaluate((button) => button === document.activeElement),
         ).toBe(true);
@@ -920,6 +924,51 @@ describe.skipIf(!asked)("a Bot's plan in the side panel", () => {
           view.locator("[data-run-status]").count(),
         ).toBe(0);
         await expectSettled(() => view.locator(".plan-empty").count()).toBe(1);
+      } finally {
+        await page.close();
+      }
+    });
+
+  for (const engine of engines)
+    test(`A goal's Starts says it runs when asked only when nothing starts it, in ${engine}`, async () => {
+      const page = await open(engine, "light", DESKTOP);
+      try {
+        await page.locator("#open-goals").click();
+        const panel = page.getByRole("complementary", {
+          name: "Growth Analyst",
+        });
+        const view = page.getByRole("complementary", { name: "Goal" });
+        // The wording is what's under test: the design's note for a goal with no start.
+        const whenAsked = view.getByText(
+          "Run this goal when you ask, or add a start.",
+          { exact: true },
+        );
+
+        // Nothing starts it: no schedule, app event or trigger.
+        await panel.locator("#plan-goal-goal_posts").click();
+        await view
+          .getByRole("heading", { name: "Publish four launch posts" })
+          .waitFor();
+        await whenAsked.waitFor();
+
+        // A schedule starts it: no note.
+        await view.getByRole("button", { name: "Back" }).click();
+        await panel.locator("#plan-goal-goal_signups").click();
+        await view
+          .getByRole("switch", { name: "Every Monday at 9:00 AM" })
+          .waitFor({ state: "attached" });
+        await expectSettled(() => whenAsked.count()).toBe(0);
+
+        // A trigger alone starts it: its row, and no note.
+        await view.getByRole("button", { name: "Back" }).click();
+        await panel.locator("#plan-goal-goal_desk").click();
+        await view
+          .getByRole("heading", { name: "Clear the deal desk queue" })
+          .waitFor();
+        await view
+          .locator("[data-trigger-id=trg_webhook]")
+          .waitFor({ state: "attached" });
+        await expectSettled(() => whenAsked.count()).toBe(0);
       } finally {
         await page.close();
       }

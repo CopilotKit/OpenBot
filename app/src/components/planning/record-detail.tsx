@@ -33,6 +33,7 @@ import { stopIfReadOnly, useReadOnly } from "@/lib/licence/read-only";
 import { OFF_WHILE_READ_ONLY } from "@/lib/licence/read-only-words";
 import { failureSaid, loadFailure } from "@/lib/load-failure";
 import { stopIfNeedsCard } from "@/lib/plan/queries";
+import { goalStartsNote } from "@/lib/planning/goal-rules";
 import {
   goalMeasure,
   measureFilled,
@@ -62,7 +63,11 @@ import {
 import { runSourceLabel } from "@/lib/routines/run-source";
 import { type RunTone, runStatusWords } from "@/lib/routines/words";
 import { queryClient } from "@/query-client";
-import { GoalStartsAdd, GoalTriggerStarts } from "./goal-starts-slot";
+import {
+  GoalStartsAdd,
+  GoalTriggerStarts,
+  useGoalOtherStarts,
+} from "./goal-starts-slot";
 import { usePlanRecords } from "./records-view";
 import { EditGoalDialog, EditRoutineDialog } from "./routine-dialogs";
 import {
@@ -542,13 +547,16 @@ function GoalStarts({ goal }: { goal: GoalRow["goal"] }) {
   );
   const completed = goal.status === "completed";
   const paused = goal.status === "paused";
-  const intro = completed
-    ? "This goal is complete."
-    : paused
-      ? "Resume the goal to use these starts."
-      : routines.isSuccess && schedules.length === 0
-        ? "Run this goal when you ask, or add a start."
-        : null;
+  // Any start at all: a schedule, an app event or a trigger. Unknown until each of those is read.
+  const others = useGoalOtherStarts(goal);
+  const has =
+    schedules.length > 0 || others === true
+      ? true
+      : routines.isSuccess && others === false
+        ? false
+        : undefined;
+  const { shown, note: intro } = goalStartsNote(goal.status, has);
+  if (!shown) return null;
   return (
     <>
       <PlanLine action={<GoalStartsAdd goal={goal} />} label="Starts" />
