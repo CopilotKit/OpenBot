@@ -366,13 +366,19 @@ function membersOf(members: ConversationMember[]) {
 export async function holdsMessage(
   channelId: string,
   messageId: string,
+  signal?: AbortSignal,
 ): Promise<boolean> {
+  signal?.throwIfAborted();
   const page = await listConversationMessages(
     organizationId(),
     channelId,
     { limit: 20 },
-    { fallback: "Couldn't read this conversation." },
+    {
+      fallback: "Couldn't read this conversation.",
+      ...(signal ? { signal } : {}),
+    },
   );
+  signal?.throwIfAborted();
   return page.messages.some((message) => message.id === messageId);
 }
 
@@ -709,7 +715,11 @@ export function awaitingFirstReply(
 export function sendGroupMessageMutationOptions(
   queryClient: QueryClient,
   channelId: string,
+  signal?: AbortSignal,
 ) {
+  // A message in an existing conversation can stop waiting when the person leaves.
+  // Starting a group settles its first send separately, before deciding whether to discard it.
+  const visit = signal ?? organizationSignal();
   return mutationOptions({
     mutationFn: async (input: {
       id: string;
@@ -726,6 +736,7 @@ export function sendGroupMessageMutationOptions(
        */
       files?: SentFile[];
     }) => {
+      signal?.throwIfAborted();
       const attachmentIds = input.files?.map((file) => file.attachmentId);
       const carried = attachmentIds?.length ? { attachmentIds } : {};
       await sendConversationMessage(
@@ -749,10 +760,12 @@ export function sendGroupMessageMutationOptions(
         once(),
         {
           fallback: "Your message could not be sent to the group.",
+          ...(signal ? { signal } : {}),
           // The cards this app draws, for the turns the server starts (lib/copilot/drawn-cards.ts).
           headers: drawnCardsHeaders(queryClient),
         },
       );
+      signal?.throwIfAborted();
     },
     /*
      * THE MESSAGE IS IN THE TRANSCRIPT FROM THE MOMENT IT IS SENT, as Claude and ChatGPT draw a sent
@@ -762,8 +775,10 @@ export function sendGroupMessageMutationOptions(
      * takes its place without a move (TanStack Query's optimistic update through the cache).
      */
     onMutate: async (input) => {
+      if (visit.aborted) return;
       const key = groupKeys.detail(channelId);
       await queryClient.cancelQueries({ queryKey: key });
+      if (visit.aborted) return;
       const before = queryClient.getQueryData<GroupConversation>(key);
       if (before)
         queryClient.setQueryData<GroupConversation>(key, {
@@ -792,18 +807,22 @@ export function sendGroupMessageMutationOptions(
      * Its words go back in the box, with why above it.
      */
     onError: (error, input) => {
+      if (visit.aborted) return;
       queryClient.setQueryData<GroupConversation>(
         groupKeys.detail(channelId),
         (now) =>
           now && {
             ...now,
-            messages: now.messages.filter((line) => line.id !== input.id),
+            messages: now.messages.filter(
+              (line) => line.id !== input.id || !line.sending,
+            ),
           },
       );
       noteSharedRefusal(queryClient, error);
     },
     // Read again behind the screen, which already shows the message (`in-background.ts`).
     onSettled: () => {
+      if (visit.aborted) return;
       inBackground(
         queryClient.invalidateQueries({
           queryKey: groupKeys.detail(channelId),
@@ -1362,21 +1381,30 @@ export function sharePrivateAnswerMutationOptions(
 export function addGroupBotMutationOptions(
   queryClient: QueryClient,
   channelId: string,
+  signal?: AbortSignal,
 ) {
+  const visit = signal ?? organizationSignal();
   return mutationOptions({
     mutationFn: async (botId: string) => {
+      signal?.throwIfAborted();
       await addConversationBot(organizationId(), channelId, { botId }, once(), {
+        ...(signal ? { signal } : {}),
         fallback: "That Bot could not be added.",
       });
+      signal?.throwIfAborted();
     },
-    onError: (error) => noteSharedRefusal(queryClient, error),
-    onSettled: () =>
-      Promise.all([
+    onError: (error) => {
+      if (!visit.aborted) noteSharedRefusal(queryClient, error);
+    },
+    onSettled: () => {
+      if (visit.aborted) return;
+      return Promise.all([
         settleShared(queryClient, channelId),
         queryClient.invalidateQueries({
           queryKey: channelKeys.detail(channelId),
         }),
-      ]),
+      ]);
+    },
   });
 }
 

@@ -1,10 +1,17 @@
 import type { Attachment } from "@copilotkit/react-core/v2";
 import { localStore, sessionStore } from "@openbot/shared/browser-storage";
-import { type Segment, segmentsToPlainText } from "prompt-area/helpers";
+import {
+  mergeAdjacentTextSegments,
+  type Segment,
+  segmentsToPlainText,
+} from "prompt-area/helpers";
 import type { PersonRecipient } from "@/components/channels/compose-state";
 import { signedInPersonId } from "@/lib/auth/signed-in-person";
 import type { ConversationModelInput } from "@/lib/models/queries";
-import { currentOrganizationId } from "@/lib/organizations/current";
+import {
+  currentOrganizationId,
+  organizationSignal,
+} from "@/lib/organizations/current";
 import { keptByThePage } from "@/lib/page-memory";
 import { stagedRowId } from "./attachments";
 
@@ -215,6 +222,40 @@ export function writeTabDraft(key: string, draft: SavedDraft | undefined) {
 /** The name a conversation's box keeps its unsent message under. */
 export function conversationDraftKey(conversationId: string): string {
   return `conversation:${conversationId}`;
+}
+
+/**
+ * Send has cleared the editor, but the message can't leave until the tagged Bots have joined.
+ * Leaving the organization unmounts the editor, so its usual put-back cannot run. Keep the
+ * original storage key and put the chips and words ahead of anything typed meanwhile. Release
+ * this before dispatch: once the message has gone out the server may already have it.
+ */
+export function keepWhileAddingBots(channelId: string) {
+  const visit = organizationSignal();
+  const key = savedDraftKey(conversationDraftKey(channelId));
+  const sent = key && readSavedDraft(key);
+  const restore = () => {
+    if (!key || !sent) return;
+    const later = readSavedDraft(key);
+    if (!later) return writeSavedDraft(key, sent);
+    if (JSON.stringify(later) === JSON.stringify(sent)) return;
+    const ids = new Set(sent.staged.map((file) => file.attachmentId));
+    writeSavedDraft(key, {
+      ...sent,
+      segments: mergeAdjacentTextSegments([
+        ...sent.segments,
+        { type: "text", text: " " },
+        ...later.segments,
+      ]),
+      staged: [
+        ...sent.staged,
+        ...later.staged.filter((file) => !ids.has(file.attachmentId)),
+      ],
+      savedAt: Date.now(),
+    });
+  };
+  visit.addEventListener("abort", restore, { once: true });
+  return { visit, release: () => visit.removeEventListener("abort", restore) };
 }
 
 /** Whether the box kept under `draftKey` holds something unsent: words, a chip or a file. */

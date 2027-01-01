@@ -35,6 +35,7 @@ import {
   SkipApprovalsLine,
 } from "@/components/approvals/skip-approvals";
 import { ReadOnlyComposerLine } from "@/components/bot-admin/sharing/read-only";
+import { keepWhileAddingBots } from "@/components/channels/composer/saved-draft";
 import { sendBoxAgain } from "@/components/channels/composer/send-on-open";
 import { useRequestDock } from "@/components/channels/requests/request-dock";
 import { SharedWaits } from "@/components/channels/shared-waits";
@@ -136,6 +137,7 @@ import {
   replyRemarkPlugins,
 } from "@/lib/markdown";
 import { newId } from "@/lib/new-id";
+import { organizationSignal } from "@/lib/organizations/current";
 import { isReplyDraftKey } from "@/lib/requests/dock-memory";
 import { waitingSaid } from "@/lib/requests/drawn-once";
 import { requestKeys } from "@/lib/requests/queries";
@@ -248,11 +250,12 @@ function GroupChatHere({
     sharePrivateAnswerMutationOptions(queryClient, channelId),
   );
   const me = useQuery(currentUserQueryOptions()).data;
+  const visit = organizationSignal();
   const send = useMutation(
-    sendGroupMessageMutationOptions(queryClient, channelId),
+    sendGroupMessageMutationOptions(queryClient, channelId, visit),
   );
   const addBot = useMutation(
-    addGroupBotMutationOptions(queryClient, channelId),
+    addGroupBotMutationOptions(queryClient, channelId, visit),
   );
   /*
    * A MESSAGE THAT WASN'T SENT IS SAID AS A CONVERSATION WITH ONE BOT SAYS IT (lib/channels/unsent.ts):
@@ -286,17 +289,26 @@ function GroupChatHere({
   ): Promise<void> => {
     setUnsent(null);
     try {
-      await first?.();
+      if (first) {
+        const draft = keepWhileAddingBots(channelId);
+        try {
+          await first();
+        } finally {
+          draft.release();
+        }
+      }
+      if (visit.aborted) return;
       await send.mutateAsync(input);
     } catch (error) {
+      if (visit.aborted) return;
       const said = await settleUnsent(
         error,
-        () => holdsMessage(channelId, input.id),
+        () => holdsMessage(channelId, input.id, visit),
         // A shared conversation's own refusals keep its own words.
         sharedRefusalSaid,
       );
       // The conversation has it: sent, and the box lets its words go.
-      if (said === null) return;
+      if (visit.aborted || said === null) return;
       setUnsent({
         ...said,
         id: input.id,
@@ -1447,8 +1459,10 @@ function GroupChatHere({
                   },
                   addFirst.length
                     ? async () => {
-                        for (const botId of addFirst)
+                        for (const botId of addFirst) {
+                          if (visit.aborted) return;
                           await addBot.mutateAsync(botId);
+                        }
                       }
                     : undefined,
                 );
