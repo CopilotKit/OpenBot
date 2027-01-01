@@ -1,12 +1,13 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { ProactivityTab } from "@/components/bot-proactivity/proactivity-tab";
+import { BotProactivity } from "@/components/bot-proactivity/bot-proactivity";
 import { BotPage } from "@/components/bot-profile/bot-tabs";
 import { openInBotAdmin } from "@/lib/bot-admin/redirect";
 import { toBotSettings } from "./-bot-settings-address";
 
 /**
  * A Bot's Proactivity tab: everything about how it watches and tells you. The address is the one
- * its Proactivity page always had, so every link to that page opens the tab.
+ * its Proactivity page always had, so every link to that page opens the tab. In the new design the
+ * controls are in the side panel's Proactivity, which this address opens.
  */
 export const Route = createFileRoute("/_authed/_app/bots/$agentId/proactivity")(
   {
@@ -27,7 +28,7 @@ function BotProactivityPage() {
   const { agentId } = Route.useParams();
   return (
     <BotPage agentId={agentId} tab="proactivity">
-      {(agent) => <ProactivityTab agent={agent} />}
+      {(agent) => <BotProactivity agent={agent} openNow />}
     </BotPage>
   );
 }

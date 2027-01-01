@@ -1,10 +1,12 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { ChecksAcrossBotsSlot } from "@/components/checks-across-bots/notifications-rows";
+import {
+  ChecksAcrossBotsSlot,
+  NotificationsChecksRows,
+} from "@/components/checks-across-bots/notifications-rows";
 import { ChiefOfStaffSection } from "@/components/chief-of-staff/settings-row";
 import { PageShell } from "@/components/layout/page-shell";
 import { BrowserNotifications } from "@/components/settings/browser-notifications";
 import { NativeDevices, RecentDeliveries } from "@/components/settings/devices";
-import { NotificationsOverview } from "@/components/settings/notifications-overview";
 import {
   AppRequestRoutingSection,
   UpdateRoutingSection,
@@ -23,14 +25,14 @@ export const Route = createFileRoute("/_authed/settings/notifications")({
  */
 function NotificationsPage() {
   /*
-   * The new design: proactivity, the brief and the checks across Bots as rows that open their
-   * settings, then each kind of update with where it goes, opening its channels; this browser's push,
-   * the phones and the recent deliveries as today.
+   * The new design: the Proactivity switch, then Morning brief and Checks across Bots, each opening
+   * its own page (A5's rows); then each kind of update with where it goes, opening its channels; this
+   * browser's push, the phones and the recent deliveries as today.
    */
   if (useRedesignDrawn())
     return (
       <PageShell phoneTitle="Notifications" title="Notifications">
-        <NotificationsOverview />
+        <NotificationsChecksRows />
         <UpdateRoutingSection />
         <BrowserNotifications />
         <NativeDevices />
