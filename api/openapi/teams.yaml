@@ -243,7 +243,8 @@ paths:
         that comes from the company's directory is removed there, not here.
         Deleting a team that is not there changes nothing. Where
         getDeployment says appsNarrowingPreview, previewAppsNarrowing with
-        deleteTeam says first how many Bots lose which apps.
+        deleteTeam says first how many Bots lose which apps, and, where it
+        says skillsNarrowingPreview, which skills.
       security:
         - webSession: []
         - appOAuth: [organizations:write]
