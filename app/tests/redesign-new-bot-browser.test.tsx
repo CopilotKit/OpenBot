@@ -7,7 +7,7 @@ import { browserBuild } from "./browser-bundle";
 import { ownBrowsersAsked } from "./browser-engines";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
-import { style } from "./page-style";
+import { style as styled } from "./page-style";
 import { test } from "./renderer-crash";
 
 /**
@@ -108,9 +108,6 @@ async function open(theme: Theme): Promise<Opened> {
   await styled(page);
   return { page, errors };
 }
-
-/** Style the page with the app's stylesheet, as page-style.ts styles every browser test's page. */
-const styled = (page: Page) => style(page);
 
 const railBots = (page: Page) =>
   page.evaluate(() =>

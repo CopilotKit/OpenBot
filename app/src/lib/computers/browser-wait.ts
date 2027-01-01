@@ -46,6 +46,30 @@ export function requestOpen(request: HandoffRequest | undefined): boolean {
 }
 
 /**
+ * Whether the conversation's computer card is only a line pointing at the side panel, open on this Bot's computer. A
+ * request still waiting for the person is, since the panel answers it. Never once they hold the wheel: the Bot waits
+ * on them then, and the conversation says so, with Hand back (ChatGPT's agent says so in the chat too,
+ * help.openai.com/en/articles/11752874). FOUND ON STAGING (1 Jan 2027): it read only "You have control".
+ */
+export function pointsAtPanel(inPanel: boolean, holding: boolean): boolean {
+  return inPanel && !holding;
+}
+
+/**
+ * The computer's card for a job waiting on the person, where the main chat shows the job: the open request's own
+ * words (the app's, for a person's own take), and the step it names. Null while no request is open.
+ */
+export function jobComputerWait(
+  request: HandoffRequest | undefined,
+): { reason: string | undefined; toolCallId: string | undefined } | null {
+  if (!request || !requestOpen(request)) return null;
+  return {
+    reason: request.source === "manual" ? WAITS_FOR_HAND_BACK : request.reason,
+    toolCallId: request.toolCallId,
+  };
+}
+
+/**
  * The id of the open request a surface drawn for `toolCallId` may answer, or nothing when the request open now is
  * another step's (or none is open). Every button on that surface sends this id, so a card left over from an earlier
  * request can never cancel, take or hand back the current one.
