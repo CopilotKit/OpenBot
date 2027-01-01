@@ -1,7 +1,10 @@
 import { afterAll, beforeAll, describe, expect } from "bun:test";
 import type { Browser, Page } from "playwright-core";
 import { getGetBotResponseMock } from "@/lib/api/generated/bots/bots.msw";
+import type { ModelCatalogue } from "@/lib/models/queries";
+import { expectSettled } from "../../tests/support/settled-read";
 import { atTestEnd } from "../../tests/support/wait-until";
+import { approvalInboxResponse, SkipApprovalsServer } from "./approvals-api";
 import { launchBrowserEngines } from "./browser-engines";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import {
@@ -13,6 +16,7 @@ import {
   startConversationServer,
   styleConversation,
 } from "./conversation-browser-scene";
+import { catalogueBody, catalogueView } from "./models-api";
 import { setDefaultTimeout, test } from "./renderer-crash";
 
 setDefaultTimeout(120_000);
@@ -90,10 +94,45 @@ function mainOf(botId: string): Wire {
   };
 }
 
+/** The models on offer, so Home's box has its model picker, as the app has it. */
+const CATALOGUE: ModelCatalogue = {
+  provider: "openai",
+  source: "openai",
+  exposure: "all",
+  default: "gpt-6.1-terra",
+  choosable: true,
+  models: [
+    {
+      id: "gpt-6.1-terra",
+      label: "GPT-6.1 Terra",
+      vendor: "openai",
+      efforts: ["low", "medium", "high"],
+      defaultEffort: "medium",
+    },
+    {
+      id: "gpt-6.1-mini",
+      label: "GPT-6.1 Mini",
+      vendor: "openai",
+      efforts: ["low", "medium"],
+      defaultEffort: "low",
+    },
+  ],
+};
+/** Skip approvals offered, so Home's box has its approvals choice. */
+const skip = new SkipApprovalsServer(() => BOT_ID);
+
 async function mainChatServer(request: Request): Promise<Response | undefined> {
   const url = new URL(request.url);
   const path = url.pathname;
   const method = request.method;
+  if (method === "GET" && catalogueView(url) === "offered")
+    return json(catalogueBody(CATALOGUE));
+  const approvals =
+    skip.answer(method, request.url, null) ??
+    (method === "GET"
+      ? approvalInboxResponse(request.url, { team: skip.team() })
+      : undefined);
+  if (approvals) return approvals;
   if (path === `${ORGANIZATION}/deployment`)
     return json({
       generativeUi: true,
@@ -290,11 +329,84 @@ describe.skipIf(!asked)("Home and a Bot's main chat, in the new design", () => {
       });
 
   for (const engine of engines)
+    test(`a narrow Home moves the model and approvals into the message options, as the design's narrow box does, in ${engine}`, async () => {
+      for (const theme of ["light", "dark"] as const) {
+        // A laptop: beside the pill, in the row, and + attaches a file.
+        const wide = await open(engine, LAPTOP, theme, "/");
+        await wide.locator('[data-slot="composer-model"]').waitFor();
+        await expectSettled(() =>
+          wide.locator('[data-slot="composer-approvals"]').isVisible(),
+        ).toBe(true);
+        await expectSettled(() =>
+          wide.getByRole("button", { name: "Attach a file" }).count(),
+        ).toBe(1);
+        await wide.close();
+
+        // A phone: the pill, +, the microphone and Send; the model and approvals are in +.
+        const page = await open(engine, PHONE, theme, "/");
+        await page
+          .getByRole("combobox", {
+            name: "Send to General Assistant, choose a Bot",
+          })
+          .waitFor({ timeout: 30_000 });
+        await styleConversation(page);
+        await page
+          .locator('[data-slot="home-pickers"][data-narrow]')
+          .waitFor({ state: "attached" });
+        await expectSettled(() =>
+          page.locator('[data-slot="composer-model"]').isVisible(),
+        ).toBe(false);
+        await expectSettled(() =>
+          page.locator('[data-slot="composer-approvals"]').isVisible(),
+        ).toBe(false);
+        await shoot(page, shots, `home-narrow-phone-${theme}-${engine}`);
+
+        // On a phone the options open as a sheet from the bottom.
+        const options = page.getByRole("dialog", { name: "Message options" });
+        await page.getByRole("button", { name: "Message options" }).click();
+        await options.getByRole("button", { name: "Model" }).waitFor();
+        await options.getByRole("button", { name: "Approvals" }).waitFor();
+        await shoot(
+          page,
+          shots,
+          `home-narrow-options-phone-${theme}-${engine}`,
+        );
+
+        // Model opens the model picker, where the box's own button would have.
+        await options.getByRole("button", { name: "Model" }).click();
+        await options.waitFor({ state: "detached" });
+        const modelOpen = page.locator(
+          '[data-slot="composer-model"][aria-expanded="true"]',
+        );
+        await modelOpen.waitFor({ state: "attached" });
+        await page.waitForTimeout(400);
+        await shoot(page, shots, `home-narrow-model-phone-${theme}-${engine}`);
+        await page.keyboard.press("Escape");
+        await modelOpen.waitFor({ state: "detached" });
+
+        // Approvals opens the approvals choice.
+        await page.getByRole("button", { name: "Message options" }).click();
+        await options.getByRole("button", { name: "Approvals" }).click();
+        await options.waitFor({ state: "detached" });
+        await page
+          .locator('[data-slot="composer-approvals"][aria-expanded="true"]')
+          .waitFor({ state: "attached" });
+        await page.waitForTimeout(400);
+        await shoot(
+          page,
+          shots,
+          `home-narrow-approvals-phone-${theme}-${engine}`,
+        );
+        await page.close();
+      }
+    });
+
+  for (const engine of engines)
     for (const [size, window] of [
       ["laptop", LAPTOP],
       ["phone", PHONE],
     ] as const)
-      test(`the empty main chat greets, and New Subthread opens a subthread headed Back to the Bot, on a ${size} in ${engine}`, async () => {
+      test(`the empty main chat greets, and New Subthread opens a draft made into a subthread on its first send, on a ${size} in ${engine}`, async () => {
         for (const theme of ["light", "dark"] as const) {
           conversations.clear();
           conversations.set(CONVERSATION, mainOf(BOT_ID));
@@ -314,15 +426,51 @@ describe.skipIf(!asked)("Home and a Bot's main chat, in the new design", () => {
             `main-chat-first-${size}-${theme}-${engine}`,
           );
           if (size === "laptop") {
-            // The Bot's list beside the chat has New Subthread.
+            // The Bot's list beside the chat has New Subthread: a draft, which makes nothing.
             await page.getByRole("button", { name: "New Subthread" }).click();
+            await page.waitForURL(/\/new-subthread\?agent=/);
+            await page
+              .getByRole("button", { name: "Back to General Assistant" })
+              .waitFor();
+            await page.getByRole("button", { name: "Use a skill" }).waitFor();
+            await page.getByRole("button", { name: "Explore Bots" }).waitFor();
+            // Listed as the design lists it while open, selected, from the page alone.
+            const draftRow = page.locator(
+              '#topicList [data-draft] [aria-current="page"]',
+            );
+            await draftRow.waitFor();
+            expect(sent).toEqual([]);
+            await shoot(
+              page,
+              shots,
+              `subthread-draft-${size}-${theme}-${engine}`,
+            );
+            // Left untouched: back in the main chat, nothing was made and no row is left.
+            await page
+              .getByRole("button", { name: "Back to General Assistant" })
+              .click();
+            await page.waitForURL(new RegExp(`/channel/${CONVERSATION}`));
+            await expectSettled(() => draftRow.count()).toBe(0);
+            expect(sent).toEqual([]);
+
+            await page.getByRole("button", { name: "New Subthread" }).click();
+            await page.waitForURL(/\/new-subthread\?agent=/);
+            await box(page).click();
+            await page.keyboard.type("Outline the launch.");
+            await page.getByRole("button", { name: "Send message" }).click();
             await page.waitForURL(/\/channel\/sub-/);
             await page
               .getByRole("link", { name: "Back to General Assistant" })
               .waitFor();
             expect(sent.map((one) => one.path)).toEqual([
               `${ORGANIZATION}/conversations/${CONVERSATION}/subthreads`,
+              expect.stringMatching(
+                new RegExp(
+                  `^${ORGANIZATION}/conversations/sub-[^/]+/messages$`,
+                ),
+              ),
             ]);
+            expect(sent[1]?.body.text).toBe("Outline the launch.");
             // Listed in the Bot's Subthreads as soon as it opens, not on the list's next read.
             await page
               .locator("#topicList")
@@ -332,6 +480,25 @@ describe.skipIf(!asked)("Home and a Bot's main chat, in the new design", () => {
               page,
               shots,
               `subthread-new-${size}-${theme}-${engine}`,
+            );
+          } else {
+            // A phone's draft: Back (an arrow), New Subthread, the first view; no Bot pill in the box.
+            await page.goto(
+              `${server.origin}/new-subthread?agent=${BOT_ID}&theme=${theme}`,
+            );
+            // A fresh load of the draft's address stays on it, once OpenBot's answers are in.
+            await page.getByRole("button", { name: "Explore Bots" }).waitFor();
+            await styleConversation(page);
+            await expectSettled(() =>
+              page
+                .getByRole("combobox", { name: /^Send to .*, choose a Bot$/ })
+                .isVisible(),
+            ).toBe(false);
+            expect(sent).toEqual([]);
+            await shoot(
+              page,
+              shots,
+              `subthread-draft-${size}-${theme}-${engine}`,
             );
           }
           await page.close();

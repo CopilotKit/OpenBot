@@ -1,0 +1,931 @@
+import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
+import { useNavigate, useRouterState } from "@tanstack/react-router";
+import {
+  type ComponentType,
+  type KeyboardEvent,
+  type ReactNode,
+  type RefObject,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+} from "react";
+import { AbstractAvatar } from "@/components/agents/abstract-avatar";
+import { useBotPicks } from "@/components/agents/bot-typeahead";
+import {
+  ChatIcon,
+  IconFile,
+  IconInbox,
+  IconSearch,
+  ListIcon,
+} from "@/components/icons";
+import {
+  useScopeFromUrl,
+  useMedia,
+} from "@/components/redesign-shell/shell-state";
+import {
+  DialogContent,
+  DialogDescription,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import { InputGroupAddon } from "@/components/ui/input-group";
+import { SearchInput } from "@/components/ui/search-input";
+import { agentListQueryOptions } from "@/lib/agents/queries";
+import { opensAsGroup } from "@/lib/channels/kind";
+import { isChannelSearchable } from "@/lib/channels/queries";
+import { useListedBot } from "@/lib/chief-of-staff/coordinator";
+import {
+  deploymentCapabilitiesQueryOptions,
+  useMainChats,
+  usePersonalOrder,
+} from "@/lib/deployment/queries";
+import { useInboxCount } from "@/lib/inbox/queries";
+import { loadFailure, loadFailureText } from "@/lib/load-failure";
+import { useOpenMainChat } from "@/lib/main-chat/mutations";
+import { isNavigationLink, useNavigationItems } from "@/lib/navigation";
+import {
+  actionMatches,
+  conversationTitle,
+  matchLine,
+  namesAPlace,
+} from "@/lib/search/match";
+import {
+  conversationSearchQueryOptions,
+  fileSearchQueryOptions,
+  isFiltered,
+  NO_FILTERS,
+  SEARCH_TRAITS,
+  type SearchDriver,
+  type SearchFilters,
+  type SearchTrait,
+  serverSearch,
+  TRAIT_LABEL,
+} from "@/lib/search/queries";
+import { usePlanOpeners } from "./search-menu-openers";
+
+/**
+ * THE NEW DESIGN'S SEARCH MENU (scenes `search` and `filterSearch`): the command palette's body while
+ * the new design is on. One box over the page: "Search Bots, subthreads and files", a filter button,
+ * and Close; under it the Bots, the actions, the conversations and the files the words find.
+ *
+ * With nothing typed it lists the four most recent conversations and the first actions (Chat with the
+ * Bot the page is about, New Subthread, Inbox with its count, All routines, Explore Bots, Global
+ * settings, that Bot's tasks). Words from two characters on search the server: the conversations by
+ * their name, first and last message (their own name first), the Bots by name, the files by name.
+ *
+ * The filter button opens the filters, where the server reads them (`listFilters`): one Bot, who leads
+ * (All, You, Bot), and Unread, For review, Pinned, Shared and Archived, each with the others and with
+ * the words. A filter shows only conversations; closed, the filters stay as chips, each one press
+ * from gone.
+ *
+ * Navigation only, as the palette always is: every row opens something that already exists.
+ */
+
+/** How many conversations show with nothing typed and no filter, and then on each "Show more". */
+const RECENT = 4;
+const FIRST_LIMIT = 10;
+const MORE = 15;
+/** How many Bots a search shows before More Bots. */
+const BOTS_FOUND = 8;
+const SEARCH_DEBOUNCE_MS = 250;
+
+/** The search text, settled for a moment, so a request isn't sent for every keystroke. */
+function useDebounced(value: string, ms: number) {
+  const [settled, setSettled] = useState(value);
+  useEffect(() => {
+    const timer = setTimeout(() => setSettled(value), ms);
+    return () => clearTimeout(timer);
+  }, [value, ms]);
+  return settled;
+}
+
+type Result = {
+  id: string;
+  label: string;
+  detail?: string;
+  media: ReactNode;
+  /** A number at the row's end (Inbox's For review). */
+  count?: number;
+  run: () => void;
+};
+
+type Section = { key: string; heading?: string; results: Result[] };
+
+type Action = {
+  id: string;
+  label: string;
+  aliases?: readonly string[];
+  icon: ComponentType<{ className?: string }>;
+  count?: number;
+  /** One of the first seven, listed with nothing typed. */
+  first?: boolean;
+  run: () => void;
+};
+
+/** A filter as its chip says it, and what removing it leaves. */
+type Tag = { key: string; text: string; without: SearchFilters };
+
+function tagsOf(
+  filters: SearchFilters,
+  botName: (id: string) => string | undefined,
+): Tag[] {
+  const tags: Tag[] = [];
+  if (filters.botId)
+    tags.push({
+      key: "bot",
+      text: botName(filters.botId) ?? "One Bot",
+      without: { ...filters, botId: undefined },
+    });
+  if (filters.driver !== "you")
+    tags.push({
+      key: "driver",
+      text: filters.driver === "all" ? "All subthreads" : "Bot-led",
+      without: { ...filters, driver: "you" },
+    });
+  for (const trait of filters.traits)
+    tags.push({
+      key: trait,
+      text: TRAIT_LABEL[trait],
+      without: {
+        ...filters,
+        traits: filters.traits.filter((one) => one !== trait),
+      },
+    });
+  return tags;
+}
+
+/** Set while the menu is open: Escape closes the filters before the menu. */
+export const searchMenuEscape: { current: (() => boolean) | null } = {
+  current: null,
+};
+
+export function SearchMenuBody({
+  onClose,
+  beforeNavigate,
+  navigated,
+}: {
+  onClose: () => void;
+  /** Closes what must close before a page opens (the phone's sidebar). */
+  beforeNavigate: () => void;
+  /** Set when a row opens something, so focus follows the new page rather than going back. */
+  navigated: RefObject<boolean>;
+}) {
+  const navigate = useNavigate();
+  const id = useId();
+  const field = useRef<HTMLInputElement>(null);
+  const botField = useRef<HTMLSelectElement>(null);
+  const [text, setText] = useState("");
+  const [filters, setFilters] = useState<SearchFilters>(NO_FILTERS);
+  const [facetsOpen, setFacetsOpen] = useState(false);
+  const [limit, setLimit] = useState(FIRST_LIMIT);
+  const [active, setActive] = useState(0);
+  const narrow = useMedia("(max-width: 379px)");
+  // A new opening hasn't opened anything yet.
+  useEffect(() => {
+    navigated.current = false;
+  }, [navigated]);
+
+  const capabilities = useQuery(deploymentCapabilitiesQueryOptions()).data;
+  const personalOrder = usePersonalOrder();
+  const serves = {
+    listFilters: capabilities?.listFilters === true,
+    personalOrder,
+    searchWords: capabilities?.conversationSearchWords === true,
+  };
+  const fileSearch = capabilities?.fileSearch === true;
+  // Only a server that reads the filters is offered them.
+  const chosen = serves.listFilters ? filters : NO_FILTERS;
+  const filtered = isFiltered(chosen);
+
+  const trimmed = text.trim();
+  const settled = useDebounced(trimmed, SEARCH_DEBOUNCE_MS);
+  const settling = settled !== trimmed;
+  const enough = isChannelSearchable(trimmed);
+  const listed = useListedBot();
+
+  // The Bot the page is about, for "Chat with" and its tasks: else the first the person pinned.
+  const scope = useScopeFromUrl();
+  const allBots = useQuery(agentListQueryOptions()).data;
+  const myBots = listed.ready
+    ? (allBots ?? []).filter((bot) => listed.shows(bot.id))
+    : [];
+  const pageBot =
+    (scope.kind === "bot"
+      ? myBots.find((bot) => bot.id === scope.botId)
+      : undefined) ?? myBots.find((bot) => bot.pinned);
+  const chatId = /^\/(?:channel|group)\/([^/]+)/.exec(
+    useRouterState({ select: (state) => state.location.pathname }),
+  )?.[1];
+
+  const conversations = useInfiniteQuery({
+    ...conversationSearchQueryOptions(serverSearch(settled, chosen, serves)),
+    // One character is too few to search; with a filter the list is narrowed without the words.
+    enabled: !settled || isChannelSearchable(settled) || filtered,
+  });
+  const bots = useBotPicks({
+    query: !filtered && isChannelSearchable(settled) ? settled : "",
+    shownFor: trimmed,
+    untyped: "nothing",
+    limit: BOTS_FOUND,
+  });
+  const files = useInfiniteQuery({
+    ...fileSearchQueryOptions(settled),
+    enabled: fileSearch && !filtered && isChannelSearchable(settled),
+  });
+
+  const go = (run: () => void) => () => {
+    navigated.current = true;
+    beforeNavigate();
+    onClose();
+    run();
+  };
+  const mainChats = useMainChats();
+  const openMainChat = useOpenMainChat();
+  const chatWith = (botId: string) =>
+    mainChats
+      ? void openMainChat.open(botId)
+      : void navigate({ to: "/channel/new", search: { agent: botId } });
+  const plan = usePlanOpeners();
+  const inboxCount = useInboxCount();
+  const navigation = useNavigationItems().filter(isNavigationLink);
+
+  // The design's actions, in its order; then the app's other pages, as today's palette lists them.
+  const actions: Action[] = [
+    ...(pageBot
+      ? [
+          {
+            id: "chat",
+            label: `Chat with ${pageBot.name}`,
+            aliases: ["conversation", "main"],
+            icon: ListIcon.chat,
+            first: true,
+            run: go(() => chatWith(pageBot.id)),
+          },
+        ]
+      : []),
+    {
+      id: "new",
+      label: "New Subthread",
+      aliases: ["new chat", "new thread", "subthread", "new conversation"],
+      icon: ChatIcon.newSubthread,
+      first: true,
+      run: go(
+        () =>
+          void navigate({
+            to: "/channel/new",
+            ...(pageBot ? { search: { agent: pageBot.id } } : {}),
+          }),
+      ),
+    },
+    {
+      id: "inbox",
+      label: "Inbox",
+      aliases: ["needs you", "approvals", "all tasks", "todo", "to-dos"],
+      icon: IconInbox,
+      count: inboxCount || undefined,
+      first: true,
+      run: go(() => void navigate({ to: "/inbox" })),
+    },
+    {
+      id: "routines",
+      label: "All routines",
+      aliases: ["schedule", "scheduled jobs"],
+      icon: ChatIcon.routines,
+      first: true,
+      run: go(() => void navigate({ to: "/routines" })),
+    },
+    {
+      id: "bots",
+      label: "Explore Bots",
+      aliases: ["bot list", "bots"],
+      icon: ListIcon.everyBot,
+      first: true,
+      run: go(() => void navigate({ to: "/bots" })),
+    },
+    {
+      id: "settings",
+      label: "Global settings",
+      aliases: ["account", "preferences", "settings"],
+      icon: ChatIcon.globalSettings,
+      first: true,
+      run: go(() => void navigate({ to: "/settings" })),
+    },
+    ...(pageBot && plan
+      ? [
+          {
+            id: "tasks",
+            label: `${pageBot.name} tasks`,
+            aliases: ["to-dos", "todo", "tasks"],
+            icon: ChatIcon.tasks,
+            first: true,
+            run: go(() =>
+              plan.openTasks(
+                { id: pageBot.id, name: pageBot.name },
+                { chat: chatId ?? null },
+              ),
+            ),
+          },
+          {
+            id: "bot-routines",
+            label: `${pageBot.name} routines`,
+            aliases: ["schedule"],
+            icon: ChatIcon.routines,
+            run: go(() =>
+              plan.openRoutines(
+                { id: pageBot.id, name: pageBot.name },
+                { chat: chatId ?? null },
+              ),
+            ),
+          },
+          {
+            id: "goals",
+            label: "Goals",
+            aliases: ["outcome"],
+            icon: ChatIcon.goals,
+            run: go(() =>
+              plan.openGoals(
+                { id: pageBot.id, name: pageBot.name },
+                { chat: chatId ?? null },
+              ),
+            ),
+          },
+        ]
+      : []),
+    // Every other page the person may open, from the one registry the navigation draws.
+    ...navigation
+      .filter(
+        (item) =>
+          !["/bots", "/routines", "/settings", "/inbox"].includes(item.to),
+      )
+      .map((item) => ({
+        id: `page-${item.id}`,
+        label: item.label,
+        aliases: item.searchAliases,
+        icon: item.icon,
+        run: go(() => void navigate({ to: item.to })),
+      })),
+  ];
+
+  const botName = (botId: string) =>
+    myBots.find((bot) => bot.id === botId)?.name;
+  const tags = serves.listFilters ? tagsOf(filters, botName) : [];
+
+  const shownActions = filtered
+    ? []
+    : actions.filter((action) =>
+        trimmed ? actionMatches(action, trimmed) : action.first,
+      );
+  const actionResults: Result[] = shownActions.map((action) => {
+    const Icon = action.icon;
+    return {
+      id: `action-${action.id}`,
+      label: action.label,
+      media: <Icon aria-hidden="true" className="search-menu-icon" />,
+      count: action.count,
+      run: action.run,
+    };
+  });
+
+  const botResults: Result[] =
+    !filtered && enough
+      ? (bots.bots ?? []).map((bot) => ({
+          id: `bot-${bot.id}`,
+          label: bot.name,
+          detail: "Open chat",
+          media: (
+            <AbstractAvatar
+              finish={bot.finish}
+              name={bot.name}
+              seed={bot.avatarSeed}
+              size={18}
+            />
+          ),
+          run: go(() =>
+            mainChats
+              ? chatWith(bot.id)
+              : void navigate({
+                  to: "/bots/$agentId",
+                  params: { agentId: bot.id },
+                }),
+          ),
+        }))
+      : [];
+
+  // A word of one character finds no conversation unless a filter narrows the list.
+  const listsConversations = !trimmed || enough || filtered;
+  const found = (
+    listsConversations && !settling ? (conversations.data ?? []) : []
+  ).filter((channel) => listed.ready && listed.showsConversation(channel));
+  const shownLimit = trimmed || filtered ? limit : RECENT;
+  const conversationRows = found.slice(0, shownLimit);
+  const moreConversations =
+    (trimmed || filtered) &&
+    (found.length > shownLimit || conversations.hasNextPage === true);
+  // A page can hold fewer than are shown: read the next while there are more to show.
+  useEffect(() => {
+    if (
+      found.length < shownLimit &&
+      conversations.hasNextPage &&
+      !conversations.isFetchingNextPage &&
+      (trimmed || filtered)
+    )
+      void conversations.fetchNextPage();
+  });
+  const conversationResults: Result[] = [
+    ...conversationRows.map((channel) => {
+      const archived = Boolean(channel.archivedAt);
+      return {
+        id: `conversation-${channel.id}`,
+        label: conversationTitle(channel),
+        detail:
+          (archived ? "Archived · " : "") +
+          (trimmed ? matchLine(channel, trimmed) : channel.name),
+        media: archived ? (
+          <ListIcon.archive aria-hidden="true" className="search-menu-icon" />
+        ) : (
+          <ListIcon.chat aria-hidden="true" className="search-menu-icon" />
+        ),
+        run: go(
+          () =>
+            void navigate({
+              to: opensAsGroup(channel)
+                ? "/group/$channelId"
+                : "/channel/$channelId",
+              params: { channelId: channel.id },
+            }),
+        ),
+      };
+    }),
+    ...(moreConversations
+      ? [
+          {
+            id: "more-conversations",
+            label: "Show more conversations",
+            media: (
+              <ListIcon.choose
+                aria-hidden="true"
+                className="search-menu-icon"
+              />
+            ),
+            run: () => setLimit((shown) => shown + MORE),
+          },
+        ]
+      : []),
+  ];
+
+  const fileResults: Result[] =
+    fileSearch && !filtered && enough && !settling
+      ? (files.data ?? []).map((file) => ({
+          id: `file-${file.conversationId}-${file.id}`,
+          label: file.title,
+          detail: file.conversationTitle,
+          media: <IconFile aria-hidden="true" className="search-menu-icon" />,
+          run: go(
+            () =>
+              void navigate({
+                to: "/channel/$channelId",
+                params: { channelId: file.conversationId },
+              }),
+          ),
+        }))
+      : [];
+
+  const direct = namesAPlace(
+    trimmed,
+    actions.map((action) => action.label),
+  );
+  const actionSection: Section = {
+    key: "actions",
+    heading: trimmed ? "Actions" : undefined,
+    results: actionResults,
+  };
+  const sections: Section[] = [
+    { key: "bots", heading: "Bots", results: botResults },
+    ...(direct ? [actionSection] : []),
+    {
+      key: "conversations",
+      heading: trimmed || filtered ? "Conversations" : "Recent",
+      results: conversationResults,
+    },
+    { key: "files", heading: "Files and artifacts", results: fileResults },
+    ...(direct ? [] : [actionSection]),
+  ].filter((section) => section.results.length > 0);
+  const results = sections.flatMap((section) => section.results);
+
+  const shown = Math.min(active, Math.max(0, results.length - 1));
+  const activeResult = results[shown];
+  // Back to the top whenever the words or the filters change, so Enter opens the best match.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: reset on the words and filters alone.
+  useEffect(() => setActive(0), [trimmed, filters]);
+  useEffect(() => {
+    if (!activeResult) return;
+    document
+      .getElementById(`${id}-${activeResult.id}`)
+      ?.scrollIntoView?.({ block: "nearest" });
+  }, [activeResult, id]);
+
+  const searchPending =
+    listsConversations &&
+    (settling || conversations.isPending || conversations.isFetching);
+  const searchFailed = listsConversations && !settling && conversations.isError;
+  const answered =
+    !settling &&
+    conversations.isSuccess &&
+    (!enough || filtered || bots.bots !== undefined);
+  const empty = results.length === 0 && answered && !searchFailed;
+  const emptyText = filtered
+    ? "No conversations match these filters."
+    : enough
+      ? "No matches. Try another word or change the filters."
+      : "Type at least two characters.";
+  const status = searchFailed
+    ? loadFailureText(conversations.error, "Couldn't search conversations.")
+    : searchPending && !conversationRows.length
+      ? "Searching conversations…"
+      : empty
+        ? emptyText
+        : `${results.length} ${results.length === 1 ? "result" : "results"}`;
+
+  const expand = (open: boolean) => {
+    setFacetsOpen(open);
+    queueMicrotask(() =>
+      (open ? botField.current : field.current)?.focus({ preventScroll: true }),
+    );
+  };
+  // Escape closes the filters first, then the menu.
+  useEffect(() => {
+    searchMenuEscape.current = () => {
+      if (!facetsOpen) return false;
+      expand(false);
+      return true;
+    };
+    return () => {
+      searchMenuEscape.current = null;
+    };
+  });
+  const change = (next: SearchFilters) => {
+    setFilters(next);
+    setLimit(FIRST_LIMIT);
+  };
+  const toggleTrait = (trait: SearchTrait, on: boolean) =>
+    change({
+      ...filters,
+      traits: on
+        ? SEARCH_TRAITS.filter(
+            (one) => one === trait || filters.traits.includes(one),
+          )
+        : filters.traits.filter((one) => one !== trait),
+    });
+  const traits = SEARCH_TRAITS.filter(
+    (trait) => trait !== "archived" || personalOrder,
+  );
+  const showLabel =
+    filtered && !conversations.hasNextPage && conversations.isSuccess
+      ? `Show ${found.length} ${found.length === 1 ? "conversation" : "conversations"}`
+      : "Show results";
+
+  const onKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
+    // An input method's Enter picks a character; it isn't this menu's.
+    if (event.nativeEvent.isComposing || event.keyCode === 229) return;
+    if (event.key === "ArrowDown") {
+      event.preventDefault();
+      setActive(results.length ? (shown + 1) % results.length : 0);
+    } else if (event.key === "ArrowUp") {
+      event.preventDefault();
+      setActive(
+        results.length ? (shown - 1 + results.length) % results.length : 0,
+      );
+    } else if (event.key === "Home" && results.length) {
+      event.preventDefault();
+      setActive(0);
+    } else if (event.key === "End" && results.length) {
+      event.preventDefault();
+      setActive(results.length - 1);
+    } else if (event.key === "Enter") {
+      event.preventDefault();
+      activeResult?.run();
+    }
+  };
+
+  const placeholder = tags.length
+    ? "Search conversations"
+    : narrow
+      ? "Search OpenBot"
+      : "Search Bots, subthreads and files";
+
+  return (
+    // No entrance and no backdrop fade: the menu is opened from the keyboard many times a day.
+    <DialogContent
+      className="search-menu"
+      data-search-menu=""
+      finalFocus={() => !navigated.current}
+      initialFocus={field}
+      overlayClassName="search-menu-backdrop bg-backdrop transition-none supports-backdrop-filter:backdrop-blur-none"
+      showCloseButton={false}
+    >
+      <DialogTitle className="sr-only">Search</DialogTitle>
+      <DialogDescription className="sr-only">
+        Find a Bot, a conversation or a file, or open a page. Conversations are
+        searched by their names and first and last messages.
+      </DialogDescription>
+      <div className="search-menu-lookup">
+        <SearchInput
+          aria-activedescendant={
+            activeResult ? `${id}-${activeResult.id}` : undefined
+          }
+          aria-autocomplete="list"
+          aria-controls={`${id}-list`}
+          aria-expanded="true"
+          aria-label="Search OpenBot"
+          autoComplete="off"
+          className="search-menu-field"
+          onChange={(event) => {
+            setText(event.target.value);
+            setLimit(FIRST_LIMIT);
+          }}
+          onKeyDown={onKeyDown}
+          placeholder={placeholder}
+          ref={field}
+          role="combobox"
+          spellCheck={false}
+          value={text}
+        >
+          <InputGroupAddon className="search-menu-glass">
+            <IconSearch aria-hidden="true" />
+          </InputGroupAddon>
+        </SearchInput>
+        {serves.listFilters ? (
+          <button
+            aria-controls={`${id}-facets`}
+            aria-expanded={facetsOpen}
+            aria-label="Filter conversations"
+            className="search-menu-button"
+            data-filtered={tags.length > 0 ? "" : undefined}
+            onClick={() => expand(!facetsOpen)}
+            title="Filter conversations"
+            type="button"
+          >
+            <ListIcon.filter aria-hidden="true" />
+          </button>
+        ) : null}
+        <button
+          aria-label="Close"
+          className="search-menu-button"
+          onClick={onClose}
+          title="Close"
+          type="button"
+        >
+          <ListIcon.close aria-hidden="true" />
+        </button>
+      </div>
+      {serves.listFilters ? (
+        // biome-ignore lint/a11y/useSemanticElements: a group of fieldsets, as the design names it.
+        <div
+          aria-label="Conversation filters"
+          className="search-menu-facets"
+          hidden={!facetsOpen}
+          id={`${id}-facets`}
+          role="group"
+        >
+          <div className="search-menu-scope">
+            <div className="search-menu-bot">
+              <select
+                aria-label="Conversations with a Bot"
+                onChange={(event) =>
+                  change({
+                    ...filters,
+                    botId: event.target.value || undefined,
+                  })
+                }
+                ref={botField}
+                value={filters.botId ?? ""}
+              >
+                <option value="">All Bots</option>
+                {myBots.map((bot) => (
+                  <option key={bot.id} value={bot.id}>
+                    {bot.name}
+                  </option>
+                ))}
+              </select>
+              <ListIcon.choose aria-hidden="true" />
+            </div>
+            {personalOrder ? (
+              <fieldset className="search-menu-leader">
+                <legend>Led by</legend>
+                {(
+                  [
+                    ["all", "All"],
+                    ["you", "You"],
+                    ["bot", "Bot"],
+                  ] as const
+                ).map(([value, label]) => (
+                  <Choice
+                    checked={filters.driver === value}
+                    key={value}
+                    label={label}
+                    name={`${id}-leader`}
+                    onChange={() =>
+                      change({ ...filters, driver: value as SearchDriver })
+                    }
+                    type="radio"
+                  />
+                ))}
+              </fieldset>
+            ) : null}
+          </div>
+          <fieldset className="search-menu-traits">
+            <legend className="sr-only">Show only</legend>
+            {traits.map((trait) => (
+              <Choice
+                checked={filters.traits.includes(trait)}
+                key={trait}
+                label={TRAIT_LABEL[trait]}
+                onChange={(on) => toggleTrait(trait, on)}
+                type="checkbox"
+              />
+            ))}
+          </fieldset>
+          <div className="search-menu-facet-actions">
+            <button
+              disabled={tags.length === 0}
+              onClick={() => {
+                change(NO_FILTERS);
+                botField.current?.focus({ preventScroll: true });
+              }}
+              type="button"
+            >
+              Reset
+            </button>
+            <button
+              className="search-menu-use"
+              onClick={() => expand(false)}
+              type="button"
+            >
+              {showLabel}
+            </button>
+          </div>
+        </div>
+      ) : null}
+      {!facetsOpen && tags.length > 0 ? (
+        // biome-ignore lint/a11y/useSemanticElements: the chips are buttons, grouped under one name.
+        <div aria-label="Filters" className="search-menu-applied" role="group">
+          {tags.map((tag) => (
+            <button
+              aria-label={`Remove filter, ${tag.text}`}
+              key={tag.key}
+              onClick={() => {
+                change(tag.without);
+                field.current?.focus({ preventScroll: true });
+              }}
+              type="button"
+            >
+              {tag.text}
+              <ListIcon.close aria-hidden="true" />
+            </button>
+          ))}
+        </div>
+      ) : null}
+      {/* Said once per change, never per row. */}
+      <p aria-live="polite" className="sr-only" role="status">
+        {status}
+      </p>
+      <div className="search-menu-matches">
+        <div aria-label="Results" id={`${id}-list`} role="listbox">
+          {sections.map((section) => (
+            // biome-ignore lint/a11y/useSemanticElements: a group of options inside a listbox, as ARIA spells it.
+            <div aria-label={section.heading} key={section.key} role="group">
+              {section.heading ? (
+                <div className="search-menu-subhead" role="presentation">
+                  {section.heading}
+                </div>
+              ) : null}
+              {section.results.map((result) => {
+                const isActive = result === activeResult;
+                return (
+                  // biome-ignore lint/a11y/useFocusableInteractive: focus stays in the box; the box names the active option.
+                  // biome-ignore lint/a11y/useKeyWithClickEvents: the box's arrows and Enter are the keyboard path.
+                  <div
+                    aria-selected={isActive}
+                    className="search-menu-row"
+                    data-row=""
+                    id={`${id}-${result.id}`}
+                    key={result.id}
+                    onClick={result.run}
+                    onMouseMove={() => {
+                      if (!isActive) setActive(results.indexOf(result));
+                    }}
+                    role="option"
+                  >
+                    {result.media}
+                    <span className="search-menu-words">
+                      <b>{result.label}</b>
+                      {result.detail ? <em>{result.detail}</em> : null}
+                    </span>
+                    {result.count ? (
+                      <em className="search-menu-count">{result.count}</em>
+                    ) : null}
+                  </div>
+                );
+              })}
+            </div>
+          ))}
+        </div>
+        <Notes
+          botsFailed={
+            !filtered && enough && bots.error && !bots.bots ? bots.error : null
+          }
+          botsMore={!filtered && enough && bots.hasMore}
+          botsLoadingMore={bots.loadingMore}
+          empty={empty ? emptyText : null}
+          failed={searchFailed ? conversations.error : null}
+          onMoreBots={bots.loadMore}
+          onRetry={() => void conversations.refetch()}
+          onRetryBots={bots.retry}
+          pending={searchPending && !conversationRows.length && !!trimmed}
+        />
+      </div>
+    </DialogContent>
+  );
+}
+
+/** A filter choice: the design's pill, a real radio or checkbox under it. */
+function Choice({
+  type,
+  name,
+  label,
+  checked,
+  onChange,
+}: {
+  type: "radio" | "checkbox";
+  name?: string;
+  label: string;
+  checked: boolean;
+  onChange: (on: boolean) => void;
+}) {
+  return (
+    <label className="search-menu-choice">
+      <input
+        checked={checked}
+        name={name}
+        onChange={(event) => onChange(event.target.checked)}
+        type={type}
+        value={label}
+      />
+      <span>{label}</span>
+    </label>
+  );
+}
+
+/** What the list says outside its rows: a failed search with Retry, more Bots, nothing found. */
+function Notes({
+  pending,
+  failed,
+  empty,
+  botsFailed,
+  botsMore,
+  botsLoadingMore,
+  onRetry,
+  onRetryBots,
+  onMoreBots,
+}: {
+  pending: boolean;
+  failed: unknown;
+  empty: string | null;
+  botsFailed: unknown;
+  botsMore: boolean;
+  botsLoadingMore: boolean;
+  onRetry: () => void;
+  onRetryBots: () => void;
+  onMoreBots: () => void;
+}) {
+  return (
+    <>
+      {botsFailed ? (
+        <div className="search-menu-note">
+          <p>{loadFailure(botsFailed, "Couldn't search your Bots.")}</p>
+          <button onClick={onRetryBots} type="button">
+            Retry
+          </button>
+        </div>
+      ) : botsMore ? (
+        <div className="search-menu-note">
+          <button disabled={botsLoadingMore} onClick={onMoreBots} type="button">
+            {botsLoadingMore ? "Loading…" : "More Bots"}
+          </button>
+        </div>
+      ) : null}
+      {failed ? (
+        <div className="search-menu-note">
+          <p>{loadFailure(failed, "Couldn't search conversations.")}</p>
+          <button onClick={onRetry} type="button">
+            Retry
+          </button>
+        </div>
+      ) : pending ? (
+        <p className="search-menu-empty">Searching conversations…</p>
+      ) : empty ? (
+        <p className="search-menu-empty">{empty}</p>
+      ) : null}
+    </>
+  );
+}

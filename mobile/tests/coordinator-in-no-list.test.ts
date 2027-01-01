@@ -169,7 +169,8 @@ const LISTS: {
   {
     list: "the Subthreads tab's title: whose subthreads",
     file: "app/(tabs)/(conversations)/index.tsx",
-    reads: /useListedBots\(/,
+    // Its chooser is a Bot picker: every picker's rule, which reads the one rule.
+    reads: /usePickableBots\(/,
     draw: bots,
   },
   {

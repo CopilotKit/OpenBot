@@ -87,6 +87,8 @@ export const ADDED: Record<string, Pair> = {
   "glass-light": { light: "#FFFFFFDE", dark: "#FFFFFF19" },
   /** Glass's fine edge. */
   "glass-edge": { light: "#2022370B", dark: "#FFFFFF08" },
+  /** New Bot's face: white at 96.4% in light, #1D1D1F at 96% in dark, over its blur (the design's `--mkFace`). */
+  "maker-face": { light: "#FFFFFFF6", dark: "#1D1D1FF5" },
   /** The message box's edge. */
   "draft-edge": { light: "#25273726", dark: "#FFFFFF19" },
   /** A floating tile's fill and rim. */
@@ -117,6 +119,16 @@ export const ADDED: Record<string, Pair> = {
   },
   /** A switch's thumb: the canvas, so in dark it is dark on the light track that is on. */
   "switch-thumb": { light: "#FFFFFF", dark: "#171719" },
+  /** A switch's track when it is off: the muted text colour at 64% over the canvas. */
+  "switch-off": {
+    light: "color-mix(in srgb, #56585D 64%, #FFFFFF)",
+    dark: "color-mix(in srgb, #B7B7BC 64%, #171719)",
+  },
+  /** The disc behind a person's initials (their own row on General): the focus colour at 18% over the canvas. */
+  initials: {
+    light: "color-mix(in srgb, #5E6AD2 18%, #FFFFFF)",
+    dark: "color-mix(in srgb, #9DA5F9 18%, #171719)",
+  },
   /** The fill behind a row's revealed swipe action (Pin, Archive): the text colour at 9% over the canvas. */
   sweep: {
     light: "color-mix(in srgb, #101116 9%, #FFFFFF)",

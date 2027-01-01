@@ -236,14 +236,16 @@ function PageContent({
         </>
       );
     case "sharing":
-      // The design's three choices; then today's page, for its link, its assignments and Bot Admin.
+      // The design's three choices, which with People and teams and Copy link publish and unpublish
+      // it; then what today's page has beyond them: Bot Admin's Shared with and Check access, its
+      // assignments and whose accounts its apps use. Not its Published and Publish sections.
       return (
         <>
           <SharingChoices bot={bot} open={open} />
           <ConversationSharing bot={bot} />
           <After>
             <Section>
-              <SharingSections agent={bot} />
+              <SharingSections agent={bot} withPublishing={false} />
             </Section>
           </After>
         </>

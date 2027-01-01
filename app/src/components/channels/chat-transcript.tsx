@@ -210,7 +210,7 @@ import {
   replyRemarkPluginsFor,
   SentFilesContext,
 } from "@/lib/markdown";
-import { dayStarts, messageTime, messageTimeInFull } from "@/lib/message-time";
+import { messageTime, messageTimeInFull } from "@/lib/message-time";
 import { EASE_OUT, ENTRANCE_SECONDS } from "@/lib/motion";
 import { TranscriptScrollerReport } from "@/lib/phone/conversation-reading";
 import { ownStepBody } from "@/lib/plugins/own-step-words";
@@ -276,10 +276,9 @@ import { LateRenderersContext, LateRenderersWatch } from "./late-renderers";
 import { mendedSends } from "./mended-sends";
 import {
   DayLabel,
-  OWN_TOOLS_SHOWN,
-  OwnMessageTools,
-  REPLY_TOOLS_SHOWN,
-  ReplyTools,
+  dayLabelsFor,
+  OwnToolsRow,
+  ReplyToolsRow,
   SENT_BUBBLE,
   useTapShowsTools,
 } from "./message-tools";
@@ -601,7 +600,6 @@ function NewerMessagesRow({ newer }: { newer: NewerMessages }) {
 const EMPTY_QUEUE: readonly QueuedMessage[] = [];
 const NO_REFUSALS: ReadonlyMap<string, string> = new Map();
 const NO_ARTIFACT_ASKS: ReadonlyMap<string, string> = new Map();
-const NO_DAY_LABELS: ReadonlyMap<string, string> = new Map();
 
 /**
  * The design's `#newUpdate`: a 44px target, transparent, with a 34px disc of the message box's glass
@@ -1997,7 +1995,7 @@ function ResponsibilityFiring({
 /**
  * Today's design: shown when the pointer is over the message, or the keyboard is in it. A screen
  * with no hover (a phone, a tablet) shows it always: there is no pointer to bring it out with. The
- * new design's tools show as its own do instead (`REPLY_TOOLS_SHOWN`, message-tools.tsx).
+ * new design's tools show as its own do instead (`ReplyToolsRow`, message-tools.tsx).
  */
 const ON_HOVER =
   "transition-opacity focus-within:opacity-100 motion-reduce:transition-none [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover/message:opacity-100";
@@ -2024,30 +2022,35 @@ function ReplyActions({
   /** When the reply was written (`useWrittenAt`), beside its Copy. */
   writtenAt?: Date;
 }) {
-  // The new design's reply tools (`message-tools.tsx`): Copy reply, Quote reply, More reply options.
+  /*
+   * The new design: the row every transcript draws under a reply (`ReplyToolsRow`, message-tools.tsx):
+   * Copy reply, Quote reply, More reply options, the newest reply's shown as the rest are.
+   */
   const redesign = useRedesign();
+  if (redesign)
+    return (
+      <ReplyToolsRow
+        copy={copy}
+        messageId={messageId}
+        settled={settled}
+        threadId={threadId}
+      >
+        {writtenAt ? <WrittenAt at={writtenAt} className="ms-2" /> : null}
+      </ReplyToolsRow>
+    );
   return (
     <div
       aria-hidden={settled ? undefined : true}
       className={cn(
-        redesign
-          ? "mt-2 -ms-[5px] flex items-center gap-px"
-          : "mt-3 flex items-center gap-2.5",
+        "mt-3 flex items-center gap-2.5",
         !settled && "invisible",
-        // The new design: the newest reply's too, and on a touch screen after a tap (message-tools.tsx).
-        redesign ? REPLY_TOOLS_SHOWN : !newestReply && ON_HOVER,
+        !newestReply && ON_HOVER,
       )}
       data-reply-actions=""
       inert={!settled}
     >
-      {redesign ? (
-        <ReplyTools copy={copy} messageId={messageId} threadId={threadId} />
-      ) : (
-        <ReplyToolbar messageId={messageId} text={copy} threadId={threadId} />
-      )}
-      {writtenAt ? (
-        <WrittenAt at={writtenAt} className={redesign ? "ms-2" : undefined} />
-      ) : null}
+      <ReplyToolbar messageId={messageId} text={copy} threadId={threadId} />
+      {writtenAt ? <WrittenAt at={writtenAt} /> : null}
     </div>
   );
 }
@@ -2323,22 +2326,24 @@ const TranscriptMessage = memo(function TranscriptMessage({
            * copying their own words is not counted as copying an answer.
            */}
           {isUser && said.trim() !== "" ? (
-            <div
-              // As wide as its button and pushed right: the SDK's toolbar fills what it is given.
-              className={cn(
-                "mt-1 ml-auto flex w-fit items-center",
-                redesign ? cn("-me-px gap-2", OWN_TOOLS_SHOWN) : "gap-2.5",
-                !redesign && ON_HOVER,
-              )}
-              data-slot="own-message-copy"
-            >
-              {writtenAt ? <WrittenAt at={writtenAt} /> : null}
-              {redesign ? (
-                <OwnMessageTools text={said} />
-              ) : (
+            redesign ? (
+              // The row every transcript draws beside the person's own message (message-tools.tsx).
+              <OwnToolsRow text={said}>
+                {writtenAt ? <WrittenAt at={writtenAt} /> : null}
+              </OwnToolsRow>
+            ) : (
+              <div
+                // As wide as its button and pushed right: the SDK's toolbar fills what it is given.
+                className={cn(
+                  "mt-1 ml-auto flex w-fit items-center gap-2.5",
+                  ON_HOVER,
+                )}
+                data-slot="own-message-copy"
+              >
+                {writtenAt ? <WrittenAt at={writtenAt} /> : null}
                 <ReplyToolbar messageId={messageId} text={said} />
-              )}
-            </div>
+              </div>
+            )
           ) : null}
           {/*
            * The Bot chat page's own toolbar, under a finished reply: Copy, as it has there, and as
@@ -4931,18 +4936,17 @@ export function ChatTranscript({
    * on each day (`dayStarts`), as the design's `.dayLabel` and Slack draw them. Counted over every
    * message drawn as a row of its own, older pages included, so a day starts where it truly starts.
    */
-  const dayLabels = redesign
-    ? dayStarts(
-        items.flatMap((item) =>
-          item.kind === "text" &&
-          !taskWork.folds.inside.has(item.id) &&
-          !taskWork.folds.at.has(item.id) &&
-          !inSubtaskList.has(item.id)
-            ? [{ id: item.id, createdAt: item.createdAt }]
-            : [],
-        ),
-      )
-    : NO_DAY_LABELS;
+  const dayLabels = dayLabelsFor(
+    items.flatMap((item) =>
+      item.kind === "text" &&
+      !taskWork.folds.inside.has(item.id) &&
+      !taskWork.folds.at.has(item.id) &&
+      !inSubtaskList.has(item.id)
+        ? [{ id: item.id, createdAt: item.createdAt }]
+        : [],
+    ),
+    redesign,
+  );
   const firstDay = dayLabels.keys().next().value;
   const renderRow = (item: TranscriptItem, index: number) => {
     const work = taskWork.folds.at.get(item.id);

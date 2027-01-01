@@ -136,6 +136,14 @@ import { Composer, type ComposerDraft, toAgentOptions } from "./composer";
 import { ConnectAppCard } from "./connect-app-card";
 import { ComposerColumn, transcriptColumn } from "./conversation-columns";
 import { PictureFileCard } from "./generated-image-card";
+import {
+  answered,
+  DayLabel,
+  dayLabelsFor,
+  OwnToolsRow,
+  ReplyToolsRow,
+  useTapShowsTools,
+} from "./message-tools";
 import { firstUnreadLine, openOnRow, rowIn } from "./opening-place";
 import { SentFileCard } from "./sent-file-card";
 import { TeamBotConsentCard } from "./team-bot-consent";
@@ -390,6 +398,34 @@ export function GroupChat({
       (sending.agentIds !== undefined && sending.agentIds.length > 0));
   // Membership lines, back-to-back ones by the same person merged into one, as Slack merges joins.
   const membership = membershipRuns(messages);
+  /*
+   * THE MESSAGE TOOLS AND DAY LABELS EVERY TRANSCRIPT DRAWS, in the new design (message-tools.tsx):
+   * the day over the first line written on it, counted over the lines drawn; Copy and Quote reply
+   * under a Bot's finished answer; Copy your message beside the reader's own. Quote reply only while
+   * the reader has a box to write in, so never for a read-only member or a locked box.
+   */
+  const dayLabels = dayLabelsFor(
+    messages.filter(
+      (message) => !message.event || (shared && membership.has(message.id)),
+    ),
+    redesign,
+  );
+  // Only the conversation's very first line is the one the label opens it with.
+  const firstLine =
+    (group.data?.olderCursor ?? null) === null ? messages[0]?.id : undefined;
+  const dayLabel = (id: string) => {
+    const label = dayLabels.get(id);
+    return label ? <DayLabel first={id === firstLine} label={label} /> : null;
+  };
+  const replyTools = (message: GroupMessage) =>
+    redesign && message.agentId && answered(message) ? (
+      <ReplyToolsRow
+        copy={message.text}
+        messageId={message.id}
+        // A line of a group is no thread's message: nothing to count a copy or report against.
+        threadId={undefined}
+      />
+    ) : undefined;
   /** Who sent a person's line, as the reader sees them named. */
   // A deleted account's line stays with no sender; anyone else is named whether still in it or not
   // (shared/conversation-names.ts, which OpenBot Mobile reads too).
@@ -534,6 +570,8 @@ export function GroupChat({
    * down each time a Bot spoke; `atBottom` is where the reader was at their last scroll.
    */
   const viewportRef = useRef<HTMLDivElement | null>(null);
+  // The new design, on a touch screen: a tap on a line shows its tools, as in every transcript.
+  useTapShowsTools(viewportRef, redesign);
   const atBottom = useRef(true);
   // Once per mount, which is once per channel: the route keys `GroupChat` on its channel id.
   const landed = useRef(false);
@@ -847,14 +885,20 @@ export function GroupChat({
                        */
                       message.ownerUserId === me?.id ? (
                         <MessageScrollerItem
+                          // The line is the hover and tap that bring out its Copy (message-tools.tsx).
+                          className="group/message"
                           key={message.id}
                           messageId={message.id}
                         >
+                          {dayLabel(message.id)}
                           <SentMessage
                             files={message.files}
                             mentionable={chipsFor}
                             text={message.text}
                           />
+                          {message.text.trim() ? (
+                            <OwnToolsRow text={message.text} />
+                          ) : null}
                         </MessageScrollerItem>
                       ) : (
                         <MessageScrollerItem
@@ -865,6 +909,7 @@ export function GroupChat({
                           key={message.id}
                           messageId={message.id}
                         >
+                          {dayLabel(message.id)}
                           <PersonMessage
                             files={message.files}
                             labelled={speakerLabels.has(message.id)}
@@ -880,6 +925,7 @@ export function GroupChat({
                           key={message.id}
                           messageId={message.id}
                         >
+                          {dayLabel(message.id)}
                           <MembershipLine
                             line={membershipSaid(
                               membership.get(message.id) ?? [],
@@ -898,9 +944,11 @@ export function GroupChat({
                         key={message.id}
                         messageId={message.id}
                       >
+                        {dayLabel(message.id)}
                         {shared && message.agentId ? (
                           <SharedBotLine
                             message={message}
+                            tools={replyTools(message)}
                             name={
                               names.get(message.agentId) ?? BOT_NO_LONGER_HERE
                             }
@@ -933,6 +981,15 @@ export function GroupChat({
                         ) : (
                           <GroupLine
                             message={message}
+                            tools={
+                              message.agentId ? (
+                                replyTools(message)
+                              ) : redesign &&
+                                message.ownerUserId === me?.id &&
+                                message.text.trim() ? (
+                                <OwnToolsRow text={message.text} />
+                              ) : undefined
+                            }
                             name={
                               message.agentId
                                 ? (names.get(message.agentId) ??
@@ -1353,12 +1410,15 @@ function SharedBotLine({
   stopping,
   onDecide,
   deciding,
+  tools,
 }: {
   message: GroupMessage;
   name: string;
   askedBy: string;
   stoppedBy?: string;
   mine: boolean;
+  /** Under its answer, once it is finished: the tools every transcript draws (message-tools.tsx). */
+  tools?: ReactNode;
   /** Its run as it streams, while it is followed live (useSharedTurnStreams). */
   live?: RunReply;
   onStop: () => void;
@@ -1480,6 +1540,7 @@ function SharedBotLine({
             ) : null}
           </>
         )}
+        {tools}
       </MessageContent>
     </MessageRow>
   );
@@ -1689,11 +1750,14 @@ function GroupLine({
   answeredBy,
   mine,
   mentionable,
+  tools,
 }: {
   message: GroupMessage;
   name: string;
   answeredBy?: string;
   mine: boolean;
+  /** Under the line: the tools every transcript draws (message-tools.tsx), where it has them. */
+  tools?: ReactNode;
   /** In the new design, whom the words can mention: each mention drawn as the design's chip. */
   mentionable: readonly Mentionable[];
 }) {
@@ -1730,6 +1794,7 @@ function GroupLine({
               </span>
             </BubbleContent>
           </Bubble>
+          {tools}
         </MessageContent>
       </MessageRow>
     );
@@ -1857,6 +1922,7 @@ function GroupLine({
             )}
           </>
         )}
+        {tools}
       </MessageContent>
     </MessageRow>
   );

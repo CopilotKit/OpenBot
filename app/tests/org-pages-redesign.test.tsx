@@ -535,6 +535,54 @@ test("Usage: a member reads only their own runs, and never asks for everybody's"
   expect(runUsageReads).toEqual(["me"]);
 });
 
+/*
+ * A BOT'S COLOUR IS ONLY ITS SAVED FINISH, or its own seed's where it saved none: a Bot the list
+ * doesn't hold (deleted since, or not the reader's to see) is the neutral orb, never a colour made
+ * from its id, which is a colour the Bot doesn't have.
+ */
+test("Usage: each Bot's row is drawn in its own finish, and a Bot nobody here knows is the neutral orb", async () => {
+  runUsageAnswer = (_person, days) => {
+    const counts = runCounts(days, 5);
+    return Response.json({
+      ...counts,
+      byBot: [
+        { botId: "b1", name: "Research", runs: 3 },
+        { botId: "b-gone", name: "Night Watch", runs: 2 },
+      ],
+    });
+  };
+  seed();
+  queryClient.setQueryDefaults(
+    agentListQueryOptions(false, "organization").queryKey,
+    { staleTime: Number.POSITIVE_INFINITY },
+  );
+  queryClient.setQueryData(
+    agentListQueryOptions(false, "organization").queryKey,
+    [
+      { id: "b1", name: "Research", avatarSeed: "research", finish: "ruby" },
+    ] as never,
+  );
+  open(<RunUsagePage />);
+  await waitFor(() => expect(total()).toBe("5 runs"));
+  const orbOf = (botId: string) =>
+    document.querySelector(`[data-usage-group="${botId}"] .bot-orb`);
+  await waitFor(() =>
+    expect(orbOf("b1")?.getAttribute("data-palette")).toBe("ruby"),
+  );
+  expect(
+    document
+      .querySelector('[data-usage-group="b1"]')
+      ?.getAttribute("data-finish"),
+  ).toBe("ruby");
+  // Neutral: no palette, and no finish on the row for its bar to wear.
+  expect(orbOf("b-gone")?.getAttribute("data-palette")).toBe("none");
+  expect(
+    document
+      .querySelector('[data-usage-group="b-gone"]')
+      ?.hasAttribute("data-finish"),
+  ).toBe(false);
+});
+
 test("Usage: with the switch on, a member reads the whole organization's runs", async () => {
   role = "member";
   runUsageAnswer = serverFor(120, 7);
