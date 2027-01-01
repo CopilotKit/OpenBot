@@ -676,6 +676,10 @@
       "partOf": "organization",
       "why": "One member's page in the new design, opened from their row on the Organization page: their role, and removing them, the jobs there."
     },
+    "_authed/settings/organizations.tsx": {
+      "partOf": "organization",
+      "why": "Switch organization in the new design, opened from the end of General's list on a phone: the person's organizations, the current one ticked, where the switch organization job is done."
+    },
     "_authed/settings/passwords.tsx": {
       "oldAddress": true
     },
