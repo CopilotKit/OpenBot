@@ -102,7 +102,10 @@ import { InboxGallery } from "../src/inbox/inbox-gallery";
 import { MainChatGallery } from "../src/main-chat/gallery";
 import { NotificationsGallery } from "../src/notification-gallery";
 import { FINISH_SAMPLES } from "../src/orb-samples";
-import { BotsTabGallery } from "../src/personal-order/bots-gallery";
+import {
+  BotsTabGallery,
+  HiddenBotsGallery,
+} from "../src/personal-order/bots-gallery";
 import { REDESIGN_OFF, type RedesignOffer } from "../src/redesign";
 import { PHONE_PROVIDERS, startingForm } from "../src/setup";
 // The new design's shared conversation (M7).
@@ -647,6 +650,14 @@ export default function Gallery() {
         </Part>
         <Part only={params.only} title="Bots tab (new design)" redesign>
           <BotsTabGallery />
+        </Part>
+        <Part
+          only={params.only}
+          title="Hidden Bots, at the foot of the Bots tab"
+        >
+          <RedesignPreview offer={NEW_DESIGN}>
+            <HiddenBotsGallery />
+          </RedesignPreview>
         </Part>
         <Part only={params.only} title="Subthreads, in the new design" redesign>
           <SubthreadsGallery />
