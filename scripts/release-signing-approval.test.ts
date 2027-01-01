@@ -117,7 +117,10 @@ test("the native Desktop is signed only after the pinned guest passed against th
   expect(guest.uses).toBe("$/.github/workflows/release-guest-test.yml");
   expect(guest.if).toBe("inputs.native == true");
   expect(needs(guest)).toEqual(["native-ref"]);
-  expect(guest.with).toEqual({ version: expression("inputs.version") });
+  expect(guest.with).toEqual({
+    version: expression("inputs.version"),
+    images: expression("inputs.images"),
+  });
   expect(guest.permissions).toEqual({ contents: "read" });
   for (const id of ["mac-native", "windows-native"]) {
     expect(oneLine(signing.jobs[id]?.if), id).toContain(
@@ -167,10 +170,9 @@ test("the signing run signs the release PR's branch, and attaches nothing", () =
   }
 });
 
-// The native Self-Contained Desktop is signed in a run of its own, on the published release's tag:
-// it compiles in that release's container-images.json, which does not exist at the cut. A run at
-// the cut signs nothing native and a native run signs nothing stock, so a native failure never
-// holds back the stock installers (release-signed-at-cut.ts takes the cut run's artifacts).
+// The native Self-Contained Desktop is signed in a run of its own, on the draft release's tag: it
+// compiles in that release's container-images.json, which does not exist at the cut. A run at the
+// cut signs nothing native and a native run signs nothing stock.
 test("the native Desktop is signed only from the release's tag, in a run that signs nothing stock", () => {
   const signing = workflow("release-signing.yml");
   const inputs = signing.on.workflow_dispatch?.inputs ?? {};
@@ -195,6 +197,7 @@ test("the native Desktop is signed only from the release's tag, in a run that si
       "signing-mode": mode,
       native: true,
       "release-tag": expression("inputs.version"),
+      images: expression("inputs.images"),
     });
     const condition = oneLine(job.if);
     expect(condition).toContain("inputs.native == true");
@@ -221,6 +224,75 @@ test("the native Desktop is signed only from the release's tag, in a run that si
   ).strategy?.matrix;
   expect(matrix?.exclude).toContain("inputs.native == true");
   expect(matrix?.exclude).toContain('"target":"darwin-x86_64"');
+});
+
+// A draft is hidden from the read-only tokens of the guest test and the signing jobs, and stays so:
+// they are handed its image list, and each checks it before it uses it.
+test("the guest test and both native builds use the draft's image list only once it is checked", () => {
+  const check = "bun scripts/release-images-input.ts";
+  for (const [file, id, use] of [
+    ["desktop-macos-signing.yml", "sign", "Build, sign and notarize"],
+    ["desktop-signing.yml", "sign", "Build and sign"],
+  ] as const) {
+    const called = workflow(file);
+    const job = called.jobs[id] as Job;
+    const steps = job.steps ?? [];
+    const checked = steps.findIndex((step) => step.run?.startsWith(check));
+    const build = steps.findIndex((step) => step.name === use);
+    expect(checked, file).toBeGreaterThan(-1);
+    expect(build, file).toBeGreaterThan(checked);
+    expect(steps[checked]?.id, file).toBe("images");
+    expect(steps[checked]?.if, file).toBe(
+      "steps.native.outputs.release == 'true'",
+    );
+    expect(steps[checked]?.run, file).toBe(
+      `${check} "$RELEASE_TAG" "$GITHUB_SHA" "$RUNNER_TEMP/release-images"`,
+    );
+    expect(steps[checked]?.env?.RELEASE_IMAGES, file).toBe(
+      expression("inputs.images"),
+    );
+    expect(steps[build]?.env?.OPENBOT_RELEASE_IMAGES, file).toBe(
+      expression("steps.images.outputs.file"),
+    );
+    expect(called.on.workflow_call?.inputs?.images?.type, file).toBe("string");
+    expect(job.permissions?.contents, file).toBe("read");
+  }
+  const guest = workflow("release-guest-test.yml").jobs.test as Job;
+  const images = guest.steps?.find(
+    (step) => step.name === "The server's images",
+  );
+  expect(images?.env?.RELEASE_IMAGES).toBe(expression("inputs.images"));
+  expect(images?.run).toContain(
+    `${check} "$VERSION" "$GITHUB_SHA" "$RUNNER_TEMP"`,
+  );
+  expect(guest.permissions).toEqual({ contents: "read" });
+});
+
+// All or nothing: one job attaches both native builds, and only when both were signed. It asks for
+// no approval of its own, starts nothing, and publishes nothing.
+test("both native builds are attached by one job, or neither is", () => {
+  const job = workflow("release-signing.yml").jobs["attach-native"] as Job;
+  expect(needs(job)).toEqual(["mac-native", "windows-native"]);
+  expect(oneLine(job.if)).toBe(
+    "inputs.native == true && needs.mac-native.result == 'success' && needs.windows-native.result == 'success'",
+  );
+  expect(environment(job)).toBeUndefined();
+  expect(job.permissions).toEqual({ contents: "write", actions: "read" });
+  expect(job.concurrency).toEqual({
+    group: `release-attach-${expression("inputs.version")}`,
+    "cancel-in-progress": false,
+  });
+  const steps = job.steps ?? [];
+  expect(steps[0]?.uses).toBe("$/.github/actions/main-green");
+  for (const script of [
+    "desktop/scripts/publish-signed-windows.sh",
+    "desktop/scripts/publish-signed-mac.sh",
+  ])
+    expect(
+      steps.filter((step) => step.run === script),
+      script,
+    ).toHaveLength(1);
+  expect(JSON.stringify(job)).not.toContain("MAKE_LATEST");
 });
 
 test("nothing signed is attached before its regressions passed", () => {
@@ -289,6 +361,18 @@ test("the publish attaches what was signed at the cut, and signs from the tag on
   const cut = steps.find((step) => step.id === "cut");
   expect(cut?.run).toBe(
     'bun scripts/release-signed-at-cut.ts "$VERSION" "$GITHUB_SHA"',
+  );
+  // The native builds, for a release that carries them, started with the draft's own image list.
+  // The regular builds are attached either way (publish-signed-*.sh puts each where it belongs).
+  expect(steps.find((step) => step.id === "app")?.run).toContain(
+    'bash scripts/release-app.sh "$VERSION"',
+  );
+  const native = steps.find(
+    (step) => step.name === "Start signing the native builds",
+  );
+  expect(native?.if).toBe("steps.app.outputs.app == 'native'");
+  expect(oneLine(native?.run)).toContain(
+    'workflow run release-signing.yml -R "$GITHUB_REPOSITORY" --ref "$VERSION" -f version="$VERSION" -f native=true -f images="$(base64 < "$RUNNER_TEMP/container-images.json"',
   );
   for (const [name, workflowFile] of [
     ["Start signing the Mac build", "desktop-macos-signing.yml"],

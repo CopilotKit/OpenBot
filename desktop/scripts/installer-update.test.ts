@@ -585,3 +585,73 @@ test("after Finish the installer stays on screen until OpenBot's window is up", 
   // A silent install has no page to keep.
   expect(stay[0]).toBe("${IfNot} ${Silent}");
 });
+
+/**
+ * NSIS's `File` empties the file it writes over, then fills it. On a Windows PC openbot-desktop.exe
+ * was 0 bytes for part of an update, so an installer stopped there left no OpenBot that opens. The
+ * new program is written and flushed under another name in the same folder, and one replacing move
+ * puts it in place after every other program file: until then the old program is whole, and an
+ * OpenBot that is still the old version offers the update again.
+ */
+test("an interrupted update leaves the old program whole or the new one", () => {
+  const macro = (name: string) =>
+    code(between(hooks(), `!macro ${name}\n`, "!macroend"));
+  const install = code(
+    between(template(), "Section Install", "SectionEnd").replace(
+      /!if 0\n[^!]*!endif/g,
+      "",
+    ),
+  );
+  // The program's own name is never written over.
+  expect(
+    install.filter(
+      (line) => line.startsWith("File ") && line.includes("MAINBINARYSRCPATH"),
+    ),
+  ).toEqual([]);
+
+  // Written first, so a full disk stops the update before any other file changes.
+  const written = install.indexOf("!insertmacro OPENBOT_WRITE_NEW_PROGRAM");
+  const placed = install.indexOf("!insertmacro OPENBOT_PLACE_NEW_PROGRAM");
+  const files = install.flatMap((line, at) =>
+    line.startsWith("File ") ? [at] : [],
+  );
+  expect(written).toBeGreaterThan(-1);
+  expect(written).toBeLessThan(Math.min(...files));
+  expect(placed).toBeGreaterThan(Math.max(...files));
+
+  expect(hooks()).toContain(
+    '!define OPENBOT_NEW_PROGRAM "$INSTDIR\\${MAINBINARYNAME}.exe.new"',
+  );
+  // What an interrupted run left goes first, and the new file is on the disk before it is used.
+  const write = macro("OPENBOT_WRITE_NEW_PROGRAM");
+  const steps = [
+    'Delete "${OPENBOT_NEW_PROGRAM}"',
+    "ClearErrors",
+    'File "/oname=${OPENBOT_NEW_PROGRAM}" "${MAINBINARYSRCPATH}"',
+    "System::Call 'kernel32::FlushFileBuffers(p $OpenBotNewProgram) i.s'",
+    "${If} ${Errors}",
+    "!insertmacro OPENBOT_PROGRAM_NOT_PLACED",
+  ].map((line) => write.indexOf(line));
+  expect(steps).not.toContain(-1);
+  expect(steps).toEqual([...steps].sort((a, b) => a - b));
+
+  // MOVEFILE_REPLACE_EXISTING (1) and MOVEFILE_WRITE_THROUGH (8), and an OpenBot opened again
+  // while the files were copied is closed first: Windows won't replace a running program.
+  const place = macro("OPENBOT_PLACE_NEW_PROGRAM");
+  const closed = place.indexOf(
+    '!insertmacro CheckIfAppIsRunning "${MAINBINARYNAME}.exe" "${PRODUCTNAME}"',
+  );
+  const moved = place.indexOf(
+    `System::Call 'kernel32::MoveFileExW(w "\${OPENBOT_NEW_PROGRAM}", w "$INSTDIR\\\${MAINBINARYNAME}.exe", i 9) i.s'`,
+  );
+  expect(closed).toBeGreaterThan(-1);
+  expect(moved).toBeGreaterThan(closed);
+  expect(
+    place.indexOf("!insertmacro OPENBOT_PROGRAM_NOT_PLACED"),
+  ).toBeGreaterThan(moved);
+
+  // A failure says so and stops the install, with nothing of it left.
+  const failed = macro("OPENBOT_PROGRAM_NOT_PLACED");
+  expect(failed).toContain('Delete "${OPENBOT_NEW_PROGRAM}"');
+  expect(failed.at(-1)).toMatch(/^Abort "/);
+});

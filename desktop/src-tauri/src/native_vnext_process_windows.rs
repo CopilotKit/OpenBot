@@ -55,6 +55,7 @@ use windows::Win32::System::JobObjects::{
     TerminateJobObject, JOBOBJECT_BASIC_ACCOUNTING_INFORMATION,
     JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
 };
+use windows::Win32::System::ProcessStatus::EnumProcesses;
 use windows::Win32::System::Threading::{
     CreateProcessAsUserW, CreateProcessW, DeleteProcThreadAttributeList, GetCurrentProcess,
     GetExitCodeProcess, GetProcessId, InitializeProcThreadAttributeList, OpenProcess,
@@ -1052,6 +1053,49 @@ pub fn take_over_children(_root: &Path) -> Result<(), Vec<String>> {
 /// (`take_over_children`). The Mac ends what its record lists.
 pub fn end_leftover_children(_root: &Path) -> Result<(), Vec<String>> {
     Ok(())
+}
+
+/**
+Ok when no process runs a program from `parts`, where this app's children run from. Err names each
+that does, or says that it can't be told. A process this user may not ask about is never one of
+them. `_root`: where the Mac keeps its record of them.
+*/
+pub fn children_left(_root: &Path, parts: &Path) -> Result<(), Vec<String>> {
+    let parts = match parts.canonicalize() {
+        Ok(parts) => parts,
+        // Nothing was ever downloaded to run.
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(()),
+        Err(error) => return Err(vec![format!("{}: {error}", parts.display())]),
+    };
+    let spelled = crate::paths::plain(parts.clone());
+    let mut pids = vec![0u32; 1024];
+    let listed = loop {
+        let size = (pids.len() * size_of::<u32>()) as u32;
+        let mut written = 0u32;
+        unsafe { EnumProcesses(pids.as_mut_ptr(), size, &mut written) }
+            .map_err(|error| vec![format!("the processes running can't be listed: {error}")])?;
+        // A full list may be a cut one.
+        if written < size {
+            break written as usize / size_of::<u32>();
+        }
+        pids.resize(pids.len() * 2, 0);
+    };
+    let left: Vec<String> = pids[..listed]
+        .iter()
+        .filter_map(|pid| {
+            let image = process_image(*pid).ok()?;
+            let ours = image.starts_with(&spelled)
+                || image
+                    .canonicalize()
+                    .is_ok_and(|image| image.starts_with(&parts));
+            ours.then(|| format!("{} ({pid}) runs", image.display()))
+        })
+        .collect();
+    if left.is_empty() {
+        Ok(())
+    } else {
+        Err(left)
+    }
 }
 
 /// The full path of the program `pid` runs, when this user may ask.

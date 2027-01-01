@@ -379,8 +379,9 @@ or a release signed again by hand.
 
 `releases/latest`, the download links under it and the update feed all follow the release marked
 Latest. A stable release is created as a **draft**, not Latest, and stays a draft until the moment
-it becomes Latest (or its staged rollout starts, below): once both signing runs have attached their signed installers and listed them in
-`latest.json`: Desktop macOS signing its `.dmg` files and both Mac archives, and Desktop Windows
+it becomes Latest (or its staged rollout starts, below). One that carries the native app is published
+by a person, after a test ([The native app](#the-native-app)). Any other is published once both
+signing runs have attached their signed installers and listed them in `latest.json`: Desktop macOS signing its `.dmg` files and both Mac archives, and Desktop Windows
 signing its `-setup.exe`, each under its fixed download name too. Whichever finishes second
 publishes it and marks it Latest in one edit (`gh release edit <tag> --draft=false --latest`, in
 [`scripts/release-make-latest.sh`](../scripts/release-make-latest.sh)), then reads Latest back and
@@ -493,8 +494,9 @@ which runs the same step. The branch is read when the release would become Lates
 variable, which a run sees as it was when it was dispatched: on 11 December 2026 v1.2.17 was added
 to the variable while its signing ran, and still became Latest.
 
-If either signing run is never approved, or fails, the release stays a draft and not Latest. Sign it
-again from its tag with `make-latest` set, or publish it and mark it Latest by hand:
+If either signing run is never approved, or fails, the release stays a draft and not Latest. A
+release with the native app is signed again and published as in [The native app](#the-native-app).
+Any other: sign it again from its tag with `make-latest` set, or publish it and mark it Latest by hand:
 `gh release edit <tag> -R CopilotKit/OpenBot --draft=false --latest` (on its release page, **Set as
 the latest release** and **Publish release**, together).
 
@@ -510,6 +512,78 @@ match. That key pair is the Tauri updater key. It is not the Developer ID certif
 not the Windows Key Vault certificate. Losing the private key means installed apps can never update
 again, so keep it in 1Password as well as in the environment.
 
+### The native app
+
+A stable release carries the native Self-Contained app for Apple silicon and Windows x64, and the
+regular app for Intel Macs: one version, one `latest.json`, the same download names and links. So
+the normal update takes an Apple silicon or Windows OpenBot to the native app, and an Intel Mac to
+the next regular one. [`desktop/release-app.json`](../desktop/release-app.json) decides it, in the
+release's own commit ([`scripts/release-app.sh`](../scripts/release-app.sh)). A candidate or beta
+carries the regular app.
+
+The release also carries the regular app for these two, for an installed native app to go back to:
+`OpenBot-regular-darwin-aarch64.app.tar.gz` and `OpenBot-regular_<version>_x64-setup.exe`, each with
+its `.sig`, and `regular.json`, a feed like `latest.json` that names them and the one Intel archive.
+The app reads it at `https://downloads.copilotkit.ai/latest/regular.json`, then on GitHub's Latest
+release. For a release without one, whose normal app is the regular one, Downloads sync serves its
+`latest.json` there too, so the address never names an older release. No download link and no
+`latest.json` names these builds, and the release is not complete without them.
+
+**Before the first release with the native app**, update the CloudFront Function
+`openbot-downloads-rollout` from [`scripts/downloads-rollout.js`](../scripts/downloads-rollout.js) and
+publish it. The older one does not send `regular.json` to a [staged rollout](#staged-rollout).
+
+1. **At the cut** Release signing signs the regular builds, as above.
+2. **Publish release** builds the images and creates the draft. `signed installers` starts
+   [Release signing](../.github/workflows/release-signing.yml) on the tag with `native`, and attaches
+   the Intel files, and the other regular builds for `regular.json`. A native build compiles in the release's `container-images.json`, which names the
+   image digests and the release commit, so it cannot be signed earlier.
+3. **The guest test** runs the pinned guest against this release's server. When it passed, the native
+   Mac and Windows builds ask for their approvals together: the second review of the release, in the
+   same environments.
+4. **`attach native`** puts both on the draft, or neither. It refuses a build whose compiled-in image
+   list is not the draft's own, byte for byte
+   ([`scripts/release-native-build.sh`](../scripts/release-native-build.sh)). If the guest test,
+   signing or this fails, the release stays a draft and nobody is offered anything. A regular build
+   never stands in for a native one.
+5. **Test the draft.** No workflow publishes a release with the native app. Save the sums, download
+   the files and check them, then install and update on real machines:
+
+   ```sh
+   export GITHUB_REPOSITORY=CopilotKit/OpenBot
+   scripts/release-sums.sh v1.5.0 > v1.5.0.sums
+   gh release download v1.5.0 -R CopilotKit/OpenBot -D v1.5.0
+   (cd v1.5.0 && shasum -a 256 -c ../v1.5.0.sums)
+   ```
+
+   Test the in-app update too, before publishing, on a test machine that is pointed at the draft's
+   files.
+6. **Publish the tested files.** From the release's tag, with the sums you saved:
+
+   ```sh
+   RELEASE_TAG=v1.5.0 MAKE_LATEST=true RELEASE_SUMS=v1.5.0.sums scripts/release-make-latest.sh
+   ```
+
+   It publishes only while every file on the draft is still the one in the sums, and builds and
+   uploads nothing. Add `HOLD_LATEST=v1.5.0` to start a [staged rollout](#staged-rollout) instead.
+
+To sign the native builds again, run Release signing on the tag, while the release is a draft:
+
+```sh
+gh release download v1.5.0 -R CopilotKit/OpenBot -p container-images.json
+gh workflow run release-signing.yml -R CopilotKit/OpenBot --ref v1.5.0 -f version=v1.5.0 \
+  -f native=true -f images="$(base64 < container-images.json | tr -d '\n')"
+```
+
+**To ship the regular app to everybody again**, set `appleSiliconAndWindows` to `regular` in
+`desktop/release-app.json` in a pull request and cut the next version. It is signed at the cut and
+published like any release without the native app. An installed native app takes it as an update,
+because every updater file is signed with its version. A draft that carries the native app can stay where
+it is: a newer release does not touch it. While a rollout is running, put its percent to `0` first.
+
+Native part publish's separate Desktop feed (part `desktop`) is no longer how the native app
+reaches people.
+
 ### Windows updates
 
 On Windows the updater installs the NSIS installer itself, so the file a person downloads and the
@@ -519,8 +593,10 @@ of [Desktop Windows signing](windows-signing.md#updates). The updater key lives 
 `macos-signing` environment, so that job runs there. It needs no other job, so its
 `macos-signing` approval is asked for at the start of the run, beside the `windows-signing` one for
 the build, and one review approves both; approved, it waits for the build
-([`scripts/wait-for-job.sh`](../scripts/wait-for-job.sh)). The job signs with `tauri signer sign`, the same signing `tauri build` does for the Mac
-archives, checks the signature against `plugins.updater.pubkey` with minisign, and the attach job
+([`scripts/wait-for-job.sh`](../scripts/wait-for-job.sh)). The job signs
+with minisign and the release's version under the signature, as the Mac archives are signed
+([`desktop/scripts/sign-update-archive.sh`](../desktop/scripts/sign-update-archive.sh)), checks the
+signature against `plugins.updater.pubkey`, and the attach job
 uploads `OpenBot_<version>_x64-setup.exe.sig` and lists the installer in `latest.json`.
 
 The Windows app installs per user, so the update needs no administrator prompt. It runs the
@@ -862,6 +938,7 @@ signed installers:
 | Mac, Intel | `https://downloads.copilotkit.ai/latest/OpenBot-mac-x64.dmg` |
 | Windows, x64 | `https://downloads.copilotkit.ai/latest/OpenBot-windows-x64-setup.exe` |
 | Update feed | `https://downloads.copilotkit.ai/latest/latest.json` |
+| The regular app, for an installed native one ([The native app](#the-native-app)) | `https://downloads.copilotkit.ai/latest/regular.json` |
 
 Each stable release's installers also stay under their versioned names, for example
 `https://downloads.copilotkit.ai/releases/v0.3.0/OpenBot_0.3.0_aarch64.dmg`. Those never change, so
@@ -1097,7 +1174,8 @@ It has three parts:
   dispatched, so a tag added later is not seen. A rollout is only ever started on purpose, never by
   a hold: the branch `release-hold-latest/<tag>` holds a release for a check and starts nothing
   ([Hold for a check](#which-release-is-latest)), and while it exists it wins over the variable.
-- **Start a rollout by hand.** For a release whose signing already started, or one held for a
+- **Start a rollout by hand.** A release with the native app starts its rollout as it is published
+  ([The native app](#the-native-app)). For any other whose signing already started, or one held for a
   check whose rollout is now wanted, start it from your own shell once the release carries every
   signed installer and a full feed (and its hold branch, if any, is deleted). Publish it not Latest,
   then copy its rollout files:
@@ -1112,12 +1190,13 @@ It has three parts:
 - **Rollout files.** Instead of making it Latest, that signing run starts Downloads sync with
   `rollout` set. The sync copies the release's images and `releases/<tag>/` files as for any tag,
   and puts under `rollout/<tag>/` what `latest/` would hold if it were Latest: each signed installer
-  under its fixed name and the rewritten `latest.json`, with the same checks. To run it by hand:
+  under its fixed name and the rewritten `latest.json` and `regular.json`, with the same checks. To
+  run it by hand:
   `gh workflow run downloads-sync.yml --ref main -f tag=v1.1.0 -f rollout=true`.
 - **Edge split.** The CloudFront Function `openbot-downloads-rollout`
   ([`scripts/downloads-rollout.js`](../scripts/downloads-rollout.js), cloudfront-js-2.0) runs on
-  the viewer request of the distribution's default behavior. For the four files under `latest/`
-  (the three fixed names and `latest.json`) it hashes the release tag and the viewer's address, its
+  the viewer request of the distribution's default behavior. For the files under `latest/`
+  (the three fixed names, `latest.json` and `regular.json`) it hashes the release tag and the viewer's address, its
   /64 for IPv6, to a number from 0 to 99. Below the percent, it rewrites the request to
   `rollout/<tag>/<same file>`; otherwise the request stays on `latest/`. Every other path, `v2/`,
   `releases/` and `tools/` included, passes through. The function runs before the cache, so each
@@ -1298,6 +1377,9 @@ Then, in order:
   Windows installer and its updater signature, then the Mac `.dmg` files and archives, lists them
   all in `latest.json`, and publishes the release as Latest when `verify` decided it becomes Latest. The
   steps below are for every other release
+- a stable release that carries the native app takes its Intel Mac files from there, and the other
+  regular builds for `regular.json`. Its native builds are signed from the tag, and a person publishes it once they are tested
+  ([The native app](#the-native-app))
 - [Desktop macOS signing](#signed-mac-builds-and-the-updater) is dispatched on the tag straight
   away. It waits for a `macos-signing` reviewer, then builds both Macs and attaches the signed `.dmg`
   files to the release, under both names. For a stable release it also attaches the updater

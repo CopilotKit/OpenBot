@@ -1,14 +1,16 @@
 // ci-reads: none (a key and its signature the test writes itself)
 /**
- * The Windows signing run's sign-update job, run as the workflow runs it: the real Tauri CLI signs
- * with a key made for the test, and the real minisign checks the signature against the public key
- * the app is built with.
+ * The updater signature of every signed build, made as the workflows make it: the real minisign signs
+ * with a key the real Tauri CLI made for the test, and checks the signature against the public key the
+ * app is built with. The version is under the signature, which a native app requires of any update, the
+ * regular app included (requireSignedVersion).
  *
  * minisign is installed where the release regressions run (desktop-macos-signing.yml), which sets
  * OPENBOT_REQUIRE_MINISIGN so a missing one fails there instead of skipping.
  */
 import { afterEach, expect, test, setDefaultTimeout } from "bun:test";
 import {
+  copyFileSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -108,6 +110,19 @@ function sign(
 
 const stable = { version: "0.3.2", channel: "release" };
 
+/** The version under a signature, read as the updater reads it: a tab-separated field. */
+function signedVersion(file: string) {
+  const text = Buffer.from(
+    readFileSync(`${file}.sig`, "utf8"),
+    "base64",
+  ).toString();
+  return /^trusted comment: (.*)$/m
+    .exec(text)?.[1]
+    ?.split("\t")
+    .find((field) => field.startsWith("version:"))
+    ?.slice("version:".length);
+}
+
 /** minisign's own verdict on a Tauri signature file, the way the updater reads it. */
 function verifies(dir: string, file: string, pubkey: string) {
   writeFileSync(join(dir, "check.pub"), Buffer.from(pubkey, "base64"));
@@ -142,6 +157,8 @@ test.skipIf(!minisign)(
       "Signed OpenBot_0.3.2_x64-setup.exe for the updater",
     );
     expect(verifies(dir, installer, key.pubkey)).toBe(true);
+    // A regular build's record, with nothing native in it.
+    expect(signedVersion(installer)).toBe("0.3.2");
     // The private key never reaches the log.
     expect(result.out).not.toContain(key.privateKey.trim());
     // Over these exact bytes: one byte more and it no longer verifies.
@@ -150,6 +167,86 @@ test.skipIf(!minisign)(
       Buffer.concat([readFileSync(installer), Buffer.from([0])]),
     );
     expect(verifies(dir, installer, key.pubkey)).toBe(false);
+  },
+  30_000,
+);
+
+// The Mac job's own step, on the archive and the signature `tauri build` left, which names no version.
+test.skipIf(!minisign)(
+  "a regular Mac build's updater archive is signed again with its version",
+  () => {
+    const dir = temp();
+    const key = keyPair(dir);
+    const job = (
+      Bun.YAML.parse(
+        readFileSync(
+          join(root, ".github/workflows/desktop-macos-signing.yml"),
+          "utf8",
+        ),
+      ) as {
+        jobs: Record<
+          string,
+          { steps: { name?: string; if?: string; run?: string }[] }
+        >;
+      }
+    ).jobs.sign;
+    const step = (name: string) =>
+      job?.steps.find((each) => each.name === name);
+    // For every build with the updater, native or regular, for both architectures.
+    for (const name of [
+      "Install minisign",
+      "Sign the updater archive with its version",
+    ])
+      expect(step(name)?.if, name).toBe(
+        "steps.build.outputs.updater == 'true'",
+      );
+
+    const checkout = join(dir, "checkout");
+    mkdirSync(join(checkout, "desktop/scripts"), { recursive: true });
+    mkdirSync(join(checkout, "desktop/src-tauri"), { recursive: true });
+    copyFileSync(
+      join(root, "desktop/scripts/sign-update-archive.sh"),
+      join(checkout, "desktop/scripts/sign-update-archive.sh"),
+    );
+    writeFileSync(
+      join(checkout, "desktop/build-version.json"),
+      JSON.stringify(stable),
+    );
+    writeFileSync(
+      join(checkout, "desktop/src-tauri/tauri.macos-signing.conf.json"),
+      JSON.stringify({ plugins: { updater: { pubkey: key.pubkey } } }),
+    );
+    mkdirSync(join(dir, "bundle/macos"), { recursive: true });
+    const archive = join(dir, "bundle/macos/OpenBot.app.tar.gz");
+    writeFileSync(archive, crypto.getRandomValues(new Uint8Array(4096)));
+    writeFileSync(`${archive}.sig`, "what tauri build wrote");
+    const signed = Bun.spawnSync(
+      [
+        "bash",
+        "-eo",
+        "pipefail",
+        "-c",
+        step("Sign the updater archive with its version")?.run ?? "exit 1",
+      ],
+      {
+        cwd: checkout,
+        env: {
+          ...process.env,
+          BUNDLE: join(dir, "bundle"),
+          TAURI_SIGNING_PRIVATE_KEY: key.privateKey,
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: key.password,
+          RUNNER_TEMP: dir,
+        },
+        stdout: "pipe",
+        stderr: "pipe",
+      },
+    );
+    expect(signed.stdout.toString() + signed.stderr.toString()).toContain(
+      "as version 0.3.2",
+    );
+    expect(signed.exitCode).toBe(0);
+    expect(verifies(dir, archive, key.pubkey)).toBe(true);
+    expect(signedVersion(archive)).toBe("0.3.2");
   },
   30_000,
 );

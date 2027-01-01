@@ -2017,6 +2017,69 @@ fn a_newer_windows_build_repins_the_installation_an_older_build_prepared() {
     fs::remove_dir_all(&home).unwrap();
 }
 
+/// A Mac with macOS 14: the window says this version needs macOS 15, nothing of the runtime is
+/// downloaded, opened or even given a folder, and an app connected to OpenBot Cloud or a company
+/// stays connected, though an earlier OpenBot waits on this computer. With macOS 15, none of it.
+#[test]
+fn a_mac_older_than_the_runtime_needs_gets_no_runtime_and_stays_connected() {
+    if test_support::isolated_process(
+        "native_lifecycle_tests::a_mac_older_than_the_runtime_needs_gets_no_runtime_and_stays_connected",
+    ) {
+        return;
+    }
+    let home = test_support::temp_root("older-mac");
+    for (name, folder) in [
+        ("HOME", home.clone()),
+        ("USERPROFILE", home.clone()),
+        ("LOCALAPPDATA", home.join("AppData/Local")),
+        ("APPDATA", home.join("AppData/Roaming")),
+    ] {
+        fs::create_dir_all(&folder).unwrap();
+        std::env::set_var(name, folder);
+    }
+    let earlier = home.join("OpenBot");
+    fs::create_dir_all(&earlier).unwrap();
+    fs::write(earlier.join(preparation::FILE), b"{}").unwrap();
+    let host = native_vnext::testing::host("embedded-postgres");
+    let root = host.root(None).unwrap();
+    let parts = host.parts_root().unwrap();
+    let shell = Shell::default();
+    assert!(shell.native_host.set(Ok(Some(host))).is_ok());
+    let app = tauri::test::mock_builder()
+        .manage(shell)
+        .build(tauri::test::mock_context(tauri::test::noop_assets()))
+        .unwrap();
+    let shell = app.state::<Shell>();
+    let host = native_host(app.handle()).unwrap().unwrap();
+
+    mac_runtime::set_for_test("14.7.2");
+    assert_eq!(
+        native_blocker_here(&|_| {}).unwrap(),
+        Some(win::Blocker::MacosTooOld)
+    );
+    for refused in [
+        prepare_native(&shell, host, &root),
+        native_lifecycle::part_store(host, openbot_desktop_lib::native_parts::PartKind::Runtime)
+            .map(|_| ()),
+    ] {
+        assert_eq!(refused.unwrap_err().said, mac_runtime::NEEDS_NEWER);
+    }
+    assert!(!root.exists() && !parts.exists(), "a folder was made");
+    // Not connected, the earlier OpenBot still holds the window.
+    assert!(desktop_scv1_move::holds_window(app.handle()));
+    desktop_connected::window_showing_for_test(
+        app.handle(),
+        "https://openbot.example.test",
+        "https://openbot.example.test",
+    );
+    assert!(!desktop_scv1_move::holds_window(app.handle()));
+
+    mac_runtime::set_for_test("15.0");
+    assert!(desktop_scv1_move::holds_window(app.handle()));
+    assert!(native_lifecycle::ensure_provider(host).is_ok());
+    fs::remove_dir_all(&home).unwrap();
+}
+
 #[test]
 fn saved_connected_startup_ignores_missing_native_resources() {
     let resources = test_support::temp_root("missing-native-resources");
@@ -2059,6 +2122,138 @@ fn saved_connected_startup_ignores_missing_native_resources() {
     ));
     assert!(native_host(app.handle()).is_err());
     fs::remove_dir_all(resources).unwrap();
+}
+
+/// A native app under the identifier OpenBot had before, with that OpenBot's configuration folder
+/// `config`, where `chosen` is on record, and its saved sign-in.
+fn native_over_earlier_settings(
+    host: native_vnext::NativeHost,
+    config: &std::path::Path,
+    chosen: &openbot_desktop_lib::connected::choice::Choice,
+) -> tauri::App<tauri::test::MockRuntime> {
+    use openbot_desktop_lib::connected::{choice, credentials};
+    choice::write(config, chosen).unwrap();
+    let store = credentials::Store::of(keyring_core::mock::Store::new().unwrap());
+    if let Some(address) = &chosen.address {
+        store.set(address, "saved-sign-in").unwrap();
+    }
+    let shell = Shell::default();
+    assert!(shell.native_host.set(Ok(Some(host))).is_ok());
+    let mut context = tauri::test::mock_context(tauri::test::noop_assets());
+    context.config_mut().identifier =
+        openbot_desktop_lib::regular_leftovers::REGULAR_IDENTIFIER.into();
+    let app = tauri::test::mock_builder()
+        .manage(shell)
+        .build(context)
+        .unwrap();
+    desktop_connected::use_for_test(app.handle(), config.to_path_buf(), store);
+    app
+}
+
+/// The earlier OpenBot was connected to OpenBot Cloud and updated in place: this one, under the same
+/// identifier and with the same settings, opens connected and signed in, with no installation here
+/// selected or made, and its update check asks for no part. The parts' source is a listener here
+/// that a trusted policy names, so a download would reach it.
+#[test]
+fn an_earlier_openbot_connected_to_cloud_opens_connected_after_its_update() {
+    use base64::Engine as _;
+    use openbot_desktop_lib::connected::choice;
+    if test_support::isolated_process(
+        "native_lifecycle_tests::an_earlier_openbot_connected_to_cloud_opens_connected_after_its_update",
+    ) {
+        return;
+    }
+    let home = test_support::temp_root("native-earlier-connected");
+    fs::create_dir_all(home.join("AppData/Local")).unwrap();
+    std::env::set_var("HOME", &home);
+    std::env::set_var("USERPROFILE", &home);
+    std::env::set_var("LOCALAPPDATA", home.join("AppData/Local"));
+    let source = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    source.set_nonblocking(true).unwrap();
+    let origin = format!("https://127.0.0.1:{}", source.local_addr().unwrap().port());
+    let key = ed25519_dalek::SigningKey::from_bytes(&[7; 32]);
+    let mut policy: serde_json::Value =
+        serde_json::from_slice(include_bytes!("../native-parts-policy.ci.json")).unwrap();
+    policy["host_target"] = if cfg!(windows) {
+        "x86_64-pc-windows-msvc".into()
+    } else {
+        "aarch64-apple-darwin".into()
+    };
+    policy["ci_no_keys"] = false.into();
+    policy["keys"] = serde_json::json!([
+        base64::engine::general_purpose::STANDARD.encode(key.verifying_key().to_bytes())
+    ]);
+    policy["origins"] = serde_json::json!([origin]);
+    for part in ["runtime", "guest"] {
+        policy["descriptors"][part] = format!("{origin}/{part}.json").into();
+    }
+    let policy = openbot_desktop_lib::native_parts::PartsPolicy::from_bytes(
+        &serde_json::to_vec(&policy).unwrap(),
+    )
+    .unwrap();
+    assert!(policy.has_download_source());
+    let host = native_vnext::NativeHost::from_policy(policy).unwrap();
+    let (root, parts) = (host.root(None).unwrap(), host.parts_root().unwrap());
+    let config = home.join("earlier-settings");
+    let address = "https://cloud.openbot.example";
+    let chosen = choice::Choice {
+        mode: choice::Mode::Connected,
+        address: Some(address.into()),
+        ..choice::Choice::default()
+    };
+    let app = native_over_earlier_settings(host, &config, &chosen);
+
+    let connected = desktop_connected::is_connected(app.handle());
+    let launched = initialize_local_installation(app.handle(), connected);
+    refresh_native_parts(app.handle());
+    let connection = desktop_connected::connection_now(app.handle(), true);
+    let selected = app.state::<Shell>().selected_root.lock().unwrap().clone();
+    let asked = source.accept().is_ok();
+    let (installed, downloaded) = (root.exists(), parts.exists());
+    println!(
+        "connected {connected}, launch {launched:?}, connection {connection:?}, selected {selected:?}, \
+         parts asked for {asked}, installed {installed}, downloaded {downloaded}"
+    );
+    fs::remove_dir_all(&home).unwrap();
+    assert!(connected);
+    assert!(matches!(launched, Ok(None)));
+    assert_eq!(connection.address.as_deref(), Some(address));
+    assert_eq!(connection.signed_in, Some(true));
+    assert_eq!(selected, None);
+    assert!(!asked && !installed && !downloaded);
+}
+
+/// The earlier OpenBot's record of its own move to OpenBot Cloud is in the configuration folder this
+/// OpenBot shares with it. It is the earlier one's: it doesn't hold this one's Start, nor open as
+/// this one's move, and it stays as it was.
+#[test]
+fn the_earlier_openbots_move_record_does_not_hold_this_one() {
+    use openbot_desktop_lib::{connected::choice, move_waiting};
+    let config = test_support::temp_root("native-earlier-record");
+    let record = move_waiting::Waiting {
+        into: move_waiting::MovedInto::Cloud,
+        source: config.join("OpenBot"),
+        checking: true,
+        ..move_waiting::Waiting::default()
+    };
+    move_waiting::keep(&config, &record).unwrap();
+    let app = native_over_earlier_settings(
+        native_vnext::testing::host("embedded-postgres"),
+        &config,
+        &choice::Choice::default(),
+    );
+    let held = desktop_move::held_by_move(app.handle());
+    let opens = tauri::async_runtime::block_on(desktop_move::move_waiting_now(
+        app.handle().clone(),
+        Some(true),
+    ))
+    .map(|shown| shown.is_some());
+    let kept = move_waiting::read(&config).unwrap();
+    println!("held {held:?}, opens its move {opens:?}");
+    fs::remove_dir_all(&config).unwrap();
+    assert_eq!(kept, Some(record));
+    assert_eq!(held, None);
+    assert!(matches!(opens, Ok(false)), "{opens:?}");
 }
 
 /// With both signed sources up (`OPENBOT_TEST_PARTS_POLICY` and its feed), Prepare downloads the

@@ -256,6 +256,62 @@ Var OpenBotWaitAnswer
   ${EndIf}
 !macroend
 
+; OpenBot's program is replaced in one move. NSIS's File empties the file it writes over and then
+; fills it, so an installer stopped there left no OpenBot that opens. The new program is written
+; beside the old one and flushed to the disk, and once every other file is in, one replacing move
+; puts it in place: at every moment the program is the whole old one or the whole new one. Stopped
+; before the move, the old OpenBot opens and offers the update again; what was written of the new one
+; is replaced by the next run.
+Var OpenBotNewProgram
+Var OpenBotPlaced
+Var OpenBotPlaceTries
+
+!macro OPENBOT_PROGRAM_NOT_PLACED
+  SetDetailsPrint listonly
+  Delete "${OPENBOT_NEW_PROGRAM}"
+  SetDetailsPrint both
+  Abort "Couldn't put the new version of OpenBot in place. Try installing it again."
+!macroend
+
+!macro OPENBOT_WRITE_NEW_PROGRAM
+  ; Here and not above: Tauri's template names the program after it includes this file.
+  !define OPENBOT_NEW_PROGRAM "$INSTDIR\${MAINBINARYNAME}.exe.new"
+  Delete "${OPENBOT_NEW_PROGRAM}"
+  ClearErrors
+  File "/oname=${OPENBOT_NEW_PROGRAM}" "${MAINBINARYSRCPATH}"
+  FileOpen $OpenBotNewProgram "${OPENBOT_NEW_PROGRAM}" a
+  System::Call 'kernel32::FlushFileBuffers(p $OpenBotNewProgram) i.s'
+  Pop $OpenBotPlaced
+  FileClose $OpenBotNewProgram
+  ${If} ${Errors}
+  ${OrIf} $OpenBotPlaced = 0
+    !insertmacro OPENBOT_PROGRAM_NOT_PLACED
+  ${EndIf}
+!macroend
+
+; MoveFileExW with MOVEFILE_REPLACE_EXISTING (1) and MOVEFILE_WRITE_THROUGH (8). Windows won't
+; replace a running program, and OpenBot may have been opened again while the files were copied, so
+; Tauri's own check closes it first. A program that has just closed can stay locked for a moment, so
+; the move is tried for five seconds.
+!macro OPENBOT_PLACE_NEW_PROGRAM
+  SetDetailsPrint both
+  !insertmacro CheckIfAppIsRunning "${MAINBINARYNAME}.exe" "${PRODUCTNAME}"
+  StrCpy $OpenBotPlaceTries 0
+  ${Do}
+    System::Call 'kernel32::MoveFileExW(w "${OPENBOT_NEW_PROGRAM}", w "$INSTDIR\${MAINBINARYNAME}.exe", i 9) i.s'
+    Pop $OpenBotPlaced
+    ${If} $OpenBotPlaced <> 0
+      ${ExitDo}
+    ${EndIf}
+    ${If} $OpenBotPlaceTries >= 10
+      !insertmacro OPENBOT_PROGRAM_NOT_PLACED
+    ${EndIf}
+    Sleep 500
+    IntOp $OpenBotPlaceTries $OpenBotPlaceTries + 1
+  ${Loop}
+  SetDetailsPrint listonly
+!macroend
+
 !macro NSIS_HOOK_PREINSTALL
   ${If} $OpenBotUninstallFirst = 1
     !insertmacro OPENBOT_UNINSTALL_OLD_VERSION

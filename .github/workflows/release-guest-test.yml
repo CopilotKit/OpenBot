@@ -14,9 +14,14 @@ on:
   workflow_call:
     inputs:
       version:
-        description: The published release whose server the guest is tested against, such as v1.3.4
+        description: The release whose server the guest is tested against, such as v1.3.4
         type: string
         required: true
+      images:
+        description: The container-images.json of a release that is still a draft, in base64. Empty, it is downloaded from the published release.
+        type: string
+        default: ""
+        required: false
   workflow_dispatch:
     inputs:
       version:
@@ -114,13 +119,23 @@ jobs:
             ruby python3 qemu-utils skopeo nftables iproute2 linux-tools-generic util-linux fdisk
           # Ubuntu 24.04 has bpftool in its kernel tools, and its own wrapper takes only the running kernel's.
           sudo ln -sf "$(ls -d /usr/lib/linux-tools/*-generic | tail -n 1)/bpftool" /usr/local/sbin/bpftool
+      - if: inputs.images != ''
+        uses: $/.github/actions/setup-bun
+        with:
+          cache: "false"
       - name: The server's images
         env:
           GH_TOKEN: ${{ github.token }}
+          RELEASE_IMAGES: ${{ inputs.images }}
         run: |
           if ! [[ "$VERSION" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
             echo "::error::'$VERSION' is not a stable release."
             exit 1
+          fi
+          # A draft's list is an input, checked before it is used (scripts/release-images-input.ts).
+          if [ -n "$RELEASE_IMAGES" ]; then
+            bun scripts/release-images-input.ts "$VERSION" "$GITHUB_SHA" "$RUNNER_TEMP"
+            exit 0
           fi
           bash scripts/retry.sh gh release download "$VERSION" --clobber --repo "$GITHUB_REPOSITORY" --pattern container-images.json --dir "$RUNNER_TEMP"
       - name: The pinned guest against the server

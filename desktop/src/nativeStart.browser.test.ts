@@ -730,6 +730,34 @@ describe.skipIf(!asked)("native Self-Contained startup", () => {
       }
     }, 30_000);
 
+    test("with an earlier OpenBot here, a Start that failed offers it beside Retry", async () => {
+      const served = await buildWindow({ VITE_OPENBOT_NATIVE: "true" });
+      const page = await browser.newPage({
+        viewport: { width: 1440, height: 900 },
+      });
+      try {
+        const failing = `
+          next.setAnswer("scv1_can_go_back", { mode: "value", value: true });
+          next.setAnswer("start_stack", {
+            mode: "fail",
+            problem: { said: "The services could not start." },
+          });
+        `;
+        await page.addInitScript(relaunch(null, failing));
+        await open(page, "", served);
+        await page
+          .getByRole("button", { name: "Use the earlier version" })
+          .waitFor({ timeout: 6_000 });
+        expect(
+          await page
+            .getByRole("button", { name: "Retry", exact: true })
+            .count(),
+        ).toBe(1);
+      } finally {
+        await page.close();
+      }
+    }, 30_000);
+
     test("with an earlier OpenBot still to move, shows the move and doesn't open OpenBot", async () => {
       const served = await buildWindow({ VITE_OPENBOT_NATIVE: "true" });
       const page = await browser.newPage({

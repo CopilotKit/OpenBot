@@ -143,8 +143,11 @@ test("native's virtualization screens name its own virtual machine, never WSL; R
     expect(regular.getByText(/WSL 2/)).toBeTruthy();
     cleanup();
   }
-  // Neither has a fix to run: nothing is invoked.
-  expect(invokeCalls).toEqual([]);
+  // Neither has a fix to run: native's only ask whether the earlier OpenBot can be used.
+  expect(invokeCalls.map((call) => call.command)).toEqual([
+    "scv1_can_go_back",
+    "scv1_can_go_back",
+  ]);
 });
 
 test("a fix with no restart checks the machine again, with no click", async () => {

@@ -835,7 +835,7 @@ jobs:
             if [ "$PRERELEASE" = true ]; then
               echo "The ad-hoc and unsigned installers are attached by the \`installers\` job when they are built, unless a signed one is already there."
             else
-              echo "$VERSION is a draft until the signing run that attaches its last signed installer publishes it and makes it Latest, or publishes it not Latest as its staged rollout starts."
+              echo "$VERSION is a draft until it carries every signed installer. Then a release with the native app waits for a person to test and publish it (docs/releasing.md, \"The native app\"); any other is published by the signing run that attaches the last one, as Latest or for its staged rollout."
             fi
             if [ "$FINAL_FROM_CANDIDATE" = true ]; then
               echo "They carry the CLI the candidate pinned."
@@ -857,6 +857,11 @@ jobs:
   # as before: the tag was created with GITHUB_TOKEN, and GitHub starts no workflow from that push,
   # so each is dispatched, the one event GITHUB_TOKEN may start. Each of those runs attaches its own
   # installers, and the second to finish makes the release Latest.
+  #
+  # A stable release that carries the native app (scripts/release-app.sh) takes its Intel Mac files
+  # from either of those, and the regular Apple silicon and Windows builds under names of their own,
+  # which only regular.json names. Its native builds are signed from the tag, started here first, and
+  # a person publishes it once its files are tested.
   signed-installers:
     name: signed installers
     needs: [metadata, verify, github-release]
@@ -908,6 +913,28 @@ jobs:
       - uses: $/.github/actions/setup-bun
         with:
           cache: "false"
+      # Which app the release carries for Apple silicon and Windows (desktop/release-app.json). The
+      # native one is signed now that the draft names the release's images, by Release signing on the
+      # tag, which attaches it. The attach scripts below put nothing regular in its place, so when a
+      # native build fails the release stays a draft.
+      - id: app
+        name: Which app the release carries
+        run: |
+          set -euo pipefail
+          app="$(bash scripts/release-app.sh "$VERSION")"
+          echo "app=$app" | tee -a "$GITHUB_OUTPUT"
+      - name: Start signing the native builds
+        if: steps.app.outputs.app == 'native'
+        run: |
+          set -euo pipefail
+          draft="$(bash scripts/gh.sh release view "$VERSION" -R "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft)"
+          if [ "$draft" != true ]; then
+            echo "$VERSION is already published, with the native files that were tested."
+            exit 0
+          fi
+          bash scripts/retry.sh gh release download "$VERSION" -R "$GITHUB_REPOSITORY" --pattern container-images.json --dir "$RUNNER_TEMP" --clobber
+          bash scripts/gh.sh workflow run release-signing.yml -R "$GITHUB_REPOSITORY" --ref "$VERSION" \
+            -f version="$VERSION" -f native=true -f images="$(base64 < "$RUNNER_TEMP/container-images.json" | tr -d '\n')"
       - id: cut
         name: Find the signing run of this tree at the cut
         run: bun scripts/release-signed-at-cut.ts "$VERSION" "$GITHUB_SHA"
@@ -963,7 +990,7 @@ jobs:
           SIGNED_SHA: ${{ steps.cut.outputs.sha }}
         run: |
           set -euo pipefail
-          for build in signed/mac/build-version.json signed/windows/build-version.json; do
+          for build in signed/*/build-version.json; do
             jq -e --arg sha "$SIGNED_SHA" --arg version "${VERSION#v}" \
               '.sourceSha == $sha and .channel == "release" and .version == $version' "$build" > /dev/null || {
               echo "::error::$build is not the release build of $VERSION from $SIGNED_SHA: $(cat "$build")"

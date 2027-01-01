@@ -316,7 +316,7 @@ pub(crate) fn engine_seen<R: tauri::Runtime>(
 
 /// `engine_seen`, of Regular's earlier OpenBot at `root`, whichever OpenBot this app runs: the one
 /// kept after its move into native is Regular. None when nothing of it was set up on an engine.
-fn regular_engine_seen<R: tauri::Runtime>(
+pub(crate) fn regular_engine_seen<R: tauri::Runtime>(
     app: &tauri::AppHandle<R>,
     root: &Path,
 ) -> Option<EngineSeen> {
@@ -821,9 +821,26 @@ pub(crate) fn set_offered_on_screen_for_test<R: tauri::Runtime>(
     state(app).on_screen.store(shown, Ordering::SeqCst);
 }
 
-/// The folder `connection.json` is in, the same in a test (`desktop_connected::config_dir`).
+/// The folder in the app's own where native keeps its records of a move, when it runs under the
+/// identifier, and so in the folder, of the OpenBot before it.
+const NATIVE_RECORDS: &str = "self-contained";
+
+/**
+Where this OpenBot keeps its records of a move to OpenBot Cloud: the folder `connection.json` is in
+(`desktop_connected::config_dir`). Native under the earlier OpenBot's identifier shares that folder
+with it, and keeps its own in `NATIVE_RECORDS`: the earlier one's stay as they are, and say what
+became of the earlier one alone (`desktop_scv1_move::regular_config`).
+*/
 fn config_dir<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> Option<PathBuf> {
-    crate::desktop_connected::config_dir(app)
+    let dir = crate::desktop_connected::config_dir(app)?;
+    let shared = app.config().identifier
+        == openbot_desktop_lib::regular_leftovers::REGULAR_IDENTIFIER
+        && crate::native_build_selected(app);
+    Some(if shared {
+        dir.join(NATIVE_RECORDS)
+    } else {
+        dir
+    })
 }
 
 fn answered<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> Option<Answer> {

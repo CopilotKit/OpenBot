@@ -72,6 +72,8 @@ const RELEASE_ONLY: Record<string, string> = {
     "bundles the release's CLI for its image list; desktop.yml builds it on a pull request",
   "scripts/release-classify.ts":
     "decides from the pushed commit's merged pull request whether it is a release; its rule and its retries run in CI's suite (release-classify.test.ts)",
+  "scripts/release-app.sh":
+    "says which app this release carries; its rule runs in CI's suite (release-draft.test.ts)",
   "scripts/release-signed-at-cut.ts":
     "finds the signing run of this release's own tree; its rule runs in CI's suite (release-signed-at-cut.test.ts)",
   "desktop/scripts/publish-signed-windows.sh":

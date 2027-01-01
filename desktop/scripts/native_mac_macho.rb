@@ -2,7 +2,7 @@ require "json"
 require "open3"
 
 # Mach-O reading shared by build-native-runtime.rb and rebuild-native-mac-input.rb: the minimum
-# macOS each binary declares, the native app's minimum, and the Bun program payload.
+# macOS each binary declares, the runtime's minimum, and the Bun program payload.
 
 MACH_O_THIN_MAGIC = [0xcf, 0xfa, 0xed, 0xfe].freeze
 MACH_O_FAT_MAGICS = [[0xca, 0xfe, 0xba, 0xbe], [0xca, 0xfe, 0xba, 0xbf]].freeze
@@ -10,8 +10,9 @@ LC_SEGMENT_64 = 0x19
 LC_BUILD_VERSION = 0x32
 LC_VERSION_MIN_MACOSX = 0x24
 PLATFORM_MACOS = 1
-# The overlay the native Mac build adds. Its minimum macOS is the one every runtime binary must load on.
-NATIVE_MAC_OVERLAY = File.expand_path("../src-tauri/tauri.native-vnext-macos.conf.json", __dir__)
+# The minimum macOS every runtime binary must load on. The app reads it too (mac_runtime.rs), and
+# downloads and starts no runtime on an older one.
+NATIVE_MAC_MINIMUM = File.expand_path("../src-tauri/native-runtime-macos-minimum.txt", __dir__)
 
 # "13.5" or "13.5.1" as [13, 5, 0], for comparison.
 def parse_macos_version(text)
@@ -24,10 +25,8 @@ def format_macos_version(version)
     version[2].zero? ? "#{version[0]}.#{version[1]}" : version.join(".")
 end
 
-def native_mac_minimum(overlay = NATIVE_MAC_OVERLAY)
-    value = JSON.parse(File.read(overlay)).dig("bundle", "macOS", "minimumSystemVersion")
-    abort "#{overlay} sets no bundle.macOS.minimumSystemVersion" unless value
-    parse_macos_version(value)
+def native_mac_minimum
+    parse_macos_version(File.read(NATIVE_MAC_MINIMUM).strip)
 end
 
 # Packed xxxx.yy.zz, as LC_BUILD_VERSION and LC_VERSION_MIN_MACOSX store it.
@@ -105,7 +104,7 @@ def check_mac_floor(tree, minimum, label)
 
     lines = violations.map { |relative, version| "  #{relative}: #{version ? format_macos_version(version) : 'no minimum'}" }
     abort "#{label} has #{violations.size} Mach-O file(s) that need a newer macOS than the native " \
-        "minimum #{format_macos_version(minimum)} (#{NATIVE_MAC_OVERLAY}):\n#{lines.join("\n")}"
+        "minimum #{format_macos_version(minimum)} (#{NATIVE_MAC_MINIMUM}):\n#{lines.join("\n")}"
 end
 
 # A binary's minimum macOS does not stop it from calling an API that is newer than that minimum:

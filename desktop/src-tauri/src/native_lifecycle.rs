@@ -350,7 +350,7 @@ pub(super) fn ensure_provider(host: &NativeHost) -> Result<(), Problem> {
             "PGlite cannot apply the required backend migrations in this build. Use the embedded PostgreSQL build.",
         ));
     }
-    Ok(())
+    crate::mac_runtime::supported()
 }
 
 /// Prepare in a build whose policy has no key (a CI build): nothing to download from.
@@ -391,6 +391,7 @@ fn ensure_part_sources(
 /// HTTPS client (which adds the proof root only in a proof build's policy). The data folder must
 /// already exist.
 pub(super) fn part_store(host: &NativeHost, kind: PartKind) -> Result<PartStore, Problem> {
+    crate::mac_runtime::supported()?;
     let policy = host.policy();
     let client = policy
         .client()

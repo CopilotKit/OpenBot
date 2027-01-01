@@ -45,6 +45,9 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use tauri::{Emitter, Manager};
 
+pub(crate) mod earlier_server;
+pub(crate) mod earlier_version;
+
 /// What the window needs at launch: the scv1 folder, when one waits to move.
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -335,14 +338,19 @@ pub(crate) async fn scv1_move_pending(app: tauri::AppHandle) -> Option<Pending> 
 /// offer Cloud or Business over an earlier OpenBot, before anything about the move is started.
 #[tauri::command]
 pub(crate) async fn scv1_found(app: tauri::AppHandle) -> bool {
-    tauri::async_runtime::spawn_blocking(move || {
-        let Ok((_, folder)) = native_places(&app) else {
-            return false;
-        };
-        scv1_move::pending(&candidates(&app), &folder).is_some()
-    })
-    .await
-    .unwrap_or(false)
+    tauri::async_runtime::spawn_blocking(move || earlier_found(&app))
+        .await
+        .unwrap_or(false)
+}
+
+/// `scv1_found`'s answer. None where it can't move here, on a Mac too old for this OpenBot's
+/// runtime, while the app is connected elsewhere: it stays connected.
+fn earlier_found<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> bool {
+    if crate::mac_runtime::too_old() && crate::desktop_connected::is_connected(app) {
+        return false;
+    }
+    native_places(app)
+        .is_ok_and(|(_, folder)| scv1_move::pending(&candidates(app), &folder).is_some())
 }
 
 /// What carrying scv1's licence and AI over came to.
@@ -363,13 +371,7 @@ the OpenBot here shown in its place left the question or the failure unseen (a M
 A read of the folders and the move's journal, as `scv1_found`.
 */
 pub(crate) fn holds_window<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> bool {
-    if MOVING.load(std::sync::atomic::Ordering::SeqCst) {
-        return true;
-    }
-    let Ok((_, folder)) = native_places(app) else {
-        return false;
-    };
-    scv1_move::pending(&candidates(app), &folder).is_some()
+    MOVING.load(std::sync::atomic::Ordering::SeqCst) || earlier_found(app)
 }
 
 /// Once native Prepare is done: scv1's licence, AI keys and sign-ins into scv2, each once.
@@ -993,6 +995,13 @@ pub(crate) async fn scv1_move_run(
         .map_err(|error| {
             Problem::with("OpenBot couldn't do that. Try again.", error.to_string())
         })??;
+        // Down before the move reads how it is, so nothing puts it back beside this OpenBot.
+        let (stopping, stopped_at) = (app.clone(), scv1.clone());
+        tauri::async_runtime::spawn_blocking(move || earlier_server::down(&stopping, &stopped_at))
+            .await
+            .map_err(|error| {
+                Problem::with("OpenBot couldn't do that. Try again.", error.to_string())
+            })??;
         // A try after an earlier one is a Retry, on record before anything of this one starts: its
         // removal waits for the person.
         let retry = journal.tried;
@@ -1074,7 +1083,7 @@ pub(crate) async fn scv1_move_run(
         if let Ok(session) = &session {
             export_engine_on_record(&folder, &scv1, &session.engine);
         }
-        let restored = restore_native_selection(&app, &native);
+        restore_native_selection(&app, &native);
         let handle = app.clone();
         let source = scv1.clone();
         let (putting, put_in, native_in) = (app.clone(), folder.clone(), native.clone());
@@ -1090,7 +1099,7 @@ pub(crate) async fn scv1_move_run(
         };
         let trying = last.clone();
         let (moved, delivery, removal) =
-            move_from_session(&scv1, session, restored, put_back_after, move |session| {
+            move_from_session(&scv1, session, put_back_after, move |session| {
                 move_into_native(&handle, &source, session, trying)
             })
             .await?;
@@ -2441,20 +2450,18 @@ fn regular_ran_since(
 }
 
 /**
-The move from what `scv1_export_session` opened (`session`), once native's selection is restored
-(`restored`). Every way it fails takes down what the session started (`stop`, off the async worker),
-and so leaves nothing of scv1 running untracked. Nothing of scv1 is removed for a failure.
+The move from what `scv1_export_session` opened (`session`). Every way it fails takes down what the
+session started (`stop`, off the async worker), and so leaves nothing of scv1 running untracked.
+Nothing of scv1 is removed for a failure.
 */
 pub(crate) async fn move_from_session<S: Send + 'static, T: Send + 'static>(
     scv1: &Path,
     session: Result<S, Problem>,
-    restored: Result<(), Problem>,
     stop: impl Fn(&Path) -> Option<String> + Send + Sync + Clone + 'static,
     move_now: impl FnOnce(S) -> Result<T, Problem> + Send + 'static,
 ) -> Result<T, Problem> {
     let ended = async {
         let session = session?;
-        restored?;
         tauri::async_runtime::spawn_blocking(move || move_now(session))
             .await
             .map_err(|error| {
@@ -2521,6 +2528,8 @@ pub(crate) async fn scv1_export_session(
     let app = app.clone();
     let root = root.to_path_buf();
     tauri::async_runtime::spawn_blocking(move || {
+        // An engine that was off starts its server again with it, its schedules on.
+        earlier_server::down(&app, &root)?;
         let mut steps = crate::DesktopSteps {
             app: app.clone(),
             root: root.clone(),
@@ -3017,17 +3026,14 @@ fn away_from(recorded: &openbot_env::Ports) -> std::io::Result<openbot_env::Port
     ))
 }
 
-/// The upgrade's install step records scv1 as the folder the app opens: native's again.
-fn restore_native_selection(app: &tauri::AppHandle, native: &Path) -> Result<(), Problem> {
+/// The upgrade's install step took scv1 as the folder the app opens: native's again, in this run alone.
+/// The record of the folder last launched stays scv1's: the next launch finds scv1 by it when this
+/// move fails (`candidates`), and scv1 itself, put back, opens by it.
+fn restore_native_selection<R: tauri::Runtime>(app: &tauri::AppHandle<R>, native: &Path) {
     let shell = app.state::<Shell>();
     // `DesktopSteps` held scv1's containers as the app's own for the upgrade's stop and backup.
     *shell.containers.lock().unwrap() = None;
     crate::remember_selected_root(&shell, native);
-    let config = app
-        .path()
-        .app_config_dir()
-        .map_err(|error| Problem::from(error.to_string()))?;
-    preparation::save_selected_root(&config, native)
 }
 
 /// The move itself, from scv1's server into native's.
@@ -7400,6 +7406,8 @@ pub(crate) mod settled_order_tests {
 mod tests {
     use super::*;
 
+    mod earlier_version;
+
     /// One of Regular's containers, stopped, last started at `started`, made at 100.
     fn seen(id: &str, started: i64, restarts: bool) -> Seen {
         Seen {
@@ -7533,6 +7541,96 @@ mod tests {
         println!("unseen {unseen:?} running {running:?}");
         assert!(unseen.is_some());
         assert_eq!(running, Ok(true));
+    }
+
+    /**
+    The earlier OpenBot ran from a folder the person chose, and was updated in place: this one, under
+    the same identifier, starts on its own folder, finds the earlier one in the chosen folder, and
+    finds it there again at the launch after a move that failed.
+    */
+    #[cfg(any(
+        all(target_os = "macos", target_arch = "aarch64"),
+        all(target_os = "windows", target_arch = "x86_64")
+    ))]
+    #[test]
+    fn an_earlier_openbot_in_a_chosen_folder_is_found_also_after_a_failed_move() {
+        if crate::test_support::isolated_process(
+            "desktop_scv1_move::tests::an_earlier_openbot_in_a_chosen_folder_is_found_also_after_a_failed_move",
+        ) {
+            return;
+        }
+        let home = crate::test_support::temp_root("scv1-chosen-folder");
+        std::fs::create_dir_all(&home).unwrap();
+        let home = openbot_desktop_lib::paths::plain(home.canonicalize().unwrap());
+        std::env::set_var("HOME", &home);
+        std::env::set_var("USERPROFILE", &home);
+        std::env::set_var("LOCALAPPDATA", home.join("AppData/Local"));
+        // Windows finds its configuration folder by USERPROFILE, in this home, once it is there.
+        for folder in [
+            "AppData/Local/OpenBot",
+            "AppData/Roaming",
+            "Library/Application Support/OpenBot",
+        ] {
+            std::fs::create_dir_all(home.join(folder)).unwrap();
+        }
+        let chosen = home.join("Work").join("OpenBot");
+        std::fs::create_dir_all(&chosen).unwrap();
+        std::fs::write(chosen.join(preparation::FILE), "{}").unwrap();
+        let launch = || {
+            let shell = Shell::default();
+            let host = crate::native_vnext::testing::host("embedded-postgres");
+            assert!(shell.native_host.set(Ok(Some(host))).is_ok());
+            let mut context = tauri::test::mock_context(tauri::test::noop_assets());
+            context.config_mut().identifier =
+                openbot_desktop_lib::regular_leftovers::REGULAR_IDENTIFIER.into();
+            let app = tauri::test::mock_builder()
+                .manage(shell)
+                .build(context)
+                .unwrap();
+            let launched = crate::initialize_local_installation(app.handle(), false)
+                .map_err(|problem| problem.detail.unwrap_or(problem.said));
+            let selected = app.state::<Shell>().selected_root.lock().unwrap().clone();
+            (app, launched, selected)
+        };
+        let config = launch().0.path().app_config_dir().unwrap();
+        assert!(config.starts_with(&home), "{}", config.display());
+        let record = config.join("last-launched-root.json");
+        preparation::save_selected_root(&config, &chosen).unwrap();
+        let written = std::fs::read(&record).unwrap();
+
+        let (app, launched, selected) = launch();
+        let (native, folder) = native_places(app.handle()).unwrap();
+        let found = |app: &tauri::App<tauri::test::MockRuntime>| {
+            scv1_move::pending(&candidates(app.handle()), &folder).map(|found| found.root)
+        };
+        let first = found(&app);
+        // Prepared by now, as setup leaves it before the move runs.
+        crate::native_lifecycle::create_private(native.parent().unwrap(), true).unwrap();
+        crate::native_lifecycle::create_private(&native, true).unwrap();
+        restore_native_selection(app.handle(), &native);
+        let moved = tauri::async_runtime::block_on(move_from_session(
+            &chosen,
+            Ok(()),
+            |_: &Path| None,
+            |()| Err::<(), _>(Problem::refusal("The move failed.")),
+        ));
+        let (again, launched_again, selected_again) = launch();
+        let second = found(&again);
+        let kept = std::fs::read(&record).unwrap();
+        println!(
+            "launch {launched:?} on {selected:?}, found {first:?}; after the failed move {launched_again:?} \
+             on {selected_again:?}, found {second:?}, record kept {}",
+            kept == written
+        );
+        let _ = std::fs::remove_dir_all(&home);
+        assert_eq!(moved.unwrap_err().said, "The move failed.");
+        assert_eq!(launched, Ok(None));
+        assert_eq!(selected.as_ref(), Some(&native));
+        assert_eq!(first.as_ref(), Some(&chosen));
+        assert_eq!(launched_again, Ok(None));
+        assert_eq!(selected_again, Some(native));
+        assert_eq!(second, Some(chosen));
+        assert_eq!(kept, written);
     }
 
     /// The inspect line `regular_seen` reads, as Podman prints it, and as Docker prints it.
@@ -8785,39 +8883,29 @@ mod tests {
             Problem::refusal("The earlier OpenBot has no local Platform to move from.")
         }
         type Ending = Result<u8, Problem>;
-        let run = |session: Result<(), Problem>,
-                   restored: Result<(), Problem>,
-                   move_now: fn(()) -> Ending| {
+        let run = |session: Result<(), Problem>, move_now: fn(()) -> Ending| {
             let stops = Stops::default();
             let ended = tauri::async_runtime::block_on(move_from_session(
                 &scv1,
                 session,
-                restored,
                 stops.stopper(caller),
                 move_now,
             ));
             (ended, stops.seen())
         };
         let mut seen = Vec::new();
-        for (name, session, restored, move_now) in [
+        for (name, session, move_now) in [
             (
                 "the session failed",
                 Err(refused()),
-                Ok(()),
                 (|()| Ok(1)) as fn(()) -> Ending,
             ),
-            (
-                "restoring native's selection failed",
-                Ok(()),
-                Err(Problem::refusal("OpenBot could not save its settings.")),
-                |()| Ok(1),
-            ),
-            ("the move failed", Ok(()), Ok(()), |()| Err(refused())),
-            ("the move panicked", Ok(()), Ok(()), |()| {
+            ("the move failed", Ok(()), |()| Err(refused())),
+            ("the move panicked", Ok(()), |()| {
                 panic!("the move panicked")
             }),
         ] {
-            let (ended, stops) = run(session, restored, move_now);
+            let (ended, stops) = run(session, move_now);
             let kind = ended.as_ref().err().and_then(|problem| problem.kind);
             println!(
                 "{name}: ended {:?}, kind {kind:?}, stops (off the caller) {stops:?}",
@@ -8825,7 +8913,7 @@ mod tests {
             );
             seen.push((name, ended.is_err(), kind, stops));
         }
-        let (ended, stops) = run(Ok(()), Ok(()), |()| Ok(7));
+        let (ended, stops) = run(Ok(()), |()| Ok(7));
         println!("the move succeeded: ended {ended:?}, stops {stops:?}");
 
         // Nothing on record yet: a relaunch doesn't resume a move that never began.
@@ -8834,7 +8922,7 @@ mod tests {
         Journal::for_source(&folder, &scv1)
             .record(&folder, Step::Moved)
             .unwrap();
-        let (after, _) = run(Ok(()), Ok(()), |()| Err(refused()));
+        let (after, _) = run(Ok(()), |()| Err(refused()));
         let after_kind = after.as_ref().err().and_then(|problem| problem.kind);
         println!("failed after Moved: kind {after_kind:?}");
         let resumed_after = resumes(&folder, &scv1);
@@ -10218,7 +10306,6 @@ mod tests {
         let ended = tauri::async_runtime::block_on(move_from_session(
             &scv1,
             Ok(()),
-            Ok(()),
             move |root: &Path| put_back(&put_in, root, &mut putting.clone()),
             |()| Err::<(), _>(Problem::plain("The move failed.")),
         ));
@@ -10357,7 +10444,6 @@ mod tests {
             tauri::async_runtime::block_on(move_from_session(
                 &scv1,
                 session,
-                Ok(()),
                 move |root: &Path| put_back(&put_in, root, &mut putting.clone()),
                 |()| Err::<(), _>(Problem::plain("The move failed.")),
             ))
@@ -10872,7 +10958,6 @@ mod tests {
         let (put_in, native_in, putting) = (folder.clone(), native.clone(), failed.clone());
         let ended = tauri::async_runtime::block_on(move_from_session(
             &scv1,
-            Ok(()),
             Ok(()),
             move |root: &Path| move_undone(&put_in, root, &native_in, &mut putting.clone()),
             |()| Err::<(), _>(Problem::plain("The move failed.")),
@@ -11701,7 +11786,6 @@ mod tests {
         let (put_in, putting) = (folder.clone(), by_hand.clone());
         let ended = tauri::async_runtime::block_on(move_from_session(
             &scv1,
-            Ok(()),
             Ok(()),
             move |root: &Path| put_back(&put_in, root, &mut putting.clone()),
             |()| Err::<(), _>(Problem::plain("The move failed.")),
@@ -13966,7 +14050,6 @@ mod tests {
         let ended: Result<(), Problem> = tauri::async_runtime::block_on(move_from_session(
             &scv1.root,
             raised,
-            Ok(()),
             move |_: &Path| {
                 let _ = address
                     .command()

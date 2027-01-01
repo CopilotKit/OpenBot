@@ -52,6 +52,10 @@ once the release commit is found to have the very tree it signed (see
 is asked for at its start, so one review approves the Windows build, its updater signature and
 the Mac builds together.
 
+That build is the regular app. A stable release ships the native app on Windows, signed by this same
+workflow from the release's tag and attached by Release signing's `attach native`
+(see [The native app](releasing.md#the-native-app)).
+
 Any other release (a candidate or beta, or a stable release whose tree changed after the cut)
 is signed from its tag: as soon as `publish-release.yml` has created the tag and the release, it
 dispatches this workflow on the tag with `signing-mode: keyvault` and `release-tag` set to that
@@ -95,9 +99,8 @@ OpenBot's window and the setup window, and installs only on that click. See
 
 The Windows updater installs the NSIS installer itself, so the release's signed `-setup.exe` is
 the update. For a run that attaches to a release, the **Sign the installer for the updater** job
-downloads the installer the signing job verified, signs exactly those bytes with
-`tauri signer sign` and the updater key, and checks the signature against `plugins.updater.pubkey`
-with minisign
+downloads the installer the signing job verified, signs exactly those bytes and the release's version
+with minisign and the updater key, and checks the signature against `plugins.updater.pubkey`
 ([`desktop/scripts/sign-windows-update.sh`](../desktop/scripts/sign-windows-update.sh)). The key is
 the Mac's, and it is kept only in the `macos-signing` environment, so that job runs there and waits
 for a `macos-signing` reviewer. The attach job then uploads `OpenBot_<version>_x64-setup.exe.sig`

@@ -162,6 +162,30 @@ pub(super) fn stop_leftover_postmaster(data: &Path, program: &Path) -> Result<()
     }
 }
 
+/**
+Ok when nothing of the installation at `root`, whose programs are in `parts`, runs: no child of this
+app or of an earlier run of it (`native_vnext_process::children_left`), and no PostgreSQL on its
+database. Err says what runs, or what can't be told. Nothing is stopped here.
+*/
+pub(super) fn none_running(root: &Path, parts: &Path) -> Result<(), String> {
+    openbot_desktop_lib::native_vnext_process::children_left(root, parts)
+        .map_err(|left| left.join("; "))?;
+    let data = root.join("postgres");
+    if !crate::native_snapshot::running(&data) {
+        return Ok(());
+    }
+    // A lock a crash left can name a pid another program has now.
+    let other = fs::read_to_string(data.join("postmaster.pid"))
+        .ok()
+        .and_then(|text| text.lines().next()?.trim().parse::<u32>().ok())
+        .and_then(process_image)
+        .and_then(|image| Some(image.file_stem()?.to_ascii_lowercase() != "postgres"));
+    if other == Some(true) {
+        return Ok(());
+    }
+    Err("its PostgreSQL runs, or can't be told from one that does".to_owned())
+}
+
 /// A live PostgreSQL that `data`'s `postmaster.pid` names (`stop_leftover_postmaster`).
 #[derive(Debug, PartialEq)]
 enum Leftover {

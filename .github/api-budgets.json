@@ -100,7 +100,7 @@
     "release-freeze.yml": { "rest": 3, "graphql": 0 },
     "release-guest-test.yml": { "rest": 4, "graphql": 0 },
     "release-note.yml": { "rest": 1, "graphql": 1 },
-    "release-signing.yml": { "rest": 6, "graphql": 0 },
+    "release-signing.yml": { "rest": 12, "graphql": 0 },
     "release.yml": { "rest": 10, "graphql": 2 },
     "runner-image-smoke.yml": { "rest": 1, "graphql": 0 },
     "security-floor.yml": { "rest": 3, "graphql": 0 },
