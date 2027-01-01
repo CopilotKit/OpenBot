@@ -8,6 +8,7 @@ import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import {
   createContext,
   type ReactNode,
+  Suspense,
   useContext,
   useEffect,
   useRef,
@@ -92,7 +93,23 @@ function useRequestsHere(): ApprovalRequest[] {
   ];
 }
 
-export function InlineApproval({
+/**
+ * The approval card for a call. A settings tool's own body loads with the settings cards
+ * (settings-tools/lazy-cards.tsx): until it is in, the call's own line stands in its place, and the
+ * card is drawn whole, never without its body.
+ */
+export function InlineApproval(props: {
+  toolCallId?: string;
+  fallback: ReactNode;
+}) {
+  return (
+    <Suspense fallback={props.fallback}>
+      <InlineApprovalDrawn {...props} />
+    </Suspense>
+  );
+}
+
+function InlineApprovalDrawn({
   toolCallId,
   fallback,
 }: {

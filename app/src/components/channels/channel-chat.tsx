@@ -37,7 +37,7 @@ import {
   SkipApprovalsLine,
 } from "@/components/approvals/skip-approvals";
 import { BotPausedNotice } from "@/components/bot-profile/pause-banner";
-import { openBotPage } from "@/components/bot-settings/bot-settings-panel";
+import { openBotPage } from "@/components/bot-settings/open-bot-settings";
 import { FirstGreeting } from "@/components/bots/first-greeting";
 import { BotKeyRefusedNotice } from "@/components/channels/bot-key-refused-notice";
 import { CanvasContext, CanvasHost } from "@/components/channels/canvas";

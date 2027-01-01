@@ -17,7 +17,8 @@ import {
   SettingsChangeRows,
   settingsChangeOf,
 } from "@/components/settings-tools/settings-change-card";
-import { settingsApprovalBodyFor } from "@/components/settings-tools/settings-tool-card";
+import { hasSettingsApprovalBody } from "@/components/settings-tools/carded-names";
+import { LazyOwnApprovalBody } from "@/components/settings-tools/lazy-cards";
 import type { ApprovalRequest } from "@/lib/approvals";
 
 /** An approval's action, as much as its body reads: the classic inbox's and the requests API's alike. */
@@ -64,18 +65,23 @@ function ToolBody({ action }: { action: ApprovalBodyAction }) {
   const change = settingsChangeOf(
     (action.target as { change?: unknown } | undefined)?.change,
   );
-  const ownBody =
-    settingsApprovalBodyFor(action.toolRef) ??
-    commentApprovalBodyFor(action.toolRef);
-  if (change && ownBody)
+  // A settings tool's own body loads with the cards (lazy-cards.tsx); its name says it has one.
+  const settingsBody = hasSettingsApprovalBody(action.toolRef);
+  const ownBody = settingsBody ? null : commentApprovalBodyFor(action.toolRef);
+  const args = (action.args as Record<string, unknown> | null) ?? {};
+  if (change && (settingsBody || ownBody))
     return (
       // Waiting on the person: every part of the body words the change as one to come.
       <ProposedChange>
-        <ownBody.Body
-          args={(action.args as Record<string, unknown> | null) ?? {}}
-          change={change}
-          tool={ownBody.tool}
-        />
+        {ownBody ? (
+          <ownBody.Body args={args} change={change} tool={ownBody.tool} />
+        ) : (
+          <LazyOwnApprovalBody
+            args={args}
+            change={change}
+            toolRef={action.toolRef}
+          />
+        )}
       </ProposedChange>
     );
   if (change)

@@ -5,6 +5,7 @@ import {
   type KeyboardEvent as ReactKeyboardEvent,
   type ReactNode,
   type PointerEvent as ReactPointerEvent,
+  Suspense,
   useCallback,
   useContext,
   useEffect,
@@ -41,6 +42,7 @@ import {
   type PanelPlace,
 } from "@/lib/sidebar-layout/panel-path";
 import { RAILS_TOGGLE_ID, useMedia, useShell } from "../shell-state";
+import { preloadPanelViews } from "./lazy-view";
 
 /**
  * THE SIDE PANEL: beside the page on a wide window, over it below 1,120px, with its own Back.
@@ -248,6 +250,10 @@ export function SidePanelProvider({
   useEffect(() => {
     if (compact) setWidth(null);
   }, [compact]);
+  // Every panel's view loads once the page under it has drawn, so one opened later draws at once.
+  useEffect(() => {
+    void preloadPanelViews();
+  }, []);
 
   /** The panel shown now, as a frame on the way back. */
   const capture = useCallback((): PanelFrame | null => {
@@ -424,13 +430,16 @@ export function SidePanelProvider({
       <HostContext.Provider value={host}>
         {children}
         {Restorer && restoring ? (
-          <Restorer
-            address={restoring}
-            chat={restoring.chat}
-            drop={drop}
-            key={addressKey(restoring)}
-            reopen={reopen}
-          />
+          // A restorer whose script is on its way (lazy-view.ts) suspends here, never the page.
+          <Suspense fallback={null}>
+            <Restorer
+              address={restoring}
+              chat={restoring.chat}
+              drop={drop}
+              key={addressKey(restoring)}
+              reopen={reopen}
+            />
+          </Suspense>
         ) : null}
       </HostContext.Provider>
     </SidePanelContext.Provider>
@@ -671,7 +680,7 @@ function PanelHead({ compact = false }: { compact?: boolean }) {
         </Tooltip>
       ) : null}
       {compact ? <SheetTitle {...titleProps} /> : <h2 {...titleProps} />}
-      {host.shown.actions}
+      <Suspense fallback={null}>{host.shown.actions}</Suspense>
       <Tooltip>
         <TooltipTrigger
           render={
@@ -717,7 +726,8 @@ function PanelBody() {
   if (!host?.shown) return null;
   return (
     <div className="side-panel-body" id={BODY_ID} ref={host.bodyRef}>
-      {host.shown.content}
+      {/* A view whose script is still on its way (lazy-view.ts) suspends here, not the page. */}
+      <Suspense fallback={null}>{host.shown.content}</Suspense>
     </div>
   );
 }

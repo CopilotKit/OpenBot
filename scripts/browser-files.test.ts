@@ -154,6 +154,8 @@ describe("each real-browser job's files, found in this tree", () => {
         "builds a bundle with browserBuild and reads its code; opens no browser",
       "app/tests/browser-engines.test.ts":
         "checks how the switch and the engines are read; opens no browser",
+      "app/tests/page-bundle-budget.test.ts":
+        "builds pages with browserBuild and weighs what loads with their entry; opens no browser, so the suite's shards run it",
       "app/tests/mark-read-in-background.test.ts":
         "takes `deferred` from press-at-once.harness, whose stylesheet helper's module bundles with browserBuild; opens no browser",
     };
