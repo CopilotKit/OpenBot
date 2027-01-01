@@ -233,3 +233,46 @@ test("a new install that goes past the retry is named, with what to use", () => 
     expect(named[0]).toContain(use);
   }
 });
+
+/**
+ * In CI the first `bun` on the PATH is a script, not Bun. Copied, mounted, hashed or packed in place
+ * of Bun it does nothing, as a Mac test found (1 Jan 2027). These look the file up and may hand it on.
+ */
+const LOOKS_UP_BUN = String.raw`\$\(\s*(command -v|which|type -P) bun\b|\.join\("bun"\)|\bwhich\(\s*["']bun["']`;
+
+/** They only run what they find, which the script is fine for. */
+const ONLY_RUNS_IT = [
+  "agent-claude-sdk/tests/test_compaction_point_in_query.py",
+  "shared/aimock.py",
+  "tests/aimock_recorded.py",
+];
+
+test("nothing takes the first bun on the PATH for Bun's own executable", () => {
+  const pattern = new RegExp(LOOKS_UP_BUN);
+  for (const line of [
+    '--volume "$(command -v bun):/usr/local/bin/bun:ro"',
+    'cp "$(which bun)" app/bin/bun',
+    '.map(|dir| dir.join("bun"))',
+    'copyFileSync(Bun.which("bun"), out)',
+  ])
+    expect(line).toMatch(pattern);
+  const search = Bun.spawnSync(
+    [
+      "git",
+      "grep",
+      "-nIP",
+      LOOKS_UP_BUN,
+      "--",
+      ":!tests/frozen-installs.test.ts",
+      ...ONLY_RUNS_IT.map((file) => `:!${file}`),
+    ],
+    { cwd: root },
+  );
+  // 1 is "nothing found"; anything else is a search that did not run.
+  expect(search.exitCode, `${search.stderr}`).toBeLessThan(2);
+  const found = search.stdout.toString();
+  expect(
+    found,
+    `\nAsk Bun where it is instead, "bun -p process.execPath" (in Rust tests, test_support::real_bun):\n${found}`,
+  ).toBe("");
+});
