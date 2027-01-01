@@ -36,6 +36,7 @@ import {
 } from "@/components/ui/item";
 import { Separator } from "@/components/ui/separator";
 import { agentListQueryOptions } from "@/lib/agents/queries";
+import { tryingAgainWords } from "@/lib/inbox/model";
 import { ASK_WORDS } from "@/lib/inbox/words";
 import {
   couldNotFinish,
@@ -140,6 +141,8 @@ type Entry = {
   ask: string;
   bots: string[];
   reconnect: Reconnect | null;
+  /** In progress, waiting out a failure that passes: when it tries again. Null otherwise. */
+  tryingAgainAt: string | null;
 };
 
 type Counts = { needsYou: number; beingHandled: number; done: number };
@@ -197,6 +200,8 @@ function entriesOf(value: unknown): Entry[] {
               ? one.bots.filter((bot): bot is string => typeof bot === "string")
               : [],
             reconnect: reconnectOf(one.reconnect),
+            tryingAgainAt:
+              typeof one.tryingAgainAt === "string" ? one.tryingAgainAt : null,
           },
         ]
       : [],
@@ -536,7 +541,12 @@ function EntryRow({ entry }: { entry: Entry }) {
       : ASK_WORDS[entry.ask];
   const offline =
     waits && entry.reconnect ? `${entry.reconnect.name} is offline` : undefined;
-  const meta = [ask, offline, entry.bots[0]].filter(Boolean).join(" · ");
+  // In progress and waiting out a failure that passes: when it tries again, as Inbox's row says.
+  const again =
+    entry.state === "being_handled"
+      ? tryingAgainWords(entry.tryingAgainAt)
+      : undefined;
+  const meta = [ask, offline, again, entry.bots[0]].filter(Boolean).join(" · ");
   return (
     <Item data-entry={entry.id} data-entry-state={entry.state} size="sm">
       <ItemMedia variant="icon">

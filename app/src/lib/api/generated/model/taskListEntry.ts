@@ -101,4 +101,9 @@ export interface TaskListEntry {
   result?: TaskListResult | null;
   /** On a task that stopped for the person because its Bot found their account for an app signed out, that app, for Reconnect. Null on every other entry, and once the person reconnects the app. Absent from a server that predates it. */
   reconnect?: TaskReconnect | null;
+  /**
+   * On a task in progress that waits to try its turn again after a failure that passes (a rate limit, a service that did not answer), when it will next try, as the task's own tryingAgainAt says. Null on every other entry. Absent from a server that predates it.
+   * @nullable
+   */
+  tryingAgainAt?: string | null;
 }

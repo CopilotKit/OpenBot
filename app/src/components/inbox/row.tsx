@@ -103,7 +103,7 @@ export function InboxRow({
     entry.state === "dismissed" && entry.dismissedAt
       ? { doneAt: entry.dismissedAt, updatedAt: entry.updatedAt }
       : entry;
-  const meta = [bot?.name, rowNote(entry) || rowWhen(when, day)]
+  const meta = [bot?.name, rowNote(entry, day) || rowWhen(when, day)]
     .filter(Boolean)
     .join(" · ");
   const findingHref =

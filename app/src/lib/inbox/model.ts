@@ -43,6 +43,19 @@ export function rowWhen(
 }
 
 /**
+ * "Trying again at 10:51 AM": a task waiting out a failure that passes, at the moment the server
+ * holds its turn until (`tryingAgainAt`). Empty when it isn't waiting to try again.
+ */
+export function tryingAgainWords(
+  at: string | null | undefined,
+  zone?: string,
+): string {
+  const moment = at ? Date.parse(at) : Number.NaN;
+  if (Number.isNaN(moment)) return "";
+  return `Trying again at ${clock(moment, zone || undefined, { hour: "numeric", minute: "2-digit" })}`;
+}
+
+/**
  * What a row's second line says instead of when, where the entry's state is the news: a task its
  * Bot says looks done, or one that couldn't finish. As the design's `meta`: a status replaces the time.
  */
@@ -51,11 +64,19 @@ export function rowNote(
     TaskListEntry,
     "state" | "kind" | "ask" | "looksDone" | "reconnect"
   > &
-    Partial<Pick<TaskListEntry, "waitingOn">>,
+    Partial<Pick<TaskListEntry, "waitingOn" | "tryingAgainAt">>,
+  day?: TaskListDay | null,
 ): string {
-  // In progress: what it is on, in the words the Bot's Tasks tab and the old list say it.
-  if (entry.state === "being_handled")
+  if (entry.state === "being_handled") {
+    /*
+     * Waiting out a failure that passes (a rate limit, a service that didn't answer): when it tries
+     * again by itself, the moment the server holds its turn until, so a long wait reads as a wait.
+     */
+    const again = tryingAgainWords(entry.tryingAgainAt, day?.timeZone);
+    if (again) return again;
+    // In progress: what it is on, in the words the Bot's Tasks tab and the old list say it.
     return entry.waitingOn ? (WAITING_WORDS[entry.waitingOn] ?? "") : "";
+  }
   if (entry.state !== "needs_you" || entry.kind !== "task") return "";
   if (entry.looksDone) return "Ready for review";
   // Stopped on an app whose account is signed out, as the server says (`reconnect`).

@@ -15,7 +15,10 @@ import {
   FINDING_ID,
   inboxReadsUnanswered,
   NOON,
+  OFFLINE_APP,
+  OFFLINE_TASK,
   RESULT_ENTRY,
+  RETRYING_TASK,
   type Scene,
   type World,
   writesIn,
@@ -593,6 +596,76 @@ describe.skipIf(!asked)("the Inbox", () => {
           const wrong = differences("finding", key, handoff, got);
           save(`finding-${key}${suffix}.json`, { measured: got, wrong });
           expect(wrong).toEqual([]);
+        }, 120_000);
+
+        test(`a finding's source opens what the Bot read there, inside the window, ${key}, in ${engine}`, async () => {
+          const { page } = await open(engine, `/inbox/findings/${FINDING_ID}`, {
+            view,
+            theme,
+            world: { ...WORLD, served: true },
+          });
+          const source = page.locator(
+            `${REGION} button.inbox-finding-source-preview`,
+          );
+          await source.waitFor();
+          await expectSettled(() => source.getAttribute("aria-haspopup")).toBe(
+            "dialog",
+          );
+          await source.click();
+          const preview = page.getByRole("dialog", {
+            name: "Google Drive preview",
+          });
+          await preview.waitFor();
+          await preview.getByRole("link", { name: /Open in Google Drive/ }).waitFor();
+          await restyle(page);
+          // The whole preview is inside the window, on a phone too.
+          const box = await preview.boundingBox();
+          const frame = WINDOWS[view];
+          await shoot(page, `finding-preview-${key}${suffix}`);
+          expect(box).not.toBeNull();
+          expect((box?.x ?? -1) >= 0).toBe(true);
+          expect((box?.x ?? 0) + (box?.width ?? 0) <= frame.width + 0.5).toBe(
+            true,
+          );
+        }, 120_000);
+
+        test(`a task stopped on a signed-out app opens with Reconnect, and one trying again says when, ${key}, in ${engine}`, async () => {
+          const { page } = await open(engine, "/inbox", {
+            view,
+            theme,
+            world: { ...WORLD, served: true },
+          });
+          await rowsDrawn(page);
+          const row = page.locator(
+            `${REGION} article.inbox-row[data-entry-key="${OFFLINE_TASK}"]`,
+          );
+          await row.scrollIntoViewIfNeeded();
+          const toggle = row.locator(".inbox-review-toggle");
+          await toggle.click();
+          await expectSettled(() => toggle.getAttribute("aria-expanded")).toBe(
+            "true",
+          );
+          await row
+            .getByRole("button", { name: `Reconnect ${OFFLINE_APP.name}` })
+            .waitFor();
+          await restyle(page);
+          await row.scrollIntoViewIfNeeded();
+          await shoot(page, `reconnect-${key}${suffix}`);
+          // In progress: the task waiting out a passing failure says when it tries again.
+          await page
+            .getByRole("group", { name: "Inbox status" })
+            .getByRole("button")
+            .nth(1)
+            .click();
+          const retrying = page.locator(
+            `${REGION} article.inbox-row[data-entry-key="${RETRYING_TASK}"]`,
+          );
+          await retrying.waitFor();
+          await expectSettled(async () =>
+            /Trying again at/.test((await retrying.textContent()) ?? ""),
+          ).toBe(true);
+          await restyle(page);
+          await shoot(page, `retrying-${key}${suffix}`);
         }, 120_000);
 
         test(`what was done before today opens under Done today, inside the page, ${key}, in ${engine}`, async () => {

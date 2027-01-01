@@ -268,6 +268,27 @@ test("a task stopped on a signed-out app offers Reconnect, which starts that app
   ).toBe(true);
 });
 
+test("an In progress task waiting out a failure that passes says when it tries again, in the person's zone", () => {
+  const waiting = {
+    state: "being_handled",
+    kind: "task",
+    ask: "working",
+    looksDone: null,
+    reconnect: null,
+    waitingOn: "working",
+    tryingAgainAt: "2026-12-31T15:05:00.000Z",
+  } as const;
+  const day = {
+    timeZone: "America/New_York",
+    startsAt: "2026-12-31T05:00:00.000Z",
+  } as never;
+  expect(rowNote(waiting, day)).toMatch(/^Trying again at 10:05\sAM$/);
+  // Not waiting to try again: what it is on, as before.
+  expect(rowNote({ ...waiting, tryingAgainAt: null }, day)).not.toMatch(
+    /Trying again/,
+  );
+});
+
 test("a Bot's Findings list says where each finding stands, and opens each in Inbox", async () => {
   serving((path) =>
     path === `${ORGANIZATION_PATH}/bots/inbox/check-in-items`

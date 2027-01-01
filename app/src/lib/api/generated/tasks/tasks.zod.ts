@@ -1864,6 +1864,12 @@ export const ListTaskListEntriesResponse = zod.object({
             .describe(
               "On a task that stopped for the person because its Bot found their account for an app signed out, that app, for Reconnect. Null on every other entry, and once the person reconnects the app. Absent from a server that predates it.",
             ),
+          tryingAgainAt: zod.iso
+            .datetime({ offset: true })
+            .nullish()
+            .describe(
+              "On a task in progress that waits to try its turn again after a failure that passes (a rate limit, a service that did not answer), when it will next try, as the task's own tryingAgainAt says. Null on every other entry. Absent from a server that predates it.",
+            ),
         })
         .describe("One entry on a person's Tasks list."),
     )
@@ -2299,6 +2305,12 @@ export const KeepTaskOpenResponse = zod
       .optional()
       .describe(
         "On a task that stopped for the person because its Bot found their account for an app signed out, that app, for Reconnect. Null on every other entry, and once the person reconnects the app. Absent from a server that predates it.",
+      ),
+    tryingAgainAt: zod.iso
+      .datetime({ offset: true })
+      .nullish()
+      .describe(
+        "On a task in progress that waits to try its turn again after a failure that passes (a rate limit, a service that did not answer), when it will next try, as the task's own tryingAgainAt says. Null on every other entry. Absent from a server that predates it.",
       ),
   })
   .describe("One entry on a person's Tasks list.");
@@ -3096,6 +3108,12 @@ export const GetMorningBriefResponse = zod
                       .describe(
                         "On a task that stopped for the person because its Bot found their account for an app signed out, that app, for Reconnect. Null on every other entry, and once the person reconnects the app. Absent from a server that predates it.",
                       ),
+                    tryingAgainAt: zod.iso
+                      .datetime({ offset: true })
+                      .nullish()
+                      .describe(
+                        "On a task in progress that waits to try its turn again after a failure that passes (a rate limit, a service that did not answer), when it will next try, as the task's own tryingAgainAt says. Null on every other entry. Absent from a server that predates it.",
+                      ),
                   })
                   .describe("One entry on a person's Tasks list."),
                 zod.null(),
@@ -3500,6 +3518,12 @@ export const GetMorningBriefResponse = zod
                       .describe(
                         "On a task that stopped for the person because its Bot found their account for an app signed out, that app, for Reconnect. Null on every other entry, and once the person reconnects the app. Absent from a server that predates it.",
                       ),
+                    tryingAgainAt: zod.iso
+                      .datetime({ offset: true })
+                      .nullish()
+                      .describe(
+                        "On a task in progress that waits to try its turn again after a failure that passes (a rate limit, a service that did not answer), when it will next try, as the task's own tryingAgainAt says. Null on every other entry. Absent from a server that predates it.",
+                      ),
                   })
                   .describe("One entry on a person's Tasks list."),
                 zod.null(),
@@ -3891,6 +3915,12 @@ export const RestoreTaskListEntryResponse = zod
       .optional()
       .describe(
         "On a task that stopped for the person because its Bot found their account for an app signed out, that app, for Reconnect. Null on every other entry, and once the person reconnects the app. Absent from a server that predates it.",
+      ),
+    tryingAgainAt: zod.iso
+      .datetime({ offset: true })
+      .nullish()
+      .describe(
+        "On a task in progress that waits to try its turn again after a failure that passes (a rate limit, a service that did not answer), when it will next try, as the task's own tryingAgainAt says. Null on every other entry. Absent from a server that predates it.",
       ),
   })
   .describe("One entry on a person's Tasks list.");
@@ -4309,6 +4339,12 @@ export const ListTaskListHistoryResponse = zod.object({
             .describe(
               "On a task that stopped for the person because its Bot found their account for an app signed out, that app, for Reconnect. Null on every other entry, and once the person reconnects the app. Absent from a server that predates it.",
             ),
+          tryingAgainAt: zod.iso
+            .datetime({ offset: true })
+            .nullish()
+            .describe(
+              "On a task in progress that waits to try its turn again after a failure that passes (a rate limit, a service that did not answer), when it will next try, as the task's own tryingAgainAt says. Null on every other entry. Absent from a server that predates it.",
+            ),
         })
         .describe("One entry on a person's Tasks list."),
     )
@@ -4718,6 +4754,12 @@ export const DismissTaskListEntryResponse = zod
       .optional()
       .describe(
         "On a task that stopped for the person because its Bot found their account for an app signed out, that app, for Reconnect. Null on every other entry, and once the person reconnects the app. Absent from a server that predates it.",
+      ),
+    tryingAgainAt: zod.iso
+      .datetime({ offset: true })
+      .nullish()
+      .describe(
+        "On a task in progress that waits to try its turn again after a failure that passes (a rate limit, a service that did not answer), when it will next try, as the task's own tryingAgainAt says. Null on every other entry. Absent from a server that predates it.",
       ),
   })
   .describe("One entry on a person's Tasks list.");

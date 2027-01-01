@@ -958,6 +958,16 @@ components:
             account for an app signed out, that app, for Reconnect. Null on
             every other entry, and once the person reconnects the app. Absent
             from a server that predates it.
+        tryingAgainAt:
+          type:
+            - string
+            - 'null'
+          format: date-time
+          description: >-
+            On a task in progress that waits to try its turn again after a
+            failure that passes (a rate limit, a service that did not answer),
+            when it will next try, as the task's own tryingAgainAt says. Null
+            on every other entry. Absent from a server that predates it.
     TaskReconnect:
       type: object
       description: >-
