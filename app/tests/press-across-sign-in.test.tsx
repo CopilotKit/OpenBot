@@ -225,13 +225,17 @@ beforeEach(() => {
   queryClient.clear();
   localStorage.clear();
   sessionStorage.clear();
+  // biome-ignore lint/suspicious/noDocumentCookie: no mark left by the test before.
   document.cookie = `${MARK}=; Path=/; Max-Age=0`;
   globalThis.fetch = pageFetch();
 });
 afterEach(async () => {
   cleanup();
   await settleReactWork();
-  restoreRouteState(ConnectedAccountRoute, captureRouteState(pristineRouteState));
+  restoreRouteState(
+    ConnectedAccountRoute,
+    captureRouteState(pristineRouteState),
+  );
   queryClient.clear();
   globalThis.fetch = nativeFetch;
 });
@@ -318,6 +322,7 @@ function openApp(start: string) {
 
 /** The mark OpenBot's server leaves on a consent's way back to a browser signed in to nobody. */
 function markLeftByServer(page: string, user: string) {
+  // biome-ignore lint/suspicious/noDocumentCookie: the cookie the browser keeps from the server's Set-Cookie.
   document.cookie = `${MARK}=${encodeURIComponent(JSON.stringify({ page, user }))}; Path=/; SameSite=Lax; Max-Age=600`;
 }
 
@@ -332,8 +337,12 @@ describe("a press, then a sign-in, then the page", () => {
     // Where OpenBot's server sends that browser after sign-in, with its mark beside it.
     markLeftByServer(PAGE, PERSON);
     const first = openApp(`${PAGE}?connect=true`);
-    expect(await first.view.findByRole("dialog", {}, { timeout: 5000 })).toBeTruthy();
-    await waitFor(() => expect(connects).toEqual([myConnectionPath(APP, "connect")]));
+    expect(
+      await first.view.findByRole("dialog", {}, { timeout: 5000 }),
+    ).toBeTruthy();
+    await waitFor(() =>
+      expect(connects).toEqual([myConnectionPath(APP, "connect")]),
+    );
     // Taken: the mark is gone, and the address asks for nothing.
     expect(marked()).toBe(false);
     await waitFor(() =>
@@ -357,7 +366,11 @@ describe("a press, then a sign-in, then the page", () => {
   test("a mark for somebody else, or for another page, starts nothing here", async () => {
     markLeftByServer(PAGE, "somebody-else");
     const theirs = openApp(`${PAGE}?connect=true`);
-    await theirs.view.findByRole("button", { name: "Connect" }, { timeout: 5000 });
+    await theirs.view.findByRole(
+      "button",
+      { name: "Connect" },
+      { timeout: 5000 },
+    );
     await settle();
     expect(connects).toEqual([]);
     // Taken all the same: it was for this page, and the next visit is a plain one.
@@ -366,7 +379,11 @@ describe("a press, then a sign-in, then the page", () => {
 
     markLeftByServer("/connections/gmail", PERSON);
     const other = openApp(`${PAGE}?connect=true`);
-    await other.view.findByRole("button", { name: "Connect" }, { timeout: 5000 });
+    await other.view.findByRole(
+      "button",
+      { name: "Connect" },
+      { timeout: 5000 },
+    );
     await settle();
     expect(connects).toEqual([]);
     // Left for the page it names.
@@ -384,7 +401,9 @@ describe("a press, then a sign-in, then the page", () => {
     expect(connects).toEqual([]);
     expect(document.activeElement).toBe(connect);
     fireEvent.click(connect);
-    await waitFor(() => expect(connects).toEqual([myConnectionPath(APP, "connect")]));
+    await waitFor(() =>
+      expect(connects).toEqual([myConnectionPath(APP, "connect")]),
+    );
   });
 });
 
@@ -394,7 +413,9 @@ describe("a press the app's own gates send elsewhere first", () => {
     await view.findByRole("heading", { name: "Home" }, { timeout: 5000 });
     // New terms since the page was drawn: the gate asks again, and stops the press's visit there.
     termsNeeded = true;
-    queryClient.removeQueries({ queryKey: serviceTermsQueryOptions().queryKey });
+    queryClient.removeQueries({
+      queryKey: serviceTermsQueryOptions().queryKey,
+    });
     await router.navigate({
       to: "/connections/$key",
       params: { key: APP },
@@ -408,10 +429,14 @@ describe("a press the app's own gates send elsewhere first", () => {
 
     // Agreed: the terms screen takes them where they were headed, with no router state.
     termsNeeded = false;
-    queryClient.removeQueries({ queryKey: serviceTermsQueryOptions().queryKey });
+    queryClient.removeQueries({
+      queryKey: serviceTermsQueryOptions().queryKey,
+    });
     await router.navigate({ href: next } as never);
     expect(await view.findByRole("dialog", {}, { timeout: 5000 })).toBeTruthy();
-    await waitFor(() => expect(connects).toEqual([myConnectionPath(APP, "connect")]));
+    await waitFor(() =>
+      expect(connects).toEqual([myConnectionPath(APP, "connect")]),
+    );
     expect(marked()).toBe(false);
   });
 
@@ -419,8 +444,13 @@ describe("a press the app's own gates send elsewhere first", () => {
     const { view, router } = openApp("/");
     await view.findByRole("heading", { name: "Home" }, { timeout: 5000 });
     termsNeeded = true;
-    queryClient.removeQueries({ queryKey: serviceTermsQueryOptions().queryKey });
-    await router.navigate({ to: "/connections/$key", params: { key: APP } } as never);
+    queryClient.removeQueries({
+      queryKey: serviceTermsQueryOptions().queryKey,
+    });
+    await router.navigate({
+      to: "/connections/$key",
+      params: { key: APP },
+    } as never);
     await view.findByRole("heading", { name: "The terms" }, { timeout: 5000 });
     expect(marked()).toBe(false);
   });

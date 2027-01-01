@@ -201,8 +201,7 @@ async function keepingPress<T>(
 ): Promise<T> {
   const pressedBy =
     !preload && location.state?.connectPressed === true
-      ? context.queryClient.getQueryData(currentUserQueryOptions().queryKey)
-          ?.id
+      ? context.queryClient.getQueryData(currentUserQueryOptions().queryKey)?.id
       : undefined;
   try {
     return await run();

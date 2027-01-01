@@ -17,10 +17,7 @@ import {
 } from "@/lib/apps/queries";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
 import { isOrganizationAdmin } from "@/lib/auth/roles";
-import {
-  CONNECT_PRESSED,
-  useKeptPress,
-} from "@/lib/connections/connect-press";
+import { CONNECT_PRESSED, useKeptPress } from "@/lib/connections/connect-press";
 import { appPageReads } from "@/lib/connections/open-app-page";
 import { useAppsOpen } from "@/lib/enterprise/apps-open";
 import { cloudAppFor } from "@/lib/moves/moved-apps";

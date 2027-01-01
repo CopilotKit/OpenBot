@@ -146,9 +146,10 @@ export function keepPressAcross(page: string, user: string): void {
 
 function dropMark(): void {
   try {
-    for (const https of [true, false])
+    for (const https of [true, false]) {
       // biome-ignore lint/suspicious/noDocumentCookie: ends the mark above, under either name.
       document.cookie = `${markName(https)}=; Path=/; Max-Age=0; SameSite=Lax${https ? "; Secure" : ""}`;
+    }
   } catch {
     // No cookies, so no mark.
   }
@@ -165,7 +166,11 @@ export function useKeptPress(page: string): boolean {
   const read = () => {
     const mark = keptMark();
     const here = mark !== null && safeDecode(mark.page) === page;
-    return { page, here, pressed: here && user !== undefined && mark?.user === user };
+    return {
+      page,
+      here,
+      pressed: here && user !== undefined && mark?.user === user,
+    };
   };
   const [kept, setKept] = useState(read);
   if (kept.page !== page) setKept(read());
