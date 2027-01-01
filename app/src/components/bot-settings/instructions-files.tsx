@@ -159,7 +159,13 @@ function panelPlace(at: BotAt, screen: string, arg?: string) {
   };
 }
 
-function openSkill(panel: SidePanel, at: BotAt, slug: string, title: string) {
+/** A skill's page, listing its files. Its address is one of its files' (from-address.tsx). */
+export function openSkill(
+  panel: SidePanel,
+  at: BotAt,
+  slug: string,
+  title: string,
+) {
   panel.open(
     panelPlace(at, "botSkill", slug),
     title,
@@ -167,7 +173,8 @@ function openSkill(panel: SidePanel, at: BotAt, slug: string, title: string) {
   );
 }
 
-function openSkillFile(
+/** One file of a skill, with the skill's page behind it; opened from its address too (`botFilePath`). */
+export function openSkillFile(
   panel: SidePanel,
   at: BotAt,
   slug: string,

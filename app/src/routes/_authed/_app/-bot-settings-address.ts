@@ -16,9 +16,9 @@ import { redesignOffered } from "./-redesign-old-address";
  *
  * Where the new design isn't offered, nothing changes: today's page opens as it always has. Closed
  * when unsure, as `redesignOffered` is. Asked after Bot Admin's own redirect (`openInBotAdmin`),
- * where a page has one: Bot Admin's Overview, Skills, Activity and Routines still hold what Bot
- * settings doesn't yet (INSTRUCTIONS.md, the spend limit, usage and the audit log, routine triggers),
- * so whoever Bot Admin serves keeps landing there; its Connectors and Sharing go on to Bot settings.
+ * where a page has one: Bot Admin's Overview, Activity and Routines still hold what Bot settings
+ * doesn't yet (the spend limit, usage and the audit log, routine triggers), so whoever Bot Admin
+ * serves keeps landing there; its Connectors, Sharing and Instructions & skills go on to Bot settings.
  */
 export async function toBotSettings(
   queryClient: QueryClient | undefined,

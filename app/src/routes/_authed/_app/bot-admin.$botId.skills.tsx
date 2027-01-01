@@ -1,3 +1,4 @@
+import { skillFileOf } from "@openbot/shared/bot-settings-addresses";
 import { createFileRoute, redirect } from "@tanstack/react-router";
 import { BotAdminBotPage } from "@/components/bot-admin/bot-page";
 import { BotAdminSkillsTab } from "@/components/bot-admin/tabs";
@@ -16,12 +17,17 @@ import { redesignOffered } from "./-redesign-old-address";
  * `?file=` is the open file's path in the tree ("determined/INSTRUCTIONS.md").
  */
 export const Route = createFileRoute("/_authed/_app/bot-admin/$botId/skills")({
-  beforeLoad: async ({ context, params }) => {
+  beforeLoad: async ({ context, params, search }) => {
     if (!(await redesignOffered(context.queryClient))) return;
+    // A skill's file opens on its own page there (`botFilePath`), with the same `?file=`.
+    const file =
+      search.file && skillFileOf(search.file) ? search.file : undefined;
     throw redirect({
       to: "/bots/$agentId",
       params: { agentId: params.botId },
-      search: { settings: "instructionsFile" },
+      search: file
+        ? { settings: "instructionsFile", file }
+        : { settings: "instructionsFile" },
       replace: true,
     });
   },

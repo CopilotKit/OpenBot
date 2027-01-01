@@ -1,13 +1,17 @@
 import {
   type BotSettingsPage,
   botSettingsTrail,
+  skillFileOf,
 } from "@openbot/shared/bot-settings-addresses";
+import { useQuery } from "@tanstack/react-query";
 import { useEffect, useRef } from "react";
 import { useBot } from "@/components/bot-profile/use-bot-reads";
 import { usePlanPanel } from "@/components/planning/openers";
 import { useSidePanel } from "@/components/redesign-shell/side-panel/side-panel";
+import { botDeterminedQueryOptions } from "@/lib/bot-determined/queries";
 import type { BotPageScreen } from "./bot-pages";
 import { type BotAt, openBotPage, openBotSettings } from "./bot-settings-panel";
+import { openSkill, openSkillFile } from "./instructions-files";
 
 /*
  * A PAGE OF BOT SETTINGS OPENED FROM AN ADDRESS (shared/bot-settings-addresses.ts).
@@ -16,6 +20,9 @@ import { type BotAt, openBotPage, openBotSettings } from "./bot-settings-panel";
  * this, which opens Bot settings on that page, with its parents behind it, so Back goes where it
  * would have had the person pressed their way there. Then the page is taken off the address
  * (`onOpened`): in the new design a panel doesn't reopen on a reload of its own.
+ *
+ * A skill's file (`?settings=instructionsFile&file=determined/skills/<skill>/<file>`) opens the same
+ * way: Setup, the skill's page, then the file, as Setup's Files rows lead there.
  */
 
 /**
@@ -31,10 +38,13 @@ void EVERY_PAGE_HAS_AN_ADDRESS;
 export function BotSettingsFromAddress({
   at,
   page,
+  file,
   onOpened,
 }: {
   at: BotAt;
   page: BotSettingsPage;
+  /** On the Bot's files' page, a skill's file to open, by its path in Bot admin's tree. */
+  file?: string;
   /** The page is open: take it off the address. */
   onOpened: () => void;
 }) {
@@ -44,14 +54,25 @@ export function BotSettingsFromAddress({
   const needsName = page === "routines" || page === "proactivity";
   const bot = useBot(at.botId);
   const name = bot.data?.name;
+  const skillFile =
+    page === "instructionsFile" && file ? skillFileOf(file) : null;
+  // A skill's page is titled with the skill's title, read from the Bot's files.
+  const folder = useQuery({
+    ...botDeterminedQueryOptions(at.botId),
+    enabled: skillFile !== null,
+  });
+  const skillTitle = skillFile
+    ? folder.data?.skills.find((one) => one.slug === skillFile.slug)?.title
+    : undefined;
   const done = useRef<string | null>(null);
-  const key = `${at.botId}:${at.chatId}:${page}`;
+  const key = `${at.botId}:${at.chatId}:${page}:${file ?? ""}`;
 
   useEffect(() => {
     if (done.current === key) return;
     if (needsName && name === undefined && !bot.error) return;
+    if (skillFile && folder.isPending) return;
     done.current = key;
-    for (const step of botSettingsTrail(page)) {
+    for (const step of botSettingsTrail(skillFile ? "setup" : page)) {
       if (step === "profile") openBotSettings(panel, at);
       else if (step === "routines" || step === "proactivity") {
         // Its name when read; a Bot that can't be read opens Bot settings, which says so.
@@ -61,8 +82,26 @@ export function BotSettingsFromAddress({
         opener({ id: at.botId, name }, { chat: at.chatId });
       } else openBotPage(panel, at, step);
     }
+    if (skillFile) {
+      // A file the Bot no longer has opens its page all the same, which says so.
+      openSkill(panel, at, skillFile.slug, skillTitle ?? skillFile.slug);
+      openSkillFile(panel, at, skillFile.slug, skillFile.path);
+    }
     onOpened();
-  }, [key, needsName, name, bot.error, page, panel, plan, at, onOpened]);
+  }, [
+    key,
+    needsName,
+    name,
+    bot.error,
+    page,
+    skillFile,
+    skillTitle,
+    folder.isPending,
+    panel,
+    plan,
+    at,
+    onOpened,
+  ]);
 
   return null;
 }
