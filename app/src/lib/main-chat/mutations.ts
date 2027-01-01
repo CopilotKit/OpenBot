@@ -74,16 +74,22 @@ export function createSubthreadMutationOptions(queryClient: QueryClient) {
       mainId,
       botIds,
       title,
+      key,
     }: {
       mainId: string;
       /** Bots besides the main chat's own, tagged in the first message. */
       botIds?: readonly string[];
       title?: string;
+      /**
+       * The write's own key, where a try again must find the subthread the first try started (a
+       * draft's first send, `sendNewSubthread`); else one for this press.
+       */
+      key?: string;
     }): Promise<AgentChannel> => {
       const { conversation } = await createSubthread(
         organizationId(),
         mainId,
-        once(),
+        key ? { "Idempotency-Key": key } : once(),
         {
           ...(botIds?.length ? { botIds: [...botIds] } : {}),
           ...(title ? { title } : {}),
