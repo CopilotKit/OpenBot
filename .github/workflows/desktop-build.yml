@@ -490,7 +490,7 @@ jobs:
       - &rust-tests
         name: Rust regression tests
         if: matrix.platform != 'windows' || matrix.group == 'rust'
-        run: bun ../../scripts/flaky-tests.ts run --root desktop/src-tauri --rerun cargo -- cargo test --locked --no-fail-fast --lib --bins
+        run: bun ../../scripts/flaky-tests.ts run --root desktop/src-tauri --rerun cargo -- cargo test --locked --no-fail-fast --lib --bins | tee rust-tests.log
         working-directory: desktop/src-tauri
       # The app killed as `kill -9` kills it, with a real child and that child's own worker left
       # running: the next launch ends exactly those, and the record of them empties. Real processes,
@@ -647,6 +647,9 @@ jobs:
       - uses: $/.github/actions/setup-bun
         with:
           cache: ${{ inputs.channel != 'release' }}
+      # The test steps below call bun in PowerShell, which passes a step whose `bun` it could not run.
+      - name: PowerShell runs Bun
+        run: if ("$(bun --version)" -notmatch '^\d') { throw "bun did not run in PowerShell, so no test step would" }
       - name: Rust stable
         shell: bash
         env:
@@ -689,6 +692,13 @@ jobs:
         working-directory: desktop
       # The same steps as the build job's, each run where its condition says (see the app job).
       - *rust-tests
+      # In bash, from the log that step keeps: no log, or no test passed, fails the job.
+      - name: Rust tests ran
+        if: matrix.group == 'rust'
+        shell: bash
+        run: |
+          grep -E 'test result: .* [1-9][0-9]* passed' rust-tests.log || { echo "::error::No Rust test ran"; exit 1; }
+        working-directory: desktop/src-tauri
       - *windows-standard-user
       - *window-sign-in
       - *window-sign-in-logs
