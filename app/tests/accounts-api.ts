@@ -8,10 +8,8 @@
  * here and gets the API's answer.
  */
 
-import type {
-  InvitationPage,
-  OrganizationPage,
-} from "@/lib/api/generated/model";
+import type { InvitationPage } from "@/lib/api/generated/model";
+import { OrganizationsServed } from "./organizations-served";
 
 /**
  * The Response a real `fetch` returns. Read before any test registers happy-dom, as each test file
@@ -31,28 +29,27 @@ export const LINKED_ACCOUNT_PROVIDERS_PATH = `${ORGANIZATION}/linked-account-pro
 export const PEOPLE_PATH = `${ORGANIZATION}/people`;
 export const IDENTITY_PROVIDERS_PATH = `${ORGANIZATION}/identity-providers`;
 
-/** Account-menu reads for a hosted test with one organization and no invitations. */
+/** The one organization of a hosted test's account menu. */
+const NORTHWIND = new OrganizationsServed([
+  {
+    id: "default",
+    slug: "northwind",
+    name: "Northwind Freight",
+    role: "admin",
+  },
+]);
+
+/**
+ * Account-menu reads for a hosted test with one organization and no invitations. Every request it is
+ * given is checked against that organization (organizations-served.ts).
+ */
 export function answerAccountMenu(
   method: string,
   pathname: string,
 ): Response | undefined {
+  const listed = NORTHWIND.answer(pathname, { method });
+  if (listed) return NativeResponse.json(listed);
   if (method !== "GET") return undefined;
-  if (pathname === "/api/v2/people/me/organizations") {
-    return NativeResponse.json({
-      organizations: [
-        {
-          id: "default",
-          slug: "northwind",
-          name: "Northwind Freight",
-          role: "admin",
-          active: true,
-          personal: false,
-        },
-      ],
-      canCreate: false,
-      nextCursor: null,
-    } satisfies OrganizationPage);
-  }
   if (pathname === "/api/v2/people/me/invitations") {
     return NativeResponse.json({
       invitations: [],

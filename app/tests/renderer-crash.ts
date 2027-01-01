@@ -7,6 +7,7 @@ import {
   newGo,
   runGo,
 } from "../../tests/support/browser-test";
+import { NOT_SERVED_BINDING, noteNotServed } from "./organizations-served";
 
 export { setDefaultTimeout } from "../../tests/support/browser-test";
 
@@ -78,6 +79,18 @@ export function onEveryContext(
 ) {
   preparing.add(prepare);
 }
+
+/*
+ * A PAGE'S FAKE SERVER REPORTS A REQUEST TO AN ORGANIZATION IT DOESN'T SERVE TO THE TEST'S PROCESS.
+ * A fixture bundled into the page answers the app's requests itself (organizations-served.ts), so
+ * nothing of them crosses the network for the test to see; the binding carries each one across,
+ * and app/tests/preload.ts fails the test after it, as it does a happy-dom test's.
+ */
+onEveryContext((context) =>
+  context.exposeBinding(NOT_SERVED_BINDING, (_source, url: string) =>
+    noteNotServed(url),
+  ),
+);
 
 /** Watch every context `browser` makes, and so every page, `newPage`'s own included. */
 function watchBrowser(browser: Browser) {
