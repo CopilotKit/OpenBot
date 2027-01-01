@@ -561,13 +561,14 @@ async function readDeployment(options: {
  * design's wait says 2 s, doubling. Each answer read the deployment itself and retried on its own, so
  * every step of the wait asked the server once per answer on the page.
  *
- * Never fresh for long: an answer that is read again (a minute on, the tab looked at again, a refusal
- * that says it changed) asks the server again. Keyed by the organization it is asked in
- * (`readDeployment`): signed out, `default`.
+ * Never fresh: an answer that is read again (a minute on, the tab looked at again, a refusal that says
+ * it changed) asks the server again, whatever freshness the client gives queries by default. Keyed by
+ * the organization it is asked in (`readDeployment`): signed out, `default`.
  */
 export function deploymentReadQueryOptions() {
   return queryOptions({
     queryKey: deploymentKeys.read(currentOrganizationId()),
+    staleTime: 0,
     queryFn: ({ signal }) =>
       readDeployment({
         signal,
