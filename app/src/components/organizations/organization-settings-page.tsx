@@ -17,8 +17,6 @@ import {
   IconUserPlus,
   IconUsersGroup,
 } from "@/components/icons";
-import { SettingsLinkRow } from "@/components/settings/settings-link-row";
-import { InvitationCount } from "@/components/settings-frame/invitation-count";
 import {
   PageEmpty,
   PageRows,
@@ -28,6 +26,8 @@ import {
 import { BillingRows } from "@/components/plan/billing-rows";
 import { KeepPlanButton } from "@/components/plan/keep-plan-button";
 import { PlanPeopleSection } from "@/components/plan/plan-people-section";
+import { SettingsLinkRow } from "@/components/settings/settings-link-row";
+import { InvitationCount } from "@/components/settings-frame/invitation-count";
 import { Button, buttonVariants } from "@/components/ui/button";
 import {
   Dialog,
@@ -80,6 +80,10 @@ import {
   useOrganizationChoices,
 } from "@/lib/organizations/queries";
 import {
+  keepInviteForSeat,
+  takeInviteAfterSeat,
+} from "@/lib/organizations/seat";
+import {
   DEACTIVATED,
   givableRoles,
   memberControl,
@@ -101,16 +105,12 @@ import {
 import {
   cardAction,
   PRICING_URL,
-  pricingRow,
   planSummary,
+  pricingRow,
   runsUsed,
   trialUsed,
   whenUsedUp,
 } from "@/lib/plan/words";
-import {
-  keepInviteForSeat,
-  takeInviteAfterSeat,
-} from "@/lib/organizations/seat";
 import { useRedesignDrawn } from "@/lib/redesign-drawn";
 import { cn } from "@/lib/utils";
 import { queryClient } from "@/query-client";

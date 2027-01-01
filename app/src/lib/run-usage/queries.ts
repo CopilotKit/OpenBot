@@ -1,6 +1,6 @@
 import { queryOptions } from "@tanstack/react-query";
-import { getRunUsage } from "@/lib/api/generated/run-usage/run-usage";
 import type { GetRunUsageDays, RunUsage } from "@/lib/api/generated/model";
+import { getRunUsage } from "@/lib/api/generated/run-usage/run-usage";
 import { ClientError } from "@/lib/client";
 
 /**

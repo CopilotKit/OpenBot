@@ -13,7 +13,6 @@ import {
 } from "@/components/ui/item";
 import { Separator } from "@/components/ui/separator";
 import { failureSaid } from "@/lib/load-failure";
-import { useRedesignDrawn } from "@/lib/redesign-drawn";
 import { useCurrentOrganizationId } from "@/lib/organizations/current";
 import {
   acceptInvitationMutationOptions,
@@ -25,6 +24,7 @@ import {
   receivedInvitationsQueryOptions,
 } from "@/lib/organizations/queries";
 import { receivedInvitationLine } from "@/lib/organizations/words";
+import { useRedesignDrawn } from "@/lib/redesign-drawn";
 import { queryClient } from "@/query-client";
 import { useSwitchOrganization } from "./use-switch-organization";
 

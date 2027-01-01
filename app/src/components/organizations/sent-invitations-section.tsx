@@ -1,4 +1,3 @@
-import { WorkButton } from "@/components/licence/work-button";
 import { useInfiniteQuery, useMutation, useQuery } from "@tanstack/react-query";
 import { Fragment, useEffect, useId, useState } from "react";
 import { IconMail, IconMailPlus, IconSearch } from "@/components/icons";
@@ -7,6 +6,7 @@ import {
   PageRows,
   PageSection,
 } from "@/components/layout/page-shell";
+import { WorkButton } from "@/components/licence/work-button";
 import { copyText } from "@/components/settings/linked-accounts";
 import { Button, buttonVariants } from "@/components/ui/button";
 import {

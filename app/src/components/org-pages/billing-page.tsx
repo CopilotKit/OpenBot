@@ -31,8 +31,8 @@ import {
 import { Separator } from "@/components/ui/separator";
 import { isOrganizationAdmin } from "@/lib/auth/roles";
 import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
-import { addSeatAddress } from "@/lib/organizations/seat";
 import { useOrganizationChoices } from "@/lib/organizations/queries";
+import { addSeatAddress } from "@/lib/organizations/seat";
 import { adminsToAsk, askHref } from "@/lib/plan/people";
 import {
   organizationNeedsCard,

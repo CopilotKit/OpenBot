@@ -1,7 +1,6 @@
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { Fragment, useState } from "react";
 import { Bar, BarChart, CartesianGrid, XAxis, YAxis } from "recharts";
-import { saveFile } from "@/lib/downloads";
 import { IconChartBar, IconDownload } from "@/components/icons";
 import {
   PageEmpty,
@@ -17,7 +16,6 @@ import {
 } from "@/components/org-pages/usage-days";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
-import { Segmented } from "@/components/ui/segmented";
 import {
   type ChartConfig,
   ChartContainer,
@@ -33,6 +31,7 @@ import {
   ItemDescription,
   ItemTitle,
 } from "@/components/ui/item";
+import { Segmented } from "@/components/ui/segmented";
 import {
   Select,
   SelectContent,
@@ -43,6 +42,7 @@ import {
 } from "@/components/ui/select";
 import { Separator } from "@/components/ui/separator";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { saveFile } from "@/lib/downloads";
 import {
   type Failure,
   failureOf,
@@ -54,6 +54,7 @@ import {
   availableModelsQueryOptions,
   modelCatalogueQueryOptions,
 } from "@/lib/models/queries";
+import { useRedesignDrawn } from "@/lib/redesign-drawn";
 import {
   exportTokenUsageFile,
   type TokenUsage,
@@ -79,7 +80,6 @@ import {
   type UsageSearch,
   usageQuery,
 } from "@/lib/token-usage/view";
-import { useRedesignDrawn } from "@/lib/redesign-drawn";
 import { cn } from "@/lib/utils";
 
 /**
