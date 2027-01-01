@@ -14,6 +14,7 @@ import {
 } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { type ReactNode, useContext, useState } from "react";
+import { SentByBot } from "@/components/channels/message-tools";
 import {
   IconAlertTriangle,
   IconArrowUpRight,
@@ -29,6 +30,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { statusWash } from "@/components/ui/status-tint";
 import { agentListQueryOptions } from "@/lib/agents/queries";
+import { useRedesign } from "@/lib/deployment/queries";
 import { elapsed, useNow } from "@/lib/elapsed";
 import { useListWords } from "@/lib/inbox/design-words";
 import { type Failure, failureSaid } from "@/lib/load-failure";
@@ -810,6 +812,8 @@ export function SentFromBot({
 }) {
   const { data: tasks } = useQuery(taskListQueryOptions());
   const task = tasks?.find((task) => task.threadId === threadId);
+  const redesign = useRedesign();
+  if (redesign) return <SentByTaskBot task={task} text={brief} />;
   return (
     <div
       className="flex w-full flex-col items-end gap-1"
@@ -836,6 +840,67 @@ export function SentFromBot({
 export function TaskSentFrom({ taskId }: { taskId: string }) {
   const { data: task } = useQuery(taskQueryOptions(taskId));
   return <SentFromLabel task={task ?? undefined} />;
+}
+
+/**
+ * The request that opens a task's thread in the new design: the design's message "sent by {Bot}"
+ * (`SentByBot`), with the Bot's orb in its saved finish. "sent by {Bot}" keeps the way back to the
+ * conversation that asked for the task, and the agent it went to follows it, as `SentFromLabel` does.
+ */
+export function TaskSentByBot({
+  taskId,
+  text,
+}: {
+  taskId: string;
+  text: string;
+}) {
+  const { data: task } = useQuery(taskQueryOptions(taskId));
+  return <SentByTaskBot task={task ?? undefined} text={text} />;
+}
+
+function SentByTaskBot({
+  task,
+  text,
+}: {
+  task: BotTask | undefined;
+  text: string;
+}) {
+  const { data: bots } = useQuery(agentListQueryOptions());
+  const bot = bots?.find((bot) => bot.id === task?.agentId);
+  const name = bot?.name ?? "your Bot";
+  const to = task?.agent?.name ? ` to ${task.agent.name}` : "";
+  const sentBy = (
+    <>
+      sent by <bdi>{name}</bdi>
+    </>
+  );
+  return (
+    <SentByBot
+      bot={{
+        name,
+        seed: bot?.avatarSeed ?? null,
+        finish: bot?.finish ?? null,
+      }}
+      by={
+        <>
+          {task?.originChannelId ? (
+            <Link
+              className="rounded-sm outline-none hover:text-foreground hover:underline focus-visible:ring-3 focus-visible:ring-ring/50"
+              params={{ channelId: task.originChannelId }}
+              to="/channel/$channelId"
+            >
+              {sentBy}
+            </Link>
+          ) : (
+            sentBy
+          )}
+          {to ? <span data-slot="task-agent">{to}</span> : null}
+        </>
+      }
+    >
+      {text}
+    </SentByBot>
+  );
 }
 
 function SentFromLabel({ task }: { task: BotTask | undefined }) {

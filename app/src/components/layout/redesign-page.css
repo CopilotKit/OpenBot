@@ -605,7 +605,7 @@
  * THE SWITCH, everywhere in the new design: 34 by 20, a 14px white thumb that slides 14px, the
  * enabled blue when on with a check on its track, the muted ink when off.
  */
-:root[data-redesign]:not([data-skin]) [data-slot="switch"] {
+:root[data-redesign] [data-slot="switch"] {
   width: 34px;
   height: 20px;
   padding: 3px;
@@ -616,12 +616,11 @@
   transition: background-color 0.17s ease-out;
 }
 
-:root[data-redesign]:not([data-skin]) [data-slot="switch"][data-checked] {
+:root[data-redesign] [data-slot="switch"][data-checked] {
   background: var(--enabled);
 }
 
-:root[data-redesign]:not([data-skin])
-  [data-slot="switch"][data-checked]::after {
+:root[data-redesign] [data-slot="switch"][data-checked]::after {
   content: "";
   position: absolute;
   left: 5px;
@@ -634,7 +633,7 @@
   pointer-events: none;
 }
 
-:root[data-redesign]:not([data-skin]) [data-slot="switch-thumb"] {
+:root[data-redesign] [data-slot="switch-thumb"] {
   width: 14px;
   height: 14px;
   /* White in both themes, with a 1px drop shadow, as the design draws it. */
@@ -647,14 +646,14 @@
 }
 
 /* A switch in a settings row: the design draws its thumb flat. */
-:root[data-redesign]:not([data-skin])
+:root[data-redesign]
   .redesign-page
   [data-slot="item"]
   [data-slot="switch-thumb"] {
   box-shadow: none;
 }
 
-:root[data-redesign]:not([data-skin]) [data-slot="switch-thumb"][data-checked] {
+:root[data-redesign] [data-slot="switch-thumb"][data-checked] {
   transform: translateX(14px);
 }
 
@@ -662,7 +661,7 @@
  * THE SEGMENTED CONTROL (ui/segmented.tsx): a pale track, 3px in, and a paper pill that slides to
  * the pressed choice.
  */
-:root[data-redesign]:not([data-skin]) [data-slot="segmented"] {
+:root[data-redesign] [data-slot="segmented"] {
   border-radius: var(--radius);
   background: var(--page-pale);
 }

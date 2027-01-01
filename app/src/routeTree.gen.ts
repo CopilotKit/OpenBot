@@ -23,6 +23,7 @@ import { Route as AuthedSettingsRouteRouteImport } from './routes/_authed/settin
 import { Route as AuthedTermsRouteImport } from './routes/_authed/terms'
 import { Route as DesktopSignedInRouteImport } from './routes/desktop.signed-in'
 import { Route as AuthedAppIndexRouteImport } from './routes/_authed/_app/index'
+import { Route as AuthedAppSplatRouteImport } from './routes/_authed/_app/$'
 import { Route as AuthedAppApprovalsRouteImport } from './routes/_authed/_app/approvals'
 import { Route as AuthedAppArtifactsRouteImport } from './routes/_authed/_app/artifacts'
 import { Route as AuthedAppBotRouteImport } from './routes/_authed/_app/bot'
@@ -304,6 +305,11 @@ const DesktopSignedInRoute = DesktopSignedInRouteImport.update({
 const AuthedAppIndexRoute = AuthedAppIndexRouteImport.update({
   id: '/',
   path: '/',
+  getParentRoute: () => AuthedAppRoute,
+} as any)
+const AuthedAppSplatRoute = AuthedAppSplatRouteImport.update({
+  id: '/$',
+  path: '/$',
   getParentRoute: () => AuthedAppRoute,
 } as any)
 const AuthedAppApprovalsRoute = AuthedAppApprovalsRouteImport.update({
@@ -1516,6 +1522,7 @@ export interface FileRoutesByFullPath {
   '/onboarding': typeof AuthedOnboardingRoute
   '/terms': typeof AuthedTermsRoute
   '/desktop/signed-in': typeof DesktopSignedInRoute
+  '/$': typeof AuthedAppSplatRoute
   '/approvals': typeof AuthedAppApprovalsRoute
   '/artifacts': typeof AuthedAppArtifactsRoute
   '/bot': typeof AuthedAppBotRoute
@@ -1741,6 +1748,7 @@ export interface FileRoutesByTo {
   '/onboarding': typeof AuthedOnboardingRoute
   '/terms': typeof AuthedTermsRoute
   '/desktop/signed-in': typeof DesktopSignedInRoute
+  '/$': typeof AuthedAppSplatRoute
   '/approvals': typeof AuthedAppApprovalsRoute
   '/artifacts': typeof AuthedAppArtifactsRoute
   '/bot': typeof AuthedAppBotRoute
@@ -1968,6 +1976,7 @@ export interface FileRoutesById {
   '/_authed/onboarding': typeof AuthedOnboardingRoute
   '/_authed/terms': typeof AuthedTermsRoute
   '/desktop/signed-in': typeof DesktopSignedInRoute
+  '/_authed/_app/$': typeof AuthedAppSplatRoute
   '/_authed/_app/approvals': typeof AuthedAppApprovalsRoute
   '/_authed/_app/artifacts': typeof AuthedAppArtifactsRoute
   '/_authed/_app/bot': typeof AuthedAppBotRoute
@@ -2199,6 +2208,7 @@ export interface FileRouteTypes {
     | '/onboarding'
     | '/terms'
     | '/desktop/signed-in'
+    | '/$'
     | '/approvals'
     | '/artifacts'
     | '/bot'
@@ -2424,6 +2434,7 @@ export interface FileRouteTypes {
     | '/onboarding'
     | '/terms'
     | '/desktop/signed-in'
+    | '/$'
     | '/approvals'
     | '/artifacts'
     | '/bot'
@@ -2650,6 +2661,7 @@ export interface FileRouteTypes {
     | '/_authed/onboarding'
     | '/_authed/terms'
     | '/desktop/signed-in'
+    | '/_authed/_app/$'
     | '/_authed/_app/approvals'
     | '/_authed/_app/artifacts'
     | '/_authed/_app/bot'
@@ -2976,6 +2988,13 @@ declare module '@tanstack/react-router' {
       path: '/'
       fullPath: '/'
       preLoaderRoute: typeof AuthedAppIndexRouteImport
+      parentRoute: typeof AuthedAppRoute
+    }
+    '/_authed/_app/$': {
+      id: '/_authed/_app/$'
+      path: '/$'
+      fullPath: '/$'
+      preLoaderRoute: typeof AuthedAppSplatRouteImport
       parentRoute: typeof AuthedAppRoute
     }
     '/_authed/_app/approvals': {
@@ -4805,6 +4824,7 @@ const AuthedAppBotAdminRouteWithChildren =
   AuthedAppBotAdminRoute._addFileChildren(AuthedAppBotAdminRouteChildren)
 
 interface AuthedAppRouteChildren {
+  AuthedAppSplatRoute: typeof AuthedAppSplatRoute
   AuthedAppApprovalsRoute: typeof AuthedAppApprovalsRoute
   AuthedAppArtifactsRoute: typeof AuthedAppArtifactsRoute
   AuthedAppBotRoute: typeof AuthedAppBotRoute
@@ -4897,6 +4917,7 @@ interface AuthedAppRouteChildren {
 }
 
 const AuthedAppRouteChildren: AuthedAppRouteChildren = {
+  AuthedAppSplatRoute: AuthedAppSplatRoute,
   AuthedAppApprovalsRoute: AuthedAppApprovalsRoute,
   AuthedAppArtifactsRoute: AuthedAppArtifactsRoute,
   AuthedAppBotRoute: AuthedAppBotRoute,

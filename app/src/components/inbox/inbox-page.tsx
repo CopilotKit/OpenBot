@@ -294,9 +294,6 @@ export function InboxPage({
       data-undo={undo.shown ? "" : undefined}
       ref={page}
     >
-      <a className="inbox-skip" href="#inbox-title">
-        Skip to Inbox
-      </a>
       <div className="inbox-bar">
         <InboxOrigin />
       </div>

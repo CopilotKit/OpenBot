@@ -4,6 +4,7 @@ import { useState } from "react";
 import { DESKTOP_DOWNLOAD_URL } from "@/components/app-sidebar/desktop-app-item";
 import { IconX } from "@/components/icons";
 import { NewVersionBanner } from "@/components/layout/new-version-banner";
+import { TopBanner } from "@/components/layout/top-banner";
 import { Button, buttonVariants } from "@/components/ui/button";
 import type { DesktopAppUpdate } from "@/lib/desktop/queries";
 import { cn } from "@/lib/utils";
@@ -69,7 +70,7 @@ export function DesktopDownloadBanner({
     return <NewVersionBanner />;
   }
   return (
-    <aside
+    <TopBanner
       aria-label="Download OpenBot Desktop"
       className="flex shrink-0 flex-col border-b border-border bg-muted/60 px-4 py-1.5 text-sm"
     >
@@ -107,7 +108,7 @@ export function DesktopDownloadBanner({
           </Button>
         </span>
       </div>
-    </aside>
+    </TopBanner>
   );
 }
 

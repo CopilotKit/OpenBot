@@ -25,21 +25,6 @@
     --title-track-phone: -0.008em;
   }
 
-  & .inbox-skip {
-    position: absolute;
-    left: 8px;
-    top: 8px;
-    z-index: 5;
-    transform: translateY(-200%);
-    padding: 6px 10px;
-    border-radius: var(--radius-md);
-    background: var(--background);
-    font-size: 13px;
-  }
-  & .inbox-skip:focus-visible {
-    transform: none;
-  }
-
   /* The bar above the title: 56px, where the shell's controls sit over it. */
   & .inbox-bar {
     display: flex;
