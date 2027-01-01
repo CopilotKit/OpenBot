@@ -2,6 +2,7 @@ import { ORGANIZATION_PATH } from "./conversations-api";
 import "./home-fallback-routing.fixture";
 
 import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
+import { CopilotKitProvider } from "@copilotkit/react-core/v2";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { homeRecipient, recipientRows } from "@openbot/shared/home-recipient";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -34,10 +35,12 @@ import {
 } from "@/lib/deployment/queries";
 import { currentOrganizationId } from "@/lib/organizations/current";
 import { Route as HomeRoute } from "@/routes/_authed/_app/index";
+import { Route as NewSubthreadRoute } from "@/routes/_authed/_app/new-subthread";
 
 /**
- * HOME SENDS INTO THE BOT'S MAIN CHAT, AND NEW SUBTHREAD MAKES A REAL SUBTHREAD OF IT, in the new
- * design where OpenBot keeps main chats (HANDOFF "Home"; OpenBot Mobile's Home does the same).
+ * HOME SENDS INTO THE BOT'S MAIN CHAT, AND NEW SUBTHREAD MAKES A REAL SUBTHREAD OF IT ON ITS FIRST
+ * SEND, in the new design where OpenBot keeps main chats (HANDOFF "Home" and "Start a separate
+ * conversation"; OpenBot Mobile's Home and blank subthread do the same).
  *
  * Found in the chat-area sweep of the 1.5 redesign: with the switch on, Home still started a new
  * conversation for every message, and New Subthread opened New chat, so the main chat the design is
@@ -131,12 +134,25 @@ function clientWith(bots: AgentProfile[], mainChats = true) {
   return queryClient;
 }
 
-type Write = { path: string; body: Record<string, unknown> };
+type Write = {
+  path: string;
+  body: Record<string, unknown>;
+  key: string | null;
+};
 
-/** The server's main chats and subthreads, as S1 serves them; every other read answers nothing. */
-function installServer(writes: Write[]) {
+/**
+ * The server's main chats and subthreads, as S1 serves them; every other read answers nothing. A
+ * subthread asked for again under the same Idempotency-Key is the one already made, as the API
+ * promises. `refuseFirstMessage` refuses the first message sent, as a server that is busy does.
+ */
+function installServer(
+  writes: Write[],
+  { refuseFirstMessage = false }: { refuseFirstMessage?: boolean } = {},
+) {
   const mains = new Set<string>();
   let subthreads = 0;
+  const subthreadOfKey = new Map<string, number>();
+  let refuse = refuseFirstMessage;
   const conversation = (id: string, botIds: string[], more = {}) => ({
     id,
     name: "Conversation",
@@ -150,7 +166,10 @@ function installServer(writes: Write[]) {
     async (input: RequestInfo | URL, init?: RequestInit) => {
       const path = new URL(String(input), "http://localhost").pathname;
       const body = init?.body ? JSON.parse(String(init.body)) : {};
-      if (init?.method === "POST") writes.push({ path, body });
+      const key = new Headers(init?.headers).get("Idempotency-Key");
+      // Writes to the API; the chat runtime's own start-up probe is not one.
+      if (init?.method === "POST" && path.startsWith("/api/v2/"))
+        writes.push({ path, body, key });
       const main = path.match(/\/bots\/([^/]+)\/main-conversation$/);
       if (main && init?.method === "POST") {
         const botId = main[1] ?? "";
@@ -163,10 +182,12 @@ function installServer(writes: Write[]) {
       }
       const sub = path.match(/\/conversations\/(main-([^/]+))\/subthreads$/);
       if (sub && init?.method === "POST") {
-        subthreads += 1;
+        const again = key ? subthreadOfKey.get(key) : undefined;
+        const number = again ?? ++subthreads;
+        if (key) subthreadOfKey.set(key, number);
         return Response.json(
           {
-            conversation: conversation(`sub-${subthreads}`, [sub[2] ?? ""], {
+            conversation: conversation(`sub-${number}`, [sub[2] ?? ""], {
               name: "New subthread",
               originConversationId: sub[1],
               driver: "person",
@@ -184,8 +205,16 @@ function installServer(writes: Write[]) {
           { conversation: conversation("new-1", body.botIds ?? []) },
           { status: 201 },
         );
-      if (path.endsWith("/messages") && init?.method === "POST")
+      if (path.endsWith("/messages") && init?.method === "POST") {
+        if (refuse) {
+          refuse = false;
+          return Response.json(
+            { title: "Busy", detail: "Try again in a moment." },
+            { status: 409 },
+          );
+        }
         return Response.json({ id: body.id, queued: true }, { status: 202 });
+      }
       if (path === `${ORGANIZATION_PATH}/people/me/chief-of-staff`)
         return Response.json({
           chiefOfStaff: {
@@ -566,10 +595,11 @@ function SubthreadScreen({ client }: { client: QueryClient }) {
   ) : null;
 }
 
-test("New Subthread makes a subthread of the Bot's main chat, driven by the person, headed Back to the Bot", async () => {
-  const writes: Write[] = [];
-  installServer(writes);
-  const client = clientWith([GENERAL, WRITER]);
+/**
+ * New Subthread's press, its draft page (the real `/new-subthread`), and the subthread it opens, in a
+ * router of their own.
+ */
+function renderNewSubthread(client: QueryClient) {
   const rootRoute = createRootRoute({ component: Outlet });
   const router = createRouter({
     routeTree: rootRoute.addChildren([
@@ -577,6 +607,12 @@ test("New Subthread makes a subthread of the Bot's main chat, driven by the pers
         getParentRoute: () => rootRoute,
         path: "/",
         component: () => <NewSubthread botId="writer" />,
+      }),
+      createRoute({
+        getParentRoute: () => rootRoute,
+        path: "/new-subthread",
+        validateSearch: NewSubthreadRoute.options.validateSearch,
+        component: NewSubthreadRoute.options.component,
       }),
       createRoute({
         getParentRoute: () => rootRoute,
@@ -588,19 +624,89 @@ test("New Subthread makes a subthread of the Bot's main chat, driven by the pers
   });
   const view = render(
     <QueryClientProvider client={client}>
-      <RouterProvider router={router} />
+      <CopilotKitProvider runtimeUrl="/api/copilotkit">
+        <RouterProvider router={router} />
+      </CopilotKitProvider>
     </QueryClientProvider>,
   );
-  const user = userEvent.setup({ document: view.container.ownerDocument });
-  await user.click(await view.findByRole("button", { name: "New Subthread" }));
+  return Object.assign(view, {
+    router,
+    user: userEvent.setup({ document: view.container.ownerDocument }),
+  });
+}
+
+test("New Subthread opens a draft that makes nothing; left untouched, nothing is left behind", async () => {
+  const writes: Write[] = [];
+  installServer(writes);
+  const client = clientWith([GENERAL, WRITER]);
+  const view = renderNewSubthread(client);
+  await view.user.click(
+    await view.findByRole("button", { name: "New Subthread" }),
+  );
 
   await waitFor(() =>
-    expect(router.state.location.pathname).toBe("/channel/sub-1"),
+    expect(view.router.state.location.pathname).toBe("/new-subthread"),
   );
-  expect(writes.map((write) => write.path)).toEqual([
-    `${ORGANIZATION_PATH}/bots/writer/main-conversation`,
+  expect(view.router.state.location.search).toEqual({ agent: "writer" });
+  // The design's draft: Back to the Bot, then New Subthread, and the first view under it.
+  expect(
+    await view.findByRole("heading", { level: 1, name: "New Subthread" }),
+  ).toBeTruthy();
+  expect(view.getByRole("button", { name: "Back to Writer" })).toBeTruthy();
+  expect(view.getByRole("heading", { level: 2, name: "Writer" })).toBeTruthy();
+  expect(view.getByRole("button", { name: "Use a skill" })).toBeTruthy();
+  expect(view.getByRole("button", { name: "Explore Bots" })).toBeTruthy();
+  // Nothing was made on the press, and leaving the draft untouched makes nothing either.
+  await view.router.navigate({ to: "/" });
+  await view.findByRole("button", { name: "New Subthread" });
+  expect(writes).toEqual([]);
+});
+
+test("a draft's first send makes the subthread of the Bot's main chat, sends in it, and opens it; a retry makes no second", async () => {
+  const writes: Write[] = [];
+  installServer(writes, { refuseFirstMessage: true });
+  const client = clientWith([GENERAL, WRITER]);
+  const view = renderNewSubthread(client);
+  await view.user.click(
+    await view.findByRole("button", { name: "New Subthread" }),
+  );
+  await view.user.type(
+    await view.findByRole("textbox", { name: "Message" }),
+    "outline the launch",
+  );
+  await view.user.click(view.getByRole("button", { name: "Send message" }));
+  // The first try's message is refused: the words stay, the draft stays, and it says why.
+  await waitFor(() => {
+    expect(view.getByRole("alert")).toBeTruthy();
+    expect(view.getByRole("textbox", { name: "Message" }).textContent).toBe(
+      "outline the launch",
+    );
+  });
+  expect(view.router.state.location.pathname).toBe("/new-subthread");
+  await view.user.click(view.getByRole("button", { name: "Send message" }));
+
+  await waitFor(() =>
+    expect(view.router.state.location.pathname).toBe("/channel/sub-1"),
+  );
+  const made = writes.filter((write) => write.path.endsWith("/subthreads"));
+  // Twice asked, under one key: the server's one subthread, never a second.
+  expect(made.map((write) => write.path)).toEqual([
+    `${ORGANIZATION_PATH}/conversations/main-writer/subthreads`,
     `${ORGANIZATION_PATH}/conversations/main-writer/subthreads`,
   ]);
+  expect(new Set(made.map((write) => write.key)).size).toBe(1);
+  const sent = messages(writes);
+  expect(sent.map((write) => write.path)).toEqual([
+    `${ORGANIZATION_PATH}/conversations/sub-1/messages`,
+    `${ORGANIZATION_PATH}/conversations/sub-1/messages`,
+  ]);
+  expect(sent.map((write) => write.body.text)).toEqual([
+    "outline the launch",
+    "outline the launch",
+  ]);
+  // The same message both times, to the Bot.
+  expect(new Set(sent.map((write) => write.body.id)).size).toBe(1);
+  expect(sent.every((write) => write.body.botId === "writer")).toBe(true);
   const subthread = client.getQueryData<AgentChannel>(
     channelKeys.detail("sub-1"),
   );
@@ -608,6 +714,9 @@ test("New Subthread makes a subthread of the Bot's main chat, driven by the pers
   expect(subthread?.driver).toBe("person");
   const back = await view.findByRole("link", { name: "Back to Writer" });
   expect(back.getAttribute("href")).toBe("/channel/main-writer");
+  // The draft gave way to the subthread: Back goes where New Subthread was pressed.
+  view.router.history.back();
+  await waitFor(() => expect(view.router.state.location.pathname).toBe("/"));
 });
 
 test("the recipient rule and the picker's ranking, on the Bots people really have", () => {
