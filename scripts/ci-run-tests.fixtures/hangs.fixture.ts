@@ -1,5 +1,5 @@
-import { appendFileSync } from "node:fs";
 import { expect, test } from "bun:test";
+import { appendFileSync } from "node:fs";
 
 // A group that never ends, for scripts/ci-run-tests.test.ts, which copies it into a checkout of its
 // own as a test file. Named *.fixture.ts, it is in no test glob, so the suite never runs it itself.
