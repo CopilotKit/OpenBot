@@ -45,6 +45,7 @@ export function EntryBots({ bots }: { bots: TaskListBot[] }) {
       <span aria-hidden className="flex shrink-0 -space-x-1.5">
         {shown.map((bot) => (
           <BotOrb
+            finish={bot.finish}
             key={bot.id}
             name={bot.name}
             seed={bot.avatarSeed || bot.id}

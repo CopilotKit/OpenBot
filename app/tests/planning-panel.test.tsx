@@ -240,7 +240,68 @@ async function sentOne(page: Page, write: RegExp) {
   expect(sent).toContainEqual(expect.stringMatching(write));
 }
 
+/** How many writes the stand-in server was sent that match. */
+async function sentCount(page: Page, write: RegExp): Promise<number> {
+  const sent = await page.evaluate(
+    () => (window as unknown as { sent: string[] }).sent,
+  );
+  return sent.filter((one) => write.test(one)).length;
+}
+
+const MAIN_OPENED = /^POST \/bots\/growth\/main-conversation/;
+const TASK_SENT =
+  /^POST \/conversations\/main_growth\/messages .*Compare the last two campaigns/;
+
 describe.skipIf(!asked)("a Bot's plan in the side panel", () => {
+  for (const engine of engines)
+    test(`Give a task: Start task opens the Bot's chat and sends the words there once, and a refusal keeps them, in ${engine}`, async () => {
+      for (const refused of [false, true]) {
+        const page = await open(engine, "light", DESKTOP);
+        try {
+          if (refused)
+            await page.evaluate(() => {
+              window.refuseSend = true;
+            });
+          await page.locator("#open-tasks").click();
+          const panel = page.getByRole("complementary", {
+            name: "Growth Analyst",
+          });
+          await panel.locator("#plan-entry-task\\:task_report").waitFor();
+          await panel
+            .getByRole("button", { name: "Give a task to Growth Analyst" })
+            .click();
+          const give = page.getByRole("dialog", { name: "Give a task" });
+          await give.waitFor();
+          await style(page);
+          await give
+            .getByRole("textbox", { name: "Ask Growth Analyst" })
+            .fill("Compare the last two campaigns and draft a follow-up.");
+          await give.getByRole("button", { name: "Start task" }).click();
+          // The Bot's main chat opens, and its own box sends the words as the person's message.
+          await page.waitForURL(/\/channel\/main_growth$/);
+          await sentOne(page, MAIN_OPENED);
+          await sentOne(page, TASK_SENT);
+          await still(page);
+          // Once: no second open, no second message.
+          // at once: both writes were seen above, and the page has gone still since
+          expect(await sentCount(page, MAIN_OPENED)).toBe(1);
+          // at once: as above
+          expect(await sentCount(page, TASK_SENT)).toBe(1);
+          if (refused)
+            // The server refused it: the words are back in the box, to send again.
+            await expectSettled(() =>
+              page.locator("[contenteditable]").first().textContent(),
+            ).toContain("Compare the last two campaigns");
+          else
+            await expectSettled(() =>
+              page.locator("[contenteditable]").first().textContent(),
+            ).toBe("");
+        } finally {
+          await page.close();
+        }
+      }
+    });
+
   for (const engine of engines)
     test(`Tasks: grouped rows at the design's measurements, Mark done and a reply sent, in ${engine}`, async () => {
       const page = await open(engine, "light", DESKTOP);
@@ -386,6 +447,7 @@ describe.skipIf(!asked)("a Bot's plan in the side panel", () => {
         await panel.getByRole("button", { name: "About routines" }).click();
         const about = page.getByRole("dialog", { name: "Routines" });
         await about.waitFor();
+        await style(page);
         await expectSettled(() =>
           about
             .getByRole("link", { name: /tasks, routines and goals/ })
@@ -396,8 +458,10 @@ describe.skipIf(!asked)("a Bot's plan in the side panel", () => {
             .getByRole("button", { name: "New routine" })
             .getAttribute("href"),
         ).toMatch(/\/routines\/new\?agentId=growth$/);
+        // Escape closes the dialog alone: the panel it was opened from stays open.
         await page.keyboard.press("Escape");
         await about.waitFor({ state: "hidden" });
+        await expectSettled(() => panel.isVisible()).toBe(true);
 
         await row.click();
         const view = page.getByRole("complementary", { name: "Routine" });
@@ -444,6 +508,38 @@ describe.skipIf(!asked)("a Bot's plan in the side panel", () => {
         // at once: the row is drawn whole, its bar or none with it
         expect(await wordsOnly.locator(".plan-meter").count()).toBe(0);
         await save(page, `goals-desktop-light-${engine}`);
+
+        // The heading's own buttons open the panel in place, on their tab, and say which is open.
+        const heading = page.locator("[data-slot=plan-heading]");
+        await expectSettled(() =>
+          heading
+            .getByRole("button", { name: "Goals" })
+            .getAttribute("aria-expanded"),
+        ).toBe("true");
+        await heading.getByRole("button", { name: "Tasks" }).click();
+        await expectSettled(() =>
+          panel
+            .getByRole("tab", { name: "Tasks" })
+            .getAttribute("aria-selected"),
+        ).toBe("true");
+        await expectSettled(() =>
+          heading
+            .getByRole("button", { name: "Tasks" })
+            .getAttribute("aria-expanded"),
+        ).toBe("true");
+        // at once: the Tasks button above says so, and the three are drawn together
+        expect(
+          await heading
+            .getByRole("button", { name: "Goals" })
+            .getAttribute("aria-expanded"),
+        ).toBe("false");
+        // The page stayed where it was: the panel opened beside it.
+        // at once: read after the tab above settled
+        expect(new URL(page.url()).pathname).toBe("/");
+        // Inbox, under the list, goes to the new design's Inbox.
+        await expectSettled(() =>
+          panel.getByRole("link", { name: "Inbox" }).getAttribute("href"),
+        ).toBe("/inbox");
       } finally {
         await page.close();
       }

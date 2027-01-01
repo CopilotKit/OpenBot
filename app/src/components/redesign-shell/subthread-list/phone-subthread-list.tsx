@@ -1,8 +1,8 @@
-import { useQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import {
   type ReactNode,
   useLayoutEffect,
+  useMemo,
   useState,
   useSyncExternalStore,
 } from "react";
@@ -15,8 +15,9 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { agentListQueryOptions } from "@/lib/agents/queries";
-import { orderBots } from "@/lib/bots/order";
+import type { AgentProfile } from "@/lib/agents/queries";
+import { arranged } from "@/lib/sidebar-layout/rail-order";
+import { useRailModel } from "../bot-rail/rail-model";
 import type { ShellScope } from "../shell-state";
 import { useSidePanel } from "../side-panel/side-panel";
 import { ListIcon } from "./icons";
@@ -52,10 +53,16 @@ const useShownBot = () =>
     () => undefined,
   );
 
-/** The Bots in the order every list of them keeps. */
-function useBots() {
-  const bots = useQuery(agentListQueryOptions()).data;
-  return bots ? orderBots(bots) : [];
+/**
+ * The person's Bots in their own order, groups flattened, as the rail draws them (the design's
+ * pickers list `botOrder.ids()`). Where OpenBot keeps no personal order, the rail's order is today's.
+ */
+function useBots(): AgentProfile[] {
+  const { order, profiles } = useRailModel();
+  return useMemo(
+    () => arranged(order).flatMap((id) => profiles.get(id) ?? []),
+    [order, profiles],
+  );
 }
 
 /**
@@ -180,7 +187,12 @@ function BotChoices({
   pick,
 }: {
   title: string;
-  bots: { id: string; name: string; avatarSeed?: string | null }[];
+  bots: {
+    id: string;
+    name: string;
+    avatarSeed?: string | null;
+    finish?: string | null;
+  }[];
   /** The one shown now, marked; undefined is All Bots. */
   chosen?: string;
   everyBot?: boolean;
@@ -225,6 +237,7 @@ function BotChoices({
                 <BotOrb
                   name={bot.name}
                   seed={bot.avatarSeed || bot.id}
+                  finish={bot.finish}
                   size={24}
                 />
               </span>

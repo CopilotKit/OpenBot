@@ -13,6 +13,7 @@ import { AiOnboardingStep } from "@/components/onboarding/ai-onboarding-step";
 import { AppsStep } from "@/components/onboarding/apps-step";
 import { BusinessStep } from "@/components/onboarding/business-step";
 import { FirstTaskStep } from "@/components/onboarding/first-task-step";
+import { useDesignKnown } from "@/components/onboarding/first-visit";
 import { PageSignOut } from "@/components/onboarding/page-sign-out";
 import { PreferencesStep } from "@/components/onboarding/preferences-step";
 import { SetupContext } from "@/components/onboarding/setup-context";
@@ -27,6 +28,7 @@ import {
   personalAiConnectionQueryOptions,
 } from "@/lib/ai-connection/queries";
 import { currentUserQueryOptions, needsOnboarding } from "@/lib/auth/queries";
+import { useRedesign } from "@/lib/deployment/queries";
 import { loadFailure } from "@/lib/load-failure";
 import {
   closeOnboardingAttempt,
@@ -139,8 +141,11 @@ let startedIn: string | undefined;
 
 function DecidedSteps({ switched }: { switched: boolean }) {
   const { facts, error, retry } = useOnboardingFacts();
+  // Which design to draw is one more answer to wait for, so the steps never change look under the person.
+  const designKnown = useDesignKnown();
+  const redesign = useRedesign();
   const [decided, setDecided] = React.useState<OnboardingFacts>();
-  if (facts && !decided) setDecided(facts);
+  if (facts && designKnown && !decided) setDecided(facts);
   if (decided) return <OnboardingSteps facts={decided} switched={switched} />;
   /*
    * Sign out is drawn from the wait on, not only once a read has failed: drawn first at the
@@ -163,6 +168,9 @@ function DecidedSteps({ switched }: { switched: boolean }) {
             </Button>
           </div>
         </Stage>
+      ) : redesign ? (
+        // The new design's card, empty while the steps are decided, so nothing moves when they come.
+        <Stage>{null}</Stage>
       ) : null}
       <PageSignOut />
     </div>

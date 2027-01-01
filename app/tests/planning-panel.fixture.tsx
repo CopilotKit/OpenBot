@@ -6,7 +6,10 @@ import {
   RouterProvider,
 } from "@tanstack/react-router";
 import { createRoot } from "react-dom/client";
+import { Composer } from "@/components/channels/composer/composer";
+import { conversationDraftKey } from "@/components/channels/composer/saved-draft";
 import { usePlanPanel } from "@/components/planning/openers";
+import { PlanHeadingButtons } from "@/components/planning/plan-heading";
 import { RedesignFrame } from "@/components/redesign-shell/frame";
 import { queryClient } from "@/query-client";
 
@@ -23,6 +26,23 @@ const SALES = { id: "sales", name: "Sales", avatarSeed: "sales-seed" };
 const sent: string[] = [];
 const unanswered: string[] = [];
 Object.assign(window, { sent, unanswered });
+declare global {
+  interface Window {
+    /** Set by the test: the server refuses the chat's next messages. */
+    refuseSend?: boolean;
+  }
+}
+
+/** The person's main chat with the Bot, as openMainConversation answers it. */
+const MAIN_CHAT = {
+  id: "main_growth",
+  title: "Chat with Growth Analyst",
+  botIds: [BOT.id],
+  work: [],
+  main: true,
+  createdAt: new Date(Date.now() - 86_400_000).toISOString(),
+  updatedAt: new Date(Date.now() - 3_600_000).toISOString(),
+};
 
 const ago = (minutes: number) =>
   new Date(Date.now() - minutes * 60_000).toISOString();
@@ -346,6 +366,17 @@ async function answer(
     });
   if (/\/people\/me\/questions\/[^/]+/.test(path) && method === "POST")
     return Response.json({ id: "q_budget", status: "answered" });
+  // openMainConversation: the person's one chat with the Bot, already there.
+  if (method === "POST" && path === `${org}/bots/${BOT.id}/main-conversation`)
+    return Response.json({ conversation: MAIN_CHAT, created: false });
+  // The chat's message, as the box sends it; refused while the test says so.
+  if (
+    method === "POST" &&
+    path === `${org}/conversations/${MAIN_CHAT.id}/messages`
+  )
+    return window.refuseSend
+      ? problem(409, "CONVERSATION_BUSY")
+      : Response.json({ id: "msg_1" });
   unanswered.push(`${method} ${path}`);
   return problem(404, "NOT_FOUND");
 }
@@ -400,11 +431,42 @@ function Page() {
       >
         All routines
       </button>
+      {/* The heading's own buttons, as a Bot's chat draws them. */}
+      <PlanHeadingButtons bot={bot} chat="conv_home" />
+    </main>
+  );
+}
+
+/**
+ * The Bot's chat, as far as Give a task goes: the real message box, whose own Send takes the words
+ * waiting for it as it opens, and sends them as the chat's message.
+ */
+function Chat() {
+  const { channelId } = chatRoute.useParams();
+  return (
+    <main className="p-16">
+      <Composer
+        channelId={channelId}
+        compact
+        draftKey={conversationDraftKey(channelId)}
+        onSubmit={async (draft) => {
+          const response = await fetch(
+            `/api/v2/organizations/${ORG.id}/conversations/${channelId}/messages`,
+            { method: "POST", body: JSON.stringify({ text: draft.text }) },
+          );
+          if (!response.ok) throw new Error("The message wasn't sent.");
+        }}
+      />
     </main>
   );
 }
 
 const frameRoot = createRootRoute({ component: RedesignFrame });
+const chatRoute = createRoute({
+  getParentRoute: () => frameRoot,
+  path: "/channel/$channelId",
+  component: Chat,
+});
 const frameRouter = createRouter({
   routeTree: frameRoot.addChildren([
     createRoute({
@@ -412,6 +474,7 @@ const frameRouter = createRouter({
       path: "/",
       component: Page,
     }),
+    chatRoute,
   ]),
 });
 

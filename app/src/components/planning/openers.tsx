@@ -59,7 +59,6 @@ export function usePlanPanel(): PlanPanelOpeners {
         { name: PLAN_PANEL, view: null, chat, bot: bot.id },
         bot.name,
         <PlanPanel bot={bot} chat={chat} key={bot.id} />,
-        // TODO(A3): pass giveTask once the main chat can send on open.
         { actions: <PlanHeadActions bot={bot} key={bot.id} /> },
       );
     };

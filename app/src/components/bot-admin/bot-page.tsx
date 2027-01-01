@@ -78,7 +78,12 @@ export function BotAdminBotPage({
       description={bot ? <BotLines agent={bot} /> : undefined}
       media={
         bot ? (
-          <AbstractAvatar name={bot.name} seed={bot.avatarSeed} size={48} />
+          <AbstractAvatar
+            finish={bot.finish}
+            name={bot.name}
+            seed={bot.avatarSeed}
+            size={48}
+          />
         ) : undefined
       }
       title={bot?.name ?? "Bot"}

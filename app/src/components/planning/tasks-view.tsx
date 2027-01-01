@@ -59,6 +59,7 @@ import { pausedEntry } from "@/lib/tasks-list/paused-run";
 import { entryPlace } from "@/lib/tasks-list/place";
 import { tasksListKeys, tasksListQueryOptions } from "@/lib/tasks-list/queries";
 import { queryClient } from "@/query-client";
+import { GiveTaskRow } from "./plan-head";
 import { AfterList, PlanEmpty, PlanLine, RowWords } from "./rows";
 
 /*
@@ -85,9 +86,9 @@ const settleList = () =>
 
 /**
  * Where Inbox goes: everything waiting on the person, from every Bot.
- * TODO(A5): the new design's Inbox screen, once its route lands; the Tasks list until then.
+ * The new design's Inbox, where the rail's Inbox goes too.
  */
-const INBOX = "/chief-of-staff/tasks" as const;
+const INBOX = "/inbox" as const;
 
 export function TasksView({
   botId,
@@ -159,6 +160,9 @@ export function TasksView({
         </>
       )}
       <AfterList>
+        {!list.isPending && !list.error && none ? (
+          <GiveTaskRow bot={{ id: botId, name: botName }} />
+        ) : null}
         <Link className="plan-row" id={`${botId}-inbox`} to={INBOX}>
           <IconInbox aria-hidden className="plan-row-icon" />
           <RowWords title="Inbox" />

@@ -15,10 +15,12 @@
 # undo each other. The first move in a list that still has unplaced items places them too, where
 # they stood, so nothing jumps.
 #
-# A BOT NOBODY PLACED YET (a Bot just made, or just shared with the person) sits by its newest
-# activity: the latest of when it was made and its newest conversation, newest first, above the
-# placed ones of its section and below its pinned ones. It keeps that place until the person moves
-# something in its section.
+# A BOT NOBODY PLACED YET (a Bot just made, or just shared with the person) sits after the placed
+# ones of its section, by its newest activity: the latest of when it was made and its newest
+# conversation, newest first. It keeps that place until the person moves something in its section.
+# Newest first so that a Bot just made or just shared shows where the person will see it: found in
+# dogfooding (14 Dec 2026), when oldest first left a new Bot at the bottom. To put it elsewhere, the
+# person drags it.
 #
 # Offered only where getDeployment says personalOrder.
 paths:
@@ -36,9 +38,9 @@ paths:
         ones shared with them, the ones assigned to them and the ones that come
         with OpenBot), and none they hid. Within the top level and within each
         group, pinned Bots come first (a Bot an administrator assigned to the
-        caller counts as pinned), then the Bots they haven't placed yet by
-        newest activity, then the placed Bots and the groups by the place the
-        caller gave them. A group with no Bot the caller can see is left out.
+        caller counts as pinned), then the placed Bots and the groups by the
+        place the caller gave them, then the Bots they haven't placed yet by
+        newest activity. A group with no Bot the caller can see is left out.
         One answer, never paged.
       x-openbot-singleton: true
       security:
@@ -456,7 +458,8 @@ components:
           type: boolean
           description: >-
             Whether the caller gave it a place. False for a Bot nobody placed
-            yet, which sits by its newest activity.
+            yet, which sits after the placed ones by its newest activity, so a
+            Bot just made or just shared shows where the caller will see it.
     BotGroup:
       type: object
       description: One of the caller's own Bot groups.
@@ -856,11 +859,6 @@ components:
               botId: general-assistant
               pinned: true
               placed: true
-          - kind: bot
-            bot:
-              botId: agent_5e1f0a7c-3b2d-4c9e-8f6a-1d2c3b4a5e6f
-              pinned: false
-              placed: false
           - kind: group
             group:
               id: bgr_6Ys2Kd9Vb4Np1Xc7Lm3Qt8Wr
@@ -875,6 +873,11 @@ components:
                   placed: true
               createdAt: '2026-12-31T10:01:15.000Z'
               updatedAt: '2026-12-31T10:01:15.000Z'
+          - kind: bot
+            bot:
+              botId: agent_5e1f0a7c-3b2d-4c9e-8f6a-1d2c3b4a5e6f
+              pinned: false
+              placed: false
     BotGroupChangeExample:
       summary: A group just made from two Bots.
       value:

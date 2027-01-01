@@ -1,3 +1,4 @@
+import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { type FormEvent, type ReactNode, useId, useState } from "react";
 import { IconExternalLink, IconHelpCircle, IconPlus } from "@/components/icons";
@@ -16,8 +17,12 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip";
 import { failureSaid } from "@/lib/load-failure";
+import { botTaskGroups } from "@/lib/planning/bot-tasks";
 import { PLAN_TABS, type PlanTab, usePlanTab } from "@/lib/planning/plan-tab";
+import { tasksListQueryOptions } from "@/lib/tasks-list/queries";
 import type { PlanBot } from "./openers";
+import { RowWords } from "./rows";
+import { useGiveTask } from "./use-give-task";
 
 /*
  * THE PLAN PANEL'S HEAD BUTTONS, beside Close: About (what the tab is for, with an example and the
@@ -84,18 +89,17 @@ function HeadButton({
 }
 
 /**
- * The head's buttons for a Bot's plan: About the tab that is open, and Give a task on Tasks.
- * `giveTask` sends the words to the Bot as the person's message (`useGiveTask`).
+ * The head's buttons for a Bot's plan: About the tab that is open, and Give a task on Tasks while
+ * the list has something in it (an empty list offers it as its own row, `GiveTaskRow`), as the
+ * design does.
  */
-export function PlanHeadActions({
-  bot,
-  giveTask,
-}: {
-  bot: PlanBot;
-  /** Absent until the main chat can send on open: no Give a task then. */
-  giveTask?: (words: string) => Promise<void>;
-}) {
+export function PlanHeadActions({ bot }: { bot: PlanBot }) {
   const { tab } = usePlanTab(bot.id);
+  const giveTask = useGiveTask(bot.id);
+  const list = useQuery(tasksListQueryOptions());
+  const groups = botTaskGroups(list.data?.entries ?? [], bot.id);
+  const holds =
+    groups.review.length + groups.progress.length + groups.done.length > 0;
   const [about, setAbout] = useState(false);
   const [giving, setGiving] = useState(false);
   const label = PLAN_TABS.find((one) => one.tab === tab)?.label ?? "";
@@ -106,7 +110,7 @@ export function PlanHeadActions({
         label={`About ${label.toLowerCase()}`}
         onClick={() => setAbout(true)}
       />
-      {tab === "tasks" && giveTask ? (
+      {tab === "tasks" && holds ? (
         <HeadButton
           icon={<IconPlus aria-hidden />}
           label={`Give a task to ${bot.name}`}
@@ -115,27 +119,46 @@ export function PlanHeadActions({
       ) : null}
       <AboutDialog
         bot={bot}
-        onGive={
-          giveTask
-            ? () => {
-                setAbout(false);
-                setGiving(true);
-              }
-            : undefined
-        }
+        onGive={() => {
+          setAbout(false);
+          setGiving(true);
+        }}
         onOpenChange={setAbout}
         open={about}
         tab={tab}
       />
-      {giveTask ? (
-        <GiveTaskDialog
-          bot={bot}
-          giveTask={giveTask}
-          onOpenChange={setGiving}
-          open={giving}
-        />
-      ) : null}
+      <GiveTaskDialog
+        bot={bot}
+        giveTask={giveTask}
+        onOpenChange={setGiving}
+        open={giving}
+      />
     </span>
+  );
+}
+
+/** Give a task as a row of an empty Tasks list, above Inbox, as the design draws it. */
+export function GiveTaskRow({ bot }: { bot: PlanBot }) {
+  const giveTask = useGiveTask(bot.id);
+  const [giving, setGiving] = useState(false);
+  return (
+    <>
+      <button
+        className="plan-row"
+        id={`${bot.id}-give-task`}
+        onClick={() => setGiving(true)}
+        type="button"
+      >
+        <IconPlus aria-hidden className="plan-row-icon" />
+        <RowWords title="Give a task" />
+      </button>
+      <GiveTaskDialog
+        bot={bot}
+        giveTask={giveTask}
+        onOpenChange={setGiving}
+        open={giving}
+      />
+    </>
   );
 }
 
@@ -151,8 +174,8 @@ export function AboutDialog({
   tab: PlanTab;
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  /** Give a task, from About tasks; absent, About tasks offers no button. */
-  onGive?: () => void;
+  /** Give a task, from About tasks. */
+  onGive: () => void;
 }) {
   const label = PLAN_TABS.find((one) => one.tab === tab)?.label ?? "";
   const { says, example } = aboutTab(tab, bot.name);
@@ -175,12 +198,10 @@ export function AboutDialog({
             <IconExternalLink aria-hidden />
           </a>
           {tab === "tasks" ? (
-            onGive ? (
-              <Button className="plan-add" onClick={onGive} variant="ghost">
-                <IconPlus aria-hidden />
-                Give a task
-              </Button>
-            ) : null
+            <Button className="plan-add" onClick={onGive} variant="ghost">
+              <IconPlus aria-hidden />
+              Give a task
+            </Button>
           ) : (
             <Button
               className="plan-add"

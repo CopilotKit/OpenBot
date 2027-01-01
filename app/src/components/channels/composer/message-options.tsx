@@ -25,6 +25,7 @@ export function MessageOptions({
   rows,
   disabled,
   attachments,
+  noFilesReason,
   onAttach,
   className,
   iconClassName,
@@ -34,6 +35,12 @@ export function MessageOptions({
   disabled: boolean;
   /** Files can be attached here. */
   attachments: boolean;
+  /**
+   * Where files can't be attached, why, said in the menu where Attach a file would be: a choice
+   * taken away without a word reads as broken (a shared conversation on a server that takes no
+   * files in one yet).
+   */
+  noFilesReason?: string;
   onAttach: () => void;
   className?: string;
   iconClassName: string;
@@ -80,6 +87,14 @@ export function MessageOptions({
             <IconFile />
             Attach a file
           </DropdownMenuItem>
+        ) : noFilesReason ? (
+          <p
+            className="max-w-64 px-2 py-1.5 text-muted-foreground text-xs"
+            data-slot="composer-no-files"
+            role="note"
+          >
+            {noFilesReason}
+          </p>
         ) : null}
         {rows.map((row) => (
           <DropdownMenuItem key={row.id} onClick={row.onSelect}>

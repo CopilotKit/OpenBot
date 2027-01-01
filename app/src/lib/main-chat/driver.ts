@@ -79,15 +79,33 @@ export function canHandBack(chat: DrivenChat): boolean {
   return !chat.main && chat.tookOver && chat.driver === "person";
 }
 
-/** Why Hand back can't go ahead right now, or null when it can. */
+/** Everything that can hold up a hand back, read in one place (`useHandBackBlockers`). */
+export type HandBackBlockers = {
+  inCall: boolean;
+  /** Messages waiting in the subthread's queue. */
+  queued: number;
+  /** A Send the server has not yet confirmed as a message. */
+  sending: boolean;
+  /** Files on the message box still uploading. */
+  uploading: number;
+};
+
+/**
+ * Why Hand back can't go ahead right now, or null when it can: the design's "While an outgoing item
+ * is queued, committed without a receipt or still uploading, block Hand back with the precise
+ * reason", and a call.
+ */
 export function handBackBlocked({
   inCall,
   queued,
-}: {
-  inCall: boolean;
-  queued: number;
-}): string | null {
+  sending,
+  uploading,
+}: HandBackBlockers): string | null {
   if (inCall) return "End the call before handing back this subthread.";
+  if (sending)
+    return "Wait for your message to finish sending before handing back this subthread.";
+  if (uploading > 0)
+    return `Wait for your ${uploading === 1 ? "file" : "files"} to finish uploading, or remove ${uploading === 1 ? "it" : "them"}, before handing back this subthread.`;
   if (queued > 0)
     return "Send or remove queued messages before handing back this subthread.";
   return null;

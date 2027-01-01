@@ -1,0 +1,196 @@
+import { Link, type LinkProps, useRouter } from "@tanstack/react-router";
+import type * as React from "react";
+import { useLayoutEffect, useRef } from "react";
+import { IconSearch, IconX } from "@/components/icons";
+import { openCommandMenu } from "@/components/navigation/command-menu";
+import {
+  inSettings,
+  sectionOf,
+  settingsParent,
+} from "@/components/settings-frame/places";
+import { useConversationBackLabel } from "@/lib/channels/conversation-name";
+import { appPageBeforeSettings, goBackToApp } from "@/lib/history-trail";
+import { cn } from "@/lib/utils";
+import { Button } from "../ui/button";
+import { PageIntro, type ShellWidth } from "./page-parts";
+import { type BackButton, PageBackLink } from "./page-shell";
+
+/**
+ * A CONFIGURATION PAGE IN THE NEW DESIGN: `PageShell` draws this while the new design is drawn.
+ *
+ * The design's settings page, as one grid over the scroller: the Back link at the top left, the
+ * search at the top right, the title under them, then the page, which scrolls on its own under a
+ * title that stays put. On a phone the bar is one row: Back, the title, the search. Every measure is
+ * in components/layout/redesign-page.css; this file only lays the parts out and decides where Back
+ * goes.
+ *
+ * WHERE BACK GOES. The page's own `backButton` first. Else, in Settings and Admin, the page it sits
+ * under (`settingsParent`: an Admin page goes back to Admin settings). Else a section's own page
+ * leaves Settings, back to where the person was ("‹ Home"); on a phone, where Settings is one list,
+ * it goes back to that list instead.
+ */
+export function RedesignPage({
+  action,
+  backButton,
+  children,
+  className,
+  description,
+  learnMore,
+  media,
+  page,
+  phoneTitle,
+  title,
+  width,
+}: {
+  action?: React.ReactNode;
+  backButton?: BackButton;
+  children: React.ReactNode;
+  className?: string;
+  description?: React.ReactNode;
+  learnMore?: React.ReactNode;
+  media?: React.ReactNode;
+  page?: string;
+  phoneTitle?: string;
+  title: string;
+  width: ShellWidth;
+}) {
+  const router = useRouter({ warn: false });
+  const pathname = page ?? "";
+  const settings = inSettings(pathname);
+  const exists = (path: string) => routeExists(router, path);
+  const parent =
+    backButton ?? (settings ? settingsParent(pathname) : undefined);
+  const leave = useLeaveSettings(settings && !parent);
+  const isGeneral = pathname === "/settings" || pathname === "/settings/";
+  const sectionPage =
+    settings && !parent && !!sectionOf(pathname, exists) && !isGeneral;
+
+  const scroller = useRef<HTMLDivElement>(null);
+  // Another page opens at its top, as `PageColumn` does it.
+  useLayoutEffect(() => {
+    if (page === undefined) return;
+    const element = scroller.current;
+    if (element && element.scrollTop !== 0) element.scrollTop = 0;
+  }, [page]);
+
+  return (
+    <div className="redesign-page" data-slot="page-shell" data-width={width}>
+      <div data-slot="settings-bar">
+        {parent ? (
+          <PageBackLink back={parent} className="settings-back" />
+        ) : leave ? (
+          <>
+            <PageBackLink
+              back={leave}
+              className={cn(
+                "settings-back",
+                sectionPage ? "phone:hidden" : undefined,
+              )}
+            />
+            {sectionPage ? (
+              <PageBackLink
+                back={{ label: "Settings", linkProps: { to: "/settings" } }}
+                className="settings-back hidden phone:inline-flex"
+              />
+            ) : null}
+          </>
+        ) : (
+          <span aria-hidden />
+        )}
+        <div data-slot="page-heading">
+          {media}
+          <h1 data-slot="page-title" tabIndex={-1}>
+            {phoneTitle ? (
+              <>
+                <span className="phone:hidden">{title}</span>
+                <span className="hidden phone:inline">{phoneTitle}</span>
+              </>
+            ) : (
+              title
+            )}
+          </h1>
+        </div>
+        {settings ? (
+          <Button
+            aria-keyshortcuts="Meta+K Control+K"
+            aria-label="Search OpenBot"
+            data-slot="settings-search"
+            onClick={() => openCommandMenu()}
+            size="icon"
+            title="Search OpenBot"
+            variant="ghost"
+          >
+            <IconSearch />
+          </Button>
+        ) : null}
+        {action ? <div data-slot="page-action">{action}</div> : null}
+      </div>
+      <div data-slot="page-scroll" ref={scroller}>
+        <div className={className} data-slot="page-body">
+          {description ? (
+            <PageIntro learnMore={learnMore}>{description}</PageIntro>
+          ) : null}
+          {children}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/**
+ * Whether this app has a page at `path`. An index page is listed by the router with its slash
+ * ("/admin/"), a page under a layout without one.
+ */
+export function routeExists(
+  router: { routesByPath: object } | undefined | null,
+  path: string,
+): boolean {
+  const routes = router?.routesByPath;
+  if (!routes) return false;
+  return Object.hasOwn(routes, path) || Object.hasOwn(routes, `${path}/`);
+}
+
+/**
+ * The way out of Settings: back to the last page of the app before it, named as the design names
+ * it ("‹ Home", or the conversation's name), through the history so it comes back as it was left.
+ * With no such page in this window (Settings opened from a link), Home.
+ */
+function useLeaveSettings(wanted: boolean): BackButton | undefined {
+  const router = useRouter({ warn: false });
+  const before = wanted && router ? appPageBeforeSettings(router) : null;
+  const conversation = useConversationBackLabel(before);
+  if (!wanted || !router) return undefined;
+  const to = before ?? "/";
+  const label = to === "/" ? "Home" : (conversation ?? "Back");
+  return {
+    label,
+    linkProps: { to } as unknown as LinkProps,
+    onClick: (event: React.MouseEvent) => {
+      if (goBackToApp(router)) event.preventDefault();
+    },
+  };
+}
+
+/** A page that closes, in the new design's bar: its action, then an X to where it was opened over. */
+export function ClosePage({
+  action,
+  close,
+}: {
+  action?: React.ReactNode;
+  close: { linkProps: LinkProps; label: string; title: string };
+}) {
+  return (
+    <div className="flex items-center gap-2">
+      {action}
+      <Button
+        aria-label={close.label}
+        render={(props) => <Link {...close.linkProps} {...props} />}
+        size="icon-lg"
+        title={close.title}
+        variant="outline"
+      >
+        <IconX />
+      </Button>
+    </div>
+  );
+}

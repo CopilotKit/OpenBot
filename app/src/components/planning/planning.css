@@ -9,10 +9,85 @@
  * utility classes on the buttons and switches inside.
  */
 
-/* The design's alert colour (a warning line, Delete), in this one place. Until the new design has a
-   token for it, the destructive colour stands in. */
+/* The design's alert colour (a warning line, Delete, a field's error), in this one place. */
 :root[data-redesign] {
-  --plan-alert: var(--destructive);
+  --plan-alert: var(--alert);
+}
+
+/* ---------- The conversation heading's Tasks, Routines and Goals (#botWork, .quiet) ---------- */
+
+:root[data-redesign] .plan-heading {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 3px;
+}
+
+:root[data-redesign] .plan-heading-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  height: 32px;
+  min-width: 32px;
+  padding-inline: 9px;
+  border-radius: var(--radius-md);
+  color: var(--muted-foreground);
+  font-size: 12.5px;
+  font-weight: 500;
+}
+
+:root[data-redesign] .plan-heading-button > svg {
+  width: 16px;
+  height: 16px;
+  flex: none;
+}
+
+:root[data-redesign] .plan-heading-button[aria-expanded="true"] {
+  color: var(--foreground);
+  background: var(--accent);
+}
+
+:root[data-redesign] .plan-heading-button:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  :root[data-redesign] .plan-heading-button:hover {
+    color: var(--foreground);
+    background: var(--accent);
+  }
+}
+
+/* Work stands in for the three where the heading is narrow (`#showPlan`), then its icon alone. */
+:root[data-redesign] .plan-heading-button[data-work] {
+  display: none;
+}
+
+@container conversation-header (max-width: 805px) {
+  :root[data-redesign] .plan-heading-button[data-tab] {
+    display: none;
+  }
+  :root[data-redesign] .plan-heading-button[data-work] {
+    display: inline-flex;
+  }
+}
+
+@container conversation-header (max-width: 490px) {
+  :root[data-redesign] .plan-heading-button[data-work] {
+    min-width: 30px;
+    padding: 0 4px;
+  }
+  :root[data-redesign] .plan-heading-button[data-work] > span {
+    display: none;
+  }
+}
+
+@media (max-width: 760px) {
+  :root[data-redesign] .plan-heading-button {
+    padding: 0 5px;
+  }
 }
 
 /* ---------- Tabs (.wTabs) ---------- */

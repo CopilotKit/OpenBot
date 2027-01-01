@@ -22,6 +22,8 @@ export type AgentOption = {
   name: string;
   description?: string;
   avatarSeed: string;
+  /** A Bot's chosen finish, copied from its record (`toAgentOptions`); a person has none. */
+  finish?: string | null;
   /**
    * A person, in a shared conversation's one `@` list of Bots and people: drawn with their picture,
    * and chipped as `person:<id>` (`PERSON_MENTION`), so it never addresses a Bot.
@@ -42,6 +44,7 @@ export function toAgentOptions(
         name: string;
         title?: string;
         avatarSeed?: string;
+        finish?: string | null;
       }[]
     | undefined,
   permittedIds?: readonly string[],
@@ -58,6 +61,7 @@ export function toAgentOptions(
       description: shownSubtitle(profile.title),
       // A group's roster carries no seed, and draws each Bot from its id; this matches it.
       avatarSeed: profile.avatarSeed ?? profile.id,
+      finish: profile.finish,
     }));
 }
 
@@ -124,6 +128,7 @@ export function agentTrigger(agents: OptionSource<AgentOption>): TriggerConfig {
                 icon: (
                   <span aria-hidden="true" className="contents">
                     <AbstractAvatar
+                      finish={agent.finish}
                       name={agent.name}
                       seed={agent.avatarSeed}
                       size={28}

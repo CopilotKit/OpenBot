@@ -154,7 +154,12 @@ export function BotTypeahead({
   extra = [],
   chooseWord = "Choose",
   avatar = (bot) => (
-    <AbstractAvatar name={bot.name} seed={bot.avatarSeed} size={24} />
+    <AbstractAvatar
+      finish={bot.finish}
+      name={bot.name}
+      seed={bot.avatarSeed}
+      size={24}
+    />
   ),
 }: {
   /** What the list of Bots found is called to a screen reader: "Bots this Bot can ask". */

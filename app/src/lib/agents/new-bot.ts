@@ -3,7 +3,7 @@ import { OPENBOT_HARNESS_NAME, WEB_HARNESSES } from "@openbot/shared/harnesses";
 import { CreateBotRequestHarness } from "@/lib/api/generated/model";
 import { idempotencyKey } from "@/lib/api/request";
 import { sendRetrying } from "@/lib/api/retrying";
-import { giveBotApp, takeBackBotAppFor } from "@/lib/app-access/mutations";
+import { giveBotApp } from "@/lib/app-access/mutations";
 
 /*
  * The rules of making a Bot, kept in one place for both New Bot surfaces: today's sheet
@@ -155,35 +155,30 @@ export function starterFor(template: BotTemplate | undefined): string {
 }
 
 /**
- * Tries for each app's give or no once the Bot exists, with backoff between (`sendRetrying`): enough
- * for a dropped request or a busy moment to pass, few enough that the hand-over, which waits for
- * them, is never held for long.
+ * Tries for each app given once the Bot exists, with backoff between (`sendRetrying`): enough for a
+ * dropped request or a busy moment to pass, few enough that the hand-over, which waits for them, is
+ * never held for long.
  */
 export const APP_CHOICE_TRIES = 3;
 
 /**
- * Each of the person's apps given to a new Bot or refused it, as they left its switch.
+ * The apps the person turned on, given to a new Bot once it exists.
  *
- * AN APP LEFT OFF IS A NO, AND IS SENT AS ONE. Where an organization's apps are open, OpenBot gives a
- * person's own Bot every app they connected the first time its apps are read, unless the person
- * decided that app on that Bot. So each app left off is taken back on the new Bot, which the server
- * keeps as the person's decision, across runs and restarts, as the switch on the Bot's page does.
- * Each is tried again while its failure may pass, so one dropped request doesn't leave an app on that
- * the person said no to. A refusal is not a failed create: none holds up the others.
+ * A NEW BOT STARTS WITH NO APPS. New Bot creates and duplicates with `connectedApps: "none"`, so the
+ * server takes back each of the person's apps on it as their decision, in the same write; an app left
+ * off needs nothing more. Each app turned on is given here, tried again while its failure may pass.
+ * A refusal is not a failed create: none holds up the others.
  */
-export function settleNewBotApps(
+export function giveNewBotApps(
   agentId: string,
   apps: readonly { key: string }[],
-  given: (app: string) => boolean,
 ): Promise<unknown> {
   return Promise.allSettled(
     apps.map((app) => {
       const variables = { agentId, app: app.key, key: idempotencyKey() };
-      return sendRetrying<unknown>(
-        () =>
-          given(app.key) ? giveBotApp(variables) : takeBackBotAppFor(variables),
-        { tries: APP_CHOICE_TRIES },
-      );
+      return sendRetrying<unknown>(() => giveBotApp(variables), {
+        tries: APP_CHOICE_TRIES,
+      });
     }),
   );
 }

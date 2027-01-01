@@ -56,6 +56,7 @@ export default function CheckInItemScreen() {
               leading={
                 <BotOrb
                   seed={bot.avatarSeed || bot.id}
+                  finish={bot.finish}
                   name={bot.name}
                   size={32}
                 />

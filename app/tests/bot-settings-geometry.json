@@ -1,0 +1,39 @@
+{
+  "source": "The new design's bot-settings scene, measured at 1440x900 and 390x844 in light and dark (#workTitle, .wsIntro, .wsSwitch, #work .wRow).",
+  "desktop": {
+    "title": { "size": 16, "weight": 610 },
+    "intro": {
+      "h": 68.8,
+      "padTop": 10,
+      "padLeft": 10,
+      "padBottom": 16,
+      "gap": 12
+    },
+    "row": {
+      "h": 48,
+      "padTop": 11,
+      "padLeft": 10,
+      "gap": 12,
+      "size": 13.5,
+      "radius": 3
+    }
+  },
+  "phone": {
+    "title": { "size": 18, "weight": 610 },
+    "intro": {
+      "h": 71.1,
+      "padTop": 10,
+      "padLeft": 10,
+      "padBottom": 16,
+      "gap": 12
+    },
+    "row": {
+      "h": 48,
+      "padTop": 11,
+      "padLeft": 10,
+      "gap": 12,
+      "size": 15,
+      "radius": 3
+    }
+  }
+}
