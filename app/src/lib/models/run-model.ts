@@ -346,9 +346,8 @@ export function useDraftModel(
 
 /**
  * Said when the Bot a message went to takes no model pick, so the pick was not saved. The person
- * picked before OpenBot picked the Bot, and a pick that silently does nothing is a surprise. Whatever
- * the reason (a Bot connected from outside OpenBot, or one set to hand work out), the person reads
- * the same thing: the Bot picks its own model.
+ * picked before OpenBot picked the Bot, and a pick that silently does nothing is a surprise. A Bot
+ * connected from outside OpenBot that answers itself picks its own model, and says so.
  */
 function sayModelNotUsed(bot: AgentProfile) {
   toast.add({
