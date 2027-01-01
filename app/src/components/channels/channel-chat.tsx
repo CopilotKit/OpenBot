@@ -139,7 +139,6 @@ import {
 import { withRefusedTurns } from "@/lib/channels/refused-turns";
 import { rosterLineMatches, runReply } from "@/lib/channels/run-reply";
 import { onBotSaidOffTheList } from "@/lib/channels/said-off-the-list";
-import { onTaskEnded } from "@/lib/tasks/finished";
 import { turnDidWork } from "@/lib/channels/turn-did-work";
 import {
   onRunStartedAway,
@@ -305,6 +304,7 @@ import { stopIfNeedsCard } from "@/lib/plan/queries";
 import { useSkillCommands } from "@/lib/plugins/skill-commands";
 import { useRedesignDrawn } from "@/lib/redesign-drawn";
 import { useWorkDockValue } from "@/lib/requests/drawn-once";
+import { onTaskEnded } from "@/lib/tasks/finished";
 import { redirectDraftKey, useRedirectScope } from "@/lib/tasks/redirect";
 import {
   askChannelAgent,
@@ -322,6 +322,7 @@ import {
 import { useVoiceCall } from "@/lib/voice/use-voice-call";
 import { busyWaitMs, queryClient } from "@/query-client";
 import { newId } from "../../lib/new-id";
+import { useFindingHead } from "./finding-origin";
 
 /**
  * How long a stalled thread join is worth waiting for before it is ended.
@@ -5221,7 +5222,19 @@ export function ChannelChat({
    * nothing in it yet opens on a new subthread's first view, as its draft did.
    */
   const head = mainChat.head ?? "bot-intro";
-  const introduces = head === "bot-intro" || head === "bot-first-view";
+  /*
+   * A finding's subthread whose turn never named the finding (it never started, or failed first):
+   * headed by the finding all the same, from its task's own link to it, never by a new subthread's
+   * starter (`FindingHead`). Found on staging (1.5, E2E 277).
+   */
+  const findingHead = useFindingHead(
+    channel.id,
+    transcript,
+    redesign && chatPlace?.kind === "subthread",
+    historyLoading,
+  );
+  const introduces =
+    findingHead === null && (head === "bot-intro" || head === "bot-first-view");
   // A new subthread's first view opens the Bot's pages in the side panel, where the new design has one.
   const panel = useSidePanelIfAny();
   /*
@@ -5364,7 +5377,9 @@ export function ChannelChat({
                * A Bot's empty main chat starts with its first view: its orb (where New Bot's orb
                * lands), what it does, and what to do first. Not while the history is still read.
                */
-              {...(head === "subthread-first-view" &&
+              {...(findingHead ? { firstView: findingHead } : {})}
+              {...(findingHead === null &&
+              head === "subthread-first-view" &&
               !historyLoading &&
               botProfile &&
               panel
@@ -5403,7 +5418,10 @@ export function ChannelChat({
                     ),
                   }
                 : {})}
-              {...(head === "bot-first-view" && !historyLoading && botProfile
+              {...(findingHead === null &&
+              head === "bot-first-view" &&
+              !historyLoading &&
+              botProfile
                 ? {
                     firstView: (
                       <FirstGreeting
