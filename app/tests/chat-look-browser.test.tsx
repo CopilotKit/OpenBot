@@ -1,5 +1,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect } from "bun:test";
+import { DELEGATE_TOOL } from "@openbot/shared/orchestration";
 import type { Browser, Page } from "playwright-core";
+import { expectSettled } from "../../tests/support/settled-read";
 import { steadyBox } from "../../tests/support/steady-box";
 import { atTestEnd } from "../../tests/support/wait-until";
 import { launchBrowserEngines } from "./browser-engines";
@@ -14,6 +16,7 @@ import {
   startConversationServer,
   styleConversation,
 } from "./conversation-browser-scene";
+import { apiTask } from "./hand-row.data";
 import { still } from "./page-still";
 import { pngPixels } from "./png-pixels";
 import { setDefaultTimeout, test } from "./renderer-crash";
@@ -32,6 +35,8 @@ setDefaultTimeout(90_000);
  *   no blur, and anything above the box switches the overlap off, so the messages stopped at a hard
  *   edge over it.
  * - So the transcript runs on under the dock, and fades out under the glass (a mask), never cut.
+ * - Nothing is read through the dock: a hand-off row scrolled under it leaves its question line one
+ *   even surface, with the blur drawn or skipped, and the chat's last row clears it at the end.
  *
  *   OPENBOT_APP_BROWSER=1 OPENBOT_APP_ENGINES=chromium,webkit bun test app/tests/chat-look-browser.test.tsx
  *
@@ -54,6 +59,50 @@ const ANSWER = Array.from(
   (_, step) =>
     `Step ${step + 1}. Book the rooms near the venue, confirm the speakers, and send the agenda to everyone who said yes before Friday.`,
 ).join("\n\n");
+
+/** A piece of work the Bot handed out, long enough that its row runs under the dock's empty middle. */
+const HANDED = {
+  taskId: "task-doors",
+  channelId: "c-doors",
+  title:
+    "Check tonight's doors time with the venue, and confirm the speakers' arrival and the green room",
+};
+
+/**
+ * The conversation as it is opened again: the long reply, then an ask the Bot handed to another Bot
+ * (its line and its `delegate` call), so the last row is the hand-off row.
+ */
+const HISTORY = [
+  { id: "u-plan", role: "user", content: "Plan the launch week." },
+  { id: "a-plan", role: "assistant", content: ANSWER },
+  { id: "u-doors", role: "user", content: "Check tonight's doors time." },
+  {
+    id: "a-doors",
+    role: "assistant",
+    content: "I'll check with the venue and report back here.",
+    toolCalls: [
+      {
+        id: "call-doors",
+        type: "function",
+        function: {
+          name: DELEGATE_TOOL,
+          arguments: JSON.stringify({
+            title: HANDED.title,
+            brief: `${HANDED.title}, and report back with what you found.`,
+          }),
+        },
+      },
+    ],
+  },
+  {
+    id: "r-doors",
+    role: "tool",
+    toolCallId: "call-doors",
+    content: JSON.stringify(HANDED),
+  },
+];
+/** Whether the page opens on that history; otherwise on none, and a message is sent. */
+let handOff = false;
 
 const at = "2026-12-31T10:00:00.000Z";
 /** What the Bot waits on the person for: one question, in the dock. */
@@ -114,6 +163,22 @@ async function also(incoming: Request): Promise<Response | undefined> {
       counts: { open: 1, later: 0 },
       nextCursor: null,
     });
+  if (handOff && /\/threads\/[^/]+\/messages$/.test(path))
+    return json({ messages: HISTORY });
+  // The handed-out work, still going, as the API answers a read of it; its thread holds no files.
+  if (path === `/api/v2/organizations/default/tasks/${HANDED.taskId}`)
+    return json({
+      task: {
+        ...apiTask("working"),
+        id: HANDED.taskId,
+        conversationId: HANDED.channelId,
+        title: HANDED.title,
+        botId: BOT_ID,
+        originConversationId: CONVERSATION,
+      },
+    });
+  if (path.endsWith(`/conversations/${HANDED.channelId}/files`))
+    return json({ items: [], nextCursor: null });
   return undefined;
 }
 
@@ -122,7 +187,12 @@ const browsers: [string, Browser][] = [];
 
 beforeAll(async () => {
   if (!asked) return;
-  server = await startConversationServer({ answer: ANSWER, also });
+  server = await startConversationServer({
+    answer: ANSWER,
+    also,
+    // The conversation with the Bot's hand-off renderer mounted, as the app mounts it.
+    fixture: "chat-look.fixture.tsx",
+  });
   await launchBrowserEngines(
     await import("playwright-core"),
     process.env.OPENBOT_APP_ENGINES,
@@ -137,13 +207,14 @@ afterAll(async () => {
 
 beforeEach(() => {
   server?.reset();
+  handOff = false;
 });
 
 type Theme = "light" | "dark";
 type Size = { width: number; height: number };
 
-/** A conversation with the Bot's long reply in it and a question in the dock, at its end. */
-async function conversation(
+/** The conversation opened, in the new design, with the question in its dock. */
+async function opened(
   engine: string,
   theme: Theme,
   size: Size,
@@ -168,6 +239,17 @@ async function conversation(
   await page.getByRole("region", { name: "Pending requests" }).waitFor({
     timeout: 20_000,
   });
+  return page;
+}
+
+/** A conversation with the Bot's long reply in it and a question in the dock, at its end. */
+async function conversation(
+  engine: string,
+  theme: Theme,
+  size: Size,
+  phone: boolean,
+): Promise<Page> {
+  const page = await opened(engine, theme, size, phone);
   await box(page).click();
   await page.keyboard.type("Plan the launch week.");
   // Send, as a person does on either: on a touch keyboard Return adds a line.
@@ -305,39 +387,100 @@ describe.skipIf(!asked)("a conversation's look in the new design", () => {
           expect(drawn.under).toBeGreaterThan(0);
           expect(drawn.mask).toContain("linear-gradient");
           await shoot(page, shots, `chat-look-${engine}-${theme}-${place}`);
-          if (phone) return;
-          /*
-           * The blur skipped, as WebKit can skip it: under the dock, as under the box, the words all
-           * but vanish there (the transcript is lowered to 6% under the whole glass). Chromium, where
-           * nothing needs the guard, shows them, which proves the strip has words under it.
-           */
-          await scrollBack(page, 240);
+        });
+
+  /*
+   * NOTHING IS READ THROUGH THE DOCK. Found on staging (candidate 261): a hand-off row scrolled under
+   * the dock stayed readable through the glass and ran into "Write a reply". The conversation opened
+   * again, its last row a hand-off row, with a question in the dock:
+   * - at its end, the last row clears the dock: the transcript's end room is the whole stack's height;
+   * - scrolled so the hand-off row lies under the dock's question line, the dock's empty stretch there
+   *   is one even surface, with the glass as drawn and with its blur skipped (as WebKit can skip it);
+   * - and the row is there: with the transcript's fade taken off as well, the same stretch shows it.
+   */
+  for (const engine of engines)
+    for (const theme of ["light", "dark"] as const)
+      for (const [place, size, phone] of [
+        ["desktop", DESKTOP, false],
+        ["phone", PHONE, true],
+      ] as const)
+        test(`a hand-off row scrolled under the dock is not read through it, in ${engine}, ${theme}, ${place}`, async () => {
+          handOff = true;
+          const page = await opened(engine, theme, size, phone);
+          const row = page.locator("[data-slot=hand-row]").first();
+          await row.waitFor({ timeout: 20_000 });
+          await styleConversation(page);
+          await page
+            .locator("[data-slot=conversation][data-underlap='on']")
+            .waitFor();
+          await still(page);
+          const dock = page.locator("[data-slot=request-dock]");
+          // At its end, the last row clears the dock.
+          await expectSettled(async () => {
+            const last = await steadyBox(row);
+            const over = await steadyBox(dock);
+            return last && over ? over.y - (last.y + last.height) : -1;
+          }).toBeGreaterThanOrEqual(0);
+          // The strip: the dock's question line, right of its words, clear of its fold.
+          const strip = await dock.evaluate((one) => {
+            const heading = one.querySelector("h3");
+            if (!heading) return null;
+            const words = document.createRange();
+            words.selectNodeContents(heading);
+            const line = heading.getBoundingClientRect();
+            const from =
+              Math.max(...[...words.getClientRects()].map((r) => r.right)) + 16;
+            const to = one.getBoundingClientRect().right - 28;
+            return {
+              x: from,
+              y: line.top + 2,
+              width: to - from,
+              height: line.height - 4,
+            };
+          });
+          if (!strip) throw new Error("no question line");
+          expect(strip.width).toBeGreaterThan(60);
+          // Scrolled back by the wheel until the hand-off row lies on that line.
+          const before = await steadyBox(row);
+          if (!before) throw new Error("no hand-off row");
+          await scrollBack(
+            page,
+            strip.y + strip.height / 2 - (before.y + before.height / 2),
+          );
+          const under = await steadyBox(row);
+          if (!under) throw new Error("no hand-off row");
+          expect(
+            Math.abs(under.y + under.height / 2 - (strip.y + strip.height / 2)),
+          ).toBeLessThan(10);
+          expect(under.x + under.width).toBeGreaterThan(strip.x + 40);
+          await shoot(
+            page,
+            shots,
+            `chat-look-handoff-${engine}-${theme}-${place}`,
+          );
+          const spread = async () => {
+            const drawn = pngPixels(await page.screenshot({ clip: strip }));
+            const lightness: number[] = [];
+            for (let y = 0; y < drawn.height; y++)
+              for (let x = 0; x < drawn.width; x++)
+                lightness.push(drawn.lightness(x, y));
+            return Math.max(...lightness) - Math.min(...lightness);
+          };
+          // The glass as drawn.
+          expect(await spread()).toBeLessThan(12);
+          // The blur skipped.
           await page.addStyleTag({
             content:
               "[data-slot=message-box-glass]{backdrop-filter:none!important;-webkit-backdrop-filter:none!important}",
           });
           await still(page);
-          const dock = await steadyBox(
-            page.locator("[data-slot=request-dock]"),
-          );
-          if (!dock) throw new Error("no dock");
-          // The dock's empty middle: right of its answers, left of its fold.
-          const strip = pngPixels(
-            await page.screenshot({
-              clip: {
-                x: dock.x + 260,
-                y: dock.y + 8,
-                width: 300,
-                height: dock.height - 16,
-              },
-            }),
-          );
-          const lightness: number[] = [];
-          for (let y = 0; y < strip.height; y++)
-            for (let x = 0; x < strip.width; x++)
-              lightness.push(strip.lightness(x, y));
-          const spread = Math.max(...lightness) - Math.min(...lightness);
-          if (engine === "webkit") expect(spread).toBeLessThan(12);
-          else expect(spread).toBeGreaterThan(30);
+          expect(await spread()).toBeLessThan(12);
+          // The transcript's fade taken off too: the row shows, so the strip has words under it.
+          await page.addStyleTag({
+            content:
+              "[data-slot=message-scroller-viewport]{mask-image:none!important;-webkit-mask-image:none!important}",
+          });
+          await still(page);
+          expect(await spread()).toBeGreaterThan(30);
         });
 });
