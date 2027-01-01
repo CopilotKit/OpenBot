@@ -21,6 +21,10 @@ import {
   ItemTitle,
 } from "@/components/ui/item";
 import { Switch } from "@/components/ui/switch";
+import type {
+  AppsLockDownPreviewApp,
+  AppsTakenBackApp,
+} from "@/lib/api/generated/model";
 import { useOffersAppsLockDownPreview } from "@/lib/deployment/queries";
 import { setAppsLockedDownMutationOptions } from "@/lib/enterprise/mutations";
 import {
@@ -38,7 +42,10 @@ import { ControlsSection } from "./controls-section";
  * what giving does for everybody, and it is the one moment the admin can also take back what OpenBot
  * gave Bots by itself while apps were open. That is off unless they tick it. Where the server says
  * so, locking down also takes each app off the Bots whose owners can no longer give it, and the
- * dialog says how many Bots lose which apps first (`ConfirmLockDown`).
+ * dialog says how many Bots lose which apps first (`ConfirmLockDown`). Once locked, the row says how
+ * many Bots did lose which apps, from the server's count of what it removed (`takenBack`): the
+ * preview can be short if a Bot was given an app in between. An older server, or a lock that took
+ * nothing back, says nothing more.
  */
 export function OpenAppsSection() {
   const [confirming, setConfirming] = useState(false);
@@ -66,6 +73,12 @@ export function OpenAppsSection() {
         // The switch shows the pressed value at once, dimmed until the server has changed it.
         const pressed = lock.isPending ? !lock.variables.lockedDown : open;
         const failure = lock.error ?? setting.error;
+        // What the lock just done took back, as the server counted it from what it removed. Only its
+        // answer carries it, and only when it locked down apps that were open.
+        const takenBack =
+          !lock.isPending && lock.data?.lockedDown === true
+            ? lock.data.takenBack
+            : undefined;
         return (
           <>
             {failure ? (
@@ -87,6 +100,13 @@ export function OpenAppsSection() {
                       ? "People's Bots can use every action available through their owners' connected accounts."
                       : "An admin approves each connector request. Approval gives the Bot only the read-only actions."}
                   </ItemDescription>
+                  {takenBack && takenBack.bots > 0 ? (
+                    <ItemDescription className="line-clamp-none" role="status">
+                      {botsLost(takenBack.bots)} access to connectors their
+                      owners can no longer give:{" "}
+                      {connectorsWithCounts(takenBack.apps)}.
+                    </ItemDescription>
+                  ) : null}
                 </ItemContent>
                 <ItemActions>
                   <Switch
@@ -144,6 +164,18 @@ function botsLose(count: number): string {
   return count === 1 ? "1 Bot loses" : `${count} Bots lose`;
 }
 
+/** "1 Bot lost", "3 Bots lost": what a lock that is done took back. */
+function botsLost(count: number): string {
+  return count === 1 ? "1 Bot lost" : `${count} Bots lost`;
+}
+
+/** "GitHub (2), Notion (1)": each connector with how many Bots, a count never wrapped from its name. */
+function connectorsWithCounts(
+  apps: (AppsLockDownPreviewApp | AppsTakenBackApp)[],
+): string {
+  return apps.map((app) => `${app.name}\u00a0(${app.bots})`).join(", ");
+}
+
 /**
  * The dialog's body and footer. Drawn only while the dialog is open, so the count it asks for is
  * asked afresh each time it opens (`appsLockDownPreviewQueryOptions`).
@@ -197,12 +229,7 @@ function ConfirmLockDown({
         ) : offers === true && preview.data && preview.data.bots > 0 ? (
           <p className="text-sm">
             {botsLose(preview.data.bots)} access to connectors their owners can
-            no longer give:{" "}
-            {preview.data.apps
-              // A connector's count never wraps away from its name.
-              .map((app) => `${app.name}\u00a0(${app.bots})`)
-              .join(", ")}
-            .
+            no longer give: {connectorsWithCounts(preview.data.apps)}.
           </p>
         ) : null}
         {takesAway ? (
