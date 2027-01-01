@@ -224,6 +224,7 @@ jobs:
         if: matrix.platform == 'linux'
         run: bash desktop/scripts/install-linux-build-deps.sh "$RUNNER_TEMP/apt-archives"
       - run: bun install --frozen-lockfile
+        shell: bash
         working-directory: desktop
       - run: bun run typecheck
         working-directory: desktop
@@ -665,6 +666,7 @@ jobs:
           workspaces: desktop/src-tauri
           key: ${{ matrix.platform }}-tests-${{ matrix.group }}
       - run: bun install --frozen-lockfile
+        shell: bash
         working-directory: desktop
       - name: The tests set aside
         shell: bash
