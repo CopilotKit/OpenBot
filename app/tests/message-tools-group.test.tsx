@@ -131,6 +131,9 @@ async function open(
     reducedMotion: "reduce",
     hasTouch: window.width < 600,
   });
+  // The fixture writes its days off the page's clock, so the page's Date is one stated weekday's
+  // midday, never the real one; its timers run as usual.
+  await page.clock.setFixedTime(new Date("2026-12-30T12:00:00"));
   page.on("pageerror", (error) => console.error(error));
   const inter = join(packageDir("@fontsource-variable/inter"), "files");
   await page.route(`${ORIGIN}/**`, (route) => {

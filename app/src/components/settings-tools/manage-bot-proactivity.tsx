@@ -51,6 +51,20 @@ export const isProactivityAction = (
 
 type Verdict = "useful" | "not_useful";
 
+type FindingShownState = "for_review" | "opened" | "dismissed";
+
+/** A finding's state in the words the Bot's Findings list uses (bot-profile/bot-findings.tsx). */
+const FINDING_WORDS: Record<FindingShownState, string> = {
+  for_review: "For review",
+  opened: "Opened",
+  dismissed: "Dismissed",
+};
+
+const findingStateOf = (value: unknown): FindingShownState | null =>
+  value === "for_review" || value === "opened" || value === "dismissed"
+    ? value
+    : null;
+
 export type ProactivityShown = {
   paused: boolean;
   why: string | null;
@@ -63,6 +77,17 @@ export type ProactivityShown = {
     verdict: Verdict | null;
   }[];
   raisedCount: number;
+  /**
+   * Its Findings list, newest first, as the Bot's page lists it: each with where it stands for the
+   * person and the lines the Bot read in its source. Empty from a server from before.
+   */
+  findings: {
+    id: string;
+    title: string;
+    state: FindingShownState;
+    sourceApp: string | null;
+    excerpt: string | null;
+  }[];
   added?: string[];
   removed?: string[];
   rated?: {
@@ -106,6 +131,25 @@ export function proactivityOf(value: unknown): ProactivityShown | undefined {
           : [];
       })
     : [];
+  const findings = Array.isArray(value.findings)
+    ? value.findings.flatMap((item) => {
+        if (!isRecord(item)) return [];
+        const id = text(item.id);
+        const title = text(item.title);
+        const state = findingStateOf(item.state);
+        return id && title !== undefined && state
+          ? [
+              {
+                id,
+                title,
+                state,
+                sourceApp: text(item.sourceApp) ?? null,
+                excerpt: text(item.excerpt) ?? null,
+              },
+            ]
+          : [];
+      })
+    : [];
   const rated = isRecord(value.rated) ? value.rated : undefined;
   const ratedVerdict = verdictOf(rated?.verdict);
   return {
@@ -116,6 +160,7 @@ export function proactivityOf(value: unknown): ProactivityShown | undefined {
     raised,
     raisedCount:
       typeof value.raisedCount === "number" ? value.raisedCount : raised.length,
+    findings,
     ...(Array.isArray(value.added) ? { added: texts(value.added) } : {}),
     ...(Array.isArray(value.removed) ? { removed: texts(value.removed) } : {}),
     ...(rated && ratedVerdict && text(rated.id) && text(rated.title)
@@ -283,6 +328,50 @@ function Raised({
   );
 }
 
+/**
+ * Its Findings list, as the Bot's page lists it: each finding's title over where it stands and the
+ * app it was found in ("Opened · Google Drive"), and under it the lines the Bot read there, quoted.
+ */
+function Findings({ items }: { items: ProactivityShown["findings"] }) {
+  if (items.length === 0) return null;
+  return (
+    <div>
+      <CardLabel>Findings</CardLabel>
+      <Rows>
+        {items.map((item) => (
+          <Item
+            data-finding={item.id}
+            data-finding-state={item.state}
+            key={item.id}
+            size="sm"
+          >
+            <ItemContent className="min-w-0">
+              <ItemTitle
+                className={cn(
+                  "line-clamp-2 w-auto",
+                  item.state === "dismissed" && "text-muted-foreground",
+                )}
+              >
+                {item.title}
+              </ItemTitle>
+              <ItemDescription>
+                {[FINDING_WORDS[item.state], item.sourceApp]
+                  .filter(Boolean)
+                  .join(" · ")}
+              </ItemDescription>
+              {item.excerpt ? (
+                <blockquote className="mt-1 line-clamp-3 border-border border-l-2 pl-2.5 text-muted-foreground text-xs">
+                  {item.excerpt}
+                </blockquote>
+              ) : null}
+            </ItemContent>
+          </Item>
+        ))}
+      </Rows>
+    </div>
+  );
+}
+
 /** Proactivity is paused, as the page's notice says it. */
 function PausedNotice({ why }: { why: string | null }) {
   return (
@@ -395,6 +484,12 @@ export function ProactivityDone({
           {shown.paused ? <PausedNotice why={shown.why} /> : null}
           {shown.allowed ? null : <AdminOff />}
           <Raised count={shown.raisedCount} items={shown.raised} />
+          {/* What Suggested next steps already shows isn't listed twice. */}
+          <Findings
+            items={shown.findings.filter(
+              (finding) => !shown.raised.some((item) => item.id === finding.id),
+            )}
+          />
           <Learned lines={shown.learned} />
         </div>
       );

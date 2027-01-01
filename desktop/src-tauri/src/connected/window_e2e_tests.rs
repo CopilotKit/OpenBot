@@ -56,6 +56,11 @@ struct Launch {
 
 impl Launch {
     fn start(&self, log: &Path) -> Child {
+        self.start_with(log, &[])
+    }
+
+    /// `start`, with more of the test's own variables set.
+    fn start_with(&self, log: &Path, more: &[(&str, &str)]) -> Child {
         let out = std::fs::File::create(log).unwrap();
         let err = out.try_clone().unwrap();
         let mut command = Command::new(&self.app);
@@ -73,6 +78,7 @@ impl Launch {
             .env("COPILOTKIT_TELEMETRY_DISABLED", "1")
             .env("DO_NOT_TRACK", "1")
             .env("OPENBOT_LOG_LEVEL", "info")
+            .envs(more.iter().copied())
             .stdout(out)
             .stderr(err)
             .spawn()
@@ -798,6 +804,148 @@ fn window_e2e_through_the_relay_a_task_keeps_running_while_the_openbot_is_update
     assert!(
         said.contains("the window stays where it is"),
         "the window was never asked to show its cookie\n{said}"
+    );
+}
+
+/// The press's mark in a page's `document.cookie`, as the web app reads it: `{ page, user }`.
+fn press_mark_in(cookie: &str) -> Option<serde_json::Value> {
+    cookie
+        .split(';')
+        .find_map(|pair| pair.trim().strip_prefix("openbot_connect_pressed="))
+        .filter(|value| !value.is_empty())
+        .and_then(|value| {
+            let decoded = reqwest::Url::parse(&format!("http://x.invalid/?m={value}"))
+                .ok()?
+                .query_pairs()
+                .next()?
+                .1
+                .into_owned();
+            serde_json::from_str(&decoded).ok()
+        })
+}
+
+/**
+The real app shown through the relay, at one app's reconnect page as Reconnect on the move's last
+screen opens it (`show_connected_at`, pressed): the page, in the real webview (WKWebView, WebView2),
+finds the press's mark the relay's entry left, naming the person the app is signed in as, and goes
+on with it once. The same page loaded again with no press finds no mark. Before, the page found
+nothing and asked for Reconnect a second time.
+
+The last launch signs out from the page, so the sign-in this test made is gone from the system's
+credential store.
+*/
+#[test]
+#[ignore = "drives the real app: set OPENBOT_E2E_APP to a debug build of it"]
+fn window_e2e_through_the_relay_reconnect_after_a_move_reaches_its_page_pressed_once() {
+    let _alone = one_at_a_time();
+    let app = PathBuf::from(
+        std::env::var("OPENBOT_E2E_APP").expect("OPENBOT_E2E_APP names a debug build of the app"),
+    );
+    let app = std::fs::canonicalize(&app).unwrap_or(app);
+    let logs = std::env::var_os("OPENBOT_E2E_LOGS")
+        .map(PathBuf::from)
+        .unwrap_or_else(std::env::temp_dir);
+    std::fs::create_dir_all(&logs).unwrap();
+    let openbot = FakeOpenBot::start(Shape::Current);
+    openbot.keep_at_home(true);
+    let home = std::env::temp_dir().join(format!("openbot-press-e2e-{}", std::process::id()));
+    std::fs::create_dir_all(&home).unwrap();
+    let launch = Launch {
+        app,
+        browser: home.join("browser.txt"),
+        home: home.clone(),
+        project: format!("press-e2e-{}", std::process::id()),
+        address: openbot.address(),
+        home_of_its_own: false,
+    };
+    let identifier = format!("{}.{}", super::credentials::SERVICE, launch.project);
+    let folders: Vec<PathBuf> = [
+        dirs::config_dir(),
+        dirs::data_local_dir(),
+        dirs::cache_dir(),
+        dirs::home_dir().map(|home| home.join("Library").join("Logs")),
+    ]
+    .into_iter()
+    .flatten()
+    .map(|dir| dir.join(&identifier))
+    .collect();
+
+    // First launch: signed in through the browser; its home quits the app.
+    let first_log = logs.join("press-e2e-first-launch.log");
+    let mut first = launch.start(&first_log);
+    let deadline = Instant::now() + LAUNCH;
+    let asked = loop {
+        if let Some(asked) = launch.opened().first().cloned() {
+            break asked;
+        }
+        if Instant::now() >= deadline || first.try_wait().unwrap().is_some() {
+            let _ = first.kill();
+            panic!(
+                "the app never opened the browser\n{}",
+                std::fs::read_to_string(&first_log).unwrap_or_default()
+            );
+        }
+        std::thread::sleep(Duration::from_millis(200));
+    };
+    FakeOpenBot::browse_at(&asked, "approve");
+    ended(&mut first, &first_log, "first launch");
+
+    // Reconnect on Notion, pressed: the app's reconnect page, which quits the app once it has
+    // reported twice.
+    let pressed_log = logs.join("press-e2e-reconnect.log");
+    let mut pressed = launch.start_with(
+        &pressed_log,
+        &[("OPENBOT_DESKTOP_TEST_PRESSED", "/reconnect/notion")],
+    );
+    ended(&mut pressed, &pressed_log, "reconnect launch");
+    let reported = openbot.reconnects();
+    let listened = relay_listened(&pressed_log);
+    eprintln!("the reconnect page reported {reported:?}, through the relay on {listened:?}");
+
+    // Signed out from the page before anything is checked.
+    openbot.sign_out_at_home(true);
+    let last_log = logs.join("press-e2e-sign-out.log");
+    let mut last = launch.start(&last_log);
+    let deadline = Instant::now() + LAUNCH;
+    while openbot.revoke_requests().is_empty() {
+        if Instant::now() >= deadline || last.try_wait().unwrap().is_some() {
+            let _ = last.kill();
+            panic!(
+                "the page never signed out\n{}",
+                std::fs::read_to_string(&last_log).unwrap_or_default()
+            );
+        }
+        std::thread::sleep(Duration::from_millis(200));
+    }
+    std::thread::sleep(Duration::from_secs(2));
+    stop(&mut last);
+    let _ = std::fs::remove_dir_all(&home);
+    for folder in folders {
+        let _ = std::fs::remove_dir_all(folder);
+    }
+
+    assert_eq!(
+        reported.len(),
+        2,
+        "{reported:?}\n{}",
+        std::fs::read_to_string(&pressed_log).unwrap_or_default()
+    );
+    let origin = format!("http://{}", listened.last().expect("the relay listened"));
+    for report in &reported {
+        assert_eq!(report["origin"], origin.as_str());
+        assert_eq!(report["path"], "/reconnect/notion");
+    }
+    // Arrived pressed: the mark names the page and the person the app is signed in as.
+    assert_eq!(
+        press_mark_in(reported[0]["cookie"].as_str().unwrap_or_default()),
+        Some(serde_json::json!({ "page": "/reconnect/notion", "user": "2fn8w1c6y4tq7h0mbe3s" })),
+        "{reported:?}"
+    );
+    // The same page again, with no press: no mark.
+    assert_eq!(
+        press_mark_in(reported[1]["cookie"].as_str().unwrap_or_default()),
+        None,
+        "{reported:?}"
     );
 }
 

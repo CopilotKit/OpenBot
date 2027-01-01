@@ -2,6 +2,7 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { Fragment } from "react";
 import { connectorNames } from "@/components/bot-profile/access";
+import { BotFindings } from "@/components/bot-profile/bot-findings";
 import { useBotPlugins } from "@/components/bot-profile/use-bot-reads";
 import { HeldWhy } from "@/components/chief-of-staff/held-why";
 import {
@@ -58,7 +59,7 @@ import {
   chiefOfStaffCoverageQueryOptions,
   chiefOfStaffQueryOptions,
 } from "@/lib/chief-of-staff/queries";
-import { useEventWakeUps } from "@/lib/deployment/queries";
+import { useEventWakeUps, useRedesign } from "@/lib/deployment/queries";
 import { useCoordinatorWords } from "@/lib/inbox/design-words";
 import { stopIfReadOnly } from "@/lib/licence/read-only";
 import { failureSaid } from "@/lib/load-failure";
@@ -92,6 +93,8 @@ export function ProactivityTab({ agent }: { agent: AgentProfile }) {
   const looking = useBotLooking(agent.id);
   const checks = botChecks(settings.data, agent.id);
   const on = isProactive(checks);
+  // The new design lists what it raised as its Findings, each with where it stands.
+  const redesign = useRedesign();
   return (
     // Inside the Bot page's frame, which its other tabs share: the rows say all they hold here.
     <div className={cn("contents", WHOLE_ROWS)}>
@@ -113,7 +116,8 @@ export function ProactivityTab({ agent }: { agent: AgentProfile }) {
           <ReportsToSection agent={agent} />
           <WatchesSection agent={agent} checks={checks} />
           <WhenItLooksSection agent={agent} checks={checks} />
-          <RaisedSection agent={agent} checks={checks} />
+          {redesign ? <BotFindings botId={agent.id} /> : null}
+          <RaisedSection agent={agent} checks={checks} openRows={!redesign} />
         </>
       ) : null}
       <LearnedSection agentId={agent.id} />
@@ -502,27 +506,40 @@ function WhenItLooksSection({
 function RaisedSection({
   agent,
   checks,
+  openRows = true,
 }: {
   agent: AgentProfile;
   checks: ProactiveSetting[];
+  /**
+   * Whether to list its open items here. In the new design they are in its Findings list
+   * (bot-profile/bot-findings.tsx), so this keeps only what the Chief of Staff closed of them.
+   */
+  openRows?: boolean;
 }) {
-  const suggestions = useQuery(proactiveSuggestionsQueryOptions());
+  const suggestions = useQuery({
+    ...proactiveSuggestionsQueryOptions(),
+    enabled: openRows,
+  });
   const state = useQuery(chiefOfStaffQueryOptions());
   const closed = useQuery({
     ...chiefOfStaffClosedQueryOptions(agent.id),
     enabled: Boolean(state.data?.chiefOfStaff),
   });
-  const open = (suggestions.data ?? []).filter(
-    (suggestion) => suggestion.botId === agent.id,
-  );
+  const open = openRows
+    ? (suggestions.data ?? []).filter(
+        (suggestion) => suggestion.botId === agent.id,
+      )
+    : [];
   const weighed = closed.data ?? [];
   const words = useCoordinatorWords();
+  if (!openRows && weighed.length === 0) return null;
   return (
     <PageSection
       count={open.length + weighed.length || undefined}
       title="What it raised"
     >
-      {suggestions.isPending ? null : suggestions.error ? (
+      {openRows && suggestions.isPending ? null : openRows &&
+        suggestions.error ? (
         <p className="mt-4 text-destructive text-sm" role="alert">
           {failureSaid(suggestions.error)}
         </p>

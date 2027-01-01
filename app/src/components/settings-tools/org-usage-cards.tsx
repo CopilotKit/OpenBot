@@ -118,7 +118,7 @@ export function RunUsageCard({
 function PricingLink() {
   return (
     <a
-      className="inline-flex items-center gap-1 self-start rounded-sm font-medium text-primary text-xs underline-offset-2 outline-none hover:underline focus-visible:underline focus-visible:ring-3 focus-visible:ring-ring"
+      className="inline-flex items-center gap-1 self-start rounded-md font-medium text-primary text-xs underline-offset-2 outline-none hover:underline focus-visible:underline focus-visible:ring-3 focus-visible:ring-ring"
       href={PRICING_URL}
       rel="noopener noreferrer"
       target="_blank"

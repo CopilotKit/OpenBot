@@ -9,6 +9,7 @@
  *   in the organization the person works in.
  * - A member on an OpenBot with no plan and no usage count sees neither Billing, Usage nor Admin settings, and the web
  *   app's pages open on the phone's own server, where an OpenBot that sends no `appUrl` serves them.
+ * - Home's trial chip (src/home/plan-chip.tsx) is a button that opens the same Billing page.
  *
  * Only the phone is stood in for: the rows draw nothing and say what is on the screen, the glyphs, the push library,
  * the Appearance control and the share sheet; the browser is the record of what was opened.
@@ -26,7 +27,13 @@ import { iconFakes } from "./icon-fakes";
 type Scene = {
   role: string;
   /** The organization's plan, or undefined for an OpenBot without plans (404). */
-  plan?: { required: boolean; status: string };
+  plan?: {
+    required: boolean;
+    status: string;
+    freeRunsUsedPercent?: number;
+    freeRunsUsed?: number;
+    freeRunsLimit?: number;
+  };
   tokenUsage?: boolean;
   appUrl?: string;
   /** The invitations the person was sent, by status. */
@@ -147,6 +154,17 @@ mock.module("expo-router", () => ({
 }));
 mock.module("react-native", () => ({
   View: children,
+  // A press target says it is on the screen, as a row does: Home's trial chip is one.
+  Pressable: (props: {
+    accessibilityLabel?: string;
+    accessibilityHint?: string;
+    onPress?: () => void;
+  }) =>
+    createElement(listed, {
+      title: props.accessibilityLabel ?? "",
+      ...(props.accessibilityHint ? { spoken: props.accessibilityHint } : {}),
+      ...(props.onPress ? { onPress: props.onPress } : {}),
+    }),
   // The phone's browser: what it was asked to open.
   Linking: {
     openURL: async (url: string) => {
@@ -170,6 +188,8 @@ mock.module("../../src/components", () => ({
   Text: nothing,
 }));
 mock.module("../../src/icons", () => iconFakes(nothing));
+mock.module("react-native-svg", () => ({ default: nothing, Circle: nothing }));
+mock.module("uniwind", () => ({ useUniwind: () => ({ theme: "light" }) }));
 mock.module("../../src/account/appearance-row", () => ({
   AccountAppearance: nothing,
 }));
@@ -186,6 +206,7 @@ const { createRoot } = await import("react-dom/client");
 const { setSignedInPerson } = await import("../../src/api");
 const { queryClient } = await import("../../src/query-client");
 const { default: Account } = await import("../../app/(tabs)/(account)/account");
+const { HomePlanChip } = await import("../../src/home/plan-chip");
 
 const page = {
   nodeType: 9,
@@ -206,7 +227,11 @@ let close: (() => void) | undefined;
  * Draw Account for `person` and wait until `ready` says everything it reads is on it. The phone reads a person's
  * organizations once per sign-in, so each test signs in as its own person.
  */
-async function open(person: string, ready: (titles: string[]) => boolean) {
+async function open(
+  person: string,
+  ready: (titles: string[]) => boolean,
+  screen: ReactNode = createElement(Account),
+) {
   close?.();
   setSignedInPerson(person);
   const root = createRoot({
@@ -218,16 +243,12 @@ async function open(person: string, ready: (titles: string[]) => boolean) {
     removeEventListener() {},
   } as unknown as Element);
   root.render(
-    createElement(
-      QueryClientProvider,
-      { client: queryClient },
-      createElement(Account),
-    ),
+    createElement(QueryClientProvider, { client: queryClient }, screen),
   );
   close = () => root.unmount();
   await waitUntil(
     async () => ready(titles()),
-    () => `Account's rows, which show ${JSON.stringify(titles())}`,
+    () => `What is on the screen: ${JSON.stringify(titles())}`,
     SOON,
   );
 }
@@ -285,7 +306,7 @@ test("an owner where OpenBot bills and counts usage: every row, each opening the
     "# Northstar": [],
     "Switch organization": ["/organizations"],
     Organization: [web("/settings/organization")],
-    Billing: [web("/settings/organization")],
+    Billing: [web("/settings/billing")],
     Usage: [web("/settings/usage")],
     "Admin settings": [web("/admin")],
     "# More": [],
@@ -308,6 +329,41 @@ test("an owner where OpenBot bills and counts usage: every row, each opening the
   expect(titles()).toEqual(
     expect.arrayContaining(["Report a problem", "Sign out", "Delete account"]),
   );
+});
+
+test("Home's trial chip opens Billing on the web app, as Account's Billing row does", async () => {
+  scene = {
+    role: "member",
+    plan: {
+      required: true,
+      status: "free",
+      freeRunsUsedPercent: 42,
+      freeRunsUsed: 212,
+      freeRunsLimit: 500,
+    },
+    appUrl: "https://my.openbot.example",
+    invitations: [],
+  };
+  await open(
+    "linus",
+    (now) => now.some((title) => title.startsWith("Free trial")),
+    createElement(HomePlanChip, { signedIn: true }),
+  );
+  // The web app's address waits on what the OpenBot and the person's organizations say.
+  await waitUntil(
+    async () =>
+      queryClient.getQueryState(["deployment"])?.status === "success" &&
+      queryClient.getQueryState(["organizations"])?.status === "success",
+    () => "the deployment and the organizations, read",
+    SOON,
+  );
+  const chip = shown().find((row) => row.title.startsWith("Free trial"));
+  expect(chip?.spoken).toBe("Opens Billing in your browser");
+  went.length = 0;
+  chip?.onPress?.();
+  expect(went).toEqual([
+    "https://my.openbot.example/settings/billing?organization=org_work",
+  ]);
 });
 
 test("a member where OpenBot needs no plan and counts no usage: no Billing, Usage or Admin settings, and pages on the phone's own server", async () => {

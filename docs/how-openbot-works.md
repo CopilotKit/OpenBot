@@ -311,7 +311,8 @@ none.
   owner: with **Make owner** in the new design, or by asking a Bot in it to make that person the
   owner (they must be in it, and able to post there). The card shows the owner before and after and
   asks you every time; then everyone sees a line such as **Ana made Raj the owner.** The new owner
-  takes people out, and you can leave.
+  renames it, takes people out and can delete it for everyone; you can't any more, and you can leave.
+  Every menu and the **People** list go by the same owner.
 - **Deleting it for everyone.** Only its owner can delete a shared conversation for everyone in it:
   **Delete for everyone** in its menu in the list first names everyone who loses it, and then it
   goes for all of them, with everything said in it and its files. You can't undo it. Anyone else
@@ -574,4 +575,5 @@ personal edition), an organization admin can open **Admin settings**,
 then **Bots**, at the top of the menu, to manage the organization's Bots. The Admin
 settings sidebar stays in place. The Bot admin page has a **Folders** section
 for organizing Bots. If you manage an individual Bot, you can still open its
-settings from that Bot's page.
+settings from that Bot's page. Anybody else who looks after Bots has Bot admin's folders in the
+column beside its pages (on a phone, in its **Folders** section).

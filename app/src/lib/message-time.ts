@@ -95,3 +95,56 @@ export function dayStarts(
   }
   return starts;
 }
+
+/**
+ * What a transcript knows of when its untimed rows arrived: the rows it held when it opened, and the
+ * time each later one was first seen at the end of it.
+ */
+export type Arrivals = {
+  readonly held: Set<string>;
+  readonly at: Map<string, string>;
+};
+
+/**
+ * The rows with the time each arrived, where the store gave none: a row first seen at the END of the
+ * transcript after it opened was written while the person watched, so it was written now, as Slack,
+ * WhatsApp and iMessage time a message the moment it is sent or lands. A row first seen above the
+ * newest one already held is an older page read in, and stays untimed: no day is guessed for it.
+ * `arrivals` is null when the transcript opens: every row it holds then is history.
+ *
+ * FOUND ON STAGING (1.5, candidate 237): no "Today" over anything, even in a new one-Bot chat. A
+ * message that lands while the conversation is open carries no time until the store is read again,
+ * so the first row of a new conversation had none and `dayStarts` started no day. Its hover time
+ * already used the moment it drew (chat-transcript.tsx `useWrittenAt`); the day label did not ask.
+ * Both now read the same rule.
+ */
+export function withArrivalTimes<
+  Row extends { id: string; createdAt?: string },
+>(
+  rows: readonly Row[],
+  arrivals: Arrivals | null,
+  now: Date = new Date(),
+): { rows: readonly Row[]; arrivals: Arrivals } {
+  if (arrivals === null)
+    return {
+      rows,
+      arrivals: { held: new Set(rows.map((row) => row.id)), at: new Map() },
+    };
+  let newest = -1;
+  rows.forEach((row, index) => {
+    if (arrivals.held.has(row.id) || arrivals.at.has(row.id)) newest = index;
+  });
+  rows.forEach((row, index) => {
+    if (arrivals.held.has(row.id) || arrivals.at.has(row.id)) return;
+    if (row.createdAt || index < newest) arrivals.held.add(row.id);
+    else arrivals.at.set(row.id, now.toISOString());
+  });
+  if (arrivals.at.size === 0) return { rows, arrivals };
+  return {
+    rows: rows.map((row) => {
+      const at = row.createdAt ? undefined : arrivals.at.get(row.id);
+      return at ? { ...row, createdAt: at } : row;
+    }),
+    arrivals,
+  };
+}
