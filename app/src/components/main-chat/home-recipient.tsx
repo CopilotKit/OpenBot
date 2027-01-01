@@ -24,6 +24,7 @@ import {
 } from "@/components/ui/combobox";
 import { InputGroupAddon } from "@/components/ui/input-group";
 import { useFocusBand } from "@/hooks/use-focus-band";
+import { SCROLL_ROOT, useScrollParent } from "@/hooks/use-scroll-parent";
 import type { AgentProfile } from "@/lib/agents/queries";
 import { EASE_OUT } from "@/lib/motion";
 
@@ -246,6 +247,7 @@ function LongRecipients({
   query: string;
 }) {
   const box = useRef<HTMLDivElement>(null);
+  const scroller = useScrollParent(box);
   const active = highlight?.index ?? -1;
   const { rangeExtractor: aroundFocus, focusProps } = useFocusBand(6, rows);
   const rangeExtractor = useCallback(
@@ -264,7 +266,7 @@ function LongRecipients({
   );
   const list = useVirtualizer({
     count: rows.length,
-    getScrollElement: () => box.current,
+    getScrollElement: () => scroller,
     getItemKey,
     estimateSize: () => 39,
     overscan: 6,
@@ -278,19 +280,21 @@ function LongRecipients({
     list.scrollToOffset(0);
   }, [list, query]);
   useLayoutEffect(() => {
-    if (!highlight?.reveal || highlight.index >= rows.length) return;
+    if (!scroller || !highlight?.reveal || highlight.index >= rows.length)
+      return;
     // A no-op scrollToIndex still reconciles its target on the next frame,
     // pulling someone back if they wheel away from an already visible option.
     const target = list.getOffsetForIndex(highlight.index, "auto");
     if (target && target[0] !== list.scrollOffset)
       list.scrollToIndex(highlight.index, { align: "auto" });
-  }, [list, highlight, rows.length]);
+  }, [list, scroller, highlight, rows.length]);
   return (
     // A zero-height empty list draws no rows until ResizeObserver runs. Keep it
     // measurable so Escape to clear, immediately followed by End, names a real option.
-    <ComboboxList className={`${LIST_HEIGHT} min-h-px`} ref={box}>
+    <ComboboxList className={`${LIST_HEIGHT} min-h-px`} {...SCROLL_ROOT}>
       <div
         className="relative"
+        ref={box}
         style={{ height: list.getTotalSize() }}
         {...focusProps}
       >
