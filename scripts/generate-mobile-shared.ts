@@ -89,6 +89,9 @@
  * - new-conversation-words.ts: shared/new-conversation-words.ts, word for word, so New chat's note on a shared
  *   conversation and its started-from line read on the phone as in the web app. The phone kept its own copy of the
  *   note, which went stale the day the web's changed.
+ * - open-requests-read.ts: shared/open-requests-read.ts, word for word, so the phone reads the person's open requests
+ *   as the web app does: a later page that fails keeps what was read, with what was known, and says some may be
+ *   missing. Both dropped every page read when a later one failed.
  * - outside-steps.ts: shared/outside-steps.ts, word for word, so a step in another product's screens (turning
  *   on ChatGPT's device code sign-in) reads on the phone as it does in the web app, held to the same docs.
  * - people-actions.ts: shared/people-actions.ts, word for word, so a shared conversation's People sheet offers
@@ -160,6 +163,7 @@ export const COPIED = [
   "new-bot.ts",
   "new-conversation-words.ts",
   "old-design-words.ts",
+  "open-requests-read.ts",
   "outside-steps.ts",
   "people-actions.ts",
   "plan-meter-words.ts",

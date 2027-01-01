@@ -22,7 +22,7 @@ import { BotsList } from "./bots-list";
 import type { GroupChoice } from "./group-heading";
 import { GroupSheet, type GroupSheetFor } from "./group-sheet";
 import { HiddenBots, useHiddenBots } from "./hidden-bots";
-import { orderQueries } from "./queries";
+import { asksByBot, orderQueries } from "./queries";
 import {
   arranged,
   botEntry,
@@ -55,6 +55,10 @@ export function RedesignedBots({ offer }: { offer: RedesignOffer }) {
   const bots = useLoad(queries.bots(), signedIn);
   const own = useLoad(orderQueries.botOrder(), signedIn && offer.personalOrder);
   const open = useLoad(orderQueries.openRequests(), signedIn && offer.requests);
+  const asks = useMemo(
+    () => asksByBot(open.data?.requests ?? []),
+    [open.data],
+  );
   // The Bots the person hid, folded away at the foot of the list, each with Show.
   const hidden = useHiddenBots(signedIn, offer.on);
   const [showError, setShowError] = useState<string | null>(null);
@@ -266,7 +270,7 @@ export function RedesignedBots({ offer }: { offer: RedesignOffer }) {
       <BotsList
         rows={rows}
         bots={byId}
-        needsYou={(botId) => (open.data?.asks.get(botId) ?? 0) > 0}
+        needsYou={(botId) => (asks.get(botId) ?? 0) > 0}
         sortable={sortable}
         groupsSortable={groupsSortable(order)}
         refreshing={pull.refreshing}
