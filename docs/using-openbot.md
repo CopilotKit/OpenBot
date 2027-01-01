@@ -43,11 +43,19 @@ and resume where you left off.
 Where your OpenBot offers the new design, setup is one card: OpenBot and what you've set up so far
 on the left, the screen you're on at the right, with **Back** (the arrow) and the dashes at its top
 and the screen's buttons at its foot. **Welcome** shows the Bots already in your workspace and how
-many there are. **Sign out** is at the card's top right. The demo calendar for OpenBot for
-Business opens in the card, under the offer. Your first task is the card's last screen, **Start
-your first task**: pick one of the suggested tasks, each with the Bot it goes to, or change the
-message under them, then press **Start task**. Setup is then done and OpenBot opens the
-conversation with the Bot at work. On a phone the card fills the screen.
+many there are. The demo calendar for OpenBot for Business opens in the card, under the offer.
+Your first task is the card's last screen, **Start your first task**: pick one of the suggested
+tasks, each with the Bot it goes to, or change the message under them, then press **Start task**.
+Setup is then done and OpenBot opens the conversation with the Bot at work. On a phone the card
+fills the screen.
+
+To leave setup from any screen, press **Close setup** (the X at the card's top right). What you've
+set up so far is kept, setup counts as done, and OpenBot opens Home (or the page a link was taking
+you to), so it doesn't come back the next time you open OpenBot. On your first task, that skips
+the task: nothing is sent. You can set up the rest later: your AI and apps in Settings and
+Connectors, and your approvals and notifications in Settings. On OpenBot Cloud, the X isn't there
+until an AI is connected, since OpenBot needs one to work. **Sign out** is at the foot of the card,
+under OpenBot on the left (at the left of the buttons on a phone).
 
 Where your OpenBot offers the new design to everyone, the pages you see before you're in follow the
 same card: signing in, an invitation's link, the page OpenBot Desktop's sign-in comes back to, and
