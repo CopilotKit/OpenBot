@@ -169,9 +169,16 @@ async function open(
 const DESKTOP = { width: 1440, height: 900 };
 const PHONE = { width: 390, height: 844 };
 
-/** An element's box and the computed values the design measures. */
+/**
+ * An element's box and the computed values the design measures.
+ *
+ * An empty box is never measured. The page's stylesheet is built from the classes drawn so far
+ * (`style`), so a page opened since the last `style` can draw its controls with no size at all: a
+ * 16px radio measured 0x0 there, and a test that waits for it to be visible, or compares sizes, then
+ * fails or passes on nothing. Measuring one throws, naming it, so the test styles the page first.
+ */
 async function measure(page: Page, selector: string) {
-  return page
+  const found = await page
     .locator(selector)
     .first()
     .evaluate((element) => {
@@ -192,6 +199,11 @@ async function measure(page: Page, selector: string) {
         ruleTop: Number.parseFloat(css.borderTopWidth),
       };
     });
+  if (found.w === 0 || found.h === 0)
+    throw new Error(
+      `${selector} is ${found.w}x${found.h}: measured before the page's classes were styled, or not drawn at all. Call style(page) after the page changes, then measure.`,
+    );
+  return found;
 }
 
 const near = (actual: number, expected: number) =>
