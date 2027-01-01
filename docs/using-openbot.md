@@ -1647,7 +1647,9 @@ A section you can't open isn't listed: in the personal edition there's no Organi
 **Usage** is always there, as every OpenBot counts runs; its **Tokens** row shows only where
 OpenBot keeps token counts. On a phone, General is the whole list, and it ends with **Switch
 organization** and **Sign out**. **Switch organization** opens a page of your organizations, the one
-you're in ticked: tap another to work in it.
+you're in ticked: tap another to work in it, and OpenBot opens at home there. Under your
+organization's name come **Organization settings**, **Invite members** (for an owner or an admin)
+and **Your invitations**, with how many are waiting.
 **Admin settings** has a search at the top that finds a page by its name or by what it's about:
 "sso" finds Identity providers, "mcp" finds Connectors. **Bots** there shows how many Bots there
 are, **Connectors** how many requests are waiting, and **Setup**, under Controls, how many things
