@@ -2,11 +2,11 @@ name: Date bomb
 
 # Tests that pass on the day they are written and fail days later, because they judge a fixed or
 # recorded date against the real clock, found before the date arrives: every night every test list
-# ci.yml runs is run with the clock moved 7 and 30 days forward (scripts/date-bomb.ts,
-# libfaketime). Every process a leg's tests start reads the moved clock, a browser in its container
-# included; each leg proves that first (.github/actions/date-bomb). A test that fails is named, with
-# the offset, in the one `date-bomb` issue, with the run; a green night is said there too, and a run
-# of green nights closes it. Nobody is assigned and nothing goes to Slack.
+# ci.yml runs is run with the clock moved 7 and 30 days forward, and to the first minutes of a month
+# (scripts/date-bomb.ts, libfaketime). Every process a leg's tests start reads the moved clock, a
+# browser in its container included; each leg proves that first (.github/actions/date-bomb). A test
+# that fails is named, with the offset, in the one `date-bomb` issue, with the run; a green night is
+# said there too, and a run of green nights closes it. Nobody is assigned and nothing goes to Slack.
 #
 # A red leg is the job working: the fix goes in the test, never in this workflow.
 #
@@ -18,7 +18,11 @@ name: Date bomb
 # Why 7 and 30 days, and no date of its own for the turn of the year, a leap day, a clock change or
 # the end of a month: run every night, +30 is on every day of the calendar 30 days before it comes,
 # and +7 is on it again a week before. So a test that breaks from a date on goes red 30 days ahead,
-# and one that breaks only on a day (29 February) is met twice before it.
+# and one that breaks only on a day (29 February) is met twice before it. What those two miss is a
+# boundary met at one hour only, since they run at the hour the night does: in the first hour of a
+# month, "an hour ago" is last month, and a billing usage test failed so on 1 January 2027. So
+# `month-start` runs every list in the first minutes of the next month at least a week away: most of
+# December's nights, the first minutes of the year.
 #
 # Each leg's tests run under a time limit (--limit) inside the job's: a leg that hangs is stopped,
 # its result names it as a tooling hang with what was still running, and its upload still runs.
@@ -78,7 +82,7 @@ jobs:
   # step of a minute and a second step after it (a test that went red at 00:01 UTC on 11 December
   # 2026: scripts/date-bomb.fixtures/same-day-a-minute-later.fixture.ts has its shape).
   tests:
-    name: tests (+${{ matrix.when.days }} days${{ matrix.when.at && format(' at {0} UTC', matrix.when.at) || '' }}, shard ${{ matrix.shard }} of 5)
+    name: tests (${{ matrix.when.days == 'month-start' && 'month start' || format('+{0} days', matrix.when.days) }}${{ matrix.when.at && format(' at {0} UTC', matrix.when.at) || '' }}, shard ${{ matrix.shard }} of 5)
     needs: set-aside
     if: github.repository == 'CopilotKit/OpenBot'
     # Sized to the work, since Depot bills cores x minutes (https://depot.dev/docs/github-actions/
@@ -100,6 +104,7 @@ jobs:
         when:
           - { id: "7", days: 7, at: "" }
           - { id: "30", days: 30, at: "" }
+          - { id: "month-start", days: month-start, at: "" }
           - { id: "7-235830", days: 7, at: "23:58:30" }
           - { id: "7-235959", days: 7, at: "23:59:59" }
           - { id: "7-000001", days: 7, at: "00:00:01" }
@@ -213,7 +218,7 @@ jobs:
   # print page and on pages that never loaded, not on any date (run 48932816638). Cut in four by
   # the recorded durations, as CI's shards are.
   browser:
-    name: app (real browser, +${{ matrix.days }} days, shard ${{ matrix.shard }} of 4)
+    name: app (real browser, ${{ matrix.days == 'month-start' && 'month start' || format('+{0} days', matrix.days) }}, shard ${{ matrix.shard }} of 4)
     needs: set-aside
     if: github.repository == 'CopilotKit/OpenBot'
     # 8 cores: a file per two cores, as CI's cross-browser shards, and the app's build.
@@ -224,7 +229,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        days: [7, 30]
+        days: [7, 30, month-start]
         shard: [1, 2, 3, 4]
     env:
       PLAYWRIGHT_IMAGE: mcr.microsoft.com/playwright:v1.66.0-noble@sha256:34fd38488e4367bb217f88795119f8f07eb2822ee8684d7f24d3430945319bbe
@@ -310,7 +315,7 @@ jobs:
   # (`native types`), the TypeScript LangGraph engine's and the Python harnesses'. Each is installed
   # on the real clock and run with CI's own command on the moved one.
   others:
-    name: other test lists (+${{ matrix.days }} days)
+    name: other test lists (${{ matrix.days == 'month-start' && 'month start' || format('+{0} days', matrix.days) }})
     needs: set-aside
     if: github.repository == 'CopilotKit/OpenBot'
     # 8 cores for the desktop window's list, as in CI.
@@ -321,7 +326,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        days: [7, 30]
+        days: [7, 30, month-start]
     env:
       PLAYWRIGHT_IMAGE: mcr.microsoft.com/playwright:v1.66.0-noble@sha256:34fd38488e4367bb217f88795119f8f07eb2822ee8684d7f24d3430945319bbe
       TEST_TIMEOUT_MS: "15000"
@@ -402,7 +407,7 @@ jobs:
           bun "$DATE_BOMB" run --days "$DAYS" --probe -- bun "$DATE_BOMB" probe --clock -- python -c 'import time; print(int(time.time() * 1000))'
       # Each list runs whatever the one before it said, so a red night names every failure.
       - name: The desktop window's list, with the clock moved
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && hashFiles('scripts/date-bomb.ts') != '' }}
         run: |
           mapfile -t files < <(bun scripts/browser-files.ts app-browser-desktop)
           [ "${#files[@]}" -gt 0 ] || { echo "::error::scripts/browser-files.ts found no files for app-browser-desktop"; exit 1; }
@@ -419,13 +424,13 @@ jobs:
               "$PLAYWRIGHT_IMAGE" \
               bun test --parallel --max-concurrency="$TEST_CONCURRENCY" --timeout="$TEST_TIMEOUT_MS" --retry=1 "${files[@]}"
       - name: The phone's list, with the clock moved
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && hashFiles('scripts/date-bomb.ts') != '' }}
         run: |
           bun "$DATE_BOMB" run --days "$DAYS" --label "phone (test:packages)" --root mobile --limit 5 \
             --out "$RUNNER_TEMP/date-bomb/phone.json" -- \
             npm run --prefix mobile test:packages
       - name: The TypeScript LangGraph engine's list, with the clock moved
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && hashFiles('scripts/date-bomb.ts') != '' }}
         working-directory: agent-langgraph-ts
         run: |
           bun "$DATE_BOMB" run --days "$DAYS" --label "typescript langgraph engine" --limit 5 \
@@ -433,7 +438,7 @@ jobs:
             npm test
       # One harness after another, each named in an error of its own when it fails.
       - name: The Python harnesses' lists, with the clock moved
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && hashFiles('scripts/date-bomb.ts') != '' }}
         run: |
           read -r -a harnesses <<< "$HARNESSES"
           bun "$DATE_BOMB" run --days "$DAYS" --label "python harnesses" --limit 15 \
@@ -447,8 +452,8 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
-  # The one date-bomb issue, from every leg's result: 25 shards (5 offsets and times of day), 8
-  # browser shards, and 4 other lists at each of 2 offsets.
+  # The one date-bomb issue, from every leg's result: 30 shards (6 offsets and times of day), 12
+  # browser shards, and 4 other lists at each of 3 offsets.
   issue:
     name: date-bomb issue
     needs: [tests, browser, others]
@@ -470,5 +475,5 @@ jobs:
       - uses: $/.github/actions/date-bomb-file
         with:
           results: ${{ runner.temp }}/date-bomb-results
-          expect: "41"
+          expect: "54"
           dry-run: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run }}

@@ -33,6 +33,8 @@ import {
   type Issue,
   type LegResult,
   legResult,
+  MONTH_START,
+  monthStart,
   type Night,
   patchLibfaketime,
   planIssue,
@@ -609,6 +611,60 @@ describe.skipIf(!clockReady)("a time-of-day leg", () => {
     expect(at("23:58:30")).not.toBe(0);
   }, 60_000);
 
+  test("a test that takes an hour ago for this month: green at noon, red at a month's start", () => {
+    const out = join(scratch, "month-start.json");
+    const at = (...moved: string[]) =>
+      runScript([
+        "run",
+        ...moved,
+        "--label",
+        "month start",
+        "--out",
+        out,
+        "--",
+        "bun",
+        "test",
+        "./scripts/date-bomb.fixtures/an-hour-ago-this-month.fixture.ts",
+      ]);
+    expect(at("--days", "7", "--at", "12:00:00").exitCode).toBe(0);
+    const moved = at("--days", MONTH_START);
+    expect(moved.exitCode).not.toBe(0);
+    const result = JSON.parse(readFileSync(out, "utf8")) as LegResult;
+    expect(result.failures).toHaveLength(1);
+    const first = new Date(monthStart(realClock()));
+    expect(result.month).toBe(first.toISOString().slice(0, 10));
+    expect(moved.stdout).toContain(
+      `(+${result.days} days, in the first minutes of ${result.month} UTC)`,
+    );
+    expect((Math.floor(realClock() / DAY) + result.days) * DAY).toBe(
+      Math.floor(first.getTime() / DAY) * DAY,
+    );
+  }, 60_000);
+
+  test("two steps at a month's start that share a time file are on one clock", () => {
+    const file = join(scratch, "month-start-time");
+    const clock = () => {
+      const run = runScript(
+        [
+          "run",
+          "--days",
+          MONTH_START,
+          "--",
+          "bun",
+          "-e",
+          "console.log('clock', Date.now())",
+        ],
+        { DATE_BOMB_TIME_FILE: file },
+      );
+      expect(run.exitCode).toBe(0);
+      return Number(/clock (\d+)/.exec(run.stdout)?.[1]) - realClock();
+    };
+    // Each would otherwise start at 00:00:01 itself, and the second read earlier than the first.
+    const first = clock();
+    Bun.sleepSync(3_000);
+    expect(Math.abs(clock() - first)).toBeLessThan(2_000);
+  }, 60_000);
+
   test("the same failure on a file that ran more than 30 days on is named, as one that fails only later, and its leg stays green", () => {
     const out = join(scratch, "fails-later.json");
     const run = runScript([
@@ -938,6 +994,15 @@ console.log(JSON.stringify({ reads, bad: [...bad] }));
       expect(names).toContain(name);
   });
 
+  test("a month's start is the next first of a month at least a week away, a second past midnight UTC", () => {
+    const from = (now: string) =>
+      new Date(monthStart(Date.parse(now))).toISOString();
+    expect(from("2026-12-02T04:30:00Z")).toBe("2027-01-01T00:00:01.000Z");
+    expect(from("2026-12-24T04:30:00Z")).toBe("2027-01-01T00:00:01.000Z");
+    expect(from("2026-12-25T04:30:00Z")).toBe("2027-02-01T00:00:01.000Z");
+    expect(from("2028-02-10T04:30:00Z")).toBe("2028-03-01T00:00:01.000Z");
+  });
+
   test("the browser legs prepare and run the real-browser lists as CI's app-browser job does", () => {
     type Job = {
       env?: Record<string, string>;
@@ -1004,6 +1069,7 @@ console.log(JSON.stringify({ reads, bad: [...bad] }));
       at: string;
     }[];
     expect(whens.map((when) => when.at)).toEqual([
+      "",
       "",
       "",
       "23:58:30",
@@ -1094,7 +1160,7 @@ console.log(JSON.stringify({ reads, bad: [...bad] }));
     }
   });
 
-  test("the browser legs run every file of every browser list, each once, at every whole-day offset", () => {
+  test("the browser legs run every file of every browser list, each once, at every offset the suite runs at", () => {
     const { browser, others, tests } = jobsOf("date-bomb.yml");
     const every = everyAppFileAt(ROOT);
     expect(new Set(every).size).toBe(every.length);
@@ -1110,13 +1176,17 @@ console.log(JSON.stringify({ reads, bad: [...bad] }));
         c.includes(`--shard="$SHARD/${shards.length}"`),
       ),
     ).toBe(true);
-    const wholeDays = (
-      (tests?.strategy?.matrix?.when ?? []) as { days: number; at: string }[]
+    const offsets = (
+      (tests?.strategy?.matrix?.when ?? []) as {
+        days: number | string;
+        at: string;
+      }[]
     )
       .filter((when) => !when.at)
       .map((when) => when.days);
-    expect(browser?.strategy?.matrix?.days).toEqual(wholeDays);
-    expect(others?.strategy?.matrix?.days).toEqual(wholeDays);
+    expect(offsets).toEqual([7, 30, MONTH_START]);
+    expect(browser?.strategy?.matrix?.days).toEqual(offsets);
+    expect(others?.strategy?.matrix?.days).toEqual(offsets);
   });
 });
 
