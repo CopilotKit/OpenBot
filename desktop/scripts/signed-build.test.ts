@@ -149,6 +149,7 @@ function plan(
   run: Runner,
   platform: "darwin" | "win32" = "darwin",
   native?: NativeBuild,
+  releaseImages?: string,
 ) {
   return planSignedBuild({
     desktop: dir,
@@ -163,6 +164,7 @@ function plan(
     bun: "bun",
     run,
     native,
+    releaseImages,
   });
 }
 
@@ -408,6 +410,61 @@ test("a native stable release refuses images from another commit or release, and
   const none = fakeRun();
   expect(() => plan(desktop(stable), none.run, "darwin", native)).toThrow(
     /release not found/,
+  );
+});
+
+// A release not published yet has no container-images.json to download: the build is given the file.
+test("a native stable release reads the images it is given, checks them the same, and records their digest", () => {
+  const native = nativeFor("darwin", "arm64", MAC_STABLE_POLICY);
+  const given = (manifest: Record<string, unknown>) => {
+    const dir = mkdtempSync(join(tmpdir(), "release-images-"));
+    temps.push(dir);
+    const path = join(dir, "container-images.json");
+    // Spaced as no formatter writes it: the digest is of these exact bytes.
+    const bytes = `${JSON.stringify(manifest, null, 7)}\n\n`;
+    writeFileSync(path, bytes);
+    return { path, bytes };
+  };
+  const images = { version: "v0.3.0", commit: SHA, images: {} };
+
+  const dir = desktop(stable);
+  const { path, bytes } = given(images);
+  const { run, calls } = fakeRun();
+  const result = plan(dir, run, "darwin", native, path);
+  expect(calls).toEqual([]);
+  expect(result.images).toBe("v0.3.0");
+  // The build compiles in that very file, unchanged.
+  expect(result.env.OPENBOT_PINNED_DEPLOYMENT).toBe(path);
+  expect(readFileSync(path, "utf8")).toBe(bytes);
+  const record = JSON.parse(
+    readFileSync(join(dir, "build-version.json"), "utf8"),
+  );
+  expect(record.pinnedImages).toBe("v0.3.0");
+  expect(record.pinnedImagesSha256).toBe(sha256(bytes));
+
+  const other = given({ ...images, commit: OTHER_SHA });
+  expect(() =>
+    plan(desktop(stable), run, "darwin", native, other.path),
+  ).toThrow(/Sign the release from its tag/);
+  const wrong = given({ ...images, version: "v0.2.9" });
+  expect(() =>
+    plan(desktop(stable), run, "darwin", native, wrong.path),
+  ).toThrow(/names v0.2.9, not v0.3.0/);
+
+  // Empty is not set: the release's own is downloaded, and its digest recorded.
+  const downloaded = desktop(stable);
+  const release = stableRelease();
+  const pinned = plan(downloaded, release.run, "darwin", native, "");
+  expect(release.calls[0]?.slice(0, 3)).toEqual([
+    "gh",
+    "release",
+    "download",
+  ]);
+  expect(
+    JSON.parse(readFileSync(join(downloaded, "build-version.json"), "utf8"))
+      .pinnedImagesSha256,
+  ).toBe(
+    sha256(readFileSync(pinned.env.OPENBOT_PINNED_DEPLOYMENT as string)),
   );
 });
 
