@@ -153,14 +153,84 @@ const conversation: Message[] = [
   } as Message,
 ];
 
-function draw() {
+/**
+ * An interface the Bot wrote (`generateSandboxedUi`): its call, and the activity the runtime draws it
+ * as, under the call's id and `-activity`, as the conversation keeps it.
+ */
+const PAGE_CALL = "call-launch-page";
+const webPage: Message[] = [
+  { id: "ask", role: "user", content: "Lay out the launch plan." },
+  {
+    id: "page-reply",
+    role: "assistant",
+    content: "",
+    toolCalls: [
+      {
+        id: PAGE_CALL,
+        type: "function",
+        function: {
+          name: "generateSandboxedUi",
+          arguments: JSON.stringify({ html: "<h1>Launch plan</h1>" }),
+        },
+      },
+    ],
+  },
+  {
+    id: "page-result",
+    role: "tool",
+    toolCallId: PAGE_CALL,
+    content: "The interface is on screen for the person.",
+  },
+  {
+    id: `${PAGE_CALL}-activity`,
+    role: "activity",
+    activityType: "open-generative-ui",
+    content: {
+      generating: false,
+      htmlComplete: true,
+      html: ["<main><h1>Launch plan</h1><p>Week one.</p></main>"],
+    },
+  } as Message,
+];
+
+/** A gallery card the Bot showed, under its call's id, as the app answers it once it is on screen. */
+const CARD_CALL = "call-q3-figures";
+const galleryCard: Message[] = [
+  { id: "ask", role: "user", content: "Show the Q3 figures." },
+  {
+    id: "card-reply",
+    role: "assistant",
+    content: "",
+    toolCalls: [
+      {
+        id: CARD_CALL,
+        type: "function",
+        function: {
+          name: "showMetrics",
+          arguments: JSON.stringify({
+            title: "Q3 figures",
+            metrics: [{ label: "Revenue", value: "$1.2M" }],
+          }),
+        },
+      },
+    ],
+  },
+  {
+    id: "card-result",
+    role: "tool",
+    toolCallId: CARD_CALL,
+    content: "The figures are now on screen for the person.",
+  },
+];
+
+function draw(messages: Message[] = conversation) {
   queryClient.setQueryData(redesignQueryOptions().queryKey, true);
   const root = createRootRoute({
     component: () => (
       <TooltipProvider>
         <ChatTranscript
           conversationId={CHAT}
-          messages={conversation}
+          messages={messages}
           onMakeArtifact={(ask) => sent.push(ask)}
           threadId="thread-drawn"
         />
@@ -225,6 +295,57 @@ test("an artifact made from another drawing never flips the row", async () => {
   await settleReactWork();
   expect(view.queryByRole("button", { name: "Open artifact" })).toBeNull();
 });
+
+/*
+ * An interface the Bot wrote and a gallery card it showed have no surface id: each is drawn under the
+ * id of the call that drew it, which the Bot names as artifact_create's `drawing` and the conversation
+ * keeps, so the row finds its artifact again on any reload.
+ */
+for (const [kind, messages, drawing] of [
+  ["an interface the Bot wrote", webPage, PAGE_CALL],
+  ["a gallery card", galleryCard, CARD_CALL],
+] as const)
+  test(`${kind}: Make until made, asking for the call that drew it; then Open artifact; another drawing's artifact never flips it`, async () => {
+    serve();
+    const first = draw(messages);
+    const make = await first.view.findByRole("button", {
+      name: "Make this an artifact",
+    });
+    await waitFor(() => expect(asked.length).toBe(1));
+    expect(asked[0]?.get("conversationId")).toBe(CHAT);
+    expect(asked[0]?.get("surfaceId")).toBe(drawing);
+    fireEvent.click(make);
+    expect(sent).toHaveLength(1);
+    cleanup();
+    queryClient.clear();
+
+    // Made from another drawing: Make stays.
+    made = [artifact("other", "another-drawing")];
+    asked = [];
+    const other = draw(messages);
+    await other.view.findByRole("button", { name: "Make this an artifact" });
+    await waitFor(() => expect(asked.length).toBe(1));
+    await settleReactWork();
+    expect(
+      other.view.queryByRole("button", { name: "Open artifact" }),
+    ).toBeNull();
+    cleanup();
+    queryClient.clear();
+
+    // Made from this one: Open artifact, which opens it.
+    made = [artifact(MADE, drawing)];
+    const again = draw(messages);
+    fireEvent.click(
+      await again.view.findByRole("button", { name: "Open artifact" }),
+    );
+    await waitFor(() =>
+      expect(
+        (again.router.state.location.search as Record<string, unknown>)
+          .artifact,
+      ).toBe(MADE),
+    );
+    expect(sent).toHaveLength(1);
+  });
 
 test("a server that doesn't keep drawings is never asked, and the row keeps Make", async () => {
   keepsDrawings = false;

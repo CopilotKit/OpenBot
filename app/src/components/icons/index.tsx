@@ -207,6 +207,7 @@ import {
   MinusSignCircleIcon,
   MinusSignIcon,
   Moon02Icon,
+  More02Icon,
   MoreHorizontalIcon,
   Mortarboard02Icon,
   MusicNote01Icon,
@@ -318,6 +319,7 @@ import {
   UserQuestion01Icon,
   UserSettings01Icon,
   UserShield01Icon,
+  UserSwitchIcon,
   Video01Icon,
   ViewIcon,
   ViewOffSlashIcon,
@@ -787,6 +789,8 @@ export const IconUserShield = defineIcon("user-shield", UserShield01Icon);
 export const IconVideo = defineIcon("video", Video01Icon);
 export const IconWaveSine = defineIcon("wave-sine", AudioWave01Icon);
 export const IconWebhook = defineIcon("webhook", WebhookIcon);
+/** Home's Workspace button: the design's nine-dot grid (its More02). */
+export const IconWorkspace = defineIcon("more-02", More02Icon);
 export const IconWorld = defineIcon("world", Globe02Icon);
 export const IconWorldOff = defineIcon("world-off", GlobeOffIcon);
 export const IconX = defineIcon("x", Cancel01Icon);
@@ -977,6 +981,20 @@ export const MessageToolIcon = {
   quote: defineIcon("arrow-turn-backward", ArrowTurnBackwardIcon),
   more: defineIcon("more-horizontal", MoreHorizontalIcon),
   latest: defineIcon("arrow-down-02", ArrowDown02Icon),
+};
+
+/**
+ * The glyphs a work item in a conversation draws in the new design: its Manage button and the rows of
+ * its menu (prototype `mainActions.menu`), by the design's names.
+ */
+export const WorkIcon = {
+  manage: ListIcon.choose,
+  review: ListIcon.chat,
+  reply: ListIcon.draft,
+  later: IconClock,
+  takeOver: defineIcon("user-switch", UserSwitchIcon),
+  open: ListIcon.open,
+  stop: IconPlayerStop,
 };
 
 /**

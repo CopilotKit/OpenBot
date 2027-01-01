@@ -196,10 +196,29 @@ function htmlTitle(content: unknown): string | undefined {
 
 /**
  * A drawn answer, by its row, with the title it shows when one can be read, and the id it was drawn
- * under (`surfaceId`) where it has one: an interface from the native catalog does, the id a Bot names
- * as artifact_create's `drawing`. An HTML interface and a component call have none.
+ * under (`surfaceId`), the id a Bot names as artifact_create's `drawing`:
+ * - an interface from the native catalog: the surface id the Bot chose;
+ * - an HTML interface and a component call: the id of the call that drew it (`drawingIdOf`).
+ * Each is kept with the conversation, so the row finds its artifact again after a reload.
  */
 export type DrawnAnswer = { id: string; title?: string; surfaceId?: string };
+
+/**
+ * The end the runtime puts on the id of the activity it draws an HTML interface as: the call's own id,
+ * then this (`@copilotkit/shared` open-generative-ui middleware: `${toolCallId}-activity`).
+ */
+const HTML_ACTIVITY_SUFFIX = "-activity";
+
+/**
+ * The id an HTML interface was drawn under: the id of the `generateSandboxedUi` call that wrote it,
+ * which the Bot holds in its own history and names as artifact_create's `drawing`. Read from its
+ * activity's id, which the runtime makes from that call's and the conversation keeps.
+ */
+export function drawingIdOf(activityId: string): string | undefined {
+  if (!activityId.endsWith(HTML_ACTIVITY_SUFFIX)) return undefined;
+  const call = activityId.slice(0, -HTML_ACTIVITY_SUFFIX.length);
+  return call === "" ? undefined : call;
+}
 
 function drawnActivity(message: ActivityMessage): DrawnAnswer | undefined {
   if (!DRAWN_ACTIVITIES.has(message.activityType)) return undefined;
@@ -213,11 +232,11 @@ function drawnActivity(message: ActivityMessage): DrawnAnswer | undefined {
       ? htmlTitle(content)
       : surfaceTitle(content);
   const surfaceId =
-    message.activityType !== "open-generative-ui" &&
-    typeof content?.surfaceId === "string" &&
-    content.surfaceId !== ""
-      ? content.surfaceId
-      : undefined;
+    message.activityType === "open-generative-ui"
+      ? drawingIdOf(message.id)
+      : typeof content?.surfaceId === "string" && content.surfaceId !== ""
+        ? content.surfaceId
+        : undefined;
   return {
     id: message.id,
     ...(title ? { title } : {}),
@@ -244,7 +263,12 @@ function drawnCall(
   if (!drewOnScreen(result)) return undefined;
   const args = parsedArgs(call);
   const title = tidy(args.title) ?? tidy(args.heading);
-  return { id, ...(title ? { title } : {}) };
+  // Drawn under the call's own id, which the Bot names as artifact_create's `drawing`.
+  return {
+    id,
+    ...(title ? { title } : {}),
+    ...(call.id ? { surfaceId: call.id } : {}),
+  };
 }
 
 /** The drawn answers among a transcript's rows, top to bottom. */

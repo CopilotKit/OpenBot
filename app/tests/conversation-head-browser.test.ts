@@ -186,6 +186,22 @@ describe.skipIf(!asked)("a conversation's head", () => {
             });
             await options.waitFor({ timeout: 15_000 });
             await styled(page);
+            if (scene === "main") {
+              // Call as the design draws it: 32px with its word on a computer, the handset alone in a
+              // 44px square on a phone (prototype #startCall).
+              const call = page.getByRole("button", { name: "Call" });
+              const box = await call.boundingBox();
+              const worded = await call
+                .locator("span")
+                .evaluate((word) => getComputedStyle(word).display !== "none");
+              if (size.width > 820) {
+                expect(box?.height).toBe(32);
+                expect(worded).toBe(true);
+              } else {
+                expect([box?.width, box?.height]).toEqual([44, 44]);
+                expect(worded).toBe(false);
+              }
+            }
             if (menu) {
               await options.click();
               const open = page.getByRole("menu", { name: menu });

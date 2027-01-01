@@ -97,12 +97,12 @@ import {
   SettingsToolCall,
   settingsToolCardFor,
 } from "@/components/settings-tools/settings-tool-card";
+import { HandOffReport } from "@/components/tasks/hand-row";
 import { reportsUnderTheirCards } from "@/components/tasks/report-under-card";
 import { SteerLanded } from "@/components/tasks/task-steer";
 import {
   MessageReactions,
   SentFromBot,
-  TaskReport,
   TaskSentByBot,
   TaskSentFrom,
 } from "@/components/tasks/task-thread";
@@ -238,6 +238,10 @@ import {
 } from "@/lib/plugins/tool-result";
 import { useResultVisibility } from "@/lib/product-telemetry";
 import {
+  useDockOwnsQuestions,
+  withoutDockQuestions,
+} from "@/lib/requests/drawn-once";
+import {
   NO_SLACK_NAMES,
   type SlackNames,
   slackNamesIn,
@@ -281,6 +285,7 @@ import { mendedSends } from "./mended-sends";
 import {
   DayLabel,
   OwnToolsRow,
+  ReplyBubble,
   ReplyToolsRow,
   SENT_BUBBLE,
   useDayLabels,
@@ -2226,56 +2231,63 @@ const TranscriptMessage = memo(function TranscriptMessage({
         <Arriving>
           {answerer ? <AnswererName botId={answerer} /> : null}
           {/*
-            A Bot's message takes the whole column, not the width of its words: block content
-            inside it — a fenced code block, a table — should span the transcript rather than
-            shrink to its own text. A person's bubble keeps fitting what they said.
+            A person's bubble fits what they said. A Bot's words: today, across the whole column, so
+            block content inside them (a fenced code block, a table) spans the transcript rather
+            than shrinking to its own text; in the new design, the incoming bubble (`ReplyBubble`).
           */}
-          <Bubble
-            align={align}
-            // The new design's sent bubble draws its own surface, in the Bot's finish (SENT_BUBBLE).
-            variant={isUser ? (redesign ? null : "muted") : "ghost"}
-            className={
-              isUser ? (redesign ? SENT_BUBBLE.wrap : undefined) : "w-full"
-            }
-          >
-            <BubbleContent
-              className={cn(
-                "text-(length:--text-conversation)/(--text-conversation--line-height)",
-                !isUser && "w-full",
-                isUser && redesign && SENT_BUBBLE.content,
-              )}
+          {isUser ? (
+            <Bubble
+              align={align}
+              // The new design's sent bubble draws its own surface, in the Bot's finish (SENT_BUBBLE).
+              variant={redesign ? null : "muted"}
+              className={redesign ? SENT_BUBBLE.wrap : undefined}
             >
-              {isUser ? (
-                // A person's own message is shown exactly as they typed it. Rendering it as markdown
-                // would silently reformat what they said, and an asterisk in a sentence is not
-                // emphasis. The chip is the one exception, and it is not reformatting: it is drawing
-                // the thing that was already a chip in the composer as a chip here too, so the
-                // transcript shows a skill was used rather than a slash that was typed.
-                <span className="whitespace-pre-wrap">
-                  {origin && (
-                    <span className="mr-1.5 inline-flex items-center rounded bg-foreground/10 px-1.5 py-0.5 align-middle text-foreground/70 text-xs">
-                      via {origin.via}
-                    </span>
-                  )}
-                  {invoked ? (
-                    <>
-                      {/*
-                       * The same icon the sidebar uses for Skills, so the badge says WHAT KIND of
-                       * thing was invoked before it says which one. `inline-flex` with
-                       * `align-middle` rather than a block: this sits mid-sentence, and a badge that
-                       * breaks the line it is in reads as a separate message.
-                       */}
-                      <span className="mr-1 inline-flex items-center gap-1 rounded bg-foreground/10 px-1.5 py-0.5 align-middle text-foreground/80 text-xs">
-                        <IconBox className="size-3 shrink-0" />
-                        {invoked.chip}
+              <BubbleContent
+                className={cn(
+                  "text-(length:--text-conversation)/(--text-conversation--line-height)",
+                  redesign && SENT_BUBBLE.content,
+                )}
+              >
+                {
+                  // A person's own message is shown exactly as they typed it. Rendering it as markdown
+                  // would silently reformat what they said, and an asterisk in a sentence is not
+                  // emphasis. The chip is the one exception, and it is not reformatting: it is drawing
+                  // the thing that was already a chip in the composer as a chip here too, so the
+                  // transcript shows a skill was used rather than a slash that was typed.
+                  <span className="whitespace-pre-wrap">
+                    {origin && (
+                      <span className="mr-1.5 inline-flex items-center rounded bg-foreground/10 px-1.5 py-0.5 align-middle text-foreground/70 text-xs">
+                        via {origin.via}
                       </span>
-                      {invoked.rest}
-                    </>
-                  ) : (
-                    said
-                  )}
-                </span>
-              ) : (
+                    )}
+                    {invoked ? (
+                      <>
+                        {/*
+                         * The same icon the sidebar uses for Skills, so the badge says WHAT KIND of
+                         * thing was invoked before it says which one. `inline-flex` with
+                         * `align-middle` rather than a block: this sits mid-sentence, and a badge that
+                         * breaks the line it is in reads as a separate message.
+                         */}
+                        <span className="mr-1 inline-flex items-center gap-1 rounded bg-foreground/10 px-1.5 py-0.5 align-middle text-foreground/80 text-xs">
+                          <IconBox className="size-3 shrink-0" />
+                          {invoked.chip}
+                        </span>
+                        {invoked.rest}
+                      </>
+                    ) : (
+                      said
+                    )}
+                  </span>
+                }
+              </BubbleContent>
+            </Bubble>
+          ) : (
+            <ReplyBubble
+              // A task's report keeps its own card's frame; a reply not yet begun, no empty pill.
+              bare={report !== null || revealed.trim() === ""}
+              contentClassName="text-(length:--text-conversation)/(--text-conversation--line-height)"
+            >
+              {
                 /*
                  * A Bot's prose is markdown, and it arrives in pieces.
                  *
@@ -2291,7 +2303,7 @@ const TranscriptMessage = memo(function TranscriptMessage({
                      * A task the Bot handed out, saying how it went: its words, framed with the
                      * task they are about and the way into its thread. See `taskReportMessageId`.
                      */
-                    <TaskReport
+                    <HandOffReport
                       kind={report.kind}
                       taskId={report.taskId}
                       underCard={underItsCard}
@@ -2307,7 +2319,7 @@ const TranscriptMessage = memo(function TranscriptMessage({
                       >
                         {revealed}
                       </BotMarkdown>
-                    </TaskReport>
+                    </HandOffReport>
                   ) : (
                     <BotMarkdown
                       className={REPLY_TYPESET_CLASS}
@@ -2321,9 +2333,9 @@ const TranscriptMessage = memo(function TranscriptMessage({
                     </BotMarkdown>
                   )}
                 </div>
-              )}
-            </BubbleContent>
-          </Bubble>
+              }
+            </ReplyBubble>
+          )}
           {/*
            * Copy for the person's own message, on hover, under the bubble at its right edge, as
            * ChatGPT and Claude put it. Its row is kept whether or not it shows, so nothing moves when
@@ -4007,7 +4019,12 @@ export function ChatTranscript({
   useSyncExternalStore(onReadBack, readBackCount);
   const redesign = useRedesign();
   // A main chat leaves out what a newer word on the same job replaced, with its steps.
-  const messages = withoutHidden(allMessages, hiddenMessages);
+  // Where the dock draws what a task waits for, its "needs you" line draws nothing (`drawn-once.ts`).
+  const dockOwnsQuestions = useDockOwnsQuestions();
+  const messages = withoutDockQuestions(
+    withoutHidden(allMessages, hiddenMessages),
+    dockOwnsQuestions,
+  );
   const isDrawn = useDrawnTool();
   // Which calls draw a component, so one asked for too early is left out. See `shared/tool-steps.ts`.
   const isComponent = useComponentTest();

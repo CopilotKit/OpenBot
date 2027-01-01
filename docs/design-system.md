@@ -158,7 +158,8 @@ changed in `tokens/src/scheme.ts` and written out with `bun run tokens:generate`
   that is on), `alert` (Delete and other destructive actions in a menu or row, and a field's error;
   the design's orange-red, read as `destructive` outside it), `page-danger` (a settings page's
   filled Delete button and its fields' errors), the glass (`glass-base`, `glass-light`, `glass-edge`, `draft-edge`,
-  `composer-face`, `float-tint`, `float-rim`, `saturation`), a settings page's fills (`page-active`
+  `composer-face`, `float-tint`, `float-rim`, `saturation`), a Bot's reply bubble (`reply-bubble`, the
+  neutral fill its words sit in), a settings page's fills (`page-active`
   for the chosen row, `page-pale`, `page-line` between rows, `page-field` for a field's edge), a
   switch's thumb (`switch-thumb`), the dimming behind the side panel and the search menu
   (`backdrop`), the shadows `shadow-glaze`, `shadow-draft`, `shadow-dialog`, `shadow-desk`,

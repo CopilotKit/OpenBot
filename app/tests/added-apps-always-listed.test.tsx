@@ -398,7 +398,7 @@ test("in the new design every server is a row that says where it stands, under A
     await waitFor(() =>
       expect(history.location.pathname).toBe("/connections/vercel-mcp"),
     );
-    expect(history.location.search).toContain("connect=true");
+    expect(history.location.state.connectPressed).toBe(true);
   } finally {
     document.documentElement.removeAttribute("data-redesign");
   }
