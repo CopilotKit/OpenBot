@@ -20,6 +20,7 @@ import {
 } from "../src/approval-words";
 import { chatModelOptions } from "../src/chat-model";
 import { ItemCard } from "../src/check-ins";
+import { ChecksSample } from "../src/checks-gallery";
 import {
   AccessLost,
   BotOrb,
@@ -129,6 +130,7 @@ import { typingLine } from "../src/shared-conversation/words";
 import type { MembershipEvent } from "../src/shared-copy/membership-words";
 import { SubthreadsGallery } from "../src/subthreads/gallery";
 import { RedesignPreview } from "../src/use-redesign";
+import { Overview } from "./chief-of-staff";
 
 /** The gallery's new-design orbs are drawn in the new design, signed in or not. */
 const NEW_DESIGN: RedesignOffer = { ...REDESIGN_OFF, on: true };
@@ -1339,6 +1341,11 @@ export default function Gallery() {
 
         <Part only={params.only} title="Inbox" redesign>
           <InboxGallery />
+        </Part>
+
+        {/* Checks across Bots, new design: the screen's own page on a sample (src/checks-gallery.tsx). */}
+        <Part only={params.only} title="Checks across Bots">
+          <ChecksSample>{(props) => <Overview {...props} />}</ChecksSample>
         </Part>
 
         <AppearanceHelpGallery only={params.only} Part={Part} />

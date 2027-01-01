@@ -9,6 +9,8 @@ import {
 } from "../account/account-list";
 import { EVERY_BOT_PAGE, YOUR_BOTS } from "../account/every-bot";
 import { botFinish, finishPaint } from "../bot-finish";
+import { SAMPLE_CHIEF } from "../checks-gallery";
+import { coordinatorBotIds, listedBots } from "../coordinator";
 import { fieldOpacity, fieldTint } from "../home";
 import {
   IconBell,
@@ -22,12 +24,21 @@ import { type HomeChoice, HomeComposer } from "./home-composer";
 import { HomeField } from "./home-field";
 
 /** Sample Bots, with the finishes the design's own phone Home and Bots captures show. */
-const CHOICES: (HomeChoice & { seed: string; finish: string })[] = [
+const SAMPLE: (HomeChoice & { seed: string; finish: string })[] = [
   { id: "g1", name: "Growth Analyst", seed: "demo-growth-301", finish: "red" },
   { id: "g2", name: "Sales", seed: "demo-sales-1", finish: "sky" },
   { id: "g3", name: "Engineering", seed: "demo-eng-7", finish: "lilac" },
   { id: "g4", name: "Campaign Manager", seed: "demo-camp-2", finish: "orange" },
+  {
+    id: SAMPLE_CHIEF.botId,
+    name: SAMPLE_CHIEF.name,
+    seed: "demo-chief-1",
+    finish: "green",
+  },
 ];
+
+/** Home's Bots, as the screen lists them: the coordinator's left out by the one rule (../coordinator.ts). */
+const CHOICES = listedBots(SAMPLE, true, coordinatorBotIds(SAMPLE_CHIEF));
 
 type PartProps = { only?: string; title: string; children: ReactNode };
 
