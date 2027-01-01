@@ -1,6 +1,9 @@
-import { expect, test } from "bun:test";
+import { expect, setDefaultTimeout, test } from "bun:test";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
+
+// It reads a directory tree: 5x its slowest test, at least 15 s, not bun's default 5 s (scripts/test-timeouts.ts).
+setDefaultTimeout(15_000);
 
 /*
  * EVERY CONNECTOR MARK GOES THROUGH `PluginLogo`, AND ON A BOT'S SCREENS THROUGH ITS ONE TILE

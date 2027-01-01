@@ -4,13 +4,16 @@
  * deleted, and today's design lists it as before. Setup is offered only inside the setting, never on Home or in the
  * Inbox. Held on what the server really answers: getChiefOfStaff's record beside listBots' Bots and the person's order.
  */
-import { describe, expect, test } from "bun:test";
+import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import type { BotOrder, ChiefOfStaff } from "../src/api/generated/model";
 import { checksPart } from "../src/checks-words";
 import { coordinatorBotIds, listedBots } from "../src/coordinator";
 import { orderRows } from "../src/personal-order/rail-order";
+
+// It reads a directory tree: 5x its slowest test, at least 15 s, not bun's default 5 s (scripts/test-timeouts.ts).
+setDefaultTimeout(15_000);
 
 const CHIEF = "agent_1f0c9a7e-5b2d-4e8f-9a1b-2c3d4e5f6a7b";
 const RESEARCH = "agent_0c5f1f8e-6c2a-4a2b-9d7e-1f2a3b4c5d6e";

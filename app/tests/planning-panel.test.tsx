@@ -9,7 +9,10 @@ import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
 import { styler } from "./page-style";
 // A WebKit renderer crash under CI's load runs the test again (renderer-crash.ts).
-import { test } from "./renderer-crash";
+import { setDefaultTimeout, test } from "./renderer-crash";
+
+// It starts a browser: 5x its slowest test, never under 30 s, not bun's default 5 s (scripts/test-timeouts.ts).
+setDefaultTimeout(30_000);
 
 const style = styler({ settle: "still" });
 
