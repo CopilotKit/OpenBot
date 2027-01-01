@@ -57,7 +57,7 @@ export interface BotRequest {
    */
   message: string | null;
   /**
-   * On a question, the answers it offers to pick from. Absent where the person writes the answer.
+   * On a question, the answers it offers to pick from; on a card a Bot drew (answeredIn conversation), the answers the card offers, as it labels them. Absent where the person writes the answer.
    * @maxItems 50
    */
   options?: string[];

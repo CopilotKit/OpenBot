@@ -203,7 +203,7 @@ export const ListRequestsResponse = zod.object({
             .max(listRequestsResponseRequestsItemOptionsMax)
             .optional()
             .describe(
-              "On a question, the answers it offers to pick from. Absent where the person writes the answer.",
+              "On a question, the answers it offers to pick from; on a card a Bot drew (answeredIn conversation), the answers the card offers, as it labels them. Absent where the person writes the answer.",
             ),
           allowedDecisions: zod
             .array(
@@ -870,7 +870,7 @@ export const GetRequestResponse = zod
       .max(getRequestResponseOptionsMax)
       .optional()
       .describe(
-        "On a question, the answers it offers to pick from. Absent where the person writes the answer.",
+        "On a question, the answers it offers to pick from; on a card a Bot drew (answeredIn conversation), the answers the card offers, as it labels them. Absent where the person writes the answer.",
       ),
     allowedDecisions: zod
       .array(
@@ -1536,7 +1536,7 @@ export const AnswerRequestResponse = zod
       .max(answerRequestResponseOptionsMax)
       .optional()
       .describe(
-        "On a question, the answers it offers to pick from. Absent where the person writes the answer.",
+        "On a question, the answers it offers to pick from; on a card a Bot drew (answeredIn conversation), the answers the card offers, as it labels them. Absent where the person writes the answer.",
       ),
     allowedDecisions: zod
       .array(
@@ -2174,7 +2174,7 @@ export const DeferRequestResponse = zod
       .max(deferRequestResponseOptionsMax)
       .optional()
       .describe(
-        "On a question, the answers it offers to pick from. Absent where the person writes the answer.",
+        "On a question, the answers it offers to pick from; on a card a Bot drew (answeredIn conversation), the answers the card offers, as it labels them. Absent where the person writes the answer.",
       ),
     allowedDecisions: zod
       .array(
@@ -2805,7 +2805,7 @@ export const BringBackRequestResponse = zod
       .max(bringBackRequestResponseOptionsMax)
       .optional()
       .describe(
-        "On a question, the answers it offers to pick from. Absent where the person writes the answer.",
+        "On a question, the answers it offers to pick from; on a card a Bot drew (answeredIn conversation), the answers the card offers, as it labels them. Absent where the person writes the answer.",
       ),
     allowedDecisions: zod
       .array(
