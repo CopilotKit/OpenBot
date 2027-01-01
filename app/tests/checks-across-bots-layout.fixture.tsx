@@ -404,6 +404,14 @@ const router = createRouter({
   }),
 });
 
+/*
+ * These screens are the new design's, so they are drawn in it, as the app draws them under its frame
+ * (`data-redesign` on <html>, which `PageShell` reads to draw a `RedesignPage`): its flat rows and
+ * its title with no line under it. Drawn without it, they came out in today's cards, and the shots
+ * looked nothing like the design.
+ */
+document.documentElement.dataset.redesign = "";
+
 const root = document.getElementById("root");
 if (root)
   createRoot(root).render(
