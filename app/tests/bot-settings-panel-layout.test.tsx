@@ -999,8 +999,12 @@ describe.skipIf(!asked)("a Bot's Activity lists what the sidebar lists", () => {
     test(`${device}, in chromium`, async () => {
       const page = await open("chromium", "light", viewport);
       try {
+        // Opened as the test above opens it, styled before a press, as a person sees it.
         await page.locator("#open-bot-settings").waitFor();
+        await style(page);
         await page.locator("#open-bot-settings").click();
+        await page.getByRole("button", { name: /^Explore Bots/ }).waitFor();
+        await style(page);
         await page.getByRole("button", { name: /^Activity/ }).click();
         const rows = page.locator("[data-conversations] .bot-settings-row");
         await expectSettled(() =>
