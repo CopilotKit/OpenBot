@@ -2608,6 +2608,15 @@ fn scv1_started(
         .map_err(|detail| Problem::with("OpenBot couldn't reach its earlier server.", detail))?;
     let listing = stack::server_publishing_within(address, root, stack::SERVER_PUBLISHES_WITHIN)?;
     let server = scv1_server_at(&listing, ports.server, install_token.as_deref())?;
+    scv1_answers_at_release(
+        root,
+        stack::server_image(address, root),
+        stack::server_setting(address, root, "OPENBOT_BUILD_VERSION")
+            .ok()
+            .flatten()
+            .as_deref(),
+        |reference| stack::image_id(address, root, reference),
+    )?;
     Ok(Scv1Session {
         server,
         install_token,
@@ -2866,6 +2875,58 @@ fn scv1_server_at(
                 "nothing answered as its server where it publishes port {port}: {published:?}"
             ))
         })
+}
+
+/**
+Which version answers for the export, before anything of it is read: whether the server that runs
+(`running`) is made from the server image of the release laid out in `root`, by its name or by its
+id (`id_of`, asked only when the names differ). Written to the log.
+
+The image is what runs. The version the server reports (`reported`, `OPENBOT_BUILD_VERSION`) is only
+what Compose was told from `.env`, and one released image serves as more than one version, so it is
+logged and decides nothing. An engine may write a name its own way, which the id then settles.
+*/
+fn scv1_answers_at_release(
+    root: &Path,
+    running: Result<Option<stack::ServerImage>, String>,
+    reported: Option<&str>,
+    id_of: impl FnOnce(&str) -> Result<String, String>,
+) -> Result<(), Problem> {
+    let bare = |id: &str| id.trim_start_matches("sha256:").to_owned();
+    let found = running.and_then(|running| {
+        let running = running.ok_or("no server container runs")?;
+        let released = deployment::reference(root, "server")?;
+        let same = running.named == released || bare(&id_of(&released)?) == bare(&running.id);
+        Ok::<_, String>((running, released, same))
+    });
+    let laid_out = deployment::installed(root).map_or_else(
+        || "an unknown version".to_owned(),
+        |installed| installed.version,
+    );
+    let reported = reported.unwrap_or("no version");
+    match found {
+        Ok((running, _, true)) => {
+            log::info!(
+                "[scv1 move] its server answers as {laid_out}: it runs {} and reports {reported}",
+                running.named
+            );
+            Ok(())
+        }
+        Ok((running, released, false)) => {
+            log::warn!(
+                "[scv1 move] its server runs {} ({}) and reports {reported}, and {laid_out} is {released}",
+                running.named,
+                running.id
+            );
+            Ok(())
+        }
+        Err(error) => {
+            log::warn!(
+                "[scv1 move] its server reports {reported}, and its image can't be told: {error}"
+            );
+            Ok(())
+        }
+    }
 }
 
 /**
