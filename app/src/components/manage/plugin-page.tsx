@@ -384,6 +384,7 @@ function ConnectionStateUnreadable({ error }: { error: unknown }) {
 export function PluginPage({
   pluginKey: key,
   startConnect = false,
+  connectReady = false,
   startAdd,
   onAdded,
 }: {
@@ -391,8 +392,11 @@ export function PluginPage({
   /**
    * Start connecting on arrival: the key form for an app that takes a key (Browse apps just added
    * it), the sign-in for one that signs in (Reconnect on Connections, or on a card's shared account).
+   * Only for a press made on the screen before, never for a link (lib/connections/connect-press.ts).
    */
   startConnect?: boolean;
+  /** A link asked for the connect: its press is focused, and nothing starts until it is pressed. */
+  connectReady?: boolean;
   /**
    * Open the form a catalogue entry needs before it can be added, on arrival: its instance host or
    * its access token. The list of apps to reconnect after a move opens it, so the admin's Reconnect
@@ -1606,6 +1610,7 @@ export function PluginPage({
                     heading="Shared account"
                     notice="Sign in as the shared account, not your own."
                     provider={provider}
+                    connectReady={connectReady}
                     startConnect={startConnect}
                     title={title}
                   />
@@ -1636,6 +1641,7 @@ export function PluginPage({
                        that finishes the connector. */
                     disconnectedReassurance={personal ? undefined : reassurance}
                     provider={provider}
+                    connectReady={connectReady}
                     startConnect={startConnect}
                     title={title}
                   />
@@ -1675,6 +1681,7 @@ export function PluginPage({
                       {withdrawn ? (
                         /* Connect's press over the withdrawn grant: the vendor's consent page. */
                         <Button
+                          autoFocus={connectReady}
                           disabled={connectSelf.isPending}
                           onClick={() => {
                             setError(null);
@@ -1704,6 +1711,7 @@ export function PluginPage({
                           <NotConnected />
                           {/* The arrow says this leaves OpenBot for the vendor's consent page. It does. */}
                           <Button
+                            autoFocus={connectReady}
                             disabled={connectSelf.isPending}
                             onClick={() => {
                               setError(null);
@@ -1915,6 +1923,13 @@ export function PluginPage({
           action={
             <div className="flex gap-1.5">
               <Button
+                // A link asking to try a server that couldn't be reached again: this is the press.
+                autoFocus={
+                  connectReady &&
+                  server.source === "address" &&
+                  !server.signIn &&
+                  failing(server)
+                }
                 onClick={() => refresh.mutate(key)}
                 size="sm"
                 type="button"

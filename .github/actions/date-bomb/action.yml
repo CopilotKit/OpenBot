@@ -15,7 +15,9 @@ description: >-
 
 inputs:
   days:
-    description: How many days forward the clock moves, 6 or more (the proof's date is five days out).
+    description: >-
+      How many days forward the clock moves, 6 or more (the proof's date is five days out), or
+      month-start, the first minutes of the next month at least a week away.
     required: true
 
 runs:
