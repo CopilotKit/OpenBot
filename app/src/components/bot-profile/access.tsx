@@ -135,11 +135,7 @@ export function AppsSections({ agent }: { agent: AgentProfile }) {
    * Every Bot has every connected app in the personal edition, so there is no switch per app here.
    * Nothing until the edition is known, so the personal edition never draws Your connectors for a moment.
    */
-  const capabilities = useQuery(deploymentCapabilitiesQueryOptions());
-  const yourApps =
-    agent.mine &&
-    !capabilities.isPending &&
-    capabilities.data?.edition !== "personal";
+  const yourApps = useYourConnectorSwitches(agent) === true;
   return (
     <>
       {yourApps ? <YourApps agent={agent} /> : null}
@@ -184,24 +180,7 @@ function YourApps({ agent }: { agent: AgentProfile }) {
     isHeld(whole.error)
   )
     return null;
-  const states = new Map((held.data ?? []).map((app) => [app.key, app]));
-  /*
-   * What you could give, and then anything you already gave that no longer is — an account you
-   * disconnected since, an app an admin closed to owners — so it can still be switched off here.
-   */
-  const rows: (GiveableApp & { access?: AppAccess })[] = [
-    ...(giveable.data ?? []).map((app) => ({
-      ...app,
-      access: states.get(app.key),
-    })),
-    ...(held.data ?? [])
-      .filter(
-        (app) =>
-          app.givenByOwner &&
-          !(giveable.data ?? []).some((given) => given.key === app.key),
-      )
-      .map((app) => ({ ...app, access: app })),
-  ];
+  const rows = yourConnectorRows(giveable.data ?? [], held.data ?? []);
   return (
     <PageSection
       description={`Choose which of your connectors ${agent.name} can use. It always uses the account of whoever is asking.`}
@@ -240,12 +219,8 @@ function YourApps({ agent }: { agent: AgentProfile }) {
       ) : (
         <PageRows>
           {rows.map((app, index) => {
-            const granted = app.access?.granted ?? false;
-            const locked = granted && !app.access?.givenByOwner;
-            const yours =
-              app.account === "personal"
-                ? `your ${app.displayName}`
-                : app.displayName;
+            const { granted, locked } = app;
+            const yours = yoursSaid(app);
             return (
               <Fragment key={app.key}>
                 {index > 0 ? <Separator /> : null}
@@ -268,7 +243,7 @@ function YourApps({ agent }: { agent: AgentProfile }) {
                     </ItemDescription>
                   </ItemContent>
                   <ItemActions>
-                    <AppSwitch
+                    <BotAppSwitch
                       agentId={agent.id}
                       app={app.key}
                       granted={granted}
@@ -288,13 +263,75 @@ function YourApps({ agent }: { agent: AgentProfile }) {
   );
 }
 
+/** One of your connectors on your own Bot, as its switch draws it. */
+export type YourConnectorRow = GiveableApp & {
+  /** What the Bot's apps read says of it, where it lists it. */
+  access?: AppAccess;
+  /** Whether the Bot may use it now, as the server last said. */
+  granted: boolean;
+  /** Given by an admin: drawn on and locked, since taking it away is the admin's. */
+  locked: boolean;
+};
+
 /**
- * One app's switch on Your connectors, with its own write: pressing it leaves every other app's switch as
- * it was. Giving a Bot an app changes what it can reach, so the switch shows the pressed place
- * dimmed while the server has not answered, and solid only once the server has said so; a refusal
- * puts it back, and the section says why.
+ * Your connectors on your own Bot, one switch each: what you could give it (`listGiveableApps`), and
+ * then anything you already gave it that no longer is (an account you disconnected since, a
+ * connector an admin closed to owners), so it can still be switched off. The one list for every
+ * place that draws these switches: the Bot's Connectors page here and Bot settings' Plugins page
+ * (`bot-settings/bot-plugins.tsx`).
  */
-function AppSwitch({
+export function yourConnectorRows(
+  giveable: readonly GiveableApp[],
+  held: readonly AppAccess[],
+): YourConnectorRow[] {
+  const states = new Map(held.map((app) => [app.key, app]));
+  const giveableKeys = new Set(giveable.map((app) => app.key));
+  const row = (app: GiveableApp, access?: AppAccess): YourConnectorRow => {
+    const granted = access?.granted ?? false;
+    return {
+      ...app,
+      access,
+      granted,
+      locked: granted && !access?.givenByOwner,
+    };
+  };
+  return [
+    ...giveable.map((app) => row(app, states.get(app.key))),
+    ...held
+      .filter((app) => app.givenByOwner && !giveableKeys.has(app.key))
+      .map((app) => row(app, app)),
+  ];
+}
+
+/**
+ * Whether a Bot draws a switch for each of your connectors: only your own Bot, and never in the
+ * personal edition, where every Bot has every connector you connect. Undefined until the edition is
+ * known, so the personal edition never draws a switch for a moment.
+ */
+export function useYourConnectorSwitches(
+  agent: Pick<AgentProfile, "mine">,
+): boolean | undefined {
+  const capabilities = useQuery(deploymentCapabilitiesQueryOptions());
+  if (!agent.mine) return false;
+  if (capabilities.isPending) return undefined;
+  return capabilities.data?.edition !== "personal";
+}
+
+/** "your Gmail" for a connector on your own account, or its bare name for a shared one. */
+export function yoursSaid(app: Pick<GiveableApp, "account" | "displayName">) {
+  return app.account === "personal"
+    ? `your ${app.displayName}`
+    : app.displayName;
+}
+
+/**
+ * One connector's switch on your own Bot, with its own write: pressing it leaves every other app's
+ * switch as it was. Giving a Bot an app changes what it can reach, so the switch shows the pressed
+ * place while the server has not answered, and the server's answer once it has; a refusal puts it
+ * back, and the section says why. The same give and take back as a connector's Bot access page
+ * (`connections/connector-pages.tsx`), and the chat card's Allow.
+ */
+export function BotAppSwitch({
   agentId,
   app,
   granted,

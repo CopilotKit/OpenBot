@@ -603,6 +603,14 @@ and the button that takes it:
 Where nobody can connect a connector on this OpenBot, the row says why and offers nothing to press.
 **All connectors** opens every connector.
 
+On your own Bot, each of your connectors it uses has a switch, **Let {Bot} use {connector}**, and
+the arrow beside it opens that connector. Turn the switch off and the Bot stops using your account
+there; the row stays where it is until you leave, so you can turn it straight back on. Next time,
+the connector is under **Add connector** with **Allow access**. A connector an admin gave the Bot is
+switched on and locked: only an admin can take it away. In the personal edition there are no
+switches, since every Bot uses every connector you connect. The connector's **Bot access** page
+makes the same choice from the connector's side.
+
 **Continue a conversation outside OpenBot.** Open **Notifications** in Bot settings. Under
 **Continue a conversation** is a row for each way: **Slack**, **Microsoft Teams** and **SMS**.
 
