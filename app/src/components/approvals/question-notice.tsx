@@ -1,4 +1,5 @@
 import type { Message } from "@ag-ui/core";
+import { ANSWER_LEAD, personsAnswer } from "@openbot/shared/person-answer";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { BotOrb } from "@/components/agents/bot-orb";
@@ -91,8 +92,6 @@ export function askedSinceLastMessage(messages: readonly Message[]): boolean {
  * The message an answer is stored as, under the id the server stores it under (`ANSWER_PREFIX`).
  * Drawn here under the same id, so the stored copy read back later replaces this one.
  */
-const ANSWER_LEAD = "In response to your question: ";
-
 export function answerMessage(
   question: WaitingQuestion,
   response: string,
@@ -105,21 +104,64 @@ export function answerMessage(
 }
 
 /**
- * An answer as the person reads it: only what they wrote. The question it quotes is for the Bot,
- * and is already on screen right above it as the step where the Bot asked.
+ * The question the Bot's `ask_person` call put, the nearest before `index`: it lets an answer's
+ * opening be cut exactly, however many paragraphs the question runs to.
  */
-export function shownAnswer(message: Message): Message {
-  if (
-    message.role !== "user" ||
-    !message.id.startsWith(ANSWER_PREFIX) ||
-    typeof message.content !== "string" ||
-    !message.content.startsWith(ANSWER_LEAD)
-  )
+function askedBefore(
+  all: readonly Message[] | undefined,
+  index: number | undefined,
+): string | undefined {
+  if (!all || index === undefined) return undefined;
+  for (let at = index - 1; at >= 0; at--) {
+    const before = all[at];
+    if (before?.role !== "assistant") continue;
+    const call = before.toolCalls?.findLast(
+      (one) => one.function.name === "ask_person",
+    );
+    if (!call) continue;
+    try {
+      const args: unknown = JSON.parse(call.function.arguments);
+      const question =
+        args && typeof args === "object" && "question" in args
+          ? args.question
+          : undefined;
+      return typeof question === "string" ? question : undefined;
+    } catch {
+      return undefined;
+    }
+  }
+  return undefined;
+}
+
+/**
+ * An answer as the person reads it: only what they wrote, and the file they gave. The question it
+ * quotes, and the line naming the file, are for the Bot (shared/person-answer.ts): the question is
+ * already on screen right above it as the step where the Bot asked, and the file is drawn from the
+ * message's attachment part, as any file sent with a message is. The Bot's copy keeps every byte.
+ * Called as `transcript.map(shownAnswer)`, so it sees the transcript to find the question.
+ */
+export function shownAnswer(
+  message: Message,
+  index?: number,
+  all?: readonly Message[],
+): Message {
+  if (message.role !== "user" || !message.id.startsWith(ANSWER_PREFIX))
     return message;
-  const split = message.content.indexOf("\n\n");
-  return split === -1
-    ? message
-    : { ...message, content: message.content.slice(split + 2) };
+  const question = askedBefore(all, index);
+  if (typeof message.content === "string") {
+    const said = personsAnswer(message.id, message.content, question);
+    return said ? { ...message, content: said.words } : message;
+  }
+  const content: typeof message.content = [];
+  for (const part of message.content) {
+    const said =
+      part.type === "text"
+        ? personsAnswer(message.id, part.text, question)
+        : null;
+    if (part.type !== "text" || !said) content.push(part);
+    else if (said.words) content.push({ ...part, text: said.words });
+  }
+  return { ...message, content };
 }
 
 type QuestionPart = NonNullable<WaitingQuestion["parts"]>[number];

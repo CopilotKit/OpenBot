@@ -1,5 +1,6 @@
 import type { ConversationMessage } from "./api/generated/model";
 import { isMadeForTheModel } from "./shared-copy/app-note";
+import { personsAnswer } from "./shared-copy/person-answer";
 import { withoutOpenBotNotes } from "./shared-copy/tool-name";
 
 /**
@@ -20,14 +21,25 @@ export function shownMessages(
 ): ConversationMessage[] {
   return messages.flatMap((message) => {
     if (message.role === "system") return [];
-    if (message.role === "person")
-      return isMadeForTheModel({
-        role: "user",
-        id: message.id,
-        content: message.text,
-      })
-        ? []
-        : [message];
+    if (message.role === "person") {
+      if (
+        isMadeForTheModel({
+          role: "user",
+          id: message.id,
+          content: message.text,
+        })
+      )
+        return [];
+      // An answer to a Bot's question shows only what the person said: the question it quotes and
+      // the line naming a file they gave are for the Bot (shared/person-answer.ts). The file is drawn
+      // from `files`; a server from before it served them names it only in that line, so a file
+      // given alone then shows its name.
+      const said = personsAnswer(message.id, message.text);
+      if (!said) return [message];
+      const text =
+        said.words || (message.files?.length ? "" : (said.file?.name ?? ""));
+      return [{ ...message, text }];
+    }
     if (message.role !== "tool") return [message];
     const text = withoutOpenBotNotes(message.text);
     return [text === message.text ? message : { ...message, text }];
