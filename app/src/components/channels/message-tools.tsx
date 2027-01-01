@@ -20,7 +20,7 @@ import { type Arrivals, dayStarts, withArrivalTimes } from "@/lib/message-time";
 import { recordResultAction } from "@/lib/product-telemetry";
 import { plainWords } from "@/lib/shared-conversations/mention-parts";
 import { cn } from "@/lib/utils";
-import { ChatReportAction } from "./chat-report-action";
+import { ChatReportAction, type ReplyModelAsk } from "./chat-report-action";
 
 /*
  * THE NEW DESIGN'S MESSAGE TOOLS (the design's `.replyTools` and `.ownTools`), drawn under a reply
@@ -293,16 +293,19 @@ async function copy(text: string): Promise<boolean> {
  * - Quote reply puts the reply's first line in the message box as a quote (`quoteInMessageBox`,
  *   `quoted`), only while there
  *   is a box the person can write in: not in a subthread a Bot drives, nor one they can only read.
- * - More reply options holds Report a problem with this response, as today's Response options did.
+ * - More reply options holds Report a problem with this response, as today's Response options did,
+ *   and, in a conversation, which model wrote the reply (`model`, `ReplyModelLine`).
  */
 export function ReplyTools({
   copy: words,
   messageId,
   threadId,
+  model,
 }: {
   copy: string;
   messageId: string;
   threadId: string | undefined;
+  model?: ReplyModelAsk | undefined;
 }) {
   const canQuote = useMessageBoxTakesQuotes();
   return (
@@ -329,6 +332,7 @@ export function ReplyTools({
           messageId={messageId}
           threadId={threadId}
           triggerClassName={MESSAGE_TOOL}
+          {...(model ? { model } : {})}
         />
       ) : null}
     </>
@@ -365,6 +369,7 @@ export function ReplyToolsRow({
   threadId,
   settled = true,
   lead,
+  model,
   children,
 }: {
   copy: string;
@@ -377,6 +382,8 @@ export function ReplyToolsRow({
    * reply's actions ahead of them (`InspectWork`).
    */
   lead?: ReactNode;
+  /** Which model wrote the reply, asked for when its menu opens. Absent, the menu doesn't say. */
+  model?: ReplyModelAsk | undefined;
   children?: ReactNode;
 }) {
   return (
@@ -391,7 +398,12 @@ export function ReplyToolsRow({
       inert={!settled}
     >
       {lead}
-      <ReplyTools copy={words} messageId={messageId} threadId={threadId} />
+      <ReplyTools
+        copy={words}
+        messageId={messageId}
+        model={model}
+        threadId={threadId}
+      />
       {children}
     </div>
   );

@@ -79,7 +79,7 @@ test("restored missing tool result is completed on the same agent before continu
   });
 });
 
-test("accepted tool results cannot be resumed or duplicated", async () => {
+test("accepted tool results are not resumed or duplicated, and that is not a failure", async () => {
   const r = resumedAgent();
   r.agent.messages.push({
     id: "result",
@@ -88,10 +88,9 @@ test("accepted tool results cannot be resumed or duplicated", async () => {
     content: '{"ok":true}',
   });
   expect(findPendingTool(r.agent.messages, pending)).toBeNull();
-  await expect(
-    resumeHandoffTask("bot-1", pending, r.agent, r.run),
-  ).rejects.toThrow("already answered");
+  await resumeHandoffTask("bot-1", pending, r.agent, r.run);
   expect(r.order).toEqual([]);
+  expect(r.agent.messages.filter((m) => m.role === "tool")).toHaveLength(1);
 });
 
 test("a different thread without the restored call cannot start a new task", async () => {

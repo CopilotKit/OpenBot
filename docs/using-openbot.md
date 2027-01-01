@@ -846,6 +846,13 @@ latest message**) above the message box to return to the newest reply.
   reply, tab to it, or tap it on a phone, where it reads **Subthread**), which opens the work's
   subthread. When the work made an artifact, the artifact's card shows with the result in your chat,
   as well as in the work's subthread.
+- **Stop everything.** Ask the Bot to "stop everything" (or "cancel all of it", or name the pieces
+  of work) and it shows one card with every piece of work in this chat it will stop, each with
+  where it stands now. **Allow** stops them all at once; you're asked once, for the whole set. What
+  each had already done stays done. Work that finished while the card waited is left as it is.
+  Afterwards the card in your chat lists each piece of work as **Stopped** (or **Already
+  finished**), and each opens its subthread. Only this chat's work is stopped: work the Bot starts
+  later, other Bots' work, and routines aren't touched.
 - **Answer a Bot that's driving.** In a subthread the Bot drives, the message box is locked, but you
   can still answer what it asks: press **Write a reply** on its request above the box, and the box
   opens for that answer only. Send it, or press Escape to close it and keep what you wrote; the lock
@@ -881,7 +888,12 @@ you can only read the conversation.
 - **Quote reply** puts the answer's first line in the message box as a quote, with your cursor
   after it, ready for your answer. It's only there when you can write in the chat: not in a subthread a Bot is
   driving until you take it over.
-- **More reply options** has **Report a problem with this response**.
+- **More reply options** has **Report a problem with this response**. In a chat with a Bot, it also
+  says which model wrote the answer at the top, for example **Model: Claude Sonnet 4.5**, named as
+  your AI account lists it. With **Auto** picked, it's the model Auto chose. If the Bot moved to
+  another model, it's the one that answered. An answer another Bot gave shows that Bot's model. A
+  connected Bot that doesn't say its model shows **Model not known**. Older chats show it too. On
+  the phone, press and hold an answer to see its model, with **Copy reply** under it.
 - A request a Bot sent to start its work says **sent by** the Bot under it, with the Bot's color:
   the Bot that handed the work out, which is the Bot doing it. Press it to go back to the chat it came
   from. Which of the Bot's agents does the work shows on the work's card in that chat.
@@ -1708,7 +1720,8 @@ passkey. The Bot can also ask you to take over itself. Either way the conversati
 2. Do what the card asks, such as passing the check.
 3. Press **Hand back**. The Bot carries on.
 
-Press **Cancel request** if you don't want to. The Bot is told nobody took over.
+Press **Cancel request** if you don't want to. The Bot is told you cancelled, and it carries on
+without it.
 
 If a site's check keeps coming back, press **Hand back** anyway. Some sites don't let the Bot's
 browser in, whoever does the check. The Bot sees the check is still there and doesn't ask you to do
@@ -1735,7 +1748,11 @@ offers one, such as a password or a code.
 The card stays in the conversation until you answer it, on a phone too, and after you leave and come
 back. The Computer beside the conversation shows the same request: answer it in either place and
 both are cleared. Once it's answered, the card shrinks to one line that says what the Bot asked for
-and what came of it.
+and what came of it: handed back, cancelled, nobody took over in time, or the computer stopped.
+
+A Bot's computer takes one request at a time. If a Bot in another conversation asks for the same
+computer while this card waits, the new request replaces it. This card then says **Replaced by
+another conversation's request**, the Bot here is told, and it carries on without it.
 
 ### The Bot's computer in the new design
 
@@ -3453,6 +3470,8 @@ under **Today**, and what you saved under **Later**), **In progress**, and **Don
 and **Dismissed** going back as far as you like, a page at a time. Tap **Review** or **Answer**, or swipe a row right,
 to open it in place; nothing happens until you tap a choice, and a swipe never starts work, approves or answers. Swipe
 a row left to dismiss it, with **Undo**; dismissing answers nothing. Bring a dismissed row back from **Dismissed**.
+When a routine's run waits on a row, the row says how many of the routine's runs were skipped meanwhile, such as
+"2 runs skipped".
 To find a row, tap **Search** (the magnifier at the end of Inbox's bar, or of a finding you opened from it) and type two
 characters or more of its title, in any case: the rows that match are listed under **For review**, **In progress** and
 **Done today**, as Search in the web app finds them. Tap one to open its conversation, or, when it has none, to open it

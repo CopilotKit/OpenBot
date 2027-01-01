@@ -99,6 +99,7 @@ import type {
   ListConversationMembersParams,
   ListConversationMessagesParams,
   ListConversationPresenceParams,
+  ListConversationReplyModelsParams,
   ListConversationWaitsParams,
   ListConversationsParams,
   ListRefusedTurnsParams,
@@ -120,6 +121,7 @@ import type {
   RefusedTurnPage,
   RemoveConversationBotHeaders,
   RemoveConversationMemberHeaders,
+  ReplyModelPage,
   RespondToConversationQuestionHeaders,
   RespondToConversationQuestionRequest,
   RouteConversationMessageHeaders,
@@ -8386,6 +8388,332 @@ export function useGetConversationRun<
     queryKey: DataTag<
       QueryKey,
       Awaited<ReturnType<typeof getConversationRun>>,
+      TError
+    >;
+  };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+export const getListConversationReplyModelsUrl = (
+  organizationId: string,
+  conversationId: string,
+  params?: ListConversationReplyModelsParams,
+) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? "null" : String(value));
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0
+    ? `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/conversations/${encodeURIComponent(String(conversationId))}/reply-models?${stringifiedParams}`
+    : `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/conversations/${encodeURIComponent(String(conversationId))}/reply-models`;
+};
+
+/**
+ * Return one page of a Bot's runs in the caller's thread of the conversation, newest first, each with the model that wrote its reply. The model is the one the run answered on, as the run recorded it: with Auto, the model Auto chose, and after a fallback, the model the run moved to. A Bot's answer to another Bot's ask, put into the conversation that asked, names the model of the Bot that answered. A run whose model nobody named (a connected Bot that doesn't say it) is left out. A client finds a reply's run by lastMessageId, else by askedMessageId. A missing cursor starts at the newest page and nextCursor null ends the list.
+ * @summary See which model wrote each of a Bot's replies
+ */
+export const listConversationReplyModels = async (
+  organizationId: string,
+  conversationId: string,
+  params?: ListConversationReplyModelsParams,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<ReplyModelPage> => {
+  return apiRequest<ReplyModelPage>(
+    getListConversationReplyModelsUrl(organizationId, conversationId, params),
+    {
+      ...options,
+      method: "GET",
+    },
+  );
+};
+
+export const getListConversationReplyModelsQueryKey = (
+  organizationId: string,
+  conversationId: string,
+  params?: ListConversationReplyModelsParams,
+) => {
+  const queryKey = [
+    `/api/v2/organizations/${organizationId}/conversations/${conversationId}/reply-models`,
+    ...(params ? [params] : []),
+  ] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof listConversationReplyModels>>,
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ForbiddenResponse
+    | ConversationNotFoundResponse
+    | ConversationThreadNotSingleResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse
+  >;
+};
+
+export const getListConversationReplyModelsQueryOptions = <
+  TData = Awaited<ReturnType<typeof listConversationReplyModels>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ForbiddenResponse
+    | ConversationNotFoundResponse
+    | ConversationThreadNotSingleResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  conversationId: string,
+  params?: ListConversationReplyModelsParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof listConversationReplyModels>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey =
+    queryOptions?.queryKey ??
+    getListConversationReplyModelsQueryKey(
+      organizationId,
+      conversationId,
+      params,
+    );
+
+  const queryFn: QueryFunction<
+    Awaited<ReturnType<typeof listConversationReplyModels>>
+  > = ({ signal }) =>
+    listConversationReplyModels(organizationId, conversationId, params, {
+      signal,
+      ...requestOptions,
+    });
+
+  return {
+    queryKey,
+    queryFn,
+    enabled:
+      organizationId !== null &&
+      organizationId !== undefined &&
+      conversationId !== null &&
+      conversationId !== undefined,
+    ...queryOptions,
+  } as UseQueryOptions<
+    Awaited<ReturnType<typeof listConversationReplyModels>>,
+    TError,
+    TData
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof listConversationReplyModels>>,
+      TError
+    >;
+  };
+};
+
+export type ListConversationReplyModelsQueryResult = NonNullable<
+  Awaited<ReturnType<typeof listConversationReplyModels>>
+>;
+export type ListConversationReplyModelsQueryError =
+  | InvalidRequestResponse
+  | UnauthenticatedResponse
+  | ForbiddenResponse
+  | ConversationNotFoundResponse
+  | ConversationThreadNotSingleResponse
+  | TooManyRequestsResponse
+  | ServerErrorResponse
+  | UnexpectedErrorResponse;
+
+/**
+ * Return one page of a Bot's runs in the caller's thread of the conversation, newest first, each with the model that wrote its reply. The model is the one the run answered on, as the run recorded it: with Auto, the model Auto chose, and after a fallback, the model the run moved to. A Bot's answer to another Bot's ask, put into the conversation that asked, names the model of the Bot that answered. A run whose model nobody named (a connected Bot that doesn't say it) is left out. A client finds a reply's run by lastMessageId, else by askedMessageId. A missing cursor starts at the newest page and nextCursor null ends the list.
+ * @summary See which model wrote each of a Bot's replies
+ */
+export function useListConversationReplyModels<
+  TData = Awaited<ReturnType<typeof listConversationReplyModels>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ForbiddenResponse
+    | ConversationNotFoundResponse
+    | ConversationThreadNotSingleResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  conversationId: string,
+  params: undefined | ListConversationReplyModelsParams,
+  options: {
+    query: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof listConversationReplyModels>>,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listConversationReplyModels>>,
+          TError,
+          Awaited<ReturnType<typeof listConversationReplyModels>>
+        >,
+        "initialData"
+      >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): DefinedUseQueryResult<TData, TError> & {
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listConversationReplyModels>>,
+    TError
+  >;
+};
+/**
+ * Return one page of a Bot's runs in the caller's thread of the conversation, newest first, each with the model that wrote its reply. The model is the one the run answered on, as the run recorded it: with Auto, the model Auto chose, and after a fallback, the model the run moved to. A Bot's answer to another Bot's ask, put into the conversation that asked, names the model of the Bot that answered. A run whose model nobody named (a connected Bot that doesn't say it) is left out. A client finds a reply's run by lastMessageId, else by askedMessageId. A missing cursor starts at the newest page and nextCursor null ends the list.
+ * @summary See which model wrote each of a Bot's replies
+ */
+export function useListConversationReplyModels<
+  TData = Awaited<ReturnType<typeof listConversationReplyModels>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ForbiddenResponse
+    | ConversationNotFoundResponse
+    | ConversationThreadNotSingleResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  conversationId: string,
+  params?: ListConversationReplyModelsParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof listConversationReplyModels>>,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listConversationReplyModels>>,
+          TError,
+          Awaited<ReturnType<typeof listConversationReplyModels>>
+        >,
+        "initialData"
+      >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listConversationReplyModels>>,
+    TError
+  >;
+};
+/**
+ * Return one page of a Bot's runs in the caller's thread of the conversation, newest first, each with the model that wrote its reply. The model is the one the run answered on, as the run recorded it: with Auto, the model Auto chose, and after a fallback, the model the run moved to. A Bot's answer to another Bot's ask, put into the conversation that asked, names the model of the Bot that answered. A run whose model nobody named (a connected Bot that doesn't say it) is left out. A client finds a reply's run by lastMessageId, else by askedMessageId. A missing cursor starts at the newest page and nextCursor null ends the list.
+ * @summary See which model wrote each of a Bot's replies
+ */
+export function useListConversationReplyModels<
+  TData = Awaited<ReturnType<typeof listConversationReplyModels>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ForbiddenResponse
+    | ConversationNotFoundResponse
+    | ConversationThreadNotSingleResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  conversationId: string,
+  params?: ListConversationReplyModelsParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof listConversationReplyModels>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listConversationReplyModels>>,
+    TError
+  >;
+};
+/**
+ * Return one page of a Bot's runs in the caller's thread of the conversation, newest first, each with the model that wrote its reply. The model is the one the run answered on, as the run recorded it: with Auto, the model Auto chose, and after a fallback, the model the run moved to. A Bot's answer to another Bot's ask, put into the conversation that asked, names the model of the Bot that answered. A run whose model nobody named (a connected Bot that doesn't say it) is left out. A client finds a reply's run by lastMessageId, else by askedMessageId. A missing cursor starts at the newest page and nextCursor null ends the list.
+ * @summary See which model wrote each of a Bot's replies
+ */
+export function useListConversationReplyModels<
+  TData = Awaited<ReturnType<typeof listConversationReplyModels>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ForbiddenResponse
+    | ConversationNotFoundResponse
+    | ConversationThreadNotSingleResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  conversationId: string,
+  params?: ListConversationReplyModelsParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof listConversationReplyModels>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listConversationReplyModels>>,
+    TError
+  >;
+} {
+  const queryOptions = getListConversationReplyModelsQueryOptions(
+    organizationId,
+    conversationId,
+    params,
+    options,
+  );
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<
+    TData,
+    TError
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof listConversationReplyModels>>,
       TError
     >;
   };

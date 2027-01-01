@@ -1,6 +1,7 @@
 import { useRouter, useRouterState } from "@tanstack/react-router";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { goBackIfFrom, goBackToApp } from "@/lib/history-trail";
+import { windowTitle } from "@/lib/window-title";
 import { inSettings, settingsParent } from "./places";
 
 /**
@@ -39,13 +40,13 @@ export function SettingsBehaviour() {
     if (!arrived) return;
     const frame = requestAnimationFrame(() => {
       const title = pageTitle();
-      // Reading the combined text also picks up the hidden phone label.
-      const words = (title?.dataset.pageTitle ?? title?.textContent)?.trim();
       const general = pathname === "/settings" || pathname === "/settings/";
-      document.title =
-        general || !words
-          ? "Settings · OpenBot"
-          : `${words} · Settings · OpenBot`;
+      // The name the page declares (`RedesignPage`'s `data-title`), never the heading's words: a
+      // heading with a phone's title beside the wide one reads "OrganizationOrganization".
+      document.title = windowTitle(
+        general ? null : title?.dataset.title,
+        "Settings",
+      );
       const kept = positions.get(pathname);
       const scroller = pageScroller();
       if (kept && scroller) scroller.scrollTop = kept.scroll;

@@ -28,6 +28,8 @@
 @import "./components/redesign-shell/shell.css";
 /* The new design's decision dock above the message box, drawn only where it is offered. */
 @import "./components/channels/requests/request-dock.css";
+/* A Bot's request for a file: its card in the chat and the private picker the dock opens. */
+@import "./components/requests/file-request.css";
 /* The new design's reply tools on the bubble's line: beside it with a mouse, over it to a finger. */
 @import "./components/channels/reply-line.css";
 /* A work item's Manage button, beside its title in the chat (its menu is conversation-head.css). */

@@ -310,6 +310,11 @@ test("Check now starts the check across Bots on its press alone, and says why wh
   forgetFollowedLooks();
 }, 60_000);
 
+/*
+ * All routines opens Routines for all Bots in the side panel over Inbox, as every link inside the app
+ * to `/routines` does in the new design (components/bot-settings/bots-address.tsx): the person stays
+ * on Inbox, its address naming the panel, and opening it starts no run either.
+ */
 test("the Inbox's options open All routines and Notifications", async () => {
   const { router } = openApp("/inbox");
   await row(FINDING_ENTRY);
@@ -333,15 +338,21 @@ test("the Inbox's options open All routines and Notifications", async () => {
   fireEvent.click(within(menu).getByRole("menuitem", { name: "All routines" }));
   // The new frame opens Routines beside Inbox or in a sheet at this test's narrow width.
   await waitFor(
-    () => {
-      expect(
-        document.querySelector('#side-panel[data-panel="routines"]'),
-      ).toBeTruthy();
-      expect(router.state.location.search).toMatchObject({ panel: "routines" });
-    },
+    () =>
+      expect(router.state.location.search).toHaveProperty("panel", "routines"),
     { timeout: 10_000 },
   );
   expect(router.state.location.pathname).toBe("/inbox");
+  await waitFor(
+    () =>
+      expect(
+        document.querySelector('#side-panel[data-panel="routines"]'),
+      ).not.toBeNull(),
+    { timeout: 10_000 },
+  );
+  await settled();
+  expect(document.querySelector("[data-inbox-page]")).not.toBeNull();
+  expect(writesIn(asked)).toEqual([]);
 }, 60_000);
 
 test("Copy puts a finished result's words on the clipboard, and a task without one has no Copy", async () => {

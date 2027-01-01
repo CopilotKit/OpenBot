@@ -1,6 +1,7 @@
-import { afterAll, beforeAll, expect, mock, test } from "bun:test";
+import { afterAll, beforeAll, expect, test } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { waitFor } from "@testing-library/react";
+import { mockModuleForThisFile } from "./moduleMock";
 
 /**
  * The windows the heartbeat does not speak for. `main.tsx` starts the setup window's heartbeat
@@ -13,7 +14,7 @@ beforeAll(() => GlobalRegistrator.register());
 afterAll(() => GlobalRegistrator.unregister());
 
 const invoked: string[] = [];
-mock.module("@tauri-apps/api/core", () => ({
+await mockModuleForThisFile("@tauri-apps/api/core", () => ({
   invoke: async (command: string) => {
     invoked.push(command);
     if (command === "onepassword_session") return { fill: 1, step: "closed" };
@@ -21,8 +22,8 @@ mock.module("@tauri-apps/api/core", () => ({
   },
 }));
 // Brand marks come from Vite's `import.meta.glob`, which Bun does not have: no test can load them.
-mock.module("./marks", () => ({ markFor: () => null }));
-mock.module("@tauri-apps/api/event", () => ({
+await mockModuleForThisFile("./marks", () => ({ markFor: () => null }));
+await mockModuleForThisFile("@tauri-apps/api/event", () => ({
   listen: async () => () => {},
   once: async () => () => {},
 }));

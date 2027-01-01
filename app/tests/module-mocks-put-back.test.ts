@@ -15,23 +15,41 @@ import { join, relative } from "node:path";
  *
  * So a file here replaces a module only through `mockModuleForThisFile` (./module-mock.ts), called
  * from the test file itself, and these hold it to that: the first reads every file, the second runs
- * two files in one process and checks the second finds the modules as the first found them.
+ * two files in one process and checks the second finds the modules as the first found them. The
+ * desktop's tests do the same through their own copy, desktop/src/moduleMock.ts (its release jobs
+ * install only desktop/), proved in one process by desktop/src/moduleMock.test.ts; the first test
+ * here reads them too.
  */
 
 const TESTS = import.meta.dir;
+const ROOT = join(TESTS, "..", "..");
 
-/** Where `mock.module` itself may be called, and why. */
+/**
+ * The folders whose tests a plain `bun test` walks into one process: the app's, and the desktop's
+ * (its tests run from the root too, and from desktop/ with its own helper, desktop/src/moduleMock.ts).
+ */
+const TEST_FOLDERS = ["app/tests", "desktop/src", "desktop/workbench"];
+
+/** The helpers themselves, from the repository root. */
+const HELPERS = new Set([
+  "app/tests/module-mock.ts",
+  "desktop/src/moduleMock.ts",
+]);
+
+/** Where `mock.module` itself may be called, and why, from the repository root. */
 const MAY_CALL_MOCK_MODULE: Record<string, string> = {
-  "preload.ts":
+  "app/tests/preload.ts":
     "the stand-ins every file gets, put in place once for the whole process on purpose",
-  "module-mock.ts": "the helper itself",
-  "code-highlighting-lazy.probe.tsx":
+  "app/tests/module-mock.ts": "the helper itself",
+  "desktop/src/moduleMock.ts": "the desktop's copy of the helper",
+  "app/tests/code-highlighting-lazy.probe.tsx":
     "run alone in a process of its own by code-highlighting-lazy.test.ts, to count a module's loads",
 };
 
 async function sourceFiles(dir: string): Promise<string[]> {
   const found: string[] = [];
   for (const entry of await readdir(dir, { withFileTypes: true })) {
+    if (entry.name === "node_modules") continue;
     const path = join(dir, entry.name);
     if (entry.isDirectory()) found.push(...(await sourceFiles(path)));
     else if (/\.(ts|tsx)$/.test(entry.name)) found.push(path);
@@ -44,11 +62,18 @@ function withoutComments(text: string): string {
   return text.replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "");
 }
 
-test("no test file replaces a module except through mockModuleForThisFile, called from the test file itself", async () => {
+test("no app or desktop test file replaces a module except through mockModuleForThisFile, called from the test file itself", async () => {
   const callsMockModule: string[] = [];
   const replacesOnImport: string[] = [];
-  for (const path of await sourceFiles(TESTS)) {
-    const name = relative(TESTS, path);
+  const files = (
+    await Promise.all(
+      TEST_FOLDERS.map((folder) => sourceFiles(join(ROOT, folder))),
+    )
+  ).flat();
+  // It read the folders at all.
+  expect(files.length).toBeGreaterThan(100);
+  for (const path of files) {
+    const name = relative(ROOT, path);
     const code = withoutComments(await readFile(path, "utf8"));
     if (/\bmock\.module\(/.test(code) && !(name in MAY_CALL_MOCK_MODULE))
       callsMockModule.push(name);
@@ -57,7 +82,7 @@ test("no test file replaces a module except through mockModuleForThisFile, calle
     const isTestFile = /\.(test|probe)\.tsx?$/.test(name);
     if (
       !isTestFile &&
-      name !== "module-mock.ts" &&
+      !HELPERS.has(name) &&
       /^await mockModuleForThisFile\(/m.test(code)
     )
       replacesOnImport.push(name);
