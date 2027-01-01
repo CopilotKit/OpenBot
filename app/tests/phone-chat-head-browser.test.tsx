@@ -138,7 +138,7 @@ beforeAll(async () => {
   });
   await launchBrowserEngines(
     await import("playwright-core"),
-    process.env.OPENBOT_APP_ENGINES,
+    engines.join(","),
     browsers,
   );
 }, 180_000);
@@ -314,8 +314,7 @@ describe.skipIf(!asked)("a chat's head on a phone", () => {
         [SUBTHREAD, SUBTHREAD_TITLE, TITLE],
       ] as const) {
         const page = await open(engine, "light", 1280, conversation);
-        // Styled once the heading is drawn: the stylesheet holds the classes on the page when it is
-        // built, so a heading drawn after it went unstyled (WebKit drew it later than Chromium).
+        // Measured once the heading is drawn, as the phone cases are (WebKit draws it later).
         await page
           .getByRole("heading", {
             name: conversation === CONVERSATION ? `Chat with ${NORMAL}` : TITLE,
