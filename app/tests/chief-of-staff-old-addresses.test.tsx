@@ -118,6 +118,7 @@ function drawn(at: string) {
       from("/chief-of-staff/tasks", TasksRoute.options),
       from("/chief-of-staff/made", MadeRoute.options),
       from("/items/$itemId", ItemRoute.options),
+      from("/", { component: stub("Home") }),
       from("/inbox", { component: stub("Inbox") }),
       from("/inbox/findings/$itemId", { component: stub("A finding") }),
       from("/channel/$channelId", { component: stub("A conversation") }),
@@ -137,7 +138,7 @@ function drawn(at: string) {
 /** Everything but the question of whether the new design is on. */
 const beyondTheSwitch = () => sent.filter((one) => one.path !== DEPLOYMENT);
 
-test("with the new design on, each old address lands on Inbox and sends nothing that sets up or runs the Chief of Staff", async () => {
+test("with the new design on, each old address lands where the new design puts it and sends nothing that sets up or runs the Chief of Staff", async () => {
   redesign = true;
   const cases: [string, string, Record<string, unknown>][] = [
     ["/chief-of-staff", "/inbox", {}],
@@ -149,6 +150,9 @@ test("with the new design on, each old address lands on Inbox and sends nothing 
       { entry: "paused_run:pr_1" },
     ],
     ["/items/item_9", "/inbox/findings/item_9", {}],
+    // Onboarding's email "open Chief of Staff with this message": Home, the message ready in the
+    // box and no Bot picked, so emails already sent keep handing their message over.
+    ["/chief-of-staff?ask=Plan%20my%20week", "/", { ask: "Plan my week" }],
   ];
   for (const [at, lands, search] of cases) {
     serve();

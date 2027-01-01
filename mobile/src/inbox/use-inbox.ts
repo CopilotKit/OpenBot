@@ -234,6 +234,8 @@ export function useInbox({
   return {
     entries: shown,
     counts: first?.counts,
+    /** Bots the person can no longer use, whose items left the list: from the first page, kept while more load. */
+    unavailable: first?.unavailable ?? [],
     day: pages?.find((page) => page.day)?.day,
     projected: Boolean(first?.projected),
     loaded: Boolean(first),

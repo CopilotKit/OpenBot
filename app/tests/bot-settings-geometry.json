@@ -1,5 +1,9 @@
 {
-  "source": "The new design's bot-settings scene, measured at 1440x900 and 390x844 in light and dark (#workTitle, .wsIntro, .wsSwitch, #work .wRow); a row with a line under its title (botscope, reach) and a conversation in Activity (activity).",
+  "source": "The new design's bot-settings scene, measured at 1440x900 and 390x844 in light and dark (#workTitle, .wsIntro, .wsSwitch, #work .wRow); a row with a line under its title (botscope, reach) and a conversation in Activity (activity). computer: its Bot computer settings scene (fileReview), the title beside Back and Open computer with how it stands under it.",
+  "computer": {
+    "desktop": { "title": { "size": 15, "weight": 610 }, "row": { "h": 62.3 } },
+    "phone": { "title": { "size": 18, "weight": 610 }, "row": { "h": 64.7 } }
+  },
   "desktop": {
     "title": { "size": 16, "weight": 610 },
     "intro": {

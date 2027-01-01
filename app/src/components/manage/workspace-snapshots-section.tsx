@@ -394,7 +394,10 @@ export function RestoreStatus({
  * When a restore this screen watched ends, the computer was stopped and started again: what the page
  * knows about whether it runs is read again.
  */
-function useSettledRestore(botId: string, restore: ComputerRestoreRun | null) {
+export function useSettledRestore(
+  botId: string,
+  restore: ComputerRestoreRun | null,
+) {
   const state = restore?.state;
   const was = useRef(state);
   useEffect(() => {

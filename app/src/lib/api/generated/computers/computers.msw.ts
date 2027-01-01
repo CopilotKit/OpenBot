@@ -99,6 +99,18 @@ export const getWakeComputerResponseMock = (): ComputerStatus => ({
   state: "ready",
 });
 
+export const getPauseComputerResponseMock = (): ComputerStatus => ({
+  botId: "agent_9b1c6f0e-7f0e-4c1e-9d55-2f4a8c1b6e21",
+  state: "absent",
+  pausable: true,
+  paused: true,
+});
+
+export const getResumeComputerResponseMock = (): ComputerStatus => ({
+  botId: "agent_9b1c6f0e-7f0e-4c1e-9d55-2f4a8c1b6e21",
+  state: "ready",
+});
+
 export const getGetWorkspaceSnapshotsResponseMock = (): WorkspaceSnapshots => ({
   computer: "person:user_2b8kq4",
   available: true,
@@ -514,6 +526,66 @@ export const getWakeComputerMockHandler = (
             ? await overrideResponse(info)
             : overrideResponse
           : getWakeComputerResponseMock(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getPauseComputerMockHandler = (
+  overrideResponse?:
+    | ComputerStatus
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ organizationId: string; botId: string }>
+        >[0],
+      ) => Promise<ComputerStatus> | ComputerStatus),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<{ organizationId: string; botId: string }>(
+    "*/api/v2/organizations/:organizationId/computers/:botId/pause",
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ organizationId: string; botId: string }>
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === "function"
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getPauseComputerResponseMock(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getResumeComputerMockHandler = (
+  overrideResponse?:
+    | ComputerStatus
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ organizationId: string; botId: string }>
+        >[0],
+      ) => Promise<ComputerStatus> | ComputerStatus),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<{ organizationId: string; botId: string }>(
+    "*/api/v2/organizations/:organizationId/computers/:botId/resume",
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ organizationId: string; botId: string }>
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === "function"
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getResumeComputerResponseMock(),
         { status: 200 },
       );
     },
@@ -1433,6 +1505,8 @@ export const getComputersMock = () => [
   getUpdateComputerMockHandler(),
   getGetComputerMockHandler(),
   getWakeComputerMockHandler(),
+  getPauseComputerMockHandler(),
+  getResumeComputerMockHandler(),
   getGetWorkspaceSnapshotsMockHandler(),
   getGetComputerRetentionMockHandler(),
   getRestoreComputerMockHandler(),

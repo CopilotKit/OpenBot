@@ -283,13 +283,16 @@ test("Check now starts the check across Bots on its press alone, and says why wh
     queryClient.clear();
   }
 
-  // On: opening reads nothing of the checks, and the press sends the one check, once.
+  // On: opening only reads the checks, and the press sends the one check, once. The rail reads which
+  // Bot runs them, to leave it out; the server answers that read without making anything.
   world.checks = "on";
   asked.length = 0;
   openApp("/inbox");
   await row(FINDING_ENTRY);
   await settled();
-  expect(asked.some((one) => one.path === CHIEF)).toBe(false);
+  expect(
+    asked.filter((one) => one.path === CHIEF && one.method !== "GET"),
+  ).toEqual([]);
   expect(writesIn(asked)).toEqual([]);
   fireEvent.click(await control("Check now"));
   await waitFor(() => expect(writesIn(asked)).toEqual([RUN_CHECK]), {
@@ -365,6 +368,55 @@ test("Copy puts a finished result's words on the clipboard, and a task without o
     within(targets).getByRole("button", { name: "Mark done" }),
   );
   expect(within(targets).queryByRole("button", { name: /^Copy/ })).toBeNull();
+}, 60_000);
+
+test("a Bot the person can no longer use is named on For review, with the server's reason, and nowhere else", async () => {
+  // As the old Tasks list did (UnavailableBots): the server leaves the Bot's items out and names it.
+  world.unavailable = [
+    {
+      botId: "bot_gone",
+      botName: "Research Bot",
+      ownerName: "Ana Ruiz",
+      reason: "unshared",
+      sentence:
+        "Ana Ruiz stopped sharing it with you. Ask Ana Ruiz to share it again.",
+      items: 2,
+    },
+  ];
+  const { router } = openApp("/inbox");
+  await row(FINDING_ENTRY);
+  await settled();
+  const page = await region();
+  const lost = within(page).getByRole("list", {
+    name: "Bots you can no longer use",
+  });
+  const lines = within(lost).getAllByRole("listitem");
+  expect(lines).toHaveLength(1);
+  expect(lines[0]?.getAttribute("data-reason")).toBe("unshared");
+  // The words are what's under test here: which Bot, how many items, and the server's sentence.
+  expect(lines[0]?.textContent).toBe(
+    "2 items from Research Bot are off your list Ana Ruiz stopped sharing it with you. Ask Ana Ruiz to share it again.",
+  );
+
+  // In progress and Done today don't repeat it.
+  const inProgress = within(
+    within(page).getByRole("group", { name: "Inbox status" }),
+  ).getAllByRole("button")[1] as HTMLElement;
+  fireEvent.click(inProgress);
+  await waitFor(
+    () =>
+      expect((router.state.location.search as { tab?: string }).tab).toBe(
+        "progress",
+      ),
+    { timeout: 10_000 },
+  );
+  await settled();
+  expect(
+    within(
+      document.querySelector("main[data-inbox-page]") as HTMLElement,
+    ).queryByRole("list", { name: "Bots you can no longer use" }),
+  ).toBeNull();
+  expect(writesIn(asked)).toEqual([]);
 }, 60_000);
 
 test("Work on it, with the free trial used up and no card on file, stops at the card and sends nothing", async () => {

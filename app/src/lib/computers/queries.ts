@@ -112,6 +112,13 @@ export type ComputerStatus = {
   recoverable?: boolean;
   /** Whether it is in use now, and by what. Absent from a server older than it: then nothing is said about it. */
   activity?: ComputerActivity;
+  /**
+   * Whether this person may pause the Bot's use of it (`pauseComputer`): their own computer, not an
+   * isolated Bot's that everyone shares. Absent from a server that can't pause: then nothing offers it.
+   */
+  pausable?: boolean;
+  /** True while this person has paused the Bot's use of it, until `resumeComputer`. */
+  paused?: boolean;
 };
 
 /**

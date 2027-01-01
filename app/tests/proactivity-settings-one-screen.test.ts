@@ -64,6 +64,9 @@ export const PROACTIVITY_SETTINGS: Record<string, string> = {
  * way: the one listed above, or the one listed here.
  */
 export const REDESIGN_MOVES_TO: Record<string, string> = {
+  // A Bot's own choices: the side panel's Proactivity, opened from Bot settings (REDESIGN_PANELS).
+  proactive: "panel: a Bot's Proactivity",
+  "wakes-when": "panel: a Bot's Proactivity",
   proactivity: "_authed/settings/notifications.tsx",
   "chief-of-staff-coverage": "_authed/settings/notifications_.checks_.bots.tsx",
   "morning-brief": "_authed/settings/notifications_.brief.tsx",
@@ -72,10 +75,26 @@ export const REDESIGN_MOVES_TO: Record<string, string> = {
   "chief-of-staff-instructions":
     "_authed/settings/notifications_.checks_.instructions.tsx",
   "chief-of-staff-pause": "_authed/settings/notifications_.checks.tsx",
-  "chief-of-staff-bot": "_authed/settings/notifications_.checks.tsx",
+  // "chief-of-staff-bot" has no new home: the new design's checks are a service, not a Bot, so no
+  // screen of it asks which Bot runs them (checks-across-bots-no-bot.test.tsx). Today's design only.
   "chief-of-staff-apps":
     "_authed/settings/notifications_.checks_.connections.tsx",
 };
+
+/*
+ * THE NEW DESIGN'S SIDE PANEL: A SCREEN OF ITS OWN. A panel view (components/planning/openers.tsx) has
+ * no address: the frame around every page can open it, so every route that draws the frame imports
+ * it. It is one screen all the same, the one the design puts those settings on. So the walk from a
+ * route stops at a panel's view, and each view is walked as the screen named here. Each page that
+ * held the view's settings draws, in the new design, a row that opens the panel instead of the
+ * controls (`BotProactivity`, held to it below).
+ */
+export const REDESIGN_PANELS: Record<string, string> = {
+  "components/planning/proactivity-view.tsx": "panel: a Bot's Proactivity",
+};
+
+/** What a page that held a panel's settings draws in their place: the controls today, else the panel. */
+const HANDS_OVER = "components/bot-proactivity/bot-proactivity.tsx";
 
 /*
  * ONE SCREEN FOR EACH PERSON, WHERE BOT ADMIN TAKES A BOT'S PAGE OVER. In Bot admin, whoever sets a
@@ -171,13 +190,17 @@ function importsOf(text: string): string[] {
   ];
 }
 
-/** Every file of the app's own a route draws from: its imports, theirs, and so on. Types left out. */
+/**
+ * Every file of the app's own a screen draws from: its imports, theirs, and so on. Types left out. A
+ * side panel's view is a screen of its own (REDESIGN_PANELS), so the walk stops short of one it meets.
+ */
 function reachable(entry: string): Set<string> {
   const seen = new Set<string>();
   const stack = [entry];
   while (stack.length > 0) {
     const file = stack.pop() as string;
     if (seen.has(file)) continue;
+    if (file !== entry && REDESIGN_PANELS[relative(SRC, file)]) continue;
     seen.add(file);
     if (!/\.tsx?$/.test(file)) continue;
     for (const next of importedBy(file)) if (!seen.has(next)) stack.push(next);
@@ -204,13 +227,23 @@ test("every proactivity setting is on exactly one screen, the one listed for it"
   );
   const homes = new Map<string, Set<string>>();
   const computed = new Set<string>();
-  for (const route of routes) {
-    for (const file of reachable(route)) {
+  const screens: [string, string][] = [
+    ...routes.map((route): [string, string] => [
+      route,
+      relative(ROUTES, route),
+    ]),
+    ...Object.entries(REDESIGN_PANELS).map(([view, name]): [string, string] => [
+      join(SRC, view),
+      name,
+    ]),
+  ];
+  for (const [entry, screen] of screens) {
+    for (const file of reachable(entry)) {
       const found = settingsIn(file);
       if (found.computed) computed.add(relative(SRC, file));
       for (const id of found.ids) {
         const at = homes.get(id) ?? new Set<string>();
-        at.add(relative(ROUTES, route));
+        at.add(screen);
         homes.set(id, at);
       }
     }
@@ -266,6 +299,36 @@ test("a page Bot admin takes over sends there, and its tab draws the same contro
       tab,
       drawing: drawing(page),
     });
+  }
+});
+
+test("in the new design, a page that held a panel's settings opens the panel instead of drawing them", () => {
+  // The panel's view draws the controls; each page that held them (a Bot's Proactivity page, and its
+  // Bot admin tab) reaches them only through the handover, which draws them only outside the new
+  // design's frame and otherwise opens the panel.
+  const handover = read(join(SRC, HANDS_OVER));
+  expect(handover).toMatch(/\buseSidePanelIfAny\(/);
+  expect(handover).toMatch(/\.openProactivity\(/);
+  for (const page of [
+    "_authed/_app/bots.$agentId.proactivity.tsx",
+    "_authed/_app/bot-admin.$botId.routines.tsx",
+  ]) {
+    const files = [...reachable(join(ROUTES, page))].map((file) =>
+      relative(SRC, file),
+    );
+    expect({ page, handsOver: files.includes(HANDS_OVER) }).toEqual({
+      page,
+      handsOver: true,
+    });
+    // Nothing else on the page imports the controls past the handover.
+    const direct = files.filter(
+      (file) =>
+        file !== HANDS_OVER &&
+        importedBy(join(SRC, file)).some((next) =>
+          next.endsWith("bot-proactivity/proactivity-tab.tsx"),
+        ),
+    );
+    expect({ page, direct }).toEqual({ page, direct: [] });
   }
 });
 

@@ -20,6 +20,7 @@ import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
 import { PluginPage } from "@/components/manage/plugin-page";
 import { agentKeys } from "@/lib/agents/queries";
 import { authKeys } from "@/lib/auth/queries";
+import { CONNECT_PRESSED } from "@/lib/connections/connect-press";
 import { deploymentKeys } from "@/lib/deployment/queries";
 import { identityKeys } from "@/lib/identity/queries";
 import { Route as AppPageRoute } from "@/routes/_authed/_app/connections.$key";
@@ -239,8 +240,11 @@ function client(): QueryClient {
   return queries;
 }
 
-/** Connections and an app's page under Connections, the real routes, starting at `at`. */
-function drawConnections(at: string) {
+/**
+ * Connections and an app's page under Connections, the real routes, starting at `at`, with the
+ * router state a press on the screen before carried (`state`), if any.
+ */
+function drawConnections(at: string, state?: typeof CONNECT_PRESSED) {
   const root = createRootRoute({ component: Outlet });
   const authed = createRoute({
     id: "/_authed",
@@ -263,6 +267,8 @@ function drawConnections(at: string) {
   const page = (
     AppPageRoute as unknown as { update: (o: unknown) => unknown }
   ).update({ id: "/$key", path: "/$key", getParentRoute: () => connections });
+  const history = createMemoryHistory({ initialEntries: [at] });
+  if (state) history.replace(at, state);
   const router = createRouter({
     routeTree: root.addChildren([
       authed.addChildren([
@@ -271,7 +277,7 @@ function drawConnections(at: string) {
         ]),
       ]),
     ]),
-    history: createMemoryHistory({ initialEntries: [at] }),
+    history,
   });
   return render(
     <QueryClientProvider client={client()}>
@@ -331,9 +337,32 @@ test.each([
   ["notion", "OpenBot's own sign-in"],
   ["sanity", "an MCP server that signs people in"],
 ])(
-  "arriving to reconnect %s (the reconnect list's Reconnect) starts its withdrawn sign-in with no second press",
+  "arriving to reconnect %s (the reconnect list's Reconnect, its press carried) starts its withdrawn sign-in with no second press",
   async (key) => {
-    drawConnections(`/connections/${key}?connect=true`);
+    drawConnections(`/connections/${key}`, CONNECT_PRESSED);
+    await waitFor(() =>
+      expect(navigations).toEqual([`https://sign-in.example/${key}`]),
+    );
+    expect(connects).toEqual([key]);
+  },
+);
+
+test.each([
+  ["notion", "Notion"],
+  ["sanity", "Sanity"],
+])(
+  "a link to reconnect %s (`?connect=true`, no press) starts nothing, and its Reconnect is the one press",
+  async (key, title) => {
+    const view = drawConnections(`/connections/${key}?connect=true`);
+    expect(
+      await view.findByText(`Your ${title} account needs reconnecting.`),
+    ).toBeTruthy();
+    const reconnect = view.getByRole("button", { name: "Reconnect" });
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(connects).toEqual([]);
+    expect(navigations).toEqual([]);
+    expect(document.activeElement).toBe(reconnect);
+    fireEvent.click(reconnect);
     await waitFor(() =>
       expect(navigations).toEqual([`https://sign-in.example/${key}`]),
     );

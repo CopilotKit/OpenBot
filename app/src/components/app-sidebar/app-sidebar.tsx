@@ -1,7 +1,6 @@
 import type * as React from "react";
 import { useState } from "react";
 import { RailSidebar } from "@/components/layout/rail-sidebar";
-import { useChannelEvents } from "@/lib/channels/use-channel-events";
 import { KeptStateProvider } from "@/lib/kept-state";
 import { useOpenSection } from "@/lib/sections";
 import { BotsPanel } from "./bots-panel";
@@ -38,9 +37,7 @@ export function AppSidebar({
   const bots = section === "bots";
   const [botsShown, setBotsShown] = useState(bots);
   if (bots && !botsShown) setBotsShown(true);
-  // One socket for the app, opened here because the sidebar is always there: it keeps the
-  // conversation list and every Bot's list in the Bots panel live, whichever panel shows.
-  useChannelEvents();
+  // The panels are kept live by the app's one socket, opened above every frame (`LiveUpdates`).
 
   /*
    * What the panels keep (which Bot is open, each search) is held here, above the Sidebar: a narrow

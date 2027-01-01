@@ -59,6 +59,7 @@ import {
 } from "../src/api/generated/conversations/conversations";
 import type { Approval, Task } from "../src/api/generated/model";
 import { appPromptOf } from "../src/app-access";
+import { ApprovalLines } from "../src/approval-lines";
 import {
   approvalCard,
   approvalChoices,
@@ -67,7 +68,6 @@ import {
   decisionLabel,
   type PhoneDecision,
 } from "../src/approval-words";
-import { ApprovalLines } from "../src/approval-lines";
 import { authClient } from "../src/auth";
 import { type BrowserWait, waitStepsOf } from "../src/browser-wait";
 import { CarryOnGroup } from "../src/carry-on";
@@ -92,22 +92,17 @@ import {
   RefusalNotice,
   RunGuardNotice,
   Screen,
+  SkipApprovalsLine,
   StepsLine,
   Text,
-  SkipApprovalsLine,
 } from "../src/components";
 import {
   AppCardsContext,
   TeamBotConsentCard,
 } from "../src/components/app-access-card";
+import { formerIn, namedBots, namedPeople } from "../src/conversation-names";
 import { readConversation } from "../src/conversation-read";
-import { sendTagged } from "../src/main-chat/api";
-import { withoutHidden } from "../src/main-chat/hidden-messages";
-import { SentLine, SentLook } from "../src/main-chat/sent-bubble";
-import { BelowUnreadLine } from "../src/main-chat/unread-line";
-import { useMainChat } from "../src/main-chat/use-main-chat";
 import { RequestDock, useDockReply } from "../src/dock";
-import { useRedesign } from "../src/use-redesign";
 import {
   type Answer,
   answersIn,
@@ -153,14 +148,17 @@ import {
   stopOffer,
 } from "../src/live-run";
 import { type LiveStore, liveStore, useLive } from "../src/live-store";
+import { sendTagged } from "../src/main-chat/api";
+import { withoutHidden } from "../src/main-chat/hidden-messages";
+import { SentLine, SentLook } from "../src/main-chat/sent-bubble";
+import { BelowUnreadLine } from "../src/main-chat/unread-line";
+import { useMainChat } from "../src/main-chat/use-main-chat";
 import { joined, moved, type Seam } from "../src/message-pages";
 import { readNewestPage } from "../src/newest-messages";
 import { conversationOf, showConversation } from "../src/on-screen";
 import { useLostConversation } from "../src/open-in-organization";
 import { measure, useOrbFlight, type ViewHandle } from "../src/orb-flight";
 import { suggestedItemOf } from "../src/proactivity";
-import { savedCards } from "../src/shared-conversation/line-draws";
-import { StepCard } from "../src/step-card";
 import { KINDS, queries } from "../src/queries";
 import { queryClient, readAgain } from "../src/query-client";
 import { unlessRefused, withRefusedTurns } from "../src/refused-turns";
@@ -177,14 +175,19 @@ import {
 } from "../src/run-steps";
 import { connectAiRouteFor } from "../src/setup";
 import { useShareDetails } from "../src/share-details";
+import { savedCards } from "../src/shared-conversation/line-draws";
 import { opensAs, useSharedOffered } from "../src/shared-conversation/offered";
 import { SharedConversation } from "../src/shared-conversation/shared-conversation";
+import { senderSaid } from "../src/shared-copy/conversation-names";
 import { readLiveCheckIn } from "../src/shared-copy/tool-name";
 import { shownMessages } from "../src/shown-messages";
 import { useSkipApprovals } from "../src/skip-approvals";
+import { StepCard } from "../src/step-card";
 import { originLine, sentFrom } from "../src/turn-origin-line";
 import { useBrowserWaits } from "../src/use-browser-wait";
 import { useLoad } from "../src/use-load";
+import { usePickableBots } from "../src/use-pickable-bots";
+import { useRedesign } from "../src/use-redesign";
 import { watchConversationLive } from "../src/watch-conversation";
 import { dayAndTime } from "../src/when";
 import { READING, sideRoom } from "../src/wide";
@@ -692,18 +695,17 @@ function PlainConversation({
     },
     isGroup,
   ).data;
-  const people = useMemo(
-    () =>
-      new Map(
-        (members ?? [])
-          .filter((member) => member.kind === "person")
-          .map((member) => [
-            member.id,
-            member.name?.trim() || member.email?.trim() || DELETED_USER,
-          ]),
-      ),
-    [members],
+  /*
+   * Who the lines name that is no longer in it, as every page read names them (`formerMembers`), so what somebody who
+   * left said keeps their name, and a Bot taken out its own name and orb, as the web app's group (../src/conversation-
+   * names.ts).
+   */
+  const olderRead = older.data?.pages;
+  const former = useMemo(
+    () => (isGroup ? formerIn(history.data, ...(olderRead ?? [])) : undefined),
+    [isGroup, history.data, olderRead],
   );
+  const people = useMemo(() => namedPeople(members, former), [members, former]);
   // The app cards that are the latest thing here carry the task on together once their apps are ready (../src/carry-on.ts).
   const [carryOn] = useState(() => new CarryOnGroup());
   const sendAsPerson = useRef<(text: string) => void>(() => {});
@@ -936,15 +938,32 @@ function PlainConversation({
   }, [inFront, channelId, newestId]);
   const botIds = conversation?.botIds;
   const botList = bots.data;
+  /*
+   * Every Bot the lines name: in a group, drawn from the person's own record of it, else from what the members list
+   * and the pages say of it (a Bot somebody else brought in, or one taken out), never from its seed alone. A chat with
+   * its one Bot draws it from the person's own record, as before.
+   */
+  const everyBot = useMemo(
+    () =>
+      namedBots(
+        botIds ?? [],
+        isGroup ? members : undefined,
+        former,
+        botList,
+        "Bot",
+      ),
+    [botIds, isGroup, members, former, botList],
+  );
   const botsHere = useMemo(
     () =>
       (botIds ?? []).map((id) => {
         const bot = botList?.find((item) => item.id === id);
+        const named = everyBot.get(id);
         return {
           id,
-          name: bot?.name ?? "Bot",
-          seed: bot?.avatarSeed ?? null,
-          finish: bot?.finish,
+          name: bot?.name ?? named?.name ?? "Bot",
+          seed: named?.seed ?? null,
+          finish: named?.finish,
           // What the Bot does, as the web app's introduction says it.
           about:
             [bot?.title, bot?.roleDescription]
@@ -952,19 +971,32 @@ function PlainConversation({
               .join(" · ") || undefined,
         };
       }),
-    [botIds, botList],
+    [botIds, botList, everyBot],
   );
   const current = botsHere.find((bot) => bot.id === agentId);
   // Who said a line: in a group, the Bot the message names; elsewhere, the one Bot. One object for each, kept.
   const speakers = useMemo(
     () =>
-      new Map<string, Speaker>(
-        botsHere.map((bot) => [
-          bot.id,
-          { seed: bot.seed, finish: bot.finish, name: bot.name },
-        ]),
-      ),
-    [botsHere],
+      new Map<string, Speaker>([
+        // A Bot taken out keeps its own orb and name on what it said.
+        ...[...everyBot.values()]
+          .filter((bot) => !bot.here)
+          .map(
+            (bot) =>
+              [
+                bot.id,
+                { seed: bot.seed, finish: bot.finish, name: bot.name },
+              ] as const,
+          ),
+        ...botsHere.map(
+          (bot) =>
+            [
+              bot.id,
+              { seed: bot.seed, finish: bot.finish, name: bot.name },
+            ] as const,
+        ),
+      ]),
+    [everyBot, botsHere],
   );
   const currentSpeaker = speakers.get(agentId) ?? NO_SPEAKER;
   const working = Boolean(conversation?.work?.length);
@@ -1046,8 +1078,9 @@ function PlainConversation({
     [agentId],
   );
   const botName = useCallback(
-    (id: string) => botList?.find((bot) => bot.id === id)?.name,
-    [botList],
+    (id: string) =>
+      botList?.find((bot) => bot.id === id)?.name ?? everyBot.get(id)?.name,
+    [botList, everyBot],
   );
   // The turns the server refused, put back with why (../src/refused-turns.ts), read again as the messages are.
   const refusedTurns = useLoad(
@@ -1075,6 +1108,8 @@ function PlainConversation({
    * tagging, who drives. With the new design off, nothing: `mainChat.on` is false and every part below is today's.
    */
   const redesign = useRedesign(Boolean(session));
+  // The Bots @ offers: every picker's (../src/use-pickable-bots.ts), in the person's own order, none hidden.
+  const pickable = usePickableBots(bots.data, redesign, Boolean(session));
   // A task's own conversation, by the Tasks list the phone holds (never read just for this).
   const aTasksOwn = Boolean(
     queryClient
@@ -1094,6 +1129,7 @@ function PlainConversation({
     channelId: channelId ?? "",
     conversation,
     bots: bots.data,
+    pickable,
     messages: refusedIn.messages,
     waiting: waitingHere.length > 0 ? { kind: "approval" } : { kind: "none" },
     onReview: () =>
@@ -1161,13 +1197,14 @@ function PlainConversation({
       delivered && {
         id: delivered.id,
         role: "person",
-        personId: null,
+        // The person's own, so a group draws it as theirs: a line with no sender is a deleted account's.
+        personId: person ?? null,
         botId: null,
         text: delivered.text,
         status: "completed",
         createdAt: null,
       },
-    [delivered],
+    [delivered, person],
   );
   const mineItems = useMemo(
     () =>
@@ -2362,25 +2399,23 @@ function WithRefusal({ id, children }: { id: string; children: ReactNode }) {
   );
 }
 
-/** Whose a deleted account's message was: it stays, with no sender (`DELETED_USER`, app/src/lib/people/deleted-user.ts). */
-const DELETED_USER = "Deleted user";
-/** A deleted account's id: a pseudonym the server leaves in its place (`isDeletedUser`). */
-const PSEUDONYM_PREFIX = "deleted-user:";
-
 /**
  * A person's message in a group: their own on the right, anybody else's on the left under their name, as the web app's
- * group conversation names them. Somebody taken out of the group is no longer the reader's to see.
+ * group conversation names them: in it or not (those who left are named by the pages), "Deleted user" for a line whose
+ * sender deleted their account (it has no sender), in the words both apps read (shared/conversation-names.ts).
  */
 function PersonHere({ message }: { message: ConversationMessage }) {
   const cards = useContext(AppCardsContext);
   const id = message.personId;
-  if (!id || id === cards?.me)
+  if (id && id === cards?.me)
     return <Message from="person" text={message.text} />;
-  const sender = id.startsWith(PSEUDONYM_PREFIX)
-    ? DELETED_USER
-    : cards?.people?.get(id) || "Someone who left";
+  const sender = senderSaid(id, {
+    me: cards?.me,
+    people: cards?.people ?? NO_PEOPLE,
+  });
   return <Message from="person" text={message.text} sender={sender} />;
 }
+const NO_PEOPLE: ReadonlyMap<string, string> = new Map();
 
 /**
  * A Team Bot's ask in a group: only the person whose account it asked for answers it; everyone else sees the ask, as on

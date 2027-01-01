@@ -138,6 +138,10 @@
   flex: 1;
   min-width: 0;
 }
+/*
+ * The title keeps the design's 1.5 on a phone too (`.wRow b`: line-height 1.5, never the row's
+ * 1.42): 15px on 1.5, 2px, then the 13px line on 1.4, padded 11, is the phone's 64.7 two-line row.
+ */
 :root[data-redesign] .bot-settings-text b {
   display: block;
   font-weight: 510;
@@ -504,6 +508,55 @@
 :root[data-redesign] .bot-settings-form [aria-invalid="true"] {
   border-color: var(--alert);
 }
+
+/*
+ * ---------- What today's Bot page has and the design doesn't draw (setup-pages.tsx) ----------
+ * In the design's own patterns: whose the Bot is, a second line under what it does; a change that
+ * can't be undone, a row with its title in the alert colour (`.wRow[data-do^="ws:deleteSkill"]`)
+ * opening a question page (`editor(..., 'Delete', true)`: its words as the page's first copy, 3px
+ * above and below, then Cancel and the change, 8px apart at the end, 14px under it; each 13px at 510,
+ * padded 7px 11px, 44px to touch; the change #ab362b with white words, padded 15px across).
+ */
+:root[data-redesign] .bot-settings-intro p.bot-settings-whose {
+  margin-top: 2px;
+}
+:root[data-redesign] .bot-settings-section > [data-bot-allowed-models] {
+  margin-inline: 10px;
+  padding-block: 6px;
+}
+:root[data-redesign] .bot-settings-row[data-tone="danger"] {
+  color: var(--destructive);
+}
+:root[data-redesign] .bot-settings-notice {
+  padding-block: 4px 8px;
+  font-size: 13px;
+  line-height: 1.5;
+}
+:root[data-redesign] .bot-settings-notice:empty {
+  display: none;
+}
+:root[data-redesign] .bot-settings-note {
+  margin: -4px 0 6px;
+  font-size: 12px;
+  line-height: 1.5;
+}
+:root[data-redesign] .bot-settings-note > button {
+  font-size: 12px;
+}
+:root[data-redesign] .bot-settings-confirm {
+  outline: 0;
+}
+:root[data-redesign] .bot-settings-confirm > .bot-settings-copy:first-child {
+  padding-block: 3px;
+}
+:root[data-redesign] .bot-settings-confirm .bot-settings-list {
+  margin: 0 10px 14px;
+  padding-left: 20px;
+  list-style: disc;
+  font-size: 13.5px;
+  line-height: 1.55;
+  color: var(--foreground);
+}
 :root[data-redesign] .bot-settings-actions {
   display: flex;
   flex-wrap: wrap;
@@ -511,6 +564,31 @@
   justify-content: flex-end;
   gap: 8px;
   margin-top: 14px;
+}
+:root[data-redesign] .bot-settings-confirm .bot-settings-actions {
+  max-width: 510px;
+  margin: 14px 10px 0;
+}
+:root[data-redesign] .bot-settings-act {
+  min-width: 44px;
+  min-height: 44px;
+  padding: 7px 11px;
+  border: 1px solid var(--border);
+  font-size: 13px;
+  font-weight: 510;
+  color: var(--muted-foreground);
+}
+:root[data-redesign] .bot-settings-act[data-danger] {
+  padding-inline: 15px;
+  border: 0;
+  background: #ab362b;
+  color: white;
+}
+:root[data-redesign] .bot-settings-act[data-danger]:hover {
+  opacity: 0.86;
+}
+:root[data-redesign] .side-panel[data-phone] .bot-settings-act {
+  font-size: 14px;
 }
 
 /* ---------- Phone (the panel's own phone layout, `data-phone`) ---------- */
@@ -520,10 +598,6 @@
   :is(.bot-settings-row, .bot-settings-section [data-slot="item-title"]) {
   font-size: 15px;
 }
-/* A title with a line under it, on a phone: the row's own 1.42 (#work .wRow, 64.7 tall in botscope). */
-:root[data-redesign] .side-panel[data-phone] .bot-settings-text b {
-  line-height: 1.42;
-}
 :root[data-redesign]
   .side-panel[data-phone]
   :is(
@@ -532,8 +606,143 @@
   ) {
   font-size: 13px;
 }
+/* The design's phone rows set the line under a title at 13px on 1.4 (`#chatApp .wRow em`). */
+:root[data-redesign] .side-panel[data-phone] .bot-settings-text em {
+  line-height: 1.4;
+}
 :root[data-redesign]
   .side-panel[data-phone]
   :is(.bot-settings-copy, .bot-settings-intro p) {
   font-size: 15px;
+}
+
+/*
+ * ---------- Computer settings (computer-settings.tsx) ----------
+ * The design's `.pcSettings`: the title 15px beside Back on a computer's screen, the words under Open
+ * computer 13px and muted, a section's label 12px at 530, 16px above and 4px below, and a question
+ * asked in the page (`.pcConfirmInline`): padded 14px on the inset fill, its words 13px and muted,
+ * 14px above its buttons, 6px between them.
+ */
+:root[data-redesign]
+  .side-panel:not([data-phone]):has(.bot-settings[data-page="computer"])
+  .side-panel-title {
+  font-size: 15px;
+}
+:root[data-redesign] .bot-settings[data-page="computer"] > .bot-settings-copy {
+  margin-block: 5px 0;
+  font-size: 13px;
+  line-height: 1.5;
+}
+:root[data-redesign]
+  .bot-settings[data-page="computer"]
+  > .bot-settings-subhead {
+  margin: 16px 10px 4px;
+  font-size: 12px;
+}
+:root[data-redesign]
+  .bot-settings[data-page="computer"]
+  > .bot-settings-subhead
+  + .bot-settings-copy {
+  margin: 8px 10px 14px;
+  padding-block: 12px;
+  font-size: 13.5px;
+  line-height: 1.65;
+}
+:root[data-redesign] .bot-settings[data-page="computer"] > .bot-settings-group {
+  margin-top: 14px;
+  padding-top: 10px;
+}
+:root[data-redesign] .computer-settings-confirm {
+  min-width: 0;
+  margin: 0;
+  padding: 14px;
+  border: 0;
+  border-radius: var(--radius-md);
+  background: color-mix(in srgb, var(--foreground) 3.2%, var(--background));
+  font-size: 14px;
+  line-height: 1.42;
+}
+:root[data-redesign].dark .computer-settings-confirm {
+  background: color-mix(in srgb, white 4.4%, var(--background));
+}
+:root[data-redesign] .computer-settings-confirm > b {
+  display: block;
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+:root[data-redesign] .computer-settings-confirm:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: -2px;
+}
+:root[data-redesign] .computer-settings-said,
+:root[data-redesign] .computer-settings-refused {
+  margin: 5px 0 0;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--muted-foreground);
+}
+:root[data-redesign] .computer-settings-refused {
+  color: var(--destructive);
+}
+:root[data-redesign] .computer-settings-confirm > div {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-top: 14px;
+}
+/*
+ * The design's hint line (`.pcSettings>p`): 13px, muted, on 1.5, 5px under what it is about. A
+ * warning (the desktop app offline, a request still waiting) in the warning ink.
+ */
+:root[data-redesign] .bot-settings-hint {
+  margin: 5px 0 0;
+  padding-inline: 10px;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--muted-foreground);
+  overflow-wrap: anywhere;
+}
+:root[data-redesign] .bot-settings-hint[data-tone="warning"] {
+  color: color-mix(in srgb, var(--warning) 72%, var(--foreground));
+}
+:root[data-redesign] .bot-settings-hint + .bot-settings-row {
+  margin-top: 4px;
+}
+/* The notice that an unused computer will lose its files: the design's inset card, not a bordered alert. */
+:root[data-redesign] .bot-settings .computer-settings-notice {
+  margin: 10px 0 4px;
+  padding: 14px;
+  border: 0;
+  border-radius: var(--radius-md);
+  background: color-mix(in srgb, var(--foreground) 3.2%, var(--background));
+  font-size: 13px;
+}
+:root[data-redesign].dark .bot-settings .computer-settings-notice {
+  background: color-mix(in srgb, white 4.4%, var(--background));
+}
+/* As the design's question card: what it says in the ink at 530, then the rest muted. */
+:root[data-redesign]
+  .bot-settings
+  .computer-settings-notice
+  [data-slot="alert-title"] {
+  font-weight: 530;
+  color: var(--foreground);
+}
+:root[data-redesign]
+  .bot-settings
+  .computer-settings-notice
+  [data-slot="alert-description"] {
+  margin-top: 5px;
+  color: var(--muted-foreground);
+}
+:root[data-redesign]
+  .bot-settings[data-page="computer"]
+  > .computer-settings-notice
+  + .bot-settings-copy {
+  margin-top: 12px;
+}
+:root[data-redesign] .computer-settings-restore {
+  margin: 0 10px 6px;
+  font-size: 13px;
 }

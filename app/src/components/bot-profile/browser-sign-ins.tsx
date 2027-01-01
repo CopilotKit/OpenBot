@@ -27,7 +27,7 @@ import { FailureNotice } from "@/lib/load-failure";
 import { queryClient } from "@/query-client";
 
 /** A site's host, as a person reads it: `admin.example.com` for `https://admin.example.com`. */
-function hostOf(site: string): string {
+export function hostOf(site: string): string {
   try {
     return new URL(site).host || site;
   } catch {
@@ -39,7 +39,7 @@ function hostOf(site: string): string {
  * The day a site was signed in to, in the person's locale: "Dec 8", with the year when it is not
  * this year, as Memory writes a day. Null for a date that doesn't parse, so the row leaves it out.
  */
-function dayOf(iso: string, now: Date = new Date()): string | null {
+export function dayOf(iso: string, now: Date = new Date()): string | null {
   const when = new Date(iso);
   if (Number.isNaN(when.getTime())) return null;
   return formatDate(when, {

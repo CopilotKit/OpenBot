@@ -153,6 +153,8 @@ export type BotsListProps = {
   header?: ReactNode;
   /** Instead of the rows, when there are none. */
   empty?: ReactNode;
+  /** Under the rows: the Bots the person hid, folded away. */
+  footer?: ReactNode;
 };
 
 export function BotsList(props: BotsListProps) {
@@ -541,6 +543,9 @@ export function BotsList(props: BotsListProps) {
             ))}
             {sortable ? <InsertionLine d={d} color={carry} /> : null}
           </View>
+          {props.footer ? (
+            <View style={{ marginHorizontal: GUTTER }}>{props.footer}</View>
+          ) : null}
         </Animated.ScrollView>
       </GestureDetector>
     </View>

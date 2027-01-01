@@ -12,8 +12,10 @@ import {
 } from "@/lib/api/generated/boundaries/boundaries";
 import {
   clearComputerBrowser,
+  pauseComputer,
   resetComputer,
   restoreComputer,
+  resumeComputer,
   stopComputer,
   updateComputer,
 } from "@/lib/api/generated/computers/computers";
@@ -34,6 +36,7 @@ import {
   type ComputerProfile,
   type ComputerRestoreRun,
   type ComputerSnapshots,
+  type ComputerStatus,
   computerKeys,
 } from "./queries";
 
@@ -290,6 +293,43 @@ export function restoreSettled(queryClient: QueryClient, botId: string) {
     queryClient.invalidateQueries({ queryKey: computerKeys.status(botId) }),
     queryClient.invalidateQueries({ queryKey: computerKeys.fleet() }),
   ]);
+}
+
+/**
+ * Pause or resume this Bot's use of the person's own computer (`pauseComputer`, `resumeComputer`):
+ * Computer settings' Pause computer and, while it is paused, Resume computer. Paused, its browser
+ * closes and nothing starts, wakes or acts on it for this Bot and person; resuming never starts it.
+ * The server answers with the computer's status, paused or not, which the status read takes at once.
+ * A refusal (others share the computer, or it is in use) is thrown with the server's own sentence,
+ * which the page says.
+ */
+export function pauseComputerMutationOptions(
+  queryClient: QueryClient,
+  pause: boolean,
+) {
+  return mutationOptions({
+    mutationKey: [...computerKeys.all, pause ? "pause" : "resume"] as const,
+    mutationFn: (botId: string) =>
+      (pause ? pauseComputer : resumeComputer)(
+        organizationId(),
+        botId,
+        { "Idempotency-Key": idempotencyKey() },
+        {
+          fallback: pause
+            ? "The computer could not be paused."
+            : "The computer could not be resumed.",
+        },
+      ),
+    onSuccess: (answer, botId) => {
+      queryClient.setQueryData<ComputerStatus>(
+        computerKeys.status(botId),
+        answer,
+      );
+      return queryClient.invalidateQueries({
+        queryKey: computerKeys.status(botId),
+      });
+    },
+  });
 }
 
 /**

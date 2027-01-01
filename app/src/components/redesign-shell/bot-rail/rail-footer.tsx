@@ -3,12 +3,9 @@ import { Link, useRouterState } from "@tanstack/react-router";
 import { useState } from "react";
 import { AccountRow } from "@/components/app-sidebar/account-label";
 import { useSignOut } from "@/components/app-sidebar/use-sign-out";
-import {
-  IconCreditCard,
-  IconLogout,
-  IconSettings,
-  IconShieldLock,
-} from "@/components/icons";
+import { IconLogout, IconSettings, IconShieldLock } from "@/components/icons";
+import { OpenBotLogo } from "@/components/edition/openbot-logo";
+import { openTeamFeatures } from "@/components/edition/team-features-dialog";
 import { openNewOrganization } from "@/components/organizations/new-organization-dialog";
 import {
   OrganizationMenuItems,
@@ -25,10 +22,12 @@ import {
 import { currentUserQueryOptions } from "@/lib/auth/queries";
 import { useSignOutOffered } from "@/lib/auth/sign-out-offered";
 import { formatHotkey } from "@/lib/hotkeys/hotkeys";
+import { useNavigationItems } from "@/lib/navigation";
 import {
   useOrganizationChoices,
   useWaitingInvitationCount,
 } from "@/lib/organizations/queries";
+import { BillingEntry, BillingHint } from "../settings-openers";
 import { RailHint } from "./rail-hint";
 
 /**
@@ -43,16 +42,12 @@ export function RailFooter() {
   const settingsKeys = formatHotkey({ key: ",", mod: true }).join("");
   return (
     <div className="rail-bottom">
-      <RailHint label="Usage">
-        <Link
-          aria-current={pathname === "/settings/usage" ? "page" : undefined}
-          aria-label="Usage"
-          className="rail-usage"
-          to="/settings/usage"
-        >
-          <IconCreditCard aria-hidden="true" />
-          <span className="rail-label">Usage</span>
-        </Link>
+      {/*
+       * The plan entry opens Settings at Billing, as the design's does (data-do="billing"); on the
+       * free runs its hover card says how many are used.
+       */}
+      <RailHint label={<BillingHint />}>
+        <BillingEntry className="rail-usage" labelClassName="rail-label" />
       </RailHint>
       <RailHint label={`Global settings  ${settingsKeys}`}>
         <Link
@@ -88,6 +83,9 @@ function RailAccount() {
   const signOut = useSignOut();
   const signOutOffered = useSignOutOffered();
   const [open, setOpen] = useState(false);
+  const business = useNavigationItems().find(
+    (item) => item.id === "team-features",
+  );
   const organization = choices?.organizations.find(
     (one) => one.id === choices.currentId,
   );
@@ -134,6 +132,16 @@ function RailAccount() {
           <IconShieldLock />
           Account access
         </DropdownMenuItem>
+        {/*
+         * OpenBot for Business, where today's account menu offers it: the personal edition and OpenBot
+         * Cloud (`navigationFor`). In the new design it is here, not on Home.
+         */}
+        {business ? (
+          <DropdownMenuItem onClick={() => openTeamFeatures("account_menu")}>
+            <OpenBotLogo />
+            {business.label}
+          </DropdownMenuItem>
+        ) : null}
         <DropdownMenuItem render={<Link to="/settings" />}>
           <IconSettings />
           Settings

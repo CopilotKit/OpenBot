@@ -122,7 +122,10 @@ mock.module("expo-router", () => ({
   router: { push: (href: string) => pushed.push(href) },
   useFocusEffect: () => {},
 }));
-mock.module("react-native", () => ({ View: children }));
+mock.module("react-native", () => ({
+  View: children,
+  Linking: { openURL: async () => {} },
+}));
 mock.module("@expo/ui/community/segmented-control", () => ({
   default: (props: Choices) => {
     useEffect(() => {
@@ -156,6 +159,8 @@ mock.module("../../src/account/account-list", () => ({
   AccountHeading: nothing,
   AccountPerson: nothing,
   AccountRow: listed,
+  AccountPill: nothing,
+  AccountCount: nothing,
 }));
 
 const { createRoot } = await import("react-dom/client");

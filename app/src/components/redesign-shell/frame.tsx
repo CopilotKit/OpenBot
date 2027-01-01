@@ -28,8 +28,10 @@ import {
   SwipeRow,
 } from "@/components/redesign-phone";
 import { KeptStateProvider } from "@/lib/kept-state";
+import { useFollowTheKeyboard } from "@/lib/visible-screen";
 import { BotRail } from "./bot-rail/bot-rail";
 import { RailsToggle, useShellHotkeys } from "./rails-toggle";
+import { HiddenRailOpeners } from "./settings-openers";
 import { LIST_ID, RAILS_ID, ShellProvider, useShell } from "./shell-state";
 import { useOpenPhoneList } from "./side-panel/phone-list";
 import {
@@ -39,6 +41,7 @@ import {
 } from "./side-panel/side-panel";
 import type { RowPreview, WrapRow } from "./subthread-list/row";
 import { SubthreadList } from "./subthread-list/subthread-list";
+import { UndoProvider } from "./subthread-list/undo-toast";
 
 /**
  * THE NEW DESIGN'S FRAME, drawn only where the server offers the new design (`useRedesign`): the Bot
@@ -58,13 +61,22 @@ export function RedesignFrame({
       delete root.dataset.redesign;
     };
   }, []);
+  /*
+   * The phone's keyboard, followed as every other frame one screen tall follows it
+   * (lib/visible-screen.ts): the phone shell, its sheets and the dock read `data-keyboard-open` and
+   * `--visible-height`, which only this sets.
+   */
+  useFollowTheKeyboard();
   // Duplicate Bot, in Bot settings' Setup, opens New Bot as the copy.
   return (
     <KeptStateProvider>
       <DuplicateBotProvider open={openDuplicateInMaker}>
         <ShellProvider>
           <SidePanelProvider>
-            <Shell list={list} />
+            {/* One Undo for the list and a conversation's own options. */}
+            <UndoProvider>
+              <Shell list={list} />
+            </UndoProvider>
           </SidePanelProvider>
         </ShellProvider>
       </DuplicateBotProvider>
@@ -198,7 +210,9 @@ function Shell({ list }: { list?: ReactNode }) {
         />
       ) : null}
       <div className="shell-main" inert={overlay}>
-        <RailsToggle />
+        {/* The page's head draws it in its own row where it has one (`SidebarToggle`). */}
+        {shell.toggleInHead ? null : <RailsToggle />}
+        <HiddenRailOpeners />
         <SupportSessionBanner />
         <BillingBanner />
         <ConnectionBanner />

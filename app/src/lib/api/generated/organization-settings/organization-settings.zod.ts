@@ -152,6 +152,12 @@ export const GetDeploymentResponse = zod
       .describe(
         "Whether updateSkill is served, which changes only the fields it is sent and a skill's tools one at a time, so an app sends just what the person changed. Absent from a server older than it, which answers 405 to it: an app there saves the whole skill with replaceSkill, as before.",
       ),
+    skillsReachEveryBot: zod
+      .boolean()
+      .optional()
+      .describe(
+        "Whether a person's own skills reach the Bots they own by themselves, Bots and skills made later included. Each such skill is granted once to each such Bot that nobody else can use (not shared and not published); on a Bot other people use it is on for them only once somebody switches it on (replaceBotGrant), and a Bot that starts being shared loses the skills it was given this way. A skill switched off for a Bot (deleteBotGrant) stays off, in the owner's own conversations with that Bot too, and is never given back by itself. What each skill was on each Bot before the server took this on is kept. Organization skills and a Bot's own skills are given as before. Absent from a server older than it, where a person's skill is on only for the Bots they switch it on for.",
+      ),
     partialAppChanges: zod
       .boolean()
       .optional()
@@ -356,6 +362,12 @@ export const GetDeploymentResponse = zod
       .optional()
       .describe(
         "Whether shared conversations are offered to the caller: several people and one or more Bots that work for the conversation. It is answered for the signed-in caller, so two people in one organization may read different values: the server offers it to the people its configuration names, in an organization whose administrators haven't switched it off (getSharedConversationsSetting). Read without signing in, it is absent. Absent or false, an app shows nothing of shared conversations, the operations that serve only them answer 403 with the code SHARED_CONVERSATIONS_OFF, and the events socket sends this person none of their frames. Read it again after signing in as someone else.",
+      ),
+    sharedConversationsStart: zod
+      .boolean()
+      .optional()
+      .describe(
+        "Whether the caller can start a shared conversation or add somebody to one: sharedConversations is true and somebody else is a member of the organization. Read without signing in, it is absent. Absent or false, an app offers no way to start one and no way to add people, and keeps showing the shared conversations the caller is already in. It turns true once a second person joins the organization.",
       ),
     botAdmin: zod
       .boolean()

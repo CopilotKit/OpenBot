@@ -52,6 +52,10 @@ export const READ_AND_SUGGEST =
  * A row that opens a screen of its own: its glyph, what it is, its current answer under it, and a
  * chevron. The whole row is the link. `slot` names it for tests and the screen guide.
  */
+/** A row's icon in the middle of its title and description, not at the title's line. */
+const MIDDLE_MEDIA =
+  "group-has-data-[slot=item-description]/item:self-center group-has-data-[slot=item-description]/item:translate-y-0";
+
 export function NavRow({
   icon: Icon,
   title,
@@ -72,8 +76,10 @@ export function NavRow({
       render={<Link params={link.params as never} to={link.to as never} />}
       size="sm"
     >
+      {/* The icon and the chevron sit level with the middle of the title and its line, as the
+          design's check-settings rows do. */}
       {Icon ? (
-        <ItemMedia>
+        <ItemMedia className={MIDDLE_MEDIA}>
           <Icon className="size-4 text-muted-foreground" />
         </ItemMedia>
       ) : null}
@@ -81,7 +87,7 @@ export function NavRow({
         <ItemTitle>{title}</ItemTitle>
         {description ? <ItemDescription>{description}</ItemDescription> : null}
       </ItemContent>
-      <ItemActions>
+      <ItemActions className="self-center">
         <IconChevronRight className="size-4 shrink-0 text-muted-foreground" />
       </ItemActions>
     </Item>

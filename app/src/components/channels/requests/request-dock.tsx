@@ -1,4 +1,5 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
+import { useNavigate } from "@tanstack/react-router";
 import { segmentsToPlainText } from "prompt-area/helpers";
 import {
   type KeyboardEvent,
@@ -46,6 +47,7 @@ import {
   dockReducer,
   EMPTY_DOCK,
 } from "@/lib/requests/dock-order";
+import { useLiveCard } from "@/lib/requests/live-cards";
 import {
   answerRequestMutationOptions,
   bringBackRequestMutationOptions,
@@ -87,10 +89,16 @@ function replyText(draftKey: string): string {
 
 export type RequestDockOptions = {
   conversationId: string;
-  /** The Bot whose conversation this is: its requests are the ones shown. */
-  botId: string;
+  /**
+   * The Bot whose conversation this is: its requests are the ones shown. Null in a conversation with
+   * several Bots (a group, a shared conversation): every Bot's request in it, each in its asker's
+   * colour, and only the person's own (the server lists a shared conversation's to its asker alone).
+   */
+  botId: string | null;
   /** Who asks, said above a request with no work of its own. */
   botName: string;
+  /** With several Bots, each one's name, so a request says which of them asks. */
+  nameOf?: (botId: string) => string | undefined;
   /** A Bot's avatar seed, which picks its finish until it has one of its own; else its id. */
   seedOf?: (botId: string) => string | undefined;
   /** The finish somebody chose for a Bot, which wins over its seed's; null or absent: none chosen. */
@@ -162,12 +170,17 @@ type Orphan = {
  * draft, by the request and its version, and never sent anywhere else.
  */
 export function useRequestDock(options: RequestDockOptions): RequestDock {
-  const { conversationId, botId } = options;
+  const { conversationId } = options;
+  // Where a reply's draft is kept and the colour falls back to: the conversation, with several Bots.
+  const botId = options.botId ?? conversationId;
   const redesign = useRedesign();
   const served = useRequestsServed();
   const on = redesign && served;
   const open = useQuery({
-    ...openRequestsQueryOptions(botId, options.allWork ? null : conversationId),
+    ...openRequestsQueryOptions(
+      options.botId,
+      options.allWork ? null : conversationId,
+    ),
     enabled: on,
   });
   const requests = useMemo(() => open.data ?? [], [open.data]);
@@ -333,6 +346,31 @@ export function useRequestDock(options: RequestDockOptions): RequestDock {
 
   const selected = state.selectedId ? byId.get(state.selectedId) : undefined;
   const replying = state.replyId ? byId.get(state.replyId) : undefined;
+  // A card drawn on this screen that the reply answers, in the person's own words (`live-cards.ts`).
+  const replyCard = useLiveCard(
+    replying && replying.answeredIn !== "here" ? replying.toolCallId : null,
+  );
+  const navigate = useNavigate();
+  /*
+   * Where a request answered in its conversation is answered: its card, landed on in this
+   * conversation, or its conversation opened first and landed on there (`showInChat` holds the place
+   * until that conversation is drawn). Never a press that does nothing.
+   */
+  const showInConversation =
+    options.onShowInConversation ??
+    ((request: BotRequest) => {
+      const where = request.conversationId ?? conversationId;
+      showInChat(where, {
+        messageId: null,
+        ...(request.toolCallId ? { toolCallId: request.toolCallId } : {}),
+        ...(request.approval ? { approvalId: request.approval.id } : {}),
+      });
+      if (where !== conversationId)
+        void navigate({
+          to: "/channel/$channelId",
+          params: { channelId: where },
+        });
+    });
 
   const openReply = (request: BotRequest) => {
     setOrphan(null);
@@ -360,7 +398,7 @@ export function useRequestDock(options: RequestDockOptions): RequestDock {
         ? {
             draftKey: replyDraftKey(botId, replying.id, replying.version),
             placeholder:
-              replying.kind === "question"
+              replying.kind === "question" || replyCard
                 ? "Write your answer"
                 : "Write a reply",
             label: `Reply to ${replying.subject}`,
@@ -369,7 +407,12 @@ export function useRequestDock(options: RequestDockOptions): RequestDock {
             send: async (text: string) => {
               sentRef.current = replying.id;
               try {
-                if (replying.kind === "question")
+                if (replying.answeredIn !== "here") {
+                  // A card drawn here takes the words as its own answer, the card's way.
+                  if (replyCard?.takesWords) replyCard.submit({ words: text });
+                  // A Bot that paused its own run: the conversation's next message is its answer.
+                  else await options.onReplyMessage(replying, text);
+                } else if (replying.kind === "question")
                   // A question's own answer, by its id: the person's words.
                   await answer.mutateAsync({
                     request: replying,
@@ -424,7 +467,9 @@ export function useRequestDock(options: RequestDockOptions): RequestDock {
       ? countWords(activeCount)
       : countWords(paging?.total ?? state.order.length);
   const sourceOf = (request: BotRequest) =>
-    request.job?.title ?? options.botName;
+    request.job?.title ??
+    options.nameOf?.(request.askingBotId ?? request.botId) ??
+    options.botName;
   const subjects = state.order.map((id) => byId.get(id)?.subject);
   const rowTitle = (request: BotRequest) =>
     subjects.filter((one) => one === request.subject).length > 1 &&
@@ -776,17 +821,11 @@ export function useRequestDock(options: RequestDockOptions): RequestDock {
           ) : selected ? (
             <RequestCard
               key={`${selected.id}@${selected.version}`}
-              onReply={() => openReply(selected)}
-              onShowInConversation={
-                options.onShowInConversation ??
-                ((request) =>
-                  showInChat(request.conversationId ?? conversationId, {
-                    messageId: null,
-                    ...(request.approval
-                      ? { approvalId: request.approval.id }
-                      : {}),
-                  }))
+              inThisConversation={
+                (selected.conversationId ?? conversationId) === conversationId
               }
+              onReply={() => openReply(selected)}
+              onShowInConversation={showInConversation}
               finish={finishOf(selected)}
               replyBegun={draftBegun(selected)}
               request={selected}

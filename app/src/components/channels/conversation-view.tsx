@@ -39,6 +39,7 @@ import {
   showingQueue,
 } from "@/components/channels/composer/queue-store";
 import { ComposerColumn } from "@/components/channels/conversation-columns";
+import type { ComposerCall } from "@/components/channels/voice-call-slot";
 import {
   NotifyPrompt,
   notifyPromptAnswered,
@@ -358,7 +359,7 @@ export function ConversationView({
    * Send now's stop: the turn makes way for a queued message, so it is not said to have stopped.
    */
   onStop?: (stop?: { forNext?: boolean }) => void;
-  voiceCall?: { active: boolean; supported: boolean; onStart(): void };
+  voiceCall?: ComposerCall;
   /** The composer's model picker. See `Composer`. */
   modelPicker?: ReactNode;
   /** Which conversation's unsent message the composer keeps. See `Composer`. */

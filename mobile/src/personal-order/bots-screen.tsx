@@ -13,12 +13,15 @@ import { IconFolderPlus, IconPlus, IconRobot } from "../icons";
 import { openConversationWith } from "../open-conversation";
 import { queries } from "../queries";
 import type { RedesignOffer } from "../redesign";
+import { openBotSubthreads } from "../subthreads/use-scope";
+import { useListedBots } from "../use-listed-bots";
 import { useLoad } from "../use-load";
 import { usePull } from "../use-pull";
 import type { RowBot } from "./bot-row";
 import { BotsList } from "./bots-list";
 import type { GroupChoice } from "./group-heading";
 import { GroupSheet, type GroupSheetFor } from "./group-sheet";
+import { HiddenBots, useHiddenBots } from "./hidden-bots";
 import { orderQueries } from "./queries";
 import {
   arranged,
@@ -52,8 +55,12 @@ export function RedesignedBots({ offer }: { offer: RedesignOffer }) {
   const bots = useLoad(queries.bots(), signedIn);
   const own = useLoad(orderQueries.botOrder(), signedIn && offer.personalOrder);
   const open = useLoad(orderQueries.openRequests(), signedIn && offer.requests);
+  // The Bots the person hid, folded away at the foot of the list, each with Show.
+  const hidden = useHiddenBots(signedIn, offer.on);
+  const [showError, setShowError] = useState<string | null>(null);
   const pull = usePull(
     bots.refresh,
+    hidden.refresh,
     ...(offer.personalOrder ? [own.refresh] : []),
     ...(offer.requests ? [open.refresh] : []),
   );
@@ -61,10 +68,9 @@ export function RedesignedBots({ offer }: { offer: RedesignOffer }) {
   const [sheet, setSheet] = useState<GroupSheetFor | null>(null);
   const [chatError, setChatError] = useState<string | null>(null);
 
-  const listed = useMemo(
-    () => (bots.data ?? []).filter((bot) => !bot.hidden),
-    [bots.data],
-  );
+  // The person's Bots less any they hid and the coordinator's (../coordinator.ts), which is Checks across Bots now.
+  const shown = useListedBots(bots.data, offer.on, signedIn);
+  const listed = useMemo(() => shown ?? [], [shown]);
   const byId = useMemo(
     () =>
       new Map<string, RowBot & { assignedToMe: boolean }>(
@@ -105,10 +111,10 @@ export function RedesignedBots({ offer }: { offer: RedesignOffer }) {
   );
   const actions = useOrderActions(nameOf);
 
-  // The design's row: tapping a Bot opens its chat; the button at its end opens its subthreads ("Subthreads for {Bot}").
-  // The Bot's own page stays one tap away, from its name at the top of that chat.
+  // The design's row: tapping a Bot opens its chat; the button at its end opens the Subthreads tab showing that Bot,
+  // its title set to the Bot as if chosen there. The Bot's own page stays one tap away, from its name in that chat.
   const subthreadsOf = (botId: string) =>
-    router.push({ pathname: "/bot-subthreads", params: { botId } });
+    openBotSubthreads(botId, (href) => router.navigate(href));
   // The Bot's chat: its main chat where the server keeps one, else the chat the person already has with it.
   const chat = async (botId: string) => {
     setChatError(null);
@@ -215,7 +221,9 @@ export function RedesignedBots({ offer }: { offer: RedesignOffer }) {
   const units = topUnits(order);
   const unitIndex = (groupId: string) =>
     units.findIndex((unit) => unit.kind === "group" && unit.id === groupId);
-  const notice = bots.error ?? own.error ?? actions.refusal ?? chatError;
+  const notice =
+    bots.error ?? own.error ?? actions.refusal ?? chatError ?? showError;
+  const hiddenCount = hidden.bots?.length ?? 0;
   // Home, the tab's title, New group where groups can be made, New Bot.
   const header = useTabRoot("(bots)", [
     ...(movable
@@ -291,13 +299,34 @@ export function RedesignedBots({ offer }: { offer: RedesignOffer }) {
           ) : undefined
         }
         empty={
-          bots.data && !searching ? (
-            <EmptyState
-              icon={IconRobot}
-              title="No Bots yet"
-              description="Make your first Bot with the + button."
-            />
+          // Waits for the hidden Bots too, so it never says "No Bots yet" to someone who hid theirs.
+          shown && hidden.bots && !searching ? (
+            hiddenCount ? (
+              <EmptyState
+                icon={IconRobot}
+                title="No Bots on your list"
+                description="The Bots you hid are below."
+              />
+            ) : (
+              <EmptyState
+                icon={IconRobot}
+                title="No Bots yet"
+                description="Make your first Bot with the + button."
+              />
+            )
           ) : undefined
+        }
+        footer={
+          searching ? undefined : (
+            <HiddenBots
+              bots={hidden.bots ?? []}
+              onOpen={(botId) => {
+                setShowError(null);
+                void chat(botId);
+              }}
+              onError={setShowError}
+            />
+          )
         }
       />
       <GroupSheet

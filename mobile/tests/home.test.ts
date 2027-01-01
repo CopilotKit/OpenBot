@@ -3,7 +3,11 @@
  * finish (held to the design's own measured Send on its phone Home), and the field of dots.
  */
 import { expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import type { BotOrder } from "../src/api/generated/model";
 import { botFinish, finishPaint } from "../src/bot-finish";
+import { inPickerOrder, orderBots } from "../src/bot-order";
 import { FINISHES } from "../src/finishes";
 import {
   fieldOpacity,
@@ -15,6 +19,8 @@ import {
   mixSrgb,
   sendPaint,
 } from "../src/home";
+
+const MOBILE = join(import.meta.dir, "..");
 
 /** Bots as listBots gives them, in New chat's order. */
 const BOTS = [
@@ -39,6 +45,93 @@ test("a remembered Bot that is gone or hidden gives way to the first one offered
 test("with no Bot to offer there is no recipient", () => {
   expect(homeRecipient([], "agent_growth")).toBeNull();
   expect(homeRecipient([{ id: "x", hidden: true }], "x")).toBeNull();
+});
+
+/** Pinned-then-newest would put Growth first; the person dragged Operations to the top of their own list. */
+const NEWEST_FIRST = [
+  {
+    id: "agent_growth",
+    name: "Growth Analyst",
+    lastConversationAt: "2026-12-31T12:00:00Z",
+  },
+  {
+    id: "agent_sales",
+    name: "Sales",
+    lastConversationAt: "2026-12-30T12:00:00Z",
+  },
+  {
+    id: "agent_ops",
+    name: "Operations",
+    lastConversationAt: "2026-12-01T12:00:00Z",
+  },
+];
+const OWN_ORDER: BotOrder = {
+  entries: [
+    { kind: "bot", bot: { botId: "agent_ops", pinned: false, placed: true } },
+    { kind: "bot", bot: { botId: "agent_sales", pinned: false, placed: true } },
+  ],
+};
+
+test("a picker offers the Bots in the person's own order, as the Bots tab lists them, and Home sends to its first", () => {
+  const offered = inPickerOrder(NEWEST_FIRST, OWN_ORDER, true);
+  expect(offered.map((bot) => bot.id)).toEqual([
+    "agent_ops",
+    "agent_sales",
+    "agent_growth",
+  ]);
+  expect(homeRecipient(offered, null)?.id).toBe("agent_ops");
+});
+
+test("where this OpenBot keeps no personal order, a picker keeps pinned then latest", () => {
+  expect(
+    inPickerOrder(NEWEST_FIRST, OWN_ORDER, false).map((bot) => bot.id),
+  ).toEqual(orderBots(NEWEST_FIRST).map((bot) => bot.id));
+  expect(inPickerOrder(NEWEST_FIRST, undefined, true)[0]?.id).toBe(
+    "agent_growth",
+  );
+});
+
+/**
+ * Every place the phone offers a choice of Bot. A new picker joins here: it takes its Bots from the one hook, and
+ * neither filters hidden ones nor orders them itself.
+ */
+const PICKERS = [
+  "app/home.tsx",
+  "app/conversation.tsx",
+  "app/new-conversation.tsx",
+  "app/routine-form.tsx",
+  "src/shared-conversation/people-sheet.tsx",
+  // The Subthreads tab's title: "Show subthreads from" (src/subthreads/scope-sheet.tsx draws what it is given).
+  "app/(tabs)/(conversations)/index.tsx",
+];
+
+test.each(PICKERS)(
+  "%s offers Bots through the one picker rule, in the person's own order, none hidden",
+  (path) => {
+    const source = readFileSync(join(MOBILE, path), "utf8");
+    expect(source).toContain("usePickableBots(");
+    expect(source).not.toMatch(/\.filter\(\s*\(bot\)\s*=>\s*!bot\.hidden/);
+    expect(source).not.toMatch(/\b(orderBots|inPersonalOrder)\(/);
+    expect(source).not.toContain("queries.botOrder()");
+  },
+);
+
+test("the main chat's @ offers only the picker's Bots, never the whole list", () => {
+  const hook = readFileSync(
+    join(MOBILE, "src/main-chat/use-main-chat.tsx"),
+    "utf8",
+  );
+  expect(hook).toMatch(/const taggable = \(input\.pickable \?\? \[\]\)/);
+});
+
+test("the order has one reader: every screen reads it through the same query, so the cache holds one shape", () => {
+  const tab = readFileSync(
+    join(MOBILE, "src/personal-order/queries.ts"),
+    "utf8",
+  );
+  expect(tab).toContain("botOrder: () => queries.botOrder()");
+  const hook = readFileSync(join(MOBILE, "src/use-pickable-bots.ts"), "utf8");
+  expect(hook).toContain("queries.botOrder()");
 });
 
 test("a message goes to the Bot's main chat only where the server serves main chats", () => {

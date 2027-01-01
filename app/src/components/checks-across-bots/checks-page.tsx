@@ -1,8 +1,6 @@
 import { useInfiniteQuery, useMutation, useQuery } from "@tanstack/react-query";
-import { useId } from "react";
 import { clockOf } from "@/components/chief-of-staff/morning-brief-row";
 import { clockTime, lookWhen } from "@/components/chief-of-staff/page-frame";
-import { isOpenBotsOwn } from "@/components/chief-of-staff/sees-more";
 import {
   IconAdjustmentsHorizontal,
   IconBell,
@@ -14,7 +12,6 @@ import {
   IconPlug,
   IconRefresh,
   IconSun,
-  IconUserCheck,
 } from "@/components/icons";
 import {
   PageRows,
@@ -27,26 +24,13 @@ import {
   ItemActions,
   ItemContent,
   ItemDescription,
-  ItemMedia,
   ItemTitle,
 } from "@/components/ui/item";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
 import { Separator } from "@/components/ui/separator";
 import { Switch } from "@/components/ui/switch";
-import { agentListQueryOptions } from "@/lib/agents/queries";
 import type { EventWakeUp } from "@/lib/api/generated/model";
+import { pauseChiefOfStaffMutationOptions } from "@/lib/chief-of-staff/mutations";
 import {
-  chooseChiefOfStaffBotMutationOptions,
-  pauseChiefOfStaffMutationOptions,
-} from "@/lib/chief-of-staff/mutations";
-import {
-  canChooseBot,
   canPause,
   chiefOfStaffActivityQueryOptions,
   chiefOfStaffCoverageQueryOptions,
@@ -83,10 +67,16 @@ export function frequencyLine(
 }
 
 /**
- * CHECKS ACROSS BOTS (Settings → Notifications), the cross-Bot coverage's main page: Pause, the
- * schedule (how often, the morning brief, what wakes it), what is checked (the Bots, the connectors,
- * the instructions), recent checks and what was held back, and which Bot does the checks. Every row
- * opens a screen of its own, as the design draws them; Pause saves as it changes.
+ * CHECKS ACROSS BOTS (Settings → Notifications), the cross-Bot coverage's main page, in the design's
+ * order: Pause, the schedule (how often, the morning brief), what is checked (the Bots, the
+ * connections, what matters to you), then recent checks and what was held back. Every row opens a
+ * screen of its own, as the design draws them; Pause saves as it changes. As the design, the title
+ * has no line under it, and the rows are the new design's flat rows (`PageRows` in a `RedesignPage`).
+ *
+ * NO BOT PICKER. The checks are a background service, not a Bot the person picks or talks to: the
+ * page never asks which Bot runs them. The server keeps running them on the Bot it already has,
+ * unseen (today's design still offers the choice, on its own pages). What today's page has and the
+ * design leaves out stays, drawn as the design's rows: Wakes when, and What it has learned.
  *
  * Opening it makes nothing and runs nothing: the coordinator is read only once one is known
  * (`useCoordinator`); before that, the page offers Set up.
@@ -97,7 +87,6 @@ export function ChecksAcrossBotsPage() {
     <PageShell
       backButton={BACK_TO_NOTIFICATIONS}
       className={WHOLE_ROWS}
-      description="Choose when your Bots are checked together and what is included."
       title="Checks across Bots"
     >
       {off ? (
@@ -136,9 +125,6 @@ export function ChecksAcrossBotsPage() {
       <ScheduleSection coordinator={coordinator} off={off} />
       <WhatToCheckSection coordinator={coordinator} />
       <RecentSection coordinator={coordinator} off={off} />
-      {coordinator ? (
-        <WhoChecksSection coordinator={coordinator} off={off} />
-      ) : null}
       <Hint>{READ_AND_SUGGEST}</Hint>
     </PageShell>
   );
@@ -166,7 +152,8 @@ function PauseRow({ coordinator }: { coordinator: Coordinator }) {
           </p>
         ) : null}
       </ItemContent>
-      <ItemActions>
+      {/* Level with the middle of the title and its line, as the design draws it. */}
+      <ItemActions className="self-center">
         <Switch
           aria-label="Pause checks across Bots"
           checked={paused}
@@ -232,6 +219,7 @@ function ScheduleSection({
         {coordinator ? (
           <>
             <Separator />
+            {/* Today's page has it and the design leaves it out, so it stays, drawn as the design's rows. */}
             <NavRow
               description={
                 wakeUps.error
@@ -258,7 +246,7 @@ function ScheduleSection({
   );
 }
 
-/** What to check: the Bots included, the connectors read, and the instructions. */
+/** What to check: the Bots included, the connections read, the instructions, what they learned. */
 function WhatToCheckSection({
   coordinator,
 }: {
@@ -294,7 +282,7 @@ function WhatToCheckSection({
               icon={IconPlug}
               link={{ to: `${CHECKS_PATH}/connections` }}
               slot="connections"
-              title="Connectors"
+              title="Connections"
             />
           </>
         ) : null}
@@ -306,6 +294,22 @@ function WhatToCheckSection({
           slot="instructions"
           title="What matters to you"
         />
+        {coordinator ? (
+          <>
+            <Separator />
+            {/* Today's page has it and the design leaves it out, so it stays, drawn as the design's rows. */}
+            <NavRow
+              description="What these checks learned from what you found useful, and what you didn't."
+              icon={IconBulb}
+              link={{
+                to: "/bots/$agentId/proactivity/learned",
+                params: { agentId: coordinator.botId },
+              }}
+              slot="learned"
+              title="What it has learned"
+            />
+          </>
+        ) : null}
       </PageRows>
     </PageSection>
   );
@@ -365,112 +369,6 @@ function RecentSection({
             />
           </>
         ) : null}
-      </PageRows>
-    </PageSection>
-  );
-}
-
-/** OpenBot's own Bot for the job, as the chooser offers it first. */
-const OPENBOT_OWN = "OpenBot's own";
-const BUILT_IN = "openbot";
-
-/**
- * Who checks: which Bot runs the checks across Bots (OpenBot's own, or one of the person's own Bots,
- * one they connected included; its schedule, Bots, connectors and instructions carry over), and what
- * it has learned, on that Bot's own Proactivity tab.
- */
-function WhoChecksSection({
-  coordinator,
-  off,
-}: {
-  coordinator: Coordinator;
-  off: string | null;
-}) {
-  const id = useId();
-  const bots = useQuery(agentListQueryOptions());
-  const choose = useMutation(chooseChiefOfStaffBotMutationOptions(queryClient));
-  const saved = coordinator.builtIn === false ? coordinator.botId : BUILT_IN;
-  const shown = choose.isPending ? (choose.variables ?? BUILT_IN) : saved;
-  const own = (bots.data ?? []).filter(
-    (bot) =>
-      bot.mine && !bot.systemOwned && !isOpenBotsOwn(coordinator, bot.id),
-  );
-  const items = [
-    { value: BUILT_IN, label: OPENBOT_OWN },
-    ...own.map((bot) => ({ value: bot.id, label: bot.name })),
-    ...(saved !== BUILT_IN && !own.some((bot) => bot.id === saved)
-      ? [{ value: saved, label: coordinator.name || "Your Bot" }]
-      : []),
-  ];
-  return (
-    <PageSection title="Who checks">
-      <PageRows>
-        {canChooseBot(coordinator) ? (
-          <>
-            <Item data-checks-row="which-bot" size="sm">
-              <ItemMedia>
-                <IconUserCheck className="size-4 text-muted-foreground" />
-              </ItemMedia>
-              <ItemContent>
-                <ItemTitle>
-                  <label htmlFor={`${id}-bot`}>Checked by</label>
-                </ItemTitle>
-                <ItemDescription>
-                  Any of your own Bots can run these checks. Its schedule and
-                  instructions carry over.
-                </ItemDescription>
-                {choose.error ? (
-                  <p className="text-destructive text-sm" role="alert">
-                    {failureSaid(choose.error)}
-                  </p>
-                ) : null}
-              </ItemContent>
-              <ItemActions>
-                <Select
-                  disabled={off === "admin" || choose.isPending}
-                  items={items}
-                  onValueChange={(value) => {
-                    if (value === null || value === shown) return;
-                    choose.mutate(value === BUILT_IN ? null : String(value));
-                  }}
-                  value={shown}
-                >
-                  <SelectTrigger
-                    aria-label="Which Bot runs these checks"
-                    className="max-w-44"
-                    data-proactivity-setting="chief-of-staff-bot"
-                    id={`${id}-bot`}
-                    size="sm"
-                  >
-                    <SelectValue className="truncate" />
-                  </SelectTrigger>
-                  <SelectContent
-                    align="end"
-                    alignItemWithTrigger={false}
-                    sticky
-                  >
-                    {items.map((item) => (
-                      <SelectItem key={item.value} value={item.value}>
-                        {item.label}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </ItemActions>
-            </Item>
-            <Separator />
-          </>
-        ) : null}
-        <NavRow
-          description="What it learned from what you found useful, and what you didn't."
-          icon={IconBulb}
-          link={{
-            to: "/bots/$agentId/proactivity",
-            params: { agentId: coordinator.botId },
-          }}
-          slot="learned"
-          title="What it has learned"
-        />
       </PageRows>
     </PageSection>
   );

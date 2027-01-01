@@ -574,22 +574,58 @@ export function sharedConversationsQueryOptions() {
     staleTime: 60_000,
     refetchOnWindowFocus: true,
     enabled: organization !== undefined,
-    queryFn: async ({ signal }): Promise<boolean> =>
-      (
-        await readDeployment({
-          signal,
-          fallback: "Couldn't load what OpenBot offers you.",
-        })
-      ).sharedConversations === true,
+    queryFn: async ({ signal }): Promise<SharedConversationsOffer> => {
+      const deployment = await readDeployment({
+        signal,
+        fallback: "Couldn't load what OpenBot offers you.",
+      });
+      const offered = deployment.sharedConversations === true;
+      return {
+        offered,
+        // An older server doesn't say, and offered them wherever it offered any: as it did then.
+        start:
+          offered && (deployment.sharedConversationsStart ?? true) === true,
+      };
+    },
   });
 }
+
+/** What the server offers this person of shared conversations (getDeployment). */
+export type SharedConversationsOffer = {
+  /** `sharedConversations`: draw the shared conversations they're in. */
+  offered: boolean;
+  /**
+   * `sharedConversationsStart`: they can start one or add somebody. False in an organization of one,
+   * which has nobody to add, until a second person joins.
+   */
+  start: boolean;
+};
 
 /**
  * Whether to draw anything of shared conversations: true only once the server has said it offers
  * them to this person. False while the answer is on its way, and wherever it says no.
  */
 export function useSharedConversations(): boolean {
-  return useQuery(sharedConversationsQueryOptions()).data === true;
+  return (
+    useQuery({
+      ...sharedConversationsQueryOptions(),
+      select: (offer) => offer.offered,
+    }).data === true
+  );
+}
+
+/**
+ * Whether to offer a way to start a shared conversation or add somebody to one (Add people, Add
+ * someone, Start a group): the one gate every such entry asks. False in an organization with nobody
+ * else in it, while the answer is on its way, and wherever shared conversations aren't offered.
+ */
+export function useSharedConversationsStart(): boolean {
+  return (
+    useQuery({
+      ...sharedConversationsQueryOptions(),
+      select: (offer) => offer.start,
+    }).data === true
+  );
 }
 
 /**

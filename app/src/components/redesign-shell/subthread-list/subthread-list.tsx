@@ -29,17 +29,26 @@ import {
   savedDraftKey,
 } from "@/components/channels/composer/saved-draft";
 import { DeleteConversationDialog } from "@/components/channels/delete-conversation-dialog";
+import { MoveConversationDialog } from "@/components/channels/move-conversation-dialog";
+import { DeleteForEveryoneDialog } from "@/components/channels/delete-for-everyone-dialog";
+import { LeaveConversationDialog } from "@/components/channels/leave-conversation-dialog";
 import { RenameConversationDialog } from "@/components/channels/rename-conversation-dialog";
+import { askForOptions } from "@/components/main-chat/conversation-options-request";
+import { useStartSubthread } from "@/components/main-chat/use-start-subthread";
 import { toast } from "@/components/ui/toast";
 import { useFocusBand } from "@/hooks/use-focus-band";
 import { type AgentProfile, agentListQueryOptions } from "@/lib/agents/queries";
+import { mayDeleteConversation } from "@/lib/channels/delete";
 import { opensAsGroup } from "@/lib/channels/kind";
-import { INBOX_WORDS } from "@/lib/inbox/words";
+import { maySubthreadMove } from "@/lib/channels/move";
+import { channelQueryOptions } from "@/lib/channels/queries";
 import {
   setChannelArchivedMutationOptions,
   setChannelPinnedMutationOptions,
 } from "@/lib/channels/mutations";
 import { isUnread, mentionCount } from "@/lib/channels/unread";
+import { useChangesConversationBots } from "@/lib/deployment/queries";
+import { INBOX_WORDS } from "@/lib/inbox/words";
 import {
   failureToastType,
   loadFailure,
@@ -81,7 +90,7 @@ import {
 } from "./row";
 import { type ListRow, orderOf, rowFinish } from "./rows";
 import { DriverFilterMenu, Section } from "./section";
-import { useUndoToast } from "./undo-toast";
+import { useArchive, useSharedUndo, useUndoToast } from "./undo-toast";
 import { scopeKey, useDriverFilter, useSubthreads } from "./use-subthreads";
 
 /** A row's height, and the space between rows, as the design draws them. */
@@ -90,15 +99,31 @@ const ROW_GAP = 2;
 const OVERSCAN = 8;
 
 /**
- * Whether the Bot's main chat is the page open. Stand-in until the main chat is a conversation of
- * its own: then it is current when the open conversation is that Bot's main chat.
+ * Whether the Bot's main chat is the page open: the conversation on screen is the person's main chat
+ * with that Bot (`main`, from openMainConversation). Where OpenBot keeps no main chats the Bot opens
+ * on `/bot`, which counts too.
  */
 function useMainChatOpen(botId: string): boolean {
-  return useRouterState({
+  const onBotPage = useRouterState({
     select: (state) =>
       state.location.pathname === "/bot" &&
       (state.location.search as { agent?: unknown }).agent === botId,
   });
+  const inChannel = useRouterState({
+    select: (state) => state.location.pathname.startsWith("/channel/"),
+  });
+  const open = useOpenSubthread();
+  const channel = useQuery({
+    ...channelQueryOptions(open ?? ""),
+    enabled: inChannel && open !== undefined,
+  }).data;
+  return (
+    onBotPage ||
+    (inChannel &&
+      channel?.id === open &&
+      channel?.main === true &&
+      channel.agentIds.includes(botId))
+  );
 }
 
 /** The subthread on screen, if any. */
@@ -201,6 +226,7 @@ export function ScopedList({
   const panel = useSidePanel();
   const navigate = useNavigate();
   const openMain = useOpenMainChat();
+  const newSubthread = useStartSubthread();
   const bots = useQuery(agentListQueryOptions()).data;
   const bot =
     scope.kind === "bot"
@@ -214,7 +240,15 @@ export function ScopedList({
   const delegating =
     useQuery(delegatingConversationsQueryOptions()).data ?? NONE_DELEGATING;
   const list = useRef<HTMLDivElement>(null);
-  const { offer, toaster } = useUndoToast(phone ? list : undefined);
+  /*
+   * The frame's one Undo, which a subthread's own options share. A phone's full-screen list keeps
+   * its own inside it: outside that dialog the toast could not be reached.
+   */
+  const ownUndo = useUndoToast(phone ? list : undefined);
+  const sharedUndo = useSharedUndo();
+  const keepsOwnUndo = phone || sharedUndo === null;
+  const offer = keepsOwnUndo || !sharedUndo ? ownUndo.offer : sharedUndo;
+  const toaster = keepsOwnUndo ? ownUndo.toaster : null;
   const newTopic = useRef<HTMLButtonElement>(null);
   /** Away from the list to a page: the phone's panel closes, a small screen's rails close. */
   const leave = () => {
@@ -224,9 +258,13 @@ export function ScopedList({
 
   const move = useMutation(movePinMutationOptions(queryClient));
   const setPinned = useMutation(setChannelPinnedMutationOptions(queryClient));
-  const setArchived = useMutation(
-    setChannelArchivedMutationOptions(queryClient),
-  );
+  const archive = useArchive({
+    offer,
+    announce: shell.announce,
+    failed: said,
+  });
+  // Move to… is offered where the server carries a conversation's history to another Bot.
+  const movesBots = useChangesConversationBots();
 
   const sections = useMemo(
     () => subthreadSections(subthreads.rows, shownFilter),
@@ -309,28 +347,6 @@ export function ScopedList({
     return everyRow[i + 1]?.id ?? everyRow[i - 1]?.id ?? "";
   };
 
-  // What Undo puts back, only while it is still what the change set.
-  const archivedNow = useRef(new Map<string, boolean>());
-  const archive = (row: ListRow, archived: boolean, offered: boolean) => {
-    archivedNow.current.set(row.id, archived);
-    setArchived.mutate(
-      { channelId: row.id, archived },
-      {
-        onError: (error) => {
-          archivedNow.current.set(row.id, !archived);
-          said(error);
-        },
-      },
-    );
-    if (offered)
-      offer(archived ? "Subthread archived" : "Subthread unarchived", () => {
-        if (archivedNow.current.get(row.id) === archived)
-          archive(row, !archived, false);
-      });
-    else
-      shell.announce(`${row.title}${archived ? " archived." : " unarchived."}`);
-  };
-
   const shift = (row: ListRow, delta: -1 | 1) => {
     const ids = pinned.map((one) => one.id);
     const from = ids.indexOf(row.id);
@@ -347,6 +363,8 @@ export function ScopedList({
 
   const [renaming, setRenaming] = useState<ListRow | null>(null);
   const [deleting, setDeleting] = useState<ListRow | null>(null);
+  const [moving, setMoving] = useState<ListRow | null>(null);
+  const [leaving, setLeaving] = useState<ListRow | null>(null);
 
   const open = (row: ListRow) => {
     void navigate({
@@ -360,8 +378,23 @@ export function ScopedList({
 
   const actions: RowActions = {
     open,
-    // "All subthread options" opens the subthread; its own menu there holds the rest.
-    options: open,
+    // "All subthread options" opens the subthread with its own menu open there, which holds the rest.
+    options: (row) => {
+      askForOptions(row.id);
+      open(row);
+    },
+    canMoveTo: (row) =>
+      maySubthreadMove({
+        offered: movesBots,
+        botCount: row.channel.agentIds.length,
+        startedByYou: row.channel.canRename,
+        task: row.channel.task,
+        main: row.channel.main,
+        shared: row.channel.shared,
+        driver: row.driver ?? row.channel.driver,
+        busy: row.channel.busy,
+      }),
+    moveTo: setMoving,
     togglePin: (row) => {
       if (lastPressWasKey()) focusAfter(row.id);
       setPinned.mutate(
@@ -375,6 +408,7 @@ export function ScopedList({
       archive(row, !row.archived, true);
     },
     remove: setDeleting,
+    leave: setLeaving,
     shift,
   };
 
@@ -487,12 +521,9 @@ export function ScopedList({
           },
         }
       : null;
+  // A subthread of the Bot's main chat, where OpenBot keeps them; New chat otherwise (`useStartSubthread`).
   const startSubthread = () => {
-    void navigate(
-      scope.kind === "bot"
-        ? { to: "/channel/new", search: { agent: scope.botId } }
-        : { to: "/channel/new" },
-    );
+    void newSubthread.start(scope.kind === "bot" ? scope.botId : null);
     leave();
   };
 
@@ -612,11 +643,26 @@ export function ScopedList({
             if (!next) setRenaming(null);
           }}
           open
+          subthread
           title={renaming.channel.summary ?? ""}
         />
       ) : null}
-      {deleting ? (
-        <DeleteConversationDialog
+      {moving?.botId ? (
+        <MoveConversationDialog
+          botId={moving.botId}
+          busy={moving.channel.busy === true}
+          channelId={moving.id}
+          onOpenChange={(next) => {
+            if (next) return;
+            const moved = moving;
+            setMoving(null);
+            if (lastPressWasKey()) focusAfter(moved.id, neighbour(moved));
+          }}
+          open
+        />
+      ) : null}
+      {deleting?.channel.shared === true ? (
+        <DeleteForEveryoneDialog
           channelId={deleting.id}
           leave={
             deleting.id === openId
@@ -634,6 +680,49 @@ export function ScopedList({
           }}
           open
           title={deleting.title}
+        />
+      ) : deleting && mayDeleteConversation(deleting.channel) ? (
+        <DeleteConversationDialog
+          channelId={deleting.id}
+          leave={
+            deleting.id === openId
+              ? () =>
+                  scope.kind === "bot"
+                    ? openMain.open(scope.botId)
+                    : navigate({ to: "/" })
+              : undefined
+          }
+          onOpenChange={(next) => {
+            if (next) return;
+            const gone = deleting;
+            setDeleting(null);
+            if (lastPressWasKey()) focusAfter(gone.id, neighbour(gone));
+          }}
+          open
+          subthread
+          title={deleting.title}
+        />
+      ) : null}
+      {leaving ? (
+        <LeaveConversationDialog
+          channelId={leaving.id}
+          leave={
+            leaving.id === openId
+              ? () =>
+                  scope.kind === "bot"
+                    ? openMain.open(scope.botId)
+                    : navigate({ to: "/" })
+              : undefined
+          }
+          onLeft={() => shell.announce(`You left ${leaving.title}.`)}
+          onOpenChange={(next) => {
+            if (next) return;
+            const gone = leaving;
+            setLeaving(null);
+            if (lastPressWasKey()) focusAfter(gone.id, neighbour(gone));
+          }}
+          open
+          title={leaving.title}
         />
       ) : null}
     </>

@@ -140,6 +140,11 @@ function problem(status: number, code: string): Response {
   });
 }
 
+/** The sites the Bot's browser is signed in to. */
+let signIns = [
+  { site: "https://folio.example", signedInAt: new Date().toISOString() },
+];
+
 const realFetch = globalThis.fetch;
 globalThis.fetch = Object.assign(answer, { preconnect: realFetch.preconnect });
 
@@ -166,6 +171,136 @@ async function answer(
       redesign: true,
       personalOrder: true,
       listFilters: true,
+      botComputers: true,
+      botBrowserSignIns: true,
+      conversationFiles: true,
+      botAdmin: true,
+    });
+  // Setup's kept pages: the Bots it may ask (Sales), what a reset would delete, and the models
+  // people may use with it.
+  if (method === "GET" && path === `${org}/bots/${BOT.id}/handoff`)
+    return Response.json({
+      enabled: true,
+      canGrant: true,
+      reachable: ["sales"],
+      grantable: true,
+    });
+  if (method === "POST" && path === `${org}/bots/read`)
+    return Response.json({ bots: LISTED.filter((bot) => bot.id === "sales") });
+  if (method === "POST" && path === `${org}/bots/${BOT.id}/reset`)
+    return Response.json({
+      validateOnly: true,
+      deleted: {
+        conversations: 12,
+        sharedConversationsKept: 2,
+        memorySources: 0,
+        memories: 8,
+        routines: 1,
+        responsibilities: 0,
+        followUps: 0,
+        formedMemories: 0,
+        backgroundResearch: 0,
+        standingApprovals: 3,
+      },
+    });
+  if (method === "GET" && path === `${org}/bots/${BOT.id}/models`)
+    return Response.json({
+      botId: BOT.id,
+      defaultModel: null,
+      allowed: "all",
+      models: [],
+      chosenHere: true,
+    });
+  // Its computer, for Computer settings: up and idle, the person's own to pause, its browser signed
+  // in to one site until it is signed out, one login saved for it, and no saved copies (the design's
+  // frame of the page).
+  const computer = `${org}/computers/${BOT.id}`;
+  if (method === "GET" && path === computer)
+    return Response.json({
+      botId: BOT.id,
+      state: "ready",
+      activity: { state: "idle", since: null, conversation: null },
+      pausable: true,
+      paused: false,
+    });
+  if (method === "GET" && path === `${org}/people/me/saved-logins`)
+    return Response.json({
+      savedLogins: [
+        {
+          id: "login-1",
+          origin: "https://ledger.example",
+          username: "dana@acme.example",
+          createdAt: "2026-12-20T10:00:00Z",
+          updatedAt: "2026-12-20T10:00:00Z",
+          lastUsedAt: null,
+        },
+      ],
+      passwordManager: true,
+      nextCursor: null,
+    });
+  if (method === "GET" && path === `${computer}/browser/sign-ins`)
+    return Response.json({ signIns });
+  if (method === "POST" && path === `${computer}/browser/sign-ins/sign-out`) {
+    signIns = [];
+    return Response.json({ signIns });
+  }
+  // What today's Computer page has beyond the design's frame: this OpenBot inside OpenBot Desktop
+  // with one folder the Bot reads, the person's Windows computer, the computer losing its files in
+  // five days, and (the reader is an admin) the Bot's computer in Admin.
+  if (method === "GET" && path === `${org}/people/me/host-access`)
+    return Response.json({
+      connected: true,
+      desktop: true,
+      grants: [
+        {
+          id: "grant-1",
+          botId: BOT.id,
+          actorId: "dana",
+          displayName: "Reports",
+          ownerName: "Dana Fresh",
+        },
+      ],
+      pending: [],
+    });
+  if (method === "GET" && path === `${org}/windows-computer`)
+    return Response.json({
+      available: true,
+      connected: true,
+      enrolled: true,
+      control: null,
+      recording: { active: false },
+    });
+  if (method === "GET" && path === `${computer}/retention`)
+    return Response.json({
+      computer: `bot:${BOT.id}`,
+      removeUnusedAfterDays: 30,
+      unusedSince: new Date(Date.now() - 25 * 86_400_000).toISOString(),
+      removesAt: new Date(Date.now() + 5 * 86_400_000).toISOString(),
+      removedAt: null,
+    });
+  if (method === "GET" && path === `${org}/computers`)
+    return Response.json({
+      computers: [
+        {
+          computer: `bot:${BOT.id}`,
+          kind: "bot",
+          botId: BOT.id,
+          running: true,
+          startedAt: new Date().toISOString(),
+        },
+      ],
+      isolation: "per-person",
+      nextCursor: null,
+    });
+  if (method === "GET" && path === `${org}/conversations/chat-1/files`)
+    return Response.json({ items: [], nextCursor: null });
+  if (method === "GET" && path === `${computer}/workspace-snapshots`)
+    return Response.json({
+      computer: "person:dana",
+      available: true,
+      canRestore: true,
+      snapshots: [],
+      restore: null,
     });
   if (path === "/api/v2/people/me/organizations")
     return Response.json({
@@ -213,11 +348,19 @@ async function answer(
       nextCursor: null,
     });
   // The person's Bots, for Explore Bots: three in their list, one pinned, and one they hid.
-  if (method === "GET" && path === `${org}/bots`)
+  // Asked by section, as Explore Bots asks, each Bot is in the one section the server puts it in.
+  if (method === "GET" && path === `${org}/bots`) {
+    const group = url.searchParams.get("group");
+    const search = url.searchParams.get("search")?.toLowerCase();
+    const groupOf = (bot: { pinned?: boolean; mine?: boolean }) =>
+      bot.pinned ? "pinned" : bot.mine === false ? "shared" : "mine";
     return Response.json({
-      bots: url.searchParams.get("hidden") === "true" ? HIDDEN : LISTED,
+      bots: (url.searchParams.get("hidden") === "true" ? HIDDEN : LISTED)
+        .filter((bot) => !group || groupOf(bot) === group)
+        .filter((bot) => !search || bot.name.toLowerCase().includes(search)),
       nextCursor: null,
     });
+  }
   if (method === "GET" && path === `${org}/bot-order`)
     return Response.json({
       entries: LISTED.map((bot) => ({
@@ -273,6 +416,15 @@ function Page() {
         type="button"
       >
         Bot settings
+      </button>
+      <button
+        id="open-bot-settings-in-chat"
+        onClick={() =>
+          openBotSettings(panel, { botId: BOT.id, chatId: "chat-1" })
+        }
+        type="button"
+      >
+        Bot settings, from a conversation
       </button>
     </main>
   );

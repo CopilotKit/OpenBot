@@ -82,6 +82,7 @@
   --soft: #696B73;
   --rail: #F8F9FA;
   --enabled: #515DCE;
+  --hero: #DB6745;
   --alert: oklch(0.477 0.143 44);
   --page-danger: #B22636;
   --composer-face: #FFFFFF;
@@ -141,6 +142,7 @@
   --soft: #A4A4A5;
   --rail: #111114;
   --enabled: #6976DB;
+  --hero: #DB6745;
   --alert: oklch(0.783 0.156 60.7);
   --page-danger: #FF98A4;
   --composer-face: #262626;
@@ -867,6 +869,7 @@
   --color-soft: var(--soft);
   --color-rail: var(--rail);
   --color-enabled: var(--enabled);
+  --color-hero: var(--hero);
   --color-alert: var(--alert);
   --color-page-danger: var(--page-danger);
   --color-composer-face: var(--composer-face);

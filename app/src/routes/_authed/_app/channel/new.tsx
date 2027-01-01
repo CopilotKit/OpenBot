@@ -47,7 +47,7 @@ import { fallbackBot, useStartChannel } from "@/lib/channels/start";
 import { useStartedFrom } from "@/lib/channels/started-from";
 import {
   useAttachmentLimits,
-  useSharedConversations,
+  useSharedConversationsStart,
 } from "@/lib/deployment/queries";
 import {
   type Failure,
@@ -307,8 +307,9 @@ function NewConversation({ composition }: { composition: string }) {
         to: { botIds: picked.map((bot) => bot.id), people },
       });
   }, [draftKey, picked, people]);
-  // Offered to named people only: everyone else gets today's To:, Bots alone.
-  const offersShared = useSharedConversations();
+  // Offered to named people only, with somebody else in the organization: everyone else gets
+  // today's To:, Bots alone.
+  const offersShared = useSharedConversationsStart();
   const shared = offersShared && startsShared(recipients, people);
   /** The person themselves, whom To: never offers. */
   const meId = useQuery(currentUserQueryOptions()).data?.id;

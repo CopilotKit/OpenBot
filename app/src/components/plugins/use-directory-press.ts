@@ -8,6 +8,7 @@ import {
   type DirectoryAppInput,
 } from "@/lib/apps/mutations";
 import { type DirectoryApp, directorySlug } from "@/lib/apps/queries";
+import { CONNECT_PRESSED } from "@/lib/connections/connect-press";
 import type { Failure } from "@/lib/load-failure";
 import { directoryConnect } from "@/lib/plugins/directory-state";
 import { refreshPluginsInBackground } from "@/lib/plugins/mutations";
@@ -111,12 +112,13 @@ export function useDirectoryPress(mode: DirectoryPressMode) {
     },
   });
 
+  // The press goes on in router state, never the address: no link can open the form for anybody.
   const openKeyForm = React.useCallback(
     (serverId: string) =>
       void navigate({
         to: "/connections/$key",
         params: { key: serverId },
-        search: { connect: true },
+        state: CONNECT_PRESSED,
       }),
     [navigate],
   );
