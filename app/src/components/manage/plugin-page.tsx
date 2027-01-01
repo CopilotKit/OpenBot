@@ -33,9 +33,12 @@ import {
   reachWords,
   useRosterGlance,
 } from "@/components/manage/paged-bots";
+import { EveryBotOffDialog } from "@/components/manage/every-bot-off-dialog";
+import { KeepAppToAdminsDialog } from "@/components/manage/keep-app-to-admins-dialog";
 import { TurnAppOffDialog } from "@/components/manage/turn-app-off-dialog";
 import { AccessRequestsSection } from "@/components/plugins/access-requests";
 import { AccountModeDialog } from "@/components/plugins/account-mode-dialog";
+import { asksFirst } from "@/components/plugins/bots-lose-access";
 import {
   BrokeredAccountRow,
   NotConnected,
@@ -103,7 +106,11 @@ import {
 import { disconnectedHere } from "@/lib/connections/disconnected-here";
 import { ALWAYS_ON_APP, failing } from "@/lib/connections/rows";
 import { storeMcpToken } from "@/lib/credentials/mutations";
-import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
+import {
+  deploymentCapabilitiesQueryOptions,
+  useOffersAppsNarrowingPreview,
+  useOffersAppsNarrowingPreviewAllChanges,
+} from "@/lib/deployment/queries";
 import {
   type Failure,
   failureOf,
@@ -474,6 +481,13 @@ export function PluginPage({
   const [error, setError] = useState<Failure | null>(null);
   // The switch's off, asked first (`TurnAppOffDialog`).
   const [turningOff, setTurningOff] = useState(false);
+  // "Bot owners can give it to their Bots" turned off, asked first (`KeepAppToAdminsDialog`).
+  const [keepingToAdmins, setKeepingToAdmins] = useState(false);
+  // Asked while the capability is still on its way too: only a server that says no skips it.
+  const keepToAdminsAsks = asksFirst(useOffersAppsNarrowingPreview());
+  // Every Bot turned off, asked first (`EveryBotOffDialog`).
+  const [turningEveryBotOff, setTurningEveryBotOff] = useState(false);
+  const everyBotOffAsks = asksFirst(useOffersAppsNarrowingPreviewAllChanges());
   const [dialog, setDialog] = useState<OpenDialog>(startAdd ?? null);
   /** Which way the mode-switch confirmation is asking, or null while it is closed. */
   const [modeTarget, setModeTarget] = useState<"personal" | "shared" | null>(
@@ -1216,6 +1230,11 @@ export function PluginPage({
                     disabled={ownerGrants.isPending}
                     onCheckedChange={(next) => {
                       setError(null);
+                      // Off asks first where the server says who loses it (`KeepAppToAdminsDialog`).
+                      if (!next && keepToAdminsAsks) {
+                        setKeepingToAdmins(true);
+                        return;
+                      }
                       ownerGrants.mutate({
                         serverId: key,
                         ownerGrants: next ? "any" : "admin",
@@ -1223,10 +1242,25 @@ export function PluginPage({
                     }}
                   />
                 </ItemActions>
+                {keepingToAdmins ? (
+                  <KeepAppToAdminsDialog
+                    appId={key}
+                    onCancel={() => setKeepingToAdmins(false)}
+                    onConfirm={() => {
+                      setKeepingToAdmins(false);
+                      ownerGrants.mutate({
+                        serverId: key,
+                        ownerGrants: "admin",
+                      });
+                    }}
+                    title={title}
+                  />
+                ) : null}
               </Item>
               {/*
-               * Every Bot in the organization, Bots made later too. Binary and immediate, so a
-               * Switch. Turning it off takes back only what this switch gave.
+               * Every Bot in the organization, Bots made later too. Binary, so a Switch. Turning it
+               * off takes back only what this switch gave, and asks first where the server says
+               * how many Bots lose it.
                */}
               <Separator />
               <Item size="sm">
@@ -1245,10 +1279,26 @@ export function PluginPage({
                     disabled={everyBot.isPending}
                     onCheckedChange={(next) => {
                       setError(null);
+                      // Off asks first where the server says who loses it (`EveryBotOffDialog`).
+                      if (!next && everyBotOffAsks) {
+                        setTurningEveryBotOff(true);
+                        return;
+                      }
                       everyBot.mutate({ serverId: key, everyBot: next });
                     }}
                   />
                 </ItemActions>
+                {turningEveryBotOff ? (
+                  <EveryBotOffDialog
+                    appId={key}
+                    onCancel={() => setTurningEveryBotOff(false)}
+                    onConfirm={() => {
+                      setTurningEveryBotOff(false);
+                      everyBot.mutate({ serverId: key, everyBot: false });
+                    }}
+                    title={title}
+                  />
+                ) : null}
               </Item>
               {/*
                * Which teams may give it to their own Bots without asking. A set of teams, so a

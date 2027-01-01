@@ -1,6 +1,11 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { IconChevronRight } from "@/components/icons";
+import {
+  asksFirst,
+  BotsLoseAccess,
+  useBotsLoseAccess,
+} from "@/components/plugins/bots-lose-access";
 import { noTeamsAtAll, TeamChecklist } from "@/components/teams/team-checklist";
 import { useTeamSearch, useTeamsNamed } from "@/components/teams/use-teams";
 import { Button } from "@/components/ui/button";
@@ -21,6 +26,11 @@ import {
   ItemTitle,
 } from "@/components/ui/item";
 import { Separator } from "@/components/ui/separator";
+import { useOffersAppsNarrowingPreview } from "@/lib/deployment/queries";
+import {
+  type AppsNarrowingChange,
+  appsNarrowingPreviewQueryOptions,
+} from "@/lib/enterprise/queries";
 import {
   changesAnything,
   type ListChange,
@@ -69,6 +79,11 @@ export function AppTeamGrantsRow({
     <TeamGrantsRow
       {...placement}
       granted={granted}
+      narrowing={(change) => ({
+        app: appId,
+        removeTeams: change.remove,
+        ...(change.add.length > 0 ? { addTeams: change.add } : {}),
+      })}
       onOpen={replace.reset}
       onSave={(change, done) =>
         replace.mutate({ appId, change }, { onSuccess: done })
@@ -119,6 +134,12 @@ type RowProps = Placement & {
   onOpen: () => void;
   /** Grant it to the teams ticked and take it from the ones unticked, and call `done` once saved. */
   onSave: (change: ListChange<string>, done: () => void) => void;
+  /**
+   * An app's change as the count of who loses it reads it. Only an app's: taking teams off an app
+   * takes it off the Bots whose owners can no longer give it, and a save that takes teams off asks
+   * first where the server says who (`ConfirmTeamsOff`).
+   */
+  narrowing?: (change: ListChange<string>) => AppsNarrowingChange;
 };
 
 function TeamGrantsRow({
@@ -128,6 +149,7 @@ function TeamGrantsRow({
   saveError,
   onOpen,
   onSave,
+  narrowing,
   separator,
 }: RowProps) {
   // Only the granted teams are read, each by its id, never the whole organization.
@@ -181,6 +203,7 @@ function TeamGrantsRow({
           <TeamGrantsDialog
             error={saveError}
             granted={granted.data}
+            narrowing={narrowing}
             onClose={() => setOpen(false)}
             onSave={onSave}
             saving={saving}
@@ -218,6 +241,7 @@ function TeamGrantsDialog({
   saving,
   error,
   onSave,
+  narrowing,
   onClose,
 }: {
   title: string;
@@ -225,8 +249,12 @@ function TeamGrantsDialog({
   saving: boolean;
   error: Error | null;
   onSave: (change: ListChange<string>, done: () => void) => void;
+  narrowing?: (change: ListChange<string>) => AppsNarrowingChange;
   onClose: () => void;
 }) {
+  const offers = useOffersAppsNarrowingPreview();
+  // A save that takes teams off, waiting on the admin to see who loses it (`ConfirmTeamsOff`).
+  const [confirming, setConfirming] = useState<ListChange<string> | null>(null);
   /*
    * The teams as the dialog opened on them, kept as they were: a save sends only what was ticked and
    * unticked against these, never the list as read again since, which another admin may have
@@ -246,6 +274,23 @@ function TeamGrantsDialog({
       previous.includes(teamId)
         ? previous.filter((one) => one !== teamId)
         : [...previous, teamId],
+    );
+  if (confirming && narrowing)
+    return (
+      <Dialog onOpenChange={(next) => !next && onClose()} open>
+        <DialogContent>
+          <ConfirmTeamsOff
+            change={confirming}
+            error={error}
+            narrowing={narrowing(confirming)}
+            offers={offers}
+            onBack={() => setConfirming(null)}
+            onSave={() => onSave(confirming, onClose)}
+            saving={saving}
+            title={title}
+          />
+        </DialogContent>
+      </Dialog>
     );
   return (
     <Dialog onOpenChange={(next) => !next && onClose()} open>
@@ -281,6 +326,10 @@ function TeamGrantsDialog({
             onClick={() => {
               const change = listChange(opened, chosen);
               if (!changesAnything(change)) return onClose();
+              // Taking teams off an app asks first where the server says who loses it.
+              // While the capability is on its way it asks too, and that step's Save waits.
+              if (narrowing && asksFirst(offers) && change.remove.length > 0)
+                return setConfirming(change);
               onSave(change, onClose);
             }}
             size="sm"
@@ -291,5 +340,75 @@ function TeamGrantsDialog({
         </DialogFooter>
       </DialogContent>
     </Dialog>
+  );
+}
+
+/**
+ * The step a save that takes teams off an app goes through first: how many Bots lose it, as every
+ * narrowing says it (`BotsLoseAccess`). Save waits for the count. Back returns to the teams as
+ * ticked. Mounted only while shown, so the count is asked afresh each time.
+ */
+function ConfirmTeamsOff({
+  title,
+  change,
+  narrowing,
+  offers,
+  saving,
+  error,
+  onBack,
+  onSave,
+}: {
+  title: string;
+  change: ListChange<string>;
+  narrowing: AppsNarrowingChange;
+  offers: boolean | undefined;
+  saving: boolean;
+  error: Error | null;
+  onBack: () => void;
+  onSave: () => void;
+}) {
+  const loss = useBotsLoseAccess(
+    offers,
+    appsNarrowingPreviewQueryOptions(narrowing),
+  );
+  const teams = change.remove.length;
+  return (
+    <>
+      <DialogHeader>
+        <DialogTitle>
+          Take {title} off {teams === 1 ? "a team" : `${teams} teams`}?
+        </DialogTitle>
+        <DialogDescription>
+          People in the teams you unticked can no longer put {title} on their
+          Bots without asking an admin.
+        </DialogDescription>
+      </DialogHeader>
+      {loss.takesAway || error ? (
+        <DialogBody className="mt-4 flex flex-col gap-3 overflow-y-auto">
+          <BotsLoseAccess
+            loss={loss}
+            notBack="Giving it to those teams again won't give it back."
+          />
+          {error ? (
+            <p className="text-destructive text-sm" role="alert">
+              {failureSaid(error)}
+            </p>
+          ) : null}
+        </DialogBody>
+      ) : null}
+      <DialogFooter className="mt-4">
+        <Button onClick={onBack} size="sm" type="button" variant="outline">
+          Back
+        </Button>
+        <Button
+          disabled={saving || loss.waiting}
+          onClick={onSave}
+          size="sm"
+          type="button"
+        >
+          {saving ? "Saving…" : "Save"}
+        </Button>
+      </DialogFooter>
+    </>
   );
 }
