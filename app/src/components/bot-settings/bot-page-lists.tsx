@@ -76,7 +76,15 @@ import {
 } from "@/lib/team-bots";
 import { queryClient } from "@/query-client";
 import type { BotPageScreen } from "./bot-pages";
-import { ButtonRow, type Glyph, LinkRow, SwitchRow, useFollow } from "./rows";
+import {
+  ButtonRow,
+  type Glyph,
+  LinkRow,
+  type RowChoice,
+  SelectRow,
+  SwitchRow,
+  useFollow,
+} from "./rows";
 
 /*
  * THE NEW DESIGN'S OWN PAGES OF BOT SETTINGS, where its page is more than today's section of the Bot's
@@ -322,6 +330,24 @@ export function ConversationSharing({ bot }: { bot: AgentProfile }) {
   return <ConversationSharingRows bot={bot} sharing={sharing} />;
 }
 
+/** Who can see the Bot's conversations, as the menu offers it. */
+const WHO_SEES: readonly RowChoice<"everyone" | "some">[] = [
+  { value: "everyone", label: EVERYONE_WITH_ACCESS },
+  { value: "some", label: ONLY_SOME },
+];
+
+/** What everyone with access can do in its conversations: read, or read and reply. */
+const EVERYONE_LEVEL_CHOICES: readonly RowChoice<"read" | "read_reply">[] =
+  EVERYONE_LEVELS.flatMap((level) =>
+    level === "read" || level === "read_reply"
+      ? [{ value: level, label: LEVELS[level].label }]
+      : [],
+  );
+
+/** What one person or team can do in its conversations, No access to Read & reply. */
+const PERSON_LEVEL_CHOICES: readonly RowChoice<ConversationLevel>[] =
+  PERSON_LEVELS.map((level) => ({ value: level, label: LEVELS[level].label }));
+
 function ConversationSharingRows({
   bot,
   sharing,
@@ -329,7 +355,6 @@ function ConversationSharingRows({
   bot: AgentProfile;
   sharing: BotSharingState;
 }) {
-  const id = useId();
   const audience = useSharingAudience(bot, sharing);
   const update = useMutation(updateBotSharingMutationOptions(queryClient));
   const setFor = useMutation(
@@ -354,81 +379,50 @@ function ConversationSharingRows({
       />
       {sharing.shareConversations ? (
         <>
-          <label className="bot-settings-select">
-            <span id={`${id}-who`}>Who can see conversations</span>
-            <select
-              aria-labelledby={`${id}-who`}
-              disabled={pending}
-              onChange={(event) =>
-                change({
-                  conversationAudience: event.target.value as
-                    | "everyone"
-                    | "some",
-                })
-              }
-              value={mode}
-            >
-              <option value="everyone">{EVERYONE_WITH_ACCESS}</option>
-              <option value="some">{ONLY_SOME}</option>
-            </select>
-          </label>
+          <SelectRow
+            choices={WHO_SEES}
+            disabled={pending}
+            label="Who can see conversations"
+            onChange={(next) => change({ conversationAudience: next })}
+            value={mode}
+          />
           {mode === "everyone" ? (
-            <label className="bot-settings-select">
-              <span id={`${id}-level`}>They can</span>
-              <select
-                aria-label="Level for everyone with access"
-                disabled={pending}
-                onChange={(event) =>
-                  change({
-                    defaultConversationLevel: event.target.value as
-                      | "read"
-                      | "read_reply",
-                  })
-                }
-                value={levelOf(sharing.defaultConversationLevel)}
-              >
-                {EVERYONE_LEVELS.map((level) => (
-                  <option key={level} value={level}>
-                    {LEVELS[level].label}
-                  </option>
-                ))}
-              </select>
-            </label>
+            <SelectRow
+              choices={EVERYONE_LEVEL_CHOICES}
+              disabled={pending}
+              label="They can"
+              name="Level for everyone with access"
+              onChange={(next) => change({ defaultConversationLevel: next })}
+              value={
+                EVERYONE_LEVEL_CHOICES.find(
+                  (choice) =>
+                    choice.value === levelOf(sharing.defaultConversationLevel),
+                )?.value ?? null
+              }
+            />
           ) : audience.length === 0 ? (
             <p className="bot-settings-copy">
               This Bot isn’t shared with anyone yet.
             </p>
           ) : (
             audience.map((member) => (
-              <label
-                className="bot-settings-select"
+              <SelectRow
+                choices={PERSON_LEVEL_CHOICES}
+                disabled={pending}
                 key={`${member.principal.type}:${member.principal.id}`}
-              >
-                <span>{member.name}</span>
-                <select
-                  aria-label={`Conversations for ${member.name}`}
-                  disabled={pending}
-                  onChange={(event) => {
-                    update.reset();
-                    setFor.reset();
-                    setFor.mutate({
-                      botId: bot.id,
-                      principal: member.principal,
-                      change: {
-                        conversationLevel: event.target
-                          .value as ConversationLevel,
-                      },
-                    });
-                  }}
-                  value={conversationLevelFor(sharing, member.principal)}
-                >
-                  {PERSON_LEVELS.map((level) => (
-                    <option key={level} value={level}>
-                      {LEVELS[level].label}
-                    </option>
-                  ))}
-                </select>
-              </label>
+                label={member.name}
+                name={`Conversations for ${member.name}`}
+                onChange={(next) => {
+                  update.reset();
+                  setFor.reset();
+                  setFor.mutate({
+                    botId: bot.id,
+                    principal: member.principal,
+                    change: { conversationLevel: next },
+                  });
+                }}
+                value={conversationLevelFor(sharing, member.principal)}
+              />
             ))
           )}
         </>
@@ -573,21 +567,15 @@ function GrantsForm({
         void save();
       }}
     >
-      <label className="bot-settings-select">
-        <span id={`${id}-to`}>Published to</span>
-        <select
-          aria-labelledby={`${id}-to`}
-          onChange={(event) =>
-            setTo(event.target.value === "team" ? "team" : "people")
-          }
-          value={to}
-        >
-          <option value="people">Specific people or teams</option>
-          <option value="team">
-            {everyoneWords(audience.organizationName)}
-          </option>
-        </select>
-      </label>
+      <SelectRow
+        choices={[
+          { value: "people", label: "Specific people or teams" },
+          { value: "team", label: everyoneWords(audience.organizationName) },
+        ]}
+        label="Published to"
+        onChange={setTo}
+        value={to}
+      />
       {to === "team" ? (
         <p className="bot-settings-copy">
           Everyone in {audience.organizationName?.trim() || "the organization"}{" "}

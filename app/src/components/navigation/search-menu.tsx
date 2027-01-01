@@ -30,6 +30,13 @@ import {
 } from "@/components/ui/dialog";
 import { InputGroupAddon } from "@/components/ui/input-group";
 import { SearchInput } from "@/components/ui/search-input";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { agentListQueryOptions } from "@/lib/agents/queries";
 import { conversationAt } from "@/lib/channels/conversation-at";
 import { opensAsGroup } from "@/lib/channels/kind";
@@ -92,6 +99,8 @@ const MORE = 15;
 /** How many Bots a search shows before More Bots. */
 const BOTS_FOUND = 8;
 const SEARCH_DEBOUNCE_MS = 250;
+/** The Bot filter's choice of no Bot in particular. */
+const ALL_BOTS = "All Bots";
 
 /** The search text, settled for a moment, so a request isn't sent for every keystroke. */
 function useDebounced(value: string, ms: number) {
@@ -175,7 +184,7 @@ export function SearchMenuBody({
   const navigate = useNavigate();
   const id = useId();
   const field = useRef<HTMLInputElement>(null);
-  const botField = useRef<HTMLSelectElement>(null);
+  const botField = useRef<HTMLButtonElement>(null);
   const [text, setText] = useState(returnedTo?.text ?? "");
   const [filters, setFilters] = useState<SearchFilters>(
     returnedTo?.filters ?? NO_FILTERS,
@@ -737,25 +746,32 @@ export function SearchMenuBody({
         >
           <div className="search-menu-scope">
             <div className="search-menu-bot">
-              <select
-                aria-label="Conversations with a Bot"
-                onChange={(event) =>
-                  change({
-                    ...filters,
-                    botId: event.target.value || undefined,
-                  })
+              <Select
+                items={[
+                  { value: null, label: ALL_BOTS },
+                  ...myBots.map((bot) => ({ value: bot.id, label: bot.name })),
+                ]}
+                onValueChange={(next) =>
+                  change({ ...filters, botId: next ?? undefined })
                 }
-                ref={botField}
-                value={filters.botId ?? ""}
+                value={filters.botId ?? null}
               >
-                <option value="">All Bots</option>
-                {myBots.map((bot) => (
-                  <option key={bot.id} value={bot.id}>
-                    {bot.name}
-                  </option>
-                ))}
-              </select>
-              <ListIcon.choose aria-hidden="true" />
+                <SelectTrigger
+                  aria-label="Conversations with a Bot"
+                  className="search-menu-bot-menu"
+                  ref={botField}
+                >
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent align="start">
+                  <SelectItem value={null}>{ALL_BOTS}</SelectItem>
+                  {myBots.map((bot) => (
+                    <SelectItem key={bot.id} value={bot.id}>
+                      {bot.name}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
             </div>
             {personalOrder ? (
               <fieldset className="search-menu-leader">

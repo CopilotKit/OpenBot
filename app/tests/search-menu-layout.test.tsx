@@ -194,7 +194,7 @@ async function holdsTheFrame(page: Page, phone: boolean) {
   const lookup = await box(page, ".search-menu-lookup");
   expect(Math.round(lookup.height)).toBe(LOOKUP);
   // The box a person types in, whole and on the screen, at the desk's top.
-  const field = await box(page, "[data-search-menu] [role=combobox]");
+  const field = await box(page, "[data-search-menu] input[role=combobox]");
   const view = page.viewportSize() ?? WIDE;
   expect(field.y).toBeGreaterThanOrEqual(0);
   expect(field.x).toBeGreaterThanOrEqual(0);
@@ -262,7 +262,7 @@ describe.skipIf(!asked)("the new design's search menu", () => {
             const opened = await box(page, "[data-search-menu]");
             // Every choice inside the desk, none cut off at its edge.
             const cut = await page
-              .locator(".search-menu-facets :is(button, select, label)")
+              .locator(".search-menu-facets :is(button, label)")
               .evaluateAll(
                 (all, edge) =>
                   all
@@ -373,7 +373,9 @@ describe.skipIf(!asked)("the search through Back", () => {
           await page.goBack();
           await page.waitForURL(`${ORIGIN}/`);
           await expectSettled(() =>
-            page.locator("[data-search-menu] [role=combobox]").inputValue(),
+            page
+              .locator("[data-search-menu] input[role=combobox]")
+              .inputValue(),
           ).toBe("accounts");
           await expectSettled(() => highlighted(page)).toContain(
             "West Coast accounts",
