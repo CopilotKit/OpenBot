@@ -600,6 +600,12 @@ export const ListConversationsResponse = zod.object({
           .describe(
             "Where the conversation stands for the caller, as one word, worked out from what the server already keeps: an approval of theirs waits in it (approval); a question of theirs, or a run paused at its limit, waits in it (input); a Bot is working in it (work is not empty) (working); a Bot said the last thing in it (done); anything else, nothing said yet or the caller's own words last with nothing running (idle). Checked in that order, so a conversation waiting on the caller says so even while something else runs. A request the caller put off with Later doesn't count. Sent on each conversation a list or a search of listConversations reads. Absent from a server that predates it, and on anything else that carries a conversation. An app reads absence and a value it doesn't know alike: as nothing known, and draws no state.",
           ),
+        decision: zod
+          .string()
+          .optional()
+          .describe(
+            "How the caller answered the newest approval asked of them in the conversation: approved (any of the allow answers) or declined (deny). Absent while that approval still waits (state says approval), when it closed without an answer (it expired or was withdrawn), when the caller handled the action themselves, and where no approval was ever asked. Sent on each conversation a list or a search of listConversations reads, beside state. Absent from a server that predates it. An app reads absence and a value it doesn't know alike: as no decision.",
+          ),
         importedFrom: zod
           .object({
             source: zod
