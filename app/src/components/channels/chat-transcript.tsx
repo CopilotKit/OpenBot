@@ -4232,7 +4232,7 @@ export function ChatTranscript({
                 thread.current.messages.map((message) => ({
                   id: message.id,
                   person: message.role === "user",
-                  carried: answeredBy(message.id) !== undefined,
+                  carried: answeredBy(message.id) !== null,
                 })),
                 new Set(thread.current.replies.keys()),
                 replyId,
