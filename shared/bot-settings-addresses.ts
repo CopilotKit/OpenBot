@@ -53,6 +53,7 @@ export const BOT_SETTINGS_PAGES = {
   handoffs: { parent: "setup", today: "" },
   reset: { parent: "setup", today: "" },
   delete: { parent: "setup", today: "" },
+  instructionsFile: { parent: "setup", today: "/instructions" },
   computer: { parent: "profile", today: "/computer" },
   connectors: { parent: "profile", today: "/apps" },
   memory: { parent: "profile", today: "/memory" },
