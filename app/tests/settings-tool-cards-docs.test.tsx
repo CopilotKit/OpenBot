@@ -1,10 +1,4 @@
-import {
-  afterAll,
-  beforeAll,
-  describe,
-  expect,
-  setDefaultTimeout,
-} from "bun:test";
+import { afterAll, beforeAll, describe, expect } from "bun:test";
 import { existsSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import type { Browser, BrowserType, Page } from "playwright-core";
@@ -13,7 +7,7 @@ import { expectSettled } from "../../tests/support/settled-read";
 import { browserBuild } from "./browser-bundle";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { style } from "./page-style";
-import { test } from "./renderer-crash";
+import { setDefaultTimeout, test } from "./renderer-crash";
 import { screenLinkLooks } from "./screen-link-style";
 import ANSWERS from "./settings-tool-cards-docs.answers.json";
 

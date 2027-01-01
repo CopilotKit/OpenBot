@@ -1,10 +1,4 @@
-import {
-  afterAll,
-  beforeAll,
-  describe,
-  expect,
-  setDefaultTimeout,
-} from "bun:test";
+import { afterAll, beforeAll, describe, expect } from "bun:test";
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Browser, BrowserType, Page, Route } from "playwright-core";
@@ -13,7 +7,7 @@ import { type Mode, scheme } from "../../tokens/src/scheme";
 import { browserBuild } from "./browser-bundle";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { stylesheet as appStylesheet } from "./page-style";
-import { test } from "./renderer-crash";
+import { setDefaultTimeout, test } from "./renderer-crash";
 
 // It reads a directory tree: 5x its slowest test, at least 15 s, not bun's default 5 s (scripts/test-timeouts.ts).
 setDefaultTimeout(15_000);
