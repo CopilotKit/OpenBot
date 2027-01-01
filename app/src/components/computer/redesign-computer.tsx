@@ -1,6 +1,12 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { type ReactElement, useCallback, useEffect, useState } from "react";
+import {
+  type ReactElement,
+  useCallback,
+  useEffect,
+  useMemo,
+  useState,
+} from "react";
 import {
   IconAdjustmentsHorizontal,
   IconArrowsMaximize,
@@ -84,6 +90,21 @@ function openIn(
 export function useOpenComputerPanel(): (open: OpenComputer) => void {
   const panel = useSidePanel();
   return useCallback((open: OpenComputer) => openIn(panel, open), [panel]);
+}
+
+/**
+ * {@link useOpenComputerPanel} where the new design's frame is, else null, for a screen drawn in both designs: the
+ * conversation, whose head and clicked commands open the computer in the side panel in the new design and in its own
+ * pane in today's.
+ */
+export function useComputerPanelOpener():
+  | ((open: OpenComputer) => void)
+  | null {
+  const panel = useSidePanelIfAny();
+  return useMemo(
+    () => (panel ? (open: OpenComputer) => openIn(panel, open) : null),
+    [panel],
+  );
 }
 
 /** One icon button in the panel's head, named by its tooltip too. */
@@ -366,6 +387,8 @@ export function ComputerPanelButton({
   );
   return (
     <Button
+      // `#openComputer`: aria-controls the side panel, expanded while it shows this Bot's computer.
+      aria-controls={open ? "side-panel" : undefined}
       aria-expanded={open}
       aria-label={open ? "Close computer" : "Open computer"}
       className="computer-heading-button"
