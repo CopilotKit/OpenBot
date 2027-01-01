@@ -79,6 +79,29 @@ at `/admin/proactive`).
 Old addresses redirect here: `/responsibilities` to Routines, and
 `/bots/<id>/responsibilities` to the Bot's Routines page.
 
+**In the new design there is no Routines page.** Routines is **Routines for all Bots**, a side panel
+beside whatever you are looking at: open it from **Workspace** on Home, from **Routines** under
+Every Bot in Settings, or from **Routines for all Bots** under a Bot's own routines (its chat's
+**Routines**). It has the same box, with the three example sentences under it while you have no
+routine, then each Bot's routines and goals under a row with its orb, its name and how many it has
+(the row opens that Bot's Routines), then a row for each proactive Bot. A routine's or goal's row
+opens its own view in the panel, where its **Routine on** or **Goal on** switch, **Run now**, **Edit**
+and its runs are. The box's **Finish** opens New routine over the panel, filled in from your
+sentence.
+
+Every address of today's Routines pages opens in the panel too, over the screen you are on when the
+link is inside OpenBot (a card in a conversation, a row in Settings, a Bot's answer, search), and
+over Home when it comes from outside (a bookmark, an email, a reload), where the address is then
+replaced so Back and a reload don't open it again (`app/src/components/bot-settings/bots-address.tsx`):
+
+- `/routines` and the old `/responsibilities`: Routines for all Bots.
+- `/routines/new`: Routines for all Bots with New routine over it, for the Bot and conversation the
+  address names (`?agentId=`, `?channelId=`).
+- `/routines/schedules/<id>`: the routine's view; `/routines/schedules/<id>/edit`: the same, with its
+  Edit form open over it. `/routines/goals/<id>`: the goal's view.
+- `/routines/check-ins/<id>`: the Bot's Proactivity, where a proactive check lives; Routines for all
+  Bots when the check is no longer there.
+
 ## See how a routine went
 
 Open **Routines** in the main menu and choose the routine. Its row already says how the last run

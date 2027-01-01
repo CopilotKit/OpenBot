@@ -57,6 +57,26 @@ function openList(
   );
 }
 
+/*
+ * The phone shell's own way to open a list, with its head and tab bar, while it is drawn
+ * (`PhoneShell`'s `shareListOpener`): how a list its address names opens again after a reload.
+ */
+let shellOpener: ((kind: PhoneList) => void) | null = null;
+
+/** Set by the frame from the phone shell; null once the shell is gone. */
+export function sharePhoneListOpener(
+  open: ((kind: PhoneList) => void) | null,
+): void {
+  shellOpener = open;
+}
+
+/** Open a list as its tab opens it. False where no phone shell is drawn (a wide window). */
+export function openPhoneListAsTab(kind: PhoneList): boolean {
+  if (!shellOpener) return false;
+  shellOpener(kind);
+  return true;
+}
+
 /** Open one of the lists; the Subthreads on one Bot when `botId` is given. */
 export function useOpenPhoneList(): (
   kind: PhoneList,

@@ -8,18 +8,14 @@
  * - The empty box says who the message goes to, "Message {Bot}…"; a group keeps "Message the group…".
  *   A screen reader hears the same words without the ellipsis.
  *
- * One place for both, so the conversation's box, a group's and the tests read the same words.
+ * One place for both, so the conversation's box, a group's and the tests read the same words. The
+ * @'s words, which the phone says too, live in shared/mention-words.ts.
  */
 
-/** Where the box is: a group (people or several Bots), a Bot's main chat, or any other conversation. */
-export type MessageBoxPlace = "group" | "main" | "other";
-
-/** The `@` button's name (its tooltip and what a screen reader says), by place (`#tagBot`). */
-export function mentionLabel(place: MessageBoxPlace): string {
-  if (place === "group") return "Mention someone";
-  if (place === "main") return "Work with another Bot";
-  return "Mention a Bot";
-}
+export {
+  type MessageBoxPlace,
+  mentionLabel,
+} from "@openbot/shared/mention-words";
 
 /** What the empty box says, and what a screen reader calls it, when the message goes to `botName`. */
 export function messagePrompt(botName: string): {

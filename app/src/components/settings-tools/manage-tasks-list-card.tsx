@@ -8,6 +8,7 @@ import {
   IconCircleCheck,
   IconCircleDashed,
   IconClock,
+  IconCornerDownRight,
   IconFileCheck,
   IconHandStop,
   IconInbox,
@@ -86,6 +87,7 @@ type IconLike = ComponentType<{ className?: string }>;
 const ACTIONS: Record<string, { icon: IconLike; asked: string }> = {
   read: { icon: IconChecklist, asked: "Tasks list" },
   stop: { icon: IconPlayerStop, asked: "Stop a task" },
+  redirect: { icon: IconCornerDownRight, asked: "Redirect a task" },
   retry: { icon: IconReload, asked: "Try a task again" },
   reopen: { icon: IconCircleDashed, asked: "Reopen a task" },
   mark_done: { icon: IconCircleCheck, asked: "Mark a task done" },

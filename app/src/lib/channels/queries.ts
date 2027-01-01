@@ -221,6 +221,12 @@ export type ChannelSummary = AgentChannel & {
    */
   state?: string;
   /**
+   * How this member answered the newest approval asked of them in it, as the server said on a list's
+   * read (ConversationDecision): approved or declined. Absent while it waits, where none was
+   * answered, from a server that predates it, and from anything but a list or a search.
+   */
+  decision?: ConversationSummary["decision"];
+  /**
    * Whether this is a task's own conversation, which holds one piece of work started from a
    * check-in. Absent from a server that predates tasks, which reads as not one.
    */
