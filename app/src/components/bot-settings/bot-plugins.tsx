@@ -224,7 +224,7 @@ function AddConnector({
           <Fragment key={app.key}>
             {index > 0 ? <Separator /> : null}
             <Item data-add-connector={app.key} data-app={app.key} size="sm">
-              <ItemMedia className="self-center">
+              <ItemMedia className={CENTRED}>
                 <ConnectorTile
                   appId={app.key}
                   logo={app.logo}
@@ -249,6 +249,14 @@ function AddConnector({
   );
 }
 
+/*
+ * A row's mark centred on the row, as the design draws it. ItemMedia lifts its mark to the title
+ * line when the row has a second line (`group-has-…:self-start`), and a plain `self-center` loses
+ * to that variant, so the same variant is set back here.
+ */
+const CENTRED =
+  "self-center group-has-data-[slot=item-description]/item:translate-y-0 group-has-data-[slot=item-description]/item:self-center";
+
 /** One connector this Bot uses: its mark, its name, whose account it uses, and the way to it. */
 function ConnectorRow({
   app,
@@ -268,7 +276,7 @@ function ConnectorRow({
       size="sm"
     >
       {/* One box for every mark, so each name starts in the same place; centred on the row. */}
-      <ItemMedia className="self-center">
+      <ItemMedia className={CENTRED}>
         <ConnectorTile
           appId={app.key}
           logo={app.logo}
