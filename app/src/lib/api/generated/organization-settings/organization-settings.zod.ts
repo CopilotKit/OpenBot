@@ -1110,7 +1110,7 @@ export const UpdateAppsSettingResponse = zod
 /**
  * Say what locking the organization's apps down would take back, without changing anything (AppsLockDownPreview): how many Bots would lose an app, and which apps, each with how many Bots. These are the apps a Bot's owner gave it that, locked down, they may no longer give; a Bot an administrator owns keeps them. Nothing comes back when apps are opened again. Already locked down, it answers none. Only an administrator may ask.
  *
- * Where getDeployment says appsNarrowingPreview, it also says, the same way, what each other narrowing of who may give an app would take back, named by its parameters instead: one app kept to administrators (app with ownerGrants, as updateApp sets it), teams taken off one app (app with removeTeams, as updateAppTeamGrants takes them, the last one included), or a team deleted (deleteTeam, as deleteTeam drops its grants). A Bot loses the app when its owner may no longer give it once the change is made, or, where the app stays granted to other teams, when its owner is in none of them. An app or a team that isn't there takes nothing back, so it answers none. Any other mix of these parameters is refused.
+ * Where getDeployment says appsNarrowingPreview, it also says, the same way, what each other narrowing of who may give an app would take back, named by its parameters instead: one app kept to administrators (app with ownerGrants, as updateApp sets it), teams taken off one app (app with removeTeams, as updateAppTeamGrants takes them, the last one included, and with addTeams where the same change grants it to others), or a team deleted (deleteTeam, as deleteTeam drops its grants). A Bot loses the app when its owner may no longer give it once the change is made, or, where the app stays granted to teams, when its owner is in a team that has it now and in none that will; a Bot an administrator owns keeps it. An app or a team that isn't there takes nothing back, so it answers none. Any other mix of these parameters is refused.
  * @summary Preview what locking the organization's apps down takes back
  */
 export const previewAppsLockDownPathOrganizationIdMin = 1;
@@ -1136,6 +1136,15 @@ export const previewAppsLockDownQueryRemoveTeamsItemRegExp = new RegExp(
 );
 export const previewAppsLockDownQueryRemoveTeamsMin = 1;
 export const previewAppsLockDownQueryRemoveTeamsMax = 100;
+
+export const previewAppsLockDownQueryAddTeamsItemMin = 1;
+export const previewAppsLockDownQueryAddTeamsItemMax = 200;
+
+export const previewAppsLockDownQueryAddTeamsItemRegExp = new RegExp(
+  "^[A-Za-z0-9_-]+$",
+);
+export const previewAppsLockDownQueryAddTeamsMin = 1;
+export const previewAppsLockDownQueryAddTeamsMax = 100;
 
 export const previewAppsLockDownQueryDeleteTeamMin = 1;
 export const previewAppsLockDownQueryDeleteTeamMax = 200;
@@ -1173,6 +1182,20 @@ export const PreviewAppsLockDownQueryParams = zod.object({
     .optional()
     .describe(
       "With app: the answer is these teams taken off that app (updateAppTeamGrants with removeTeams). Each team's id once.",
+    ),
+  addTeams: zod
+    .array(
+      zod
+        .string()
+        .min(previewAppsLockDownQueryAddTeamsItemMin)
+        .max(previewAppsLockDownQueryAddTeamsItemMax)
+        .regex(previewAppsLockDownQueryAddTeamsItemRegExp),
+    )
+    .min(previewAppsLockDownQueryAddTeamsMin)
+    .max(previewAppsLockDownQueryAddTeamsMax)
+    .optional()
+    .describe(
+      "With app and removeTeams: teams granted that app in the same change (updateAppTeamGrants with addTeams), so a Bot whose owner is in one of them keeps it. Never a team also in removeTeams.",
     ),
   deleteTeam: zod
     .string()

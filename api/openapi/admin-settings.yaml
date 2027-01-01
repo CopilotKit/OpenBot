@@ -351,10 +351,12 @@ paths:
         back, named by its parameters instead: one app kept to
         administrators (app with ownerGrants, as updateApp sets it), teams
         taken off one app (app with removeTeams, as updateAppTeamGrants takes
-        them, the last one included), or a team deleted (deleteTeam, as
+        them, the last one included, and with addTeams where the same change
+        grants it to others), or a team deleted (deleteTeam, as
         deleteTeam drops its grants). A Bot loses the app when its owner may
         no longer give it once the change is made, or, where the app stays
-        granted to other teams, when its owner is in none of them. An app or
+        granted to teams, when its owner is in a team that has it now and in
+        none that will; a Bot an administrator owns keeps it. An app or
         a team that isn't there takes nothing back, so it answers none. Any
         other mix of these parameters is refused.
       x-openbot-singleton: true
@@ -389,6 +391,24 @@ paths:
           description: >-
             With app: the answer is these teams taken off that app
             (updateAppTeamGrants with removeTeams). Each team's id once.
+          style: form
+          explode: true
+          schema:
+            type: array
+            minItems: 1
+            maxItems: 100
+            uniqueItems: true
+            items:
+              type: string
+              minLength: 1
+              maxLength: 200
+              pattern: ^[A-Za-z0-9_-]+$
+        - name: addTeams
+          in: query
+          description: >-
+            With app and removeTeams: teams granted that app in the same
+            change (updateAppTeamGrants with addTeams), so a Bot whose owner
+            is in one of them keeps it. Never a team also in removeTeams.
           style: form
           explode: true
           schema:

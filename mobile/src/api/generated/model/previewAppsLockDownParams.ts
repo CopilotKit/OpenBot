@@ -23,6 +23,15 @@ export type PreviewAppsLockDownParams = {
    */
   removeTeams?: string[];
   /**
+   * With app and removeTeams: teams granted that app in the same change (updateAppTeamGrants with addTeams), so a Bot whose owner is in one of them keeps it. Never a team also in removeTeams.
+   * @minItems 1
+   * @maxItems 100
+   * @items.minLength 1
+   * @items.maxLength 200
+   * @items.pattern ^[A-Za-z0-9_-]+$
+   */
+  addTeams?: string[];
+  /**
    * The answer is this team deleted (deleteTeam): every app granted to it taken from it. Sent alone.
    * @minLength 1
    * @maxLength 200
