@@ -29,6 +29,7 @@ import {
 } from "@/components/channels/canvas";
 import { CanvasPanel } from "@/components/channels/canvas-panel";
 import { useCanvasSidePanel } from "@/components/channels/canvas-side-panel";
+import { useFilesSidePanel } from "@/components/channels/files-side-panel";
 import { ChannelChat } from "@/components/channels/channel-chat";
 import {
   conversationDraftKey,
@@ -365,6 +366,8 @@ function RouteComponent() {
   // The Bot's drawn analysis, beside the conversation; an artifact opened over it wins the pane.
   const threadId = channel.data?.threadId;
   const canvasPanel = useCanvasSidePanel(threadId, channelId, agentId ?? null);
+  // In the new design Files and links opens in the side panel too (`#chatFiles`), a file as a page of it.
+  const filesPanel = useFilesSidePanel(channelId, agentId ?? null, threadId);
   const isShowingCanvas =
     canvas === true && !isShowingArtifact && threadId !== undefined;
   // The conversation's Files and links, beside it; an artifact or the canvas wins the pane.
@@ -681,9 +684,18 @@ function RouteComponent() {
                             conversationId={
                               channel.data ? channelId : undefined
                             }
-                            onOpenChange={(open) => show(open ? "files" : null)}
-                            open={isShowingFiles}
-                            overPanel={isShowingArtifact || isShowingCanvas}
+                            onOpenChange={(open) =>
+                              filesPanel
+                                ? filesPanel.setOpen(open)
+                                : show(open ? "files" : null)
+                            }
+                            open={
+                              filesPanel ? filesPanel.open : isShowingFiles
+                            }
+                            overPanel={
+                              !filesPanel &&
+                              (isShowingArtifact || isShowingCanvas)
+                            }
                           />
                           <CanvasButton
                             threadId={threadId}
@@ -737,7 +749,10 @@ function RouteComponent() {
                           tools={
                             toolsInOptions
                               ? {
-                                  files: () => void show("files"),
+                                  files: () =>
+                                    filesPanel
+                                      ? filesPanel.setOpen(true)
+                                      : void show("files"),
                                   canvas: () =>
                                     canvasPanel
                                       ? canvasPanel.setOpen(true)
@@ -762,7 +777,10 @@ function RouteComponent() {
                     </div>
                   </div>
                 </div>
-                {agentId && channel.data?.agentIds.length === 1 ? (
+                {/* The new design says it in the message box's notice zone instead (channel-chat). */}
+                {!redesign &&
+                agentId &&
+                channel.data?.agentIds.length === 1 ? (
                   <BotPausedBanner agentId={agentId} />
                 ) : null}
                 {chief && channel.data ? (

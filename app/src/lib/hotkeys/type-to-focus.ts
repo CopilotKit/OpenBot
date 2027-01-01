@@ -44,7 +44,13 @@ type Take = (character: string) => boolean;
  */
 type Quote = (text: string) => boolean;
 
-type Box = { take: Take; quote?: Quote };
+/**
+ * What a box does when a file is asked for from outside it (the Files panel's "Attach a file", a
+ * preview's "Attach again"): opens its own file picker. False when it can't take a file now.
+ */
+type Attach = () => boolean;
+
+type Box = { take: Take; quote?: Quote; attach?: Attach };
 
 /**
  * The boxes that take the page's typing, the newest last. One takes it: the newest, which is the box
@@ -131,12 +137,20 @@ function onKeyDown(event: KeyboardEvent) {
  * character in at its caret, and says whether it did; it is called inside the keydown, so the box is
  * focused before the key is let go.
  */
-export function useTypeToFocus(enabled: boolean, take: Take, quote?: Quote) {
+export function useTypeToFocus(
+  enabled: boolean,
+  take: Take,
+  quote?: Quote,
+  attach?: Attach,
+) {
   const takeRef = useRef(take);
   takeRef.current = take;
   const quoteRef = useRef(quote);
   quoteRef.current = quote;
+  const attachRef = useRef(attach);
+  attachRef.current = attach;
   const quotes = quote !== undefined;
+  const attaches = attach !== undefined;
   useEffect(() => {
     if (!enabled) return;
     const box: Box = {
@@ -144,6 +158,7 @@ export function useTypeToFocus(enabled: boolean, take: Take, quote?: Quote) {
       ...(quotes
         ? { quote: (text: string) => quoteRef.current?.(text) ?? false }
         : {}),
+      ...(attaches ? { attach: () => attachRef.current?.() ?? false } : {}),
     };
     boxes.push(box);
     changed();
@@ -154,7 +169,24 @@ export function useTypeToFocus(enabled: boolean, take: Take, quote?: Quote) {
       changed();
       if (boxes.length === 0) window.removeEventListener("keydown", onKeyDown);
     };
-  }, [enabled, quotes]);
+  }, [enabled, quotes, attaches]);
+}
+
+/**
+ * "Attach a file" from outside the message box: opens the file picker of the box the page's typing
+ * goes to, as its own + does. False when there is no box, or it takes no files now.
+ */
+export function attachInMessageBox(): boolean {
+  return boxes.at(-1)?.attach?.() ?? false;
+}
+
+function canAttach() {
+  return boxes.at(-1)?.attach !== undefined;
+}
+
+/** Whether there is a message box that takes a file now: what shows "Attach a file" and "Attach again". */
+export function useMessageBoxTakesFiles(): boolean {
+  return useSyncExternalStore(subscribe, canAttach, () => false);
 }
 
 /**
