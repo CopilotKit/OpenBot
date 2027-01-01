@@ -551,6 +551,8 @@ function RouteComponent() {
                           <motion.div
                             animate={{ opacity: 1 }}
                             className="shrink-0"
+                            // A skin whose own bar names the page keeps this for screen readers only (skins.css).
+                            data-slot="conversation-title"
                             initial={headingEnters ? { opacity: 0 } : false}
                             key={`avatar:${named?.name ?? channelId}`}
                             transition={{
@@ -570,6 +572,7 @@ function RouteComponent() {
                                 : { opacity: 1, transform: "translateY(0px)" }
                             }
                             className="min-w-0 truncate font-medium text-sm"
+                            data-slot="conversation-title"
                             title={named?.name}
                             initial={
                               !headingEnters

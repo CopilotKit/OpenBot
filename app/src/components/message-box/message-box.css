@@ -693,6 +693,17 @@
     display: block;
     height: var(--underlap);
   }
+  /*
+   * The content fills what the spacer leaves, not the whole pane: filling it all, a conversation
+   * shorter than the pane still scrolled by the spacer's height and opened with its top under the
+   * head (the person's first message hidden in a skin with no intro above it, the Bot's orb cut flat
+   * in OpenBot's own).
+   */
+  :root:where([data-redesign]:not([data-reduce-transparency]))
+    [data-slot="conversation"][data-underlap="on"]
+    [data-slot="message-scroller-content"] {
+    min-height: calc(100% - var(--underlap));
+  }
   :root:where([data-redesign]:not([data-reduce-transparency]))
     [data-slot="conversation"][data-underlap="on"]
     [data-slot="message-scroller-button"][data-direction="end"] {
