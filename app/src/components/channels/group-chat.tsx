@@ -82,6 +82,7 @@ import { currentUserQueryOptions } from "@/lib/auth/queries";
 import { useBotAdmin } from "@/lib/bot-admin/use-bot-admin";
 import { refreshConversationFiles } from "@/lib/channels/conversation-files";
 import { conversationLoadFailure } from "@/lib/channels/load-failure";
+import { GROUP_PROMPT, messagePrompt } from "@/lib/channels/message-box-words";
 import { useOpenedUnread } from "@/lib/channels/mark-read";
 import { channelQueryOptions } from "@/lib/channels/queries";
 import {
@@ -1245,14 +1246,8 @@ export function GroupChat({
                       : question
                         ? {}
                         : aloneWithOneBot && !othersHere
-                          ? {
-                              placeholder: `Message ${bots[0]?.name ?? "the Bot"}…`,
-                              label: `Message ${bots[0]?.name ?? "the Bot"}`,
-                            }
-                          : {
-                              placeholder: "Message the group…",
-                              label: "Message the group",
-                            }),
+                          ? messagePrompt(bots[0]?.name ?? "the Bot")
+                          : GROUP_PROMPT),
                   }
                 : {})}
               {...(newLook

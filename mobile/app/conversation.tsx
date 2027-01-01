@@ -181,6 +181,10 @@ import { savedCards } from "../src/shared-conversation/line-draws";
 import { opensAs, useSharedOffered } from "../src/shared-conversation/offered";
 import { SharedConversation } from "../src/shared-conversation/shared-conversation";
 import { senderSaid } from "../src/shared-copy/conversation-names";
+import {
+  GROUP_PROMPT,
+  messagePrompt,
+} from "../src/shared-copy/message-box-words";
 import { readLiveCheckIn } from "../src/shared-copy/tool-name";
 import { transcriptHead } from "../src/shared-copy/transcript-head";
 import { shownMessages } from "../src/shown-messages";
@@ -977,6 +981,10 @@ function PlainConversation({
     [botIds, botList, everyBot],
   );
   const current = botsHere.find((bot) => bot.id === agentId);
+  // What the empty message box says, and what a screen reader calls it: who the message goes to.
+  const boxPrompt = isGroup
+    ? GROUP_PROMPT
+    : messagePrompt(current?.name ?? "this Bot");
   // Who said a line: in a group, the Bot the message names; elsewhere, the one Bot. One object for each, kept.
   const speakers = useMemo(
     () =>
@@ -1781,11 +1789,14 @@ function PlainConversation({
                   value={text}
                   onChangeText={setText}
                   onSend={() => void send()}
+                  // The new design's words, with its ellipsis (shared/message-box-words.ts); a screen
+                  // reader hears them without it, as today's box says them.
                   placeholder={
-                    isGroup
-                      ? "Message the group"
-                      : `Message ${current?.name ?? "this Bot"}`
+                    mainChat.composerLook
+                      ? boxPrompt.placeholder
+                      : boxPrompt.label
                   }
+                  label={boxPrompt.label}
                   disabled={!conversation?.active || (!agentId && !isGroup)}
                   sending={Boolean(sending)}
                   autoFocus={Boolean(draft)}
