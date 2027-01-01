@@ -251,10 +251,12 @@ test("the strip has the rows the real one starts with, and no Memory", async () 
   ).not.toBeNull();
 });
 
-test("a flag that was never set renders nothing", async () => {
+test("a flag that was never set draws no frame of either design", async () => {
   forgetSignedIn();
   const view = await openAt("/");
-  expect(view.container.innerHTML).toBe("");
+  expect(stripOf(view)).toBeNull();
+  expect(view.container.querySelector(".app-frame")).toBeNull();
+  expect(view.container.querySelector(".redesign-shell")).toBeNull();
 });
 
 /*
@@ -279,6 +281,33 @@ test("a returning person in the new design gets the new design's, and nobody kno
   expect(
     unknown.container.querySelector("[data-slot=frame-pending]"),
   ).not.toBeNull();
+});
+
+/*
+ * FOUND ON STAGING, 1 JAN 2027, with the design's answer held 5 s: the page was plain white, with no
+ * sign it was loading, and a first visit or Admin's and Settings' pages drew nothing at all. While the
+ * design isn't known, every one of them says it is loading, and draws neither design's frame.
+ */
+test("while the design isn't known, the page says it is loading and draws neither design", async () => {
+  forgetRememberedDesigns();
+  const visits: [string, () => void][] = [
+    ["/", () => {}],
+    ["/admin", () => {}],
+    ["/settings", () => {}],
+    ["/onboarding", () => {}],
+    ["/", forgetSignedIn],
+  ];
+  for (const [path, before] of visits) {
+    before();
+    const view = await openAt(path);
+    const loading = view.getByRole("status");
+    expect(loading.getAttribute("aria-label"), path).toBeTruthy();
+    expect(loading.closest('[aria-busy="true"]'), path).not.toBeNull();
+    expect(stripOf(view), path).toBeNull();
+    expect(view.container.querySelector(".app-frame"), path).toBeNull();
+    expect(view.container.querySelector(".redesign-shell"), path).toBeNull();
+    cleanup();
+  }
 });
 
 /**
