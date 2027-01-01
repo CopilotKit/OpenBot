@@ -1,3 +1,4 @@
+import { sessionStore } from "@openbot/shared/browser-storage";
 import { idempotencyKey } from "@/lib/api/request";
 import { ClientError } from "@/lib/client";
 import { newId } from "@/lib/new-id";
@@ -52,7 +53,7 @@ const storageKey = (box: string) => `openbot:start-try:${box}`;
 
 function readKept(box: string): Try | undefined {
   try {
-    const raw = globalThis.sessionStorage?.getItem(storageKey(box));
+    const raw = sessionStore().getItem(storageKey(box));
     if (!raw) return undefined;
     const kept = JSON.parse(raw) as Try;
     if (
@@ -71,21 +72,14 @@ function readKept(box: string): Try | undefined {
 
 function keep(box: string, attempt: Try) {
   try {
-    globalThis.sessionStorage?.setItem(
-      storageKey(box),
-      JSON.stringify(attempt),
-    );
+    sessionStore().setItem(storageKey(box), JSON.stringify(attempt));
   } catch {
-    // Storage full or off: the try is still kept in memory for this page.
+    // Storage full: the try is still kept in memory for this page.
   }
 }
 
 function forget(box: string) {
-  try {
-    globalThis.sessionStorage?.removeItem(storageKey(box));
-  } catch {
-    // Storage off: nothing was kept there.
-  }
+  sessionStore().removeItem(storageKey(box));
 }
 
 export type StartTry = {
@@ -145,13 +139,15 @@ export function startTry(box: string, of: unknown): StartTry {
 /**
  * Whether a request that failed may have been carried out: no answer came (a dropped connection, a
  * timeout, a 408), the server failed part way (5xx), or the first request with the key is still being
- * answered. A refusal it answered (any other 4xx) was not.
+ * answered. A refusal it answered (any other 4xx) was not. The one rule for both the start's key and
+ * whether its conversation may be discarded (`answeredRefusal` in start.ts).
  */
 export function outcomeUnknown(error: unknown): boolean {
-  if (!(error instanceof ClientError)) return true;
-  return (
-    error.status >= 500 ||
-    error.status === 408 ||
-    error.code === "IDEMPOTENCY_IN_PROGRESS"
+  return !(
+    error instanceof ClientError &&
+    error.status >= 400 &&
+    error.status < 500 &&
+    error.status !== 408 &&
+    error.code !== "IDEMPOTENCY_IN_PROGRESS"
   );
 }

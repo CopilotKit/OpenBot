@@ -117,14 +117,15 @@ function HomePage() {
 
 const homeRoute = createRoute({
   getParentRoute: () => rootRoute,
-  path: "home",
+  path: "/",
   component: HomePage,
 });
 
 function StartPage() {
   const { startId } = startRoute.useParams();
   const pending = readPendingStart(startId);
-  if (!pending) return <Navigate replace to="/home" />;
+  // A reload of the placeholder goes back to Home, as start.$startId.tsx does.
+  if (!pending) return <Navigate replace to="/" />;
   return <div data-testid="placeholder">{pending.text}</div>;
 }
 

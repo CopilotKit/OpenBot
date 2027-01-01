@@ -113,7 +113,7 @@ describe.skipIf(!asked)("Home, reloaded right after Send", () => {
         });
         try {
           const page = await context.newPage();
-          await page.goto(`${server.origin}/home`);
+          await page.goto(`${server.origin}/`);
           await box(page).waitFor();
           const words = `Plan the offsite ${engine} ${after}`;
           await box(page).click();
@@ -139,6 +139,7 @@ describe.skipIf(!asked)("Home, reloaded right after Send", () => {
             .filter((made) => made.words === words)
             .map((made) => made.key);
           expect(keys.length).toBe(2);
+          expect(keys.every((key) => key.length > 0)).toBe(true);
           expect(new Set(keys).size).toBe(1);
         } finally {
           await context.close();
