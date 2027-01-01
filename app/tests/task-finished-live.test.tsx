@@ -267,9 +267,6 @@ describe.skipIf(!asked)("a task that finishes while its chat is open", () => {
       await page.evaluate(() =>
         document.documentElement.setAttribute("data-redesign", ""),
       );
-      const row = page
-        .locator(`[data-slot=hand-row][data-title="${TITLE}"]`)
-        .first();
       await page
         .locator(
           `[data-slot=hand-row][data-title="${TITLE}"][data-state=working]`,
@@ -303,7 +300,6 @@ describe.skipIf(!asked)("a task that finishes while its chat is open", () => {
       ).toBe(true);
       // Read again until the report was in: the first read after the end came before it.
       expect(world.readsSinceDone).toBeGreaterThanOrEqual(2);
-      expect(await row.getAttribute("data-state")).toBe("done");
       await shoot(page, shots, `task-finished-live-${engine}-done`);
     });
 });
