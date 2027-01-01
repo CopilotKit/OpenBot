@@ -864,7 +864,6 @@ export const IconModels = defineIcon("models", BrainIcon);
 export const IconSquareLock = defineIcon("square-lock", SquareLock01Icon);
 export const IconStickyNote = defineIcon("sticky-note", StickyNote01Icon);
 
-/** The glyphs the new design's list draws, from the app's icon set, by the design's own names. */
 /**
  * The design's approval mark (its iApprovalMark): a solid shield with a tick cut out of it, so the
  * row's face shows through the tick. Its own drawing rather than the set's, as the design draws it;
@@ -915,7 +914,12 @@ const ApprovalMark: Icon = forwardRef<SVGSVGElement, IconProps>(
 );
 ApprovalMark.displayName = "Icon(approval-mark)";
 
-export const ListIcon = {
+/*
+ * A page compiled with @openbot/ui can draw a single icon, like Dialog's close. Building a group
+ * has no side effects, even when it reads another group's properties. Mark each group so the page
+ * bundler can skip the glyphs in groups the page doesn't use.
+ */
+export const ListIcon = /* @__PURE__ */ (() => ({
   add: defineIcon("add-01", Add01Icon),
   /** What a row waits on (the design's `attention` marks): a solid shield, a solid bubble, an "i", a pause. */
   approvalMark: ApprovalMark,
@@ -974,21 +978,21 @@ export const ListIcon = {
   pin: defineIcon("pin-02", Pin02Icon),
   details: defineIcon("sliders-horizontal", SlidersHorizontalIcon),
   check: defineIcon("tick-02", Tick02Icon),
-};
+}))();
 
 /** The glyphs the new design's message tools draw, by the design's own names. */
-export const MessageToolIcon = {
+export const MessageToolIcon = /* @__PURE__ */ (() => ({
   copy: defineIcon("copy-01", Copy01Icon),
   quote: defineIcon("arrow-turn-backward", ArrowTurnBackwardIcon),
   more: defineIcon("more-horizontal", MoreHorizontalIcon),
   latest: defineIcon("arrow-down-02", ArrowDown02Icon),
-};
+}))();
 
 /**
  * The glyphs a work item in a conversation draws in the new design: its Manage button and the rows of
  * its menu (prototype `mainActions.menu`), by the design's names.
  */
-export const WorkIcon = {
+export const WorkIcon = /* @__PURE__ */ (() => ({
   manage: ListIcon.choose,
   review: ListIcon.chat,
   reply: ListIcon.draft,
@@ -998,13 +1002,13 @@ export const WorkIcon = {
   redirect: defineIcon("arrow-turn-down", ArrowTurnDownIcon),
   open: ListIcon.open,
   stop: IconPlayerStop,
-};
+}))();
 
 /**
  * The glyphs a conversation's head draws in the new design: its Chat options and Subthread options
  * (prototype `conversationMenu`) and its call (`#startCall`, `#voicePanel`), by the design's names.
  */
-export const ChatIcon = {
+export const ChatIcon = /* @__PURE__ */ (() => ({
   newSubthread: ListIcon.add,
   people: IconUsersGroup,
   tasks: IconChecklist,
@@ -1028,4 +1032,4 @@ export const ChatIcon = {
   mic: IconMicrophone,
   micOff: IconMicrophoneOff,
   more: ListIcon.more,
-};
+}))();
