@@ -135,8 +135,8 @@ import {
 import { typingLine } from "../src/shared-conversation/words";
 import type { MembershipEvent } from "../src/shared-copy/membership-words";
 import { SubthreadsGallery } from "../src/subthreads/gallery";
-import { SubthreadScopeGallery } from "../src/subthreads/scope-gallery";
 import { SubthreadMenusGallery } from "../src/subthreads/menu-gallery";
+import { SubthreadScopeGallery } from "../src/subthreads/scope-gallery";
 import { RedesignPreview } from "../src/use-redesign";
 import { Overview } from "./chief-of-staff";
 
@@ -676,23 +676,20 @@ export default function Gallery() {
             <HiddenBotsGallery />
           </RedesignPreview>
         </Part>
-        <Part
-          only={params.only}
-          title="Subthreads, in the new design"
-          redesign
-        ></Part>
         <Part only={params.only} title="Plan chip, in Home's header">
           <RedesignPreview offer={NEW_DESIGN}>
             <PlanChipGallery />
           </RedesignPreview>
         </Part>
-        <Part only={params.only} title="Subthreads, in the new design">
+        <Part only={params.only} title="Subthreads, in the new design" redesign>
           <SubthreadsGallery />
         </Part>
-        <Part only={params.only} title="Subthreads by Bot, in the new design">
-          <RedesignPreview offer={NEW_DESIGN}>
-            <SubthreadScopeGallery />
-          </RedesignPreview>
+        <Part
+          only={params.only}
+          title="Subthreads by Bot, in the new design"
+          redesign
+        >
+          <SubthreadScopeGallery />
         </Part>
         <Part only={params.only} title="Subthread menus">
           <SubthreadMenusGallery />

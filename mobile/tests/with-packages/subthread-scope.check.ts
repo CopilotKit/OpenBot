@@ -240,6 +240,7 @@ mock.module("react-native", () => ({
   Modal: (props: { visible?: boolean; children?: ReactNode }) =>
     props.visible ? createElement(Fragment, null, props.children) : null,
   AccessibilityInfo: { announceForAccessibility: () => {} },
+  Alert: { alert: () => {} },
   useColorScheme: () => "light",
   useWindowDimensions: () => ({ width: 393, height: 852 }),
 }));
