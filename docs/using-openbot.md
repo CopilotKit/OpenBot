@@ -394,8 +394,12 @@ top are the Bot's orb, its name and what it does. Under them:
 - Where Bot Admin is on, Sharing also has **Share conversations**: turn it on, then choose who can
   see the Bot's conversations, everyone with access (**Read** or **Read & reply**) or only some
   people and teams, each at their own level.
-- **Activity** lists your conversations with the Bot, the latest first, each with what it's doing
-  and when; press one to open it. For the organization's admins, where Bot Admin is on,
+- **Activity** lists your conversations with the Bot, the latest first, each with where it stands
+  and when: **Approval** (an approval waits for you), **Needs input** (a question waits for you),
+  **Working**, **Done** (the Bot said the last thing) or **Idle**. Where you answered its latest
+  approval, it says **Approved** or **Declined** instead of Done or Idle. An archived conversation
+  starts its line with **Archived**, and a dot marks one with something you haven't read. Press one
+  to open it. For the organization's admins, where Bot Admin is on,
   **Changes** follows: who changed the Bot (its settings, sharing, roles, exports) and when, newest
   first. The Bot's work follows.
 - **Memory** lists what the Bot has learned about you, then **Add fact**. A fact you add is
@@ -979,6 +983,16 @@ note under it that says which limit it reached, such as "The Bot reached its lim
 the web app, OpenBot Desktop and OpenBot Mobile the note has **Continue**, which sends the reply that
 carries the work on from where it stopped. In Slack or Teams, reply in the conversation and it carries
 on the same way.
+
+## Choosing the model
+
+The model button in the message box, beside **Approvals**, says which model your next message runs
+on. Its menu opens on **Auto**: on, OpenBot picks the model, the Bot's default. Turn Auto off to
+choose one yourself, from the whole list or by size. In the new design the button is in every
+message box, on Home, in a conversation and in a new subthread, even where there is only one model
+you can use: it then says **Auto**, and Auto stays on, because there is nothing else to pick. On a
+narrow window, Home's **+** opens it under **Model**. A Bot connected from outside OpenBot runs its
+own model, so its box has no model button.
 
 ## When the model declines to answer
 

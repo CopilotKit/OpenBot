@@ -55,7 +55,7 @@ import {
 import { mentionLabel, messagePrompt } from "@/lib/channels/message-box-words";
 import { finishAttributes } from "@/lib/finish";
 import { type Failure, failureOf, failureSaid } from "@/lib/load-failure";
-import { canChoose } from "@/lib/models/connections";
+import { offersModelControl } from "@/lib/models/connections";
 import { openMainChatNow, useOpenMainChat } from "@/lib/main-chat/mutations";
 import {
   sendNewSubthread,
@@ -64,6 +64,7 @@ import {
 import { sendScope } from "@/lib/main-chat/send-scope";
 import { useDraftModel, usePickerCatalogue } from "@/lib/models/run-model";
 import { newId } from "@/lib/new-id";
+import { useRedesignDrawn } from "@/lib/redesign-drawn";
 import { stopIfNeedsCard } from "@/lib/plan/queries";
 import { useSkillCommands } from "@/lib/plugins/skill-commands";
 import { searchTextEntry } from "@/lib/search-text";
@@ -128,6 +129,7 @@ function NewSubthread() {
     narrowBox.opens.approvals,
   );
   const takesModel = useBotTakesModelChoice(bot);
+  const redesignDrawn = useRedesignDrawn();
   const models = usePickerCatalogue({ botId: bot?.id }, takesModel);
   const draftModel = useDraftModel(
     takesModel ? models.data : undefined,
@@ -384,8 +386,8 @@ function NewSubthread() {
           : {})}
         holdsFilesUntilSent
         composerMenuRows={narrowBox.rows({
-          model:
-            takesModel && models.data !== undefined && canChoose(models.data),
+          // The picker's own rule (`offersModelControl`): in the new design, Auto where one model is all there is.
+          model: takesModel && offersModelControl(models.data, redesignDrawn),
           approvals: Boolean(skipApprovals.picker),
         })}
         // The box as a subthread's is in the new design: Message {Bot}…, and @ is Mention a Bot.

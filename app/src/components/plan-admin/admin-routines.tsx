@@ -94,7 +94,7 @@ export function openAdminRoutines(
   );
 }
 
-function openAdminItem(
+export function openAdminItem(
   panel: SidePanel,
   botId: string,
   item: Pick<BotRoutineRecord, "kind" | "id" | "name">,

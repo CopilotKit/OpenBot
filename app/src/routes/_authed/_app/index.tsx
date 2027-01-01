@@ -86,7 +86,7 @@ import {
   loadFailure,
   unavailableSaid,
 } from "@/lib/load-failure";
-import { canChoose } from "@/lib/models/connections";
+import { offersModelControl } from "@/lib/models/connections";
 import { usePickedBotModel, usePickerCatalogue } from "@/lib/models/run-model";
 import { newId } from "@/lib/new-id";
 import {
@@ -96,6 +96,7 @@ import {
 } from "@/lib/onboarding/first-task";
 import { takeInvitationLink } from "@/lib/organizations/invitation-link";
 import { useAnyBotSkillCommands } from "@/lib/plugins/skill-commands";
+import { useRedesignDrawn } from "@/lib/redesign-drawn";
 import { loadFirstScreen } from "@/lib/route-data";
 import { cn } from "@/lib/utils";
 
@@ -401,10 +402,11 @@ function RouteComponent() {
    * `@container (max-width:588px)`). Their buttons stay in the box, unseen, for their menus to open
    * from (message-box.css `home-pickers`).
    */
+  const redesignDrawn = useRedesignDrawn();
+  // The picker's own rule (`offersModelControl`): in the new design, Auto where one model is all there is.
   const modelOffered =
     addressed?.runsOnOpenBotModel !== false &&
-    models.data !== undefined &&
-    canChoose(models.data);
+    offersModelControl(models.data, redesignDrawn);
   const narrowRows: ComposerMenuRow[] = narrowBox.rows({
     model: modelOffered,
     approvals: Boolean(skipApprovals.picker),

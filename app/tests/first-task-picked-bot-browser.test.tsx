@@ -235,6 +235,16 @@ async function server(request: Request): Promise<Response | undefined> {
     headers: request.headers,
     body,
   });
+  /*
+   * Onboarding's fake answers what it doesn't know with an empty object, which no list of the app's
+   * reads as a list; left to the scene, such an address is answered as the server answers an
+   * address it doesn't have.
+   */
+  if (
+    path !== DEPLOYMENT_PATH &&
+    (await answered.clone().text()).trim() === "{}"
+  )
+    return undefined;
   if (path !== DEPLOYMENT_PATH) return answered;
   // The new design, with main chats, offered to the person signed in.
   return json({
