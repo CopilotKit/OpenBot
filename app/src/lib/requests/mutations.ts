@@ -20,6 +20,7 @@ import {
   requestNames,
 } from "@/lib/requests/answered-here";
 import { type BotRequest, ME, requestKeys } from "@/lib/requests/queries";
+import { stopTaskMutationOptions } from "@/lib/tasks/mutations";
 
 /**
  * Writes to a request: answer it, put it off until Later, bring it back. Each names the version the
@@ -226,3 +227,22 @@ export const bringBackRequestMutationOptions = (queryClient: QueryClient) =>
       readAgain(queryClient);
     },
   });
+
+/**
+ * STOP THE WORK A REQUEST BELONGS TO: its job, through the job's own stop (`stopTask`), whatever the
+ * job is doing. Found on staging (1 Jan 2027): the dock's Stop beside a question stopped this
+ * conversation's turn instead, and while the work waited on the person there was no turn to stop,
+ * so the press did nothing. The server ends the job, closes what it waited on as stopped (the
+ * question, the approval, a paused run) and says so in the chat; the dock reads the requests again,
+ * and what the work waited on leaves it.
+ */
+export function stopRequestWorkMutationOptions(queryClient: QueryClient) {
+  const stop = stopTaskMutationOptions(queryClient);
+  return mutationOptions({
+    ...stop,
+    onSuccess: (...answer: Parameters<NonNullable<typeof stop.onSuccess>>) => {
+      void stop.onSuccess?.(...answer);
+      readAgain(queryClient);
+    },
+  });
+}

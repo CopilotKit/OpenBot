@@ -787,7 +787,12 @@ started that has nothing in it yet opens as its draft does (see **Start a subthr
   a question from a subthread the Bot is driving, **Take over** takes that subthread over and opens
   it. While you drive, the Bot does nothing there: what it was about to do, and carrying on from an
   answer you give to something it asked before you took over, waits until you hand the subthread
-  back.
+  back. Taking over stops what the Bot was doing there, its helpers too.
+- **Stop a piece of work where it runs.** While a Bot works in a subthread it's driving, **Stop**
+  (named for the work) sits beside **Take over**. It ends that work, its helpers included, and
+  nothing else: your other work and other Bots carry on. Stop in your chat with the Bot ends only the
+  answer it's writing there; each piece of work it handed out keeps going until you stop it on its
+  own.
 - **Review.** When the Bot is waiting on you in a subthread it's driving, the line that says it
   **is driving** names what it waits for instead: **Review approval** for an action it needs you to
   allow, **Review pause** for work that stopped at its limit, and **Review request** for something
@@ -802,9 +807,10 @@ started that has nothing in it yet opens as its draft does (see **Start a subthr
   on finishes, and carries on with them, and your chat shows what you told it. The close button beside the title turns the box
   back to the chat and keeps your draft. **Later** saves that request for later, as the list's own
   **Later** does. **Take over** takes the work's subthread over and opens it, where its Bot drives
-  it. **Open subthread** opens it. **Stop** stops the work; it isn't offered on work that waits for
-  your approval, which you allow or deny instead. What the work waits on shows once, in the list
-  above the message box, never again as a line in the chat.
+  it. **Open subthread** opens it. **Stop** stops the work, its helpers included, at any stage: also
+  while it waits for your approval, which then closes as stopped and never runs. The line's own
+  **Stop** button (named for the work) does the same in one press. What the work waits on shows
+  once, in the list above the message box, never again as a line in the chat.
 - **Follow a piece of work.** The line under the Bot's reply shows both Bots' pictures and the
   work's title, with three dots while it's working; point at it to see who's on it and where it
   stands. Work you stopped reads **Stopped**. Where the Bot said what the work should achieve when it

@@ -59777,7 +59777,7 @@ components:
           $ref: '#/components/schemas/BotRequestJobState'
         canStop:
           type: boolean
-          description: 'Whether a client offers Stop for this work beside the request. False while the work waits on an approval: an approval is decided (Deny), never stopped. False once it is stopping or ended. Stopping the work withdraws its open questions and paused runs: each closes as withdrawn, with receipt.reason stopped, once the server confirms the stop.'
+          description: 'Whether a client offers Stop for this work beside the request. True while the work is open (working or waiting), an approval waiting included: stopping the work is not deciding the approval, which closes unrun. False once it is stopping or ended. Stopping the work withdraws its open questions, approvals and paused runs: each closes as withdrawn, with receipt.reason stopped, once the server confirms the stop.'
     BotRequestLater:
       type: object
       description: The person put this request off until later (deferRequest), at its current version.
@@ -94436,7 +94436,7 @@ components:
           runId: run_3
           title: Weekly summary
           state: waiting
-          canStop: false
+          canStop: true
         later: null
         receipt: null
     BotRequestAnsweredExample:
@@ -94539,7 +94539,7 @@ components:
           runId: run_3
           title: Weekly summary
           state: waiting
-          canStop: false
+          canStop: true
         later:
           at: '2026-12-31T09:20:00Z'
         receipt: null
