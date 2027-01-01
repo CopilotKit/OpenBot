@@ -92,10 +92,10 @@ test("a server logo that fails to load gives way to the shipped mark", () => {
 /*
  * BROWSE DREW ITS OWN `<img>`. The directory's mark went straight from the broker's logo to the
  * initial, so Slack without a broker logo, or with one that failed to load, was "S" in Browse and
- * its own mark everywhere else. It draws through PluginLogo now, in the same 32px icon box whatever
- * it shows.
+ * its own mark everywhere else. It draws through PluginLogo now: a picture full-bleed in the image
+ * box, as before, and the initial on the icon tile once no picture loads.
  */
-test("Browse's mark falls back to the mark the app ships, in one box", () => {
+test("Browse's mark falls back to the mark the app ships, then the initial on its tile", () => {
   const view = render(
     <DirectoryMark
       appId="slack"
@@ -103,16 +103,19 @@ test("Browse's mark falls back to the mark the app ships, in one box", () => {
       name="Slack"
     />,
   );
-  const box = view.container.querySelector("[data-slot=item-media]");
-  expect(box?.getAttribute("data-variant")).toBe("icon");
-  const image = box?.querySelector("img");
+  const box = () => view.container.querySelector("[data-slot=item-media]");
+  expect(box()?.getAttribute("data-variant")).toBe("image");
+  const image = box()?.querySelector("img");
   if (!image) throw new Error("Expected the broker's logo");
   expect(image.getAttribute("src")).toBe("https://broker.test/slack.png");
   fireEvent.error(image);
-  expect(box?.querySelector("img")?.getAttribute("src")).toEndWith(
-    "/brands/slack.svg",
-  );
-  expect(box?.getAttribute("data-variant")).toBe("icon");
+  const shipped = box()?.querySelector("img");
+  expect(shipped?.getAttribute("src")).toEndWith("/brands/slack.svg");
+  expect(box()?.getAttribute("data-variant")).toBe("image");
+  if (shipped) fireEvent.error(shipped);
+  expect(box()?.querySelector("img")).toBeNull();
+  expect(box()?.textContent).toBe("S");
+  expect(box()?.getAttribute("data-variant")).toBe("icon");
   view.unmount();
 
   const none = render(<DirectoryMark appId="gmail" logo={null} name="Gmail" />);

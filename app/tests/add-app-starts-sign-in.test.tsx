@@ -451,9 +451,9 @@ test("Browse apps draws each vendor's mark on a white tile in dark mode, so a bl
   const row = await view.findByTestId("directory-github");
   const mark = row.querySelector('img[src="https://logos.example/github.svg"]');
   if (!mark) throw new Error("Expected GitHub's mark on its row");
-  // The mark carries its white tile, as PluginLogo draws every logo, inside Browse's icon box.
+  // The mark carries its white tile, as PluginLogo draws every logo, full-bleed in Browse's box.
   expect(mark.className).toContain("dark:bg-white");
   expect(
     mark.closest("[data-slot=item-media]")?.getAttribute("data-variant"),
-  ).toBe("icon");
+  ).toBe("image");
 });

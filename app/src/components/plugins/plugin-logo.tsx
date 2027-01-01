@@ -124,6 +124,7 @@ export function PluginLogo({
   name,
   appId,
   fallback,
+  frame = (mark) => mark,
 }: {
   logo?: string | BundledMark | null;
   /** The app's name: finds its bundled mark by name, and gives the initial where it has none. */
@@ -132,23 +133,32 @@ export function PluginLogo({
   appId: string | null | undefined;
   /** Drawn instead of the initial when there is no logo or it fails: a vendor's own icon. */
   fallback?: React.ReactNode;
+  /**
+   * The box the mark is drawn in, told whether it is a picture: Add connector draws a picture
+   * full-bleed and a glyph or an initial on a tile (`DirectoryMark`). The mark itself is still
+   * picked here, in the one order, and moves on down it when a picture fails to load.
+   */
+  frame?: (mark: React.ReactNode, picture: boolean) => React.ReactNode;
 }) {
   const [failed, setFailed] = useState<readonly string[]>([]);
   const shown = [logo, bundledAppMark(appId, name)].find(
     (mark) => !!mark && !(typeof mark === "string" && failed.includes(mark)),
   );
   if (!shown) {
-    if (fallback) return fallback;
-    return name ? <AppInitial name={name} /> : <IconPlug className="size-4" />;
+    if (fallback) return frame(fallback, false);
+    return frame(
+      name ? <AppInitial name={name} /> : <IconPlug className="size-4" />,
+      false,
+    );
   }
   // A component, not an address: a function, or a `forwardRef` icon, which is an object. Testing
   // for a function alone sent the icons to `<img src>` as "[object Object]".
   if (typeof shown !== "string") {
     const Mark = shown;
-    return <Mark className="size-5" />;
+    return frame(<Mark className="size-5" />, false);
   }
 
-  return (
+  return frame(
     <img
       alt=""
       src={shown}
@@ -158,7 +168,8 @@ export function PluginLogo({
       // tile stayed blank and the fallback never ran. A 24px mark gains nothing from waiting.
       loading="eager"
       onError={() => setFailed((was) => [...was, shown])}
-    />
+    />,
+    true,
   );
 }
 
