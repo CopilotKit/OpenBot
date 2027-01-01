@@ -1,9 +1,13 @@
 import type { Attachment } from "@copilotkit/react-core/v2";
 import { localStore, sessionStore } from "@openbot/shared/browser-storage";
+import { equalJitter } from "@openbot/shared/retry-wait";
 import {
   mergeAdjacentTextSegments,
   segmentsToPlainText,
 } from "prompt-area/helpers";
+import { pageLeaving } from "@/lib/cancelled-reads";
+import { keptByThePage } from "@/lib/page-memory";
+import { wordsToSegments } from "./draft";
 import {
   keptTooLong,
   readSavedDraft,
@@ -15,7 +19,6 @@ import {
   writeSavedDraft,
   writeTabDraft,
 } from "./saved-draft";
-import { keptByThePage } from "@/lib/page-memory";
 
 /**
  * A NEW CONVERSATION'S FIRST MESSAGE, KEPT IN THIS BROWSER UNTIL THE SERVER HAS IT.
@@ -79,7 +82,24 @@ const sendingHere = new Set<string>();
  *
  * Without Web Locks (none in the browser, or a page that isn't secure) nothing is held: each kind of
  * copy then keeps to where it was kept before (`keptWhere`).
+ *
+ * A PAGE THAT IS GOING NEVER LETS GO OF A KEPT COPY, NOR DECIDES ON ONE. Leaving a page (a reload, a
+ * closed tab) stops every request it still has out, and the browser rejects each one in the page's
+ * own script while the page is going: WebKit after `pagehide`, and even after the next page has
+ * begun to load (`pageLeaving`, lib/cancelled-reads.ts). The send waiting on those requests then took
+ * their failure for its own: it handed the message back to a box that was never drawn again, or let
+ * it go as sent, and deleted the copy it had kept for exactly this moment. The next page found
+ * nothing. Found on staging in WebKit, 1 January 2027: a message sent from Home and reloaded a moment
+ * later was gone in 5 reloads of 6, each time deleted by the page being reloaded, after it was
+ * hidden. So from the moment the page may be leaving (`beforeunload`, then `pagehide`) every copy
+ * stays as it is, and the next page decides on it from the thread, as it decides on a copy whose
+ * page was killed. A page kept after all (the back-forward cache's `pageshow`) is itself again.
  */
+
+/** Whether this page is going, or may be: nothing it keeps is let go or decided on now. */
+function going(): boolean {
+  return pageLeaving();
+}
 
 /** The browser's Web Locks, where it has them. */
 function webLocks(): LockManager | undefined {
@@ -192,7 +212,8 @@ export function keepFirstMessage(
   if (!key) return;
   const now = Date.now();
   const draft: SavedDraft = {
-    segments: text ? [{ type: "text", text }] : [],
+    // A Bot tagged by id comes back as its chip (`wordsToSegments`).
+    segments: wordsToSegments(text),
     staged: attachments.flatMap((attachment) => {
       const file = toSavedStagedFile(attachment, now);
       return file ? [file] : [];
@@ -209,6 +230,8 @@ export function keepFirstMessage(
 
 /** The server has the first message: nothing is left to put back. */
 export function forgetFirstMessage(channelId: string): void {
+  // A page going keeps it: the next page reads the thread and lets it go there.
+  if (going()) return;
   const key = keptKey(channelId);
   if (key) writeSavedDraft(key, undefined);
   // Gone before the lock is, so a page waiting on it finds nothing.
@@ -234,7 +257,7 @@ export async function putBackFirstMessage(
 ): Promise<boolean> {
   const key = keptKey(channelId);
   const draftKey = draftKeyOf(channelId);
-  const wanted = () => still() && !sendingHere.has(channelId);
+  const wanted = () => still() && !sendingHere.has(channelId) && !going();
   if (!key || !draftKey || !wanted() || !readSavedDraft(key)) return false;
   const putBack = await whenNoPageHolds(key, async (waited) => {
     if (!wanted() || !readSavedDraft(key)) return false;
@@ -390,7 +413,7 @@ export function keepUnsent(
   const kept: KeptHere = {
     slot,
     message: {
-      segments: text ? [{ type: "text", text }] : [],
+      segments: wordsToSegments(text),
       staged: attachments.flatMap((attachment) => {
         const file = toSavedStagedFile(attachment, now);
         return file ? [file] : [];
@@ -411,6 +434,13 @@ export function keepUnsent(
   // Held by its name on its way, handed back or not: one lock for the message.
   kept.letGo = holdWhileHere(onItsWay, () => writeKeptHere(channelId, kept));
   if (before) letGoOf(channelId, before, before.slot !== slot);
+  /*
+   * ONE MESSAGE, ONE COPY. A conversation's first message kept by this page before it had an id
+   * (`keepFirstMessage`) is this message, now kept under its id: that copy goes. Kept both ways, a page
+   * reloaded as it left put the words back twice, once from each copy (found in Chromium, 1 Jan 2027),
+   * and only the copy with an id can be taken out again when the message turns up after all.
+   */
+  if (firstHeldHere.has(channelId)) forgetFirstMessage(channelId);
 }
 
 /** Let go of `kept`, this page's: its copy too, unless a newer copy of the same message took its place. */
@@ -431,10 +461,20 @@ function letGoOf(channelId: string, kept: KeptHere, copyToo: boolean): void {
 
 /** The server has the message (its run started), or it waits in the queue, which keeps it itself. */
 export function forgetUnsent(channelId: string): void {
+  /*
+   * A page going keeps it, whatever its send made of its requests being stopped: the next page
+   * reads the thread, and lets it go there if the server had it after all.
+   */
+  if (going()) return;
   const kept = keptHere.get(channelId);
   if (!kept) return;
   keptHere.delete(channelId);
   letGoOf(channelId, kept, true);
+}
+
+/** Whether this page keeps a message of the conversation's, for the server or the next page. */
+export function keepsUnsent(channelId: string): boolean {
+  return keptHere.has(channelId);
 }
 
 /**
@@ -444,6 +484,8 @@ export function forgetUnsent(channelId: string): void {
  * with it: the request may have reached the server before the page went. Still this page's.
  */
 export function handBackUnsent(channelId: string): void {
+  // A page going never draws its box again: the copy stays on its way, for the next page to put back.
+  if (going()) return;
   const kept = keptHere.get(channelId);
   if (!kept) return;
   kept.back = true;
@@ -474,7 +516,15 @@ function boxBeginsWith(typed: SavedDraft | undefined, words: string) {
   );
 }
 
-type Unsent = { said: "put back" | "in the box"; id: string | null };
+/**
+ * `putBack`: what is in the box for it, recorded under its id (`recordPutBack`), for the page to take
+ * out again if the message turns up after all (`watchForLateArrival`). Null without an id.
+ */
+type Unsent = {
+  said: "put back" | "in the box";
+  id: string | null;
+  putBack: PutBack | null;
+};
 
 /**
  * Settle a message an earlier page kept and never saw leave, once the conversation's thread has been
@@ -498,7 +548,7 @@ export async function putBackUnsent(
   readAgain: ThreadRead = async () => null,
   askServer?: AskServer,
 ): Promise<Unsent | null> {
-  const wanted = () => still() && !sendingHere.has(channelId);
+  const wanted = () => still() && !sendingHere.has(channelId) && !going();
   if (!wanted()) return null;
   for (const slot of keptSlots(channelId)) {
     const onItsWay = unsentKey(channelId, slot);
@@ -564,11 +614,19 @@ function settleKept(
       : !words && message.staged.length === 0
         ? null
         : kept
-          ? "put back"
+          ? /*
+             * Its words at the start of the box already: a page that went as its send failed put
+             * them there before it could hand its copy back (`handBackUnsent` keeps it, going).
+             * Said, never put in twice.
+             */
+            boxBeginsWith(typed, words)
+            ? "in the box"
+            : "put back"
           : // Handed back: still at the start of the box, or taken out by the person, theirs to drop.
             boxBeginsWith(typed, words)
             ? "in the box"
             : null;
+  const between = typed && typed.segments.length > 0 ? "\n\n" : "";
   if (decided === "put back" && kept)
     writeSavedDraft(
       draftKey,
@@ -578,8 +636,8 @@ function settleKept(
             // The unsent words first, then what was typed since, a line apart.
             segments: [
               ...kept.segments,
-              ...(typed.segments.length > 0
-                ? [{ type: "text" as const, text: "\n\n" }, ...typed.segments]
+              ...(between
+                ? [{ type: "text" as const, text: between }, ...typed.segments]
                 : []),
             ],
             staged: [...kept.staged, ...typed.staged],
@@ -590,7 +648,104 @@ function settleKept(
   // Decided, and the words are in the box if they are owed there: the kept copy goes now.
   write(onItsWay, undefined);
   write(handedBackKey, undefined);
-  return decided === null ? null : { said: decided, id };
+  if (decided === null) return null;
+  const putBack =
+    id === null
+      ? null
+      : decided === "put back" && kept
+        ? putBackOf(
+            draftKey,
+            id,
+            segmentsToPlainText(kept.segments),
+            between,
+            kept,
+          )
+        : putBackOf(draftKey, id, words, null, message);
+  // Recorded as any failed send's put-back is, so the next page takes it out too if the server has it.
+  if (putBack) recordPutBack(draftKey, putBack);
+  return { said: decided, id, putBack };
+}
+
+/**
+ * What is in the box at `draftKey` for message `id`: `words` at its start, then `between` (null: the
+ * space the box has there), and the message's files that are on the strip. Null when the box doesn't
+ * begin with the words.
+ */
+function putBackOf(
+  draftKey: string,
+  id: string,
+  words: string,
+  between: string | null,
+  message: SavedDraft,
+): PutBack | null {
+  const box = readSavedDraft(draftKey);
+  if (!box) return null;
+  const whole = segmentsToPlainText(box.segments);
+  if (!whole.startsWith(words)) return null;
+  const onStrip = new Set(box.staged.map((file) => file.attachmentId));
+  return {
+    id,
+    words,
+    between: between ?? /^\s*/.exec(whole.slice(words.length))?.[0] ?? "",
+    whole,
+    files: message.staged
+      .map((file) => file.attachmentId)
+      .filter((file) => onStrip.has(file)),
+  };
+}
+
+/**
+ * The longest each look again at the thread waits, for a message said as not sent (`putBackUnsent`):
+ * doubling from half a second, about 15 seconds in all, each at least half its wait and the rest at
+ * random (`equalJitter`), so the tabs of one outage don't all read at once.
+ */
+export const LATE_ARRIVAL_WAITS_MS = [500, 1_000, 2_000, 4_000, 8_000] as const;
+
+/**
+ * A MESSAGE SAID AS NOT SENT MAY STILL ARRIVE. One read of the thread decides whether a kept message
+ * reached the server (`putBackUnsent`), but a run's request that left just before its page went can
+ * reach the server after that read: the page said "not sent" and put the words back in the box, and a
+ * moment later the message and its answer were in the conversation, with the words still there to send
+ * twice. An answer that may still be on its way is not a "no", as a request with no answer is retried,
+ * never refused (Stripe, "Idempotent requests"; a first message's start, `start-try.ts`).
+ *
+ * So the thread is read again for its id, a few times, each wait longer and jittered
+ * (`LATE_ARRIVAL_WAITS_MS`), up to about 15 seconds. As soon as the id shows: the put-back is taken out
+ * of the box, only while the box is exactly as it left it (`takeOut`), and the answer is "arrived",
+ * for the conversation to take back what it said and read its history. It stops, with null, once the
+ * box changes, once `still` says no (Try again sent it, the page went), or at the end of the waits.
+ * Try again sends it under the same id (`sendUnsentAgain`), so a message that lands meanwhile is one
+ * message to the server, never two.
+ */
+export async function watchForLateArrival(
+  channelId: string,
+  putBack: PutBack,
+  readAgain: ThreadRead,
+  still: () => boolean,
+  pause: (ms: number) => Promise<void> = (ms) =>
+    new Promise((done) => setTimeout(done, equalJitter(ms))),
+): Promise<{ tookOut: boolean } | null> {
+  const draftKey = draftKeyOf(channelId);
+  if (!draftKey) return null;
+  const boxAsLeft = () => {
+    const box = readSavedDraft(draftKey);
+    return (
+      box !== undefined && segmentsToPlainText(box.segments) === putBack.whole
+    );
+  };
+  for (const wait of LATE_ARRIVAL_WAITS_MS) {
+    await pause(wait);
+    // A page going decides on nothing: the next page reads the thread and takes it out there.
+    if (!still() || going() || !boxAsLeft()) return null;
+    const thread = await readAgain();
+    if (!still() || going() || !boxAsLeft()) return null;
+    if (!thread?.some(({ id }) => id === putBack.id)) continue;
+    // Arrived: its record goes, as the put-back it recorded is settled here.
+    if (putBacksHere.get(draftKey)?.key === putBackKey(draftKey, putBack.id))
+      recordPutBack(draftKey, null);
+    return { tookOut: takeOut(draftKey, putBack, new Set([putBack.id])) };
+  }
+  return null;
 }
 
 /**
@@ -788,7 +943,7 @@ export async function takeBackDelivered(
   readAgain: ThreadRead = async () => null,
   askServer?: AskServer,
 ): Promise<boolean> {
-  const wanted = () => still() && !sendingHere.has(channelId);
+  const wanted = () => still() && !sendingHere.has(channelId) && !going();
   const draftKey = draftKeyOf(channelId);
   if (!draftKey || !wanted()) return false;
   const prefix = putBackPrefix(draftKey);

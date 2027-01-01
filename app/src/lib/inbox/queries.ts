@@ -6,6 +6,7 @@ import { organizationId } from "@/lib/api/request";
 import { askDeployment } from "@/lib/deployment/queries";
 import { hinted } from "@/lib/live/hinted";
 import { currentOrganizationId } from "@/lib/organizations/current";
+import { closedRequestsQueryOptions } from "@/lib/requests/queries";
 import { tasksListQueryOptions } from "@/lib/tasks-list/queries";
 import { forReviewCount, inboxLists } from "./model";
 
@@ -115,17 +116,39 @@ export function entryKey(entry: TaskListEntry): string | null {
 
 const NO_OFFERS: InboxOffers = { inbox: false, later: false, restore: false };
 
-/** Everything the page draws, read from the queries above. */
-export function useInbox() {
+/**
+ * Everything the page draws, read from the queries above. `receipts`: the page itself, which says how
+ * each closed row closed; a badge outside it reads no receipts.
+ */
+export function useInbox({ receipts = false }: { receipts?: boolean } = {}) {
   const offers = useQuery(inboxOffersQueryOptions()).data ?? NO_OFFERS;
   const list = useQuery(tasksListQueryOptions());
   const open = useQuery(openRequestsQueryOptions(offers.later));
+  const closed = useQuery(closedRequestsQueryOptions(receipts && offers.later));
   return useMemo(() => {
     const entries = list.data?.entries ?? [];
     const byKey = new Map<string, BotRequest>();
     for (const request of open.data ?? []) {
       const key = requestKey(request);
       if (key) byKey.set(key, request);
+    }
+    /*
+     * The closed request behind each entry no longer open: an approval or a question answered on a
+     * phone, in Slack or by a rule, or closed when its work stopped. Its row says how it closed, from
+     * the receipt the server wrote, never only "answered somewhere else".
+     */
+    const closedByKey = new Map<string, BotRequest>();
+    for (const request of closed.data ?? []) {
+      const key = requestKey(request);
+      if (key && request.receipt && !closedByKey.has(key))
+        closedByKey.set(key, request);
+    }
+    const closedOf = new Map<string, BotRequest>();
+    for (const entry of entries) {
+      const key = entryKey(entry);
+      if (!key || byKey.has(key)) continue;
+      const request = closedByKey.get(key);
+      if (request) closedOf.set(entry.id, request);
     }
     /** The request behind each entry waiting on the person, for Later and Bring back. */
     const requestOf = new Map<string, BotRequest>();
@@ -143,6 +166,7 @@ export function useInbox() {
       offers,
       lists: inboxLists(entries, laterIds),
       requestOf,
+      closedOf,
       counts: list.data?.counts,
       // The server counts what is saved for Later where it serves Inbox; else the requests say.
       forReview: forReviewCount(
@@ -151,7 +175,7 @@ export function useInbox() {
       ),
       unavailable: list.data?.unavailable ?? [],
     };
-  }, [list, open.data, offers]);
+  }, [list, open.data, closed.data, offers]);
 }
 
 /**

@@ -23,6 +23,8 @@ export const requestKeys = {
   open: (botId: string | null, conversationId: string | null) =>
     ["requests", "open", botId, conversationId] as const,
   one: (id: string) => ["requests", "one", id] as const,
+  /** The person's requests that no longer wait, newest closed first, with their receipts. */
+  closed: ["requests", "closed"] as const,
   /** Whether this server serves requests (`requests` on getDeployment). */
   served: (organization: string | undefined) =>
     ["deployment", "requests", organization ?? null] as const,
@@ -91,25 +93,50 @@ export const openRequestsQueryOptions = (
   });
 
 /**
- * The person's requests that closed most recently, newest closed first: one page, the newest hundred.
- * A card drawn again for a call that asked (a Bot's request for a file, after a reload) finds how it
- * closed here: given, answered in words, or withdrawn. Read again on the server's word that requests
- * changed.
+ * The person's requests that no longer wait, newest first, with the receipt each closed with: who
+ * answered, where, when and what came of it. One page, the newest hundred: what Inbox's rows and a
+ * conversation's answered lines were closed by is among them. Read again on the server's word that
+ * requests changed, and so on reconnect too (`apply-hints.ts`), which is how a receipt written while the
+ * socket was down reaches the screen.
  */
-export const recentlyClosedRequestsQueryOptions = () =>
+export const closedRequestsQueryOptions = (enabled = true) =>
   queryOptions({
-    queryKey: ["requests", "closed", "recent"] as const,
+    queryKey: requestKeys.closed,
+    enabled,
     queryFn: async ({ signal }): Promise<BotRequest[]> =>
       (
         await listRequests(
           organizationId(),
           ME,
           { state: "closed", limit: 100 },
-          { signal, fallback: "Couldn't load what your Bots asked you." },
+          { signal, fallback: "Couldn't load what was answered." },
         )
       ).requests,
-    ...hinted(["requests"]),
+    ...hinted(["requests", "approvals", "needsYou"]),
   });
+
+/** The closed request that stands for a record (`kind` and its id), with a receipt, or undefined. */
+export function closedRequestOf(
+  closed: readonly BotRequest[] | undefined,
+  kind: string,
+  id: string,
+): BotRequest | undefined {
+  return closed?.find(
+    (request) =>
+      request.source.kind === kind &&
+      request.source.id === id &&
+      request.state !== "open" &&
+      request.receipt !== null,
+  );
+}
+
+/**
+ * The person's requests that closed most recently: the same one read as
+ * {@link closedRequestsQueryOptions}. A card drawn again for a call that asked (a Bot's request for
+ * a file, after a reload) finds how it closed here: given, answered in words, or withdrawn.
+ */
+export const recentlyClosedRequestsQueryOptions = () =>
+  closedRequestsQueryOptions();
 
 /**
  * One request as it stands now. A read changes nothing: it is how the dock checks whether an answer

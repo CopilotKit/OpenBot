@@ -38,7 +38,12 @@ import {
   setCurrentOrganization,
 } from "@/lib/organizations/current";
 import { queryClient } from "@/query-client";
-import { conversationPath, problem } from "./conversations-api";
+import {
+  conversationPath,
+  problem,
+  TASKS_PATH,
+  taskPath,
+} from "./conversations-api";
 import { settleReactWork } from "./settle-react-work";
 
 /**
@@ -61,6 +66,28 @@ const LEDGER = { id: "ledger", name: "Ledger", seed: "ledger", finish: null };
 
 type Driven = { driver: string; tookOver: boolean; run: number };
 let server: Driven;
+/** The person's jobs as the task list answers them: the subthread's own, while one is there. */
+let jobs: {
+  id: string;
+  title: string;
+  status: string;
+  stoppedAt: string | null;
+  botId: string;
+  conversationId: string;
+  originConversationId: string;
+}[] = [];
+/** Each read of the job list, as the statuses it answered. */
+let listReads: string[][] = [];
+/** The Bot's job in the subthread, at work. */
+const subthreadJob = () => ({
+  id: "task-pricing",
+  title: "Pricing page draft",
+  status: "working",
+  stoppedAt: null,
+  botId: "ledger",
+  conversationId: SUBTHREAD,
+  originConversationId: "main-ledger",
+});
 let asked: { path: string; body: unknown }[] = [];
 /** Uploads in the air, each waiting to be let land. */
 const uploads: (() => void)[] = [];
@@ -97,6 +124,20 @@ beforeAll(() => {
         });
       if (url.pathname === conversationPath(SUBTHREAD, "/messages"))
         return NativeResponse.json({ messages: [], nextCursor: null });
+      // The person's jobs, and Stop on one: it reads stopped by them from then on.
+      if (url.pathname === TASKS_PATH && method === "GET") {
+        listReads.push(jobs.map((job) => job.status));
+        return NativeResponse.json({ tasks: jobs, nextCursor: null });
+      }
+      const stopping = jobs.find(
+        (job) => url.pathname === taskPath(job.id, "/stop"),
+      );
+      if (stopping && method === "POST") {
+        asked.push({ path: url.pathname, body: null });
+        stopping.status = "failed";
+        stopping.stoppedAt = "2027-01-01T12:00:00.000Z";
+        return NativeResponse.json({ task: stopping });
+      }
       const change = (to: string, tookOver: boolean) => {
         const body = JSON.parse(String(init?.body ?? "{}")) as {
           expectedRun: number;
@@ -111,8 +152,14 @@ beforeAll(() => {
         server = { driver: to, tookOver, run: server.run + 1 };
         return NativeResponse.json({ conversationId: SUBTHREAD, ...server });
       };
-      if (url.pathname === conversationPath(SUBTHREAD, "/take-over"))
+      if (url.pathname === conversationPath(SUBTHREAD, "/take-over")) {
+        // As the server does: the Bot's turn there stops, and its job reads stopped by the person.
+        for (const job of jobs) {
+          job.status = "failed";
+          job.stoppedAt = "2027-01-01T12:00:00.000Z";
+        }
         return change("person", true);
+      }
       if (url.pathname === conversationPath(SUBTHREAD, "/hand-back"))
         return change("bot", false);
       // A file put on the box: held in the air until the test lets it land.
@@ -141,6 +188,8 @@ beforeAll(() => {
 afterEach(() => {
   cleanup();
   asked = [];
+  jobs = [];
+  listReads = [];
   for (const land of uploads.splice(0)) land();
   forgetQueuedMessages();
   forgetOutgoing();
@@ -265,6 +314,64 @@ test("a subthread its Bot drives shows who is driving in place of the box; Take 
   expect(view.getByRole("status").textContent).toBe(
     "You took over Pricing page draft. You can send a message.",
   );
+});
+
+/*
+ * FOUND ON STAGING (1 Jan 2027): a subthread its Bot drove had Take over and nothing else, so the job
+ * working there could not be stopped from where it ran. As Claude Code stops a background subagent
+ * from its own row, the bar has the job's Stop, named for it, and it is the job's server stop.
+ */
+test("a subthread whose Bot is at work has the job's own Stop beside Take over: one stop, and it goes", async () => {
+  server = { driver: "bot", tookOver: false, run: 3 };
+  jobs = [subthreadJob()];
+  const view = draw();
+  const stop = await view.findByRole("button", {
+    name: "Stop Pricing page draft",
+  });
+  expect(view.getByRole("button", { name: "Take over" })).toBeTruthy();
+
+  await userEvent.setup({ document }).click(stop);
+  await waitFor(() =>
+    expect(
+      view.queryByRole("button", { name: "Stop Pricing page draft" }),
+    ).toBeNull(),
+  );
+  expect(asked).toEqual([
+    { path: taskPath("task-pricing", "/stop"), body: null },
+  ]);
+  expect(view.getByRole("status").textContent).toBe(
+    "You stopped Pricing page draft.",
+  );
+  // The Bot still drives what is left there: Take over stays.
+  expect(view.getByRole("button", { name: "Take over" })).toBeTruthy();
+});
+
+/*
+ * FOUND ON STAGING (1 Jan 2027): after Take over the subthread's work still read "Working". The server
+ * had stopped the Bot's turn, but the tab kept the job as it last read it. Take over reads the jobs
+ * again, so the work reads stopped by the person at once.
+ */
+test("Take over reads the job again: it no longer reads as working", async () => {
+  server = { driver: "bot", tookOver: false, run: 3 };
+  jobs = [subthreadJob()];
+  const view = draw();
+  await view.findByRole("button", { name: "Stop Pricing page draft" });
+  expect(listReads).toEqual([["working"]]);
+
+  await userEvent
+    .setup({ document })
+    .click(view.getByRole("button", { name: "Take over" }));
+  await view.findByRole("group", { name: "Message box" });
+  await waitFor(() => expect(listReads.at(-1)).toEqual(["failed"]));
+});
+
+test("a subthread with no open job there has no Stop", async () => {
+  server = { driver: "bot", tookOver: false, run: 3 };
+  jobs = [{ ...subthreadJob(), status: "ready_for_review" }];
+  const view = draw();
+  await view.findByRole("button", { name: "Take over" });
+  await settleReactWork();
+  expect(view.queryByRole("button", { name: /^Stop / })).toBeNull();
 });
 
 test("a take over another tab beat is refused in the server's words, and the subthread is read again", async () => {

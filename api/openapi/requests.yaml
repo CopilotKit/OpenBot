@@ -467,11 +467,12 @@ components:
           type: boolean
           description: >-
             Whether a client offers Stop for this work beside the request.
-            False while the work waits on an approval: an approval is
-            decided (Deny), never stopped. False once it is stopping or
-            ended. Stopping the work withdraws its open questions and paused
-            runs: each closes as withdrawn, with receipt.reason stopped, once
-            the server confirms the stop.
+            True while the work is open (working or waiting), an approval
+            waiting included: stopping the work is not deciding the
+            approval, which closes unrun. False once it is stopping or
+            ended. Stopping the work withdraws its open questions, approvals
+            and paused runs: each closes as withdrawn, with receipt.reason
+            stopped, once the server confirms the stop.
     BotRequestLater:
       type: object
       description: >-
@@ -540,9 +541,11 @@ components:
         conversation or its work was deleted. dismissed: the person put a
         question down unanswered after its work ended (dismissQuestion).
         access_lost: the person can no longer answer it, as when they left a
-        shared conversation. A client reads a reason it doesn't know as
-        withdrawn.
-      x-extensible-enum: [stopped, moved_on, deleted, dismissed, access_lost]
+        shared conversation. changed: the person changed the work it was
+        for, so what it asked about is no longer what the work will do. A
+        client reads a reason it doesn't know as withdrawn.
+      x-extensible-enum:
+        [stopped, moved_on, deleted, dismissed, access_lost, changed]
     BotRequestVia:
       type: string
       description: >-
@@ -590,6 +593,41 @@ components:
           description: >-
             The sentence that says what came of it, in the person's words, or
             null when there is nothing more to say than the outcome.
+        organizationId:
+          type: string
+          description: >-
+            The organization the request was raised in. Absent on a receipt
+            from a server from before it said.
+        botId:
+          type: string
+          description: >-
+            The Bot whose request it was (the same as the request's botId).
+            Absent on a receipt from a server from before it said.
+        taskId:
+          type: [string, 'null']
+          description: >-
+            The job that asked (getTask), or null when it was asked outside
+            one. Absent on a receipt from a server from before it said.
+        runId:
+          type: [string, 'null']
+          description: >-
+            The run that asked, or null when no run is known. Absent on a
+            receipt from a server from before it said.
+        actionId:
+          type: [string, 'null']
+          description: >-
+            On an approval, OpenBot's own id for the action the answer let
+            go out (the same id on every retry of it), or null when nothing
+            went out. Absent otherwise.
+        correctedAt:
+          type: [string, 'null']
+          format: date-time
+          description: >-
+            When a later result from the app changed the outcome (an action
+            whose outcome was unknown turned out to have gone out, or not),
+            or null when the outcome is as first recorded. The outcome and
+            message already say the corrected result. Absent on a receipt from
+            a server from before it said.
     BotRequest:
       type: object
       description: >-
@@ -991,7 +1029,7 @@ components:
         toolCallId: call_9
         responseSchema: null
         source: { kind: approval, id: apr_51 }
-        job: { taskId: task_8, runId: run_3, title: Weekly summary, state: waiting, canStop: false }
+        job: { taskId: task_8, runId: run_3, title: Weekly summary, state: waiting, canStop: true }
         later: null
         receipt: null
     BotRequestLaterExample:
@@ -1016,7 +1054,7 @@ components:
         toolCallId: call_9
         responseSchema: null
         source: { kind: approval, id: apr_51 }
-        job: { taskId: task_8, runId: run_3, title: Weekly summary, state: waiting, canStop: false }
+        job: { taskId: task_8, runId: run_3, title: Weekly summary, state: waiting, canStop: true }
         later: { at: '2026-12-31T09:20:00Z' }
         receipt: null
     BotRequestAnsweredExample:

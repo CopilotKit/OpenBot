@@ -117,6 +117,12 @@ test("the rule finds a send said another way, and lets one said the one way thro
       'const typedStart = useStartChannel(draftKey);\ntry { await typedStart.startPicked(x) } catch (caught) { setError(failureOf(caught, "Couldn\'t start the conversation.")) }',
     ),
   ).toEqual(["sends, says not"]);
+  // What New conversation had before: a group's first message's failure in words of its own.
+  expect(
+    around(
+      'try { await startGroup(ids, text) } catch (caught) { setError(failureOf(caught, "Couldn\'t start the group.")) }',
+    ),
+  ).toEqual(["sends, says not"]);
   // Said the one way.
   expect(
     around(
