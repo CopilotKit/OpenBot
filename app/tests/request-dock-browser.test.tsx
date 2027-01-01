@@ -289,6 +289,7 @@ const api = {
   answers: [] as { id: string; key: string | null; body: unknown }[],
   /** The next answer to this request is refused as closed: it was answered in another tab. */
   closedElsewhere: null as string | null,
+  holdAnswer: null as { id: string; until: Promise<void> } | null,
   /** The finish somebody chose for the conversation's Bot; null: none chosen. */
   finish: null as string | null,
   /** The apps added here, as listApps gives them. */
@@ -374,6 +375,7 @@ async function requestsAt(
       key: incoming.headers.get("Idempotency-Key"),
       body,
     });
+    if (api.holdAnswer?.id === found.id) await api.holdAnswer.until;
     if (api.closedElsewhere === found.id) {
       found.state = "answered";
       return json(
@@ -427,6 +429,7 @@ beforeEach(() => {
   api.pictureReads = 0;
   api.answers = [];
   api.closedElsewhere = null;
+  api.holdAnswer = null;
   api.finish = null;
   api.apps = [];
   api.approvals = [];
@@ -649,6 +652,68 @@ describe.skipIf(!asked)("the decision dock", () => {
       await expectSettled(() => typed(page)).toBe("Check the mobile build too");
       expect(server.scene().runs).toEqual([]);
     }, 120_000);
+
+    for (const outcome of ["answered", "closed elsewhere"]) {
+      test(`a late answer (${outcome}) leaves the next reply with its own words in ${engine}`, async () => {
+        api.requests = [
+          request({ id: "venue", subject: "Which venue?" }),
+          request({ id: "date", subject: "Which date?" }),
+        ];
+        const page = await open(engine, LAPTOP, "dark");
+        await docked(page);
+        const gate = Promise.withResolvers<void>();
+        api.holdAnswer = { id: "date", until: gate.promise };
+        if (outcome === "closed elsewhere") api.closedElsewhere = "date";
+        const write = dock(page).getByRole("button", { name: "Write a reply" });
+        try {
+          await write.click();
+          await replying(page).click();
+          await page.keyboard.insertText("Friday");
+          await page.keyboard.press("Enter");
+          await expectSettled(() => api.answers[0]?.id).toBe("date");
+          await dock(page)
+            .getByRole("button", { name: /show all requests/ })
+            .click();
+          await dock(page).locator('[data-select-request="venue"]').click();
+          await write.click();
+          await replying(page).click();
+          await page.keyboard.insertText("Civic Hall");
+          await expectSettled(() => replying(page).innerText()).toBe(
+            "Civic Hall",
+          );
+          // The first answer causes the list to be read again. Wait for that acknowledgement
+          // before looking at the editor and trying the second answer.
+          const refreshed = page.waitForResponse(
+            (r) => new URL(r.url()).pathname === REQUESTS,
+          );
+          gate.resolve();
+          await refreshed;
+          await dock(page)
+            .getByRole("button", { name: /show all requests/ })
+            .waitFor({ state: "detached" });
+          await shoot(
+            page,
+            shots,
+            `dock-late-${engine}-${outcome.split(" ")[0]}`,
+          );
+          await expectSettled(() =>
+            page
+              .locator(
+                '[contenteditable="true"][aria-label="Reply to Which venue?"]',
+              )
+              .allTextContents(),
+          ).toEqual(["Civic Hall"]);
+          await page.keyboard.press("Enter");
+          await expectSettled(() => api.answers[1]?.id).toBe("venue");
+          expect(api.answers[1]?.body).toEqual({
+            version: 1,
+            response: "Civic Hall",
+          });
+        } finally {
+          gate.resolve();
+        }
+      }, 120_000);
+    }
 
     test(`stays put while the conversation scrolls, and keeps its place across a reload, in ${engine}`, async () => {
       api.requests = [

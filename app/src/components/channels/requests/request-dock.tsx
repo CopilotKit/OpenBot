@@ -38,14 +38,15 @@ import { type AgentChannel, channelQueryOptions } from "@/lib/channels/queries";
 import { showInChat } from "@/lib/channels/show-in-chat";
 import { useRedesign } from "@/lib/deployment/queries";
 import { finishAttributes } from "@/lib/finish";
+import { failureSaid } from "@/lib/load-failure";
+import { offersTakeOver } from "@/lib/main-chat/driver";
+import { organizationSignal } from "@/lib/organizations/current";
 import {
   answeredHere,
   noteAnsweredHere,
   requestNames,
 } from "@/lib/requests/answered-here";
 import { askerWords, handedOn, useRosterNames } from "@/lib/requests/asker";
-import { failureSaid } from "@/lib/load-failure";
-import { offersTakeOver } from "@/lib/main-chat/driver";
 import {
   newestCounted,
   rememberedSelection,
@@ -359,8 +360,12 @@ export function useRequestDock(options: RequestDockOptions): RequestDock {
   const [news, setNews] = useState("");
   // Each Review lights the request again: counted, so the same one asked twice lights twice.
   const [spotlit, setSpotlit] = useState(0);
-  const replyRef = useRef<{ id: string; version: number } | null>(null);
-  const sentRef = useRef<string | null>(null);
+  // Every opening owns its send, including when a person returns to the same question.
+  const replyRef = useRef<{
+    id: string;
+    version: number;
+    sending: boolean;
+  } | null>(null);
   const dockRef = useRef<HTMLElement>(null);
   const focusNext = useRef(false);
   /*
@@ -433,11 +438,10 @@ export function useRequestDock(options: RequestDockOptions): RequestDock {
     const reply = replyRef.current;
     if (reply) {
       const now = byId.get(reply.id);
-      const sent = sentRef.current === reply.id;
       if (!now || now.version !== reply.version) {
         // Answered elsewhere, or changed under the person: the words stay theirs, to copy or let go.
         const was = now ?? orphanSource.current;
-        if (!sent && was)
+        if (!reply.sending && was)
           setOrphan({
             request: was,
             draftKey: replyDraftKey(botId, reply.id, reply.version),
@@ -695,7 +699,11 @@ export function useRequestDock(options: RequestDockOptions): RequestDock {
 
   const openReply = (request: BotRequest) => {
     setOrphan(null);
-    replyRef.current = { id: request.id, version: request.version };
+    replyRef.current = {
+      id: request.id,
+      version: request.version,
+      sending: false,
+    };
     dispatch({ type: "reply", id: request.id });
   };
   const closeReply = () => {
@@ -754,7 +762,15 @@ export function useRequestDock(options: RequestDockOptions): RequestDock {
             describedBy: "request-reply-context",
             sendable: true,
             send: async (text: string) => {
-              sentRef.current = replying.id;
+              const owner = replyRef.current;
+              if (
+                owner?.id !== replying.id ||
+                owner.version !== replying.version ||
+                owner.sending
+              )
+                return;
+              const visit = organizationSignal();
+              owner.sending = true;
               try {
                 if (replying.answeredIn !== "here") {
                   // Answered from this tab, the card's way or by the conversation's next message.
@@ -771,6 +787,8 @@ export function useRequestDock(options: RequestDockOptions): RequestDock {
                   });
                 // Anything else: a message to its work's conversation, which decides nothing.
                 else await options.onReplyMessage(replying, text);
+                // The person may have opened another reply while the first was in flight.
+                if (visit.aborted || replyRef.current !== owner) return;
                 forgetSavedDraft(
                   replyDraftKey(botId, replying.id, replying.version),
                 );
@@ -778,7 +796,7 @@ export function useRequestDock(options: RequestDockOptions): RequestDock {
                 dispatch({ type: "closeReply" });
               } catch (error) {
                 const conflict = conflictOf(error);
-                if (conflict)
+                if (conflict && !visit.aborted && replyRef.current === owner)
                   setOrphan({
                     request: conflict.request ?? replying,
                     draftKey: replyDraftKey(
@@ -793,7 +811,7 @@ export function useRequestDock(options: RequestDockOptions): RequestDock {
                   });
                 throw error;
               } finally {
-                sentRef.current = null;
+                owner.sending = false;
               }
             },
           }
