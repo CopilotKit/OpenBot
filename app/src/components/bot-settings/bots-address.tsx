@@ -6,20 +6,20 @@ import {
 import {
   useBlocker,
   useNavigate,
+  useRouter,
   useRouterState,
 } from "@tanstack/react-router";
-import { type ReactNode, useCallback, useEffect, useRef } from "react";
+import { type ReactNode, useEffect, useRef } from "react";
 import { z } from "zod";
-import { usePlanPanel } from "@/components/planning/openers";
-import { useSidePanel } from "@/components/redesign-shell/side-panel/side-panel";
 import type { NewRoutineRequest } from "@/components/routines/new-routine-here";
 import { botsPageSearch } from "@/lib/agents/form";
-import { agentListQueryOptions } from "@/lib/agents/queries";
 import { type BotMakerRequest, openBotMaker } from "@/lib/bot-maker";
 import { useRedesign } from "@/lib/deployment/queries";
-import { proactiveSettingsQueryOptions } from "@/lib/proactive";
-import { queryClient } from "@/query-client";
-import { openExploreBots } from "./explore-bots";
+import {
+  type PanelAddress,
+  readAddress,
+  searchWith,
+} from "@/lib/sidebar-layout/panel-address";
 
 /*
  * TODAY'S BOTS PAGES IN THE NEW DESIGN. The design has no Bots page: Explore Bots is a side panel
@@ -170,77 +170,52 @@ export function botsAddress(
 }
 
 /**
- * The Bot a proactive check belongs to, with its name, from the person's check-ins and Bots; null
- * when the check is no longer there (or either read fails).
+ * The side panel an old address opens, as the panel's own address names it (panel-address.ts), so
+ * it opens through that panel's one entry in `PANEL_ADDRESSES` and a reload, Back and a copied link
+ * show it as they show any panel. Null for New Bot, a dialog and not a panel.
  */
-async function checkInBot(
-  checkInId: string,
-): Promise<{ id: string; name: string } | null> {
-  try {
-    const [settings, bots] = await Promise.all([
-      queryClient.ensureQueryData(proactiveSettingsQueryOptions()),
-      queryClient.ensureQueryData(agentListQueryOptions()),
-    ]);
-    const botId = settings.settings.find(
-      (setting) => setting.id === checkInId,
-    )?.botId;
-    if (!botId) return null;
-    return {
-      id: botId,
-      name: bots.find((bot) => bot.id === botId)?.name ?? "A Bot",
-    };
-  } catch {
-    return null;
+export function panelOfBotsAddress(address: BotsAddress): PanelAddress | null {
+  const none = { bot: null, view: null, item: null, tab: null };
+  switch (address.kind) {
+    case "explore":
+      return { ...none, name: "explore-bots" };
+    case "maker":
+      return null;
+    case "routines":
+      // New routine over it, for the Bot and the conversation the address names.
+      return address.newRoutine
+        ? {
+            ...none,
+            name: "routines",
+            view: "new",
+            bot: address.newRoutine.agentId ?? null,
+            item: address.newRoutine.channelId ?? null,
+          }
+        : { ...none, name: "routines" };
+    case "record":
+      return {
+        ...none,
+        name: "plan-record",
+        view: address.record,
+        item: address.id,
+        tab: address.edit ? "edit" : null,
+      };
+    case "check-in":
+      return { ...none, name: "routines", view: "check-in", item: address.id };
   }
 }
 
-/** Open what a Bots or Routines page's address opens, over the screen the person is on. */
-export function useOpenBotsAddress(): (address: BotsAddress) => void {
-  const panel = useSidePanel();
-  const plan = usePlanPanel();
-  return useCallback(
-    (address) => {
-      switch (address.kind) {
-        case "explore":
-          openExploreBots(panel);
-          return;
-        case "maker":
-          openBotMaker(address.request);
-          return;
-        case "routines":
-          plan.openAllRoutines(
-            {},
-            address.newRoutine ? { newRoutine: address.newRoutine } : {},
-          );
-          return;
-        case "record":
-          plan.openRecord({
-            kind: address.record,
-            id: address.id,
-            ...(address.edit ? { edit: true } : {}),
-          });
-          return;
-        case "check-in":
-          void checkInBot(address.id).then((bot) => {
-            if (bot) plan.openProactivity(bot);
-            else plan.openAllRoutines();
-          });
-          return;
-      }
-    },
-    [panel, plan],
-  );
-}
-
 /**
- * A link inside the app to one of today's Bots pages opens it here, over the screen the person is on,
- * instead of going to a page the design doesn't have. The router's own way to stop a navigation
- * (`useBlocker`): the link's address never enters the history, so Back leaves the screen as before.
- * Only a push: the router's redirects (an old address that leads to `/bots`) replace and pass the
- * blocker by, and reach `OpenBotsAddress` on the way.
+ * A link inside the app to one of today's Bots or Routines pages opens what the design has instead,
+ * over the screen the person is on, rather than going to a page the design doesn't have. The
+ * router's own way to stop a navigation (`useBlocker`): the link's page never enters the history.
+ * A panel is named in the address of the screen the person is on, as any panel opened with a press
+ * is (pushed where no panel was open, so Back closes it; in place of the panel that was), and opens
+ * from there. Only a push: the router's redirects (an old address that leads to `/bots`) replace and
+ * pass the blocker by, and reach `OpenBotsAddress` on the way.
  */
 export function BotsAddressesOpenHere() {
-  const open = useOpenBotsAddress();
+  const router = useRouter();
   useBlocker({
     shouldBlockFn: ({ next, action }) => {
       if (action !== "PUSH") return false;
@@ -249,7 +224,23 @@ export function BotsAddressesOpenHere() {
         next.search as Record<string, unknown>,
       );
       if (!address) return false;
-      open(address);
+      const panel = panelOfBotsAddress(address);
+      if (address.kind === "maker") openBotMaker(address.request);
+      else if (panel) {
+        const here = router.state.location;
+        const replace = readAddress(here.search) !== null;
+        // Once the link's navigation has been stopped, so the two don't race.
+        setTimeout(() => {
+          void router.navigate({
+            to: here.pathname,
+            search: searchWith(here.search, panel),
+            hash: here.hash,
+            replace,
+            resetScroll: false,
+            ignoreBlocker: true,
+          } as never);
+        }, 0);
+      }
       return true;
     },
     enableBeforeUnload: false,
@@ -273,19 +264,30 @@ export function OpensInNewDesign({ children }: { children: ReactNode }) {
 }
 
 /**
- * An address of today's Bots pages opened from outside the app (a bookmark, an email, a reload):
- * Home, with what it names opened over it. The address is replaced, so Back and a reload don't open it
- * again.
+ * An address of today's Bots or Routines pages opened from outside the app (a bookmark, an email, a
+ * reload): Home, with what it names over it. The address is replaced by Home's with the panel
+ * already in it, in one step, so the panel opens from its own address (as a reload of any panel
+ * does) and Back and a reload show it again. Opening it first and then moving to Home raced the
+ * panel's own write of its address, and Home won with no panel. New Bot, a dialog, opens once Home
+ * is there.
  */
 export function OpenBotsAddress({ address }: { address: BotsAddress }) {
-  const open = useOpenBotsAddress();
   const navigate = useNavigate();
   const done = useRef(false);
   useEffect(() => {
     if (done.current) return;
     done.current = true;
-    open(address);
-    void navigate({ to: "/", replace: true });
-  }, [address, open, navigate]);
+    const panel = panelOfBotsAddress(address);
+    if (panel)
+      void navigate({
+        to: "/",
+        search: searchWith({}, panel),
+        replace: true,
+      } as never);
+    else
+      void navigate({ to: "/", replace: true }).then(() => {
+        if (address.kind === "maker") openBotMaker(address.request);
+      });
+  }, [address, navigate]);
   return null;
 }

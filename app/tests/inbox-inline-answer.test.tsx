@@ -134,7 +134,7 @@ function openInbox() {
 
 const rowOf = (key: string) =>
   document.querySelector<HTMLElement>(
-    `main[data-inbox-page] article.inbox-row[data-entry-key="${key}"]`,
+    `[data-inbox-page] article.inbox-row[data-entry-key="${key}"]`,
   );
 
 /** The question's row, opened in place by its own Answer toggle; the group that opens under it. */
