@@ -1,5 +1,4 @@
 import { useQuery } from "@tanstack/react-query";
-import { Link } from "@tanstack/react-router";
 import { type FormEvent, type ReactNode, useId, useState } from "react";
 import { IconExternalLink, IconHelpCircle, IconPlus } from "@/components/icons";
 import { Button } from "@/components/ui/button";
@@ -21,6 +20,7 @@ import { botTaskGroups } from "@/lib/planning/bot-tasks";
 import { PLAN_TABS, type PlanTab, usePlanTab } from "@/lib/planning/plan-tab";
 import { tasksListQueryOptions } from "@/lib/tasks-list/queries";
 import type { PlanBot } from "./openers";
+import { NewRoutineDialog } from "./routine-dialogs";
 import { RowWords } from "./rows";
 import { useGiveTask } from "./use-give-task";
 
@@ -102,6 +102,7 @@ export function PlanHeadActions({ bot }: { bot: PlanBot }) {
     groups.review.length + groups.progress.length + groups.done.length > 0;
   const [about, setAbout] = useState(false);
   const [giving, setGiving] = useState(false);
+  const [making, setMaking] = useState(false);
   const label = PLAN_TABS.find((one) => one.tab === tab)?.label ?? "";
   return (
     <span className="plan-head-actions">
@@ -123,6 +124,10 @@ export function PlanHeadActions({ bot }: { bot: PlanBot }) {
           setAbout(false);
           setGiving(true);
         }}
+        onNew={() => {
+          setAbout(false);
+          setMaking(true);
+        }}
         onOpenChange={setAbout}
         open={about}
         tab={tab}
@@ -132,6 +137,12 @@ export function PlanHeadActions({ bot }: { bot: PlanBot }) {
         giveTask={giveTask}
         onOpenChange={setGiving}
         open={giving}
+      />
+      <NewRoutineDialog
+        bot={bot}
+        goal={tab === "goals"}
+        onOpenChange={setMaking}
+        open={making}
       />
     </span>
   );
@@ -169,6 +180,7 @@ export function AboutDialog({
   open,
   onOpenChange,
   onGive,
+  onNew,
 }: {
   bot: PlanBot;
   tab: PlanTab;
@@ -176,6 +188,8 @@ export function AboutDialog({
   onOpenChange: (open: boolean) => void;
   /** Give a task, from About tasks. */
   onGive: () => void;
+  /** New routine or Set a goal, from About routines or goals. */
+  onNew: () => void;
 }) {
   const label = PLAN_TABS.find((one) => one.tab === tab)?.label ?? "";
   const { says, example } = aboutTab(tab, bot.name);
@@ -203,12 +217,7 @@ export function AboutDialog({
               Give a task
             </Button>
           ) : (
-            <Button
-              className="plan-add"
-              onClick={() => onOpenChange(false)}
-              render={<Link search={{ agentId: bot.id }} to="/routines/new" />}
-              variant="ghost"
-            >
+            <Button className="plan-add" onClick={onNew} variant="ghost">
               <IconPlus aria-hidden />
               {tab === "goals" ? "Set a goal" : "New routine"}
             </Button>

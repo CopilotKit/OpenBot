@@ -448,13 +448,6 @@ describe.skipIf(!asked)("a Bot's plan in the side panel", () => {
         );
         await save(page, `routines-tab-desktop-light-${engine}`);
 
-        // New routine above the list goes to New routine for this Bot. Drawn as the app's Button,
-        // whose router link reads as a button (components/ui/button.tsx).
-        await expectSettled(() =>
-          panel
-            .getByRole("button", { name: "New routine" })
-            .getAttribute("href"),
-        ).toMatch(/\/routines\/new\?agentId=growth$/);
         // The head's About follows the tab, and points at the docs' passage and New routine.
         await panel.getByRole("button", { name: "About routines" }).click();
         const about = page.getByRole("dialog", { name: "Routines" });
@@ -465,15 +458,17 @@ describe.skipIf(!asked)("a Bot's plan in the side panel", () => {
             .getByRole("link", { name: /tasks, routines and goals/ })
             .getAttribute("href"),
         ).toMatch(/docs\/using-openbot\.md#a-bots-tasks-routines-and-goals$/);
-        await expectSettled(() =>
-          about
-            .getByRole("button", { name: "New routine" })
-            .getAttribute("href"),
-        ).toMatch(/\/routines\/new\?agentId=growth$/);
+        // Its New routine takes About's place with the New routine form, over the panel.
+        await about.getByRole("button", { name: "New routine" }).click();
+        await about.waitFor({ state: "hidden" });
+        const form = page.getByRole("dialog", { name: "New routine" });
+        await form.waitFor();
         // Escape closes the dialog alone: the panel it was opened from stays open.
         await page.keyboard.press("Escape");
-        await about.waitFor({ state: "hidden" });
+        await form.waitFor({ state: "hidden" });
         await expectSettled(() => panel.isVisible()).toBe(true);
+        // at once: the panel stayed where it was, under the dialog
+        expect(new URL(page.url()).pathname).toBe("/");
 
         await row.click();
         const view = page.getByRole("complementary", { name: "Routine" });
@@ -564,6 +559,254 @@ describe.skipIf(!asked)("a Bot's plan in the side panel", () => {
         await page.close();
       }
     });
+
+  for (const engine of engines)
+    test(`New routine opens over the panel with every field, and Create makes it and shows the Bot's Routines, in ${engine}`, async () => {
+      const page = await open(engine, "light", DESKTOP);
+      try {
+        await page.locator("#open-routines").click();
+        const panel = page.getByRole("complementary", {
+          name: "Growth Analyst",
+        });
+        await panel.locator("#plan-routine-rt_funnel").waitFor();
+        await panel.getByRole("button", { name: "New routine" }).click();
+        const form = page.getByRole("dialog", { name: "New routine" });
+        await form.waitFor();
+        await style(page);
+        // Every field the New routine page has: the Bot (this one), what to do, when it starts, and
+        // behind Advanced settings when it's done, where it posts and its name.
+        await expectSettled(() =>
+          form.getByRole("combobox", { name: "Bot" }).textContent(),
+        ).toContain("Growth Analyst");
+        await form.getByRole("combobox", { name: "Starts" }).waitFor();
+        await form
+          .getByRole("textbox", { name: "What to do" })
+          .fill("Check the pricing page's signups every morning.");
+        await form.getByRole("button", { name: "Advanced settings" }).click();
+        await form.getByRole("textbox", { name: /^Done when/ }).waitFor();
+        await form.getByRole("combobox", { name: "Posts in" }).waitFor();
+        await form
+          .getByRole("textbox", { name: "Name" })
+          .fill("Pricing page watch");
+        // The panel stays where it was, behind the dialog.
+        // at once: the dialog is open over the page the panel is on
+        expect(new URL(page.url()).pathname).toBe("/");
+
+        await form.getByRole("button", { name: "Create" }).click();
+        await sentOne(
+          page,
+          /^POST \/routines .*"instruction":"Check the pricing page's signups every morning\."/,
+        );
+        await form.waitFor({ state: "hidden" });
+        // The panel shows the Bot's Routines, with the new one on it.
+        await expectSettled(() =>
+          panel
+            .getByRole("tab", { name: "Routines" })
+            .getAttribute("aria-selected"),
+        ).toBe("true");
+        await panel.locator("#plan-routine-rt_made").waitFor();
+        await expectSettled(() =>
+          panel.locator("#plan-routine-rt_made").textContent(),
+        ).toContain("Pricing page watch");
+        // at once: the Create above was answered once
+        expect(await sentCount(page, /^POST \/routines /)).toBe(1);
+      } finally {
+        await page.close();
+      }
+    });
+
+  for (const engine of engines)
+    test(`New routine's Cancel and Escape keep nothing and give focus back to New routine, in ${engine}`, async () => {
+      const page = await open(engine, "light", DESKTOP);
+      try {
+        await page.locator("#open-routines").click();
+        const panel = page.getByRole("complementary", {
+          name: "Growth Analyst",
+        });
+        const opener = panel.getByRole("button", { name: "New routine" });
+        for (const way of ["Cancel", "Escape"]) {
+          await opener.click();
+          const form = page.getByRole("dialog", { name: "New routine" });
+          await form.waitFor();
+          if (way === "Cancel") await style(page);
+          await form
+            .getByRole("textbox", { name: "What to do" })
+            .fill("Something to throw away.");
+          // Focus stays inside while it is open.
+          await page.keyboard.press("Shift+Tab");
+          await expectSettled(() =>
+            form.evaluate((dialog) => dialog.contains(document.activeElement)),
+          ).toBe(true);
+          if (way === "Cancel")
+            await form.getByRole("button", { name: "Cancel" }).click();
+          else await page.keyboard.press("Escape");
+          await form.waitFor({ state: "hidden" });
+          await expectSettled(() =>
+            opener.evaluate((button) => button === document.activeElement),
+          ).toBe(true);
+        }
+        // at once: both closes were seen above, and nothing is written on a close
+        expect(await sentCount(page, /^POST /)).toBe(0);
+      } finally {
+        await page.close();
+      }
+    });
+
+  for (const engine of engines)
+    test(`Edit routine opens over the routine's view, and Save sends only what changed, in ${engine}`, async () => {
+      const page = await open(engine, "light", DESKTOP);
+      try {
+        await page.locator("#open-routines").click();
+        const panel = page.getByRole("complementary", {
+          name: "Growth Analyst",
+        });
+        await panel.locator("#plan-routine-rt_organic").click();
+        const view = page.getByRole("complementary", { name: "Routine" });
+        await view
+          .getByRole("heading", { name: "Organic traffic check" })
+          .waitFor();
+        const edit = view.getByRole("button", { name: "Edit" });
+        await edit.click();
+        const form = page.getByRole("dialog", { name: "Edit routine" });
+        await form.waitFor();
+        await style(page);
+        // Every field the Edit routine page has, filled with what it is now.
+        await expectSettled(() =>
+          form.getByRole("textbox", { name: "Name" }).inputValue(),
+        ).toBe("Organic traffic check");
+        await expectSettled(() =>
+          form.getByRole("textbox", { name: "What to do" }).inputValue(),
+        ).toContain("Check organic traffic");
+        await form.getByRole("combobox", { name: "Time zone" }).waitFor();
+        await form
+          .getByRole("textbox", { name: "Name" })
+          .fill("Organic search check");
+        await form.getByRole("button", { name: "Save" }).click();
+        await sentOne(
+          page,
+          /^PATCH \/routines\/rt_organic \{"title":"Organic search check"\}$/,
+        );
+        await form.waitFor({ state: "hidden" });
+        // The view stays, and says the new name; focus is back on Edit.
+        await view
+          .getByRole("heading", { name: "Organic search check" })
+          .waitFor();
+        await expectSettled(() =>
+          edit.evaluate((button) => button === document.activeElement),
+        ).toBe(true);
+      } finally {
+        await page.close();
+      }
+    });
+
+  for (const engine of engines)
+    test(`A goal's view lists its schedule with its switch and its runs, in ${engine}`, async () => {
+      const page = await open(engine, "light", DESKTOP);
+      try {
+        await page.locator("#open-goals").click();
+        const panel = page.getByRole("complementary", {
+          name: "Growth Analyst",
+        });
+        await panel.locator("#plan-goal-goal_signups").click();
+        const view = page.getByRole("complementary", { name: "Goal" });
+        await view
+          .getByRole("heading", { name: "Reach 5,000 monthly signups" })
+          .waitFor();
+        await view.locator("[data-run-status]").first().waitFor();
+        await style(page);
+        // Starts: the routine that runs it, by when, with its switch.
+        const schedule = view.getByRole("switch", {
+          name: "Every Monday at 9:00 AM",
+        });
+        await expectSettled(() => schedule.getAttribute("aria-checked")).toBe(
+          "true",
+        );
+        // Runs: newest first, each with how it went, and a link to the goal's conversation.
+        const runs = view.locator("[data-run-status]");
+        await expectSettled(() =>
+          runs.evaluateAll((rows) =>
+            rows.map((row) => row.getAttribute("data-run-status")),
+          ),
+        ).toEqual(["failed", "succeeded"]);
+        await expectSettled(() => runs.first().getAttribute("href")).toBe(
+          "/channel/conv_goal",
+        );
+        await expectSettled(() => runs.first().textContent()).toContain(
+          "The analytics connector needs signing in again.",
+        );
+        // Its switch is the same write the goal's page makes.
+        await schedule.click();
+        await sentOne(page, /^POST \/routines\/rt_signups\/pause/);
+        await expectSettled(() => schedule.getAttribute("aria-checked")).toBe(
+          "false",
+        );
+        // A goal that hasn't run says so.
+        await view.getByRole("button", { name: "Back" }).click();
+        await panel.locator("#plan-goal-goal_posts").click();
+        await view
+          .getByRole("heading", { name: "Publish four launch posts" })
+          .waitFor();
+        await expectSettled(() =>
+          view.locator("[data-run-status]").count(),
+        ).toBe(0);
+        await expectSettled(() => view.locator(".plan-empty").count()).toBe(1);
+      } finally {
+        await page.close();
+      }
+    });
+
+  for (const engine of engines)
+    for (const theme of ["light", "dark"] as const)
+      for (const [name, viewport] of [
+        ["desktop", DESKTOP],
+        ["phone", PHONE],
+      ] as const)
+        test(`New routine over the panel is the design's dialog at 1440 and a full-height sheet at 390: ${name}, ${theme}, in ${engine}`, async () => {
+          const page = await open(engine, theme, viewport);
+          try {
+            await page.locator("#open-goals").click();
+            // Beside the page on a desktop, a dialog over it on a phone: the same panel.
+            const panel = page.locator("#side-panel");
+            await panel.locator("#plan-goal-goal_signups").waitFor();
+            await style(page);
+            // Set a goal opens New routine with Advanced settings open, as the design's does.
+            await panel.getByRole("button", { name: "Set a goal" }).click();
+            const form = page.getByRole("dialog", { name: "New routine" });
+            await form.waitFor();
+            await form.getByRole("textbox", { name: /^Done when/ }).waitFor();
+            await style(page);
+            const box = await measure(page, "[data-slot=dialog-content]");
+            if (name === "desktop") {
+              // #desk 475,55 490x790 (scene newGoal, desktop-light), centred over the page.
+              near(box.w, 490);
+              near(box.x, 475);
+              expect(box.h).toBeLessThanOrEqual(790.5);
+              near(box.y, (DESKTOP.height - box.h) / 2);
+            } else {
+              // #desk 0,20 390x824 (scene newGoal, phone-light): the screen's height but 20px.
+              near(box.x, 0);
+              near(box.w, 390);
+              near(box.y, 20);
+              near(box.h, 824);
+            }
+            // Create stays on screen: the fields scroll between the head and the buttons.
+            const create = await measure(page, "[data-slot=dialog-footer]");
+            expect(create.y + create.h).toBeLessThanOrEqual(
+              box.y + box.h + 0.5,
+            );
+            await save(page, `new-routine-${name}-${theme}-${engine}`);
+
+            // A goal's view, with its starts and runs, in the same window and theme.
+            await page.keyboard.press("Escape");
+            await form.waitFor({ state: "hidden" });
+            await panel.locator("#plan-goal-goal_signups").click();
+            await panel.locator("[data-run-status]").first().waitFor();
+            await style(page);
+            await save(page, `goal-view-${name}-${theme}-${engine}`);
+          } finally {
+            await page.close();
+          }
+        });
 
   for (const engine of engines)
     for (const way of ["back", "escape"] as const)

@@ -249,6 +249,37 @@ const GOALS = [
   },
 ];
 
+/** The signups goal's runs, newest first, as `listGoalRuns` answers them. */
+const GOAL_RUNS = [
+  {
+    id: "grun_failed",
+    status: "failed",
+    replyText: null,
+    error: "The analytics connector needs signing in again.",
+    stopReason: null,
+    waiting: null,
+    startedAt: ago(60),
+    finishedAt: ago(58),
+    createdAt: ago(60),
+  },
+  {
+    id: "grun_done",
+    status: "succeeded",
+    replyText: "Signups are at 4,400 this month.",
+    error: null,
+    stopReason: null,
+    waiting: null,
+    startedAt: ago(10_080),
+    finishedAt: ago(10_075),
+    createdAt: ago(10_080),
+  },
+];
+
+/** What a write's body said, as the server reads it. */
+function bodyOf(init?: RequestInit): Record<string, unknown> {
+  return typeof init?.body === "string" ? JSON.parse(init.body) : {};
+}
+
 function problem(status: number, code: string): Response {
   return new Response(JSON.stringify({ status, code, title: code }), {
     status,
@@ -351,6 +382,60 @@ async function answer(
       ],
       nextCursor: null,
     });
+  // listGoalRuns: the signups goal has run twice; the other goal not yet.
+  const goalRuns = path.match(/\/goals\/([^/]+)\/runs$/);
+  if (method === "GET" && goalRuns)
+    return Response.json({
+      runs: goalRuns[1] === "goal_signups" ? GOAL_RUNS : [],
+      nextCursor: null,
+    });
+  // createConversation and updateConversation: the new conversation a new routine posts in.
+  if (method === "POST" && path === `${org}/conversations`)
+    return Response.json(
+      {
+        conversation: {
+          ...MAIN_CHAT,
+          id: "conv_made",
+          title: "New conversation",
+          main: false,
+        },
+      },
+      { status: 201 },
+    );
+  if (method === "PATCH" && /\/conversations\/[^/]+$/.test(path))
+    return Response.json({
+      conversation: { ...MAIN_CHAT, id: "conv_made", main: false },
+    });
+  // createRoutine: kept, so the list read after it has it.
+  if (method === "POST" && path === `${org}/routines`) {
+    const asked = bodyOf(init);
+    const made = routine({
+      id: "rt_made",
+      ...asked,
+      title: (asked.title as string | undefined) ?? null,
+      schedule: "Every day at 9:00 AM",
+      conversation: {
+        id: String(asked.conversationId),
+        name: BOT.name,
+        title: "New conversation",
+        gone: false,
+        started: true,
+      },
+    });
+    ROUTINES.push(made);
+    return Response.json({ routine: made }, { status: 201 });
+  }
+  // updateRoutine, pauseRoutine and resumeRoutine: the routine as it stands after.
+  const edited = path.match(/\/routines\/([^/]+)(?:\/(pause|resume))?$/);
+  const mine = edited && ROUTINES.find((one) => one.id === edited[1]);
+  if (mine && method === "PATCH") {
+    Object.assign(mine, bodyOf(init));
+    return Response.json({ routine: mine });
+  }
+  if (mine && method === "POST" && edited?.[2]) {
+    mine.enabled = edited[2] === "resume";
+    return Response.json({ enabled: mine.enabled });
+  }
   // A task's answers: the task as it stands after.
   const task = path.match(/\/tasks\/([^/]+)\/(resolve|keep-open|stop|retry)$/);
   if (task && method === "POST")

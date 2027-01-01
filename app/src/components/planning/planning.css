@@ -679,6 +679,113 @@
   border-top: 1px solid var(--border);
 }
 
+/* ---------- New routine and Edit routine over the panel (#desk.formDesk:has(.pForm)) ----------
+   490px wide (94% of a narrow window), at most 790px or 90% tall, 21px at the sides, its head 56px.
+   The fields scroll between the head and the buttons. */
+
+:root[data-redesign] [data-slot="dialog-content"].routine-dialog {
+  width: min(490px, 94vw);
+  max-width: none;
+  max-height: min(90dvh, 790px);
+  gap: 0;
+  padding: 0 21px 20px;
+  border-radius: var(--radius);
+}
+
+:root[data-redesign] .routine-dialog [data-slot="dialog-header"] {
+  flex: none;
+  justify-content: center;
+  min-height: 56px;
+}
+
+:root[data-redesign] .routine-dialog [data-slot="dialog-title"] {
+  font-size: 17px;
+  font-weight: 610;
+  letter-spacing: -0.028em;
+}
+
+:root[data-redesign] .routine-dialog [data-slot="dialog-close"] {
+  top: 12px;
+  right: 14px;
+}
+
+:root[data-redesign] .routine-dialog-form {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+
+:root[data-redesign] .routine-dialog [data-slot="dialog-body"] {
+  padding-block: 4px 10px;
+}
+
+:root[data-redesign] .routine-dialog [data-slot="dialog-footer"] {
+  flex: none;
+  margin-top: 8px;
+}
+
+/* A phone or a finger: 18px at the sides, the buttons on a bar under a rule, the body scrolling
+   between. */
+@media (max-width: 650px), (pointer: coarse) {
+  :root[data-redesign] [data-slot="dialog-content"].routine-dialog {
+    max-height: calc(100dvh - 20px);
+    padding: 0 18px;
+  }
+
+  :root[data-redesign] .routine-dialog [data-slot="dialog-header"] {
+    min-height: 52px;
+  }
+
+  :root[data-redesign] .routine-dialog [data-slot="dialog-title"] {
+    font-size: 18px;
+  }
+
+  /* A 44px Close, centred on the 52px head's line. */
+  :root[data-redesign] .routine-dialog [data-slot="dialog-close"] {
+    top: 4px;
+    right: 6px;
+    min-width: 44px;
+  }
+
+  :root[data-redesign] .routine-dialog [data-slot="dialog-footer"] {
+    margin: 0 -18px;
+    padding: 12px 18px max(16px, env(safe-area-inset-bottom));
+    border-top: 1px solid var(--border);
+  }
+
+  :root[data-redesign] .routine-dialog :is(input, textarea) {
+    font-size: 16px;
+  }
+
+  :root[data-redesign] .routine-dialog button {
+    min-height: 44px;
+  }
+}
+
+/* A phone: a sheet from the bottom, the height of the screen but 20px. */
+@media (max-width: 490px) {
+  :root[data-redesign] [data-slot="dialog-content"].routine-dialog {
+    top: auto;
+    bottom: 0;
+    left: 0;
+    width: 100%;
+    height: calc(100dvh - 20px);
+    translate: none;
+    border-bottom-width: 0;
+    border-radius: var(--radius) var(--radius) 0 0;
+  }
+
+  /* With the keyboard up, the sheet sits on it and fits what is left of the screen. */
+  :root[data-redesign][data-keyboard-open]
+    [data-slot="dialog-content"].routine-dialog {
+    top: auto;
+    bottom: calc(100% - var(--visible-top) - var(--visible-height));
+    height: auto;
+    max-height: var(--visible-height);
+  }
+}
+
 /* ---------- A phone or a finger (the tokens' `tap:`): 44px targets and bigger type ---------- */
 
 @media (max-width: 820px), (pointer: coarse) {

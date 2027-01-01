@@ -1,7 +1,7 @@
 import { useSelector } from "@tanstack/react-form";
 import { useInfiniteQuery, useMutation, useQuery } from "@tanstack/react-query";
 import { Link, linkOptions, useNavigate } from "@tanstack/react-router";
-import { useEffect, useRef, useState } from "react";
+import { type FormEvent, useEffect, useRef, useState } from "react";
 import { AbstractAvatar } from "@/components/agents/abstract-avatar";
 import {
   OnChiefOfStaffSchedule,
@@ -20,6 +20,12 @@ import {
   CollapsibleContent,
   CollapsibleTrigger,
 } from "@/components/ui/collapsible";
+import {
+  DialogBody,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import {
   Field,
   FieldDescription,
@@ -73,7 +79,7 @@ import {
   createFromPlanMutationOptions,
   SavedButRefused,
 } from "@/lib/routines/mutations";
-import { planRoutine } from "@/lib/routines/plan";
+import { planRoutine, type RoutinePlan } from "@/lib/routines/plan";
 import {
   brokenRules,
   type RuleField,
@@ -144,6 +150,36 @@ export function routinesOf(agentId: string | undefined) {
 }
 
 /**
+ * A routine form drawn in a dialog, over the new design's plan panel, in place of its own page. The
+ * fields are the page's own; only what is around them, and where the person goes after, differ.
+ */
+export type RoutineDialogPlace = {
+  /** Cancel: close the dialog. */
+  onCancel: () => void;
+  /**
+   * The work was saved (or, after a partial save, Go to Routines was pressed): close the dialog and
+   * show where it went. `kind` is what was made, for the Bot it was made for.
+   */
+  onDone: (made: { agentId: string; kind: RoutinePlan["kind"] }) => void;
+};
+
+/** What a plan made, and for which Bot. */
+function madeBy(plan: RoutinePlan): {
+  agentId: string;
+  kind: RoutinePlan["kind"];
+} {
+  return {
+    agentId:
+      plan.kind === "goal"
+        ? plan.goal.botId
+        : plan.kind === "routine"
+          ? plan.routine.botId
+          : plan.checkIn.botId,
+    kind: plan.kind,
+  };
+}
+
+/**
  * New routine, on a screen of its own: a Bot, what it does, when, and where it posts.
  *
  * The shape other assistants use for scheduled work. A frequency picker with a time, read back as
@@ -151,16 +187,24 @@ export function routinesOf(agentId: string | undefined) {
  * schedule through the same store this page does. `agentId` and `channelId` arrive pre-filled from
  * a Bot's Routines page and from the clock beside a conversation's message box. A `draft` is the
  * Routines box's reading of a sentence, which fills in the rest.
+ *
+ * With `dialog`, the same form is drawn in a dialog (the new design's plan panel opens it there).
  */
 export function NewRoutinePage({
   agentId: presetAgentId,
   channelId: presetChannelId,
   draft,
+  dialog,
+  goal = false,
 }: {
   agentId?: string;
   channelId?: string;
   /** What the Routines box read from a sentence: it opens the form already filled in. */
   draft?: RoutineDraft;
+  /** Drawn in a dialog rather than on its own page. */
+  dialog?: RoutineDialogPlace;
+  /** Opened as Set a goal: Advanced settings, where Done when is, open from the start. */
+  goal?: boolean;
 }) {
   const navigate = useNavigate();
   // Cancel and the back link go to the Routines list it came from: the Bot's own, or every Bot's in
@@ -205,13 +249,7 @@ export function NewRoutinePage({
   // A write was saved, or its answer was lost. Lock the form to prevent duplicate work.
   const saved = createFromPlan.error instanceof SavedButRefused;
   const plan = createFromPlan.variables;
-  const savedFor = plan
-    ? plan.kind === "goal"
-      ? plan.goal.botId
-      : plan.kind === "routine"
-        ? plan.routine.botId
-        : plan.checkIn.botId
-    : "";
+  const savedFor = plan ? madeBy(plan).agentId : "";
 
   const defaultValues: RoutineFormValues = draft
     ? draftValues(draft, presetAgentId ?? "")
@@ -238,20 +276,21 @@ export function NewRoutinePage({
     // Answers that break a rule write nothing. Pressing Create shows every message (`shown`).
     if (Object.keys(brokenRules(value, allowed, checkIns.data)).length > 0)
       return;
+    // A tell with check-ins off is held by the rule on It should, so this is what was chosen.
+    const made = planRoutine(value, timeZone, undefined, {
+      onChiefOfStaffSchedule: reportsToChiefOfStaff(value.agentId),
+    });
     try {
-      // A tell with check-ins off is held by the rule on It should, so this is what was chosen.
-      await createFromPlan.mutateAsync(
-        planRoutine(value, timeZone, undefined, {
-          onChiefOfStaffSchedule: reportsToChiefOfStaff(value.agentId),
-        }),
-      );
+      await createFromPlan.mutateAsync(made);
     } catch {
       // The alert under the form says what happened, from `createFromPlan.error`.
       return;
     }
     // The person may have left, by the sidebar, while this ran; then there is nowhere to send them.
     // A tell is a proactive check, listed on its Bot's Proactivity tab, not among the routines.
-    if (open.current)
+    if (!open.current) return;
+    if (dialog) dialog.onDone(madeBy(made));
+    else
       await navigate(
         value.does === "tell" && value.agentId
           ? {
@@ -317,7 +356,8 @@ export function NewRoutinePage({
    */
   const [advanced, setAdvanced] = useState(
     Boolean(
-      defaultValues.doneWhen ||
+      goal ||
+        defaultValues.doneWhen ||
         defaultValues.title ||
         defaultValues.channelId !== NEW_CONVERSATION,
     ),
@@ -362,27 +402,44 @@ export function NewRoutinePage({
   const buttons = saved ? (
     // Cancel says nothing was kept. After a partial or uncertain save the work is kept, and Go to
     // Routines goes to the same list.
-    <Button
-      // A link drawn as a button, so the ref is any element.
-      ref={(element: HTMLElement | null) => {
-        goToRoutines.current = element;
-      }}
-      render={(props) => (
-        <Link
-          {...props}
-          // The Bot the work was saved for, not the one the picker shows.
-          {...after(savedFor)}
-        />
-      )}
-      variant="outline"
-    >
-      Go to Routines
-    </Button>
+    dialog && plan ? (
+      <Button
+        onClick={() => dialog.onDone(madeBy(plan))}
+        ref={(element: HTMLElement | null) => {
+          goToRoutines.current = element;
+        }}
+        type="button"
+        variant="outline"
+      >
+        Go to Routines
+      </Button>
+    ) : (
+      <Button
+        // A link drawn as a button, so the ref is any element.
+        ref={(element: HTMLElement | null) => {
+          goToRoutines.current = element;
+        }}
+        render={(props) => (
+          <Link
+            {...props}
+            // The Bot the work was saved for, not the one the picker shows.
+            {...after(savedFor)}
+          />
+        )}
+        variant="outline"
+      >
+        Go to Routines
+      </Button>
+    )
   ) : (
     <>
       {createFromPlan.isPending ? (
         // Not a link while the writes are on their way: leaving now would hide what they answer.
         <Button disabled variant="outline">
+          Cancel
+        </Button>
+      ) : dialog ? (
+        <Button onClick={dialog.onCancel} type="button" variant="outline">
           Cancel
         </Button>
       ) : (
@@ -403,12 +460,45 @@ export function NewRoutinePage({
           >
             {isSubmitting || createFromPlan.isPending
               ? "Creating…"
-              : "Create routine"}
+              : dialog
+                ? "Create"
+                : "Create routine"}
           </Button>
         )}
       </form.Subscribe>
     </>
   );
+
+  const readOnlyNotice = (
+    <ReadOnlyNotice what="You can't make a routine right now." />
+  );
+  const onSubmit = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    void submitForm(form);
+  };
+
+  if (dialog)
+    return (
+      <>
+        <DialogHeader>
+          <DialogTitle>New routine</DialogTitle>
+        </DialogHeader>
+        {/* Read-only for want of a payment: the server would refuse the routine. */}
+        {readOnly ? (
+          <DialogBody>{readOnlyNotice}</DialogBody>
+        ) : (
+          <form
+            className="routine-dialog-form"
+            noValidate
+            onSubmit={onSubmit}
+            ref={formRef}
+          >
+            <DialogBody>{fields()}</DialogBody>
+            <DialogFooter>{buttons}</DialogFooter>
+          </form>
+        )}
+      </>
+    );
 
   // Read-only for want of a payment: the server would refuse the routine, so nobody fills it in.
   if (readOnly)
@@ -417,7 +507,7 @@ export function NewRoutinePage({
         backButton={{ label: "Routines", linkProps: back }}
         title="New routine"
       >
-        <ReadOnlyNotice what="You can't make a routine right now." />
+        {readOnlyNotice}
       </PageShell>
     );
 
@@ -432,494 +522,365 @@ export function NewRoutinePage({
       description="Pick a Bot, say what it does, and choose when it starts."
       title="New routine"
     >
-      <form
-        noValidate
-        ref={formRef}
-        onSubmit={(event) => {
-          event.preventDefault();
-          void submitForm(form);
-        }}
-      >
+      <form noValidate ref={formRef} onSubmit={onSubmit}>
         {/*
          * One card, labels straight above their fields, so the whole form and its Create button fit
          * a laptop window: who and how, what to do, when, as one line of compact controls. What most
          * routines leave alone (when it's done, where it posts, its name) is behind Advanced settings.
          */}
-        <PageCard footer={buttons}>
-          <FieldGroup>
-            <form.Subscribe selector={(state) => state.values.does}>
-              {(does) => {
-                // Not drawn without check-ins: a picker with only Act for you asks nothing. Still
-                // drawn for an Only tell you picked before an admin turned them off, to say so.
-                const asksDoes = allowed || does === "tell";
-                return (
-                  <div
-                    className={cn(
-                      "grid gap-5",
-                      asksDoes && "sm:grid-cols-2 sm:gap-4",
-                    )}
-                  >
-                    <form.Field name="agentId">
-                      {(field) => {
-                        const isInvalid = field.name in shown;
-                        return (
-                          <Field data-invalid={isInvalid}>
-                            <FieldLabel htmlFor={field.name}>Bot</FieldLabel>
-                            <Select
-                              disabled={saved}
-                              items={botItems}
-                              onValueChange={(value) => {
-                                const next = String(value ?? "");
-                                field.handleChange(next);
-                                // Another Bot is in other conversations: start a new one unless this one is shared.
-                                const current = form.getFieldValue("channelId");
-                                if (
-                                  !conversationsWith(channels.data, next).some(
-                                    (channel) => channel.id === current,
-                                  )
-                                ) {
-                                  form.setFieldValue(
-                                    "channelId",
-                                    NEW_CONVERSATION,
-                                  );
-                                }
-                              }}
-                              value={field.state.value || null}
-                            >
-                              <SelectTrigger
-                                aria-invalid={isInvalid}
-                                aria-describedby={
-                                  isInvalid ? errorId(field.name) : undefined
-                                }
-                                className="w-full"
-                                id={field.name}
-                              >
-                                <SelectValue placeholder="Choose a Bot" />
-                              </SelectTrigger>
-                              <SelectContent>
-                                <SelectGroup>
-                                  {(agents.data ?? []).map((agent) => (
-                                    <SelectItem key={agent.id} value={agent.id}>
-                                      {/* Hidden: the name beside it already says who. */}
-                                      <span
-                                        aria-hidden="true"
-                                        className="contents"
-                                      >
-                                        <AbstractAvatar
-                                          finish={agent.finish}
-                                          name={agent.name}
-                                          seed={agent.avatarSeed}
-                                          size={18}
-                                        />
-                                      </span>
-                                      {agent.name}
-                                    </SelectItem>
-                                  ))}
-                                </SelectGroup>
-                              </SelectContent>
-                            </Select>
-                            {isInvalid ? (
-                              <FieldError id={errorId(field.name)}>
-                                {shown[field.name]}
-                              </FieldError>
-                            ) : null}
-                          </Field>
-                        );
-                      }}
-                    </form.Field>
+        <PageCard footer={buttons}>{fields()}</PageCard>
+      </form>
+    </PageShell>
+  );
 
-                    {asksDoes ? (
-                      <form.Field name="does">
-                        {(field) => {
-                          // Shown without a touch: the person didn't change it, an admin did.
-                          const isInvalid = field.name in shown;
-                          return (
-                            <Field data-invalid={isInvalid}>
-                              <FieldLabel htmlFor={field.name}>
-                                It should
-                              </FieldLabel>
-                              <Select
-                                disabled={saved}
-                                items={DOES_LABEL}
-                                onValueChange={(value) =>
-                                  field.handleChange(value as Does)
-                                }
-                                value={field.state.value}
-                              >
-                                <SelectTrigger
-                                  aria-invalid={isInvalid}
-                                  aria-describedby={
-                                    isInvalid ? errorId(field.name) : undefined
-                                  }
-                                  className="w-full"
-                                  id={field.name}
-                                >
-                                  <SelectValue />
-                                </SelectTrigger>
-                                <SelectContent>
-                                  <SelectGroup>
-                                    {/* Once check-ins are off, Only tell you can't be chosen. It stays
-                                        listed: the Select resets a value whose item goes away, which
-                                        would switch it to Act for you without asking. */}
-                                    {DOES.map((choice) => (
-                                      <SelectItem
-                                        disabled={choice === "tell" && !allowed}
-                                        key={choice}
-                                        value={choice}
-                                      >
-                                        {DOES_LABEL[choice]}
-                                      </SelectItem>
-                                    ))}
-                                  </SelectGroup>
-                                </SelectContent>
-                              </Select>
-                              {field.state.value === "tell" ? (
-                                <FieldDescription>
-                                  It reads and raises what needs you. It changes
-                                  nothing.
-                                </FieldDescription>
-                              ) : null}
-                              {isInvalid ? (
-                                <FieldError id={errorId(field.name)}>
-                                  {shown[field.name]}
-                                </FieldError>
-                              ) : null}
-                            </Field>
-                          );
-                        }}
-                      </form.Field>
-                    ) : null}
-                  </div>
-                );
-              }}
-            </form.Subscribe>
-
-            <form.Field name="instruction">
-              {(field) => {
-                const isInvalid = field.name in shown;
-                return (
-                  <Field data-invalid={isInvalid}>
-                    <FieldLabel htmlFor={field.name}>What to do</FieldLabel>
-                    <Textarea
-                      disabled={saved}
-                      aria-invalid={isInvalid}
-                      aria-describedby={
-                        isInvalid ? errorId(field.name) : undefined
-                      }
-                      id={field.name}
-                      name={field.name}
-                      onBlur={field.handleBlur}
-                      onChange={(event) =>
-                        field.handleChange(event.target.value)
-                      }
-                      placeholder="Send me a summary of yesterday's new leads"
-                      rows={3}
-                      value={field.state.value}
-                    />
-                    {isInvalid ? (
-                      <FieldError id={errorId(field.name)}>
-                        {shown[field.name]}
-                      </FieldError>
-                    ) : null}
-                  </Field>
-                );
-              }}
-            </form.Field>
-
-            {/* When, as one line: Starts, then what that start needs. Only tell you has no start of
-                its own, only how often it looks. */}
-            <form.Subscribe
-              selector={(state) => [
-                state.values.does,
-                state.values.starts,
-                state.values.eventSource,
-                state.values.agentId,
-              ]}
-            >
-              {([does, starts, eventSource, agentId]) =>
-                does === "tell" && reportsToChiefOfStaff(agentId ?? "") ? (
-                  // Its Bot reports to the Chief of Staff, so it looks on that schedule: a how
-                  // often of its own would do nothing, and none is sent.
-                  <Field>
-                    <FieldLabel>How often</FieldLabel>
-                    <OnChiefOfStaffSchedule />
-                  </Field>
-                ) : does === "tell" ? (
-                  <form.Field name="interval">
-                    {(field) => (
-                      <Field>
-                        <FieldLabel htmlFor={field.name}>How often</FieldLabel>
+  /** The fields, the same on the page and in the dialog. */
+  function fields() {
+    return (
+      <FieldGroup>
+        <form.Subscribe selector={(state) => state.values.does}>
+          {(does) => {
+            // Not drawn without check-ins: a picker with only Act for you asks nothing. Still
+            // drawn for an Only tell you picked before an admin turned them off, to say so.
+            const asksDoes = allowed || does === "tell";
+            return (
+              <div
+                className={cn(
+                  "grid gap-5",
+                  asksDoes && "sm:grid-cols-2 sm:gap-4",
+                )}
+              >
+                <form.Field name="agentId">
+                  {(field) => {
+                    const isInvalid = field.name in shown;
+                    return (
+                      <Field data-invalid={isInvalid}>
+                        <FieldLabel htmlFor={field.name}>Bot</FieldLabel>
                         <Select
                           disabled={saved}
-                          items={INTERVAL_LABEL}
-                          onValueChange={(value) =>
-                            field.handleChange(String(value))
-                          }
-                          value={field.state.value}
+                          items={botItems}
+                          onValueChange={(value) => {
+                            const next = String(value ?? "");
+                            field.handleChange(next);
+                            // Another Bot is in other conversations: start a new one unless this one is shared.
+                            const current = form.getFieldValue("channelId");
+                            if (
+                              !conversationsWith(channels.data, next).some(
+                                (channel) => channel.id === current,
+                              )
+                            ) {
+                              form.setFieldValue("channelId", NEW_CONVERSATION);
+                            }
+                          }}
+                          value={field.state.value || null}
                         >
                           <SelectTrigger
-                            className="w-full sm:w-64"
+                            aria-invalid={isInvalid}
+                            aria-describedby={
+                              isInvalid ? errorId(field.name) : undefined
+                            }
+                            className="w-full"
                             id={field.name}
                           >
-                            <SelectValue />
+                            <SelectValue placeholder="Choose a Bot" />
                           </SelectTrigger>
                           <SelectContent>
                             <SelectGroup>
-                              {CHECK_IN_INTERVALS.map(({ minutes, label }) => (
-                                <SelectItem
-                                  key={minutes}
-                                  value={String(minutes)}
-                                >
-                                  {label}
+                              {(agents.data ?? []).map((agent) => (
+                                <SelectItem key={agent.id} value={agent.id}>
+                                  {/* Hidden: the name beside it already says who. */}
+                                  <span aria-hidden="true" className="contents">
+                                    <AbstractAvatar
+                                      finish={agent.finish}
+                                      name={agent.name}
+                                      seed={agent.avatarSeed}
+                                      size={18}
+                                    />
+                                  </span>
+                                  {agent.name}
                                 </SelectItem>
                               ))}
                             </SelectGroup>
                           </SelectContent>
                         </Select>
+                        {isInvalid ? (
+                          <FieldError id={errorId(field.name)}>
+                            {shown[field.name]}
+                          </FieldError>
+                        ) : null}
                       </Field>
-                    )}
-                  </form.Field>
-                ) : starts === "schedule" ? (
-                  // The time is the browser's own, so its zone goes unsaid: it is the reader's.
-                  <ScheduleWhen
-                    disabled={saved}
-                    form={form}
-                    lead={startsSelect}
-                    timeError={shown.time}
-                  />
-                ) : (
-                  <Field data-invalid={"eventType" in shown}>
-                    <FieldLabel htmlFor="starts">When</FieldLabel>
-                    <div className="flex flex-wrap gap-3">
-                      {startsSelect}
-                      {starts === "event" ? (
-                        <>
-                          <form.Field name="eventSource">
-                            {(field) => (
-                              <Select
-                                disabled={saved}
-                                items={EVENT_SOURCE_LABEL}
-                                onValueChange={(value) =>
-                                  field.handleChange(
-                                    value as RoutineEventSource,
-                                  )
-                                }
-                                value={field.state.value}
-                              >
-                                <SelectTrigger
-                                  aria-label="Source"
-                                  className="min-w-36 flex-1"
-                                  id={field.name}
-                                >
-                                  <SelectValue />
-                                </SelectTrigger>
-                                <SelectContent>
-                                  <SelectGroup>
-                                    {eventSources.map((source) => (
-                                      <SelectItem key={source} value={source}>
-                                        {EVENT_SOURCE_LABEL[source]}
-                                      </SelectItem>
-                                    ))}
-                                  </SelectGroup>
-                                </SelectContent>
-                              </Select>
-                            )}
-                          </form.Field>
-                          <form.Field name="eventType">
-                            {(field) => {
-                              const isInvalid = field.name in shown;
-                              return (
-                                <Input
-                                  aria-describedby={
-                                    isInvalid ? errorId(field.name) : undefined
-                                  }
-                                  aria-invalid={isInvalid}
-                                  aria-label="Event"
-                                  className="min-w-40 flex-1"
-                                  disabled={saved}
-                                  id={field.name}
-                                  name={field.name}
-                                  onBlur={field.handleBlur}
-                                  onChange={(event) =>
-                                    field.handleChange(event.target.value)
-                                  }
-                                  placeholder={
-                                    eventSource === "github"
-                                      ? "issues.opened"
-                                      : "Event"
-                                  }
-                                  value={field.state.value}
-                                />
-                              );
-                            }}
-                          </form.Field>
-                        </>
-                      ) : null}
-                    </div>
-                    {starts === "event" && eventSource === "github" ? (
-                      <FieldDescription>
-                        Events come from the repositories you connected in{" "}
-                        <Link to="/connections">Connectors in the sidebar</Link>
-                        .
-                      </FieldDescription>
-                    ) : null}
-                    {starts === "event" ? (
-                      <FieldDescription>
-                        {triggerSources} start a goal through a trigger. Add one
-                        on the goal's page once it's made.
-                      </FieldDescription>
-                    ) : null}
-                    {starts === "event" && "eventType" in shown ? (
-                      <FieldError id={errorId("eventType")}>
-                        {shown.eventType}
-                      </FieldError>
-                    ) : null}
-                  </Field>
-                )
-              }
-            </form.Subscribe>
+                    );
+                  }}
+                </form.Field>
 
-            <Collapsible onOpenChange={setAdvanced} open={advancedOpen}>
-              <CollapsibleTrigger
-                render={
-                  <Button
-                    className="group/advanced"
-                    size="sm"
-                    type="button"
-                    variant="ghost"
-                  />
-                }
-              >
-                <IconChevronRight className="transition-transform group-data-[panel-open]/advanced:rotate-90 motion-reduce:transition-none" />
-                Advanced settings
-              </CollapsibleTrigger>
-              <CollapsibleContent>
-                <FieldGroup className="mt-4">
-                  {/* Only tell you is never done: it looks until you stop it. */}
-                  <form.Subscribe
-                    selector={(state) => [
-                      state.values.does,
-                      state.values.starts,
-                    ]}
-                  >
-                    {([does, starts]) =>
-                      does === "tell" ? null : (
-                        <form.Field name="doneWhen">
-                          {(field) => {
-                            const isInvalid = field.name in shown;
-                            return (
-                              <Field data-invalid={isInvalid}>
-                                <FieldLabel htmlFor={field.name}>
-                                  Done when (optional)
-                                </FieldLabel>
-                                <Textarea
-                                  disabled={saved}
-                                  aria-invalid={isInvalid}
-                                  aria-describedby={
-                                    isInvalid ? errorId(field.name) : undefined
-                                  }
-                                  id={field.name}
-                                  name={field.name}
-                                  onBlur={field.handleBlur}
-                                  onChange={(event) =>
-                                    field.handleChange(event.target.value)
-                                  }
-                                  placeholder={
-                                    starts === "now"
-                                      ? "Empty: done when the work is"
-                                      : "Empty: it keeps going until you stop it"
-                                  }
-                                  rows={2}
-                                  value={field.state.value}
-                                />
-                                {isInvalid ? (
-                                  <FieldError id={errorId(field.name)}>
-                                    {shown[field.name]}
-                                  </FieldError>
-                                ) : null}
-                              </Field>
-                            );
-                          }}
-                        </form.Field>
-                      )
-                    }
-                  </form.Subscribe>
-
-                  <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 sm:gap-4">
-                    <form.Subscribe selector={(state) => state.values.agentId}>
-                      {(agentId) => {
-                        const shared = conversationsWith(
-                          channels.data,
-                          agentId,
-                        );
-                        // The conversation the clock was pressed in, second and called what it is
-                        // to the person who just left it, even when it is past the roster's first
-                        // page. The server still checks the Bot is in it.
-                        const here =
-                          presetChannelId && agentId === presetAgentId
-                            ? { [presetChannelId]: "This conversation" }
-                            : {};
-                        const items: Record<string, string> = {
-                          [NEW_CONVERSATION]: "A new conversation",
-                          ...here,
-                          ...Object.fromEntries(
-                            shared.map((channel) => [
-                              channel.id,
-                              conversationName(channel),
-                            ]),
-                          ),
-                          ...here,
-                        };
-                        const choices = Object.entries(items);
-                        return (
-                          <form.Field name="channelId">
-                            {(field) => (
-                              <Field>
-                                <FieldLabel htmlFor={field.name}>
-                                  Posts in
-                                </FieldLabel>
-                                <Select
-                                  disabled={saved || !agentId}
-                                  items={items}
-                                  onValueChange={(value) =>
-                                    field.handleChange(String(value))
-                                  }
-                                  value={
-                                    field.state.value in items
-                                      ? field.state.value
-                                      : NEW_CONVERSATION
-                                  }
-                                >
-                                  <SelectTrigger
-                                    className="w-full"
-                                    id={field.name}
+                {asksDoes ? (
+                  <form.Field name="does">
+                    {(field) => {
+                      // Shown without a touch: the person didn't change it, an admin did.
+                      const isInvalid = field.name in shown;
+                      return (
+                        <Field data-invalid={isInvalid}>
+                          <FieldLabel htmlFor={field.name}>
+                            It should
+                          </FieldLabel>
+                          <Select
+                            disabled={saved}
+                            items={DOES_LABEL}
+                            onValueChange={(value) =>
+                              field.handleChange(value as Does)
+                            }
+                            value={field.state.value}
+                          >
+                            <SelectTrigger
+                              aria-invalid={isInvalid}
+                              aria-describedby={
+                                isInvalid ? errorId(field.name) : undefined
+                              }
+                              className="w-full"
+                              id={field.name}
+                            >
+                              <SelectValue />
+                            </SelectTrigger>
+                            <SelectContent>
+                              <SelectGroup>
+                                {/* Once check-ins are off, Only tell you can't be chosen. It stays
+                                        listed: the Select resets a value whose item goes away, which
+                                        would switch it to Act for you without asking. */}
+                                {DOES.map((choice) => (
+                                  <SelectItem
+                                    disabled={choice === "tell" && !allowed}
+                                    key={choice}
+                                    value={choice}
                                   >
-                                    <SelectValue />
-                                  </SelectTrigger>
-                                  <SelectContent>
-                                    <SelectGroup>
-                                      {choices.map(([value, label]) => (
-                                        <SelectItem key={value} value={value}>
-                                          {label}
-                                        </SelectItem>
-                                      ))}
-                                    </SelectGroup>
-                                  </SelectContent>
-                                </Select>
-                              </Field>
-                            )}
-                          </form.Field>
-                        );
-                      }}
-                    </form.Subscribe>
+                                    {DOES_LABEL[choice]}
+                                  </SelectItem>
+                                ))}
+                              </SelectGroup>
+                            </SelectContent>
+                          </Select>
+                          {field.state.value === "tell" ? (
+                            <FieldDescription>
+                              It reads and raises what needs you. It changes
+                              nothing.
+                            </FieldDescription>
+                          ) : null}
+                          {isInvalid ? (
+                            <FieldError id={errorId(field.name)}>
+                              {shown[field.name]}
+                            </FieldError>
+                          ) : null}
+                        </Field>
+                      );
+                    }}
+                  </form.Field>
+                ) : null}
+              </div>
+            );
+          }}
+        </form.Subscribe>
 
-                    <form.Field name="title">
+        <form.Field name="instruction">
+          {(field) => {
+            const isInvalid = field.name in shown;
+            return (
+              <Field data-invalid={isInvalid}>
+                <FieldLabel htmlFor={field.name}>What to do</FieldLabel>
+                <Textarea
+                  disabled={saved}
+                  aria-invalid={isInvalid}
+                  aria-describedby={isInvalid ? errorId(field.name) : undefined}
+                  id={field.name}
+                  name={field.name}
+                  onBlur={field.handleBlur}
+                  onChange={(event) => field.handleChange(event.target.value)}
+                  placeholder="Send me a summary of yesterday's new leads"
+                  rows={3}
+                  value={field.state.value}
+                />
+                {isInvalid ? (
+                  <FieldError id={errorId(field.name)}>
+                    {shown[field.name]}
+                  </FieldError>
+                ) : null}
+              </Field>
+            );
+          }}
+        </form.Field>
+
+        {/* When, as one line: Starts, then what that start needs. Only tell you has no start of
+                its own, only how often it looks. */}
+        <form.Subscribe
+          selector={(state) => [
+            state.values.does,
+            state.values.starts,
+            state.values.eventSource,
+            state.values.agentId,
+          ]}
+        >
+          {([does, starts, eventSource, agentId]) =>
+            does === "tell" && reportsToChiefOfStaff(agentId ?? "") ? (
+              // Its Bot reports to the Chief of Staff, so it looks on that schedule: a how
+              // often of its own would do nothing, and none is sent.
+              <Field>
+                <FieldLabel>How often</FieldLabel>
+                <OnChiefOfStaffSchedule />
+              </Field>
+            ) : does === "tell" ? (
+              <form.Field name="interval">
+                {(field) => (
+                  <Field>
+                    <FieldLabel htmlFor={field.name}>How often</FieldLabel>
+                    <Select
+                      disabled={saved}
+                      items={INTERVAL_LABEL}
+                      onValueChange={(value) =>
+                        field.handleChange(String(value))
+                      }
+                      value={field.state.value}
+                    >
+                      <SelectTrigger className="w-full sm:w-64" id={field.name}>
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectGroup>
+                          {CHECK_IN_INTERVALS.map(({ minutes, label }) => (
+                            <SelectItem key={minutes} value={String(minutes)}>
+                              {label}
+                            </SelectItem>
+                          ))}
+                        </SelectGroup>
+                      </SelectContent>
+                    </Select>
+                  </Field>
+                )}
+              </form.Field>
+            ) : starts === "schedule" ? (
+              // The time is the browser's own, so its zone goes unsaid: it is the reader's.
+              <ScheduleWhen
+                disabled={saved}
+                form={form}
+                lead={startsSelect}
+                timeError={shown.time}
+              />
+            ) : (
+              <Field data-invalid={"eventType" in shown}>
+                <FieldLabel htmlFor="starts">When</FieldLabel>
+                <div className="flex flex-wrap gap-3">
+                  {startsSelect}
+                  {starts === "event" ? (
+                    <>
+                      <form.Field name="eventSource">
+                        {(field) => (
+                          <Select
+                            disabled={saved}
+                            items={EVENT_SOURCE_LABEL}
+                            onValueChange={(value) =>
+                              field.handleChange(value as RoutineEventSource)
+                            }
+                            value={field.state.value}
+                          >
+                            <SelectTrigger
+                              aria-label="Source"
+                              className="min-w-36 flex-1"
+                              id={field.name}
+                            >
+                              <SelectValue />
+                            </SelectTrigger>
+                            <SelectContent>
+                              <SelectGroup>
+                                {eventSources.map((source) => (
+                                  <SelectItem key={source} value={source}>
+                                    {EVENT_SOURCE_LABEL[source]}
+                                  </SelectItem>
+                                ))}
+                              </SelectGroup>
+                            </SelectContent>
+                          </Select>
+                        )}
+                      </form.Field>
+                      <form.Field name="eventType">
+                        {(field) => {
+                          const isInvalid = field.name in shown;
+                          return (
+                            <Input
+                              aria-describedby={
+                                isInvalid ? errorId(field.name) : undefined
+                              }
+                              aria-invalid={isInvalid}
+                              aria-label="Event"
+                              className="min-w-40 flex-1"
+                              disabled={saved}
+                              id={field.name}
+                              name={field.name}
+                              onBlur={field.handleBlur}
+                              onChange={(event) =>
+                                field.handleChange(event.target.value)
+                              }
+                              placeholder={
+                                eventSource === "github"
+                                  ? "issues.opened"
+                                  : "Event"
+                              }
+                              value={field.state.value}
+                            />
+                          );
+                        }}
+                      </form.Field>
+                    </>
+                  ) : null}
+                </div>
+                {starts === "event" && eventSource === "github" ? (
+                  <FieldDescription>
+                    Events come from the repositories you connected in{" "}
+                    <Link to="/connections">Connectors in the sidebar</Link>.
+                  </FieldDescription>
+                ) : null}
+                {starts === "event" ? (
+                  <FieldDescription>
+                    {triggerSources} start a goal through a trigger. Add one on
+                    the goal's page once it's made.
+                  </FieldDescription>
+                ) : null}
+                {starts === "event" && "eventType" in shown ? (
+                  <FieldError id={errorId("eventType")}>
+                    {shown.eventType}
+                  </FieldError>
+                ) : null}
+              </Field>
+            )
+          }
+        </form.Subscribe>
+
+        <Collapsible onOpenChange={setAdvanced} open={advancedOpen}>
+          <CollapsibleTrigger
+            render={
+              <Button
+                className="group/advanced"
+                size="sm"
+                type="button"
+                variant="ghost"
+              />
+            }
+          >
+            <IconChevronRight className="transition-transform group-data-[panel-open]/advanced:rotate-90 motion-reduce:transition-none" />
+            Advanced settings
+          </CollapsibleTrigger>
+          <CollapsibleContent>
+            <FieldGroup className="mt-4">
+              {/* Only tell you is never done: it looks until you stop it. */}
+              <form.Subscribe
+                selector={(state) => [state.values.does, state.values.starts]}
+              >
+                {([does, starts]) =>
+                  does === "tell" ? null : (
+                    <form.Field name="doneWhen">
                       {(field) => {
                         const isInvalid = field.name in shown;
                         return (
                           <Field data-invalid={isInvalid}>
-                            <FieldLabel htmlFor={field.name}>Name</FieldLabel>
-                            <Input
+                            <FieldLabel htmlFor={field.name}>
+                              Done when (optional)
+                            </FieldLabel>
+                            <Textarea
                               disabled={saved}
                               aria-invalid={isInvalid}
                               aria-describedby={
@@ -931,7 +892,12 @@ export function NewRoutinePage({
                               onChange={(event) =>
                                 field.handleChange(event.target.value)
                               }
-                              placeholder="Morning leads"
+                              placeholder={
+                                starts === "now"
+                                  ? "Empty: done when the work is"
+                                  : "Empty: it keeps going until you stop it"
+                              }
+                              rows={2}
                               value={field.state.value}
                             />
                             {isInvalid ? (
@@ -943,19 +909,113 @@ export function NewRoutinePage({
                         );
                       }}
                     </form.Field>
-                  </div>
-                </FieldGroup>
-              </CollapsibleContent>
-            </Collapsible>
+                  )
+                }
+              </form.Subscribe>
 
-            {createFromPlan.error ? (
-              <p className="text-destructive text-sm" role="alert">
-                {failureSaid(createFromPlan.error)}
-              </p>
-            ) : null}
-          </FieldGroup>
-        </PageCard>
-      </form>
-    </PageShell>
-  );
+              <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 sm:gap-4">
+                <form.Subscribe selector={(state) => state.values.agentId}>
+                  {(agentId) => {
+                    const shared = conversationsWith(channels.data, agentId);
+                    // The conversation the clock was pressed in, second and called what it is
+                    // to the person who just left it, even when it is past the roster's first
+                    // page. The server still checks the Bot is in it.
+                    const here =
+                      presetChannelId && agentId === presetAgentId
+                        ? { [presetChannelId]: "This conversation" }
+                        : {};
+                    const items: Record<string, string> = {
+                      [NEW_CONVERSATION]: "A new conversation",
+                      ...here,
+                      ...Object.fromEntries(
+                        shared.map((channel) => [
+                          channel.id,
+                          conversationName(channel),
+                        ]),
+                      ),
+                      ...here,
+                    };
+                    const choices = Object.entries(items);
+                    return (
+                      <form.Field name="channelId">
+                        {(field) => (
+                          <Field>
+                            <FieldLabel htmlFor={field.name}>
+                              Posts in
+                            </FieldLabel>
+                            <Select
+                              disabled={saved || !agentId}
+                              items={items}
+                              onValueChange={(value) =>
+                                field.handleChange(String(value))
+                              }
+                              value={
+                                field.state.value in items
+                                  ? field.state.value
+                                  : NEW_CONVERSATION
+                              }
+                            >
+                              <SelectTrigger className="w-full" id={field.name}>
+                                <SelectValue />
+                              </SelectTrigger>
+                              <SelectContent>
+                                <SelectGroup>
+                                  {choices.map(([value, label]) => (
+                                    <SelectItem key={value} value={value}>
+                                      {label}
+                                    </SelectItem>
+                                  ))}
+                                </SelectGroup>
+                              </SelectContent>
+                            </Select>
+                          </Field>
+                        )}
+                      </form.Field>
+                    );
+                  }}
+                </form.Subscribe>
+
+                <form.Field name="title">
+                  {(field) => {
+                    const isInvalid = field.name in shown;
+                    return (
+                      <Field data-invalid={isInvalid}>
+                        <FieldLabel htmlFor={field.name}>Name</FieldLabel>
+                        <Input
+                          disabled={saved}
+                          aria-invalid={isInvalid}
+                          aria-describedby={
+                            isInvalid ? errorId(field.name) : undefined
+                          }
+                          id={field.name}
+                          name={field.name}
+                          onBlur={field.handleBlur}
+                          onChange={(event) =>
+                            field.handleChange(event.target.value)
+                          }
+                          placeholder="Morning leads"
+                          value={field.state.value}
+                        />
+                        {isInvalid ? (
+                          <FieldError id={errorId(field.name)}>
+                            {shown[field.name]}
+                          </FieldError>
+                        ) : null}
+                      </Field>
+                    );
+                  }}
+                </form.Field>
+              </div>
+            </FieldGroup>
+          </CollapsibleContent>
+        </Collapsible>
+
+        {createFromPlan.error ? (
+          <p className="text-destructive text-sm" role="alert">
+            {failureSaid(createFromPlan.error)}
+          </p>
+        ) : null}
+      </FieldGroup>
+    );
+  }
 }
