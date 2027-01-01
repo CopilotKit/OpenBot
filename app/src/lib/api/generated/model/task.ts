@@ -4,6 +4,7 @@
 import type { RunStopReason } from "./runStopReason";
 import type { TaskAgent } from "./taskAgent";
 import type { TaskOrigin } from "./taskOrigin";
+import type { TaskReconnect } from "./taskReconnect";
 import type { TaskStatus } from "./taskStatus";
 import type { TaskSteer } from "./taskSteer";
 
@@ -100,6 +101,8 @@ export interface Task {
   resolvedAt: string | null;
   /** The latest thing the person told the task directly in its conversation, when the task had not asked them for anything. Null or absent when they have not. */
   steer?: TaskSteer | null;
+  /** While the task waits on the person because its Bot found their account for an app signed out, that app, for Reconnect. Null otherwise, and once the person reconnects the app. Absent from a server that predates it. */
+  reconnect?: TaskReconnect | null;
   /** When it was started. */
   createdAt: string;
   /** When it last changed. */
