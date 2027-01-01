@@ -30,25 +30,42 @@ import {
   report,
 } from "./flaky-tests";
 import { fetchRefs, gitIn } from "./git-file";
+import { inCi, processesAtOnce } from "./processes-at-once";
 import { testsRan } from "./test-floor";
 
 /**
  * The suite's files run side by side, a worker process per core, as the suite's shards run them
  * (`bun test --parallel`, which gives each file a fresh global, as --isolate does). A narrowed pull
  * request can reach a few hundred files (scripts/ci-changes.ts, NARROW_BUDGET_MS), which one after
- * another on one runner took longer than the whole suite's shards.
+ * another on one runner took longer than the whole suite's shards. On a machine a run shares, one
+ * worker, still a fresh global for each file, and PARALLEL when given (scripts/processes-at-once.ts).
  */
-export const SUITE_PARALLEL = ["--parallel"];
+export function suiteParallel(
+  env: Record<string, string | undefined>,
+): string[] {
+  const workers = processesAtOnce(env, ["PARALLEL"], "per core");
+  return [workers === "per core" ? "--parallel" : `--parallel=${workers}`];
+}
 
 /**
  * The browser files side by side as ci.yml's real-browser jobs run them: a worker for every two
  * cores (eight on Depot's 16, two on a fork's 4), and in a file that marks its groups
  * `describe.concurrent`, up to four of its tests at once (one on 4 cores). One file at a time, a
- * narrowed pull request's browser files ran up to five minutes on 16 idle cores.
+ * narrowed pull request's browser files ran up to five minutes on 16 idle cores. On a machine a run
+ * shares, one file and one test at a time, and PARALLEL files when given
+ * (scripts/processes-at-once.ts).
  */
-export function browserParallel(cores: number): string[] {
-  const workers = Math.max(1, Math.floor(cores / 2));
-  return [`--parallel=${workers}`, `--max-concurrency=${cores >= 8 ? 4 : 1}`];
+export function browserParallel(
+  cores: number,
+  env: Record<string, string | undefined>,
+): string[] {
+  const workers = processesAtOnce(
+    env,
+    ["PARALLEL"],
+    Math.max(1, Math.floor(cores / 2)),
+  );
+  const tests = inCi(env) && cores >= 8 ? 4 : 1;
+  return [`--parallel=${workers}`, `--max-concurrency=${tests}`];
 }
 
 /**
@@ -433,7 +450,7 @@ async function runChanged(
       "bun",
       "run",
       "test",
-      ...SUITE_PARALLEL,
+      ...suiteParallel(process.env),
       `--changed=${base}`,
       "--pass-with-no-tests",
       "--reporter=junit",
@@ -464,7 +481,8 @@ if (import.meta.main) {
   const browserEnv = { OPENBOT_APP_BROWSER: "1" };
   // A browser test's default time, as ci.yml's real-browser jobs give it (scripts/browser-test-timeout.ts).
   const browserTimeout = `--timeout=${BROWSER_TEST_TIMEOUT_MS}`;
-  const sideBySide = browserParallel(availableParallelism());
+  const sideBySide = browserParallel(availableParallelism(), process.env);
+  const suite = suiteParallel(process.env);
   const base = process.env.CHANGED_BASE ?? "";
   const results: boolean[] = [];
   if (base) {
@@ -479,7 +497,7 @@ if (import.meta.main) {
     results.push(
       await runGroup(
         "Changed tests Bun's graph does not reach",
-        ["bun", "run", "test", ...SUITE_PARALLEL],
+        ["bun", "run", "test", ...suite],
         own(rest),
       ),
     );
@@ -488,7 +506,7 @@ if (import.meta.main) {
     results.push(
       await runGroup(
         "Changed tests",
-        ["bun", "run", "test", ...SUITE_PARALLEL],
+        ["bun", "run", "test", ...suite],
         own(tests),
       ),
     );
