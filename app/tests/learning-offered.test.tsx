@@ -21,11 +21,15 @@ import { cleanup, render, waitFor, within } from "@testing-library/react";
 import type * as React from "react";
 import { SkillsSettingsPage } from "@/components/skills/skills-settings-page";
 import { agentListQueryOptions } from "@/lib/agents/queries";
+import type { OrganizationPage } from "@/lib/api/generated/model";
 import { authKeys } from "@/lib/auth/queries";
 import { browserKeys } from "@/lib/browser/queries";
 import { deploymentKeys } from "@/lib/deployment/queries";
 import { learningKeys } from "@/lib/learning/queries";
-import { setCurrentOrganization } from "@/lib/organizations/current";
+import {
+  currentOrganizationId,
+  setCurrentOrganization,
+} from "@/lib/organizations/current";
 import { type Skill, skillKeys } from "@/lib/skills/queries";
 import { queryClient } from "@/query-client";
 import { Route as BrowserRoute } from "@/routes/_authed/_app/browser";
@@ -57,15 +61,35 @@ type Answers = Record<string, boolean | undefined>;
 
 const originalFetch = global.fetch;
 let requested: string[];
+/** The organizations served, so every test can check it was never asked in another one. */
+let served: string[] = [];
 
-/** The server: each organization's deployment at its address, and nothing else. */
+/**
+ * The server: each organization's deployment at its address, and the person's organizations, the one
+ * they work in marked active, as the real server lists them. Without that list the app reads this as
+ * an OpenBot that keeps one organization and moves the window to it (`ownOrganizations`), and every
+ * answer after that is another organization's.
+ */
 function serve(answers: Answers) {
+  served = Object.keys(answers);
   global.fetch = (async (input: RequestInfo | URL) => {
     const url = String(input);
     requested.push(url);
-    const match = /\/api\/v2\/organizations\/([^/]+)\/deployment$/.exec(
-      new URL(url, "http://openbot.invalid").pathname,
-    );
+    const path = new URL(url, "http://openbot.invalid").pathname;
+    if (path === "/api/v2/people/me/organizations")
+      return Response.json({
+        organizations: Object.keys(answers).map((id) => ({
+          id,
+          slug: id,
+          name: id,
+          role: "admin",
+          active: id === currentOrganizationId(),
+          personal: false,
+        })),
+        canCreate: false,
+        nextCursor: null,
+      } satisfies OrganizationPage);
+    const match = /\/api\/v2\/organizations\/([^/]+)\/deployment$/.exec(path);
     if (match?.[1] && match[1] in answers) {
       const learning = answers[match[1]];
       return Response.json({
@@ -98,6 +122,12 @@ afterEach(() => {
   queryClient.setDefaultOptions({});
   queryClient.clear();
   setCurrentOrganization(undefined);
+  // Every request was in an organization the test serves: the window was never moved to another.
+  const elsewhere = requested.filter((url) => {
+    const asked = /\/api\/v2\/organizations\/([^/]+)\//.exec(url)?.[1];
+    return asked !== undefined && !served.includes(asked);
+  });
+  expect(elsewhere).toEqual([]);
 });
 
 function capabilities() {
