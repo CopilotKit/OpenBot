@@ -126,6 +126,8 @@ export interface Deployment {
   appsNarrowingPreview?: boolean;
   /** Whether previewAppsNarrowing also takes the other narrowings updateApp makes: an app put back to the default for who may give it (ownerGrants null), an app no longer given to every Bot (everyBot false), and a server added by its address made just the caller's (visibility private). Absent or false, as from an older OpenBot, it refuses those, and an app says no count before them. */
   appsNarrowingPreviewAllChanges?: boolean;
+  /** Whether previewAppsNarrowing also says which Bots lose a skill: for teams taken off a skill (skill with removeTeams), and, for a team deleted, for each skill granted to it, in its answer's skills. Taking teams off a skill, or deleting a team it is granted to, then takes it off those Bots at once, and granting it again gives none of it back. Absent or false, as from an older OpenBot, it refuses skill, its answer has no skills, and an app says no count before taking teams off a skill. */
+  skillsNarrowingPreview?: boolean;
   /**
    * The API versions this OpenBot serves, by major, such as v2. An app that speaks none of them can't use it: when they are all newer than the app's, the app needs an update; when they are all older, this OpenBot does. Absent from a release before it was published, which serves v2.
    * @minItems 1
