@@ -1,7 +1,10 @@
 import { useId } from "react";
 import { BotOrb } from "@/components/agents/bot-orb";
 import { IconArrowUp } from "@/components/icons";
-import { MessageBoxStack } from "@/components/message-box/message-box";
+import {
+  MessageBoxStack,
+  MessageBoxStop,
+} from "@/components/message-box/message-box";
 import { reviewLabel, type Waiting } from "@/lib/main-chat/driver";
 import { cn } from "@/lib/utils";
 import {
@@ -13,7 +16,8 @@ import {
 } from "./type";
 
 /**
- * In place of the message box, in a subthread its Bot drives: who is driving, and Take over.
+ * In place of the message box, in a subthread its Bot drives: who is driving, Take over, and while the
+ * Bot's job here is open, its Stop, where the box's own Stop sits.
  *
  * The design's `#driverBar` and its `status`: the Bot's 24px orb and "{Bot} is driving" in 14px muted
  * words with the name in ink, and Take over as a 38px pill on the choice face.
@@ -35,6 +39,7 @@ export function DriverBar({
   pending = false,
   onTakeOver,
   onReview,
+  stop,
 }: {
   bot: { name: string; seed: string | null; finish: string | null | undefined };
   waiting: Waiting;
@@ -44,6 +49,11 @@ export function DriverBar({
   onTakeOver: () => void;
   /** Brings the waiting request forward. Absent, no Review button. */
   onReview?: () => void;
+  /**
+   * Stops the job the Bot is doing here, named for it: the subthread's own Stop, as a background
+   * subagent has its own (Claude Code's `x` on its row). Absent while nothing here can be stopped.
+   */
+  stop?: { name: string; pending: boolean; onStop: () => void };
 }) {
   const labelId = useId();
   const review = onReview && !computerStep ? reviewLabel(waiting) : null;
@@ -142,6 +152,17 @@ export function DriverBar({
           >
             {computerStep ? "Take over subthread" : "Take over"}
           </button>
+          {stop ? (
+            // Where Send and Stop sit in the message box, the same square.
+            <MessageBoxStop
+              aria-label={`Stop ${stop.name}`}
+              className="shrink-0"
+              data-slot="driver-stop"
+              disabled={stop.pending}
+              onClick={stop.onStop}
+              title={`Stop ${stop.name}`}
+            />
+          ) : null}
         </div>
       </div>
     </MessageBoxStack>

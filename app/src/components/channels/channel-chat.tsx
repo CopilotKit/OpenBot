@@ -60,11 +60,11 @@ import {
   putBackUnsent,
   putInBox,
 } from "@/components/channels/composer/kept-first-message";
-import { sendBoxAgain } from "@/components/channels/composer/send-on-open";
 import { ModelPicker } from "@/components/channels/composer/model-picker";
 import { StillWorkingError } from "@/components/channels/composer/queue";
 import { conversationQueueKey } from "@/components/channels/composer/queue-store";
 import { conversationDraftKey } from "@/components/channels/composer/saved-draft";
+import { sendBoxAgain } from "@/components/channels/composer/send-on-open";
 import { ConversationIntro } from "@/components/channels/conversation-intro";
 import { ConversationView } from "@/components/channels/conversation-view";
 import { LostBotNotice } from "@/components/channels/lost-bot-notice";
@@ -99,6 +99,7 @@ import {
 import { useSidePanelIfAny } from "@/components/redesign-shell/side-panel/side-panel";
 import { StarterSuggestions } from "@/components/starter-tour/starter-suggestions";
 import { RedirectBand } from "@/components/tasks/redirect-band";
+import { toast } from "@/components/ui/toast";
 import { BOT_KEY_REFUSED } from "@/lib/agents/key-link";
 import { agentListQueryOptions } from "@/lib/agents/queries";
 import {
@@ -300,7 +301,13 @@ import { botFinish } from "@/lib/finish";
 import { useClearWhenHoldEnds } from "@/lib/held-ends";
 import { writeInMessageBox } from "@/lib/hotkeys/type-to-focus";
 import { stopIfReadOnly } from "@/lib/licence/read-only";
-import { type Failure, failureSaid, loadFailure } from "@/lib/load-failure";
+import {
+  type Failure,
+  failureSaid,
+  failureToastType,
+  loadFailure,
+  loadFailureText,
+} from "@/lib/load-failure";
 import { waitingFrom } from "@/lib/main-chat/driver";
 import { useBoxModelControl } from "@/lib/models/model-control";
 import { conversationModelQueryOptions } from "@/lib/models/queries";
@@ -311,6 +318,7 @@ import { stopIfNeedsCard } from "@/lib/plan/queries";
 import { useSkillCommands } from "@/lib/plugins/skill-commands";
 import { useRedesignDrawn } from "@/lib/redesign-drawn";
 import { useWorkDockValue } from "@/lib/requests/drawn-once";
+import { stopRequestWorkMutationOptions } from "@/lib/requests/mutations";
 import { onTaskEnded } from "@/lib/tasks/finished";
 import { redirectDraftKey, useRedirectScope } from "@/lib/tasks/redirect";
 import {
@@ -5041,6 +5049,15 @@ export function ChannelChat({
    */
   // A main chat lists its subthreads' requests too, and offers Take over beside a Bot-driven one's.
   const dockTakeOver = useDockTakeOver(channel);
+  // Stop beside a request stops the work it belongs to, at any stage (lib/requests/mutations.ts).
+  const stopWork = useMutation({
+    ...stopRequestWorkMutationOptions(queries),
+    onError: (error) =>
+      toast.add({
+        type: failureToastType(error),
+        description: loadFailureText(error, error.message),
+      }),
+  });
   const requestDock = useRequestDock({
     ...dockTakeOver,
     conversationId: channel.id,
@@ -5062,7 +5079,16 @@ export function ChannelChat({
       await runModel.beforeSend();
       await say(text);
     },
-    onStop: () => stopTask(),
+    /*
+     * The request's own work, by its job: never this conversation's turn, which while the work waits
+     * on the person is not running, so a Stop that stopped the turn did nothing. Work with no job of
+     * its own (a turn's own request) is this conversation's turn, stopped as the message box does.
+     */
+    onStop: (request) => {
+      const taskId = request.job?.taskId;
+      if (taskId) stopWork.mutate(taskId);
+      else stopTask();
+    },
   });
   const dockReply = requestDock.reply;
   // Redirect on a work item: the box tells that work more, once (lib/tasks/redirect.ts).

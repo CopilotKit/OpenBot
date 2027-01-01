@@ -65,9 +65,23 @@ import {
  */
 let run = 6;
 let later: { at: string } | null = null;
+/** What the work waits on: its question, or an approval of an action it wants to take. */
+let waitsOn: "question" | "approval" = "question";
+/** Stopped by the person: the task reads so from then on. */
+let stopped = false;
 const asked: { method: string; path: string; body: unknown }[] = [];
 
-const request = () => apiRequest(later);
+const request = () =>
+  waitsOn === "question"
+    ? apiRequest(later)
+    : {
+        ...apiRequest(later),
+        kind: "approval",
+        subject: "Send the doors time to Sam",
+        message: "Sending something to other people asks you first.",
+        allowedDecisions: ["allow_once", "allow_conversation", "deny"],
+        source: { kind: "approval", id: "q-doors" },
+      };
 const subthread = () => apiSubthread(run);
 const task = apiTask;
 
@@ -107,9 +121,12 @@ const server = setupServer(
       run,
     });
   }),
-  http.get(`${ORG}/tasks/:id`, () => HttpResponse.json({ task: task() })),
+  http.get(`${ORG}/tasks/:id`, () =>
+    HttpResponse.json({ task: task(stopped ? "failed" : "needs_input") }),
+  ),
   http.post(`${ORG}/tasks/:id/stop`, async ({ request: req }) => {
     await record(req);
+    stopped = true;
     return HttpResponse.json({ task: task("failed") });
   }),
   http.get(`${ORG}/bots`, () =>
@@ -128,6 +145,8 @@ beforeAll(() => {
 beforeEach(() => {
   run = 6;
   later = null;
+  waitsOn = "question";
+  stopped = false;
   asked.length = 0;
 });
 afterEach(() => {
@@ -317,4 +336,38 @@ test("a work item's menu offers the design's rows, and each one that acts calls 
   expect(asked.at(-1)?.body).toEqual({ expectedRun: 6 });
   // Nothing was asked twice.
   expect(asked.length).toBe(3);
+});
+
+/*
+ * FOUND ON STAGING (1 Jan 2027): work that waited on an approval could not be stopped from where it
+ * started. Its menu had no Stop, and the server said canStop false, so the person's only way out was
+ * to deny, which is a different answer and leaves the work running. As Claude Code stops a subagent
+ * from its own row at any stage, the work's Stop is offered while it is open, an approval waiting
+ * included, in sight on its line and on its menu, and the stop withdraws the approval unrun.
+ */
+test("work that waits on an approval is still stopped from its line, in one press, and from its menu", async () => {
+  waitsOn = "approval";
+  const view = draw(true);
+  const user = userEvent.setup({ document });
+  const dock = await view.findByRole("region", { name: "Dock" });
+  await within(dock).findByRole("heading", {
+    name: "Send the doors time to Sam",
+  });
+
+  const manage = view.getByRole("button", { name: `Manage ${TITLE}` });
+  await user.click(manage);
+  const menu = await view.findByRole("menu");
+  expect(within(menu).getByRole("menuitem", { name: "Stop" })).toBeTruthy();
+  await user.keyboard("{Escape}");
+  await waitFor(() => expect(view.queryByRole("menu")).toBeNull());
+
+  await user.click(await view.findByRole("button", { name: `Stop ${TITLE}` }));
+  await waitFor(() => expect(countOf("POST", `/tasks/${TASK}/stop`)).toBe(1));
+  // Stopped: its line offers Stop no more, and nothing else was asked.
+  await waitFor(() =>
+    expect(view.queryByRole("button", { name: `Stop ${TITLE}` })).toBeNull(),
+  );
+  expect(asked.map((one) => `${one.method} ${one.path}`)).toEqual([
+    `POST /api/v2/organizations/default/tasks/${TASK}/stop`,
+  ]);
 });
