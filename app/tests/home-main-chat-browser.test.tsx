@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect } from "bun:test";
 import type { Browser, Page } from "playwright-core";
 import { getGetBotResponseMock } from "@/lib/api/generated/bots/bots.msw";
 import type { ModelCatalogue } from "@/lib/models/queries";
+import { expectSettled } from "../../tests/support/settled-read";
 import { atTestEnd } from "../../tests/support/wait-until";
 import { approvalInboxResponse, SkipApprovalsServer } from "./approvals-api";
 import { launchBrowserEngines } from "./browser-engines";
@@ -333,11 +334,11 @@ describe.skipIf(!asked)("Home and a Bot's main chat, in the new design", () => {
         // A laptop: beside the pill, in the row, and + attaches a file.
         const wide = await open(engine, LAPTOP, theme, "/");
         await wide.locator('[data-slot="composer-model"]').waitFor();
-        expect(
-          await wide.locator('[data-slot="composer-approvals"]').isVisible(),
+        await expectSettled(() =>
+          wide.locator('[data-slot="composer-approvals"]').isVisible(),
         ).toBe(true);
-        expect(
-          await wide.getByRole("button", { name: "Attach a file" }).count(),
+        await expectSettled(() =>
+          wide.getByRole("button", { name: "Attach a file" }).count(),
         ).toBe(1);
         await wide.close();
 
@@ -352,11 +353,11 @@ describe.skipIf(!asked)("Home and a Bot's main chat, in the new design", () => {
         await page
           .locator('[data-slot="home-pickers"][data-narrow]')
           .waitFor({ state: "attached" });
-        expect(
-          await page.locator('[data-slot="composer-model"]').isVisible(),
+        await expectSettled(() =>
+          page.locator('[data-slot="composer-model"]').isVisible(),
         ).toBe(false);
-        expect(
-          await page.locator('[data-slot="composer-approvals"]').isVisible(),
+        await expectSettled(() =>
+          page.locator('[data-slot="composer-approvals"]').isVisible(),
         ).toBe(false);
         await shoot(page, shots, `home-narrow-phone-${theme}-${engine}`);
 
@@ -449,7 +450,7 @@ describe.skipIf(!asked)("Home and a Bot's main chat, in the new design", () => {
               .getByRole("button", { name: "Back to General Assistant" })
               .click();
             await page.waitForURL(new RegExp(`/channel/${CONVERSATION}`));
-            expect(await draftRow.count()).toBe(0);
+            await expectSettled(() => draftRow.count()).toBe(0);
             expect(sent).toEqual([]);
 
             await page.getByRole("button", { name: "New Subthread" }).click();
@@ -488,8 +489,8 @@ describe.skipIf(!asked)("Home and a Bot's main chat, in the new design", () => {
             // A fresh load of the draft's address stays on it, once OpenBot's answers are in.
             await page.getByRole("button", { name: "Explore Bots" }).waitFor();
             await styleConversation(page);
-            expect(
-              await page
+            await expectSettled(() =>
+              page
                 .getByRole("combobox", { name: /^Send to .*, choose a Bot$/ })
                 .isVisible(),
             ).toBe(false);
