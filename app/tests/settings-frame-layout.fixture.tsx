@@ -144,7 +144,11 @@ queryClient.setQueryData(appAccessKeys.inbox(), {
   counts: { total: 2, byApp: { slack: 2 } },
 } satisfies AppAccessInbox);
 
-// The plan: OpenBot Cloud, on the free runs, 212 of 500 used.
+// The plan: OpenBot Cloud, on the free runs, 212 of 500 used. Kept fresh: the page's server answers
+// not found, which the plan's read takes as no plan needed.
+queryClient.setQueryDefaults(planKeys.current(), {
+  staleTime: Number.POSITIVE_INFINITY,
+});
 queryClient.setQueryData(planKeys.current(), {
   required: true,
   status: "free",
