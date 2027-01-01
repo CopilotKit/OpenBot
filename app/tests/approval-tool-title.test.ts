@@ -13,9 +13,9 @@
  */
 import { describe, expect, test } from "bun:test";
 import {
-  appToolName,
   approvalPhrase,
   approvalTitle,
+  appToolName,
   connectorName,
   readToolName,
   toolTitleOf,

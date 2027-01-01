@@ -1,4 +1,3 @@
-import { stopIfReadOnly } from "@/lib/licence/read-only";
 import { useCopilotChatConfiguration } from "@copilotkit/react-core/v2";
 import { answeredWords, choiceWords } from "@openbot/shared/approval-choices";
 import { offeredChoices } from "@openbot/shared/standing-rule";
@@ -21,7 +20,6 @@ import { ToolLine } from "@/components/channels/tool-line";
 import { DecisionCard } from "@/components/decisions/decision-card";
 import type { Tone } from "@/components/gallery/frame";
 import { GONE_BOT, useBotNames } from "@/lib/agents/bot-names";
-import { useAppTitleOf } from "@/lib/apps/app-titles";
 import {
   type ApprovalDecision,
   type ApprovalRequest,
@@ -30,8 +28,10 @@ import {
   decideApproval,
   markDecided,
 } from "@/lib/approvals";
+import { useAppTitleOf } from "@/lib/apps/app-titles";
 import { noteAnswered } from "@/lib/computers/activity";
 import { LeftSaidUnderTurn } from "@/lib/copilot/left-said-under-turn";
+import { stopIfReadOnly } from "@/lib/licence/read-only";
 import { failureSaid } from "@/lib/load-failure";
 import { EASE_OUT } from "@/lib/motion";
 
