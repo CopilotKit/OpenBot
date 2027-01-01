@@ -91,7 +91,12 @@ export const SETTINGS_SECTIONS: readonly SettingsSection[] = [
   {
     id: "admin",
     title: "Admin settings",
-    to: ["/admin"],
+    /*
+     * Bot admin is opened from its Bots row, so its pages are Admin settings' in the navigation. It
+     * isn't a parent for Bot admin's Back: somebody who looks after Bots without being an admin opens
+     * it too, and a Bot's page closes with its X.
+     */
+    to: ["/admin", "/bot-admin"],
     organization: true,
     admin: true,
   },
@@ -142,11 +147,6 @@ export function sectionOf(
 const PARENTS: readonly { under: string; back: Back }[] = [
   {
     under: "/admin/",
-    back: { label: "Admin settings", linkProps: { to: "/admin" } },
-  },
-  // Bot admin, opened from Admin settings' Bots row: the navigation marks Admin settings.
-  {
-    under: "/bot-admin",
     back: { label: "Admin settings", linkProps: { to: "/admin" } },
   },
   {
@@ -224,13 +224,18 @@ const PARENTS: readonly { under: string; back: Back }[] = [
     label: "Connectors",
     linkProps: { to: "/connections" },
   }),
-  // Every Bot's pages.
+  // Memory's and Skills' own pages (Import facts, a skill, New skill), before the two themselves.
+  ...each(["/memory/"], { label: "Memory", linkProps: { to: "/memory" } }),
+  ...each(["/skills/"], { label: "Skills", linkProps: { to: "/skills" } }),
+  // Every Bot's pages. Memory and Skills live outside /settings but are Every Bot's in Settings.
   ...each(
     [
       "/settings/providers",
       "/settings/computer",
       "/settings/approvals",
       "/settings/activity",
+      "/memory",
+      "/skills",
     ],
     { label: "Every Bot", linkProps: { to: "/settings/every-bot" } },
   ),

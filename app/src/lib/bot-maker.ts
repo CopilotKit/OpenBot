@@ -1,4 +1,7 @@
-import type { BotTemplate } from "@openbot/shared/bot-templates";
+import type {
+  BotTemplate,
+  BotTemplateCategory,
+} from "@openbot/shared/bot-templates";
 import { useNavigate } from "@tanstack/react-router";
 import { useSyncExternalStore } from "react";
 import { aboutLine, starterFor } from "@/lib/agents/new-bot";
@@ -21,7 +24,22 @@ export type BotMakerRequest = {
   opener?: HTMLElement | null;
   /** An agent's address from a link: New Bot starts on that agent, its address filled in. */
   agentAddress?: string;
+  /**
+   * Open on a screen other than About: the template library (Templates, or Browse templates with
+   * what was searched and the category chosen) or one template's details. Today's Templates pages
+   * (`/bots/templates`, `/bots/templates/<id>`) open here in the new design.
+   */
+  startOn?: MakerStart;
 };
+
+export type MakerStart =
+  | { screen: "templates" }
+  | {
+      screen: "browse";
+      search?: string;
+      category?: BotTemplateCategory | null;
+    }
+  | { screen: "template"; template: BotTemplate };
 
 type Opened = (BotMakerRequest & { key: number }) | null;
 

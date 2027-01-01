@@ -7,6 +7,7 @@ import { RunLimitDecision } from "@/components/decisions/run-limit-decision";
 import {
   IconDots,
   IconMessage,
+  IconPencil,
   IconPlayerPause,
   IconShieldCheck,
 } from "@/components/icons";
@@ -20,7 +21,11 @@ import {
 import { noteAnswered } from "@/lib/computers/activity";
 import { stopIfReadOnly } from "@/lib/licence/read-only";
 import { failureSaid } from "@/lib/load-failure";
-import { type LiveCard, useLiveCard } from "@/lib/requests/live-cards";
+import {
+  type LiveCard,
+  liveCardKey,
+  useLiveCard,
+} from "@/lib/requests/live-cards";
 import {
   answerRequestMutationOptions,
   conflictOf,
@@ -36,6 +41,36 @@ export function RequestMark({ request }: { request: BotRequest }) {
   if (request.kind === "approval") return <IconShieldCheck aria-hidden />;
   if (request.kind === "run_limit") return <IconPlayerPause aria-hidden />;
   return <IconMessage aria-hidden />;
+}
+
+/**
+ * Write a reply (Resume reply once one is begun): the design's `askOther`, its pencil and its words.
+ * Where the column is narrow and quick replies share its row, the words step aside and the pencil
+ * stays (request-dock.css), so it is never an empty button; its name is always its words.
+ */
+function WriteAReply({
+  begun,
+  disabled,
+  onReply,
+}: {
+  begun: boolean;
+  disabled?: boolean;
+  onReply: () => void;
+}) {
+  const words = begun ? "Resume reply" : "Write a reply";
+  return (
+    <button
+      aria-label={words}
+      className="rd-ask-other"
+      disabled={disabled}
+      onClick={onReply}
+      title={words}
+      type="button"
+    >
+      <IconPencil aria-hidden />
+      <span>{words}</span>
+    </button>
+  );
 }
 
 /** The answers an approval's card offers: the first is the one a person most often gives. */
@@ -109,7 +144,7 @@ export function RequestCard({
    * conversation's next message; anything else takes the person to it, opened at its card.
    */
   const inConversation = request.answeredIn !== "here";
-  const live = useLiveCard(inConversation ? request.toolCallId : null);
+  const live = useLiveCard(inConversation ? liveCardKey(request) : null);
   // What was pressed on a drawn card, and what it offered: held until the request leaves the list.
   const [sentToCard, setSentToCard] = useState<{
     picked: string;
@@ -273,26 +308,12 @@ export function RequestCard({
               },
             )}
             {live?.takesWords && !sentToCard ? (
-              <button
-                aria-label={replyBegun ? "Resume reply" : "Write a reply"}
-                className="rd-ask-other"
-                onClick={onReply}
-                type="button"
-              >
-                <span>{replyBegun ? "Resume reply" : "Write a reply"}</span>
-              </button>
+              <WriteAReply begun={replyBegun} onReply={onReply} />
             ) : null}
           </fieldset>
         ) : answersByMessage ? (
           <fieldset aria-labelledby={titleId} className="rd-choices">
-            <button
-              aria-label={replyBegun ? "Resume reply" : "Write a reply"}
-              className="rd-ask-other"
-              onClick={onReply}
-              type="button"
-            >
-              <span>{replyBegun ? "Resume reply" : "Write a reply"}</span>
-            </button>
+            <WriteAReply begun={replyBegun} onReply={onReply} />
           </fieldset>
         ) : inConversation ? (
           <div className="rd-choices">
@@ -391,15 +412,11 @@ export function RequestCard({
                     {option}
                   </Button>
                 ))}
-                <button
-                  aria-label={replyBegun ? "Resume reply" : "Write a reply"}
-                  className="rd-ask-other"
+                <WriteAReply
+                  begun={replyBegun}
                   disabled={busy}
-                  onClick={onReply}
-                  type="button"
-                >
-                  <span>{replyBegun ? "Resume reply" : "Write a reply"}</span>
-                </button>
+                  onReply={onReply}
+                />
               </>
             )}
           </fieldset>

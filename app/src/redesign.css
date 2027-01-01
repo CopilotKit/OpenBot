@@ -30,6 +30,7 @@
   --hero: var(--primary);
   --alert: var(--destructive);
   --page-danger: var(--destructive);
+  --reply-bubble: var(--muted);
   --composer-face: var(--card);
   --dock-fill: var(--card);
   --dock-edge: var(--border);
@@ -44,6 +45,20 @@
   --page-pale: var(--muted);
   --page-line: var(--border);
   --page-field: var(--input);
+  --page-accent: var(--primary);
+  --meter-empty: var(--muted);
+  --run-gauge-glow: transparent;
+  --bill-hero-cyan: transparent;
+  --bill-hero-violet: transparent;
+  --bill-hero-from: var(--card);
+  --bill-hero-mid: var(--card);
+  --bill-hero-to: var(--card);
+  --day-column: var(--primary);
+  --day-column-end: var(--primary);
+  --day-column-picked: var(--primary);
+  --day-column-picked-end: var(--primary);
+  --near-limit: var(--warning);
+  --end-call: var(--destructive);
   --switch-thumb: var(--background);
   --switch-off: color-mix(in srgb, var(--muted-foreground) 64%, var(--background));
   --initials: color-mix(in srgb, var(--ring) 18%, var(--background));
@@ -58,6 +73,22 @@
   --elevation-desk: 0 6px 18px -4px #0001, 0 26px 88px -10px #10101640;
   --elevation-dock: 0 -3px 14px -9px #0002;
   --elevation-thumb: 0 1px 2px #0001;
+  --elevation-set-tabs: 0 1px 4px #0001, 0 0 1px #0001;
+  --elevation-call-detail: 0 6px 22px -6px #14152030;
+  --elevation-pop-desk: 0 9px 34px #0002, 0 2px 5px #0001;
+  --elevation-skip: 0 2px 12px #0002;
+}
+
+/*
+ * With the switch off, the parts drawn in the new design's look either way keep the design's own
+ * value of the tokens they keep (redesign.ts, BOTH_DESIGNS), as they were drawn before those were
+ * tokens.
+ */
+:root:not([data-redesign]) [data-org-card] {
+  --day-column: #9B97FC;
+  --day-column-end: #686DD2;
+  --day-column-picked: #8D84FF;
+  --day-column-picked-end: #5158D3;
 }
 
 /*
@@ -89,6 +120,7 @@
   --hero: #DB6745;
   --alert: oklch(0.477 0.143 44);
   --page-danger: #B22636;
+  --reply-bubble: color-mix(in srgb, #101116 5.9%, #FFFFFF);
   --composer-face: #FFFFFF;
   --dock-fill: color-mix(in srgb, #FFFFFF 97%, #101116 3%);
   --dock-edge: color-mix(in srgb, #101116 11%, transparent);
@@ -103,6 +135,20 @@
   --page-pale: color-mix(in srgb, #101116 4.1%, #FFFFFF);
   --page-line: color-mix(in srgb, #101116 8.5%, transparent);
   --page-field: color-mix(in srgb, #101116 18%, transparent);
+  --page-accent: #5155BE;
+  --meter-empty: #1418361A;
+  --run-gauge-glow: #7644EA21;
+  --bill-hero-cyan: #A7EDFB63;
+  --bill-hero-violet: #D8C7FF86;
+  --bill-hero-from: #F3F5FF;
+  --bill-hero-mid: #EBEFFF;
+  --bill-hero-to: #EEF6FF;
+  --day-column: #9B97FC;
+  --day-column-end: #686DD2;
+  --day-column-picked: #8D84FF;
+  --day-column-picked-end: #5158D3;
+  --end-call: #BF3936;
+  --near-limit: #D28D35;
   --switch-thumb: #FFFFFF;
   --switch-off: color-mix(in srgb, #56585D 64%, #FFFFFF);
   --initials: color-mix(in srgb, #5E6AD2 18%, #FFFFFF);
@@ -117,6 +163,10 @@
   --elevation-desk: 0 6px 18px -4px #0001, 0 26px 88px -10px #10101640;
   --elevation-dock: 0 -3px 14px -9px #0002;
   --elevation-thumb: 0 1px 2px #0001;
+  --elevation-set-tabs: 0 1px 4px #0001, 0 0 1px #0001;
+  --elevation-call-detail: 0 6px 22px -6px #14152030;
+  --elevation-pop-desk: 0 9px 34px #0002, 0 2px 5px #0001;
+  --elevation-skip: 0 2px 12px #0002;
   /* Every rectilinear corner is 3px: rows, action fills, menus, panels (theme.css's scales). */
   --radius: 3px;
   --radius-sm-scale: 1;
@@ -152,6 +202,7 @@
   --hero: #DB6745;
   --alert: oklch(0.783 0.156 60.7);
   --page-danger: #FF98A4;
+  --reply-bubble: color-mix(in srgb, #F2F2F4 6.7%, #171719);
   --composer-face: #262626;
   --dock-fill: color-mix(in srgb, #171719 94%, #F2F2F4 6%);
   --dock-edge: color-mix(in srgb, #F2F2F4 11%, transparent);
@@ -166,6 +217,20 @@
   --page-pale: color-mix(in srgb, #F2F2F4 4.1%, #171719);
   --page-line: color-mix(in srgb, #F2F2F4 8.5%, transparent);
   --page-field: color-mix(in srgb, #F2F2F4 18%, transparent);
+  --page-accent: #B9BEFF;
+  --meter-empty: #D9DEFF29;
+  --run-gauge-glow: #7644EA21;
+  --bill-hero-cyan: #3098BC37;
+  --bill-hero-violet: #8A61DC36;
+  --bill-hero-from: #23232E;
+  --bill-hero-mid: #25283E;
+  --bill-hero-to: #232A3F;
+  --day-column: #9B97FC;
+  --day-column-end: #686DD2;
+  --day-column-picked: #8D84FF;
+  --day-column-picked-end: #5158D3;
+  --end-call: #BF3936;
+  --near-limit: #D28D35;
   --switch-thumb: #171719;
   --switch-off: color-mix(in srgb, #B7B7BC 64%, #171719);
   --initials: color-mix(in srgb, #9DA5F9 18%, #171719);
@@ -180,6 +245,10 @@
   --elevation-desk: 0 6px 18px -4px #0001, 0 26px 88px -10px #10101640;
   --elevation-dock: 0 -3px 14px -9px #0002;
   --elevation-thumb: 0 1px 2px #0001;
+  --elevation-set-tabs: 0 1px 4px #0001, 0 0 1px #0001;
+  --elevation-call-detail: 0 6px 22px -6px #14152030;
+  --elevation-pop-desk: 0 9px 34px #0002, 0 2px 5px #0001;
+  --elevation-skip: 0 2px 12px #0002;
 }
 
 /* The body's type: 14px/1.42, tracked in slightly, as the design sets it. */
@@ -882,6 +951,7 @@
   --color-hero: var(--hero);
   --color-alert: var(--alert);
   --color-page-danger: var(--page-danger);
+  --color-reply-bubble: var(--reply-bubble);
   --color-composer-face: var(--composer-face);
   --color-dock-fill: var(--dock-fill);
   --color-dock-edge: var(--dock-edge);
@@ -896,6 +966,20 @@
   --color-page-pale: var(--page-pale);
   --color-page-line: var(--page-line);
   --color-page-field: var(--page-field);
+  --color-page-accent: var(--page-accent);
+  --color-meter-empty: var(--meter-empty);
+  --color-run-gauge-glow: var(--run-gauge-glow);
+  --color-bill-hero-cyan: var(--bill-hero-cyan);
+  --color-bill-hero-violet: var(--bill-hero-violet);
+  --color-bill-hero-from: var(--bill-hero-from);
+  --color-bill-hero-mid: var(--bill-hero-mid);
+  --color-bill-hero-to: var(--bill-hero-to);
+  --color-day-column: var(--day-column);
+  --color-day-column-end: var(--day-column-end);
+  --color-day-column-picked: var(--day-column-picked);
+  --color-day-column-picked-end: var(--day-column-picked-end);
+  --color-end-call: var(--end-call);
+  --color-near-limit: var(--near-limit);
   --color-switch-thumb: var(--switch-thumb);
   --color-switch-off: var(--switch-off);
   --color-initials: var(--initials);
@@ -909,6 +993,10 @@
   --shadow-desk: var(--elevation-desk);
   --shadow-dock: var(--elevation-dock);
   --shadow-thumb: var(--elevation-thumb);
+  --shadow-set-tabs: var(--elevation-set-tabs);
+  --shadow-call-detail: var(--elevation-call-detail);
+  --shadow-pop-desk: var(--elevation-pop-desk);
+  --shadow-skip: var(--elevation-skip);
 }
 
 @theme {

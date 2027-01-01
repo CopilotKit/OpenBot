@@ -60,6 +60,8 @@ function CallStart({
       : `Call ${call.name}`;
   return (
     <button
+      // Its name where a phone draws the handset alone, as it does on a computer.
+      aria-label="Call"
       className="head-call"
       disabled={dictating || !call.supported}
       onClick={call.open}

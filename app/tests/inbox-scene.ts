@@ -290,7 +290,7 @@ const DONE: TaskListEntry[] = [
 export function taskListPage(
   scene: Scene,
   url: URL,
-  world?: Pick<World, "more" | "restored" | "reopened" | "served">,
+  world?: Pick<World, "more" | "restored" | "reopened" | "served" | "answered">,
 ): TaskListPage {
   // What was brought back from Dismissed, or reopened, stands for review again.
   const back = [
@@ -306,7 +306,7 @@ export function taskListPage(
     day: null,
   }));
   const open = [
-    ...needsYou(scene),
+    ...needsYou(scene).filter((one) => !world?.answered?.includes(one.id)),
     ...(world?.more ? MORE : []),
     ...(world?.served ? [OFFLINE] : []),
     ...back,
@@ -723,7 +723,56 @@ export type World = {
    * signed-out app (Reconnect), and one in progress trying again at a set time.
    */
   served?: boolean;
+  /** Entries answered (answerRequest), by entry id: off For review, and their request closed. */
+  answered?: string[];
+  /** What each answer sent, by request id, as the server took it. */
+  answers?: Record<string, unknown>;
 };
+
+/** The question Growth Analyst asks in the design's scene, served as its request with two answers. */
+export const QUESTION_ENTRY = "question:signups";
+export const QUESTION_REQUEST = "req_signups";
+export const QUESTION_ASKED =
+  "Should I break down signups after the pricing launch by channel or by plan?";
+export const QUESTION_CHOICES = ["By channel", "By plan"];
+
+function questionRequest(state: "open" | "answered", answer?: unknown) {
+  return {
+    id: QUESTION_REQUEST,
+    version: 1,
+    kind: "question",
+    state,
+    botId: BOT.growth.id,
+    askingBotId: BOT.growth.id,
+    conversationId: "conv_signups",
+    askedFor: "mira",
+    canAnswer: state === "open",
+    answeredIn: "here",
+    subject: "Signups after the pricing launch",
+    message: QUESTION_ASKED,
+    options: QUESTION_CHOICES,
+    raisedAt: at("10:42"),
+    updatedAt: at("10:42"),
+    expiresAt: null,
+    interruptId: null,
+    toolCallId: null,
+    responseSchema: null,
+    source: { kind: "question", id: "signups" },
+    job: null,
+    later: null,
+    receipt:
+      state === "open"
+        ? null
+        : {
+            closedAt: NOON,
+            answeredBy: "mira",
+            via: "web",
+            answer,
+            version: 1,
+            outcome: "answered",
+          },
+  };
+}
 
 const problem = (status: number, code: string) =>
   new Response(JSON.stringify({ status, code, title: code, detail: code }), {
@@ -782,13 +831,18 @@ export function answerInbox(
         task: { ...task.task, status: "working", stoppedAt: null },
       });
   }
-  // Later (deferRequest), from the requests the dock answers: none saved for Later here.
-  if (path === `${PERSON}/requests` && method === "GET")
+  // The person's open requests: the design's question, until it is answered; none saved for Later.
+  if (path === `${PERSON}/requests` && method === "GET") {
+    const open =
+      world.scene === "inbox" && !world.answered?.includes(QUESTION_ENTRY)
+        ? [questionRequest("open")]
+        : [];
     return Response.json({
-      requests: [],
-      counts: { open: 0, later: 0 },
+      requests: open,
+      counts: { open: open.length, later: 0 },
       nextCursor: null,
     });
+  }
   if (
     path === `${ORGANIZATION}/check-in-items/${FINDING_ID}` &&
     method === "GET"
@@ -997,6 +1051,21 @@ export async function answerServer(
     search: url.search,
     ...(body === undefined ? {} : { body }),
   });
+  // answerRequest: the question's answer, at the version shown; its entry leaves For review. The
+  // first answer wins; another is refused as the server refuses it.
+  if (
+    url.pathname === `${PERSON}/requests/${QUESTION_REQUEST}/answer` &&
+    method === "POST"
+  ) {
+    if (world.answered?.includes(QUESTION_ENTRY))
+      return problem(409, "REQUEST_CLOSED");
+    const given = JSON.parse(body ?? "{}") as { version?: number };
+    if (given.version !== 1) return problem(409, "REQUEST_CHANGED");
+    world.answered = [...(world.answered ?? []), QUESTION_ENTRY];
+    world.answers = { ...world.answers, [QUESTION_REQUEST]: given };
+    const { version: _, ...answer } = given;
+    return Response.json(questionRequest("answered", answer));
+  }
   const answered =
     answerInbox(world, method, url) ?? answerFrame(world, method, url, init);
   if (answered) return answered;

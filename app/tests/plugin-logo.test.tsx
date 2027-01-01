@@ -23,6 +23,54 @@ test("a missing or broken logo uses the plug, and a new URL can load", () => {
   );
 });
 
+/*
+ * A COLUMN OF LETTERS WHERE THE APP SHIPS THE MARKS. The server keeps no logo for OpenBot's own
+ * catalogue apps, and every screen that drew only the server's logo showed "G", "L", "N". Every
+ * caller now gets the mark the app ships for the service: OpenBot's catalogue apps as the server
+ * lists them (no logo), keyed as it keys them, or named only.
+ */
+test("where the server has no logo, the mark the app ships for the service; else the initial", () => {
+  const src = (props: Parameters<typeof PluginLogo>[0]) => {
+    const view = render(<PluginLogo {...props} />);
+    const at = view.container.querySelector("img")?.getAttribute("src") ?? "";
+    view.unmount();
+    return at;
+  };
+  expect(src({ appId: "linear", logo: null, name: "Linear" })).toEndWith(
+    "/brands/linear.svg",
+  );
+  expect(src({ appId: "composio-gmail", name: "Gmail" })).toEndWith(
+    "/brands/gmail.svg",
+  );
+  expect(src({ appId: "notion", logo: "", name: "Notion" })).toEndWith(
+    "/brands/notion.svg",
+  );
+  // Named only, as a caller that passes no key draws it.
+  expect(src({ logo: null, name: "Google Drive" })).toEndWith(
+    "/brands/google-drive.svg",
+  );
+  // The server's own logo comes first.
+  expect(
+    src({ appId: "linear", logo: "https://logos.test/l.png", name: "Linear" }),
+  ).toBe("https://logos.test/l.png");
+  // A service the app ships no mark for keeps its initial.
+  const exa = render(<PluginLogo appId="exa" logo={null} name="Exa Search" />);
+  expect(exa.container.querySelector("img")).toBeNull();
+  expect(exa.container.textContent).toBe("E");
+});
+
+test("a server logo that fails to load gives way to the shipped mark", () => {
+  const view = render(
+    <PluginLogo logo="https://logos.test/broken.png" name="Slack" />,
+  );
+  const image = view.container.querySelector("img");
+  if (!image) throw new Error("Expected the server's logo");
+  fireEvent.error(image);
+  expect(view.container.querySelector("img")?.getAttribute("src")).toEndWith(
+    "/brands/slack.svg",
+  );
+});
+
 test("a loaded logo sits on a white tile in dark mode, so a black mark still shows", () => {
   const view = render(<PluginLogo logo="https://example.com/github.svg" />);
   expect(view.container.querySelector("img")?.className).toContain(

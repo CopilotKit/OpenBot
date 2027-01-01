@@ -56,7 +56,9 @@ import {
   useSyncExternalStore,
 } from "react";
 import { InlineApproval } from "@/components/approvals/inline-approval";
+import { useOpenArtifact } from "@/components/artifacts/artifact-tool-cards";
 import { AddModelKeyLink } from "@/components/channels/add-model-key-link";
+import { useArtifactFromDrawing } from "@/lib/artifacts/from-drawing";
 import {
   BrowserWaitContext,
   BrowserWaitFor,
@@ -95,12 +97,12 @@ import {
   SettingsToolCall,
   settingsToolCardFor,
 } from "@/components/settings-tools/settings-tool-card";
+import { HandOffReport } from "@/components/tasks/hand-row";
 import { reportsUnderTheirCards } from "@/components/tasks/report-under-card";
 import { SteerLanded } from "@/components/tasks/task-steer";
 import {
   MessageReactions,
   SentFromBot,
-  TaskReport,
   TaskSentByBot,
   TaskSentFrom,
 } from "@/components/tasks/task-thread";
@@ -161,6 +163,8 @@ import {
   type ChatPlace,
   findChatPlace,
   landOn,
+  sayPlaceGone,
+  useShowAddressedMessage,
   useShowInChat,
 } from "@/lib/channels/show-in-chat";
 import { checkInItemQueryOptions } from "@/lib/check-in-items/queries";
@@ -234,6 +238,10 @@ import {
 } from "@/lib/plugins/tool-result";
 import { useResultVisibility } from "@/lib/product-telemetry";
 import {
+  useDockOwnsQuestions,
+  withoutDockQuestions,
+} from "@/lib/requests/drawn-once";
+import {
   NO_SLACK_NAMES,
   type SlackNames,
   slackNamesIn,
@@ -267,7 +275,7 @@ import { splitChatOrigin } from "./chat-origin";
 import { ChatReportAction } from "./chat-report-action";
 import type { QueuedMessage } from "./composer";
 import { transcriptColumn } from "./conversation-columns";
-import { makeArtifactAsks } from "./drawn-answers";
+import { drawnSurfaceIds, makeArtifactAsks } from "./drawn-answers";
 import { FileTypeIcon } from "./file-icon";
 import { FileViewer } from "./file-viewer";
 import { FollowScroll, RESUME_PX, useFollowIntent } from "./follow-intent";
@@ -277,6 +285,7 @@ import { mendedSends } from "./mended-sends";
 import {
   DayLabel,
   OwnToolsRow,
+  ReplyBubble,
   ReplyToolsRow,
   SENT_BUBBLE,
   useDayLabels,
@@ -600,6 +609,7 @@ function NewerMessagesRow({ newer }: { newer: NewerMessages }) {
 const EMPTY_QUEUE: readonly QueuedMessage[] = [];
 const NO_REFUSALS: ReadonlyMap<string, string> = new Map();
 const NO_ARTIFACT_ASKS: ReadonlyMap<string, string> = new Map();
+const NO_SURFACES: ReadonlyMap<string, string> = new Map();
 
 /**
  * The design's `#newUpdate`: a 44px target, transparent, with a 34px disc of the message box's glass
@@ -2221,56 +2231,63 @@ const TranscriptMessage = memo(function TranscriptMessage({
         <Arriving>
           {answerer ? <AnswererName botId={answerer} /> : null}
           {/*
-            A Bot's message takes the whole column, not the width of its words: block content
-            inside it — a fenced code block, a table — should span the transcript rather than
-            shrink to its own text. A person's bubble keeps fitting what they said.
+            A person's bubble fits what they said. A Bot's words: today, across the whole column, so
+            block content inside them (a fenced code block, a table) spans the transcript rather
+            than shrinking to its own text; in the new design, the incoming bubble (`ReplyBubble`).
           */}
-          <Bubble
-            align={align}
-            // The new design's sent bubble draws its own surface, in the Bot's finish (SENT_BUBBLE).
-            variant={isUser ? (redesign ? null : "muted") : "ghost"}
-            className={
-              isUser ? (redesign ? SENT_BUBBLE.wrap : undefined) : "w-full"
-            }
-          >
-            <BubbleContent
-              className={cn(
-                "text-(length:--text-conversation)/(--text-conversation--line-height)",
-                !isUser && "w-full",
-                isUser && redesign && SENT_BUBBLE.content,
-              )}
+          {isUser ? (
+            <Bubble
+              align={align}
+              // The new design's sent bubble draws its own surface, in the Bot's finish (SENT_BUBBLE).
+              variant={redesign ? null : "muted"}
+              className={redesign ? SENT_BUBBLE.wrap : undefined}
             >
-              {isUser ? (
-                // A person's own message is shown exactly as they typed it. Rendering it as markdown
-                // would silently reformat what they said, and an asterisk in a sentence is not
-                // emphasis. The chip is the one exception, and it is not reformatting: it is drawing
-                // the thing that was already a chip in the composer as a chip here too, so the
-                // transcript shows a skill was used rather than a slash that was typed.
-                <span className="whitespace-pre-wrap">
-                  {origin && (
-                    <span className="mr-1.5 inline-flex items-center rounded bg-foreground/10 px-1.5 py-0.5 align-middle text-foreground/70 text-xs">
-                      via {origin.via}
-                    </span>
-                  )}
-                  {invoked ? (
-                    <>
-                      {/*
-                       * The same icon the sidebar uses for Skills, so the badge says WHAT KIND of
-                       * thing was invoked before it says which one. `inline-flex` with
-                       * `align-middle` rather than a block: this sits mid-sentence, and a badge that
-                       * breaks the line it is in reads as a separate message.
-                       */}
-                      <span className="mr-1 inline-flex items-center gap-1 rounded bg-foreground/10 px-1.5 py-0.5 align-middle text-foreground/80 text-xs">
-                        <IconBox className="size-3 shrink-0" />
-                        {invoked.chip}
+              <BubbleContent
+                className={cn(
+                  "text-(length:--text-conversation)/(--text-conversation--line-height)",
+                  redesign && SENT_BUBBLE.content,
+                )}
+              >
+                {
+                  // A person's own message is shown exactly as they typed it. Rendering it as markdown
+                  // would silently reformat what they said, and an asterisk in a sentence is not
+                  // emphasis. The chip is the one exception, and it is not reformatting: it is drawing
+                  // the thing that was already a chip in the composer as a chip here too, so the
+                  // transcript shows a skill was used rather than a slash that was typed.
+                  <span className="whitespace-pre-wrap">
+                    {origin && (
+                      <span className="mr-1.5 inline-flex items-center rounded bg-foreground/10 px-1.5 py-0.5 align-middle text-foreground/70 text-xs">
+                        via {origin.via}
                       </span>
-                      {invoked.rest}
-                    </>
-                  ) : (
-                    said
-                  )}
-                </span>
-              ) : (
+                    )}
+                    {invoked ? (
+                      <>
+                        {/*
+                         * The same icon the sidebar uses for Skills, so the badge says WHAT KIND of
+                         * thing was invoked before it says which one. `inline-flex` with
+                         * `align-middle` rather than a block: this sits mid-sentence, and a badge that
+                         * breaks the line it is in reads as a separate message.
+                         */}
+                        <span className="mr-1 inline-flex items-center gap-1 rounded bg-foreground/10 px-1.5 py-0.5 align-middle text-foreground/80 text-xs">
+                          <IconBox className="size-3 shrink-0" />
+                          {invoked.chip}
+                        </span>
+                        {invoked.rest}
+                      </>
+                    ) : (
+                      said
+                    )}
+                  </span>
+                }
+              </BubbleContent>
+            </Bubble>
+          ) : (
+            <ReplyBubble
+              // A task's report keeps its own card's frame; a reply not yet begun, no empty pill.
+              bare={report !== null || revealed.trim() === ""}
+              contentClassName="text-(length:--text-conversation)/(--text-conversation--line-height)"
+            >
+              {
                 /*
                  * A Bot's prose is markdown, and it arrives in pieces.
                  *
@@ -2286,7 +2303,7 @@ const TranscriptMessage = memo(function TranscriptMessage({
                      * A task the Bot handed out, saying how it went: its words, framed with the
                      * task they are about and the way into its thread. See `taskReportMessageId`.
                      */
-                    <TaskReport
+                    <HandOffReport
                       kind={report.kind}
                       taskId={report.taskId}
                       underCard={underItsCard}
@@ -2302,7 +2319,7 @@ const TranscriptMessage = memo(function TranscriptMessage({
                       >
                         {revealed}
                       </BotMarkdown>
-                    </TaskReport>
+                    </HandOffReport>
                   ) : (
                     <BotMarkdown
                       className={REPLY_TYPESET_CLASS}
@@ -2316,9 +2333,9 @@ const TranscriptMessage = memo(function TranscriptMessage({
                     </BotMarkdown>
                   )}
                 </div>
-              )}
-            </BubbleContent>
-          </Bubble>
+              }
+            </ReplyBubble>
+          )}
           {/*
            * Copy for the person's own message, on hover, under the bubble at its right edge, as
            * ChatGPT and Claude put it. Its row is kept whether or not it shows, so nothing moves when
@@ -2390,16 +2407,27 @@ const TranscriptMessage = memo(function TranscriptMessage({
  */
 const MakeArtifactAction = memo(function MakeArtifactAction({
   ask,
+  conversationId,
   newest,
   onMakeArtifact,
   settled,
+  surfaceId,
 }: {
   ask: string;
+  conversationId: string | undefined;
   newest: boolean;
   onMakeArtifact: (ask: string) => void;
   /** The drawn answer's turn is over. */
   settled: boolean;
+  /** The id the answer was drawn under, where it has one. */
+  surfaceId: string | undefined;
 }) {
+  /*
+   * Open artifact, once the drawing was made into one: the canvas's read of the same drawing, so the
+   * two change together (`useArtifactFromDrawing`).
+   */
+  const made = useArtifactFromDrawing(conversationId, surfaceId);
+  const openArtifact = useOpenArtifact();
   return (
     <div
       aria-hidden={settled ? undefined : true}
@@ -2411,7 +2439,11 @@ const MakeArtifactAction = memo(function MakeArtifactAction({
       data-drawn-actions=""
       inert={!settled}
     >
-      <MakeArtifactToolbar onPress={() => onMakeArtifact(ask)} />
+      {made ? (
+        <MakeArtifactToolbar onPress={() => openArtifact(made.id)} opens />
+      ) : (
+        <MakeArtifactToolbar onPress={() => onMakeArtifact(ask)} />
+      )}
     </div>
   );
 });
@@ -3987,7 +4019,12 @@ export function ChatTranscript({
   useSyncExternalStore(onReadBack, readBackCount);
   const redesign = useRedesign();
   // A main chat leaves out what a newer word on the same job replaced, with its steps.
-  const messages = withoutHidden(allMessages, hiddenMessages);
+  // Where the dock draws what a task waits for, its "needs you" line draws nothing (`drawn-once.ts`).
+  const dockOwnsQuestions = useDockOwnsQuestions();
+  const messages = withoutDockQuestions(
+    withoutHidden(allMessages, hiddenMessages),
+    dockOwnsQuestions,
+  );
   const isDrawn = useDrawnTool();
   // Which calls draw a component, so one asked for too early is left out. See `shared/tool-steps.ts`.
   const isComponent = useComponentTest();
@@ -4136,6 +4173,8 @@ export function ChatTranscript({
     ? makeArtifactAsks(items)
     : NO_ARTIFACT_ASKS;
   const newestDrawn = [...artifactAsks.keys()].at(-1);
+  // The id each drawn answer was drawn under, where it has one: how its row finds the artifact it became.
+  const drawnSurfaces = onMakeArtifact ? drawnSurfaceIds(items) : NO_SURFACES;
   /*
    * The folders this conversation's "Check your folders" steps named, for its other folder steps.
    * The same map while the names are the same: a new one on every render is a new context value,
@@ -4576,38 +4615,51 @@ export function ChatTranscript({
   }, [pagesFrom, goToTurnStill]);
 
   /*
-   * A row the address names (`#message-<id>`, see `landing-message.ts`): the conversation lands on
-   * it, once its history is drawn, as a jump from the rail does, instead of at its end. The way back
-   * from a screen opened from a reply carries the reply, so the person is put back where they were.
-   * Once for each address: the person scrolls on from there, and a reply arriving doesn't pull
-   * them back to it.
+   * A row the address names (`#message-<id>`, see `landing-message.ts` and `conversationAt`): the
+   * conversation opens at its end, not on an unread answer, and then lands on the row by the same
+   * path as Show in chat below (`useShowAddressedMessage`). The way back from a screen opened from a
+   * reply carries the reply, so the person is put back where they were; a search result, an
+   * artifact's source, a notice or a Bot's link to a message opens there.
    */
   const landing = useLandingMessage();
-  const landedRef = useRef<string | null>(null);
-  useLayoutEffect(() => {
-    if (restoring || landing === null || landedRef.current === landing) return;
-    const index = items.findIndex((item) => item.id === landing);
-    if (index === -1) return;
-    landedRef.current = landing;
-    if (index < pagesFrom) {
-      jumpRef.current = landing;
-      drawTo(index);
-      return;
-    }
-    /*
-     * A frame after the scroller has put the opened conversation at its end, as the rail's jump
-     * waits. Not cancelled when this runs again: it has landed already, and would not try again.
-     * Unmounted by then, there is no scroller and the jump does nothing.
-     */
-    window.requestAnimationFrame(() => goToTurnStill(landing));
-  }, [restoring, landing, items, pagesFrom, drawTo, goToTurnStill]);
+  useShowAddressedMessage(conversationId);
+  /*
+   * The row a message is drawn in: its own, or, where its turn's steps are folded into the turn's
+   * line or a list of subtasks, that line or list. So a message the address names is found
+   * wherever the transcript drew it, not only when it has a row of its own.
+   */
+  const drawnPlace = (place: ChatPlace): ChatPlace => {
+    const id = place.messageId;
+    if (id === null) return place;
+    const ofIt = (itemId: string) =>
+      itemId === id || itemId.startsWith(`${id}:`);
+    const item = items.find((one) => ofIt(one.id));
+    if (item === undefined) return place;
+    for (const [atId, work] of taskWork.folds.at)
+      if (ofIt(atId) || work.rows.some((row) => ofIt(row.item.id)))
+        return { ...place, messageId: work.id };
+    if (inSubtaskList.has(item.id))
+      for (const [firstId, list] of subtaskLists)
+        if (
+          list.kind === "tools" &&
+          items.some(
+            (one) =>
+              ofIt(one.id) &&
+              one.kind === "tools" &&
+              one.steps.some((step) => list.steps.includes(step)),
+          )
+        )
+          return { ...place, messageId: firstId };
+    return place;
+  };
 
   /*
-   * SHOW IN CHAT, from the conversation's Files and links (`lib/channels/show-in-chat.ts`): every row
-   * held is drawn, the item looked for on the page, and older pages read one at a time until it is
-   * found or there are none, as Slack's and iMessage's "Show in chat" go back through a long
-   * conversation. Found, it is put in the middle of the view and ringed for a moment, and the view
-   * stops following the end, as after a jump from the rail.
+   * SHOW IN CHAT, from the conversation's Files and links (`lib/channels/show-in-chat.ts`), and any
+   * address that names a message: every row held is drawn, the item looked for on the page, and
+   * older pages read one at a time until it is found or there are none, as Slack's and iMessage's
+   * "Show in chat" go back through a long conversation. Found, it is put in the middle of the view,
+   * marked and focused, and the view stops following the end, as after a jump from the rail. Not
+   * there once every page is read: said plainly, and the view stays at the end.
    */
   const showingRef = useRef<ChatPlace | null>(null);
   const [showAsked, setShowAsked] = useState(0);
@@ -4616,6 +4668,7 @@ export function ChatTranscript({
     setShowAsked((asked) => asked + 1);
   });
   const olderLoading = older?.reading ?? false;
+  const olderFailedNow = older?.failed ?? false;
   // biome-ignore lint/correctness/useExhaustiveDependencies: looked for again as rows arrive and pages draw.
   useLayoutEffect(() => {
     const place = showingRef.current;
@@ -4627,22 +4680,40 @@ export function ChatTranscript({
     const frame = window.requestAnimationFrame(() => {
       const viewport = viewportRef.current;
       if (viewport === null || showingRef.current !== place) return;
-      const found = findChatPlace(viewport, place);
+      const found = findChatPlace(viewport, drawnPlace(place));
       if (found) {
         showingRef.current = null;
         landOn(viewport, found);
-        dispatchFollow({ type: "jump" });
+        /*
+         * Not when the landing left the view at the end: a short last row is clamped there, nothing
+         * scrolls, and nothing would ever pick following up again (`goToTurnStill`).
+         */
+        if (
+          viewport.scrollHeight - viewport.scrollTop - viewport.clientHeight >
+          RESUME_PX
+        )
+          dispatchFollow({ type: "jump" });
         return;
       }
-      if (older !== undefined && !older.failed) {
+      // An older page that failed says so with its Try again; the place is looked for after it.
+      if (older?.failed) return;
+      if (older !== undefined) {
         if (!older.reading) older.load();
         return;
       }
-      // Not in this conversation's transcript any more: nothing to go to.
+      // Not in this conversation's transcript any more: said, and the view stays where it is.
       showingRef.current = null;
+      sayPlaceGone();
     });
     return () => window.cancelAnimationFrame(frame);
-  }, [showAsked, items.length, pagesFrom, restoring, olderLoading]);
+  }, [
+    showAsked,
+    items.length,
+    pagesFrom,
+    restoring,
+    olderLoading,
+    olderFailedNow,
+  ]);
 
   /*
    * WHERE THE CONVERSATION OPENS WHEN THE ADDRESS NAMES NO ROW (`opening-place.ts`): where the Bot's
@@ -5107,7 +5178,9 @@ export function ChatTranscript({
         {offersArtifact ? (
           <MakeArtifactAction
             ask={ask}
+            conversationId={conversationId}
             newest={item.id === newestDrawn}
+            surfaceId={drawnSurfaces.get(item.id)}
             onMakeArtifact={onMakeArtifact}
             settled={!busy || index < turnStart}
           />

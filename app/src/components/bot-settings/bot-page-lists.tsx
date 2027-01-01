@@ -60,6 +60,7 @@ import {
 import { hasUnseenActivity } from "@/lib/channels/unread";
 import { failureSaid } from "@/lib/load-failure";
 import {
+  botOwnFacts,
   createMemoryMutationOptions,
   memoriesQueryOptions,
 } from "@/lib/memory";
@@ -842,12 +843,7 @@ function ChangesSection({ bot }: { bot: AgentProfile }) {
 export function BotFacts({ bot, open }: { bot: AgentProfile; open: Open }) {
   const follow = useFollow();
   const memories = useQuery(memoriesQueryOptions());
-  const own = (memories.data ?? []).filter(
-    (memory) =>
-      memory.enabled &&
-      memory.reviewState !== "unreviewed" &&
-      memory.formedByBotId === bot.id,
-  );
+  const own = botOwnFacts(memories.data ?? [], bot.id);
   return (
     <>
       <h3 className="bot-settings-subhead">{bot.name}</h3>

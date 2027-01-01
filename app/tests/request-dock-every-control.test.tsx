@@ -13,6 +13,7 @@ import {
 } from "@tanstack/react-router";
 import { act, cleanup, render, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { BotApprovalNotice } from "@/components/approvals/bot-approval-notice";
 import { useRequestDock } from "@/components/channels/requests/request-dock";
 import { useShowInChat } from "@/lib/channels/show-in-chat";
 import { deploymentKeys } from "@/lib/deployment/queries";
@@ -56,6 +57,43 @@ let shown: unknown[] = [];
 let cardAnswers: unknown[] = [];
 /** Every reply sent as the conversation's next message. */
 let said: string[] = [];
+/** Every resume the Bot's own approval card sent, as the next run carries it. */
+let resumed: unknown[] = [];
+
+/** A stock AG-UI agent stopped on its own approval: what BotApprovalNotice reads. */
+const heldAgent = {
+  pendingInterrupts: [
+    {
+      id: "int-weekly",
+      reason: "tool_approval",
+      message: "May I send the weekly summary to team@example.com?",
+      toolCallId: "call-weekly",
+      responseSchema: {
+        type: "object",
+        properties: { approved: { type: "boolean" } },
+        required: ["approved"],
+      },
+    },
+  ],
+  messages: [
+    {
+      id: "m-weekly",
+      role: "assistant" as const,
+      toolCalls: [
+        {
+          id: "call-weekly",
+          type: "function" as const,
+          function: {
+            name: "send_weekly_summary",
+            arguments: JSON.stringify({ to: "team@example.com" }),
+          },
+        },
+      ],
+    },
+  ],
+  isRunning: false,
+  subscribe: () => ({ unsubscribe: () => undefined }),
+};
 let originalFetch: typeof fetch;
 
 let raised = 0;
@@ -112,6 +150,29 @@ const interrupt = (id: string, conversationId: string) =>
     source: { kind: "interrupt", id: `thread:run:interrupt-${id}` },
   });
 
+/**
+ * A stock AG-UI agent's own approval, as the server lists it: an interrupt that asks yes or no
+ * (`{ approved: boolean }`) about the tool call it names, drawn in the conversation by
+ * BotApprovalNotice, which offers the dock its Allow and Don't allow.
+ */
+const APPROVED_SCHEMA = {
+  type: "object",
+  properties: { approved: { type: "boolean" } },
+  required: ["approved"],
+};
+const approvalInterrupt = () =>
+  request({
+    id: "ia",
+    kind: "approval",
+    answeredIn: "conversation",
+    canAnswer: false,
+    subject: "May I send the weekly summary to team@example.com?",
+    interruptId: "int-weekly",
+    toolCallId: "call-weekly",
+    responseSchema: APPROVED_SCHEMA,
+    source: { kind: "interrupt", id: "thread:run:int-weekly" },
+  });
+
 /** A run paused at its limit, with the run the Tasks list gives (`pausedRun`). */
 const limitWithRun = () =>
   request({
@@ -165,6 +226,9 @@ const KINDS: Record<string, () => Served[]> = {
   "a connected Bot's interrupt here": () => [interrupt("i", HERE)],
   "a connected Bot's interrupt in another conversation": () => [
     interrupt("i-far", ELSEWHERE),
+  ],
+  "a connected Bot's own approval, drawn on screen": () => [
+    approvalInterrupt(),
   ],
   "one saved for Later": () => [
     request({ id: "l", later: { at: "2026-12-31T11:00:00.000Z" } }),
@@ -237,6 +301,7 @@ afterEach(() => {
   shown = [];
   cardAnswers = [];
   said = [];
+  resumed = [];
 });
 
 afterAll(async () => {
@@ -264,9 +329,25 @@ function Conversation() {
       said.push(text);
     },
   });
+  const ownApproval = served.some(
+    (one) =>
+      (one.source as { kind: string }).kind === "interrupt" &&
+      one.kind === "approval",
+  );
   return (
     <div>
       <p data-testid="where">{path}</p>
+      {/* The transcript's card for the Bot's own approval, as the conversation draws it. */}
+      {ownApproval ? (
+        <BotApprovalNotice
+          agent={heldAgent}
+          botName="Ledger"
+          ready
+          run={async (resume) => {
+            resumed.push(resume);
+          }}
+        />
+      ) : null}
       {dock.dock}
       {dock.reply ? (
         <p data-testid="reply">
@@ -329,6 +410,7 @@ function state() {
     shown,
     cardAnswers,
     said,
+    resumed,
   });
 }
 
@@ -422,6 +504,37 @@ test("a connected Bot's interrupt here is answered by a reply, sent as the conve
   expect((await view.findByTestId("reply")).textContent).toBe(
     "Reply to Go ahead with the migration? · Write your answer",
   );
+});
+
+/*
+ * A connected Bot's own approval (a stock AG-UI agent's interrupt asking `{ approved: boolean }`) is
+ * answered from the dock as its card in the chat answers it: Allow and Don't allow, sent as the next
+ * run's `resume`. Found on staging 1 Jan 2027: the chat drew Allow and Don't allow, and the dock had
+ * nothing to answer it with.
+ */
+test("a connected Bot's own approval is answered from the dock with Allow, sent as the next run's resume", async () => {
+  const { dock } = await drawn(
+    "a connected Bot's own approval, drawn on screen",
+  );
+  within(dock).getByRole("heading", {
+    name: "May I send the weekly summary to team@example.com?",
+  });
+  within(dock).getByRole("button", { name: "Don't allow" });
+  await userEvent
+    .setup({ document })
+    .click(within(dock).getByRole("button", { name: "Allow" }));
+  await act(() => settleReactWork());
+  expect(resumed).toEqual([
+    [
+      {
+        interruptId: "int-weekly",
+        status: "resolved",
+        payload: { approved: true },
+      },
+    ],
+  ]);
+  // Nothing goes to the server by id: the answer is the conversation's next run.
+  expect(writes).toEqual([]);
 });
 
 /*

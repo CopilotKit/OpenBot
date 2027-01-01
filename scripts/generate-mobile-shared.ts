@@ -60,6 +60,8 @@
  * - conversation-names.ts: shared/conversation-names.ts, word for word, so the words for someone the server can't
  *   name ("Deleted user", "Someone who left", "A Bot no longer here") and who a line is from read on the phone as
  *   they do in the web app. The phone kept its own copies, and said "Someone who left" for everyone who had left.
+ * - conversation-state.ts: shared/conversation-state.ts, word for word, so a conversation's state on its row
+ *   (Working, Needs input, Approval, Done, Idle), which the server decides, reads on the phone as on the web.
  * - feature-gates.ts: shared/feature-gates.ts, word for word, so a feature this OpenBot doesn't have set up
  *   reads on the phone as it does in the web app ("Slack isn't available on this OpenBot yet."), never sending
  *   anybody to an admin who can't turn it on. The phone kept its own sentence, which did.
@@ -90,6 +92,9 @@
  *   random time drawn as the web app draws it (full, equal or poll jitter), never on a fixed beat.
  * - sign-in-wait.ts: shared/sign-in-wait.ts, word for word, so a sign-in to an AI provider that is waiting for
  *   the person outlasts a dropped connection on the phone as it does in the web app.
+ * - transcript-head.ts: shared/transcript-head.ts, word for word, so what heads a conversation (a Bot's first view, its
+ *   introduction, or nothing in a subthread a Bot started) is decided on the phone as in the web app. The web app drew
+ *   the Bot's introduction above a subthread a Bot started (staging, 1 Jan 2027).
  * - unread.ts: shared/unread.ts, word for word, so a conversation is unread on the phone exactly when it is
  *   in the web app and in the server's count: a Bot said the last thing after the person last read it. The
  *   phone kept a rule of its own that left out who spoke last.
@@ -131,6 +136,7 @@ export const COPIED = [
   "bot-text.ts",
   "conversation-actions.ts",
   "conversation-names.ts",
+  "conversation-state.ts",
   "coordinator.ts",
   "feature-gates.ts",
   "home-recipient.ts",
@@ -145,6 +151,7 @@ export const COPIED = [
   "retry-wait.ts",
   "sign-in-wait.ts",
   "template-skills.ts",
+  "transcript-head.ts",
   "unread.ts",
   "web-address.ts",
 ] as const;

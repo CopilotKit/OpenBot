@@ -19,4 +19,10 @@ export interface ArtifactSource {
    * @nullable
    */
   messageId?: string | null;
+  /**
+   * The drawing in that conversation it was made from: the surface a Bot drew, by the id it drew it under, as the Bot named it when it made the artifact. A canvas showing that drawing opens this artifact instead of offering to make one. Null when it wasn't made from a drawing. Absent from a server older than it, which an app reads as null.
+   * @maxLength 200
+   * @nullable
+   */
+  surfaceId?: string | null;
 }

@@ -15,6 +15,7 @@ import {
 import { agentListQueryOptions } from "@/lib/agents/queries";
 import { deploymentOffersMemory } from "@/lib/deployment/queries";
 import {
+  botOwnFacts,
   memoriesQueryOptions,
   memoryPagesQueryOptions,
   memorySourcesQueryOptions,
@@ -66,8 +67,9 @@ function MemoryPage() {
         <MemoryList />
         <ByBotSection
           count={(bot) =>
-            (memories ?? []).filter((memory) => memory.formedByBotId === bot.id)
-              .length
+            memories === undefined
+              ? undefined
+              : botOwnFacts(memories, bot.id).length
           }
           link={(bot) => ({
             to: "/bots/$agentId/memory",

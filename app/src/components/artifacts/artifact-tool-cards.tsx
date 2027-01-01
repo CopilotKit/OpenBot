@@ -1062,7 +1062,10 @@ export function ArtifactToolCard({ view }: { view: ArtifactToolView }) {
       );
     case "card":
       return (
-        <ArtifactCard artifact={view.artifact}>
+        <ArtifactCard
+          artifact={view.artifact}
+          {...(view.madeFrom ? { madeFrom: view.madeFrom } : {})}
+        >
           {view.warnings?.length ? (
             <ArtifactBuildWarnings warnings={view.warnings} />
           ) : null}
