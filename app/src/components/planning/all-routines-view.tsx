@@ -68,8 +68,7 @@ export function AllRoutinesView({
     ...[...byBot.keys()].filter((id) => !listed.some((bot) => bot.id === id)),
   ];
   // Nothing to list yet: the box offers the Routines page's examples, as that page did.
-  const empty =
-    !error && !pending && listedBot.ready && order.length === 0;
+  const empty = !error && !pending && listedBot.ready && order.length === 0;
   return (
     <div className="plan-page" data-plan-view="all-routines">
       <div className="plan-routine-box">

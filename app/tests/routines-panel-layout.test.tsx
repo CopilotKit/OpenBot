@@ -173,22 +173,18 @@ async function save(page: Page, name: string) {
 
 /** The sentence box's and each example's box, in the panel. */
 async function boxes(page: Page) {
-  return page
-    .locator('[data-plan-view="all-routines"]')
-    .evaluate((view) => {
-      const rect = (element: Element | null) => {
-        const box = element?.getBoundingClientRect();
-        return box
-          ? { x: box.x, y: box.y, w: box.width, h: box.height }
-          : null;
-      };
-      return {
-        composer: rect(view.querySelector('[data-slot="composer"]')),
-        examples: [
-          ...view.querySelectorAll('[data-slot="routine-examples"] > *'),
-        ].map((example) => rect(example)),
-      };
-    });
+  return page.locator('[data-plan-view="all-routines"]').evaluate((view) => {
+    const rect = (element: Element | null) => {
+      const box = element?.getBoundingClientRect();
+      return box ? { x: box.x, y: box.y, w: box.width, h: box.height } : null;
+    };
+    return {
+      composer: rect(view.querySelector('[data-slot="composer"]')),
+      examples: [
+        ...view.querySelectorAll('[data-slot="routine-examples"] > *'),
+      ].map((example) => rect(example)),
+    };
+  });
 }
 
 const near = (actual: number, expected: number) =>

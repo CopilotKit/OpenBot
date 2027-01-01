@@ -266,10 +266,7 @@ export function OpensInNewDesign({ children }: { children: ReactNode }) {
   const redesign = useRedesign();
   const location = useRouterState({ select: (state) => state.location });
   const address = redesign
-    ? botsAddress(
-        location.pathname,
-        location.search as Record<string, unknown>,
-      )
+    ? botsAddress(location.pathname, location.search as Record<string, unknown>)
     : null;
   if (address) return <OpenBotsAddress address={address} />;
   return children;
