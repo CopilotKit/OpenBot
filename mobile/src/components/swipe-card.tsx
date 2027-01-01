@@ -1,24 +1,30 @@
-import { type ReactNode, useRef } from "react";
+import type { ReactNode } from "react";
 import { useWindowDimensions, View } from "react-native";
-import Swipeable, {
-  type SwipeableMethods,
-} from "react-native-gesture-handler/ReanimatedSwipeable";
+import Swipeable from "react-native-gesture-handler/ReanimatedSwipeable";
 import Animated, {
   type SharedValue,
   useAnimatedStyle,
 } from "react-native-reanimated";
 import { useCSSVariable } from "uniwind";
 import type { TablerIcon } from "../icons";
-import { cn } from "./cn";
 import { Icon } from "./icon";
 import { Text } from "./text";
 
-/** One way a card can be swiped, and what it does. */
+/** The one way a card can be swiped, to the left, and what it does: only something the person can take back. */
 export type CardSwipe = {
   /** What the swipe does, in a word or two: drawn in the room the card leaves, and what a screen reader offers. */
   label: string;
   icon: TablerIcon;
   onSwipe: () => void;
+};
+
+/** What a screen reader offers on the card beside its swipe: a press of one of the card's own buttons, never a swipe. */
+export type CardAction = {
+  /** The action's name, for the screen reader's event. */
+  name: string;
+  /** What a screen reader calls it: the same words as the button it stands for. */
+  label: string;
+  onPress: () => void;
 };
 
 /** How far a card is pulled before letting go does it: under this, it springs back and nothing happens. */
@@ -28,39 +34,23 @@ const COMMIT = 96;
 function Behind({
   swipe,
   progress,
-  tone,
-  side,
 }: {
   swipe: CardSwipe;
   progress: SharedValue<number>;
-  tone: "accept" | "dismiss";
-  side: "start" | "end";
 }) {
   const { width } = useWindowDimensions();
   const arriving = useAnimatedStyle(() => {
     const along = Math.min(1, Math.max(0, progress.value * 4));
     return { opacity: along, transform: [{ scale: 0.85 + 0.15 * along }] };
   });
-  const accept = tone === "accept";
   return (
     <View
       style={{ width }}
-      className={cn(
-        "flex-row items-center px-6",
-        side === "start" ? "justify-start" : "justify-end",
-        accept ? "bg-accent" : "bg-fill",
-      )}
+      className="flex-row items-center justify-end bg-fill px-6"
     >
       <Animated.View style={arriving} className="flex-row items-center gap-2">
-        <Icon
-          icon={swipe.icon}
-          size={20}
-          color={accept ? "accent-accent-foreground" : "accent-foreground"}
-        />
-        <Text
-          variant="label"
-          className={accept ? "text-accent-foreground" : "text-foreground"}
-        >
+        <Icon icon={swipe.icon} size={20} color="accent-foreground" />
+        <Text variant="label" className="text-foreground">
           {swipe.label}
         </Text>
       </Animated.View>
@@ -69,91 +59,60 @@ function Behind({
 }
 
 /**
- * A card on a list that is swiped to decide it, as Claude Duet's are: right to accept, left to dismiss. Pulled past a
- * short distance and let go, the card goes the rest of the way and the swipe is done; pulled less, it springs back.
- * What each does is drawn in the room the card leaves as it moves, so it is never a surprise. The card's own buttons
- * do the same, for anybody who would rather press, and a screen reader offers both on the card.
+ * A card on a list that a swipe to the left dismisses, with Undo. Pulled past a short distance and let go, the card
+ * goes the rest of the way; pulled less, it springs back. What it does is drawn in the room the card leaves as it
+ * moves, so it is never a surprise.
+ *
+ * It has no swipe to the right, on purpose: a swipe can fire by accident, so no swipe ever starts work, answers,
+ * approves or takes over (the gesture contract: a swipe only looks or dismisses). What the card does beyond that is
+ * its own buttons, pressed; a screen reader offers them on the card too (`actions`), beside the dismiss.
  *
  * A dismiss that can't be taken back is the screen's to soften (./../pending-hide.ts: hidden at once, sent after Undo).
  */
 export function SwipeCard({
-  accept,
   dismiss,
+  actions = [],
   disabled,
   children,
 }: {
-  accept?: CardSwipe;
   dismiss?: CardSwipe;
+  /** The card's buttons, offered to a screen reader on the card. Never a swipe. */
+  actions?: CardAction[];
   disabled?: boolean;
   children: ReactNode;
 }) {
-  const swipeable = useRef<SwipeableMethods>(null);
-  // The card's offset as it moves: which way it went is read off it, whatever the library calls the side.
-  const offset = useRef<SharedValue<number> | null>(null);
   const ground = useCSSVariable("--color-background") as string | undefined;
-  if (!accept && !dismiss) return children;
-  const actions = [
-    ...(accept ? [{ name: "accept", label: accept.label }] : []),
+  if (!dismiss && actions.length === 0) return children;
+  const offered = [
+    ...actions.map(({ name, label }) => ({ name, label })),
     ...(dismiss ? [{ name: "dismiss", label: dismiss.label }] : []),
   ];
-  return (
-    <Swipeable
-      ref={swipeable}
-      enabled={!disabled}
-      friction={1}
-      leftThreshold={COMMIT}
-      rightThreshold={COMMIT}
-      overshootLeft={false}
-      overshootRight={false}
-      childrenContainerStyle={{ backgroundColor: ground }}
-      renderLeftActions={
-        accept
-          ? (progress, translation) => {
-              offset.current = translation;
-              return (
-                <Behind
-                  swipe={accept}
-                  progress={progress}
-                  tone="accept"
-                  side="start"
-                />
-              );
-            }
-          : undefined
-      }
-      renderRightActions={
-        dismiss
-          ? (progress, translation) => {
-              offset.current = translation;
-              return (
-                <Behind
-                  swipe={dismiss}
-                  progress={progress}
-                  tone="dismiss"
-                  side="end"
-                />
-              );
-            }
-          : undefined
-      }
-      onSwipeableOpen={() => {
-        const moved = offset.current?.value ?? 0;
-        if (moved > 0) {
-          // Accepting opens somewhere else: the card comes back for when the person returns.
-          swipeable.current?.close();
-          accept?.onSwipe();
-        } else if (moved < 0) dismiss?.onSwipe();
+  const card = (
+    <View
+      accessibilityActions={offered}
+      onAccessibilityAction={(event) => {
+        const name = event.nativeEvent.actionName;
+        if (name === "dismiss") dismiss?.onSwipe();
+        else actions.find((action) => action.name === name)?.onPress();
       }}
     >
-      <View
-        accessibilityActions={actions}
-        onAccessibilityAction={(event) => {
-          if (event.nativeEvent.actionName === "accept") accept?.onSwipe();
-          if (event.nativeEvent.actionName === "dismiss") dismiss?.onSwipe();
-        }}
-      >
-        {children}
-      </View>
+      {children}
+    </View>
+  );
+  if (!dismiss) return card;
+  return (
+    <Swipeable
+      enabled={!disabled}
+      friction={1}
+      rightThreshold={COMMIT}
+      overshootRight={false}
+      childrenContainerStyle={{ backgroundColor: ground }}
+      renderRightActions={(progress) => (
+        <Behind swipe={dismiss} progress={progress} />
+      )}
+      onSwipeableOpen={() => dismiss.onSwipe()}
+    >
+      {card}
     </Swipeable>
   );
 }

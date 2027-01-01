@@ -91,7 +91,6 @@ import {
   IconEyeOff,
   IconMessages,
   IconPlayerPause,
-  IconPlayerPlay,
   IconPlug,
   IconRadar,
   IconSettings,
@@ -676,17 +675,15 @@ export default function Gallery() {
               />
             </SwipeRow>
             <SwipeCard
-              accept={{
-                label: "Work on it",
-                icon: IconPlayerPlay,
-                onSwipe: () => {},
-              }}
+              actions={[
+                { name: "work", label: "Work on it", onPress: () => {} },
+              ]}
               dismiss={{ label: "Hide", icon: IconEyeOff, onSwipe: () => {} }}
             >
               <ListRow
                 leading={<RowGlyph icon={IconRadar} />}
                 title="Reply to Acme about the renewal"
-                description="Swipe it right to work on it, left to hide it"
+                description="Swipe it left to hide it"
               />
             </SwipeCard>
             <ListRow
