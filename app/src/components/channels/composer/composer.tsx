@@ -2268,6 +2268,8 @@ function MessageBox({
       agents: () => agentsRef.current,
       commands: () => commandsRef.current,
       mentionHeading: () => mentionHeadingRef.current,
+      // The new design's @ offers every usable Bot: an empty list means none matched.
+      ...(mentionButton ? { mentionEmpty: "No Bots match" } : {}),
     }),
   );
   const draft = useMemo(

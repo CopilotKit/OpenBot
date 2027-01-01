@@ -9,6 +9,7 @@ import {
   membershipRuns,
   membershipSaid,
 } from "@openbot/shared/membership-words";
+import { mentionableIds } from "@openbot/shared/mentionable";
 import { SHARE_ANSWER_FOR_GOOD } from "@openbot/shared/private-answer-words";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
@@ -82,8 +83,8 @@ import { currentUserQueryOptions } from "@/lib/auth/queries";
 import { useBotAdmin } from "@/lib/bot-admin/use-bot-admin";
 import { refreshConversationFiles } from "@/lib/channels/conversation-files";
 import { conversationLoadFailure } from "@/lib/channels/load-failure";
-import { GROUP_PROMPT, messagePrompt } from "@/lib/channels/message-box-words";
 import { useOpenedUnread } from "@/lib/channels/mark-read";
+import { GROUP_PROMPT, messagePrompt } from "@/lib/channels/message-box-words";
 import { channelQueryOptions } from "@/lib/channels/queries";
 import {
   type ChatPlace,
@@ -93,6 +94,7 @@ import {
   useShowAddressedMessage,
   useShowInChat,
 } from "@/lib/channels/show-in-chat";
+import { useListedBot } from "@/lib/chief-of-staff/coordinator";
 import { ClientError } from "@/lib/client";
 import {
   useAttachmentLimits,
@@ -101,6 +103,7 @@ import {
 } from "@/lib/deployment/queries";
 import { finishAttributes } from "@/lib/finish";
 import {
+  addGroupBotMutationOptions,
   awaitingFirstReply,
   type GroupMessage,
   groupKeys,
@@ -232,6 +235,9 @@ export function GroupChat({
   const send = useMutation(
     sendGroupMessageMutationOptions(queryClient, channelId),
   );
+  const addBot = useMutation(
+    addGroupBotMutationOptions(queryClient, channelId),
+  );
   /*
    * THE NEW DESIGN, for a shared conversation only: its people's messages headed with their faces,
    * the reader's own in the sent bubble, the design's columns, Mention someone, and which Bot is
@@ -247,6 +253,8 @@ export function GroupChat({
   const attachmentLimits = useAttachmentLimits();
   const agents = useQuery(agentListQueryOptions()).data;
   const listed = agents;
+  // Which of the person's Bots `@` may offer: never the coordinator (the one rule).
+  const listedBot = useListedBot();
   /*
    * EVERY BOT IN IT IN ITS OWN COLOURS, FOR EVERYONE. The members list says what each Bot's orb is
    * drawn from, the same for everyone in it; the person's own record wins where they have one. A Bot
@@ -332,12 +340,29 @@ export function GroupChat({
       name: person.name || person.email,
     })),
   ];
+  /*
+   * Whom `@` offers (the one rule, shared/mentionable.ts): in the new design the Bots in it,
+   * then every other Bot the person can use, which a send adds to it first. Today's design: those in it.
+   */
+  const inItIds = bots.map((bot) => bot.id);
+  const others = redesign
+    ? toAgentOptions(
+        agents,
+        mentionableIds({
+          usable: agents,
+          inIt: inItIds,
+          shows: listedBot.shows,
+          anyBot: true,
+        }).filter((id) => !inItIds.includes(id)),
+      )
+    : [];
+  const botOptions = [...toAgentOptions(bots), ...others];
   // The new design's mention list names the people first, then the Bots.
   const mentionable = shared
     ? newLook
-      ? [...otherPeople, ...toAgentOptions(bots)]
-      : [...toAgentOptions(bots), ...otherPeople]
-    : toAgentOptions(bots);
+      ? [...otherPeople, ...botOptions]
+      : [...botOptions, ...otherPeople]
+    : botOptions;
   /*
    * THE MESSAGE BEING SENT IS DRAWN AT ONCE, with "Thinking" under it: the send writes it into the
    * transcript as it starts (`sendGroupMessageMutationOptions`). And from the send's own words while
@@ -1273,6 +1298,12 @@ export function GroupChat({
                   return;
                 }
                 const files = takesFiles ? sentFilesOf(draft.attachments) : [];
+                // A Bot picked that isn't in it yet is added first, as a subthread adds one.
+                if (redesign)
+                  for (const botId of taggedBots(draft).filter(
+                    (id) => !inItIds.includes(id),
+                  ))
+                    await addBot.mutateAsync(botId);
                 await send.mutateAsync({
                   ...sendInputOf(shared, newId(), draft),
                   ...(files.length ? { files } : {}),
@@ -1347,6 +1378,15 @@ function OlderLinesRow({
       ) : null}
     </div>
   );
+}
+
+/** The Bots a message names with a chip, whoever is in the conversation. */
+export function taggedBots(draft: {
+  agentId: string | null;
+  agentIds?: string[];
+}): string[] {
+  if (draft.agentIds?.length) return draft.agentIds;
+  return draft.agentId ? [draft.agentId] : [];
 }
 
 /**

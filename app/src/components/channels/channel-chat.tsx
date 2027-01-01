@@ -5,6 +5,7 @@ import {
   UseAgentUpdate,
   useCopilotKit,
 } from "@copilotkit/react-core/v2";
+import { mentionableIds } from "@openbot/shared/mentionable";
 import { readTaskReport } from "@openbot/shared/orchestration";
 import { equalJitter, fullJitter } from "@openbot/shared/retry-wait";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -5545,8 +5546,15 @@ export function ChannelChat({
   // Drawn, as the channel route asks it, so the paused line and its old banner never both show.
   const redesignDrawn = useRedesignDrawn();
   const chatPlace = useMainChats() ? chatPlaceOf(channel) : null;
+  // Any other conversation of the new design, an older one too, has the @ that brings a Bot in.
   const boxPlace: MessageBoxPlace | null =
-    chatPlace === null ? null : chatPlace.kind === "main" ? "main" : "other";
+    chatPlace === null
+      ? redesign
+        ? "other"
+        : null
+      : chatPlace.kind === "main"
+        ? "main"
+        : "other";
   const noComputers = useNoBotComputers() === true;
   /*
    * What heads the transcript, by the one rule every app keeps (`transcriptHead`): the Bot introduces
@@ -5687,17 +5695,16 @@ export function ChannelChat({
                     }
                   : undefined
               }
+              // Every Bot the person can use, in any conversation of the new design (the one rule).
               agents={toAgentOptions(
                 agentProfiles,
-                mainChat.taggable
-                  ? agentProfiles
-                      ?.map((profile) => profile.id)
-                      .filter(mainChat.taggable)
-                      .filter(
-                        (id) =>
-                          listed.shows(id) || channel.agentIds.includes(id),
-                      )
-                  : channel.agentIds,
+                mentionableIds({
+                  usable: agentProfiles,
+                  inIt: channel.agentIds,
+                  shows: listed.shows,
+                  anyBot: redesign || mainChat.taggable !== undefined,
+                  taggable: mainChat.taggable,
+                }),
               )}
               channelId={channel.id}
               // What waits as queued goes once the conversation is free (`askFreeFirst`).

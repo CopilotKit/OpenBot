@@ -99,12 +99,14 @@ function matches(query: string, ...fields: (string | undefined)[]): boolean {
 export function agentTrigger(
   agents: OptionSource<AgentOption>,
   heading: () => string | undefined = () => undefined,
+  /** What an empty list says: the new design offers every usable Bot, so none matched the search. */
+  emptyMessage = "No Bots in this conversation",
 ): TriggerConfig {
   return mentionTrigger({
     char: AGENT_TRIGGER,
     accessibilityLabel: "Bot",
     reopenOnChipClick: true,
-    emptyMessage: "No Bots in this conversation",
+    emptyMessage,
     onSearch: (query): TriggerSuggestion[] => {
       const group = heading();
       return current(agents)
@@ -189,11 +191,17 @@ export function buildTriggers({
   agents,
   commands,
   mentionHeading,
+  mentionEmpty,
 }: {
   agents: OptionSource<AgentOption>;
   commands: OptionSource<CommandOption>;
   /** What the `@` list is headed with, read as somebody searches (`agentTrigger`). */
   mentionHeading?: () => string | undefined;
+  /** What the `@` list says when nothing matches (`agentTrigger`). */
+  mentionEmpty?: string;
 }): TriggerConfig[] {
-  return [agentTrigger(agents, mentionHeading), slashCommandTrigger(commands)];
+  return [
+    agentTrigger(agents, mentionHeading, mentionEmpty),
+    slashCommandTrigger(commands),
+  ];
 }
