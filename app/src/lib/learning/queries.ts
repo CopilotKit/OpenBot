@@ -134,22 +134,27 @@ export function learningOfferedQueryOptions() {
 }
 
 /**
- * {@link learningOfferedQueryOptions} for a component: false only once the server has said this
- * organization has no Learning. While the answer is on its way, or when it couldn't be read, Learning
- * is drawn as it always was; the pages that draw it warm the answer before they open.
+ * {@link learningOfferedQueryOptions} for a component: true only once the server has said this
+ * organization has Learning. Learning is paid for, so an answer on its way, or one that couldn't be
+ * read, is no, as a feature flag's default is wherever the flag can't be evaluated: nothing of
+ * Learning's is drawn until the server has said yes. The pages that draw it warm the answer before
+ * they open, so it is in hand from their first draw.
  */
 export function useLearningOffered(): boolean {
-  return useQuery(learningOfferedQueryOptions()).data !== false;
+  return useQuery(learningOfferedQueryOptions()).data === true;
 }
 
-/** {@link learningOfferedQueryOptions} for a route guard, which has the query client and no component. */
+/**
+ * {@link learningOfferedQueryOptions} for a route guard, which has the query client and no component.
+ * An answer that couldn't be read is no, as {@link useLearningOffered} has it.
+ */
 export async function organizationOffersLearning(
   queryClient: QueryClient,
 ): Promise<boolean> {
   return (
     (await queryClient
       .ensureQueryData(learningOfferedQueryOptions())
-      .catch(() => undefined)) !== false
+      .catch(() => false)) === true
   );
 }
 

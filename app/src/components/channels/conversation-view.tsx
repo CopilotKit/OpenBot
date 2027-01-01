@@ -211,7 +211,7 @@ export function ConversationView({
   answerPrompt?: ComposerProps["answerPrompt"];
   /**
    * What the empty box says, and what a screen reader calls it, when the next message is not a new
-   * request: an answer to a Bot's question. Absent, the composer's own "Ask anything".
+   * request: an answer to a Bot's question. Absent, the composer's own ("Message…" in the new design).
    */
   composerPrompt?: { placeholder: string; label: string };
   /**
