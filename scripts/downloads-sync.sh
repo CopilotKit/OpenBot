@@ -8,8 +8,8 @@
 #
 # Where each file goes, in the bucket behind the CloudFront distribution:
 #   latest/<fixed name>              each installer under its fixed download name
-#                                    (scripts/release-download-names.sh), latest.json, and
-#                                    regular.json and the security floor when the release carries
+#                                    (scripts/release-download-names.sh), latest.json,
+#                                    regular.json, and the security floor when the release carries
 #                                    one; cached for five minutes
 #   releases/<tag>/<versioned name>  each installer under the name Tauri gave it, container-images.json,
 #                                    desktop-images.json, the Mac updater archives and the regular builds
@@ -37,10 +37,11 @@
 #   DOWNLOADS_VERIFY_DELAY          seconds between checks of a download the feed names (default 10)
 #   and AWS credentials that may read and write the bucket and invalidate the distribution.
 #
-# latest/latest.json (or rollout/<tag>/latest.json), and regular.json beside it on a release that
-# carries the native app (scripts/release-update-feed.sh), is the release's feed with each platform's
+# latest/latest.json (or rollout/<tag>/latest.json) is the release's feed with each platform's
 # download moved here, where this run put it (releases/<tag>/<file>); see the comment where it is
-# written.
+# written. regular.json beside it is the same for the release's regular.json, which a release that
+# carries the native app has (scripts/release-update-feed.sh). Any other release carries the regular
+# app under the normal names, so there it is a copy of latest.json, and never an older release's.
 #
 # Running it again changes nothing. Each object's SHA-256, as S3 computed it on upload, is compared
 # with the digest GitHub reports for the asset, and only an object that is missing, differs, or has
@@ -212,8 +213,10 @@ feed_urls=()
 # that file's address here. Nothing else changes, by a byte: minisign signs each file, not its
 # URL, so every signature stays as the signing run wrote it. The release's own file is
 # left as it is. It is compared and uploaded by the SHA-256 of what this run wrote, and last.
+# Usage: add_feed <the release's file> <name it is served under> ...
 add_feed() {
-  local name="$1" feed="$work/assets/$1" text github url file asset moved from to
+  local name="$1" feed="$work/assets/$1" text github url file asset moved from to sha under
+  shift
   local moves=()
   bash "$(dirname "${BASH_SOURCE[0]}")/retry.sh" gh release download "$tag" --clobber -R "$GITHUB_REPOSITORY" --pattern "$name" --dir "$work/assets"
   if [ "$(openssl dgst -sha256 -binary "$feed" | od -An -v -tx1 | tr -d ' \n')" != "$(digest "$name")" ]; then
@@ -255,8 +258,10 @@ add_feed() {
     echo "::error::Rewriting $name on $tag would change more than its URLs. Nothing was mirrored."
     exit 1
   fi
-  add "$served$name" "$name" "$latest_cache" \
-    "$(openssl dgst -sha256 -binary "$feed" | od -An -v -tx1 | tr -d ' \n')"
+  sha="$(openssl dgst -sha256 -binary "$feed" | od -An -v -tx1 | tr -d ' \n')"
+  for under in "$@"; do
+    add "$served$under" "$name" "$latest_cache" "$sha"
+  done
 }
 # The folder that serves the fixed names and the feed: latest/ for the Latest release, and
 # rollout/<tag>/ for a release being rolled out, which the edge hands out in latest/'s place.
@@ -274,8 +279,12 @@ if [ -n "$served" ]; then
   if [ "$mode" = latest ] && grep -qxF security-floor.json <<<"$names"; then
     add "${served}security-floor.json" security-floor.json "$latest_cache"
   fi
-  if grep -qxF regular.json <<<"$names"; then add_feed regular.json; fi
-  add_feed latest.json
+  if grep -qxF regular.json <<<"$names"; then
+    add_feed regular.json regular.json
+    add_feed latest.json latest.json
+  else
+    add_feed latest.json regular.json latest.json
+  fi
 fi
 
 # What S3 holds now. S3 computed ChecksumSHA256 itself when the object was uploaded with one, so an
