@@ -55,6 +55,7 @@ import type {
   Conversation,
   ConversationMessage,
   ConversationWait,
+  FormerConversationMember,
 } from "../api/generated/model";
 import { ApprovalLines } from "../approval-lines";
 import {
@@ -78,6 +79,13 @@ import {
   Screen,
   Text,
 } from "../components";
+import {
+  botNames,
+  botsHere,
+  formerIn,
+  namedBots,
+  namedPeople,
+} from "../conversation-names";
 import { readConversation } from "../conversation-read";
 import {
   askedIn,
@@ -96,6 +104,13 @@ import { IconChevronRight, IconTool } from "../icons";
 import { conversationOf, showConversation } from "../on-screen";
 import { queries } from "../queries";
 import { readAgain } from "../query-client";
+import {
+  BOT_NO_LONGER_HERE,
+  personSaid,
+  SOMEONE_WHO_LEFT,
+  senderSaid,
+  UNNAMED_BOT,
+} from "../shared-copy/conversation-names";
 import {
   listSaid,
   type MembershipEvent,
@@ -159,9 +174,6 @@ import {
 
 const SideSafe = withUniwind(SafeAreaView);
 
-/** Someone the transcript names who is no longer in the people read. */
-const SOMEONE_WHO_LEFT = "Someone who left";
-
 type Bot = {
   id: string;
   name: string;
@@ -175,7 +187,7 @@ type Pick = { kind: "bot" | "person"; id: string; name: string };
  * The new design is on for this person (useRedesign): faces are drawn its way, a person's circle and a Bot's orb in
  * its finish. Off, everything is drawn as before.
  */
-const NewDesign = createContext(false);
+export const NewDesign = createContext(false);
 
 /** A Bot's face: its orb in its finish in the new design, its seed orb before. */
 function BotMark({
@@ -267,10 +279,12 @@ export function SharedConversation({
   // The lines before the newest page, read a page at a time as the person scrolls back to them.
   const [older, setOlder] = useState<{
     lines: ConversationMessage[];
+    /** Who those pages name that is no longer in it (`formerMembers`). */
+    former: readonly FormerConversationMember[];
     cursor: string | null | undefined;
     reading: boolean;
     error: boolean;
-  }>({ lines: [], cursor: undefined, reading: false, error: false });
+  }>(NO_OLDER);
   const [stopping, setStopping] = useState<string | null>(null);
   // The new design (useRedesign): faces its way, who drives and Take over, and files where the server takes them.
   const redesign = useRedesign(Boolean(me)).on;
@@ -306,8 +320,7 @@ export function SharedConversation({
   }, [gone, newest, older.lines]);
   // Nothing of it stays in memory either: the earlier pages read go too.
   useEffect(() => {
-    if (gone)
-      setOlder({ lines: [], cursor: undefined, reading: false, error: false });
+    if (gone) setOlder(NO_OLDER);
   }, [gone]);
   // Lost mid-reply, every live follow closes: the gateway would go on sending it otherwise.
   const live = useSharedTurnStreams(
@@ -328,6 +341,7 @@ export function SharedConversation({
       });
       setOlder((now) => ({
         lines: [...now.lines, ...page.messages],
+        former: formerIn({ formerMembers: now.former }, page) ?? [],
         cursor: page.nextCursor ?? null,
         reading: false,
         error: false,
@@ -340,6 +354,7 @@ export function SharedConversation({
   const members = useSharedMembers(channelId, !gone).data;
   const botsHeld = useLoad(queries.bots()).data;
 
+  // The people in it now: who the @ list, the title and the faces name.
   const people = useMemo(
     () =>
       new Map(
@@ -352,31 +367,31 @@ export function SharedConversation({
       ),
     [members],
   );
-  const bots = useMemo<Bot[]>(() => {
-    const fromMembers = (members ?? []).filter(
-      (member) => member.kind === "bot",
-    );
-    const ids = fromMembers.length
-      ? fromMembers.map((member) => member.id)
+  /*
+   * WHO THE LINES NAME, IN IT OR NOT (../conversation-names.ts): those in it now, and those who left it or were taken
+   * out, as every page read names them (`formerMembers`), so what they said, asked and did keeps their name, as the
+   * web app keeps it. Each Bot is drawn from the reader's own record of it, else from what the conversation says of it:
+   * a Bot somebody else brought in is drawn in its own finish.
+   */
+  const former = useMemo(
+    () => formerIn(lines.data ?? undefined, { formerMembers: older.former }),
+    [lines.data, older.former],
+  );
+  const everyBot = useMemo(() => {
+    const listed = (members ?? []).filter((member) => member.kind === "bot");
+    const ids = listed.length
+      ? listed.map((member) => member.id)
       : conversation.botIds;
-    return ids.map((id) => {
-      const held = botsHeld?.find((bot) => bot.id === id);
-      const member = fromMembers.find((one) => one.id === id);
-      return {
-        id,
-        name: member?.name?.trim() || held?.name || "Bot",
-        seed: held?.avatarSeed ?? null,
-        finish: held?.finish ?? null,
-      };
-    });
-  }, [members, botsHeld, conversation.botIds]);
+    return namedBots(ids, members, former, botsHeld, "Bot");
+  }, [members, former, botsHeld, conversation.botIds]);
+  const bots = useMemo<Bot[]>(() => botsHere(everyBot), [everyBot]);
   const names: Names = useMemo(
     () => ({
       me,
-      people,
-      bots: new Map(bots.map((bot) => [bot.id, bot.name])),
+      people: namedPeople(members, former),
+      bots: botNames(everyBot),
     }),
-    [me, people, bots],
+    [me, members, former, everyBot],
   );
   const alone = aloneWithOneBot([...people.keys()], bots.length, me);
   // What every Bot line's cards share: how a report reads its figures, as the Bot that drew it, and the Bots' names.
@@ -632,7 +647,8 @@ export function SharedConversation({
         return run ? <MembershipLine run={run} names={names} /> : null;
       }
       if (item.botId) {
-        const bot = bots.find((one) => one.id === item.botId);
+        // In it now or taken out, named and drawn as the conversation says.
+        const bot = everyBot.get(item.botId);
         return (
           <BotLine
             line={item}
@@ -647,7 +663,7 @@ export function SharedConversation({
       }
       return <PersonLine line={item} names={names} />;
     },
-    [heads, names, bots, live.replies, stopping, onStop, channelId],
+    [heads, names, everyBot, live.replies, stopping, onStop, channelId],
   );
 
   const back = inPane
@@ -872,6 +888,13 @@ export function SharedConversation({
 }
 
 const NO_LINES: ConversationMessage[] = [];
+const NO_OLDER = {
+  lines: [],
+  former: [],
+  cursor: undefined,
+  reading: false,
+  error: false,
+};
 const NO_WAITS: ConversationWait[] = [];
 const NO_IDS: ReadonlySet<string> = new Set();
 const NO_FILES: ReturnType<typeof filesOn> = [];
@@ -993,8 +1016,8 @@ export const PersonLine = memo(function PersonLine({
     ) : (
       <Message from="person" text={line.text} />
     );
-  const name =
-    (line.personId && names.people.get(line.personId)) || SOMEONE_WHO_LEFT;
+  // Named whether still in it or not; a deleted account's line has no sender (shared conversation-names).
+  const name = senderSaid(line.personId, names);
   return (
     <View className="flex-row items-start gap-2">
       <PersonMark name={name} size={24} />
@@ -1031,7 +1054,7 @@ export const BotLine = memo(function BotLine({
   /** The conversation it is in. */
   here?: string;
 }) {
-  const name = bot?.name ?? "A Bot no longer here";
+  const name = bot?.name ?? BOT_NO_LONGER_HERE;
   const mine = line.askedBy === names.me;
   const askedBy = askedBySaid(line.askedBy, names);
   const running = line.status === "running";
@@ -1089,9 +1112,7 @@ export const BotLine = memo(function BotLine({
         ));
   const stoppedBy =
     line.status === "stopped" && line.stoppedBy
-      ? line.stoppedBy === names.me
-        ? "you"
-        : (names.people.get(line.stoppedBy) ?? "someone who left")
+      ? personSaid(line.stoppedBy, names)
       : null;
   return (
     <View className="gap-1.5 self-stretch">
@@ -1172,8 +1193,8 @@ export function Waits({
   names: Names;
   onDecide: (approvalId: string, decision: "allow" | "deny") => void;
 }) {
-  const botName = (id: string) => names.bots.get(id) ?? "A Bot";
-  const personName = (id: string) => names.people.get(id) ?? "someone who left";
+  const botName = (id: string) => names.bots.get(id) ?? UNNAMED_BOT;
+  const personName = (id: string) => personSaid(id, names);
   // A card only where the server takes an answer from this reader (`sharedApprovalChoices`).
   const mine = waits.filter(
     (wait) =>

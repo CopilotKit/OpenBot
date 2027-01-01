@@ -36,7 +36,13 @@
 @import "./components/bot-settings/bot-settings.css";
 /* A configuration page in the new design, and its switch; draws nothing without data-redesign. */
 @import "./components/layout/redesign-page.css";
+/* The new design's banner strip: every top banner in the new design's frame. */
+@import "./components/layout/top-banner.css";
+/* The new design's whole-page states: an address or item that isn't there, a page that failed. */
+@import "./components/layout/frame-state.css";
 @import "./components/settings-frame/settings-frame.css";
+/* The organization's pages, Billing, Usage, Monthly spend and the run limit card, in the new design. */
+@import "./components/org-pages/org-pages.css";
 /* Admin settings' delete and error colour in the new design, on Admin's pages only. */
 @import "./components/admin/admin-danger.css";
 /* The new design's first visit: onboarding's card, drawn only where the new design is offered. */
@@ -1017,6 +1023,25 @@
 @media (prefers-reduced-motion: no-preference) {
   .home-said {
     animation: page-arrive 200ms ease-out both;
+  }
+}
+/* The new design's Home heading: OpenBot's mark and name, the lockup (HANDOFF "Home"). */
+.home-lockup {
+  --home-mark: 48px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  font-size: 32px;
+  font-weight: 610;
+  line-height: 1.15;
+  letter-spacing: -0.04em;
+}
+@media (max-width: 820px) {
+  .home-lockup {
+    --home-mark: 34px;
+    font-size: 24px;
+    gap: 8px;
   }
 }
 

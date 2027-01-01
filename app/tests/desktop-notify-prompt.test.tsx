@@ -9,7 +9,10 @@ import {
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, render, waitFor, within } from "@testing-library/react";
-import { BotsNavBadge } from "@/components/bot-profile/attention";
+import {
+  AttentionNotices,
+  BotsNavBadge,
+} from "@/components/bot-profile/attention";
 import { NotifyPrompt } from "@/components/notifications/notify-prompt";
 import { botLifecycleKeys } from "@/lib/bot-lifecycle/queries";
 import { refreshNotificationPermission } from "@/lib/notifications/permission";
@@ -84,7 +87,7 @@ test("OpenBot Desktop never offers notifications: not on opening, not on coming 
 });
 
 /**
- * The sidebar's badge, with Expenses asking nothing, then asking one question: what the page
+ * The sidebar's badge and the app's notices, with Expenses asking nothing, then asking one question: what the page
  * notices as a Bot starting to need the person.
  */
 async function aBotStartsNeedingThePerson(waitingIn: string | null = null) {
@@ -108,6 +111,8 @@ async function aBotStartsNeedingThePerson(waitingIn: string | null = null) {
   render(
     <QueryClientProvider client={client}>
       <BotsNavBadge />
+      {/* The app's notices, as the app mounts them once above every frame (LiveUpdates). */}
+      <AttentionNotices />
     </QueryClientProvider>,
   );
   await waitFor(() =>

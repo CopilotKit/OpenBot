@@ -14,6 +14,7 @@ export function BotMakerHost() {
   const goToNewBot = useGoToNewBot();
   return (
     <BotMaker
+      agentAddress={request?.agentAddress}
       copyFrom={request?.copyFrom}
       key={request?.key ?? 0}
       onClose={closeBotMaker}

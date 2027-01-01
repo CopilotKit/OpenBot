@@ -68,10 +68,12 @@ export function toDraft(
 
   return {
     text: segmentsToPlainText(
-      segments.map((segment) =>
-        segment.type === "chip" && segment.trigger === COMMAND_TRIGGER
-          ? { ...segment, displayText: segment.value }
-          : segment,
+      spacedAfterChips(
+        segments.map((segment) =>
+          segment.type === "chip" && segment.trigger === COMMAND_TRIGGER
+            ? { ...segment, displayText: segment.value }
+            : segment,
+        ),
       ),
     ).trim(),
     agentId: agentChips.at(-1)?.value ?? null,
@@ -81,6 +83,25 @@ export function toDraft(
     isEmpty: isSegmentsEmpty(segments),
     attachments,
   };
+}
+
+/**
+ * ONE SPACE AFTER A CHIP, NONE BEFORE PUNCTUATION. Picking a name or a skill puts a space after its
+ * chip so the person can type on, as Slack and Element do; a person who types their own space as
+ * well sent "@Sales  plan" with two, and one who types a comma sent "@Sales , plan". So the words
+ * right after a chip start with one space at most, and with none before punctuation (the design's
+ * `mentionHTML`: "The picker adds a separating space for typing. Punctuation sits against the
+ * chip."). Only the words right after a chip: every other space is the person's own.
+ */
+export function spacedAfterChips(segments: Segment[]): Segment[] {
+  return segments.map((segment, index) => {
+    const before = segments[index - 1];
+    if (segment.type !== "text" || before?.type !== "chip") return segment;
+    const spaced = segment.text
+      .replace(/^ {2,}/, " ")
+      .replace(/^ +(?=[.,!?;:)\]}’])/, "");
+    return spaced === segment.text ? segment : { ...segment, text: spaced };
+  });
 }
 
 /**

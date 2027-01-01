@@ -138,6 +138,10 @@
   flex: 1;
   min-width: 0;
 }
+/*
+ * The title keeps the design's 1.5 on a phone too (`.wRow b`: line-height 1.5, never the row's
+ * 1.42): 15px on 1.5, 2px, then the 13px line on 1.4, padded 11, is the phone's 64.7 two-line row.
+ */
 :root[data-redesign] .bot-settings-text b {
   display: block;
   font-weight: 510;
@@ -398,6 +402,193 @@
 :root[data-redesign] .bot-settings-select select:focus-visible {
   outline: 2px solid var(--ring);
   outline-offset: 2px;
+}
+
+/*
+ * ---------- The design's own pages (bot-page-lists.tsx) ----------
+ * Notifications' level: its label over the menu, the menu the page's width (#wsNotify: a grid, gap 8,
+ * 5px above and below). A choice of several: its tick where the chevron is, the ink while chosen and
+ * hidden otherwise. Activity's conversations: 12px above and below, a 22px clock, the title at 560.
+ * A page's form: its label, its note, its alert, and Cancel and Save at its end (margin 14, gap 8).
+ */
+:root[data-redesign]
+  .bot-settings:is([data-page="reach"], [data-page="sharing"])
+  .bot-settings-select {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+  padding-block: 5px;
+}
+:root[data-redesign]
+  .bot-settings:is([data-page="reach"], [data-page="sharing"])
+  .bot-settings-select
+  select {
+  width: 100%;
+  max-width: 100%;
+}
+:root[data-redesign] .bot-settings-row[aria-pressed] > .bot-settings-chevron {
+  color: var(--foreground);
+}
+:root[data-redesign]
+  .bot-settings-row[aria-pressed="false"]
+  > .bot-settings-chevron {
+  visibility: hidden;
+}
+:root[data-redesign] [data-conversations] .bot-settings-row {
+  padding-block: 12px;
+}
+:root[data-redesign]
+  [data-conversations]
+  .bot-settings-row
+  > .bot-settings-glyph {
+  width: 22px;
+  height: 22px;
+}
+:root[data-redesign] [data-conversations] .bot-settings-text b {
+  font-weight: 560;
+}
+:root[data-redesign] .bot-settings-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+:root[data-redesign] .bot-settings-copy[data-empty] {
+  padding-block: 12px;
+}
+:root[data-redesign] .bot-settings-form .bot-settings-copy {
+  margin-inline: 0;
+}
+:root[data-redesign] .bot-settings-choices {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+:root[data-redesign] .bot-settings-label {
+  font-size: 14px;
+  font-weight: 515;
+  line-height: 1.4;
+}
+:root[data-redesign] .bot-settings-people {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+:root[data-redesign] .bot-settings-people ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+:root[data-redesign] .bot-settings-people li {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  max-width: 100%;
+  padding-left: 6px;
+  border-radius: var(--radius-md);
+  background: var(--muted);
+  font-size: 12px;
+  font-weight: 510;
+}
+:root[data-redesign] .bot-settings-people li > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+:root[data-redesign] .bot-settings-form [role="alert"] {
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--alert);
+}
+:root[data-redesign] .bot-settings-form [aria-invalid="true"] {
+  border-color: var(--alert);
+}
+
+/*
+ * ---------- What today's Bot page has and the design doesn't draw (setup-pages.tsx) ----------
+ * In the design's own patterns: whose the Bot is, a second line under what it does; a change that
+ * can't be undone, a row with its title in the alert colour (`.wRow[data-do^="ws:deleteSkill"]`)
+ * opening a question page (`editor(..., 'Delete', true)`: its words as the page's first copy, 3px
+ * above and below, then Cancel and the change, 8px apart at the end, 14px under it; each 13px at 510,
+ * padded 7px 11px, 44px to touch; the change #ab362b with white words, padded 15px across).
+ */
+:root[data-redesign] .bot-settings-intro p.bot-settings-whose {
+  margin-top: 2px;
+}
+:root[data-redesign] .bot-settings-section > [data-bot-allowed-models] {
+  margin-inline: 10px;
+  padding-block: 6px;
+}
+:root[data-redesign] .bot-settings-row[data-tone="danger"] {
+  color: var(--destructive);
+}
+:root[data-redesign] .bot-settings-notice {
+  padding-block: 4px 8px;
+  font-size: 13px;
+  line-height: 1.5;
+}
+:root[data-redesign] .bot-settings-notice:empty {
+  display: none;
+}
+:root[data-redesign] .bot-settings-note {
+  margin: -4px 0 6px;
+  font-size: 12px;
+  line-height: 1.5;
+}
+:root[data-redesign] .bot-settings-note > button {
+  font-size: 12px;
+}
+:root[data-redesign] .bot-settings-confirm {
+  outline: 0;
+}
+:root[data-redesign] .bot-settings-confirm > .bot-settings-copy:first-child {
+  padding-block: 3px;
+}
+:root[data-redesign] .bot-settings-confirm .bot-settings-list {
+  margin: 0 10px 14px;
+  padding-left: 20px;
+  list-style: disc;
+  font-size: 13.5px;
+  line-height: 1.55;
+  color: var(--foreground);
+}
+:root[data-redesign] .bot-settings-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 14px;
+}
+:root[data-redesign] .bot-settings-confirm .bot-settings-actions {
+  max-width: 510px;
+  margin: 14px 10px 0;
+}
+:root[data-redesign] .bot-settings-act {
+  min-width: 44px;
+  min-height: 44px;
+  padding: 7px 11px;
+  border: 1px solid var(--border);
+  font-size: 13px;
+  font-weight: 510;
+  color: var(--muted-foreground);
+}
+:root[data-redesign] .bot-settings-act[data-danger] {
+  padding-inline: 15px;
+  border: 0;
+  background: #ab362b;
+  color: white;
+}
+:root[data-redesign] .bot-settings-act[data-danger]:hover {
+  opacity: 0.86;
+}
+:root[data-redesign] .side-panel[data-phone] .bot-settings-act {
+  font-size: 14px;
 }
 
 /* ---------- Phone (the panel's own phone layout, `data-phone`) ---------- */

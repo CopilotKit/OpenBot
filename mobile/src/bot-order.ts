@@ -75,3 +75,15 @@ export function inPersonalOrder<T extends OrderedBot>(
   }
   return [...ordered, ...orderBots([...byId.values()])];
 }
+
+/**
+ * The order every Bot picker uses (./use-pickable-bots.ts): the person's own where this OpenBot keeps one
+ * (`personalOrder`), else {@link orderBots}. An order read from a server that keeps none is never used.
+ */
+export function inPickerOrder<T extends OrderedBot>(
+  bots: readonly T[],
+  order: BotOrder | null | undefined,
+  personalOrder: boolean,
+): T[] {
+  return inPersonalOrder(bots, personalOrder ? order : null);
+}

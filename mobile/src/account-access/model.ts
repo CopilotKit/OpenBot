@@ -219,13 +219,11 @@ export function signOutOthersAsk(others: number): string {
   return `${count} ${others === 1 ? "is" : "are"} signed out right away. You stay signed in here.`;
 }
 
-/** The web app's address for each of Account access's screens, where OpenBot in a browser does what the phone can't. */
+/**
+ * The web app's address for each of Account access's screens, where OpenBot in a browser does what the phone can't.
+ * Opened the phone's one way (../use-web-page.ts).
+ */
 export const WEB_PATHS = {
   sessions: "/settings/sessions",
   apiKeys: "/settings/api-keys",
 } as const;
-
-/** The web app's page at `path` on the OpenBot this phone is signed in to, for the phone's browser. */
-export function webPage(serverUrl: string, path: string): string {
-  return `${serverUrl.replace(/\/+$/, "")}${path}`;
-}

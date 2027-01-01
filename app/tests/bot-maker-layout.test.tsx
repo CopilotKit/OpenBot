@@ -39,7 +39,22 @@ const FACE = {
   light: { fill: "rgba(255, 255, 255, 0.965)", ink: "rgb(16, 17, 22)" },
   dark: { fill: "rgba(29, 29, 31, 0.96)", ink: "rgb(242, 242, 244)" },
 };
-const SCENES = ["new-bot", "templates", "orb"] as const;
+/**
+ * The screens, each reached as a person reaches it: About, Templates, the orb's palette, and the
+ * screens that keep what today's New Bot said (Browse templates, a template's details, Connect an
+ * agent with its framework row and docs, and the framework list).
+ */
+const SCENES = [
+  "new-bot",
+  "templates",
+  "orb",
+  "browse",
+  "template",
+  "connect",
+  "framework",
+] as const;
+/** The scenes whose footer carries the finish's action. */
+const WITH_ACTION = new Set<string>(["new-bot", "orb", "template"]);
 
 async function bundle(): Promise<string> {
   const built = await browserBuild({
@@ -225,6 +240,32 @@ describe.skipIf(!asked)("New Bot in the new design", () => {
                 .click();
               await page.getByRole("group", { name: "Orb color" }).waitFor();
             }
+            if (scene === "browse" || scene === "template") {
+              await page.getByRole("button", { name: "Templates" }).click();
+              await page.getByRole("button", { name: /^Browse all/ }).click();
+              await page
+                .getByRole("searchbox", { name: "Search templates" })
+                .waitFor();
+            }
+            if (scene === "template") {
+              await page
+                .getByRole("button", { name: /^Status Update/ })
+                .click();
+              await page
+                .getByRole("button", { name: "Use template" })
+                .waitFor();
+            }
+            if (scene === "connect" || scene === "framework") {
+              await page.getByRole("button", { name: /^Model/ }).click();
+              await page
+                .getByRole("button", { name: /^Connect an agent/ })
+                .click();
+              await page.getByRole("button", { name: /^Framework/ }).waitFor();
+            }
+            if (scene === "framework") {
+              await page.getByRole("button", { name: /^Framework/ }).click();
+              await page.getByRole("radio", { name: /^Mastra/ }).waitFor();
+            }
             await styled(page);
             const drawn = await measure(page);
             expect(drawn).not.toBeNull();
@@ -238,7 +279,7 @@ describe.skipIf(!asked)("New Bot in the new design", () => {
             expect(drawn?.blur).toBe("blur(26px) saturate(1.12)");
             expect(drawn?.size).toBe("14px");
             expect(drawn?.sideways).toBe(false);
-            if (scene !== "templates") {
+            if (WITH_ACTION.has(scene)) {
               expect(drawn?.saveFill).not.toBe("rgba(0, 0, 0, 0)");
               expect(drawn?.saveFill).toBe(drawn?.actionFill ?? "");
             }

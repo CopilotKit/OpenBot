@@ -23,7 +23,7 @@ import {
   ME,
   notServedHere,
   passwordKeys,
-  type SavedLogin,
+  type SavedLoginList,
   type SignInRequest,
 } from "./queries";
 
@@ -215,11 +215,9 @@ export function deleteSavedLoginMutationOptions(queryClient: QueryClient) {
     onSuccess: async (_done, loginId) => {
       // A read already on its way would draw the login back.
       await queryClient.cancelQueries({ queryKey: passwordKeys.logins() });
-      queryClient.setQueryData<{
-        passwordManager: boolean;
-        logins: SavedLogin[];
-      }>(
-        passwordKeys.logins(),
+      // Off every list of logins held: the Vault's and each Bot's, wherever it was forgotten from.
+      queryClient.setQueriesData<SavedLoginList>(
+        { queryKey: passwordKeys.logins() },
         (data) =>
           data && {
             ...data,

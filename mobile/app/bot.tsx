@@ -47,6 +47,7 @@ import {
   Text,
   Toggle,
 } from "../src/components";
+import { BotIntro } from "../src/components/bot-finish-chooser";
 import { headerActions } from "../src/header";
 import {
   IconBell,
@@ -86,6 +87,7 @@ import { useChecksWords } from "../src/use-checks-words";
 import { useLoad } from "../src/use-load";
 import { useNewestPages } from "../src/use-newest-pages";
 import { usePull } from "../src/use-pull";
+import { useRedesign } from "../src/use-redesign";
 import { dayHeading, timeOfDay } from "../src/when";
 
 type Showing = "conversations" | "settings";
@@ -100,6 +102,7 @@ export default function BotScreen() {
   const { data: session, isPending } = authClient.useSession();
   const [view, setView] = useState<Showing>("conversations");
   const action = useAction();
+  const redesign = useRedesign().on;
   const signedIn = Boolean(session && botId);
   const bot = useLoad(queries.bot(botId), signedIn);
   const lifecycle = useLoad(queries.botLifecycle(botId), signedIn);
@@ -330,22 +333,32 @@ export default function BotScreen() {
         keyExtractor={(item) => item.id}
         ListHeaderComponent={
           <View className="gap-6 pt-2 pb-6">
-            <View className="items-center gap-3">
-              <BotOrb
-                seed={bot.data?.bot.avatarSeed ?? null}
-                finish={bot.data?.bot.finish}
-                name={name || "Bot"}
-                size={72}
+            {redesign ? (
+              // The new design: the orb small, beside the name; whoever may change the Bot picks its finish from it.
+              <BotIntro
+                bot={profile}
+                partial={context.partialBotChanges}
+                run={action.run}
+                onSaved={bot.refresh}
               />
-              <View className="items-center gap-0.5">
-                <Text variant="title">{name || " "}</Text>
-                {bot.data?.bot.title ? (
-                  <Text tone="muted" className="text-center">
-                    {bot.data.bot.title}
-                  </Text>
-                ) : null}
+            ) : (
+              <View className="items-center gap-3">
+                <BotOrb
+                  seed={bot.data?.bot.avatarSeed ?? null}
+                  finish={bot.data?.bot.finish}
+                  name={name || "Bot"}
+                  size={72}
+                />
+                <View className="items-center gap-0.5">
+                  <Text variant="title">{name || " "}</Text>
+                  {bot.data?.bot.title ? (
+                    <Text tone="muted" className="text-center">
+                      {bot.data.bot.title}
+                    </Text>
+                  ) : null}
+                </View>
               </View>
-            </View>
+            )}
             <Segmented
               label={`${name || "Bot"}: what to show`}
               options={[

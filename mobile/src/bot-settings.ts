@@ -134,6 +134,7 @@ export type BotPatch = Partial<
     | "isolated"
     | "instructions"
     | "defaultModel"
+    | "finish"
   >
 >;
 
@@ -178,6 +179,7 @@ export function botUpdate(
     ...(patch.defaultModel !== undefined
       ? { defaultModel: patch.defaultModel }
       : {}),
+    ...(patch.finish !== undefined ? { finish: patch.finish } : {}),
   } as UpdateBotRequest;
 }
 

@@ -17,8 +17,8 @@ import { settleReactWork } from "./settle-react-work";
  * conversation's members already name everybody in it (`GET /conversations/{id}/members`, kind
  * `person`, with `name` and `email`), and each line names its sender by `personId`, but the group
  * drew only "You" or "Someone else". A line now carries its sender's name from the members list:
- * their name, their email when they have none, and "Someone who left" for a person no longer in
- * the conversation, whose name is no longer the reader's to see.
+ * their name, their email when they have none, and for a person no longer in the conversation the
+ * name the page of lines gives them (`formerMembers`).
  *
  * The transcript is the real run's (bundle r2, group check, read as Marcus). The two reads are
  * answered at the HTTP boundary as the server answers them; everything above is the real GroupChat.
@@ -168,11 +168,32 @@ test("a person with no name is shown by their email, and the reader's own lines 
   expect(headings).toEqual(["priya@example.test", "General Assistant"]);
 });
 
-test("a person who has left the group is not named", async () => {
+/*
+ * A person who has left keeps their name on what they said, as Slack and Teams keep it: the page of
+ * lines names them (`formerMembers`). Only a server from before that, which names nobody who left,
+ * leaves the line to "Someone who left".
+ */
+test("a person who has left the group is still named on what they said", async () => {
+  group = {
+    ...groupWith([MARCUS]),
+    formerMembers: [
+      {
+        kind: "person",
+        id: PRIYA.userId,
+        name: "Priya Shah",
+        email: PRIYA.email,
+      },
+    ],
+  };
+  const headings = await senders();
+  expect(headings[0]).toBe("Priya Shah");
+  expect(headings).not.toContain("Someone who left");
+});
+
+test("a server that names nobody who left leaves the line to Someone who left", async () => {
   group = groupWith([MARCUS]);
   const headings = await senders();
   expect(headings[0]).toBe("Someone who left");
-  expect(headings.join(" ")).not.toContain("Priya");
 });
 
 /*

@@ -288,7 +288,11 @@ run on the gateway from its line's `runId` (`app/src/lib/live/run-stream.ts`), a
 The gateway replays a run from its start on every join, compacted, so after a drop the app joins
 again with a new token and builds that connection's reply from nothing, drawing it once it has caught
 up. A line it does not follow, or whose connection is down, grows by the transcript's 1.5-second
-refresh, as before; after three joins in a row that hear nothing it stops asking. Presence is said on open and every 20 seconds and
+refresh, as before; after three joins in a row that hear nothing it stops asking. That token always
+comes with OpenBot's own address for the socket, `/api/intelligence/client`, on every deployment and
+whatever `INTELLIGENCE_GATEWAY_PROXY` says, so the server carries it: a person taken out of the
+conversation is cut off mid-reply (closed with 4404, `CONVERSATION_NOT_FOUND`), and a token they
+were handed before opens nothing. Presence is said on open and every 20 seconds and
 dropped on close (`joinConversationPresence`, `leaveConversationPresence`), behind the same switch as
 artifact presence; typing is said at most every 3 seconds and shown for 6.
 

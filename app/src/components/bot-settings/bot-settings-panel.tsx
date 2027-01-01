@@ -2,11 +2,21 @@ import { type FinishName, finishNamed } from "@openbot/tokens/finishes";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useId, useState } from "react";
 import { BotOrb } from "@/components/agents/bot-orb";
+import {
+  HANDOFF_TITLE,
+  showsHandoffs,
+} from "@/components/agents/handoff-panel";
 import { connectorCount } from "@/components/bot-profile/access";
 import { useDefaultModelEditor } from "@/components/bot-profile/default-model";
-import { useIsolatedState } from "@/components/bot-profile/setup";
+import { deleteRowSaid, resetRowSaid } from "@/components/bot-profile/manage";
+import {
+  SYSTEM_OWNED_SAID,
+  useIsolatedState,
+} from "@/components/bot-profile/setup";
 import { hasConnection } from "@/components/bot-profile/setup-fields";
 import { useBot, useBotPlugins } from "@/components/bot-profile/use-bot-reads";
+import { BusinessComputerLink } from "@/components/edition/team-features-dialog";
+import { SharedAppNotice } from "@/components/plugins/shared-app-notice";
 import {
   FinishPicker,
   FinishPickerTrigger,
@@ -15,6 +25,7 @@ import {
   IconActivity,
   IconAdjustments,
   IconAiMagic,
+  IconArrowsExchange,
   IconBell,
   IconCanvas,
   IconCopy,
@@ -28,9 +39,11 @@ import {
   IconPin02,
   IconPlug,
   IconPlus,
+  IconRefresh,
   IconRepeat,
   IconShieldTick,
   IconStack2,
+  IconTrash,
   IconUserAccount,
   IconUsers,
 } from "@/components/icons";
@@ -47,10 +60,15 @@ import {
   setAgentPinnedMutationOptions,
   updateAgentMutationOptions,
 } from "@/lib/agents/mutations";
-import type { AgentProfile } from "@/lib/agents/queries";
+import {
+  type AgentProfile,
+  agentHandoffQueryOptions,
+} from "@/lib/agents/queries";
 import { useBotSharing } from "@/lib/agents/sharing";
+import { useWhoseBot } from "@/lib/agents/whose";
 import { shownSubtitle } from "@/lib/agents/subtitle";
 import { approvalSettingsOptions, botSkipQueryOptions } from "@/lib/approvals";
+import { useBotInstructionsText } from "@/lib/bot-determined/instructions-text";
 import { setBotPausedMutationOptions } from "@/lib/bot-lifecycle/mutations";
 import {
   type BotNotify,
@@ -73,6 +91,7 @@ import { mergeRoutines, working } from "@/lib/routines/merged";
 import { routinesQueryOptions } from "@/lib/routines/queries";
 import { instructionsQueryOptions } from "@/lib/settings/queries";
 import { queryClient } from "@/query-client";
+import { useSharingWords } from "./bot-page-lists";
 import {
   BOT_PAGE_TITLES,
   type BotPageScreen,
@@ -90,11 +109,11 @@ import { ButtonRow, LinkRow, SwitchRow, useFollow } from "./rows";
  * editing and duplicating it, and where and on what it runs.
  *
  * Every value is read as today's Bot page reads it. Each row the design opens as a page of the panel
- * (Plugins, Memory, Skills, Activity, Setup, Approvals, Sharing, Notifications, Computer settings; in
- * Setup, Edit setup, Default model, Connected agent and Computer settings; Explore Bots) opens there,
- * with Back (`openBotPage`, bot-pages.tsx, computer-settings.tsx and explore-bots.tsx). Routines and
- * Proactivity open the Bot's plan panel (`usePlanPanel`), with Back to here. A row the design sends
- * to another panel that isn't built yet (Artifacts) still opens today's page.
+ * (Plugins, Artifacts, Memory, Skills, Activity, Setup, Approvals, Sharing, Notifications, Computer
+ * settings; in Setup, Edit setup, Default model, Connected agent and Computer settings; in Sharing,
+ * People and teams; in Memory, Add fact; Explore Bots) opens there, with Back (`openBotPage`,
+ * bot-pages.tsx, bot-page-lists.tsx, computer-settings.tsx and explore-bots.tsx). Routines and
+ * Proactivity open the Bot's plan panel (`usePlanPanel`), with Back to here.
  */
 
 /** The panel's name, for the side panel's Back and for whoever asks which panel is shown. */
@@ -114,14 +133,19 @@ export function openBotSettings(
 }
 
 /** Which Bot the panel is about, and the conversation it was opened from. */
-type BotAt = { botId: string; chatId: string | null };
+export type BotAt = { botId: string; chatId: string | null };
 
 /**
  * Open a page of Bot settings (`BOT_PAGE_TITLES`) in the panel, titled as the design titles it, with
  * Back to the page it was opened from. Every row that the design opens as a page of the panel goes
- * through here, so none leaves for today's Bot page.
+ * through here, so none leaves for today's Bot page, and so does an address that names the page
+ * (from-address.tsx).
  */
-function openBotPage(panel: SidePanel, at: BotAt, screen: BotPageScreen) {
+export function openBotPage(
+  panel: SidePanel,
+  at: BotAt,
+  screen: BotPageScreen,
+) {
   panel.open(
     {
       name: BOT_SETTINGS_PANEL,
@@ -225,12 +249,15 @@ function Intro({
   title,
   about,
   full = false,
+  whose = null,
 }: {
   bot: AgentProfile;
   title: string;
   about: string;
   /** The Setup page says what it does in full; the profile keeps three lines. */
   full?: boolean;
+  /** Whose it is ("Your Bot.", or the organization's shared Bot), under what it does. */
+  whose?: string | null;
 }) {
   const paletteId = useId();
   const [open, setOpen] = useState(false);
@@ -269,6 +296,11 @@ function Intro({
         <div>
           {title ? <strong>{title}</strong> : null}
           <p>{about}</p>
+          {whose ? (
+            <p className="bot-settings-whose" data-testid="bot-whose">
+              {whose}
+            </p>
+          ) : null}
         </div>
       </div>
       {bot.canManage && open ? (
@@ -353,8 +385,8 @@ function Profile({
   });
   const approvals = useQuery(approvalSettingsOptions());
   const skip = useQuery(botSkipQueryOptions(id));
-  const sharing = useBotSharing(bot);
   const model = useDefaultModelEditor(bot, async () => undefined);
+  const whose = useWhoseBot(bot);
 
   const paused = lifecycle.data?.paused === true;
 
@@ -390,14 +422,7 @@ function Profile({
         : approvals.data
           ? "Manual"
           : "";
-  const sharingValue =
-    sharing === "everyone"
-      ? "Organization"
-      : sharing === "people"
-        ? "Shared"
-        : sharing === "private"
-          ? "Private"
-          : "";
+  const sharingValue = useSharingWords(bot);
   const refused = pause.error ?? hide.error;
   const identityAbout = [
     bot.title && bot.title !== bot.name ? shownSubtitle(bot.title) : "",
@@ -408,7 +433,7 @@ function Profile({
 
   return (
     <div className="bot-settings">
-      <Intro about={identityAbout} bot={bot} title={bot.name} />
+      <Intro about={identityAbout} bot={bot} title={bot.name} whose={whose} />
       {refused ? (
         <p className="bot-settings-refused" role="alert">
           {failureSaid(refused)}
@@ -451,6 +476,14 @@ function Profile({
         }
       />
       <div className="bot-settings-group">
+        {/* Whether this Bot's calls on a shared account are refused now, with the button that asks
+            an admin: about what it can reach, so above Plugins, as today's Bot page puts it in For
+            you. Nothing where there is nothing to say. */}
+        {bot.canManage ? (
+          <div className="bot-settings-notice">
+            <SharedAppNotice botId={id} reason="publish" />
+          </div>
+        ) : null}
         <PageRow
           at={here}
           icon={IconPlug}
@@ -460,10 +493,10 @@ function Profile({
             plugins.data ? `${connectorCount(plugins.data)} connected` : ""
           }
         />
-        <LinkRow
+        <PageRow
+          at={here}
           icon={IconCanvas}
-          link={{ to: "/artifacts" }}
-          onFollow={follow}
+          screen="library"
           title="Artifacts"
           value=""
         />
@@ -572,16 +605,24 @@ function Setup({ bot, at: here }: { bot: AgentProfile; at: BotAt }) {
   const update = useMutation(updateAgentMutationOptions(queryClient));
   const duplicate = useDuplicateBot();
   const model = useDefaultModelEditor(bot, async () => undefined);
-  const sharing = useBotSharing(bot);
   const isolated = useIsolatedState(bot, ISOLATED_WORDS);
   const connected = hasConnection(bot);
+  // What it is told, in Bot Admin's order: INSTRUCTIONS.md, its instructions, What it does.
+  const told = useBotInstructionsText(bot);
+  const sharingWords = useSharingWords(bot);
+  const memory = useOffersMemory();
+  const handoff = useQuery({
+    ...agentHandoffQueryOptions(id),
+    enabled: !personal,
+  });
 
   return (
     <div className="bot-settings" data-page="setup">
       <Intro about={bot.roleDescription} bot={bot} full title={bot.title} />
       <h3 className="bot-settings-subhead">Instructions</h3>
-      <p className="bot-settings-copy" data-standing="">
-        {bot.instructions ?? ""}
+      <p className="bot-settings-copy" data-instructions="" data-standing="">
+        {told.text ||
+          "No instructions yet. Tell this Bot what it's for and how it should work."}
       </p>
       {editable ? (
         <PageRow
@@ -594,6 +635,11 @@ function Setup({ bot, at: here }: { bot: AgentProfile; at: BotAt }) {
       ) : (
         <p className="bot-settings-copy">The Bot owner manages its setup.</p>
       )}
+      {bot.systemOwned ? (
+        <p className="bot-settings-copy" data-system-owned="">
+          System owned. {SYSTEM_OWNED_SAID}
+        </p>
+      ) : null}
       {editable && !connected ? (
         <ButtonRow
           disabled={duplicate.pending}
@@ -635,24 +681,29 @@ function Setup({ bot, at: here }: { bot: AgentProfile; at: BotAt }) {
             title="Default model"
           />
         )}
+        {/* Which other Bots it may ask, where it is chosen per Bot (the team edition), as today's
+            Setup has it: nothing for somebody who can't change it and has nothing to read. */}
+        {!personal && showsHandoffs(handoff.data) ? (
+          <PageRow
+            at={here}
+            icon={IconArrowsExchange}
+            screen="handoffs"
+            sub={handoffCount(handoff.data?.reachable.length ?? 0)}
+            title={HANDOFF_TITLE}
+          />
+        ) : null}
         {personal ? null : (
           <PageRow
             at={here}
             icon={IconUsers}
             screen="sharing"
-            sub={
-              sharing === "everyone"
-                ? "Organization"
-                : sharing === "people"
-                  ? "Shared"
-                  : sharing === "private"
-                    ? "Private"
-                    : undefined
-            }
+            sub={sharingWords || undefined}
             title="Sharing"
           />
         )}
-        {editable && !bot.systemOwned ? (
+        {/* One person shares one computer in the personal edition: no switch, and where a Bot can
+            have its own, as today's Setup says. */}
+        {editable && !bot.systemOwned && !personal ? (
           <SwitchRow
             disabled={update.isPending || !isolated.editable}
             on={bot.isolated}
@@ -666,6 +717,16 @@ function Setup({ bot, at: here }: { bot: AgentProfile; at: BotAt }) {
             title="Isolated computer"
           />
         ) : null}
+        {personal ||
+        (editable &&
+          !bot.systemOwned &&
+          isolated.cloud &&
+          isolated.deploymentCant &&
+          !update.error) ? (
+          <p className="bot-settings-note">
+            <BusinessComputerLink className="text-xs" />
+          </p>
+        ) : null}
         <PageRow
           at={here}
           icon={IconDeviceDesktop}
@@ -674,6 +735,35 @@ function Setup({ bot, at: here }: { bot: AgentProfile; at: BotAt }) {
           title="Computer"
         />
       </div>
+      {/* Last, what can't be undone, as today's Manage ends: Reset for anybody (what the Bot has
+          with them), Delete for whoever may manage it. Each asks on a page of its own first. */}
+      <div className="bot-settings-group">
+        <PageRow
+          at={here}
+          chevron={false}
+          icon={IconRefresh}
+          screen="reset"
+          sub={resetRowSaid(memory)}
+          title="Reset Bot"
+          tone="danger"
+        />
+        {bot.canManage ? (
+          <PageRow
+            at={here}
+            chevron={false}
+            icon={IconTrash}
+            screen="delete"
+            sub={deleteRowSaid(personal)}
+            title="Delete Bot"
+            tone="danger"
+          />
+        ) : null}
+      </div>
     </div>
   );
+}
+
+/** How many Bots it may ask, as the row's line says it. */
+function handoffCount(count: number): string {
+  return count === 0 ? "None yet" : `${count} ${count === 1 ? "Bot" : "Bots"}`;
 }

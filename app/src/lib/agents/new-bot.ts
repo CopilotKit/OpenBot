@@ -1,5 +1,7 @@
 import type { BotTemplate } from "@openbot/shared/bot-templates";
-import { OPENBOT_HARNESS_NAME, WEB_HARNESSES } from "@openbot/shared/harnesses";
+import { BOT_TEXT_MOST } from "@openbot/shared/bot-text";
+import { WEB_HARNESSES } from "@openbot/shared/harnesses";
+import { BUILT_IN_SUBTITLE, nameTaken } from "@openbot/shared/new-bot";
 import { CreateBotRequestHarness } from "@/lib/api/generated/model";
 import { idempotencyKey } from "@/lib/api/request";
 import { sendRetrying } from "@/lib/api/retrying";
@@ -48,7 +50,7 @@ export function declaredFramework(
  * cannot know what is behind its address.
  */
 export function poweredBy(runtime: Runtime): string {
-  if (runtime.kind === "builtin") return `Powered by ${OPENBOT_HARNESS_NAME}`;
+  if (runtime.kind === "builtin") return BUILT_IN_SUBTITLE;
   if (runtime.harness === "byo-url") return "";
   const framework = WEB_HARNESSES.find(
     (harness) => harness.id === runtime.harness,
@@ -81,49 +83,25 @@ export function defaultInstructions(name: string, runtime: Runtime): string {
   return `Connected from ${frameworkName(runtime)}.`;
 }
 
-/** The most a name and instructions take, as the server's parser takes them. */
-export const NAME_MAX = 80;
-export const INSTRUCTIONS_MAX = 5000;
+/** The most a name and instructions take, as the server's parser takes them (shared/bot-text.ts). */
+export const NAME_MAX = BOT_TEXT_MOST.name;
+export const INSTRUCTIONS_MAX = BOT_TEXT_MOST.roleDescription;
 
-/** What a Bot made with no instructions is told: short answers, and to ask before acting. */
-export const BLANK_INSTRUCTIONS =
-  "Keep answers concise. Ask me before making changes or sharing anything.";
+/*
+ * The default instructions, the Name field's words and its rules live in shared/new-bot.ts, which the
+ * phone's New Bot reads too.
+ */
+export {
+  BLANK_INSTRUCTIONS,
+  NAME_MISSING,
+  NAME_TAKEN,
+  nameIssue,
+  templateName,
+  tidyName,
+} from "@openbot/shared/new-bot";
 
-export const NAME_MISSING = "Give your Bot a name.";
-export const NAME_TAKEN = "That name is in use. Choose a different one.";
-
-/** A name as it is saved: no space at either end, and one space between words. */
-export function tidyName(name: string): string {
-  return name.trim().replace(/\s+/g, " ");
-}
-
-/** Whether a name is one of these Bots', whatever its case. */
-function taken(name: string, bots: readonly { name: string }[]): boolean {
-  const wanted = tidyName(name).toLowerCase();
-  return bots.some((bot) => tidyName(bot.name).toLowerCase() === wanted);
-}
-
-/** What is wrong with a name for a new Bot among the person's Bots, if anything. */
-export function nameIssue(
-  name: string,
-  bots: readonly { name: string }[],
-): string | undefined {
-  const tidy = tidyName(name);
-  if (tidy === "") return NAME_MISSING;
-  if (taken(tidy, bots)) return NAME_TAKEN;
-  return undefined;
-}
-
-/** A template's name for a new Bot: its own, else "Name 2", "Name 3"… where it is taken. */
-export function templateName(
-  name: string,
-  bots: readonly { name: string }[],
-): string {
-  if (!taken(name, bots)) return name;
-  let number = 2;
-  while (taken(`${name} ${number}`, bots)) number += 1;
-  return `${name} ${number}`;
-}
+const taken = (name: string, bots: readonly { name: string }[]) =>
+  nameTaken(name, bots);
 
 /**
  * A duplicate's name: the source's first 65 characters and " copy", then " copy 2", " copy 3"…

@@ -43,6 +43,8 @@ import {
 } from "../icons";
 import { queries } from "../queries";
 import { useLoad } from "../use-load";
+import { usePickableBots } from "../use-pickable-bots";
+import { useRedesign } from "../use-redesign";
 import { markLost, onLost, refusedAsGone, wasLost } from "./access";
 import { BotFace, PersonFace } from "./faces";
 import { askToMention } from "./mention-request";
@@ -58,6 +60,7 @@ import {
 } from "./people";
 import {
   addUnavailable,
+  type BotInIt,
   botsOf,
   botsToInvite,
   iStarted,
@@ -277,14 +280,18 @@ function AddRow({
 
 type SheetBot = FinishedBot & { name: string };
 
-/** A Bot from the reader's list, or as the member list names it. */
-function botOf(id: string, name: string, mine: readonly Bot[]): SheetBot {
-  const held = mine.find((bot) => bot.id === id);
+/**
+ * A Bot from the reader's list, or as the member list names and draws it: a Bot somebody else brought in is drawn in
+ * its own finish, from the reader's own record whole or the members list's whole, never a mix.
+ */
+function botOf(member: BotInIt, mine: readonly Bot[]): SheetBot {
+  const held = mine.find((bot) => bot.id === member.id);
+  const look = held ?? member;
   return {
-    id,
-    name: held?.name || name || "Bot",
-    avatarSeed: held?.avatarSeed ?? null,
-    finish: held?.finish ?? null,
+    id: member.id,
+    name: held?.name || member.name || "Bot",
+    avatarSeed: look.avatarSeed ?? null,
+    finish: look.finish ?? null,
   };
 }
 
@@ -302,6 +309,8 @@ export function RedesignedPeople({
   const members = useQuery({ ...membersQuery(channelId), enabled: signedIn });
   const conversation = useLoad(queries.conversation(channelId), signedIn);
   const bots = useLoad(queries.bots(), signedIn);
+  // The Bots Add Bots offers: every picker's (../use-pickable-bots.ts), in the person's own order, none hidden.
+  const pickable = usePickableBots(bots.data, useRedesign(signedIn), signedIn);
   const [told, setTold] = useState(() => wasLost(channelId));
   useEffect(() => onLost(channelId, () => setTold(true)), [channelId]);
   const [failure, setFailure] = useState<{ code?: string; message: string }>();
@@ -409,7 +418,7 @@ export function RedesignedPeople({
             face: <PersonFace name={personName(person)} size={25} />,
             person,
           }))
-        : botsToInvite(mine, inBots, typed).map((bot) => ({
+        : botsToInvite(pickable ?? [], inBots, typed).map((bot) => ({
             id: bot.id,
             title: bot.name,
             line: bot.endpoint
@@ -523,7 +532,7 @@ export function RedesignedPeople({
           },
         )}
         bots={inBots.map((member) => {
-          const bot = botOf(member.id, member.name, mine);
+          const bot = botOf(member, mine);
           const removable =
             offered &&
             mayRemoveBot(bot.id, {
@@ -544,7 +553,7 @@ export function RedesignedPeople({
             : undefined
         }
         onAddBot={
-          offered && botsToInvite(mine, inBots, "").length
+          offered && botsToInvite(pickable ?? [], inBots, "").length
             ? () => setAdding({ kind: "bots", picked: new Set() })
             : undefined
         }

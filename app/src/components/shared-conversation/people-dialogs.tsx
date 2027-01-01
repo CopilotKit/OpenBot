@@ -41,6 +41,7 @@ import {
   PICK_TEXT,
   PICKER,
   PICKER_BODY,
+  PICKER_EMPTY,
 } from "./people-look";
 
 /**
@@ -49,7 +50,7 @@ import {
  * app's Dialog in the design's form-dialog measures: its title a question or a task, one sentence of
  * what follows, then Cancel and the action.
  */
-function FormDialog({
+export function FormDialog({
   open,
   onOpenChange,
   title,
@@ -171,6 +172,7 @@ export function AddPeopleDialog({
   pending,
   error,
   onAdd,
+  shared = true,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -179,6 +181,8 @@ export function AddPeopleDialog({
   pending: boolean;
   error?: ReactNode;
   onAdd: (people: GroupPersonToAdd[]) => void;
+  /** A shared conversation takes someone by address before they sign in; a plain group doesn't. */
+  shared?: boolean;
 }) {
   const id = useId();
   const [typed, setTyped] = useState("");
@@ -203,11 +207,27 @@ export function AddPeopleDialog({
   );
   const address = typed.trim().toLowerCase();
   const byAddress =
+    shared &&
     EMAIL.test(address) &&
     !present.ids.has(address) &&
     !(found.data ?? []).some(
       (person) => person.email.toLowerCase() === address,
     );
+  const carried = [...chosen.values()].filter(
+    (person) =>
+      person.userId !== address &&
+      !people.some((one) => one.id === person.userId),
+  );
+  /*
+   * NOTHING FOUND FOR WHAT WAS TYPED: the design's line for a people search that finds nobody, once
+   * the search for what is typed now has answered. An empty picker said nothing at all.
+   */
+  const searched =
+    typed.trim() !== "" &&
+    search === peopleSearchText(typed) &&
+    !found.isFetching;
+  const nothing =
+    searched && people.length === 0 && !byAddress && carried.length === 0;
   const room = SHARED_PEOPLE_MAX - present.count;
   const full = chosen.size > room;
   const toggle = (person: GroupPersonToAdd, on: boolean) =>
@@ -278,22 +298,21 @@ export function AddPeopleDialog({
             />
           ) : null}
           {/* Anybody ticked and no longer among those found stays ticked, and listed. */}
-          {[...chosen.values()]
-            .filter(
-              (person) =>
-                person.userId !== address &&
-                !people.some((one) => one.id === person.userId),
-            )
-            .map((person) => (
-              <PickerRow
-                checked
-                face={<PersonFace name={personName(person)} />}
-                key={person.userId}
-                label={personName(person)}
-                onChange={(on) => toggle(person, on)}
-              />
-            ))}
+          {carried.map((person) => (
+            <PickerRow
+              checked
+              face={<PersonFace name={personName(person)} />}
+              key={person.userId}
+              label={personName(person)}
+              onChange={(on) => toggle(person, on)}
+            />
+          ))}
         </div>
+        {nothing ? (
+          <p className={PICKER_EMPTY} role="status">
+            No matches. Try a different name.
+          </p>
+        ) : null}
         {full ? (
           <p className={DIALOG_NOTE} id={`${id}-full`} role="status">
             {room > 0
@@ -311,7 +330,7 @@ export function AddPeopleDialog({
  * A picker's body. Not the Dialog's own scrolling body: that clips at a 4px gutter, and the design
  * fills a picked row 7px past the text on each side. The picker scrolls itself instead.
  */
-function PickerBody({ children }: { children: ReactNode }) {
+export function PickerBody({ children }: { children: ReactNode }) {
   return <div className={PICKER_BODY}>{children}</div>;
 }
 
@@ -402,7 +421,7 @@ export function AddBotDialog({
 }
 
 /** One row of a picker: a face, a name, and its tickbox; the whole row ticks it. */
-function PickerRow({
+export function PickerRow({
   face,
   label,
   note,

@@ -27,6 +27,7 @@ import {
   useState,
 } from "react";
 import { attachmentModality } from "@/components/channels/chat-messages";
+import type { ComposerCall } from "@/components/channels/voice-call-slot";
 import {
   IconArrowUp,
   IconAt,
@@ -41,7 +42,9 @@ import {
   useFittingPlaceholder,
   useFullDraft,
 } from "@/components/message-box/message-box";
+import { useFilesOnBox } from "@/components/organizations/switch-guard";
 import { TrialNote } from "@/components/plan/trial-note";
+import { useSkipTarget } from "@/components/redesign-shell/skip-links";
 import { useTouchTyping } from "@/hooks/use-touch-typing";
 import {
   attachmentAddress,
@@ -305,7 +308,7 @@ export type ComposerProps = {
   /** Every @ chip is kept and sent (a shared conversation), rather than only the newest one. */
   severalAgents?: boolean;
   compact?: boolean;
-  voiceCall?: { active: boolean; supported: boolean; onStart(): void };
+  voiceCall?: ComposerCall;
   /** A single question answered in this editor. Rendered inside the composer frame. */
   answerPrompt?: {
     content: ReactNode;
@@ -313,6 +316,11 @@ export type ComposerProps = {
   };
   /** Content attached to the top of the composer, such as the notifications offer. */
   header?: ReactNode;
+  /**
+   * Who the message goes to, drawn first in the controls' row: Home's pill in the new design
+   * (`HomeRecipient`). Only on the glass; absent draws nothing.
+   */
+  recipient?: ReactNode;
   /**
    * The model picker, drawn beside the microphone. Built by the screen, which knows the Bot and the
    * conversation; the composer only gives it a place. Absent draws nothing.
@@ -714,6 +722,7 @@ function MessageBox({
   voiceCall,
   answerPrompt,
   header,
+  recipient,
   modelPicker,
   menuRows = NO_MENU_ROWS,
   mentionButton = false,
@@ -1169,6 +1178,8 @@ function MessageBox({
     () => attachments.filter((attachment) => !sending.includes(attachment.id)),
     [attachments, sending],
   );
+  // Files on the box, uploading or uploaded, hold an organization switch (switch-guard.ts).
+  useFilesOnBox(staged.length > 0);
 
   /**
    * Take a chip off the strip. That is all this does, and the row it stood for is deliberately
@@ -2574,6 +2585,12 @@ function MessageBox({
    * disabled/busy transition, so every completed turn stole the caret back from wherever the person
    * had moved it, and a composer that had never been sent from would grab focus mid-conversation.
    */
+  // The head's Call waits while dictation is on ("Finish dictation to call"), and is free once it ends.
+  const reportDictating = voiceCall?.onDictating;
+  useEffect(() => {
+    reportDictating?.(dictation.busy);
+  }, [reportDictating, dictation.busy]);
+  useEffect(() => () => reportDictating?.(false), [reportDictating]);
   useEffect(() => {
     if (wasDictating.current && !dictation.busy) wantsFocus.current = true;
     wasDictating.current = dictation.busy;
@@ -2755,6 +2772,15 @@ function MessageBox({
     takeCaret();
   };
   /*
+   * The box of a conversation or of Home is where the new design's "Skip to composer" goes
+   * (redesign-shell/skip-links.tsx), while it takes words, as the design offers it (`#message:enabled`).
+   */
+  useSkipTarget(
+    "composer",
+    takesPageTyping === true && !disabled && !dictation.busy,
+    () => takeCaret(),
+  );
+  /*
    * A KEY TYPED ANYWHERE ON THE PAGE, WITH THE CARET IN NOTHING, IS WRITTEN HERE (`type-to-focus.ts`).
    * The caret goes where the person left it in the box, or after the words when it was never there,
    * as `wantsFocus` puts it back; then the character is written at it. Not while the box can't be
@@ -2766,6 +2792,22 @@ function MessageBox({
       const editor = takeCaret();
       if (!editor) return false;
       if (!writeAtCaret(character)) editor.appendText(character);
+      return true;
+    },
+    /*
+     * QUOTE REPLY puts the quote at the end of the draft, on a line of its own when there is already
+     * something written, and leaves the caret after it for the answer: what the design's `putDraft`
+     * does, and where Slack and Teams put a quoted message.
+     */
+    (quote) => {
+      const editor = promptAreaRef.current;
+      if (!editor) return false;
+      editor.focus();
+      const written = editor.getPlainText();
+      editor.appendText(
+        written === "" || written.endsWith("\n") ? quote : `\n${quote}`,
+      );
+      editor.setCursorToEnd();
       return true;
     },
   );
@@ -2844,11 +2886,17 @@ function MessageBox({
     : sendingAnswer
       ? "Send answer"
       : "Send message";
+  // Where the conversation's head carries Call, Send stays Send ("Call never replaces Send").
   const callAction =
+    !voiceCall?.inHeader &&
     (!answerPrompt || voiceCall?.active) &&
     draft.isEmpty &&
     draft.attachments.length === 0
       ? voiceCall
+      : undefined;
+  const dictationOffBecause =
+    voiceCall?.active === true
+      ? "End the call to dictate a message"
       : undefined;
   const actionClassName = cn(
     "rounded-full p-0",
@@ -3051,6 +3099,7 @@ function MessageBox({
             aria-busy={isBusy}
             data-full={fullDraft ? "" : undefined}
             data-glass=""
+            data-recipient={recipient ? "" : undefined}
             data-slot="composer"
             data-typing={draft.isEmpty ? undefined : ""}
             onSubmit={handleFormSubmit}
@@ -3076,8 +3125,27 @@ function MessageBox({
                     attachments={attachmentsEnabled}
                     disabled={disabled}
                     menuRows={menuRows}
+                    {...(noFilesReason ? { noFilesReason } : {})}
                     onAttach={() => fileInputRef.current?.click()}
                   />
+                  {/*
+                   * @ BESIDE +, as the design's box draws it (`#tagBot`): in a group, "Mention
+                   * someone", which writes `@` at the caret so the one mention list opens.
+                   */}
+                  {mentionButton ? (
+                    <Button
+                      aria-label="Mention someone"
+                      data-slot="composer-mention"
+                      disabled={disabled}
+                      onClick={writeMention}
+                      size="icon"
+                      title="Mention someone"
+                      type="button"
+                      variant="ghost"
+                    >
+                      <IconAt />
+                    </Button>
+                  ) : null}
                 </div>
                 <div data-slot="composer-input">
                   <PromptArea
@@ -3097,12 +3165,17 @@ function MessageBox({
                     value={shownValue}
                   />
                 </div>
+                {/* After the words, as the design reads them: the message, then who it goes to. */}
+                {recipient ? (
+                  <div data-slot="composer-recipient">{recipient}</div>
+                ) : null}
                 <div data-slot="composer-bar-end">
                   {modelPicker}
                   {dictates ? (
                     <DictationButton
                       dictation={dictation}
                       disabled={disabled || voiceCall?.active === true}
+                      offBecause={dictationOffBecause}
                       onPress={markDictationPoint}
                       onStarted={focusForDictation}
                     />
@@ -3233,6 +3306,7 @@ function MessageBox({
                   <DictationButton
                     dictation={dictation}
                     disabled={disabled || voiceCall?.active === true}
+                    offBecause={dictationOffBecause}
                     onPress={markDictationPoint}
                     onStarted={focusForDictation}
                   />
@@ -3341,6 +3415,7 @@ function MessageBox({
                   <DictationButton
                     dictation={dictation}
                     disabled={disabled || voiceCall?.active === true}
+                    offBecause={dictationOffBecause}
                     onPress={markDictationPoint}
                     onStarted={focusForDictation}
                   />

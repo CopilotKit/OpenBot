@@ -11,6 +11,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { agentListQueryOptions } from "@/lib/agents/queries";
 import { channelQueryOptions } from "@/lib/channels/queries";
 import { useDevicePreference } from "@/lib/sidebar-layout/device";
 
@@ -97,14 +98,34 @@ function useScopeFromUrl(): ShellScope {
     ...channelQueryOptions(channelId ?? ""),
     enabled: channelId !== undefined && channelId !== "new",
   }).data;
+  // The ids of the person's own Bots, to lead with one of theirs (`leadBotOf`).
+  const mine = useQuery({
+    ...agentListQueryOptions(),
+    select: (agents) => agents.map((one) => one.id),
+  }).data;
   const agent = (location.search as { agent?: unknown }).agent;
   if (location.pathname === "/bot" && typeof agent === "string")
     return { kind: "bot", botId: agent };
   if (location.pathname === "/channel/new" && typeof agent === "string")
     return { kind: "bot", botId: agent };
-  const lead = channel?.agentIds[0];
+  const lead = leadBotOf(channel?.agentIds ?? [], mine);
   if (lead) return { kind: "bot", botId: lead };
   return { kind: "home" };
+}
+
+/**
+ * THE BOT WHOSE LIST A CONVERSATION OPENS IN: its first Bot the person has. A shared conversation
+ * can lead with a Bot somebody else brought in, which the person can't use elsewhere: its list
+ * headed "Chat with" and a blank orb, a main chat they can't open. So the first of its Bots that is
+ * theirs leads; with none of its Bots theirs, no Bot does, and the list they were in stays. While
+ * their Bots are still being read, the conversation's own first Bot, as before.
+ */
+export function leadBotOf(
+  agentIds: readonly string[],
+  mine: readonly string[] | undefined,
+): string | undefined {
+  if (mine === undefined) return agentIds[0];
+  return agentIds.find((id) => mine.includes(id));
 }
 
 export function ShellProvider({ children }: { children: ReactNode }) {

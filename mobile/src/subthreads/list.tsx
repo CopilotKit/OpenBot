@@ -27,6 +27,7 @@ import {
 import { searchable, searchText } from "../conversation-search";
 import { IconCheck, IconMessages, IconSearch } from "../icons";
 import { newSubthreadHref } from "../main-chat/new-subthread";
+import { openConversationWith } from "../open-conversation";
 import { KINDS, queries } from "../queries";
 import { readAgain, writePinned } from "../query-client";
 import type { RedesignOffer } from "../redesign";
@@ -36,6 +37,8 @@ import { useLoad } from "../use-load";
 import { useLoadPages } from "../use-load-pages";
 import { useNewestPages } from "../use-newest-pages";
 import { usePull } from "../use-pull";
+import { confirmDelete, openRename } from "./actions";
+import { BotSubthreadsHeader } from "./bot-header";
 import { rowPaint } from "./paint";
 import {
   NoHits,
@@ -44,6 +47,8 @@ import {
   SortablePin,
   UndoToast,
 } from "./parts";
+import { subthreadPeek } from "./peek";
+import { SubthreadPeek } from "./peek-card";
 import { archivedSearch, openRequests, subthreadPages } from "./queries";
 import { type Group, type RowPaint, SubthreadListRow } from "./row";
 import {
@@ -109,7 +114,10 @@ export function SubthreadList({
   botId = null,
 }: {
   offer: RedesignOffer;
-  /** One Bot's subthreads only (the Bots tab's Subthreads button), or every Bot's. */
+  /**
+   * One Bot's subthreads only (the Bots tab's Subthreads button, or the Subthreads tab's title), or every Bot's. One
+   * Bot's list starts with Chat with {Bot}, its settings and New subthread (./bot-header.tsx).
+   */
   botId?: string | null;
   /** Signed in and working in an organization: the list reads. */
   working: boolean;
@@ -328,11 +336,15 @@ export function SubthreadList({
   const actions = {
     open: (row: ListRow) => onOpen(row.id),
     togglePin,
-    options: (row: ListRow) =>
+    // All subthread options, as the design's: the subthread opens, with its whole menu over it. A group's details are
+    // that menu's People in this group, as on its bar.
+    options: (row: ListRow) => {
+      onOpen(row.id);
       router.push({
-        pathname: "/conversation-info",
+        pathname: "/subthread-options",
         params: { channelId: row.id },
-      }),
+      });
+    },
     ...(personal
       ? { archive: (row: ListRow) => setArchived(row, !row.archived) }
       : {}),
@@ -340,10 +352,16 @@ export function SubthreadList({
       const from = pinIds.indexOf(row.id);
       if (from >= 0) place(row.id, from + delta);
     },
+    rename: (row: ListRow) =>
+      openRename(row.id, row.conversation.summary?.trim() ?? ""),
+    remove: (row: ListRow) => {
+      setError("");
+      confirmDelete({ id: row.id, title: row.title, failed: setError });
+    },
   };
 
-  const paintOf = (row: ListRow): RowPaint | undefined => {
-    const bot = row.botId ? byId.get(row.botId) : undefined;
+  const paintOf = (botId: string | undefined): RowPaint | undefined => {
+    const bot = botId ? byId.get(botId) : undefined;
     if (!bot) return undefined;
     return rowPaint(finishPaint(finishOf(bot)?.finish, scheme));
   };
@@ -375,9 +393,19 @@ export function SubthreadList({
         selected={isOpen}
         botName={bot?.name}
         driverName={row.driver === "bot" ? (bot?.name ?? "A Bot") : undefined}
-        paint={paintOf(row)}
+        paint={paintOf(row.botId)}
         actions={actions}
         grip={grip}
+        peek={
+          <SubthreadPeek
+            peek={subthreadPeek(
+              conversation,
+              row.title,
+              row.attention && !row.later ? row.attention : undefined,
+            )}
+            bot={bot}
+          />
+        }
       />
     );
   };
@@ -439,6 +467,37 @@ export function SubthreadList({
       </Pressable>
     ) : null;
 
+  // One Bot's list starts with its main chat, its settings and New subthread, as the design's phone list does.
+  const scopedBot = botId ? byId.get(botId) : undefined;
+  // The Bot's main chat, as the same read of its conversations lists it (`main`, where the server keeps main chats),
+  // and whether it holds something new, as a row decides it: the server's own `unread`, else from its last message and
+  // last read. Not while it is open beside the list.
+  const mainChat = main
+    ? subthreads.data?.find((conversation) => conversation.main === true)
+    : undefined;
+  const mainUnread =
+    mainChat !== undefined &&
+    !(wide && mainChat.id === open) &&
+    (mainChat.unread ?? unseen(mainChat));
+  const botHeader =
+    scopedBot && !found ? (
+      <BotSubthreadsHeader
+        bot={scopedBot}
+        unread={mainUnread}
+        dot={paintOf(scopedBot.id)?.badge}
+        onChat={() => {
+          setError("");
+          openConversationWith(scopedBot.id).catch((failure: unknown) =>
+            failed(failure, `Couldn't open the chat with ${scopedBot.name}.`),
+          );
+        }}
+        onSettings={() =>
+          router.push({ pathname: "/bot", params: { botId: scopedBot.id } })
+        }
+        onNew={() => router.push(newSubthreadHref(scopedBot.id))}
+      />
+    ) : null;
+
   const searchMore = lookArchived ? archived : search;
   // A read that failed, in the server's words, until one succeeds.
   const readError = lookArchived
@@ -475,15 +534,23 @@ export function SubthreadList({
       <EmptyState icon={IconSearch} title="Searching…" />
     )
   ) : subthreads.data ? (
-    <EmptyState
-      icon={IconMessages}
-      title="No subthreads yet."
-      action={
-        <Button onPress={() => router.push(newSubthreadHref(botId))}>
-          New subthread
-        </Button>
-      }
-    />
+    botHeader ? (
+      // New subthread is at the top already, under the Bot's chat.
+      <EmptyState
+        icon={IconMessages}
+        title="Subthreads you start or take over appear here."
+      />
+    ) : (
+      <EmptyState
+        icon={IconMessages}
+        title="No subthreads yet."
+        action={
+          <Button onPress={() => router.push(newSubthreadHref(botId))}>
+            New subthread
+          </Button>
+        }
+      />
+    )
   ) : undefined;
 
   return (
@@ -506,8 +573,9 @@ export function SubthreadList({
           <Refresh refreshing={pull.refreshing} onRefresh={pull.onRefresh} />
         }
         ListHeaderComponent={
-          notices || readError || archivedToggle ? (
+          botHeader || notices || readError || archivedToggle ? (
             <View>
+              {botHeader}
               {notices}
               {readError ? (
                 <View className="px-2 pt-2 pb-2">

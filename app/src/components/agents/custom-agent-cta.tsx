@@ -4,12 +4,15 @@ import { IconChevronRight } from "@/components/icons";
 import { cn } from "@/lib/utils";
 
 /** Every framework the New Bot sheet can connect that has a mark to draw, in the sheet's order. */
-const MARKED = WEB_HARNESSES.filter((harness) => harness.mark);
+export const MARKED = WEB_HARNESSES.filter((harness) => harness.mark);
 
 /** The three named in the sentence: the ones people look for first, by id so a rename follows. */
 const NAMED = ["claude-agent-sdk", "langgraph", "google-adk"]
   .map((id) => MARKED.find((harness) => harness.id === id)?.name)
   .filter((name): name is string => Boolean(name));
+
+/** "Connect an agent built with A, B or N other frameworks.", said on both New Bot surfaces. */
+export const FRAMEWORKS_SENTENCE = `Connect an agent built with ${NAMED.join(", ")} or ${MARKED.length - NAMED.length} other frameworks.`;
 
 /** Two rows, so all of them fit at the width the sheet gives the card. */
 const ROWS = [
@@ -29,7 +32,6 @@ export function CustomAgentCta({
   disabled?: boolean;
   onConnect: () => void;
 }) {
-  const others = MARKED.length - NAMED.length;
   return (
     <button
       className="flex w-full items-center gap-5 rounded-2xl bg-muted/60 px-5 py-6 text-left transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50"
@@ -64,8 +66,7 @@ export function CustomAgentCta({
           Bring your own agent
         </span>
         <span className="mt-1 block text-pretty text-muted-foreground text-sm">
-          Connect an agent built with {NAMED.join(", ")} or {others} other
-          frameworks.
+          {FRAMEWORKS_SENTENCE}
         </span>
       </span>
       <IconChevronRight

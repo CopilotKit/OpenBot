@@ -13,8 +13,9 @@
  * (app/src/lib/organizations/link-organization.ts) and works in that organization first, when the
  * person is in it. Slack, Linear and GitHub put the workspace in every link for the same reason.
  *
- * OpenBot Mobile writes the same link in mobile/app/bot-sharing.tsx (it can't import this package);
- * keep the two alike.
+ * OpenBot Mobile writes it from its word-for-word copy (mobile/src/shared-copy/bot-link.ts, made by
+ * scripts/generate-mobile-shared.ts), so this file imports nothing. The phone also names the
+ * organization this way on every web app page it opens in the browser (mobile/src/web-app-page.ts).
  */
 
 /** The query parameter that names the organization a link's page is in. */

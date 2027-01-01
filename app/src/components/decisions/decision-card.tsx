@@ -7,6 +7,7 @@ import { IconCheck } from "@/components/icons";
 import { Button } from "@/components/ui/button";
 import { isComposing } from "@/lib/composing";
 import { useToolPlace } from "@/lib/copilot/tool-place";
+import { useListWords } from "@/lib/inbox/design-words";
 import { type Failure, failureSaid } from "@/lib/load-failure";
 import { EASE_OUT } from "@/lib/motion";
 import { offerCard } from "@/lib/requests/live-cards";
@@ -108,6 +109,8 @@ export function DecisionCard({
   const waiting = !answer;
   const held = submitting || disabled;
   const keyed = useNewestDecision(id, waiting && !held);
+  // The chip's word: the new design's one signal for what waits on the person, or today's.
+  const listWords = useListWords();
 
   /*
    * A card a Bot drew for a tool call, waiting and answerable: offered to the decision dock by its
@@ -211,7 +214,7 @@ export function DecisionCard({
             {answer ? (
               <Badge tone={answer.tone}>{answer.label}</Badge>
             ) : (
-              <Badge tone="caution">Waiting on you</Badge>
+              <Badge tone="caution">{listWords.waiting}</Badge>
             )}
           </motion.span>
         </AnimatePresence>

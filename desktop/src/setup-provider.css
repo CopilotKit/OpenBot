@@ -22,7 +22,7 @@ main
   .tile.chosen {
   padding-block: 16px;
   border-color: var(--ring);
-  background: var(--card);
+  background: var(--background);
 }
 
 .setup-layout.provider-layout .providers :is(.tile-name, .tile-summary) {

@@ -5,20 +5,9 @@ import {
   openDuplicateInMaker,
 } from "@/components/bot-settings/duplicate-bot";
 import { NeedsYouPanel } from "@/components/chief-of-staff/needs-you-panel";
-import { ImportReminderBanner } from "@/components/imports/import-reminder";
 import { ItemDialog } from "@/components/items/item-page";
-import { ConnectionBanner } from "@/components/layout/connection-banner";
-import { LicenceBanner } from "@/components/layout/licence-banner";
 import { PageArrival } from "@/components/layout/page-arrival";
-import { PlanBanner } from "@/components/layout/plan-banner";
-import { SelfHostBanner } from "@/components/layout/self-host-banner";
-import { SupportSessionBanner } from "@/components/layout/support-session-banner";
-import { UpdateBanner } from "@/components/layout/update-banner";
-import { BillingBanner } from "@/components/licence/billing-bar";
-import { MovedAppsBanner } from "@/components/moves/moved-apps-notice";
-import { MovedBotKeysBanner } from "@/components/moves/moved-bot-keys-notice";
-import { MovedElsewhereBanner } from "@/components/moves/moved-elsewhere-banner";
-import { LeftOrganizationBanner } from "@/components/organizations/left-organization-banner";
+import { TopBanners } from "@/components/layout/top-banners";
 import {
   PhoneRowPreview,
   PhoneSheetItem,
@@ -28,6 +17,7 @@ import {
   SwipeRow,
 } from "@/components/redesign-phone";
 import { KeptStateProvider } from "@/lib/kept-state";
+import { useFollowTheKeyboard } from "@/lib/visible-screen";
 import { BotRail } from "./bot-rail/bot-rail";
 import { RailsToggle, useShellHotkeys } from "./rails-toggle";
 import { HiddenRailOpeners } from "./settings-openers";
@@ -38,8 +28,10 @@ import {
   SidePanelProvider,
   useSidePanel,
 } from "./side-panel/side-panel";
+import { SkipLinks } from "./skip-links";
 import type { RowPreview, WrapRow } from "./subthread-list/row";
 import { SubthreadList } from "./subthread-list/subthread-list";
+import { UndoProvider } from "./subthread-list/undo-toast";
 
 /**
  * THE NEW DESIGN'S FRAME, drawn only where the server offers the new design (`useRedesign`): the Bot
@@ -59,13 +51,22 @@ export function RedesignFrame({
       delete root.dataset.redesign;
     };
   }, []);
+  /*
+   * The phone's keyboard, followed as every other frame one screen tall follows it
+   * (lib/visible-screen.ts): the phone shell, its sheets and the dock read `data-keyboard-open` and
+   * `--visible-height`, which only this sets.
+   */
+  useFollowTheKeyboard();
   // Duplicate Bot, in Bot settings' Setup, opens New Bot as the copy.
   return (
     <KeptStateProvider>
       <DuplicateBotProvider open={openDuplicateInMaker}>
         <ShellProvider>
           <SidePanelProvider>
-            <Shell list={list} />
+            {/* One Undo for the list and a conversation's own options. */}
+            <UndoProvider>
+              <Shell list={list} />
+            </UndoProvider>
           </SidePanelProvider>
         </ShellProvider>
       </DuplicateBotProvider>
@@ -175,6 +176,7 @@ function Shell({ list }: { list?: ReactNode }) {
       data-focus-mode={shell.focusMode ? "" : undefined}
       data-small={shell.small ? "" : undefined}
     >
+      <SkipLinks settings={list !== undefined} />
       <div
         className="shell-rails"
         data-overlay={overlay ? "" : undefined}
@@ -199,29 +201,22 @@ function Shell({ list }: { list?: ReactNode }) {
         />
       ) : null}
       <div className="shell-main" inert={overlay}>
-        {/* The page's head draws it in its own row where it has one (`SidebarToggle`). */}
-        {shell.toggleInHead ? null : <RailsToggle />}
-        <HiddenRailOpeners />
-        <SupportSessionBanner />
-        <BillingBanner />
-        <ConnectionBanner />
-        <LeftOrganizationBanner />
-        <PlanBanner />
-        <MovedElsewhereBanner />
-        <MovedAppsBanner />
-        <MovedBotKeysBanner />
-        <ImportReminderBanner />
-        <LicenceBanner />
-        <UpdateBanner />
-        <SelfHostBanner />
-        <div className="flex min-h-0 flex-1">
-          <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-            <PageArrival>
-              <Outlet />
-            </PageArrival>
+        {/* Every top banner, in one strip above the lane (components/layout/top-banners.tsx). */}
+        <TopBanners />
+        {/* The content lane: the rails toggle and the page, under the strip, so no banner is under the toggle. */}
+        <div className="shell-lane">
+          {/* The page's head draws it in its own row where it has one (`SidebarToggle`). */}
+          {shell.toggleInHead ? null : <RailsToggle />}
+          <HiddenRailOpeners />
+          <div className="flex min-h-0 flex-1">
+            <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+              <PageArrival>
+                <Outlet />
+              </PageArrival>
+            </div>
+            <NeedsYouPanel />
+            <ItemDialog />
           </div>
-          <NeedsYouPanel />
-          <ItemDialog />
         </div>
       </div>
       <SidePanelHost />

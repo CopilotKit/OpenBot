@@ -1,6 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { ProactivityScreen } from "@/components/bot-proactivity/proactivity-screen";
 import { LearnedNote } from "@/components/suggestions/proactivity-page";
+import { toBotSettings } from "./-bot-settings-address";
 
 /**
  * What a Bot has learned is and isn't worth raising for the person, on a screen of its own: a
@@ -9,6 +10,9 @@ import { LearnedNote } from "@/components/suggestions/proactivity-page";
 export const Route = createFileRoute(
   "/_authed/_app/bots/$agentId/proactivity_/learned",
 )({
+  // In the new design: the Bot's Proactivity, in its plan panel beside its chat.
+  beforeLoad: ({ context, params }) =>
+    toBotSettings(context.queryClient, params.agentId, "/proactivity/learned"),
   component: LearnedPage,
 });
 

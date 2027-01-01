@@ -20,7 +20,7 @@ export const requestKeys = {
    * The requests still waiting on one Bot: in one of its conversations, or (null) every one of
    * them, its handed-on work included, as a Bot's main chat lists them.
    */
-  open: (botId: string, conversationId: string | null) =>
+  open: (botId: string | null, conversationId: string | null) =>
     ["requests", "open", botId, conversationId] as const,
   one: (id: string) => ["requests", "one", id] as const,
   /** Whether this server serves requests (`requests` on getDeployment). */
@@ -56,11 +56,13 @@ export function useRequestsServed(): boolean {
 
 /**
  * Every request still waiting on the person from one Bot, in one conversation or (null) in all of
- * its work, every page of it, as the server orders them (newest raised first). Read again on the
- * server's word that requests (or the approvals and questions behind them) changed.
+ * its work, every page of it, as the server orders them (newest raised first). With no Bot (null),
+ * every Bot's in the one conversation: a group's or a shared conversation's, where several Bots
+ * ask. Read again on the server's word that requests (or the approvals and questions behind them)
+ * changed.
  */
 export const openRequestsQueryOptions = (
-  botId: string,
+  botId: string | null,
   conversationId: string | null,
 ) =>
   queryOptions({
@@ -74,7 +76,7 @@ export const openRequestsQueryOptions = (
           organizationId(),
           ME,
           {
-            botId,
+            ...(botId ? { botId } : {}),
             ...(conversationId ? { conversationId } : {}),
             state: "open",
             limit: 100,
