@@ -814,6 +814,10 @@
   letter-spacing: -0.03em;
 }
 
+.bot-rail .rail-initials::before {
+  content: attr(data-initials);
+}
+
 .bot-rail .rail-who {
   display: grid;
   min-width: 0;

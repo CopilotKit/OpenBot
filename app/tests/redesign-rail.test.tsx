@@ -229,12 +229,22 @@ describe.skipIf(!asked)("the Bot rail", () => {
       const page = await open(engine, "light");
       try {
         await ready(page);
+        const account = page.getByRole("button", {
+          name: "Dana Fresh, Acme",
+          exact: true,
+        });
+        // Decorative initials aren't part of the label a person can speak to activate the button.
+        await expectSettled(() => account.innerText()).toBe("");
         expect(
           near(await boxes(page, Object.keys(MEASURED.rail)), MEASURED.rail),
         ).toEqual([]);
         await page.getByRole("button", { name: "Show bot names" }).click();
         await page.waitForSelector(".redesign-shell[data-names-open]");
         await still(page);
+        // Both name and organization stay separate words, even when read as one label.
+        await expectSettled(() => account.textContent()).toBe(
+          "Dana Fresh Acme",
+        );
         expect(
           near(await boxes(page, Object.keys(MEASURED.wide)), MEASURED.wide),
         ).toEqual([]);

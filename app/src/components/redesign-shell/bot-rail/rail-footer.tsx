@@ -107,12 +107,14 @@ function RailAccount() {
           className="rail-account"
           id="railAccount"
         >
-          <i aria-hidden="true" className="rail-initials">
-            {initialsOf(person?.name || person?.email || "")}
-          </i>
+          {/* As in OrganizationAvatar, initials are decoration, outside the button's label. */}
+          <i
+            aria-hidden="true"
+            className="rail-initials"
+            data-initials={initialsOf(who)}
+          />
           <span aria-hidden="true" className="rail-who">
-            <bdi>{who}</bdi>
-            {where ? <small>{where}</small> : null}
+            <bdi>{who}</bdi> {where ? <small>{where}</small> : null}
           </span>
         </DropdownMenuTrigger>
       </RailHint>
