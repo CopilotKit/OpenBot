@@ -993,7 +993,9 @@ choose, the new design starts on Auto and today's design on Simplified. Once you
 keeps your choice on your account, so it's the same on every device. In the new design the button
 is in every message box, on Home, in a conversation and in a new subthread, even where there is
 only one model you can use: it then says **Auto**, and Auto stays on, because there is nothing else
-to pick. On a narrow window, Home's **+** opens it under **Model**. A Bot connected from outside
+to pick. A Bot that hands its work out (the General Assistant, unless you set it otherwise) answers
+on its own default, so its box says **Auto** too, held on. On a narrow window, Home's **+** opens it
+under **Model**. A Bot connected from outside
 OpenBot runs its own model, so its box has no model button.
 
 ## When the model declines to answer

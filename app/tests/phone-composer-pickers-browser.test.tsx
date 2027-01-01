@@ -107,6 +107,13 @@ let skip = new SkipApprovalsServer(() => BOT.id);
  * says Auto. Off, it is listed as choosable, so the pill carries a model's name to measure.
  */
 let oneModelAsServed = false;
+/** Two models to choose from, as the server answers them (`choosable`). */
+let severalModels = false;
+/** How the Bot works: `orchestrate` hands the work out, as the General Assistant nobody set does. */
+let botMode: "self" | "orchestrate" = "self";
+/** Which conversation the one conversation is: a plain one, the Bot's main chat, or a subthread. */
+let kind: "plain" | "main" | "subthread" = "plain";
+const OPUS = { ...MODEL, id: "claude-opus-5-5", label: "Claude Opus 5.5" };
 
 async function also(request: Request): Promise<Response | undefined> {
   const { method } = request;
@@ -136,9 +143,9 @@ async function also(request: Request): Promise<Response | undefined> {
         source: "anthropic",
         exposure: "all",
         default: MODEL.id,
-        models: [MODEL],
+        models: severalModels ? [MODEL, OPUS] : [MODEL],
         // As the server answers one model (`choosable` only with two or more), where a test asks.
-        ...(oneModelAsServed ? { choosable: false } : {}),
+        ...(oneModelAsServed && !severalModels ? { choosable: false } : {}),
       }),
     );
   const newDesign = answerNewDesignReads(url, false);
@@ -163,7 +170,7 @@ async function also(request: Request): Promise<Response | undefined> {
   if (path === `${ORGANIZATION_PATH}/bots/${BOT.id}/delegation`)
     return Response.json({
       botId: BOT.id,
-      mode: "self",
+      mode: botMode,
       model: null,
       effort: null,
       instructions: "",
@@ -182,6 +189,10 @@ async function also(request: Request): Promise<Response | undefined> {
         active: true,
         lastMessageAt: AT,
         work: [],
+        ...(kind === "main" ? { main: true } : {}),
+        ...(kind === "subthread"
+          ? { originConversationId: "main-chat", driver: "person" }
+          : {}),
       },
     });
   return approvalInboxResponse(request.url, {
@@ -215,6 +226,9 @@ beforeEach(() => {
   server?.reset();
   skip = new SkipApprovalsServer(() => BOT.id);
   oneModelAsServed = false;
+  severalModels = false;
+  botMode = "self";
+  kind = "plain";
 });
 
 type Theme = "light" | "dark";
@@ -424,15 +438,101 @@ describe.skipIf(!asked)("the message box's pickers on a phone", () => {
         );
         if (shots && engine === "chromium")
           await shoot(home, shots, `auto-home-${size.width}-light`);
-        if (size === PHONE) {
-          // A narrow Home moves the model into the message options, as the design's narrow box does.
-          await home.getByRole("button", { name: "Message options" }).click();
-          await home.getByRole("menuitem", { name: "Model" }).waitFor();
-          if (shots && engine === "chromium")
-            await shoot(home, shots, `auto-home-${size.width}-options-light`);
-        }
         await home.close();
       }
+    }, 120_000);
+
+  /*
+   * ONE RULE FOR EVERY BOX (lib/models/model-control.ts). Found in the end-to-end run: a Bot's main
+   * chat and its subthreads had no model control while Home showed one. And the Auto switch held on
+   * had no name a screen reader could read. Held on, it is a switch named for what it does, marked
+   * unavailable but still reachable, and nothing turns it off; with a model to choose it is the picker.
+   */
+  const HELD = "Auto · OpenBot picks the model";
+
+  /** The box's model control at `path`, opened: its Auto switch. */
+  async function autoSwitch(page: Page) {
+    const model = page.locator(
+      "[data-slot=composer][data-glass] [data-slot=composer-model]",
+    );
+    await model.waitFor();
+    await expectSettled(() => model.getAttribute("aria-label")).toBe(
+      "Model: Auto",
+    );
+    await model.click();
+    await page.getByRole("dialog").waitFor();
+    return page.getByRole("dialog").getByRole("switch");
+  }
+
+  for (const engine of engines)
+    test(`the main chat, a subthread and Home each draw the model control, Auto held on and named with one model, in ${engine}`, async () => {
+      oneModelAsServed = true;
+      for (const [place, path] of [
+        ["main", `/channel/${CONVERSATION}`],
+        ["subthread", `/channel/${CONVERSATION}`],
+        ["home", "/"],
+      ] as const) {
+        kind = place === "home" ? "plain" : place;
+        const page = await open(engine, DESKTOP, "light", path, null);
+        const held = await autoSwitch(page);
+        expect(await held.getAttribute("aria-label")).toBe(HELD);
+        await expectSettled(() =>
+          page.getByRole("switch", { name: HELD, exact: true }).count(),
+        ).toBe(1);
+        expect(await held.getAttribute("aria-disabled")).toBe("true");
+        expect(await held.getAttribute("aria-checked")).toBe("true");
+        // Not natively disabled: it keeps its focus, so a screen reader reaches it.
+        expect(
+          await held.evaluate((el) => {
+            (el as HTMLElement).focus();
+            return (
+              !el.hasAttribute("disabled") && document.activeElement === el
+            );
+          }),
+        ).toBe(true);
+        // Nothing turns it off: a press, or Space with it focused.
+        await held.click({ force: true });
+        await held.focus();
+        await page.keyboard.press("Space");
+        expect(await held.getAttribute("aria-checked")).toBe("true");
+        if (shots && engine === "chromium" && place !== "home")
+          await shoot(page, shots, `auto-held-${place}-1280-light`);
+        await page.close();
+      }
+    }, 120_000);
+
+  for (const engine of engines)
+    test(`with two models the main chat and a subthread draw the picker, and a Bot that hands work out holds Auto, in ${engine}`, async () => {
+      severalModels = true;
+      for (const place of ["main", "subthread"] as const) {
+        kind = place;
+        const page = await open(
+          engine,
+          DESKTOP,
+          "light",
+          `/channel/${CONVERSATION}`,
+          null,
+        );
+        const auto = await autoSwitch(page);
+        expect(await auto.getAttribute("aria-label")).toBeNull();
+        expect(await auto.getAttribute("aria-disabled")).toBeNull();
+        expect(await auto.isDisabled()).toBe(false);
+        await page.close();
+      }
+      // The General Assistant nobody set hands work out: no pick is used, so Auto is held.
+      botMode = "orchestrate";
+      kind = "main";
+      const page = await open(
+        engine,
+        DESKTOP,
+        "light",
+        `/channel/${CONVERSATION}`,
+        null,
+      );
+      const held = await autoSwitch(page);
+      expect(await held.getAttribute("aria-label")).toBe(HELD);
+      expect(await held.getAttribute("aria-disabled")).toBe("true");
+      await page.close();
     }, 120_000);
 
   test.if(!!shots && engines.includes("chromium"))(
