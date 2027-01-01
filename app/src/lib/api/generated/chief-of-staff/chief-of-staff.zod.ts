@@ -1592,7 +1592,23 @@ export const ListChiefOfStaffClosedItemsResponse = zod.object({
                 .string()
                 .nullish()
                 .describe(
-                  "Where the work on it goes on, once Work on it started it in a conversation: the conversation made for this item alone (workOnCheckInItem's `conversation.id`), which opening the item again goes back to. Null while it is open, where it became a task (that task is on the Tasks list), for an item started before each item had a conversation of its own, and once that conversation is deleted. A server from before leaves it out.",
+                  "Where the work on it goes on, once Work on it started it in a conversation: the conversation made for this item alone (workOnCheckInItem's `conversation.id`), which opening the item again goes back to. Null while it is open, where it became a task (`task` names it), for an item started before each item had a conversation of its own, and once that conversation is deleted. A server from before leaves it out.",
+                ),
+              task: zod
+                .union([
+                  zod
+                    .object({
+                      id: zod.string().describe("The task's id."),
+                      conversationId: zod
+                        .string()
+                        .describe("The task's own conversation."),
+                    })
+                    .describe("The task Work on it made of an item."),
+                  zod.null(),
+                ])
+                .optional()
+                .describe(
+                  "Where Work on it made the item a task (a server that runs tasks in conversations of their own): the task, whose state getTask reads, and its conversation, where the work goes on. Null while it is open, where it became no task, and once that conversation is deleted. A server from before leaves it out.",
                 ),
               nextSteps: zod
                 .array(

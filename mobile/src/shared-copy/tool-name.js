@@ -7216,7 +7216,12 @@ var ROUTINES_SCREEN_TOOLS = {
     done: "Disconnected a repository"
   }
 };
-function appToolName(server, tool) {
+function appToolName(server, tool, title) {
+  const given = shownToolTitle(title, tool);
+  if (given) {
+    const app = connectorName(server);
+    return namesApp(given, app) ? { label: given } : { label: given, detail: app };
+  }
   const broker = brokeredApp(server);
   const role = researchRoleOfTool(server, tool);
   if (role)
@@ -7782,6 +7787,28 @@ function modelGatewayAsk(action, name) {
       return `change whether ${bot} uses this OpenBot's models`;
   }
 }
+var TOOL_TITLE_MAX = 80;
+function namesApp(title, app) {
+  const words = app.trim().split(/\s+/).filter(Boolean).map(escaped).join("\\s+");
+  return words !== "" && new RegExp(`(?:^|\\s)${words}(?=\\s|$)`, "i").test(title);
+}
+function shownToolTitle(value, name) {
+  if (typeof value !== "string")
+    return;
+  let said = value.replace(/\s+/g, " ").trim();
+  if (!said)
+    return;
+  if (name && said.toLowerCase() === name.toLowerCase())
+    return;
+  if (!/\s/.test(said) && /[_.]|[a-z]-[a-z]/i.test(said))
+    return;
+  if (said.length > TOOL_TITLE_MAX) {
+    const cut = said.slice(0, TOOL_TITLE_MAX);
+    const space = cut.lastIndexOf(" ");
+    said = `${(space > TOOL_TITLE_MAX / 2 ? cut.slice(0, space) : cut).trim()}…`;
+  }
+  return said;
+}
 function approvalParts(action, titleOf, whose) {
   if (action.toolRef.startsWith(`${SETTINGS_APP}/`)) {
     const ask = settingsAsk(action.toolRef.slice(SETTINGS_APP.length + 1), action.args, action.target);
@@ -7841,9 +7868,9 @@ function approvalParts(action, titleOf, whose) {
   const slash = action.toolRef.indexOf("/");
   const app = action.toolRef.slice(0, slash);
   if (slash > 0 && app === action.scope) {
-    const { label, detail } = appToolName(app, action.toolRef.slice(slash + 1));
+    const { label, detail } = appToolName(app, action.toolRef.slice(slash + 1), action.toolTitle);
     const words = lowerFirst(label);
-    const place = namedApp(app, titleOf);
+    const place = appName(app, titleOf?.(app) ?? action.appTitle);
     const said = detail === undefined && place !== app && label.includes(place);
     return {
       action: action.account ? `${words} from ${action.account}` : words,

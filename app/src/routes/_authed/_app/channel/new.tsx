@@ -367,7 +367,7 @@ function NewConversation({ composition }: { composition: string }) {
     { botId: openBotPicks ? mentionedBot?.id : single?.id },
   );
   const models = modelControl.models;
-  // A Bot that picks is sent the pick: not one that hands work out, which answers on its own model.
+  // A Bot that takes the pick is sent it, one that hands work out included.
   const pickable = !openBotPicks && modelControl.taking === "pick";
   const draftModel = useDraftModel(
     pickable ? models.data : undefined,
@@ -685,7 +685,7 @@ function NewConversation({ composition }: { composition: string }) {
             <>
               {openBotPicks ? (
                 <ModelPicker
-                  // None for a Bot on a model of its own; Auto alone for one that hands work out.
+                  // None for a Bot on a model of its own; Auto alone where one model is all there is.
                   autoOnly={modelControl.autoOnly}
                   catalogue={modelControl.catalogue}
                   defaultModel={pickedBotModel.defaultModel}

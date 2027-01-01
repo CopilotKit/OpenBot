@@ -192,22 +192,17 @@
   max-width: 100%;
 }
 
-:root[data-redesign] .search-menu-bot select {
-  field-sizing: content;
+/* The app's Select (search-menu.tsx), drawn as the design's filled chip; its focus ring is the
+   Select's own. */
+:root[data-redesign] .search-menu-bot .search-menu-bot-menu {
   max-width: 100%;
   height: 32px;
   padding: 0 27px 0 9px;
-  appearance: none;
   border: 0;
   border-radius: var(--radius);
   font-size: var(--text-13);
   color: var(--foreground);
   background: var(--accent);
-}
-
-:root[data-redesign] .search-menu-bot select:focus-visible {
-  outline: 2px solid var(--ring);
-  outline-offset: 0;
 }
 
 :root[data-redesign] .search-menu-bot svg {
@@ -409,13 +404,13 @@
 :root[data-redesign] .search-menu-choice span,
 :root[data-redesign] .search-menu-facet-actions button,
 :root[data-redesign] .search-menu-applied button,
-:root[data-redesign] .search-menu-bot select {
+:root[data-redesign] .search-menu-bot .search-menu-bot-menu {
   @variant touch {
     min-height: 44px;
   }
 }
 
-:root[data-redesign] .search-menu-bot select {
+:root[data-redesign] .search-menu-bot .search-menu-bot-menu {
   @variant touch {
     font-size: var(--text-16);
   }

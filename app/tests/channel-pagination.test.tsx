@@ -221,6 +221,9 @@ function renderSidebar(
   // The sidebar's Bot admin entry reads whether the organization is offered Bot admin, once per page
   // load in the app; answered here (not offered), so only channel requests are counted.
   queryClient.setQueryData(deploymentKeys.botAdmin("default"), false);
+  // Which design to draw: the signed-in gate reads it before any page draws (routes/_authed.tsx),
+  // so the sidebar's menu finds it answered. Today's design, whose sidebar this is.
+  queryClient.setQueryData(deploymentKeys.redesign("default"), false);
   // Read by the sign-in gate before the sidebar is drawn: the one organization, nothing to switch to.
   queryClient.setQueryData(organizationKeys.mine(), {
     organizations: [],

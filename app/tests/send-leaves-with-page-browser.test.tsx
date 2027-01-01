@@ -27,12 +27,13 @@ setDefaultTimeout(180_000);
  * and put the words in the box all the same: the next page showed the message, its answer, and the
  * same words in the box, ready to send twice (CI on #4776). Now what went in is recorded under the
  * message's id, and the next page takes it out again when the thread has that id, unless the person
- * changed the words since (`takeBackDelivered`). A message the server never got comes back in the
- * box and is said as not sent, as before.
+ * changed the words since (`takeBackDelivered`). A message typed in the box, whose words the box
+ * puts back itself (composer.tsx), is recorded and settled the same way. A message the server never
+ * got comes back in the box and is said as not sent, as before.
  *
  * The page hears a failure while the server has the message: the runtime stores the run and answers
  * 502, as a proxy cut off mid-request does; the page is then loaded again. The real conversation
- * (`ChannelChat`) against `conversation-browser-scene.ts`; the page is `send-leaves-with-page.fixture.tsx`.
+ * (`ChannelChat`) against `conversation-browser-scene.ts`; the page is `send-fails-no-box.fixture.tsx`.
  *
  *   OPENBOT_APP_BROWSER=1 OPENBOT_APP_ENGINES=chromium,webkit bun test app/tests/send-leaves-with-page-browser.test.tsx
  */
@@ -193,7 +194,7 @@ beforeAll(async () => {
   if (!asked) return;
   server = await startConversationServer({
     answer: ANSWER,
-    fixture: "send-leaves-with-page.fixture.tsx",
+    fixture: "send-fails-no-box.fixture.tsx",
     also: mainChatServer,
     turn: offer,
   });
@@ -282,9 +283,20 @@ const STARTER: NoBoxSend = {
   },
 };
 
-/** The three sends with no box of their own: each sends its words, and answers them. */
+/**
+ * The three sends with no box of their own, and a message typed in the box, whose words the box
+ * puts back itself (composer.tsx): each sends its words, and answers them.
+ */
 const SENDS: NoBoxSend[] = [
   STARTER,
+  {
+    name: "a message typed in the box",
+    async send(page) {
+      const words = "Check the Northwind renewal date.";
+      await send(page, words);
+      return words;
+    },
+  },
   {
     name: "a button a Bot drew",
     async send(page) {

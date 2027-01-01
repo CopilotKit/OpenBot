@@ -84,7 +84,8 @@
  * pill centred over it (variant.tsx).
  */
 .redesign-shell[data-skin-variant="openfuse"][data-skin-column="column"]
-  .shell-main {
+  .shell-main
+  > :not([data-openfuse-chrome]) {
   width: 100%;
   max-width: 760px;
   margin-inline: auto;
@@ -93,7 +94,8 @@
 /*
  * On a page that keeps its own width, and wherever a conversation's row of tools is in it, the
  * header spans the page as the page's own head would, so the page's tools in it (`SkinHeadSlot`,
- * head-slot.tsx) have room beside the Bot at the centre.
+ * head-slot.tsx) have room beside the Bot at the centre. The column above is the lane's, not the
+ * whole main area's, so the header can be wider than the conversation under it.
  */
 .redesign-shell[data-skin-variant="openfuse"][data-skin-column="page"]
   [data-openfuse-chrome="top"],
