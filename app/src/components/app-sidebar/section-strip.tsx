@@ -54,7 +54,6 @@ import {
   useOpenSection,
 } from "@/lib/sections";
 import { COMPUTER_SECTION } from "@/lib/settings/computer-sections";
-import { AttentionNotices } from "../bot-profile/attention";
 import { RecordingDot, useLiveRecording } from "../browser/browser-nav-item";
 import { navigationRender } from "../edition/team-features-dialog";
 import {
@@ -396,7 +395,6 @@ export function SectionStrip({ area }: { area?: SettingsArea }) {
         <ConfigurationLinks items={primary} />
       ) : (
         <>
-          <AttentionNotices />
           <PanelItem icon={IconMessages} id={CONVERSATIONS} label="Chats" />
           {primary.map((item) =>
             sectionHasPanel(item.id) ? (
