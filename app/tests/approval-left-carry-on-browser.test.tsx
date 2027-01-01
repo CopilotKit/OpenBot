@@ -6,6 +6,7 @@ import type { Browser, BrowserType, Page } from "playwright-core";
 import { compile } from "tailwindcss";
 import { getGetBotResponseMock } from "@/lib/api/generated/bots/bots.msw";
 import type { ApprovalQueueData, ApprovalSettingsData } from "@/lib/approvals";
+import { UNANSWERED } from "@/lib/copilot/repair-history";
 import { TURN_INTERRUPTED } from "@/lib/copilot/stopped-turn";
 import { personBody } from "./accounts-api";
 import { approvalInboxResponse } from "./approvals-api";
@@ -125,8 +126,127 @@ const inbox = {
   questions: [],
 } as unknown as ApprovalQueueData & Partial<ApprovalSettingsData>;
 
-/** What the runtime keeps of the thread, and every run asked for here. */
-type Scene = { runs: unknown[]; recorded: unknown[]; stored: unknown[] };
+/*
+ * A STEP ALLOWED AFTER THE CONVERSATION WENT ON. The person's next message closed the step as not run
+ * (`UNANSWERED`), and then they allowed it. "Didn't run a command" stayed over a step the server was
+ * doing, and, stopped, stood right above "Done: run a command".
+ */
+const COMMAND = "bun run send-form";
+const STEP = { id: "call-form", args: JSON.stringify({ command: COMMAND }) };
+const WENT_ON = [
+  { id: "form-ask", role: "user", content: "Send the volunteer form." },
+  { id: "form", role: "assistant", content: "" },
+  {
+    id: "form-stand-in",
+    role: "tool",
+    toolCallId: STEP.id,
+    content: UNANSWERED,
+  },
+  { id: "tidy-ask", role: "user", content: "And tidy the agenda." },
+  { id: "tidied", role: "assistant", content: "The agenda is tidy." },
+];
+/** The thread as the platform reads it back, and as a join replays it. */
+const WENT_ON_STORED = WENT_ON.map((message) =>
+  message.id === "form"
+    ? {
+        ...message,
+        toolCalls: [
+          { id: STEP.id, name: "computer_run_command", args: STEP.args },
+        ],
+      }
+    : message,
+);
+const WENT_ON_RUN = [
+  { type: "RUN_STARTED", threadId: THREAD, runId: "run-2" },
+  {
+    type: "MESSAGES_SNAPSHOT",
+    messages: WENT_ON.map((message) =>
+      message.id === "form"
+        ? {
+            ...message,
+            toolCalls: [
+              {
+                id: STEP.id,
+                type: "function",
+                function: {
+                  name: "computer_run_command",
+                  arguments: STEP.args,
+                },
+              },
+            ],
+          }
+        : message,
+    ),
+  },
+  { type: "RUN_FINISHED", threadId: THREAD, runId: "run-2" },
+];
+const STOPPED_AFTER =
+  "Done: run a command on its computer. You stopped this task after that.";
+/** The inbox with the form's step answered: still the server's to finish, or stopped after it ran. */
+const formInbox = (over: boolean) =>
+  ({
+    ...inbox,
+    requests: [
+      {
+        id: "approval-form",
+        status: over ? "completed" : "consumed",
+        createdAt: new Date(Date.now() - 60_000).toISOString(),
+        decidedAt: new Date().toISOString(),
+        decision: "allow_once",
+        ...(over
+          ? {
+              left: {
+                done: true,
+                kind: "stopped",
+                message: STOPPED_AFTER,
+                answer: JSON.stringify({
+                  ok: true,
+                  exitCode: 0,
+                  stdout: "The form was sent.",
+                }),
+              },
+            }
+          : {}),
+        action: {
+          botId: BOT_ID,
+          toolRef: "computer/computer_run_command",
+          effect: "write",
+          scope: "computer",
+          threadId: THREAD,
+          toolCallId: STEP.id,
+          args: { command: COMMAND },
+          target: {},
+        },
+      },
+    ],
+  }) as typeof inbox;
+
+const REFUSED_WORDS = "And book the room for it.";
+const REFUSED_DETAIL =
+  "OpenAI says this account is out of credit or over its spending limit. Add credit or raise the limit, then check again.";
+const REFUSED_TURN = {
+  id: "refused-1",
+  botId: BOT_ID,
+  threadId: THREAD,
+  afterMessageId: "tidied",
+  afterMessageIds: ["tidied"],
+  message: { id: "room-ask", text: REFUSED_WORDS },
+  initiator: "person",
+  code: "AI_CONNECTION_STOPPED",
+  detail: REFUSED_DETAIL,
+  model: null,
+  createdAt: "2026-12-02T05:20:00.000Z",
+};
+
+/** What the runtime keeps of the thread, every run asked for here, and the person's inbox. */
+type Scene = {
+  runs: unknown[];
+  recorded: unknown[];
+  stored: unknown[];
+  inbox?: typeof inbox;
+  /** A message refused because the AI connection stopped, as the server keeps it. */
+  refusedTurns?: unknown[];
+};
 let scene: Scene = { runs: [], recorded: [], stored: [] };
 
 const json = (body: unknown, status = 200) =>
@@ -167,7 +287,7 @@ function run(input: {
 /** What the server answers at the API's and the runtime's addresses. */
 async function answer(request: Request): Promise<Response | undefined> {
   const path = new URL(request.url).pathname;
-  const approvals = approvalInboxResponse(path, inbox);
+  const approvals = approvalInboxResponse(path, scene.inbox ?? inbox);
   if (approvals) return approvals;
   if (path === "/api/copilotkit/info")
     return json({
@@ -214,18 +334,12 @@ async function answer(request: Request): Promise<Response | undefined> {
   if (/\/conversations\/[^/]+\/voice-sessions$/.test(path))
     return json({ sessions: [], nextCursor: null });
   if (/\/conversations\/[^/]+\/refused-turns$/.test(path))
-    return json({ refusedTurns: [], nextCursor: null });
-  if (path === `${ORGANIZATION}/conversations/${CONVERSATION}/join-tokens`)
-    return json(
-      {
-        joinToken: "jt",
-        expiresAt: "2026-12-02T06:20:30.000Z",
-        threadId: THREAD,
-        runId: null,
-        realtime: { clientUrl: "ws://127.0.0.1/client", topic: "thread" },
-      },
-      201,
-    );
+    return json({ refusedTurns: scene.refusedTurns ?? [], nextCursor: null });
+  if (
+    request.method === "GET" &&
+    path === `${ORGANIZATION}/conversations/${CONVERSATION}/run-status`
+  )
+    return json({ runId: null });
   if (/\/threads\/[^/]+\/messages$/.test(path))
     return json({ messages: scene.stored });
   return undefined;
@@ -437,4 +551,102 @@ describe.skipIf(!asked)("a turn the server gave up carrying on", () => {
             await page.close();
           }
         }, 60_000);
+});
+
+describe.skipIf(!asked)("a step allowed after the conversation went on", () => {
+  for (const engine of engines)
+    for (const theme of ["light", "dark"] as const)
+      for (const state of ["waiting", "stopped"] as const)
+        test(`reads as ${state === "waiting" ? "going on" : "done"}, never as not run, in ${engine}, ${theme}`, async () => {
+          scene = {
+            runs: [],
+            recorded: [...WENT_ON_RUN],
+            stored: [...WENT_ON_STORED],
+            inbox: formInbox(state === "stopped"),
+          };
+          const browser = browsers.get(engine);
+          if (!browser) throw new Error(`no ${engine}`);
+          const page = await browser.newPage({
+            viewport: { width: 1280, height: 800 },
+            colorScheme: theme,
+            reducedMotion: "reduce",
+          });
+          page.on("pageerror", (error) => console.error(error));
+          try {
+            await page.goto(
+              `${origin}/channel/${CONVERSATION}?quietMs=400&theme=${theme}${state === "waiting" ? "&listed=approval:approval-form" : ""}`,
+            );
+            await page
+              .getByText("The agenda is tidy.")
+              .waitFor({ timeout: 15_000 });
+            await expectSettled(() =>
+              page
+                .locator(".tool-line-running")
+                .filter({ hasText: "Running a command" })
+                .count(),
+            ).toBe(state === "waiting" ? 1 : 0);
+            await expectSettled(() =>
+              page.getByText("Didn't run a command").count(),
+            ).toBe(0);
+            await expectSettled(() =>
+              page.getByText(STOPPED_AFTER).count(),
+            ).toBe(state === "stopped" ? 1 : 0);
+            // Going on, there is a Stop to press; over, there isn't.
+            await expectSettled(() =>
+              page.getByRole("button", { name: "Stop the Bot" }).count(),
+            ).toBe(state === "waiting" ? 1 : 0);
+            await shoot(
+              page,
+              `approval-left-carry-on-went-on-${state}-${engine}-${theme}`,
+            );
+          } finally {
+            await page.close();
+          }
+        }, 60_000);
+
+  for (const engine of engines)
+    for (const width of [1280, 390])
+      test(`still reads as going on above a message refused after it, in ${engine}, ${width}px`, async () => {
+        scene = {
+          runs: [],
+          recorded: [...WENT_ON_RUN],
+          stored: [...WENT_ON_STORED],
+          inbox: formInbox(false),
+          refusedTurns: [REFUSED_TURN],
+        };
+        const browser = browsers.get(engine);
+        if (!browser) throw new Error(`no ${engine}`);
+        const page = await browser.newPage({
+          viewport: { width, height: 800 },
+          reducedMotion: "reduce",
+        });
+        page.on("pageerror", (error) => console.error(error));
+        try {
+          await page.goto(
+            `${origin}/channel/${CONVERSATION}?quietMs=400&theme=light&listed=approval:approval-form`,
+          );
+          await page.getByText(REFUSED_WORDS).waitFor({ timeout: 15_000 });
+          await expectSettled(() =>
+            page
+              .locator(".tool-line-running")
+              .filter({ hasText: "Running a command" })
+              .count(),
+          ).toBe(1);
+          await expectSettled(() =>
+            page.getByText("Didn't run a command").count(),
+          ).toBe(0);
+          await expectSettled(() =>
+            page.getByText(REFUSED_DETAIL).count(),
+          ).toBe(1);
+          await expectSettled(() =>
+            page.getByRole("button", { name: "Stop the Bot" }).count(),
+          ).toBe(1);
+          await shoot(
+            page,
+            `approval-left-carry-on-beside-refused-${engine}-${width}`,
+          );
+        } finally {
+          await page.close();
+        }
+      }, 60_000);
 });

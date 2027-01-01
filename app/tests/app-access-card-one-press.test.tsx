@@ -18,6 +18,7 @@ import {
   createRouter,
   Outlet,
   RouterProvider,
+  useRouterState,
 } from "@tanstack/react-router";
 import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
 import { AppAccessCard } from "@/components/channels/app-access-card";
@@ -325,12 +326,12 @@ function drawFirefliesCard(serverId = FIREFLIES, title = "Fireflies") {
   const appPage = createRoute({
     getParentRoute: () => root,
     path: "/connections/$key",
-    validateSearch: (search: Record<string, unknown>) => ({
-      connect: search.connect === true || search.connect === "true",
-    }),
     component: function AppPage() {
       const { key } = appPage.useParams();
-      const { connect } = appPage.useSearch();
+      // The card's press, carried to the page in router state (lib/connections/connect-press.ts).
+      const connect = useRouterState({
+        select: (state) => state.location.state.connectPressed === true,
+      });
       return (
         <p>{`${key}'s page${connect ? ", with the key form open" : ""}`}</p>
       );

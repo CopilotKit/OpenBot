@@ -4,6 +4,6 @@
 import type { Problem } from "./problem";
 
 /**
- * The file is not a type OpenBot can read.
+ * The file is of a kind this operation refuses: for an attachment, a picture OpenBot can't show (AVIF, BMP, HEIC, HEIF, ICO, JPEG 2000, SVG or TIFF), a file named as a picture OpenBot shows (PNG, JPEG, GIF or WebP) or as a PDF that isn't one, or a file named .docx, .xlsx or .pptx that OpenBot can't open as one (not one at all, an older Office file, one with a password or macros, a template or a slide show); for a transcription, a recording that isn't WebM, MP4 or WAV audio.
  */
 export type UnsupportedFileResponse = Problem;

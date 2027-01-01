@@ -8,7 +8,7 @@ import {
 
 /**
  * How the last run of a conversation opened without hearing its end is said (`lastRunFailure`),
- * from what the server answers on the join token. The browser journey is
+ * from what the server answers in the conversation's run status. The browser journey is
  * stopped-turn-return-browser.test.tsx; these are the rules it rests on, one answer each.
  */
 

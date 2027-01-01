@@ -8,8 +8,10 @@ import {
   useRouter,
 } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
-import AgentOrb from "@/components/agents/orb/agent-orb";
-import type { AIState } from "@/components/agents/orb/ai-core";
+import {
+  OpenBotOrb,
+  type OpenBotOrbState,
+} from "@/components/agents/openbot-orb";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
 import {
   type ChannelWork,
@@ -70,7 +72,7 @@ export function doingLine(busy: boolean, work: ChannelWork[]): string | null {
 
 /**
  * OpenDuet's header on a tab: the menu in a disc on the left, an orb in the centre, the person's
- * initial in a disc on the right (their settings). The orb is OpenBot's own (`AgentOrb`, as sign-in
+ * initial in a disc on the right (their settings). The orb is OpenBot's own (`OpenBotOrb`, as sign-in
  * and onboarding draw it), so the frame carries the deployment's identity, not OpenDuet's. It is the
  * way to talk: pressed, it
  * starts the composer's own dictation, or, on a screen with no composer, opens Chat and starts it
@@ -107,7 +109,7 @@ export function TabHeader({
 
   // Working is the composer's own Stop control or the roster's word for a run nobody here started.
   const working = presence.working || conversation.busy;
-  const state: AIState = presence.recording
+  const state: OpenBotOrbState = presence.recording
     ? "listening"
     : working
       ? "thinking"
@@ -171,7 +173,7 @@ export function TabHeader({
           title={label}
           type="button"
         >
-          <AgentOrb size={`${ORB - 6}px`} state={state} />
+          <OpenBotOrb size={`${ORB - 6}px`} state={state} />
         </button>
         <DoingPill line={doingLine(working, conversation.work)} />
       </div>

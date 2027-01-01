@@ -45,7 +45,6 @@ const APP = join(import.meta.dir, "..");
 const ORGANIZATION = "/api/v2/organizations/default";
 const BOT_ID = "general-assistant";
 const CONVERSATION = "launch-conversation";
-const THREAD = "launch-thread";
 const BOT_PATH = `${ORGANIZATION}/bots/${BOT_ID}`;
 
 const ASKED = "Audit last month's pull requests for missing tests.";
@@ -185,17 +184,11 @@ async function answer(request: Request): Promise<Response | undefined> {
     return json({ sessions: [], nextCursor: null });
   if (/\/conversations\/[^/]+\/refused-turns$/.test(path))
     return json({ refusedTurns: [], nextCursor: null });
-  if (path === `${ORGANIZATION}/conversations/${CONVERSATION}/join-tokens`)
-    return json(
-      {
-        joinToken: "jt",
-        expiresAt: "2026-12-14T23:20:30.000Z",
-        threadId: THREAD,
-        runId: null,
-        realtime: { clientUrl: "ws://127.0.0.1/client", topic: "thread" },
-      },
-      201,
-    );
+  if (
+    request.method === "GET" &&
+    path === `${ORGANIZATION}/conversations/${CONVERSATION}/run-status`
+  )
+    return json({ runId: null });
   const ran = path.match(
     new RegExp(`^${ORGANIZATION}/conversations/${CONVERSATION}/runs/([^/]+)$`),
   );

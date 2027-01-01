@@ -420,17 +420,11 @@ async function answer(
     return json({ sessions: [], nextCursor: null });
   if (/\/conversations\/[^/]+\/refused-turns$/.test(path))
     return json({ refusedTurns: [], nextCursor: null });
-  if (path === `${ORGANIZATION}/conversations/${CONVERSATION}/join-tokens`)
-    return json(
-      {
-        joinToken: "jt",
-        expiresAt: new Date(Date.now() + 30_000).toISOString(),
-        threadId: THREAD,
-        runId: scene.going,
-        realtime: { clientUrl: "ws://127.0.0.1/client", topic: "thread" },
-      },
-      201,
-    );
+  if (
+    request.method === "GET" &&
+    path === `${ORGANIZATION}/conversations/${CONVERSATION}/run-status`
+  )
+    return json({ runId: scene.going });
   const ran = path.match(
     new RegExp(`^${ORGANIZATION}/conversations/[^/]+/runs/([^/]+)$`),
   );

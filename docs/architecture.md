@@ -269,7 +269,8 @@ which belongs to the conversation in Intelligence rather than to a person; the p
 turn stays its actor. A run there reaches nothing that belongs to one person (their connected
 accounts, memory, saved logins, their own conversations), so every member reads every reply as it
 is written. Only the Bots a message names with `@` answer, side by side, one turn per Bot at a time;
-a message naming no Bot is for the people and no Bot answers it, as in Slack and Microsoft Teams. Only
+a message naming no Bot is for the people and no Bot answers it, as in Slack and Microsoft Teams,
+unless its sender is the only person in it with one Bot, which then answers, as in a direct message. Only
 the person who asked a turn can stop it, answer its question or decide its approval
 (`CONVERSATION_ONLY_ASKER`); a wait says whom it is waiting on (`askedFor`). Shared conversations are
 offered per person (`getDeployment.sharedConversations`), an admin can turn them off for the
@@ -321,7 +322,7 @@ Components are frontend tools a Bot can call instead of answering only in prose.
 Sources:
 
 - compiled React components in `app/src/components/gallery/`;
-- sandboxed components authored and published from `/admin/playground`.
+- sandboxed components authored and published from `/admin/components/new`.
 
 Governance:
 

@@ -23,6 +23,8 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
+import { useReadOnly } from "@/lib/licence/read-only";
+import { NOT_WHILE_READ_ONLY } from "@/lib/licence/read-only-words";
 import { failureSaid } from "@/lib/load-failure";
 import { updateMorningBriefMutationOptions } from "@/lib/tasks-list/mutations";
 import { morningBriefSettingsQueryOptions } from "@/lib/tasks-list/queries";
@@ -82,6 +84,7 @@ export function MorningBriefRow({
   device?: string | undefined;
 }) {
   const id = useId();
+  const readOnly = useReadOnly();
   const settings = useQuery(morningBriefSettingsQueryOptions());
   const update = useMutation(updateMorningBriefMutationOptions(queryClient));
   const saved = settings.data;
@@ -117,7 +120,13 @@ export function MorningBriefRow({
             {shown.enabled
               ? `At ${clockOf(shown.time)} ${zoneName(shown.timeZone)}, ${daysWords(
                   shown.weekdays as IsoWeekday[],
-                )}.${saved.nextAt ? ` Next: ${nextBrief(saved.nextAt, saved.timeZone, device)}.` : ""}`
+                )}.${
+                  readOnly
+                    ? ` ${NOT_WHILE_READ_ONLY}.`
+                    : saved.nextAt
+                      ? ` Next: ${nextBrief(saved.nextAt, saved.timeZone, device)}.`
+                      : ""
+                }`
               : "Off. Your Chief of Staff doesn't brief you in the morning."}
           </ItemDescription>
         </ItemContent>

@@ -51,6 +51,8 @@ import {
 } from "@/lib/bot-proactivity/looking";
 import { conversationLabel } from "@/lib/channels/label";
 import { channelListQueryOptions } from "@/lib/channels/queries";
+import { useReadOnly } from "@/lib/licence/read-only";
+import { OFF_WHILE_READ_ONLY } from "@/lib/licence/read-only-words";
 import { failureSaid } from "@/lib/load-failure";
 import {
   createProactiveSettingMutationOptions,
@@ -158,10 +160,11 @@ export function SuggestionsInbox({
 
 /**
  * Why no Bot checks in for this person whatever its own setting says, or null when they do: an
- * admin turned check-ins off for them, or they turned them off for all their Bots.
+ * admin turned check-ins off for them, they turned them off for all their Bots, or OpenBot is
+ * read-only for want of a payment.
  */
 export function useCheckInsBlocked(): string | null {
-  return blockedLabel(useProactivityOff());
+  return blockedLabel(useProactivityOff(), useReadOnly());
 }
 
 export type { ProactivityOff };
@@ -178,9 +181,16 @@ export function useProactivityOff(): ProactivityOff {
   return null;
 }
 
-/** What a proactive check's row says in place of when it runs next, while proactivity is off. */
-export function blockedLabel(off: ProactivityOff): string | null {
-  return off ? OFF_FOR_ALL_LABEL[off] : null;
+/**
+ * What a proactive check's row says in place of when it runs next, while proactivity is off, or while
+ * OpenBot is read-only.
+ */
+export function blockedLabel(
+  off: ProactivityOff,
+  readOnly = false,
+): string | null {
+  if (off) return OFF_FOR_ALL_LABEL[off];
+  return readOnly ? OFF_WHILE_READ_ONLY : null;
 }
 
 /**
@@ -478,6 +488,9 @@ export function checkInStatus(
   blocked: string | null,
 ) {
   if (!setting.enabled) return "Off";
+  // A look already under way when OpenBot became read-only goes on to its end, and says so.
+  if (blocked === OFF_WHILE_READ_ONLY && setting.lastStatus === "running")
+    return "Checking now";
   if (blocked) return blocked;
   // Paused at its limit, it waits on the person's answer on the Tasks list: not a check under way.
   if (lookWaitsOnYou(setting.lastRun)) return "Waiting for you";

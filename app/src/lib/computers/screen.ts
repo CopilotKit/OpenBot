@@ -105,12 +105,13 @@ export async function readScreenshot(
 }
 
 /**
- * Say the Bot's screen was opened, which starts a computer that is off.
+ * Start the Bot's computer, which a person pressed for: Turn on on one that is off, Try again on one
+ * that can't be reached or can't start.
  *
- * The reads above never start one: a conversation makes them too, and a computer that started for
- * every look would never stay off. Opening the screen is a person asking to see the computer, so
- * that is said on its own. The server answers at once with the computer's state (`starting` for one
- * it has just started) and does not wait for it to come up.
+ * The reads above never start one, and nor does opening a screen: a conversation makes them too, and a
+ * computer that started for every look would never stay off. Only a press calls this. The server
+ * answers at once with the computer's state (`starting` for one it has just started) and does not
+ * wait for it to come up.
  *
  * Fails closed: no state when the server could not be asked or has no such route, and the screen then
  * says the computer is off, which it is. A refusal asking again can't change (`settledRefusal`: the

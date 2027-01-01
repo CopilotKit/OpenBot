@@ -23,10 +23,13 @@ setCurrentOrganization("default");
 queryClient.setDefaultOptions({
   queries: { retry: false, staleTime: Number.POSITIVE_INFINITY },
 });
-// Nothing is published, so who can use each Bot is its visibility (`useBotSharing`).
+// Nothing is published and the server says nothing of Bot Admin, as an older one doesn't, so who can
+// use each Bot is its visibility (`useBotSharing`).
 window.fetch = (async (input: RequestInfo | URL, init?: RequestInit) =>
   answerTeamBots(input, init, []) ??
-  new Response("{}", { status: 404 })) as unknown as typeof fetch;
+  (String(input).split("?")[0]?.endsWith("/deployment")
+    ? Response.json({ edition: "team", api: ["v2"] })
+    : new Response("{}", { status: 404 }))) as unknown as typeof fetch;
 
 /** A read's output as the server hands it to the model: its line, then the envelope. */
 function answered(output: unknown): string {

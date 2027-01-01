@@ -1,3 +1,4 @@
+import { WorkButton } from "@/components/licence/work-button";
 import {
   IconLoader2,
   IconMessageCircle,
@@ -276,7 +277,7 @@ export function VoiceCallWidget({
               <p className="text-destructive" role="alert">
                 {failureSaid(state.error)}
               </p>
-              <Button
+              <WorkButton
                 variant="ghost"
                 size="sm"
                 className="mt-2"
@@ -287,7 +288,7 @@ export function VoiceCallWidget({
                 }}
               >
                 Try again
-              </Button>
+              </WorkButton>
             </div>
           )}
         </>

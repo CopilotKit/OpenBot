@@ -1,3 +1,4 @@
+import { WorkRow } from "@/components/licence/work-button";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Link, type LinkProps, useNavigate } from "@tanstack/react-router";
 import { useId, useState } from "react";
@@ -43,6 +44,8 @@ import { Separator } from "@/components/ui/separator";
 import { Switch } from "@/components/ui/switch";
 import { agentListQueryOptions, agentQueryOptions } from "@/lib/agents/queries";
 import { stoppedLabel } from "@/lib/bot-proactivity/looking";
+import { stopIfReadOnly, useReadOnly } from "@/lib/licence/read-only";
+import { OFF_WHILE_READ_ONLY } from "@/lib/licence/read-only-words";
 import { failureSaid } from "@/lib/load-failure";
 import { stopIfNeedsCard } from "@/lib/plan/queries";
 import {
@@ -169,9 +172,10 @@ export function CheckInPage({
     changeProactiveSettingMutationOptions(queryClient),
   );
   const [confirming, setConfirming] = useState(false);
-  // It doesn't look while its Bot doesn't: off for all, or paused (`useBotLooking`).
+  // It doesn't look while its Bot doesn't: off for all, paused, or read-only (`useBotLooking`).
   const looking = useBotLooking(setting.botId);
-  const blocked = looking ? stoppedLabel(looking) : blockedLabel(off);
+  const readOnly = useReadOnly();
+  const blocked = looking ? stoppedLabel(looking) : blockedLabel(off, readOnly);
   /*
    * The admin's choice is theirs: the switch shows off and can't be pressed, as the person's own
    * switch in Notifications does, and the person's choice is kept for when it is back on.
@@ -185,6 +189,7 @@ export function CheckInPage({
   const queuedAt =
     change.isSuccess && change.data?.queued ? change.submittedAt : null;
   const onItsWay =
+    !readOnly &&
     queuedAt !== null &&
     !(setting.lastRun && Date.parse(setting.lastRun.startedAt) >= queuedAt);
   const removing =
@@ -247,7 +252,9 @@ export function CheckInPage({
                     ? "It looks again once your admin turns proactivity back on."
                     : off === "self"
                       ? "It looks again once you turn proactivity back on in your Chief of Staff's settings."
-                      : "It looks on its own, and tells you when something needs you."}
+                      : readOnly
+                        ? "On, but it doesn't look while OpenBot is read-only."
+                        : "It looks on its own, and tells you when something needs you."}
               </ItemDescription>
             </ItemContent>
             <ItemActions>
@@ -257,6 +264,8 @@ export function CheckInPage({
                 checked={setting.enabled && !locked}
                 disabled={change.isPending || locked}
                 onCheckedChange={(next) => {
+                  // Turning it off is always open; on, it would start work that can't run.
+                  if (next && stopIfReadOnly()) return;
                   if (next !== setting.enabled)
                     change.mutate({ setting, change: { kind: "toggle" } });
                 }}
@@ -266,8 +275,13 @@ export function CheckInPage({
           <Separator />
           <Item
             render={
-              <button
-                disabled={!setting.enabled || !!blocked || change.isPending}
+              <WorkRow
+                disabled={
+                  !setting.enabled ||
+                  // Read-only is no reason of the check's own: the row looks off, and a press says why.
+                  (!!blocked && blocked !== OFF_WHILE_READ_ONLY) ||
+                  change.isPending
+                }
                 onClick={() => {
                   // Bots can't run until a card is added: the dialog says why, in place of a run.
                   if (stopIfNeedsCard()) return;

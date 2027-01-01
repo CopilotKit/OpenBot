@@ -47,7 +47,6 @@ const RELEASE_GATES = [
   ".github/workflows/desktop-macos-signing.yml checks",
   ".github/workflows/desktop-signing.yml checks",
   ".github/actions/date-bomb/action.yml",
-  ".github/workflows/date-bomb.yml browser",
 ];
 /** Where a job gets its list of the tests set aside: the action, a read, or the list written. */
 const GETS_LIST = (step: Step) =>

@@ -2,6 +2,7 @@ import { knowShortenedToolNames } from "@openbot/shared/tool-name";
 import { type QueryClient, queryOptions } from "@tanstack/react-query";
 import { getShortenedToolNames } from "@/lib/api/generated/apps/apps";
 import { organizationId } from "@/lib/api/request";
+import { KEPT_WHILE_OPEN } from "@/lib/route-data";
 
 /**
  * What shortened tool names stand for, so a step is drawn by the action's own name.
@@ -19,6 +20,8 @@ export const shortenedToolNamesQueryOptions = () =>
     queryKey: ["plugins", "tool-names"] as const,
     // An app added later brings its own long names; a minute is soon enough to learn them.
     staleTime: 60_000,
+    // The gate waits on it at every move: kept, it is learned again behind the move (route-data.ts).
+    gcTime: KEPT_WHILE_OPEN,
     queryFn: async ({ signal }): Promise<Record<string, string>> => {
       try {
         const body = await getShortenedToolNames(organizationId(), { signal });

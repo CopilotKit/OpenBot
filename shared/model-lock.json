@@ -1,5 +1,5 @@
 {
-  "checkedAt": "2026-12-21",
+  "checkedAt": "2026-12-29",
   "engines": {
     "agent-adk": {
       "clients": {
@@ -529,10 +529,7 @@
         },
         "chatgpt": {
           "verified": [
-            "gpt-5.5",
             "gpt-5.6-luna",
-            "gpt-5.6-sol",
-            "gpt-5.6-terra",
             "gpt-6-astra",
             "gpt-6-luna",
             "gpt-6-sol",
@@ -542,7 +539,11 @@
             "gpt-6.2-sol",
             "gpt-6.3-astra"
           ],
-          "refused": {}
+          "refused": {
+            "gpt-5.5": "This model left ChatGPT plans on 2026-10-14, by OpenAI's published word; replacement: `gpt-6.2-sol`",
+            "gpt-5.6-sol": "This model left ChatGPT plans on 2026-12-02, by OpenAI's published word; replacement: `gpt-6.2-sol`",
+            "gpt-5.6-terra": "This model left ChatGPT plans on 2026-12-02, by OpenAI's published word; replacement: `gpt-6.1-terra`"
+          }
         },
         "google": {
           "verified": [
@@ -621,9 +622,9 @@
     },
     "agent-langgraph-ts": {
       "clients": {
-        "@ag-ui/client": "1.0.5",
-        "@ag-ui/core": "1.0.5",
-        "@ag-ui/encoder": "1.0.5",
+        "@ag-ui/client": "1.0.8",
+        "@ag-ui/core": "1.0.8",
+        "@ag-ui/encoder": "1.0.8",
         "@langchain/anthropic": "1.6.5",
         "@langchain/core": "1.4.1",
         "@langchain/google": "0.2.15",

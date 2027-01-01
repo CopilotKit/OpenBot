@@ -1,3 +1,4 @@
+import { useReadOnly } from "@/lib/licence/read-only";
 import { CopilotChatSuggestionView } from "@copilotkit/react-core/v2";
 import { isStarterTourAgent } from "@openbot/shared/starter-tour";
 import { useQuery } from "@tanstack/react-query";
@@ -22,7 +23,9 @@ type Props = {
 
 /** Independent of the Bot's name, harness attribution and conversation introduction. */
 export function StarterSuggestions(props: Props) {
-  if (!isStarterTourAgent(props.bot?.packageBotId)) return null;
+  // Each one is a message sent at a press, and the box under it says why none can be.
+  const off = useReadOnly();
+  if (off || !isStarterTourAgent(props.bot?.packageBotId)) return null;
   return <EligibleStarterSuggestions {...props} />;
 }
 

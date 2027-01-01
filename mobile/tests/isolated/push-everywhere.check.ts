@@ -184,6 +184,8 @@ mock.module("../../src/auth", () => ({
     forget: async () => {},
   },
 }));
+// The OpenBot the app was built for (src/chosen-server.ts): nobody chose another.
+mock.module("../../src/chosen-server", () => ({ chosenUrl: null }));
 mock.module("expo-crypto", () => ({ randomUUID: () => "phone_new" }));
 mock.module("expo-constants", () => ({
   default: {

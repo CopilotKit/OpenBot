@@ -306,7 +306,7 @@ test("a member is told an admin will set up billing", async () => {
   );
 });
 
-test("nothing where no plan is required, on the plan, for an employee, or from a server with no count", async () => {
+test("nothing where no plan is required, on the plan, or from a server with no count", async () => {
   const nowhere: [string, OrganizationPlan][] = [
     // Every self-hosted OpenBot, OpenBot Desktop's own, and the personal edition.
     [
@@ -329,7 +329,6 @@ test("nothing where no plan is required, on the plan, for an employee, or from a
         addCardUrl: null,
       },
     ],
-    ["a CopilotKit employee", { ...free(460), copilotKitEmployee: true }],
     [
       "a server from before the count",
       {
@@ -439,6 +438,29 @@ test("Settings shows the count the server bills by, and a Pricing row that opens
     "See what OpenBot costs once your free Bot runs are used.",
   );
   cleanup();
+
+  // One that pays with a saved card, or whose payment failed, has no free runs left to speak of. One that
+  // buys its seats first reads what it always has.
+  for (const [status, byCard] of [
+    ["active", true],
+    ["past_due", true],
+    ["active", false],
+  ] as const) {
+    plan = {
+      required: true,
+      status,
+      trialEndsAt: null,
+      renewsAt: null,
+      addCardUrl: null,
+      ...(byCard ? { cardOnFile: true } : {}),
+    };
+    await queryClient.invalidateQueries({ queryKey: planKeys.all });
+    const paying = open(<OrganizationSettingsPage />);
+    await readAnswered();
+    const row = await paying.findByRole("link", { name: /Pricing/ });
+    expect(row.textContent?.includes("free Bot runs")).toBe(!byCard);
+    cleanup();
+  }
 
   // No plan required: no Plan row and no Pricing row.
   plan = {

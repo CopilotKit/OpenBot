@@ -1,10 +1,25 @@
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { lazy, Suspense, useRef, useState } from "react";
+import { Button } from "@/components/ui/button";
 import { statusFill } from "@/components/ui/status-tint";
+import type { ClientError } from "@/lib/client";
 import { COMPUTER_REFUSED_LINE } from "@/lib/computers/access";
+import {
+  computerKeys,
+  computerStatusQueryOptions,
+} from "@/lib/computers/queries";
+import { startComputer } from "@/lib/computers/screen";
 import { useComputerControl } from "@/lib/computers/use-control";
+import { hinted, hintedInterval } from "@/lib/live/hinted";
+import { loadFailure } from "@/lib/load-failure";
+import { ComputerBlocked } from "./computer-blocked";
 import { ComputerControlButton } from "./computer-controls";
+import { ComputerOff, ComputerTrouble } from "./computer-starting";
 import type { LiveTerminalHandle } from "./live-terminal";
 import { TERMINAL_BACKGROUND } from "./terminal-theme";
+
+/** How often a computer that isn't up is asked where it is, as the screen asks (computer-view.tsx). */
+const STATUS_POLL_MS = 2_000;
 
 /**
  * xterm and its stylesheet load with the first terminal shown, not with every conversation: the
@@ -24,7 +39,15 @@ const LiveTerminal = lazy(() =>
  * wheel. Taking it here takes the whole computer, as it does from the screen, and the Bot waits until
  * it is handed back. The terminal inside is always a dark terminal, in either of the app's themes.
  */
-export function ComputerTerminal({ computerId }: { computerId: string }) {
+export function ComputerTerminal({
+  computerId,
+  name,
+}: {
+  computerId: string;
+  /** The Bot's name, which says whose computer is off, as the screen says it. */
+  name?: string;
+}) {
+  const owner = name ? `${name}'s` : "the Bot's";
   const {
     control,
     someoneElse,
@@ -47,6 +70,59 @@ export function ComputerTerminal({ computerId }: { computerId: string }) {
    */
   const refused = socketRefused || controlRefused;
 
+  /*
+   * OPENING THE TAB NEVER STARTS THE COMPUTER; TURN ON DOES. The terminal's socket finds the computer it opens on, and
+   * finding one that is off starts it, so opening this tab started a computer nobody had asked for. Where the computer
+   * is, is read first (the status route never starts one), and the terminal is opened only on a computer that is up or
+   * on its way; one that is off says so, with Turn on (`ComputerOff`), and one that can't start says why, with Try
+   * again where trying again may work. It is read again every couple of seconds only while it starts, which is
+   * something moving; off, up or unable to start, it is read again when the server says the Bot's computer changed
+   * (`hinted`), so the terminal opens when the Bot starts it, with no read on a timer while nothing moves.
+   */
+  const queryClient = useQueryClient();
+  const status = useQuery({
+    ...computerStatusQueryOptions(computerId),
+    ...hinted("computers"),
+    enabled: !refused,
+    refetchInterval: (query) => {
+      const state = query.state.data?.state;
+      return state === undefined ||
+        state === "ready" ||
+        state === "absent" ||
+        state === "failed"
+        ? hintedInterval("computers")
+        : STATUS_POLL_MS;
+    },
+    retry: false,
+  });
+  const computerState = status.data?.state;
+  const [turningOn, setTurningOn] = useState(false);
+  const [turnOnFailed, setTurnOnFailed] = useState(false);
+  /** Turn on was refused, by a limit or a hold: said as the screen says it, and not offered again. */
+  const [startBlocked, setStartBlocked] = useState<ClientError | null>(null);
+  const turnOn = () => {
+    setTurningOn(true);
+    setTurnOnFailed(false);
+    void startComputer(computerId).then(({ state, refused: blocked }) => {
+      setTurningOn(false);
+      if (state)
+        queryClient.setQueryData(computerKeys.status(computerId), {
+          botId: computerId,
+          state,
+        });
+      else if (blocked) setStartBlocked(blocked);
+      else setTurnOnFailed(true);
+    });
+  };
+  /**
+   * Anything but off or unable to start, a state a newer server sends included: the terminal is opened. Off, failed,
+   * not known yet, or not read: it is not, because opening it would start the computer.
+   */
+  const live =
+    computerState !== undefined &&
+    computerState !== "absent" &&
+    computerState !== "failed";
+
   return (
     <figure className="overflow-hidden rounded-2xl border dark:border-white/15">
       {refused ? (
@@ -56,6 +132,59 @@ export function ComputerTerminal({ computerId }: { computerId: string }) {
         >
           {COMPUTER_REFUSED_LINE}
         </div>
+      ) : !live ? (
+        <>
+          <div className="@container relative h-[clamp(16rem,55vh,30rem)] bg-muted">
+            {startBlocked ? (
+              <ComputerBlocked
+                className="absolute inset-0"
+                refusal={startBlocked}
+                title={`Can't start ${owner} computer`}
+              />
+            ) : computerState === "absent" ? (
+              <ComputerOff
+                className="absolute inset-0"
+                failed={turnOnFailed}
+                onTurnOn={turnOn}
+                owner={owner}
+                turningOn={turningOn}
+              />
+            ) : computerState === "failed" ? (
+              <ComputerTrouble
+                className="absolute inset-0"
+                onRetry={turnOn}
+                recoverable={status.data?.recoverable === true}
+                retrying={turningOn}
+                said={status.data?.reason ?? "It stopped each time it started."}
+                title={`Can't start ${owner} computer`}
+              />
+            ) : status.isError ? (
+              <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 p-4 text-center text-muted-foreground text-sm">
+                <span role="alert">
+                  {loadFailure(status.error, "Couldn't check the computer.")}
+                </span>
+                <Button
+                  onClick={() => void status.refetch()}
+                  size="sm"
+                  type="button"
+                  variant="outline"
+                >
+                  Try again
+                </Button>
+              </div>
+            ) : null}
+          </div>
+          <div className="flex flex-wrap items-center justify-between gap-2 border-t px-3 py-2">
+            <span className="text-muted-foreground text-xs">
+              {!control
+                ? "Checking who has control…"
+                : someoneElse
+                  ? "Someone else has control."
+                  : "The Bot has control."}
+            </span>
+            <ComputerControlButton computerId={computerId} />
+          </div>
+        </>
       ) : (
         <>
           <div

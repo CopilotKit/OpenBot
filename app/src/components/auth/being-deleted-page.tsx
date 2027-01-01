@@ -6,7 +6,7 @@ import {
   useState,
   useSyncExternalStore,
 } from "react";
-import AgentOrb from "@/components/agents/orb/agent-orb";
+import { OpenBotOrb } from "@/components/agents/openbot-orb";
 import { useSignOut } from "@/components/app-sidebar/use-sign-out";
 import { DeleteAccountDialog } from "@/components/settings/delete-account";
 import { Button } from "@/components/ui/button";
@@ -44,7 +44,7 @@ export function BeingDeletedPage() {
   return (
     <div className="flex min-h-dvh w-full flex-col items-center">
       <div className="my-auto flex w-full max-w-82 flex-col items-center p-4">
-        <AgentOrb size="56px" />
+        <OpenBotOrb size="56px" />
         <h1 className="mt-8 text-balance text-center font-medium text-2xl tracking-tight">
           Your account is being deleted.
         </h1>
@@ -93,7 +93,7 @@ export function AccountDeletedPage() {
   return (
     <div className="flex min-h-dvh w-full flex-col items-center">
       <div className="my-auto flex w-full max-w-82 flex-col items-center p-4">
-        <AgentOrb size="56px" />
+        <OpenBotOrb size="56px" />
         <h1 className="mt-8 text-balance text-center font-medium text-2xl tracking-tight">
           Your account is deleted.
         </h1>

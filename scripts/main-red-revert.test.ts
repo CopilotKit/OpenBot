@@ -3,6 +3,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import {
   type Commit,
+  comparedCommits,
   decide,
   findCulprit,
   type Job,
@@ -61,6 +62,10 @@ describe("decide, on CI's real runs on main", () => {
   });
 });
 
+/** The compare's one commit, landed on `parent`. */
+const onto = (parent: string): Commit[] =>
+  commits.map((commit) => ({ ...commit, parents: [{ sha: parent }] }));
+
 describe("findCulprit, on CI's real runs on main", () => {
   test("one commit between the last green run and the red one is the culprit", () => {
     expect(findCulprit(RED, runs, commits)).toEqual({
@@ -84,11 +89,41 @@ describe("findCulprit, on CI's real runs on main", () => {
           created_at: "2026-12-11T04:40:00Z",
         },
       ],
-      [parent, ...commits],
+      [parent, ...onto(parent.sha)],
     );
     expect(culprit.kind).toBe("suspects");
     if (culprit.kind === "suspects")
       expect(culprit.suspects).toEqual([parent.sha, RED.head_sha]);
+  });
+});
+
+describe("a pull request merged with its branch's own commits", () => {
+  // Merge commits only since 24 Dec 2026: GitHub's compare lists the branch's commits, oldest first,
+  // before the merge, and pages them. None of them has a run on main.
+  const green = byId(48713509434).head_sha;
+  const branch: Commit[] = Array.from({ length: 243 }, (_, n) => ({
+    sha: String(n + 1).padStart(40, "b"),
+    parents: [{ sha: n ? String(n).padStart(40, "b") : "a".repeat(40) }],
+  }));
+  const merge: Commit = {
+    sha: RED.head_sha,
+    parents: [{ sha: green }, { sha: branch.at(-1)?.sha ?? "" }],
+  };
+  const all = [...branch, merge];
+  const github = (path: string) => {
+    const query = new URL(path, "https://api.github.com").searchParams;
+    const from = (Number(query.get("page")) - 1) * 100;
+    return { ahead_by: all.length, commits: all.slice(from, from + 100) };
+  };
+
+  test("the merge is the culprit, read past the compare's first page", () => {
+    const compared = comparedCommits(github, "repos/o/r/compare/a...b");
+    expect(compared).toHaveLength(244);
+    expect(findCulprit(RED, runs, compared)).toMatchObject({
+      kind: "pinned",
+      sha: RED.head_sha,
+      green,
+    });
   });
 });
 
@@ -112,7 +147,7 @@ describe("a red batch names every commit in it", () => {
         stoodDown(first, 1, "2026-12-11T04:38:00Z"),
         stoodDown(second, 2, "2026-12-11T04:40:00Z"),
       ],
-      [first, second, ...commits],
+      [first, second, ...onto(second.sha)],
     );
     expect(culprit).toEqual({
       kind: "suspects",

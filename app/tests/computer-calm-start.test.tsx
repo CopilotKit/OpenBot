@@ -331,13 +331,25 @@ function serveComputerThatStartsWhenAsked() {
   return asked;
 }
 
-test("opening the screen beside a conversation starts a computer that is off, once", async () => {
+test("opening the screen beside a conversation leaves a computer that is off as it is, and Turn on starts it, once", async () => {
   const asked = serveComputerThatStartsWhenAsked();
 
   const view = renderWithQueries(
     <ComputerView active computerId="sales" intervalMs={10} name="Sales" />,
   );
 
+  // Opened, and many polls later: off, with the press that starts it, and nothing asked of the server.
+  const turnOn = await view.findByRole("button", { name: "Turn on" });
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 80));
+  });
+  expect(asked.times).toBe(0);
+  expect(view.getByRole("status").textContent).toBe(
+    "Sales's computer is off. It starts when the Bot next uses it.",
+  );
+  expect(view.queryByText(/^Starting/)).toBeNull();
+
+  fireEvent.click(turnOn);
   expect(await view.findByText("Starting Sales's computer")).toBeDefined();
   expect(view.getByText("The first start takes about a minute.")).toBeDefined();
   // Many more polls: it was asked for once, and is never called off while it comes up.
@@ -346,6 +358,7 @@ test("opening the screen beside a conversation starts a computer that is off, on
   });
   expect(asked.times).toBe(1);
   expect(view.queryByText(/is off/)).toBeNull();
+  expect(view.queryByRole("button", { name: "Turn on" })).toBeNull();
 });
 
 test("a card in a turn does not start a computer that is off: the Bot's action does", async () => {
@@ -368,7 +381,7 @@ test("a card in a turn does not start a computer that is off: the Bot's action d
   expect(asked.times).toBe(0);
 });
 
-test("a server with no way to start a computer leaves the screen as it was: off, never starting, no problem", async () => {
+test("a server with no way to start a computer leaves the screen as it was after Turn on: off, never starting, and says it couldn't", async () => {
   let asked = 0;
   const errors: unknown[] = [];
   const originalError = console.error;
@@ -397,6 +410,7 @@ test("a server with no way to start a computer leaves the screen as it was: off,
     );
     const off = "Sales's computer is off. It starts when the Bot next uses it.";
     await view.findByText(off);
+    fireEvent.click(view.getByRole("button", { name: "Turn on" }));
     // While the call is out, once it is refused, and for many polls after: off, and nothing else.
     for (let pass = 0; pass < 30; pass++) {
       await act(async () => {
@@ -406,6 +420,11 @@ test("a server with no way to start a computer leaves the screen as it was: off,
       expect(view.queryByText(/^Starting/)).toBeNull();
       expect(view.queryByText(/can't show the screen/i)).toBeNull();
     }
+    // The press is answered: it couldn't, and the button is there to press again.
+    expect(view.getByRole("alert").textContent).toBe(
+      "Couldn't turn it on. Try again.",
+    );
+    expect(view.getByRole("button", { name: "Turn on" })).toBeDefined();
     expect(asked).toBe(1);
     expect(errors).toEqual([]);
   } finally {
@@ -450,6 +469,7 @@ test("a computer the organization has no room for says why it stays off, calmly,
     <ComputerView active computerId="sales" intervalMs={10} name="Sales" />,
   );
 
+  fireEvent.click(await view.findByRole("button", { name: "Turn on" }));
   const sentence = await view.findByText(atLimit);
   const blocked = sentence.closest("[data-slot=computer-blocked]");
   expect(blocked?.textContent).toContain("Can't start Sales's computer");
@@ -550,6 +570,7 @@ test("beside a conversation, a computer at the limit shows the whole sentence an
     </QueryClientProvider>,
   );
 
+  fireEvent.click(await view.findByRole("button", { name: "Turn on" }));
   const link = await view.findByRole("link", { name: "Open Computers" });
   // The whole sentence, and no bar over it offering to take a computer that can't start.
   expect(view.getByText(atLimit)).toBeDefined();

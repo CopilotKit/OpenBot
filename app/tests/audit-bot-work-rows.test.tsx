@@ -20,7 +20,12 @@ import {
   REFUSED_EVENT_TYPES,
 } from "@/lib/audit/outcome";
 import { deploymentKeys } from "@/lib/deployment/queries";
-import { OTHER_BOT, WORK_BOT, WORK_ROWS } from "./bot-work-audit-rows";
+import {
+  OTHER_BOT,
+  SEND_REFUSED_REASON,
+  WORK_BOT,
+  WORK_ROWS,
+} from "./bot-work-audit-rows";
 import { seedAuditPage } from "./seed-audit-page";
 import { settleReactWork } from "./settle-react-work";
 
@@ -168,10 +173,7 @@ test("Activity draws a Bot's task actions, a file it couldn't send, a subtask, a
     {
       what: "Send a file",
       bot: "Notes",
-      decision: [
-        "Not sent",
-        "huge.csv is larger than the 1 MB limit for files sent in a conversation. Nothing was sent.",
-      ],
+      decision: ["Not sent", SEND_REFUSED_REASON],
     },
     {
       what: "Send a file",

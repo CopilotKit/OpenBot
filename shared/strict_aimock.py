@@ -5,7 +5,7 @@ what the real provider refuses: since 1.57.3, a sampling setting a Claude model 
 Anthropic's own 400 ("`temperature` is deprecated for this model."). A Bot that sends one fails its
 test the way it would fail in front of a person.
 
-aimock-pytest (0.7.35, which runs aimock 1.57.4) downloads and starts aimock's CLI but has no strict
+aimock-pytest (0.7.42, which runs aimock 1.62.0) downloads and starts aimock's CLI but has no strict
 switch, so the CLI is started through `strict-aimock-cli.mjs` beside this file, which adds
 `--strict` and hands over to the real one. Strict aimock won't start without fixtures, so they are
 given up front. Test-only: no Bot image copies this file.

@@ -3,6 +3,6 @@
  */
 
 /**
- * List only components of this kind: chart, card and so on, or playground for the ones an admin wrote in Playground.
+ * List only components of this kind: chart, card and so on, or playground for the ones an admin wrote.
  */
 export type ComponentKindParameter = string;

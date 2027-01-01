@@ -10,6 +10,8 @@ import {
   ItemTitle,
 } from "@/components/ui/item";
 import { Separator } from "@/components/ui/separator";
+import { useReadOnly } from "@/lib/licence/read-only";
+import { OFF_WHILE_READ_ONLY } from "@/lib/licence/read-only-words";
 import { relativeTime } from "@/lib/relative-time";
 import { CardRows, ChangeRows } from "./admin-card-parts";
 import { changeViewOf } from "./admin-tool-results";
@@ -77,10 +79,10 @@ const wakeUpsOf = (value: unknown): WakeUp[] =>
     : [];
 
 /** Where a wake-up stands, in the words its row on Proactivity uses. */
-function statusOf(wakeUp: WakeUp, removed: boolean): string {
+function statusOf(wakeUp: WakeUp, removed: boolean, readOnly: boolean): string {
   if (removed) return "Removed. It no longer wakes the Bot.";
   const status = [
-    wakeUp.enabled ? null : "Off",
+    wakeUp.enabled ? (readOnly ? OFF_WHILE_READ_ONLY : null) : "Off",
     wakeUp.waitingForSecret ? "Waiting for its signing secret" : null,
     wakeUp.lastWokeAt
       ? `Last woke it ${relativeTime(wakeUp.lastWokeAt)}`
@@ -104,6 +106,7 @@ export function WakeUpRow({
   was?: string | null;
   removed?: boolean;
 }) {
+  const readOnly = useReadOnly();
   return (
     <Item
       data-enabled={removed ? undefined : wakeUp.enabled}
@@ -124,7 +127,7 @@ export function WakeUpRow({
           </p>
         ) : null}
         <ItemDescription className="line-clamp-none">
-          {statusOf(wakeUp, removed)}
+          {statusOf(wakeUp, removed, readOnly)}
         </ItemDescription>
         {wakeUp.address && !removed ? (
           <p className="break-all text-muted-foreground text-xs">

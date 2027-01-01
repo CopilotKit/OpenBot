@@ -30,7 +30,16 @@
  *     countTokens per shipped Gemini ID, which is free and answers 404 "no longer available (to new
  *     users)" for a model Google's list still shows. The list alone is not enough for Google.
  *   - xAI, GET /v1/language-models, when XAI_API_KEY is set: absent = gone. No lifecycle field.
- *   - ChatGPT plan models are the Codex backend's, gated by model-compat's Codex catalogue check.
+ *   - A ChatGPT or Claude plan, and each gateway a connection can name: that route's own published
+ *     list (scripts/model-routes.ts). A model can leave one route and stay on another: OpenAI took
+ *     gpt-5.6-terra off ChatGPT plans in December 2026 and kept it on its API, and this check, which
+ *     then read only the API's lists, said nothing.
+ *
+ * WHAT A PLAN IS HANDED. A default written for OpenAI's API (the provider's, a tenant package's
+ * `default_model`) is also what a ChatGPT plan is given when nobody picked a model. So a model that
+ * left the plan names those places too. It fails the check while the lock still offers the model on
+ * a plan. Once the lock refuses it, a plan moves to a model of its own, and the places are listed
+ * without failing: the default is still right for a key.
  *
  * WHAT FAILS (exit 1): a shipped ID that is retired, closed to new users, or missing from its
  * provider's catalogue, anywhere; a default that has any deprecation or shutdown date; a provider
@@ -77,8 +86,13 @@
 
 import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { parse as parseYaml } from "yaml";
 import { ENDPOINT_PRESETS } from "../shared/ai-providers";
-import type { LockProvider, ModelLock } from "../shared/model-lock";
+import {
+  type LockProvider,
+  type ModelLock,
+  replacementOf,
+} from "../shared/model-lock";
 import { fetchWithRetry } from "./fetch-retry";
 import {
   cell,
@@ -89,6 +103,15 @@ import {
   scrubber,
 } from "./model-compat";
 import { inCi } from "./model-replay";
+import {
+  LISTED_ROUTES,
+  type ListedRoute,
+  ROUTE_SOURCES,
+  type Route,
+  type RouteAddresses,
+  readRoutes,
+  routeLabel,
+} from "./model-routes";
 
 const ROOT = join(import.meta.dir, "..");
 
@@ -113,19 +136,26 @@ export const SOURCES = {
 // ---------------------------------------------------------------------------------------------
 
 export type Shipped = {
-  provider: LockProvider;
+  provider: Route;
   id: string;
   /** Where it is shipped: a file and the place in it. */
   where: string[];
   /** A default a Bot or a connection runs when nobody picked a model. */
   isDefault: boolean;
+  /** For a ChatGPT plan: the defaults written for OpenAI's API that a plan is handed as well. */
+  handed?: string[];
 };
 
 /**
  * Defaults written into source files other than the provider spec, found by pattern. A test holds
  * each file to at least one match, so moving a default out of one fails the test, not the watch.
  */
-export const SOURCE_DEFAULTS: readonly { file: string; pattern: RegExp }[] = [
+export const SOURCE_DEFAULTS: readonly {
+  file: string;
+  pattern: RegExp;
+  /** The gateway that serves the names, when it isn't the provider itself. */
+  route?: ListedRoute;
+}[] = [
   // The model OpenBot Desktop gives Intelligence's learning for each key.
   {
     file: "desktop/src-tauri/src/learning_model.rs",
@@ -135,17 +165,22 @@ export const SOURCE_DEFAULTS: readonly { file: string; pattern: RegExp }[] = [
   {
     file: "app/src/lib/ai-connection/providers.ts",
     pattern: /SIGN_IN_MODELS[^{]*\{([^}]*)\}/g,
+    route: "cloudflare",
   },
   {
     file: "desktop/src/ProviderPicker.tsx",
     pattern: /signInModels[^{]*\{([^}]*)\}/g,
+    route: "cloudflare",
   },
 ];
 
 /** The example Bots' own defaults: `process.env.BOT_MODEL ?? "gpt-5.5"`, `os.environ.get("BOT_MODEL", "gpt-5.5")`. */
 const EXAMPLE_DEFAULT = /BOT_MODEL["']?\)?\s*(?:\?\?|,)\s*["']([^"']+)["']/g;
 
-const PROVIDER_OF_VENDOR: Record<string, ProviderId> = {
+/** The engine a Claude plan runs every Bot through (docs/releasing.md, "Model lock"). */
+const CLAUDE_PLAN_ENGINE = "agent-claude-sdk";
+
+const PROVIDER_OF_VENDOR: Partial<Record<string, ProviderId>> = {
   openai: "openai",
   anthropic: "anthropic",
   google: "google",
@@ -206,13 +241,17 @@ export function shippedModels(
   defaults: readonly DefaultModel[] = [],
 ): Shipped[] {
   const found = new Map<string, Shipped>();
+  const handed = new Map<string, string[]>();
   const add = (
-    provider: LockProvider,
+    provider: Route,
     id: string,
     where: string,
     isDefault: boolean,
+    plan = false,
   ) => {
     if (!id) return;
+    if (plan && provider === "openai")
+      handed.set(id, [...(handed.get(id) ?? []), where]);
     const key = `${provider}/${id}`;
     const row = found.get(key) ?? { provider, id, where: [], isDefault };
     if (!row.where.includes(where)) row.where.push(where);
@@ -220,12 +259,19 @@ export function shippedModels(
     found.set(key, row);
   };
 
+  // The engines that run a ChatGPT plan: the ones a lock checks on it.
+  const planEngines = new Set<string>();
   for (const path of [join(root, "shared/model-lock.json"), ...locks]) {
     const lock = JSON.parse(readFileSync(path, "utf8")) as ModelLock;
-    for (const [engine, entry] of Object.entries(lock.engines))
+    for (const [engine, entry] of Object.entries(lock.engines)) {
+      if (entry.providers.chatgpt) planEngines.add(engine);
       for (const [provider, pair] of Object.entries(entry.providers))
-        for (const id of pair?.verified ?? [])
+        for (const id of pair?.verified ?? []) {
           add(provider as LockProvider, id, `model lock: ${engine}`, false);
+          if (engine === CLAUDE_PLAN_ENGINE && provider === "anthropic")
+            add("claude-plan", id, `model lock: ${engine}`, false);
+        }
+    }
   }
 
   const spec = JSON.parse(
@@ -234,45 +280,65 @@ export function shippedModels(
     providers: Record<string, { default_model?: string }>;
     bots: Record<string, { provider: string; model: string }>;
   };
-  for (const [provider, row] of Object.entries(spec.providers))
-    add(
-      provider as LockProvider,
-      row.default_model ?? "",
-      `shared/model-providers.json: providers.${provider}`,
-      true,
-    );
+  for (const [provider, row] of Object.entries(spec.providers)) {
+    const where = `shared/model-providers.json: providers.${provider}`;
+    add(provider as LockProvider, row.default_model ?? "", where, true, true);
+    if (provider === "anthropic")
+      add("claude-plan", row.default_model ?? "", where, true);
+  }
   for (const [bot, row] of Object.entries(spec.bots))
     add(
       row.provider as LockProvider,
       row.model,
       `shared/model-providers.json: bots.${bot}`,
       true,
+      planEngines.has(bot),
     );
 
-  // A named address row whose address is a provider's own; a gateway's names are its own.
+  // A named address row: a provider's own address, or a gateway's, whose names are its own.
   for (const [name, preset] of Object.entries(ENDPOINT_PRESETS)) {
-    const own = PROVIDERS.find((row) => row.baseUrl === preset.baseUrl);
-    if (own && preset.model)
-      add(own.id, preset.model, `shared/ai-providers.ts: ${name}`, true);
+    const route =
+      PROVIDERS.find((row) => row.baseUrl === preset.baseUrl)?.id ??
+      LISTED_ROUTES.find((one) => one === name);
+    if (route && preset.model)
+      add(route, preset.model, `shared/ai-providers.ts: ${name}`, true);
   }
 
-  for (const { file, pattern } of SOURCE_DEFAULTS)
+  for (const { file, pattern, route } of SOURCE_DEFAULTS)
     for (const model of defaultsIn(
       readFileSync(join(root, file), "utf8"),
       pattern,
     )) {
       const known = providerOfModel(model);
-      if (known) add(known.provider, known.id, file, true);
+      if (!known) continue;
+      add(known.provider, known.id, file, true);
+      if (route) add(route, model, file, true);
     }
 
   for (const { model, where } of defaults) {
     const known = providerOfModel(model);
-    if (known) add(known.provider, known.id, where, true);
+    if (known) add(known.provider, known.id, where, true, true);
   }
 
   const examples = join(root, "examples");
   for (const example of readdirSync(examples, { withFileTypes: true })) {
     if (!example.isDirectory()) continue;
+    // A tenant package: the model its deployment's Bots start on.
+    const tenant = join(examples, example.name, "model.yaml");
+    if (existsSync(tenant)) {
+      const { model } = (parseYaml(readFileSync(tenant, "utf8")) ?? {}) as {
+        model?: { provider?: string; default_model?: string };
+      };
+      const provider = PROVIDER_OF_VENDOR[model?.provider ?? ""];
+      if (provider)
+        add(
+          provider,
+          model?.default_model ?? "",
+          `examples/${example.name}/model.yaml`,
+          true,
+          true,
+        );
+    }
     for (const file of sourceFiles(join(examples, example.name, "src")))
       for (const model of defaultsIn(
         readFileSync(file, "utf8"),
@@ -282,6 +348,19 @@ export function shippedModels(
         if (known)
           add(known.provider, known.id, file.slice(root.length + 1), true);
       }
+  }
+
+  // What a ChatGPT plan is handed. A model no lock offers there has no place of its own (`where`).
+  for (const [id, places] of planEngines.size ? handed : []) {
+    const key = `chatgpt/${id}`;
+    const row = found.get(key);
+    found.set(key, {
+      provider: "chatgpt",
+      id,
+      where: row?.where ?? [],
+      isDefault: !!row,
+      handed: places,
+    });
   }
 
   return [...found.values()].sort(
@@ -357,7 +436,7 @@ function isoDay(value: unknown): string | undefined {
     : undefined;
 }
 
-function past(day: string | undefined, now: number): boolean {
+export function past(day: string | undefined, now: number): boolean {
   return !!day && Date.parse(day) <= now;
 }
 
@@ -772,7 +851,7 @@ const MONTHS = [
 ];
 
 /** `YYYY-MM-DD` of "December 1, 2026" (Google's, Anthropic's) or "Dec 11, 2026" (OpenAI's). */
-function dayOf(text: string): string | undefined {
+export function dayOf(text: string): string | undefined {
   const match = /([A-Za-z]+)\.?\s+(\d{1,2}),\s*(\d{4})/.exec(text);
   const name = (match?.[1] ?? "").toLowerCase();
   const month =
@@ -888,6 +967,8 @@ export type Report = {
 
 /** Whether a row fails the check: see the header. */
 export function failing(row: Row): boolean {
+  // No lock offers it on the plan, so a plan never runs it: `handedOnly` lists the ones that left.
+  if (row.provider === "chatgpt" && !row.where.length) return false;
   if (
     row.status === "retired" ||
     row.status === "closed" ||
@@ -902,7 +983,21 @@ export function warning(row: Row): boolean {
   return (
     row.status === "deprecated" &&
     !row.isDefault &&
+    !handedOnly(row) &&
     !row.where.every((w) => w === LISTED)
+  );
+}
+
+/** The providers a model lock names; a gateway is never locked. */
+const isLocked = (route: Route): route is LockProvider =>
+  route === "chatgpt" || route in PROVIDER_OF_VENDOR;
+
+/** A model that left a ChatGPT plan, that no lock offers there, and that a default still hands one. */
+export function handedOnly(row: Row): boolean {
+  return (
+    !row.where.length &&
+    !!row.handed?.length &&
+    (row.status === "retired" || row.status === "deprecated")
   );
 }
 
@@ -913,6 +1008,16 @@ export function retiredModels(
   const retired: Partial<Record<LockProvider, Record<string, string>>> = {};
   for (const row of report.rows) {
     if (row.status !== "retired" && row.status !== "closed") continue;
+    if (row.provider === "chatgpt") {
+      // It left the plan, not the API: worded so nothing reads it as the ID's retirement.
+      const next = replacementOf(row.said);
+      retired.chatgpt = {
+        ...retired.chatgpt,
+        [row.id]: `This model left ChatGPT plans${row.date ? ` on ${row.date}` : ""}, by OpenAI's published word${next ? `; replacement: \`${next}\`` : ""}`,
+      };
+      continue;
+    }
+    if (!isLocked(row.provider)) continue;
     // Worded so model-compat's RETIRED rule reads it as a retirement, which keeps it refused.
     const said = `${row.status === "closed" ? "This model is no longer available to new users" : "This model has been retired"}, by its provider's catalogue${row.date ? ` (${row.date})` : ""}: ${row.said}`;
     retired[row.provider] = {
@@ -924,9 +1029,9 @@ export function retiredModels(
 }
 
 /** Where an ID is shipped, grouped by file: `model lock (13): agent-adk, agent-ag2, ...`. */
-function whereCell(where: readonly string[]): string {
+function places(row: Shipped): string {
   const groups = new Map<string, string[]>();
-  for (const place of where) {
+  for (const place of [...row.where, ...(row.handed ?? [])]) {
     if (place === LISTED) continue;
     const split = place.indexOf(": ");
     const file = split > 0 ? place.slice(0, split) : place;
@@ -938,7 +1043,7 @@ function whereCell(where: readonly string[]): string {
       ? `${file} (${inside.length}): ${inside.slice(0, 4).join(", ")}${inside.length > 4 ? ", ..." : ""}`
       : file,
   );
-  return cell(parts.join("; ") || LISTED);
+  return parts.join("; ") || LISTED;
 }
 
 export function renderReport(report: Report): string {
@@ -949,7 +1054,7 @@ export function renderReport(report: Report): string {
     "| --- | --- | --- | --- | --- | --- |",
     ...rows.map(
       (row) =>
-        `| \`${row.id}\` | ${row.provider} | ${whereCell(row.where)} | ${row.status} | ${row.date ?? ""} | ${cell(row.said)} |`,
+        `| \`${row.id}\` | ${routeLabel(row.provider)} | ${cell(places(row))} | ${row.status} | ${row.date ?? ""} | ${cell(row.said)} |`,
     ),
   ];
   const shipped = report.rows.filter(
@@ -973,9 +1078,19 @@ export function renderReport(report: Report): string {
   if (failed.length) lines.push(...table(failed), "");
   if (warned.length)
     lines.push(
-      "### Shutdown announced (offered until the date; the lock refuses it then)",
+      "### Announced (still offered; the lock refuses a model on the day it is retired)",
       "",
       ...table(warned),
+      "",
+    );
+  const handed = report.rows.filter(handedOnly);
+  if (handed.length)
+    lines.push(
+      "### Defaults a ChatGPT plan is handed and can't run",
+      "",
+      "Each is right for an API key. On a plan the lock refuses it, so a model of the plan's own answers instead.",
+      "",
+      ...table(handed),
       "",
     );
   if (report.notes.length)
@@ -998,9 +1113,14 @@ export function renderReport(report: Report): string {
 /** One line for #staging-alerts. */
 export function alertLine(report: Report): string {
   const failed = report.rows.filter(failing);
-  const ids = failed.map(
-    (row) => `${row.id} (${row.status}${row.date ? ` ${row.date}` : ""})`,
-  );
+  const ids = failed.map((row) => {
+    const when = `${row.status}${row.date ? ` ${row.date}` : ""}`;
+    // A provider's API is what a bare ID means; any other route is named, with what still names the
+    // model there.
+    if (isProvider(row.provider)) return `${row.id} (${when})`;
+    const next = replacementOf(row.said);
+    return `${row.id} on ${routeLabel(row.provider)} (${when}${next ? `, use ${next}` : ""}; named in ${places(row)})`;
+  });
   const shown =
     ids.slice(0, 8).join(", ") +
     (ids.length > 8 ? `, +${ids.length - 8} more` : "");
@@ -1242,6 +1362,15 @@ function keyedSource(
   };
 }
 
+const isProvider = (route: Route) => PROVIDERS.some((one) => one.id === route);
+
+/** Whether xAI's recorded list knows a name as another model's alias. */
+function xaiAlias(got: Got | undefined, id: string): boolean {
+  if (!got?.ok) return false;
+  const models = (got.body as { models?: XaiModel[] })?.models ?? [];
+  return models.some((model) => (model.aliases ?? []).includes(id));
+}
+
 export async function run(options: {
   source: CatalogueSource;
   listed?: boolean;
@@ -1256,6 +1385,8 @@ export async function run(options: {
     openai: string;
     google: string;
   };
+  /** The other routes' addresses: their own unless `pages` or this says otherwise. */
+  routes?: Partial<RouteAddresses>;
 }): Promise<Report> {
   const now = options.now ?? Date.now();
   const pages = options.pages ?? {
@@ -1263,6 +1394,7 @@ export async function run(options: {
     openai: SOURCES.openaiDeprecations,
     google: SOURCES.googleDeprecations,
   };
+  const routes = options.routes ?? (options.pages ? {} : ROUTE_SOURCES);
   const source = options.source;
   const shipped = shippedModels(ROOT, options.locks, options.defaults);
   const notes: string[] = uncheckedDefaults(options.defaults ?? []).map(
@@ -1271,7 +1403,7 @@ export async function run(options: {
   );
   const errors: string[] = [];
   const rows: Row[] = [];
-  const byProvider = (provider: LockProvider) =>
+  const byProvider = (provider: Route) =>
     shipped.filter((row) => row.provider === provider);
   const extra = (provider: LockProvider, ids: readonly string[]): Shipped[] =>
     options.listed
@@ -1399,14 +1531,27 @@ export async function run(options: {
     for (const model of byProvider("xai"))
       rows.push({ ...model, ...classifyXai(xai.body, model.id) });
 
-  if (byProvider("chatgpt").length) {
-    notes.push(
-      "ChatGPT plan: the Codex backend's models, held to the Codex client version by the model check (scripts/model-compat.ts).",
-    );
-    unknown(byProvider("chatgpt"), "not checked here");
+  // The plans and the gateways, each by its own published list, and xAI's page over its recording.
+  const onRoutes = shipped.filter(
+    (row) => row.provider === "xai" || !isProvider(row.provider),
+  );
+  const said = await readRoutes(onRoutes, routes, now, errors);
+  for (const model of onRoutes) {
+    const verdict = said(model);
+    if (model.provider === "xai") {
+      const row = rows.find(
+        (one) => one.provider === "xai" && one.id === model.id,
+      );
+      // The page lists no aliases, so it only settles a name the recording doesn't know as one.
+      if (row && verdict.status !== "unknown" && !xaiAlias(xai, model.id))
+        Object.assign(row, worse(row, verdict));
+    } else rows.push({ ...model, ...verdict });
   }
   notes.push(
-    "Gateways and proxies (OpenRouter, TrustedRouter, LiteLLM, Privatemode AI, Amazon Bedrock) serve their own names, not a provider's catalogue.",
+    "Claude plan: Anthropic publishes no list of the models a plan can run. Its Claude Code page is read for the ones it says left the plans' model list; one it doesn't mention is only known to be on the API.",
+    "ChatGPT plan: OpenAI publishes removals in words, for most users. What one plan, workspace or region still has is in no public list.",
+    "TrustedRouter, Cloudflare, Privatemode AI and xAI publish what they serve and no end dates: a model there is seen the day it goes, not before.",
+    "LiteLLM and any OpenAI-compatible address serve the names their owner set up. No list is published.",
   );
 
   return {

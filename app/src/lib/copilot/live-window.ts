@@ -1,5 +1,6 @@
 import type { Message } from "@ag-ui/core";
 import type { AbstractAgent } from "@copilotkit/react-core/v2";
+import { isDecisionTool } from "@openbot/shared/decision-tools";
 import { withoutPartNote } from "@openbot/shared/read-result-part";
 import { researchRoleOfToolName } from "@openbot/shared/research";
 import { SUBAGENT_TOOL } from "@openbot/shared/subagent";
@@ -8,8 +9,8 @@ import {
   HISTORY_PAGE,
   readOlderThreadMessages,
 } from "@/lib/copilot/thread-messages";
-import { asText } from "@/lib/plugins/tool-result";
 import { keptByThePage } from "@/lib/page-memory";
+import { asText } from "@/lib/plugins/tool-result";
 
 /**
  * A CONVERSATION FOLLOWED LIVE KEEPS ITS OLDER STEPS' RESULTS SHORT, AND READS ONE BACK WHEN IT IS
@@ -99,7 +100,7 @@ function callsOf(
 
 /**
  * Whether a call's answer is kept whole however old: the computer's and the folders' (`KEPT_TOOLS`),
- * a subtask's, a web search's or page read's, and a coding agent's look (a file read, a search, a
+ * a subtask's, the person's own answer to a question (its card draws all of it), a web search's or page read's, and a coding agent's look (a file read, a search, a
  * command), whose line counts what it found in the whole of it.
  */
 function keptWhole(call: { name: string; args: string } | undefined): boolean {
@@ -107,6 +108,7 @@ function keptWhole(call: { name: string; args: string } | undefined): boolean {
   return (
     KEPT_TOOLS.test(call.name) ||
     call.name === SUBAGENT_TOOL ||
+    isDecisionTool(call.name) ||
     researchRoleOfToolName(call.name) !== null ||
     codingLook(call.name, call.args) !== null
   );

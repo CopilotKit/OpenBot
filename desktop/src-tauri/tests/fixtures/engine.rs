@@ -61,6 +61,50 @@ fn main() {
             .unwrap();
         writeln!(log, "{}\t{}", cwd.display(), joined).unwrap();
     }
+    // The back end's cluster, as `kubectl` in its node answers what a move stopped being put back
+    // (`platform_writers::K3d`): every change taken, and everything read as it was before the move
+    // (`deployment/cpki-app-api` with both of its settings `true`, one of each running, the cleanup
+    // not suspended). With `OPENBOT_TEST_CLUSTER_REFUSES` set, every change is refused.
+    if SCENARIO == "platform" {
+        if args.first().map(String::as_str) == Some("version") {
+            println!("1.44");
+            return;
+        }
+        let Some(kubectl) = args
+            .iter()
+            .position(|arg| arg == "kubectl")
+            .filter(|_| args.first().map(String::as_str) == Some("exec"))
+        else {
+            // Anything else of the engine (its measurements before `local start`): nothing.
+            std::process::exit(1);
+        };
+        let asked = args[kubectl + 1..].join(" ");
+        let change = ["set env ", "scale ", "patch "]
+            .iter()
+            .any(|verb| asked.contains(verb));
+        if change && std::env::var_os("OPENBOT_TEST_CLUSTER_REFUSES").is_some() {
+            eprintln!("error: the server refused the change");
+            std::process::exit(1);
+        }
+        if asked.contains("get pods") {
+            let settings = asked.matches("env[?(@.name==").count();
+            println!("cpki-app-api-g1-0\t\ttrue{}", "\ttrue".repeat(settings));
+        } else if asked.contains("get deployments,") {
+            print!(
+                "Deployment/cpki-app-api\t1\t\t\t\t\t\nDeployment/cpki-realtime-gateway\t1\t\t\t\t\t\n\
+                 CronJob/cpki-v2-write-receipt-cleanup\t\t\tfalse\t\t\t\n"
+            );
+        } else if asked.contains("containers[0].name") {
+            println!("app-api");
+        } else if let Some(at) = asked.find("env[?(@.name==\"") {
+            let name = &asked[at + 15..];
+            let name = &name[..name.find('"').unwrap()];
+            println!("{{\"name\":\"{name}\",\"value\":\"true\"}}");
+        } else if asked.contains("spec.suspend") {
+            println!("false");
+        }
+        return;
+    }
     // The `server` container's environment, as Compose gives it one. A container takes `.env` (the
     // Compose file's `env_file`), and the host token and encryption key Compose was handed, when it
     // is created, and keeps them until it is created again: `restart` changes none of it. `up`
@@ -122,6 +166,30 @@ fn main() {
                 std::process::exit(status.ok().and_then(|s| s.code()).unwrap_or(1));
             }
             _ => std::process::exit(2),
+        }
+        return;
+    }
+    // An installation whose containers run until Compose takes them down, as the engine lists them
+    // (`stack::any_running_of`), in the folder it is asked from. `.fixture-engine-fails` there: the
+    // engine can't be asked.
+    if SCENARIO == "kept-running" {
+        if std::path::Path::new(".fixture-engine-fails").exists() {
+            eprintln!("Cannot connect to the Docker daemon. Is the docker daemon running?");
+            std::process::exit(125);
+        }
+        if joined.contains("config --format json") {
+            println!(
+                "{}",
+                r#"{"services":{"supervisor":{"environment":{"COMPUTER_NAMESPACE":"openbot"}}}}"#
+            );
+        }
+        if joined.starts_with("ps --quiet --filter status=running ")
+            && !std::path::Path::new(".fixture-down").exists()
+        {
+            println!("c0ffee5e7f0c");
+        }
+        if joined.starts_with("compose ") && joined.ends_with(" down") {
+            std::fs::write(".fixture-down", "").unwrap();
         }
         return;
     }

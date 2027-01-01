@@ -110,6 +110,7 @@ export function uncached(path: string, text: string): string[] {
 }
 
 function tracked(): string[] {
+  // ci-reads: .github/**
   const listed = Bun.spawnSync(["git", "-C", ROOT, "ls-files", ".github"], {
     stdout: "pipe",
   });

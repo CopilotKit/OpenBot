@@ -513,17 +513,8 @@ function answer(
         realtime: realtime(),
       },
     };
-  if (/\/conversations\/[^/]+\/join-tokens$/.test(path))
-    return {
-      status: 201,
-      json: {
-        joinToken: "join-token",
-        expiresAt: new Date(Date.now() + 30_000).toISOString(),
-        threadId: THREAD,
-        runId: thread.live,
-        realtime: realtime(),
-      },
-    };
+  if (method === "GET" && /\/conversations\/[^/]+\/run-status$/.test(path))
+    return { json: { runId: thread.live } };
   if (/\/bots\/[^/]+$/.test(path)) return { json: { bot: BOT } };
   if (path === `${ORGANIZATION}/bots`)
     return { json: { bots: [BOT], nextCursor: null } };

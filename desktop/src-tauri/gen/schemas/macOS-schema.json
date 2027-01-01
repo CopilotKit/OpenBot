@@ -2763,6 +2763,12 @@
           "markdownDescription": "Enables the await_sign_in_redirect command without any pre-configured scope."
         },
         {
+          "description": "Enables the back_to_cloud command without any pre-configured scope.",
+          "type": "string",
+          "const": "openbot-desktop:allow-back-to-cloud",
+          "markdownDescription": "Enables the back_to_cloud command without any pre-configured scope."
+        },
+        {
           "description": "Enables the begin_plan_sign_in command without any pre-configured scope.",
           "type": "string",
           "const": "openbot-desktop:allow-begin-plan-sign-in",
@@ -2827,6 +2833,12 @@
           "type": "string",
           "const": "openbot-desktop:allow-dismiss-update",
           "markdownDescription": "Enables the dismiss_update command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the earlier_openbot command without any pre-configured scope.",
+          "type": "string",
+          "const": "openbot-desktop:allow-earlier-openbot",
+          "markdownDescription": "Enables the earlier_openbot command without any pre-configured scope."
         },
         {
           "description": "Enables the finish_plan_sign_in command without any pre-configured scope.",
@@ -2895,6 +2907,12 @@
           "markdownDescription": "Enables the onepassword_fill command without any pre-configured scope."
         },
         {
+          "description": "Enables the open_earlier command without any pre-configured scope.",
+          "type": "string",
+          "const": "openbot-desktop:allow-open-earlier",
+          "markdownDescription": "Enables the open_earlier command without any pre-configured scope."
+        },
+        {
           "description": "Enables the open_in_browser command without any pre-configured scope.",
           "type": "string",
           "const": "openbot-desktop:allow-open-in-browser",
@@ -2923,6 +2941,12 @@
           "type": "string",
           "const": "openbot-desktop:allow-record-problem",
           "markdownDescription": "Enables the record_problem command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the remove_earlier command without any pre-configured scope.",
+          "type": "string",
+          "const": "openbot-desktop:allow-remove-earlier",
+          "markdownDescription": "Enables the remove_earlier command without any pre-configured scope."
         },
         {
           "description": "Enables the renew_licence command without any pre-configured scope.",
@@ -3033,6 +3057,12 @@
           "markdownDescription": "Enables the stop command without any pre-configured scope."
         },
         {
+          "description": "Enables the stop_earlier command without any pre-configured scope.",
+          "type": "string",
+          "const": "openbot-desktop:allow-stop-earlier",
+          "markdownDescription": "Enables the stop_earlier command without any pre-configured scope."
+        },
+        {
           "description": "Enables the sync_agents_now command without any pre-configured scope.",
           "type": "string",
           "const": "openbot-desktop:allow-sync-agents-now",
@@ -3097,6 +3127,12 @@
           "type": "string",
           "const": "openbot-desktop:deny-await-sign-in-redirect",
           "markdownDescription": "Denies the await_sign_in_redirect command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the back_to_cloud command without any pre-configured scope.",
+          "type": "string",
+          "const": "openbot-desktop:deny-back-to-cloud",
+          "markdownDescription": "Denies the back_to_cloud command without any pre-configured scope."
         },
         {
           "description": "Denies the begin_plan_sign_in command without any pre-configured scope.",
@@ -3165,6 +3201,12 @@
           "markdownDescription": "Denies the dismiss_update command without any pre-configured scope."
         },
         {
+          "description": "Denies the earlier_openbot command without any pre-configured scope.",
+          "type": "string",
+          "const": "openbot-desktop:deny-earlier-openbot",
+          "markdownDescription": "Denies the earlier_openbot command without any pre-configured scope."
+        },
+        {
           "description": "Denies the finish_plan_sign_in command without any pre-configured scope.",
           "type": "string",
           "const": "openbot-desktop:deny-finish-plan-sign-in",
@@ -3231,6 +3273,12 @@
           "markdownDescription": "Denies the onepassword_fill command without any pre-configured scope."
         },
         {
+          "description": "Denies the open_earlier command without any pre-configured scope.",
+          "type": "string",
+          "const": "openbot-desktop:deny-open-earlier",
+          "markdownDescription": "Denies the open_earlier command without any pre-configured scope."
+        },
+        {
           "description": "Denies the open_in_browser command without any pre-configured scope.",
           "type": "string",
           "const": "openbot-desktop:deny-open-in-browser",
@@ -3259,6 +3307,12 @@
           "type": "string",
           "const": "openbot-desktop:deny-record-problem",
           "markdownDescription": "Denies the record_problem command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the remove_earlier command without any pre-configured scope.",
+          "type": "string",
+          "const": "openbot-desktop:deny-remove-earlier",
+          "markdownDescription": "Denies the remove_earlier command without any pre-configured scope."
         },
         {
           "description": "Denies the renew_licence command without any pre-configured scope.",
@@ -3367,6 +3421,12 @@
           "type": "string",
           "const": "openbot-desktop:deny-stop",
           "markdownDescription": "Denies the stop command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the stop_earlier command without any pre-configured scope.",
+          "type": "string",
+          "const": "openbot-desktop:deny-stop-earlier",
+          "markdownDescription": "Denies the stop_earlier command without any pre-configured scope."
         },
         {
           "description": "Denies the sync_agents_now command without any pre-configured scope.",

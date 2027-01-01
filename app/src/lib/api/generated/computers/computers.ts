@@ -583,7 +583,7 @@ export const getResetComputerUrl = (organizationId: string) => {
 };
 
 /**
- * Delete one computer's browser profile, and every sign-in with it, and record it on the audit trail. The computer is named by whose it is, person:<id> or bot:<id>; botId names one Bot's seat on a shared computer. A computer that is not one of the organization's is not found. Only an administrator of the organization may do this.
+ * Delete one computer's browser profile, and every sign-in with it, and record it on the audit trail. Its files stay. The computer is named by whose it is, person:<id> or bot:<id>; botId names one Bot's seat on a shared computer. A computer that is not one of the organization's is not found. Only an administrator of the organization may do this.
  * @summary Reset a computer
  */
 export const resetComputer = async (
@@ -674,7 +674,7 @@ export type ResetComputerMutationVariables = {
 };
 
 /**
- * Delete one computer's browser profile, and every sign-in with it, and record it on the audit trail. The computer is named by whose it is, person:<id> or bot:<id>; botId names one Bot's seat on a shared computer. A computer that is not one of the organization's is not found. Only an administrator of the organization may do this.
+ * Delete one computer's browser profile, and every sign-in with it, and record it on the audit trail. Its files stay. The computer is named by whose it is, person:<id> or bot:<id>; botId names one Bot's seat on a shared computer. A computer that is not one of the organization's is not found. Only an administrator of the organization may do this.
  * @summary Reset a computer
  */
 export const useResetComputer = <
@@ -1559,7 +1559,7 @@ export const getGetComputerRetentionUrl = (
 };
 
 /**
- * Return when OpenBot removes the computer this Bot runs on for the caller because no Bot has used it. Where removeUnusedAfterDays is set, a computer that is off and that no Bot has used for that many days has its files, browser sign-ins and saved copies removed, and the next Bot that needs it starts on a fresh computer. A running computer is never removed. removeUnusedAfterDays null means this OpenBot never removes unused computers. computer names another person's computer the Bot runs on (person:<id> or bot:<id>), which only an administrator of the organization may read. Reading it never starts the computer.
+ * Return when OpenBot removes the computer this Bot runs on for the caller because no Bot has used it. Where removeUnusedAfterDays is set, a computer that is off and that no Bot has used for that many days has its files, browser sign-ins and saved copies removed, and the next Bot that needs it starts on a fresh computer. A running computer is never removed. removeUnusedAfterDays null means this OpenBot never removes unused computers. Saved copies left without a computer, as after a reset, are covered too: see removesSavedCopiesAt. computer names another person's computer the Bot runs on (person:<id> or bot:<id>), which only an administrator of the organization may read. Reading it never starts the computer.
  * @summary Read when an unused computer is removed
  */
 export const getComputerRetention = async (
@@ -1676,7 +1676,7 @@ export type GetComputerRetentionQueryError =
   | UnexpectedErrorResponse;
 
 /**
- * Return when OpenBot removes the computer this Bot runs on for the caller because no Bot has used it. Where removeUnusedAfterDays is set, a computer that is off and that no Bot has used for that many days has its files, browser sign-ins and saved copies removed, and the next Bot that needs it starts on a fresh computer. A running computer is never removed. removeUnusedAfterDays null means this OpenBot never removes unused computers. computer names another person's computer the Bot runs on (person:<id> or bot:<id>), which only an administrator of the organization may read. Reading it never starts the computer.
+ * Return when OpenBot removes the computer this Bot runs on for the caller because no Bot has used it. Where removeUnusedAfterDays is set, a computer that is off and that no Bot has used for that many days has its files, browser sign-ins and saved copies removed, and the next Bot that needs it starts on a fresh computer. A running computer is never removed. removeUnusedAfterDays null means this OpenBot never removes unused computers. Saved copies left without a computer, as after a reset, are covered too: see removesSavedCopiesAt. computer names another person's computer the Bot runs on (person:<id> or bot:<id>), which only an administrator of the organization may read. Reading it never starts the computer.
  * @summary Read when an unused computer is removed
  */
 export function useGetComputerRetention<
@@ -1721,7 +1721,7 @@ export function useGetComputerRetention<
   >;
 };
 /**
- * Return when OpenBot removes the computer this Bot runs on for the caller because no Bot has used it. Where removeUnusedAfterDays is set, a computer that is off and that no Bot has used for that many days has its files, browser sign-ins and saved copies removed, and the next Bot that needs it starts on a fresh computer. A running computer is never removed. removeUnusedAfterDays null means this OpenBot never removes unused computers. computer names another person's computer the Bot runs on (person:<id> or bot:<id>), which only an administrator of the organization may read. Reading it never starts the computer.
+ * Return when OpenBot removes the computer this Bot runs on for the caller because no Bot has used it. Where removeUnusedAfterDays is set, a computer that is off and that no Bot has used for that many days has its files, browser sign-ins and saved copies removed, and the next Bot that needs it starts on a fresh computer. A running computer is never removed. removeUnusedAfterDays null means this OpenBot never removes unused computers. Saved copies left without a computer, as after a reset, are covered too: see removesSavedCopiesAt. computer names another person's computer the Bot runs on (person:<id> or bot:<id>), which only an administrator of the organization may read. Reading it never starts the computer.
  * @summary Read when an unused computer is removed
  */
 export function useGetComputerRetention<
@@ -1766,7 +1766,7 @@ export function useGetComputerRetention<
   >;
 };
 /**
- * Return when OpenBot removes the computer this Bot runs on for the caller because no Bot has used it. Where removeUnusedAfterDays is set, a computer that is off and that no Bot has used for that many days has its files, browser sign-ins and saved copies removed, and the next Bot that needs it starts on a fresh computer. A running computer is never removed. removeUnusedAfterDays null means this OpenBot never removes unused computers. computer names another person's computer the Bot runs on (person:<id> or bot:<id>), which only an administrator of the organization may read. Reading it never starts the computer.
+ * Return when OpenBot removes the computer this Bot runs on for the caller because no Bot has used it. Where removeUnusedAfterDays is set, a computer that is off and that no Bot has used for that many days has its files, browser sign-ins and saved copies removed, and the next Bot that needs it starts on a fresh computer. A running computer is never removed. removeUnusedAfterDays null means this OpenBot never removes unused computers. Saved copies left without a computer, as after a reset, are covered too: see removesSavedCopiesAt. computer names another person's computer the Bot runs on (person:<id> or bot:<id>), which only an administrator of the organization may read. Reading it never starts the computer.
  * @summary Read when an unused computer is removed
  */
 export function useGetComputerRetention<
@@ -1803,7 +1803,7 @@ export function useGetComputerRetention<
   >;
 };
 /**
- * Return when OpenBot removes the computer this Bot runs on for the caller because no Bot has used it. Where removeUnusedAfterDays is set, a computer that is off and that no Bot has used for that many days has its files, browser sign-ins and saved copies removed, and the next Bot that needs it starts on a fresh computer. A running computer is never removed. removeUnusedAfterDays null means this OpenBot never removes unused computers. computer names another person's computer the Bot runs on (person:<id> or bot:<id>), which only an administrator of the organization may read. Reading it never starts the computer.
+ * Return when OpenBot removes the computer this Bot runs on for the caller because no Bot has used it. Where removeUnusedAfterDays is set, a computer that is off and that no Bot has used for that many days has its files, browser sign-ins and saved copies removed, and the next Bot that needs it starts on a fresh computer. A running computer is never removed. removeUnusedAfterDays null means this OpenBot never removes unused computers. Saved copies left without a computer, as after a reset, are covered too: see removesSavedCopiesAt. computer names another person's computer the Bot runs on (person:<id> or bot:<id>), which only an administrator of the organization may read. Reading it never starts the computer.
  * @summary Read when an unused computer is removed
  */
 export function useGetComputerRetention<

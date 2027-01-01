@@ -188,20 +188,42 @@ export function createAgentMutationOptions(queryClient: QueryClient) {
  *
  * A server that says `partialBotChanges` keeps every field a change leaves out, so it gets the change
  * as it is, the way every major API's partial update takes one (Google AIP-134, Microsoft Graph,
- * GitHub, Notion, Stripe). Read from the answer the app already holds (every screen's frame reads
- * it), so a save waits on nothing more. Only an older server, which needs the name, title, what it
- * does and visibility on every change, or an answer not yet read, gets those four as the Bot was last
- * read, as every change was sent before; a server that takes changes takes that body too.
+ * GitHub, Notion, Stripe). Only an older server, which needs the name, title, what it does and
+ * visibility on every change, gets those four as the Bot was last read, as every change was sent
+ * before.
+ *
+ * A save waits for the server's answer rather than guess while it loads: the answer the app already
+ * holds (every screen's frame reads it), or the read still on its way. Taken for an older server
+ * while it loaded, a rename sent the Bot's visibility as the screen had read it, so a Bot a teammate
+ * had just made private went back to everyone (the same rule as `sendWhenLoaded`, lib/audience.ts).
  */
+/**
+ * The server's `partialBotChanges`, waiting for its answer while it is on its way. A read that has
+ * failed takes the body every server takes, every field, as OpenBot Mobile does (`botChangesTaken`),
+ * without waiting out its retry.
+ */
+async function partialBotChanges(
+  queryClient: QueryClient,
+): Promise<boolean | undefined> {
+  const options = deploymentCapabilitiesQueryOptions();
+  const held = queryClient.getQueryData(options.queryKey);
+  if (held) return held.partialBotChanges;
+  if ((queryClient.getQueryState(options.queryKey)?.fetchFailureCount ?? 0) > 0)
+    return undefined;
+  // Read now, if no screen has: once, as a save does not wait out a retry either.
+  return (
+    await queryClient
+      .ensureQueryData({ ...options, retry: false })
+      .catch(() => undefined)
+  )?.partialBotChanges;
+}
+
 async function changeBody(
   queryClient: QueryClient,
   agentId: string,
   change: UpdateBotRequest,
 ): Promise<UpdateBotRequest> {
-  const capabilities = queryClient.getQueryData(
-    deploymentCapabilitiesQueryOptions().queryKey,
-  );
-  if (capabilities?.partialBotChanges === true) return change;
+  if ((await partialBotChanges(queryClient)) === true) return change;
   const whole =
     change.name !== undefined &&
     change.title !== undefined &&

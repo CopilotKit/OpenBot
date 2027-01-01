@@ -56,6 +56,13 @@ export const ARTIFACT_ACTIVITY = "artifact-activity";
  */
 export const SHARED_CONVERSATIONS = "shared-conversations";
 
+/**
+ * OpenBot Mobile can open an address in the system browser with a request header, so connecting an app
+ * may be answered with a `browserTicket` for it to open. Without it, only the app's sign-in address is
+ * answered: Android and older iPhones can't send the header.
+ */
+export const BROWSER_TICKET = "browser-ticket";
+
 /** Every token this release knows, for a server reading a request. */
 export const KNOWN_CAPABILITIES: readonly string[] = [
   COMPUTER_STEP_TAKEN,
@@ -63,6 +70,7 @@ export const KNOWN_CAPABILITIES: readonly string[] = [
   DATA_CHANGED,
   ARTIFACT_ACTIVITY,
   SHARED_CONVERSATIONS,
+  BROWSER_TICKET,
 ];
 
 /** The most tokens read from one value: a list longer than this is cut, never refused. */

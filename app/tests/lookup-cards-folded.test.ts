@@ -2,13 +2,21 @@ import { expect, test } from "bun:test";
 import { toVisibleChatItems } from "@/components/channels/chat-messages";
 import {
   isGuideTheBotFollowed,
+  isGuideTheBotReplaced,
   isLookupCard,
   LOOKUP_TOOLS,
 } from "@/components/channels/lookup-cards";
 import { groupToolSteps } from "@/components/channels/tool-activity";
 import { settingsToolCardFor } from "@/components/settings-tools/settings-tool-card";
 import { foldTurnWork } from "@/components/tasks/turn-work";
-import { LOOKUPS_TURN, ROUTINE_TURN, TURN } from "./card-after-steps.replay";
+import {
+  answered,
+  LOOKUPS_TURN,
+  REPLACED_TURN,
+  ROUTINE_TURN,
+  TURN,
+  TWO_QUESTIONS_TURN,
+} from "./card-after-steps.replay";
 
 /**
  * A LOOKUP THE BOT DID FOR ITSELF FOLDS WITH ITS STEPS; A CARD IT SHOWED THE PERSON STAYS IN VIEW.
@@ -65,6 +73,108 @@ test("a guide the Bot read before doing the job itself folds with the turn's ste
   expect(folds.inside.has(idOf("guide-3"))).toBe(true);
   for (const call of ["routines-1", "routines-2"])
     expect(folds.inside.has(idOf(call))).toBe(true);
+});
+
+/*
+ * FOUND IN DOGFOODING (28 Dec 2026): asked "where are my connected apps?", a Bot was answered with the
+ * wrong job, asked again, and both guides stood in view. The Bot names the one it replaced; a person
+ * who asked two things still sees both, though the calls come in the same order.
+ */
+test("a guide the Bot asked again for folds with the turn's steps, and the later one stands in view", () => {
+  const { folds, idOf } = foldsOf(REPLACED_TURN);
+  expect(folds.inside.has(idOf("guide-wrong"))).toBe(true);
+  expect(folds.inside.has(idOf("guide-right"))).toBe(false);
+});
+
+test("two questions in one message keep both guides in view, asked one after the other", () => {
+  const { folds } = foldsOf(TWO_QUESTIONS_TURN);
+  expect(folds.inside.size).toBe(0);
+});
+
+test("which guide is replaced: the one named, by its ask or its job, once the later one answers", () => {
+  const howDoI = (args: Record<string, string>, ...jobs: string[]) => ({
+    name: "mcp__openbot-settings__how_do_i",
+    arguments: JSON.stringify(args),
+    result: answered({ answers: jobs.map((task) => ({ task })) }),
+  });
+  const whereToChange = (args: Record<string, string>, title: string) => ({
+    name: "mcp__openbot-settings__where_do_i_change",
+    arguments: JSON.stringify(args),
+    result: answered({ screens: [{ topic: args.topic, title }] }),
+  });
+  const add = howDoI(
+    { task: "How do I add a Bot?" },
+    "Add a Bot to a shared conversation, or take one out",
+  );
+  const remove = howDoI({ task: "How do I delete a Bot?" }, "Delete a Bot");
+  // Asked side by side, then one of them again, as a real model did: only that one is replaced.
+  for (const insteadOf of [
+    "how do I add a bot",
+    "Add a Bot to a shared conversation, or take one out",
+  ]) {
+    const again = howDoI({ task: "Create a new Bot", insteadOf }, "Make a Bot");
+    expect(isGuideTheBotReplaced(add, [remove, again])).toBe(true);
+    expect(isGuideTheBotReplaced(remove, [again])).toBe(false);
+    expect(isGuideTheBotReplaced(again, [])).toBe(false);
+    // A later ask still running, or that found nothing, replaces nothing: the card is all there is.
+    expect(isGuideTheBotReplaced(add, [{ ...again, result: undefined }])).toBe(
+      false,
+    );
+    expect(
+      isGuideTheBotReplaced(add, [
+        { ...again, result: answered({ answers: [] }) },
+      ]),
+    ).toBe(false);
+  }
+  // Named by nothing, or by something no guide here was: both stay.
+  expect(isGuideTheBotReplaced(add, [remove])).toBe(false);
+  expect(
+    isGuideTheBotReplaced(add, [
+      howDoI(
+        { task: "Create a new Bot", insteadOf: "the last one" },
+        "Make a Bot",
+      ),
+    ]),
+  ).toBe(false);
+  // One job asked for two Bots has one title and two answers: both stay.
+  const renameFor = (botId: string) => ({
+    ...howDoI({ task: "rename a Bot", botId }),
+    result: answered({
+      answers: [
+        {
+          task: "Rename a Bot or change its title",
+          screen: { topic: "bot_profile", path: `/agents/${botId}/profile` },
+        },
+      ],
+    }),
+  });
+  expect(
+    isGuideTheBotReplaced(renameFor("scout"), [renameFor("analyst")]),
+  ).toBe(false);
+  // The same answer twice is one card.
+  expect(isGuideTheBotReplaced(renameFor("scout"), [renameFor("scout")])).toBe(
+    true,
+  );
+  expect(
+    isGuideTheBotReplaced(remove, [
+      howDoI({ task: "remove one of my Bots" }, "Delete a Bot"),
+    ]),
+  ).toBe(true);
+  // `where_do_i_change`, by itself and beside `how_do_i`.
+  const keys = whereToChange({ topic: "ai_keys" }, "AI providers");
+  const vault = whereToChange(
+    { topic: "vault", insteadOf: "ai_keys" },
+    "Vault",
+  );
+  expect(isGuideTheBotReplaced(keys, [vault])).toBe(true);
+  expect(
+    isGuideTheBotReplaced(keys, [whereToChange({ topic: "vault" }, "Vault")]),
+  ).toBe(false);
+  expect(
+    isGuideTheBotReplaced(keys, [
+      howDoI({ task: "add a key", insteadOf: "AI providers" }, "Open Vault"),
+    ]),
+  ).toBe(true);
 });
 
 test("a guide folds when the turn calls a tool it named, or any OpenBot tool that changes something; never on lookups alone", () => {

@@ -212,6 +212,7 @@ describe("a matrix leg that fails, as in a recorded CI run", () => {
 
   test("every matrix job's stop passes the leg's name, exactly as the job names it", () => {
     const legs: string[] = [];
+    // ci-reads: .github/workflows/**
     for (const file of new Bun.Glob("*.yml").scanSync(
       join(ROOT, ".github/workflows"),
     )) {

@@ -33,10 +33,10 @@ import { primitive } from "@/lib/primitives";
  * Duet's Chat, Tasks and Make; Grok Bot's primary Bot). It used to be four clicks deep under
  * Settings, Notifications, and people who looked for it didn't find it.
  *
- * The primary entries are what a person makes and comes back to. The sidebar groups Skills and
- * Connectors under Plugins. The command palette can open either page directly. Settings holds shared
- * defaults, and an individual Bot's settings are on its own page
- * (`docs/how-openbot-works.md`).
+ * The primary entries are what a person makes and comes back to. The sidebar groups Connectors and
+ * Skills under Plugins, which opens Connectors: nobody looks for connectors behind Skills. The
+ * command palette can open either page directly. Settings holds shared defaults, and an individual
+ * Bot's settings are on its own page (`docs/how-openbot-works.md`).
  */
 export type NavigationItem =
   | {
@@ -93,7 +93,7 @@ export type NavigationItem =
 const PLUGINS: NavigationLink = {
   id: "plugins",
   label: "Plugins",
-  to: "/skills",
+  to: "/connections",
   icon: IconPlugins,
   section: "primary",
 };

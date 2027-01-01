@@ -358,6 +358,27 @@ test("no ExecWait in the installer puts its command on the page", () => {
 });
 
 /**
+ * Every program OpenBot's hooks start is named by a full path that starts at an NSIS folder
+ * variable ($SYSDIR, $INSTDIR, ...) or one OpenBot holds ($OpenBotOldUninstaller).
+ */
+test("every program OpenBot's hooks start is named by its full path", () => {
+  const starts = code(hooks()).flatMap((line) => {
+    const run = /^(nsExec::Exec\w*|ExecWait|Exec)\s+(.)(.*)$/.exec(line);
+    return run ? [{ line, program: run[3].replace(/^"/, "") }] : [];
+  });
+  expect(starts.length).toBeGreaterThan(0);
+  for (const { line, program } of starts) {
+    expect({ line, full: /^\$\w/.test(program) }).toEqual({
+      line,
+      full: true,
+    });
+  }
+  expect(hooks()).toContain(
+    'nsExec::Exec `"$SYSDIR\\WindowsPowerShell\\v1.0\\powershell.exe" -NoProfile',
+  );
+});
+
+/**
  * The WebView2 Runtime installs under the plain line (installingWebview2 in
  * windows/installer-english.nsh), with the page's bar moving, as the old version's uninstall does.
  */

@@ -161,6 +161,7 @@ const SCREENS: Screen[] = [
   scene("components", "Code in the draft"),
   scene("org-reads", "Open Setup"),
   scene("org-changes", "Open People"),
+  scene("org-plan", "Keep Northwind Freight's plan"),
   scene("people-lists", "Northwind Freight · Members"),
   scene("teams-more", "Leave Sales"),
   {

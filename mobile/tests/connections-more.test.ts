@@ -81,13 +81,18 @@ test("Add custom MCP checks what a person can fix, in the web app's words", () =
   ).toBe("A header name is letters, numbers and hyphens, such as x-api-key.");
 });
 
-test("Add custom MCP sends every box trimmed, and the key and its header only when given", () => {
+test("Add custom MCP sends every box trimmed, the key and its header only when given, and always just for the person", () => {
+  /*
+   * Who it's for is always said: left out, the server reads an admin's as everyone in the
+   * organization, and the phone never asks.
+   */
   expect(
     serverBody({ ...form, title: " Figma ", tokenHeader: "x-api-key" }),
   ).toEqual({
     from: "address",
     title: "Figma",
     url: "https://mcp.figma.com/mcp",
+    visibility: "private",
   });
   expect(
     serverBody({ ...form, token: " secret ", tokenHeader: "x-api-key" }),
@@ -97,6 +102,7 @@ test("Add custom MCP sends every box trimmed, and the key and its header only wh
     url: "https://mcp.figma.com/mcp",
     token: "secret",
     tokenHeader: "x-api-key",
+    visibility: "private",
   });
 });
 

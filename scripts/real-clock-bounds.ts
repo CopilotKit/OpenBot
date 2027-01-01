@@ -187,6 +187,24 @@
  * longer than the test) and wait on what it does. A sleep that is the subject says so: `// Timed on
  * purpose: <why>`.
  *
+ * A TIME THE DATABASE STAMPED, AGAINST THIS PROCESS'S CLOCK. A row's `createdAt` is the database's
+ * `now()`, on the database's clock; `new Date()` and `Date.now()` are this process's. They are two
+ * clocks: Postgres in a container or a VM runs behind its host after the host sleeps (the VM's clock
+ * is not kept in step while it is suspended, https://blog.podman.io/?p=182), and in CI it shares the
+ * runner's. On 1 Jan 2027 a test that read its trail row back with `createdAt >= since`, `since` a
+ * `new Date()` taken just before the change, found nothing on every local run against a database in
+ * a VM and passed in CI. A second of slack (`Date.now() - 1000`) only moves the line. It is
+ * flagged as DB-CLOCK: a database-stamped time (a row's `createdAt` or `created_at`, or `now()`,
+ * `clock_timestamp()` and `current_timestamp` in SQL; not `updatedAt`, which code often sets on its
+ * own clock) compared with this process's clock
+ * (`new Date()` or `Date.now()`, inline or through a name bound to one in the same file):
+ *   - in a query's comparison (`gte(`, `gt(`, `lte(`, `lt(`, `between(`) whose column is such a time;
+ *   - in SQL written in a template (`${table.createdAt} >= ${since}`, `created_at > ${since}`);
+ *   - as a bound in an assertion (`expect(row.createdAt).toBeGreaterThanOrEqual(before)`).
+ * What a test does instead: read the bound on the database's own clock (`select clock_timestamp()`,
+ * as a shared `databaseNow(database)` helper does), or find its rows by what it wrote (their ids)
+ * rather than by when. A time handed to a helper in another file is not followed.
+ *
  * THE ALLOW-LIST is checked both ways: a new offence fails, and so does a listed one that has since
  * been fixed, so the list only shrinks.
  */
@@ -207,7 +225,8 @@ export type Role =
   | "deadline"
   | "child-timer"
   | "shell-timer"
-  | "code-timer";
+  | "code-timer"
+  | "db-clock";
 export type Offence = {
   file: string;
   line: number;
@@ -1113,6 +1132,90 @@ export function crossClocksIn(file: string, source: string): Offence[] {
     });
   }
   return found;
+}
+
+/** This process's clock read as data: `new Date()`, `Date.now()`. */
+const PROCESS_NOW = /\bDate\s*\.\s*now\s*\(\s*\)|\bnew\s+Date\s*\(\s*\)/;
+/**
+ * A query's column the database stamps as a row is made: `auditEvents.createdAt`, defaulted to its
+ * `now()`. Not `updatedAt`, which code often sets itself (`updatedAt: new Date()`), on its own clock.
+ */
+const STAMPED_COLUMN = /\.\s*createdAt\s*$/;
+/** The same in SQL written in a template, or the database's own clock read there. */
+const STAMPED_SQL = String.raw`(?:\$\{[^{}]*\.\s*createdAt\s*\}|\bcreated_at\b|(?<![\w$.])now\s*\(\s*\)|\bclock_timestamp\s*\(\s*\)|\bcurrent_timestamp\b)`;
+const SQL_HOLE = String.raw`\$\{([^{}]*)\}`;
+const SQL_COMPARE = String.raw`\s*(?:::\s*\w+\s*)?(?:>=|<=|>|<)\s*`;
+const STAMPED_AGAINST_HOLE = new RegExp(
+  `${STAMPED_SQL}${SQL_COMPARE}${SQL_HOLE}|${SQL_HOLE}(?:\\s*::\\s*\\w+)?${SQL_COMPARE}${STAMPED_SQL}`,
+  "gi",
+);
+const STAMPED_ANYWHERE =
+  /\b(?:createdAt|created_at|clock_timestamp|current_timestamp)\b|(?<![\w$.])now\s*\(/i;
+
+/** Names bound to this process's clock in any way: `const since = new Date(Date.now() - 1000)`. */
+function processClockNamesIn(code: string): Set<string> {
+  const names = new Set<string>();
+  for (const m of code.matchAll(ASSIGNMENT)) {
+    const from = (m.index as number) + m[0].length;
+    if (PROCESS_NOW.test(code.slice(from, expressionEnd(code, from))))
+      names.add(m[1] as string);
+  }
+  return names;
+}
+
+/** A time the database stamped, compared with this process's clock: `gte(t.createdAt, since)`. */
+export function dbClocksIn(file: string, source: string): Offence[] {
+  const read = prepare(source);
+  const { stripped, code } = read;
+  if (!STAMPED_ANYWHERE.test(stripped)) return [];
+  const names = processClockNamesIn(code);
+  const onProcessClock = (text: string) =>
+    PROCESS_NOW.test(text) || [...names].some((n) => word(n).test(text));
+  const contexts = contextsFor(read);
+  const found: Offence[] = [];
+  const offence = (from: number, to: number, matcher: string) =>
+    found.push({
+      file,
+      line: lineOf(code, from),
+      role: "db-clock",
+      matcher,
+      expression: squash(stripped.slice(from, to)),
+      context: contextAt(contexts, from),
+    });
+  // A query's comparison on a stamped column.
+  for (const m of code.matchAll(/(?<![\w$.])(gte|gt|lte|lt|between)\s*\(/g)) {
+    const open = (m.index as number) + m[0].length - 1;
+    const close = closerOf(code, open);
+    if (close < 0) continue;
+    const [column, ...bounds] = topLevelItems(code.slice(open + 1, close));
+    if (!column || !STAMPED_COLUMN.test(column.trim())) continue;
+    if (bounds.some(onProcessClock))
+      offence(m.index as number, close + 1, m[1] as string);
+  }
+  // A bound in an assertion on a stamped time.
+  for (const m of code.matchAll(/(?<![\w$.])expect\s*\(/g)) {
+    const open = (m.index as number) + m[0].length - 1;
+    const close = closerOf(code, open);
+    if (close < 0) continue;
+    if (!/\.\s*createdAt\b/.test(code.slice(open + 1, close))) continue;
+    const bound =
+      /^\s*(?:\.\s*not\s*)?\.\s*(toBeGreaterThan|toBeGreaterThanOrEqual|toBeLessThan|toBeLessThanOrEqual)\s*\(/.exec(
+        code.slice(close + 1),
+      );
+    if (!bound) continue;
+    const argOpen = close + bound[0].length;
+    const argClose = closerOf(code, argOpen);
+    if (argClose < 0 || !onProcessClock(code.slice(argOpen + 1, argClose)))
+      continue;
+    offence(m.index as number, argClose + 1, bound[1] as string);
+  }
+  // SQL written in a template: the template's words are in `stripped`, its holes in both.
+  for (const m of stripped.matchAll(STAMPED_AGAINST_HOLE)) {
+    const hole = m[1] ?? m[2] ?? "";
+    if (onProcessClock(hole))
+      offence(m.index as number, (m.index as number) + m[0].length, "sql");
+  }
+  return found.sort((a, b) => a.line - b.line);
 }
 
 /**
@@ -2786,6 +2889,7 @@ export function scanTree(root: string, from = root): Offence[] {
       ...childTimersIn(rel, source),
       ...shellTimersIn(rel, source),
       ...codeTimersIn(rel, source),
+      ...dbClocksIn(rel, source),
     ];
   });
 }
@@ -2878,7 +2982,11 @@ if (import.meta.main) {
       : (process.env.CI_ROOT ?? process.cwd());
   const { offences, stale, thin } = check(root);
   for (const line of offences)
-    console.log(`A real-clock bound load can break: ${line}`);
+    console.log(
+      line.includes("(db-clock,")
+        ? `A time the database stamped, bounded by this process's clock: ${line}`
+        : `A real-clock bound load can break: ${line}`,
+    );
   for (const line of stale)
     console.log(`Allowed in ${CONFIG} but fixed since: ${line}`);
   for (const line of thin) console.log(`Too few tests reached: ${line}`);

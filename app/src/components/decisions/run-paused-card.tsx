@@ -154,7 +154,8 @@ export function RunPausedCard({
             </Button>
           ) : null
         }
-        submitting={sending || !onAnswer}
+        disabled={!onAnswer}
+        submitting={sending}
         title={title}
       >
         <PauseBody args={args} />

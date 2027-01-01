@@ -48,7 +48,12 @@
     },
     "date-bomb.yml:browser": {
       "cores": 8,
-      "why": "The real-browser list, a worker per core with a browser each, as CI's browser shards on 8 (#3888).",
+      "why": "The real-browser lists, a file per two cores, as CI's cross-browser shards on 8.",
+      "runs": []
+    },
+    "date-bomb.yml:others": {
+      "cores": 8,
+      "why": "The desktop setup window's list, sized as ci.yml:app-browser-desktop; three short lists share its runner.",
       "runs": []
     },
     "runner-image-smoke.yml:smoke": {
@@ -74,6 +79,46 @@
     "desktop-macos-signing.yml:sign": {
       "cores": 7,
       "why": "Depot's macOS 15 runner, its only size; release signing.",
+      "runs": []
+    },
+    "native-part-publish.yml:runtime-mac": {
+      "cores": 8,
+      "why": "Depot's macOS 27 runner, its only size: the native runtime is signed and notarized with codesign and notarytool. Run by hand, rarely.",
+      "runs": []
+    },
+    "native-part-publish.yml:runtime-windows-stage": {
+      "cores": 7,
+      "why": "Depot's macOS 15 runner, its only size: the Windows runtime's approved input is unpacked with the same BSD tar as runtime-mac's. Run by hand, rarely.",
+      "runs": []
+    },
+    "native-part-publish.yml:runtime-windows": {
+      "cores": 7,
+      "why": "Depot's macOS 15 runner, its only size: the same input as runtime-windows-stage, built again with its signed files. Run by hand, rarely.",
+      "runs": []
+    },
+    "native-input-build.yml:mac": {
+      "cores": 8,
+      "why": "Depot's macOS 27 runner, its only size: PostgreSQL and QEMU are built from source for the native Mac input. Not measured yet: no run so far. Run by hand, rarely.",
+      "runs": []
+    },
+    "native-live.yml:proof": {
+      "cores": 8,
+      "why": "Depot's macOS 27 runner, its only size: the native app's live proof needs Apple silicon and its hypervisor for the managed guest. Run by hand or by label, rarely.",
+      "runs": []
+    },
+    "guest-image.yml:build": {
+      "cores": 16,
+      "why": "Depot's 16-core Ubuntu runners, arm64 and x86: the native guest image is built from a frozen Ubuntu snapshot with mmdebstrap, packed into a qcow2 and checked. Run by hand from main only, behind the guest-image environment, rarely.",
+      "runs": []
+    },
+    "native-part-publish.yml:guest-test": {
+      "cores": 16,
+      "why": "Depot's 16-core Ubuntu runners, arm64 or x86 by the host target: the pinned native guest boots under QEMU against the release's server and runs every engine image, as guest-image.yml:build's guest. Not measured yet: no run so far, so sized as guest-image.yml:build. Run by hand, rarely.",
+      "runs": []
+    },
+    "release-guest-test.yml:test": {
+      "cores": 16,
+      "why": "Depot's 16-core Ubuntu runners, arm64 and x86: the same pinned-guest test as native-part-publish.yml:guest-test, called from release signing or by hand. Not measured yet: no run so far, so sized as guest-image.yml:build. Rarely.",
       "runs": []
     }
   }

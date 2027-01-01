@@ -248,6 +248,91 @@ test("a pasted `text/plain;charset=utf-8` file is attached", async () => {
 });
 
 /**
+ * ANY FILE COMES IN THROUGH THE PASTE AS THROUGH THE PICK: a zip, or a file the browser gave no
+ * type, pasted with no words beside it is attached as a download, never refused.
+ */
+for (const [name, type, bytes] of [
+  ["results.zip", "application/zip", "PK\u0003\u0004"],
+  ["data", "", "\u0000\u0001"],
+] as const) {
+  test(`a pasted file OpenBot doesn't read (${name}) is attached`, async () => {
+    // Made inside the test: a `File` made before the document is registered is Bun's own, which
+    // the registered `FormData` doesn't send as a file.
+    const file = new File([bytes], name, { type });
+    const view = render(
+      <Composer channelId="channel-1" compact onSubmit={() => {}} />,
+    );
+    const { container } = view;
+
+    pasteInto(container, clipboard({ files: [file] }));
+
+    await uploaded(view, file.name);
+
+    expect(uploads).toEqual([file.name]);
+    expect(container.querySelector('[role="alert"]')).toBeNull();
+    expect(typedText(container)).toBe("");
+  });
+}
+
+/**
+ * WORDS BESIDE AN UNTYPED PICTURE ARE STILL WORDS. Only an address beside pictures is the
+ * composer's to take; ordinary words pasted with an untyped HEIC photo are typed, and the photo is
+ * neither uploaded nor refused.
+ */
+test("an untyped HEIC photo pasted beside ordinary words leaves the words to be typed", async () => {
+  const { container } = render(
+    <Composer channelId="channel-1" compact onSubmit={() => {}} />,
+  );
+
+  pasteInto(
+    container,
+    clipboard({
+      files: [new File(["heic"], "IMG_0042.heic", { type: "" })],
+      text: "the photo from Tuesday",
+    }),
+  );
+
+  await waitFor(() =>
+    expect(typedText(container)).toContain("the photo from Tuesday"),
+  );
+  expect(uploads).toEqual([]);
+  expect(container.querySelector('[role="alert"]')).toBeNull();
+});
+
+/**
+ * A PICTURE THE BROWSER GAVE NO TYPE IS STILL A PICTURE, FOR THE PASTE AS FOR THE PICK.
+ *
+ * A copied image comes with its address as the text (Safari's Copy Image), and a paste of pictures
+ * with only their address beside them is the composer's to take. The paste used to read the kind
+ * from the browser's type alone, so a HEIC photo the browser named nothing was a file, not a
+ * picture: the paste went on to PromptArea, which typed the address and said nothing about the
+ * photo. It is read by its name now, as the pick screens it, and refused out loud as the server
+ * would refuse it.
+ */
+test("an untyped HEIC photo pasted with its address is claimed and refused by name", async () => {
+  const { container } = render(
+    <Composer channelId="channel-1" compact onSubmit={() => {}} />,
+  );
+
+  pasteInto(
+    container,
+    clipboard({
+      files: [new File(["heic"], "IMG_0042.heic", { type: "" })],
+      // An address that doesn't end in the file's name, so only the picture rule can claim it.
+      text: "https://photos.example.com/shared/8f3a2c",
+    }),
+  );
+
+  await waitFor(() =>
+    expect(container.querySelector('[role="alert"]')?.textContent).toContain(
+      "can't be attached. OpenBot can't show HEIC pictures.",
+    ),
+  );
+  expect(uploads).toEqual([]);
+  expect(typedText(container)).toBe("");
+});
+
+/**
  * A BOX THAT TAKES NO FILES SAYS SO, FOR A PASTE AS FOR A DROP.
  *
  * It used to install no listener at all, so a pasted file went on to PromptArea, which has nowhere

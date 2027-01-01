@@ -253,21 +253,13 @@ beforeAll(() => {
           { type: "RUN_FINISHED", threadId: body.threadId, runId: body.runId },
         ]);
       }
-      // No run going on the thread, as a join token says.
+      // No run going on the thread, as the conversation's run status says.
       if (
+        request.method === "GET" &&
         url.pathname ===
-        `/api/v2/organizations/default/conversations/${channel.id}/join-tokens`
+          `/api/v2/organizations/default/conversations/${channel.id}/run-status`
       )
-        return NativeResponse.json(
-          {
-            joinToken: "jt",
-            expiresAt: "2026-12-02T05:20:00.000Z",
-            threadId: channel.threadId,
-            runId: null,
-            realtime: { clientUrl: "ws://localhost/client", topic: "thread" },
-          },
-          { status: 201 },
-        );
+        return NativeResponse.json({ runId: null });
       // How a run ended: the cut run has no ending kept.
       if (
         /^\/api\/v2\/organizations\/default\/conversations\/[^/]+\/runs\/[^/]+$/.test(

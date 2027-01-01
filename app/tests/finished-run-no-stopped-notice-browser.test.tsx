@@ -410,7 +410,7 @@ const json = (body: unknown, status = 200) =>
  */
 type Stage = { origin: string; scene: Scene; stop: () => Promise<void> };
 
-/** A fresh join token, as the runtime hands one out on every run, connect and join-token ask. */
+/** A fresh join token, as the runtime hands one out on every run and connect. */
 const credentials = ({ origin, scene }: Stage) => {
   // Every token handed out is kept, so the next is one past their count.
   const joinToken = `join-token-${scene.tokens.size + 1}`;
@@ -496,15 +496,11 @@ async function answer(
   if (/\/conversations\/[^/]+\/refused-turns$/.test(path))
     return json({ refusedTurns: [], nextCursor: null });
   // Whether the conversation has a run going: the run, until it finishes or stops.
-  if (path === `${ORGANIZATION}/conversations/${CONVERSATION}/join-tokens`)
-    return json(
-      {
-        ...credentials(stage),
-        expiresAt: new Date(Date.now() + 30_000).toISOString(),
-        runId: over(scene) ? null : scene.runId,
-      },
-      201,
-    );
+  if (
+    request.method === "GET" &&
+    path === `${ORGANIZATION}/conversations/${CONVERSATION}/run-status`
+  )
+    return json({ runId: over(scene) ? null : scene.runId });
   /*
    * How the run ended, as getConversationRun answers: succeeded, or failed (its server went: "failed:
    * ... its server ended it on the way down"). Not interrupted, which is a run that stopped to ask a

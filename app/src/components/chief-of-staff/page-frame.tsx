@@ -1,3 +1,7 @@
+import { WorkButton } from "@/components/licence/work-button";
+import { useReadOnly } from "@/lib/licence/read-only";
+import { OFF_WHILE_READ_ONLY } from "@/lib/licence/read-only-words";
+import { stopIfNeedsCard } from "@/lib/plan/queries";
 import {
   type ScheduleClock,
   sayClock,
@@ -5,7 +9,7 @@ import {
 } from "@openbot/shared/scheduled-time";
 import { QueryObserver, useMutation, useQuery } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
-import { type ReactNode, useEffect, useRef } from "react";
+import { type ReactNode, useCallback } from "react";
 import { IconEye, IconSettings } from "@/components/icons";
 import { WHOLE_ROWS } from "@/components/layout/page-parts";
 import { PageShell } from "@/components/layout/page-shell";
@@ -30,7 +34,6 @@ import { failureSaid } from "@/lib/load-failure";
 import { usePersonClock } from "@/lib/schedule-clock";
 import { lookRunning, lookWaitsOnYou } from "@/lib/tasks-list/paused-run";
 import { queryClient } from "@/query-client";
-import { useFirstLook } from "./sees-more";
 
 /** Back to its settings, from one of their own screens (Schedule, Activity, Instructions). */
 export const BACK_TO_SETTINGS = {
@@ -75,6 +78,8 @@ export function clockTime(iso: string, clock: ScheduleClock = {}): string {
 export function statusLine(
   chief: Configured,
   clock: ScheduleClock = {},
+  /** Whether OpenBot is read-only for want of a payment, when it doesn't look. */
+  readOnly = false,
 ): string {
   const run = chief.lastRun;
   const bots = `${chief.covered} ${chief.covered === 1 ? "Bot" : "Bots"}`;
@@ -88,9 +93,11 @@ export function statusLine(
           : `Last looked ${clockTime(run.startedAt, clock)}`,
     chief.paused
       ? "Paused"
-      : chief.nextSweepAt
-        ? `Next at ${clockTime(chief.nextSweepAt, clock)}`
-        : null,
+      : readOnly
+        ? OFF_WHILE_READ_ONLY
+        : chief.nextSweepAt
+          ? `Next at ${clockTime(chief.nextSweepAt, clock)}`
+          : null,
     seesApps(chief)
       ? `${bots}, ${chief.apps} ${chief.apps === 1 ? "connector" : "connectors"}`
       : bots,
@@ -100,44 +107,59 @@ export function statusLine(
 }
 
 /**
- * The person's Chief of Staff, which is simply there (decision 1, David 2026-12-09). The server
- * makes it, with the defaults (every Bot they use covered and reporting to it, a morning brief at
- * 8:00 on weekdays, then every 4 hours: `CHIEF_OF_STAFF_DEFAULT`), for everyone who uses a Bot,
- * whether or not they ever open this page, and on any read of it, from any client. So someone who
- * never opens it still gets their brief and their pushes. There is no setup step.
+ * The person's Chief of Staff as every screen reads it, a notification's link included: read only.
+ * Opening a screen starts nothing, neither its making nor its first look, which run on its schedule,
+ * on Look now, or on Set up (`useChiefOfStaff`).
+ */
+export function useChiefOfStaffRead() {
+  const state = useQuery(chiefOfStaffQueryOptions());
+  return {
+    state,
+    chiefOfStaff: state.data?.chiefOfStaff ?? null,
+    off: state.data?.off ?? null,
+    settingUp: false,
+    setUpError: null as Error | null,
+  };
+}
+
+/**
+ * The person's Chief of Staff on its own page. OPENING A SCREEN NEVER DOES ANYTHING; A PRESS DOES
+ * (David, 2026-12-31), as React keeps a request a press causes in its handler, never in an Effect
+ * that runs because a page was shown (react.dev, "You Might Not Need an Effect"), and as a Claude
+ * Code task with no schedule runs only on Run now. So this page only reads: it neither makes one nor
+ * runs a first look as it opens.
  *
- * One that has never looked runs its first look as the page opens, live in its conversation
- * (`useFirstLook`), on whichever tab the page opens.
+ * The server makes it, with the defaults (every Bot they use covered and reporting to it, a morning
+ * brief at 8:00 on weekdays, then every 4 hours: `CHIEF_OF_STAFF_DEFAULT`), for everyone who uses a
+ * Bot, whether or not they ever open this page, so someone who never opens it still gets their
+ * brief and their pushes. One that has never looked looks on its schedule, or when they press Look
+ * now. A person who has none yet (no Bot used lately, or the server's pass hasn't reached them) is
+ * offered Set up (`setUp`): a press, which makes it and runs its first look, after the same no-card
+ * check as Look now (`stopIfNeedsCard`).
  *
- * Making it here as well, when a read finds none (a server from before it made them itself), is a
- * fallback that changes nothing otherwise: the server's set-up finds one already made and answers
- * it, so a second press from another tab changes nothing.
- *
- * While proactivity is off for the person, it is not made: the server refuses, and the page says who
- * turned it off (`off`).
+ * While proactivity is off for the person, there is no Set up: the server refuses, and the page says
+ * who turned it off (`off`).
  */
 export function useChiefOfStaff() {
-  const state = useQuery(chiefOfStaffQueryOptions());
+  const read = useChiefOfStaffRead();
+  const { state } = read;
   const setUp = useMutation(setUpChiefOfStaffMutationOptions(queryClient));
-  const asked = useRef(false);
   const missing =
     state.data !== undefined &&
     state.data.chiefOfStaff === null &&
     state.data.off === null;
-  useEffect(() => {
-    if (!missing || asked.current) return;
-    asked.current = true;
-    setUp.mutate({ coverage: [], intervalMinutes: DEFAULT_SCHEDULE_MINUTES });
-  }, [missing, setUp]);
-  const chiefOfStaff = state.data?.chiefOfStaff ?? null;
-  const off = state.data?.off ?? null;
-  const firstLook = useFirstLook(chiefOfStaff, off);
+  const { mutate } = setUp;
+  const press = useCallback(() => {
+    // Bots can't run until a card is added: the dialog says why, in place of a set-up.
+    if (stopIfNeedsCard()) return;
+    mutate({ coverage: [], intervalMinutes: DEFAULT_SCHEDULE_MINUTES });
+  }, [mutate]);
   return {
-    state,
-    chiefOfStaff,
-    off,
-    settingUp: setUp.isPending || (missing && !setUp.isError),
-    setUpError: setUp.error ?? firstLook.error,
+    ...read,
+    /** Set up, when the person has none and may have one; null otherwise. */
+    setUp: missing ? press : null,
+    settingUp: setUp.isPending,
+    setUpError: setUp.error,
   };
 }
 
@@ -162,7 +184,8 @@ function HeaderActions({ chief }: { chief: Configured | null }) {
         <IconSettings />
         <span className="max-sm:sr-only">Settings</span>
       </Button>
-      <Button
+      <WorkButton
+        starts={!running}
         aria-busy={look.isPending || running}
         data-look-now
         disabled={!chief || look.isPending}
@@ -175,7 +198,7 @@ function HeaderActions({ chief }: { chief: Configured | null }) {
       >
         <IconEye />
         {look.isPending ? "Starting…" : running ? "Looking…" : "Look now"}
-      </Button>
+      </WorkButton>
     </div>
   );
 }
@@ -201,7 +224,8 @@ export function useLookNow(chief: Configured | null | undefined) {
     looking: lookRunning(chief?.lastRun) || followed,
     open,
     press: () => {
-      if (!chief) return;
+      // Bots can't run until a card is added: the dialog says why, in place of a look.
+      if (!chief || stopIfNeedsCard()) return;
       const before = chief.lastRun?.startedAt ?? null;
       const pressedAt = Date.now();
       look.mutate(chief.checkInId, {
@@ -234,7 +258,7 @@ export function StatusLine({ chief }: { chief: Configured }) {
       data-last-look-at={chief.lastRun?.startedAt}
       data-slot="chief-of-staff-status"
     >
-      {statusLine(chief, clock)}
+      {statusLine(chief, clock, useReadOnly())}
     </span>
   );
 }
@@ -292,7 +316,8 @@ const BACK_TO_CHIEF_OF_STAFF = {
 
 /**
  * All tasks and Made: a page each, back to the Chief of Staff's conversation, with its rows
- * in the page's prose column. All tasks keeps Look now.
+ * in the page's prose column. All tasks keeps Look now. Opening either only reads: no first look,
+ * no making one (`useChiefOfStaffRead`), whatever link opened it.
  */
 export function ChiefOfStaffFrame({
   title,
@@ -303,9 +328,9 @@ export function ChiefOfStaffFrame({
   title: string;
   description: ReactNode;
   lookNow?: boolean;
-  children: (page: ReturnType<typeof useChiefOfStaff>) => ReactNode;
+  children: (page: ReturnType<typeof useChiefOfStaffRead>) => ReactNode;
 }) {
-  const page = useChiefOfStaff();
+  const page = useChiefOfStaffRead();
   return (
     <PageShell
       action={lookNow ? <HeaderActions chief={page.chiefOfStaff} /> : undefined}

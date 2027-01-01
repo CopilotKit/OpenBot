@@ -430,14 +430,17 @@ export const updateMemoryMutationOptions = (queryClient: QueryClient) => {
     onMutate: async (write: MemoryWrite) => {
       const kept = await whole.onMutate(write);
       const pages = await paged.onMutate(write);
-      return { before: kept.before, pages: pages.before };
+      return { ...kept, pages };
     },
     onError: (error, write, kept) => {
       whole.onError(error, write, kept);
-      paged.onError(error, write, kept && { before: kept.pages });
+      paged.onError(error, write, kept?.pages);
     },
     onSuccess: (memory) => withMemory(queryClient, memory),
-    onSettled: () => whole.onSettled(),
+    onSettled: (memory, error, write, kept) => {
+      paged.onSettled(memory, error, write, kept?.pages);
+      whole.onSettled(memory, error, write, kept);
+    },
   });
 };
 

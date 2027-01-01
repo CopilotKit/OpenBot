@@ -84,6 +84,9 @@ const ada = {
   canManage: true,
 };
 
+/** A picture's bytes: every value a byte can have, so a wrong turn into text shows. */
+const PICTURE = Uint8Array.from({ length: 1024 }, (_, at) => at % 256);
+
 /** The access token a request was sent with, as `Authorization: Bearer`. */
 const bearer = (request: Request) =>
   request.headers.get("authorization")?.replace(/^Bearer /, "") ?? null;
@@ -129,6 +132,16 @@ const server = Bun.serve({
         status: deploymentAnswer.status,
       });
     }
+    // A picture, as the real server sends one: its own bytes, to be kept nowhere.
+    if (url.pathname === `${ORG}/people/me/approvals/asked/pictures/shot`)
+      return bearer(request)
+        ? new Response(PICTURE, {
+            headers: {
+              "content-type": "image/png",
+              "cache-control": "private, no-store",
+            },
+          })
+        : new Response(null, { status: 401 });
     if (url.pathname === `${ORG}/bots/insecure`)
       return Response.json(
         {
@@ -664,6 +677,20 @@ test("a 204 answers nothing", async () => {
     path: `${ORG}/routines/r1`,
   });
   expect(seen[0]?.key).toMatch(/^[0-9a-f-]{36}$/);
+});
+
+test("a picture only the person may read comes back as the picture itself, never as an address an Image would keep a copy of", async () => {
+  const { signedInPicture } = await import("../src/api/request");
+  const { getGetApprovalPictureUrl } = await import(
+    "../src/api/generated/approvals/approvals"
+  );
+  const { ME, ORGANIZATION_ID } = await import("../src/api");
+  const picture = await signedInPicture(
+    getGetApprovalPictureUrl(ORGANIZATION_ID, ME, "asked", "shot"),
+  );
+  const [kind, held] = picture.split(",") as [string, string];
+  expect(kind).toBe("data:image/png;base64");
+  expect(new Uint8Array(Buffer.from(held, "base64"))).toEqual(PICTURE);
 });
 
 test("switching a skill on gives the Bot its grant, the grant's id one path segment", async () => {

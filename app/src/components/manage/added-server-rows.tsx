@@ -1,5 +1,9 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
+import {
+  BotsLoseAccess,
+  useBotsLoseAccess,
+} from "@/components/plugins/bots-lose-access";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -42,8 +46,12 @@ import {
 import type { App } from "@/lib/api/generated/model";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
 import { isOrganizationAdmin } from "@/lib/auth/roles";
-import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
+import {
+  deploymentCapabilitiesQueryOptions,
+  useOffersAppsNarrowingPreviewAllChanges,
+} from "@/lib/deployment/queries";
 import { useAppsOpen } from "@/lib/enterprise/apps-open";
+import { appsNarrowingPreviewQueryOptions } from "@/lib/enterprise/queries";
 import { type Failure, failureSaid } from "@/lib/load-failure";
 import { useCurrentOrganizationName } from "@/lib/organizations/queries";
 
@@ -230,43 +238,85 @@ function AudienceRow({
           </p>
         </ItemFooter>
       ) : null}
-      <Dialog
-        onOpenChange={(next) => {
-          if (!next) setAsking(false);
-        }}
-        open={asking}
-      >
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>Make {server.title} just yours?</DialogTitle>
-            <DialogDescription>
-              {`Everyone else in ${organizationName?.trim() || "the organization"} loses it. Their accounts are disconnected, and it's taken from every Bot you don't own. You and your Bots keep it.`}
-              {admin
-                ? null
-                : " Only an admin can make it available to everyone again."}
-            </DialogDescription>
-          </DialogHeader>
-          <DialogFooter className="mt-4">
-            <Button
-              onClick={() => setAsking(false)}
-              size="sm"
-              variant="outline"
-            >
-              Cancel
-            </Button>
-            <Button
-              disabled={change.isPending}
-              onClick={() =>
-                change.mutate({ serverId: server.id, visibility: "private" })
-              }
-              size="sm"
-            >
-              {change.isPending ? "Changing…" : "Make it just mine"}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+      {asking ? (
+        <JustMeDialog
+          admin={admin}
+          changing={change.isPending}
+          onCancel={() => setAsking(false)}
+          onConfirm={() =>
+            change.mutate({ serverId: server.id, visibility: "private" })
+          }
+          organizationName={organizationName}
+          server={server}
+        />
+      ) : null}
     </Item>
+  );
+}
+
+/**
+ * Just me, asked first. It takes the server from every Bot the person doesn't own, an admin's
+ * included, and making it everyone's again later gives none of that back. So, where the server says
+ * `appsNarrowingPreviewAllChanges`, it says how many Bots lose it first (`BotsLoseAccess`), the way
+ * keeping a connector to admins says it.
+ *
+ * Mounted only while open, so the count is asked afresh each time. Exported for its layout test
+ * (apps-narrowing-rest-layout.test.tsx).
+ */
+export function JustMeDialog({
+  server,
+  admin,
+  organizationName,
+  changing,
+  onCancel,
+  onConfirm,
+}: {
+  server: Pick<App, "id" | "title">;
+  admin: boolean;
+  organizationName: string | undefined;
+  changing: boolean;
+  onCancel: () => void;
+  onConfirm: () => void;
+}) {
+  const loss = useBotsLoseAccess(
+    useOffersAppsNarrowingPreviewAllChanges(),
+    appsNarrowingPreviewQueryOptions({ app: server.id, visibility: "private" }),
+  );
+  return (
+    <Dialog onOpenChange={(next) => !next && onCancel()} open>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>Make {server.title} just yours?</DialogTitle>
+          <DialogDescription>
+            {`Everyone else in ${organizationName?.trim() || "the organization"} loses it. Their accounts are disconnected, and it's taken from every Bot you don't own. You and your Bots keep it.`}
+            {admin
+              ? null
+              : " Only an admin can make it available to everyone again."}
+          </DialogDescription>
+        </DialogHeader>
+        {loss.takesAway ? (
+          <DialogBody className="mt-4 flex flex-col gap-3 overflow-y-auto">
+            <BotsLoseAccess
+              loss={loss}
+              why="made just yours"
+              notBack="Making it available to everyone again won't give it back to their Bots."
+            />
+          </DialogBody>
+        ) : null}
+        <DialogFooter className="mt-4">
+          <Button onClick={onCancel} size="sm" variant="outline">
+            Cancel
+          </Button>
+          <Button
+            disabled={changing || loss.waiting}
+            onClick={onConfirm}
+            size="sm"
+          >
+            {changing ? "Changing…" : "Make it just mine"}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   );
 }
 

@@ -14,6 +14,7 @@ import * as SecureStore from "expo-secure-store";
 import * as WebBrowser from "expo-web-browser";
 import { useSyncExternalStore } from "react";
 import { Platform } from "react-native";
+import { chosenUrl, serverUrl } from "./chosen-server";
 import { BROWSER_OPTIONS, openWith } from "./link-company";
 import {
   authorizationUrl,
@@ -37,26 +38,14 @@ import {
 } from "./oauth";
 import type { OrganizationStore } from "./organization";
 import { clientHeaders } from "./release";
+import { ownMetadata } from "./server-address";
 import { openSignIn } from "./sign-in-browser";
 
-const configured = process.env.EXPO_PUBLIC_SERVER_URL;
-if (!configured)
-  throw new Error(
-    "Set EXPO_PUBLIC_SERVER_URL to your OpenBot deployment before building OpenBot Mobile.",
-  );
-const endpoint = new URL(configured);
-if (
-  endpoint.protocol !== "https:" &&
-  !(__DEV__ && endpoint.protocol === "http:")
-)
-  throw new Error("OpenBot native sign-in requires HTTPS.");
-if (endpoint.username || endpoint.password || endpoint.search || endpoint.hash)
-  throw new Error(
-    "Use the public deployment URL without credentials or query parameters.",
-  );
-export const serverUrl = endpoint.origin;
+/** The OpenBot this app talks to, for as long as it runs (./chosen-server.ts). */
+export { serverUrl };
+const endpoint = new URL(serverUrl);
 
-/** What the phone keeps, named for this OpenBot, so a build pointed elsewhere never reads another's. */
+/** What the phone keeps, named for this OpenBot, so an app pointed at another never reads it. */
 const kept = (name: string) =>
   `openbot-${endpoint.host}-${name}`.replace(/[^a-zA-Z0-9._-]/g, "-");
 const REFRESH_TOKEN_KEY = kept("refresh-token");
@@ -114,7 +103,15 @@ function loadMetadata(): Promise<Metadata> {
     if (response.status >= 500 || response.status === 429)
       throw new SignInError(UNREACHABLE);
     if (!response.ok) throw new SignInError(SERVER_TOO_OLD);
-    return readMetadata(await response.json().catch(() => null), __DEV__);
+    const found = readMetadata(
+      await response.json().catch(() => null),
+      __DEV__,
+    );
+    if (!chosenUrl) return found;
+    // An OpenBot the person chose by its address gets their tokens at that address only, whatever it names since.
+    const own = ownMetadata(found, chosenUrl);
+    if (!own) throw new SignInError(SERVER_TOO_OLD);
+    return own;
   })();
   // A failed read is asked again next time.
   metadata.catch(() => {
@@ -355,10 +352,7 @@ export async function signIn(
     SIGN_IN_BROWSER,
   );
   if (result.type !== "success") return false;
-  const code = readCallback(result.url, {
-    state: nonce,
-    ...(found.issuer ? { issuer: found.issuer } : {}),
-  });
+  const code = readCallback(result.url, { ...found, state: nonce });
   const answer = await tokenRequest(
     found.tokenEndpoint,
     codeExchange(code, verifier),
@@ -393,6 +387,28 @@ async function signOut(): Promise<void> {
   const found = await loadMetadata().catch(() => undefined);
   await revoke(found?.revocationEndpoint, tokens);
   if (browserRemembers() && found) await endBrowserSession(found);
+}
+
+/** How long leaving an OpenBot waits for it to end the sign-in: it may be one that no longer answers. */
+const LEAVE_WITHIN_MS = 4_000;
+
+/**
+ * Leave this OpenBot for another (./change-server.ts), from the sign-in screen. Nobody is signed in there, but a
+ * sign-in this OpenBot couldn't be asked about (it didn't answer) is still kept: it is forgotten here, and ended at
+ * OpenBot if it answers in time. Opens no browser.
+ */
+async function leave(): Promise<void> {
+  const token = await storedRefreshToken();
+  await forget();
+  if (!token) return;
+  await Promise.race([
+    loadMetadata()
+      .then((found) =>
+        revoke(found.revocationEndpoint, [[token, "refresh_token"]]),
+      )
+      .catch(() => undefined),
+    new Promise<void>((done) => setTimeout(done, LEAVE_WITHIN_MS)),
+  ]);
 }
 
 /**
@@ -449,6 +465,7 @@ export const authClient = {
   getAccessToken,
   refreshAfterRefusal,
   signOut,
+  leave,
   /** Whether the person signed in since the app started. */
   signedInSinceStart: () => signedInSinceStart,
   /**

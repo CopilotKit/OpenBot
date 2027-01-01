@@ -1,0 +1,265 @@
+{
+  "source": "stage-native-export-tools.rb --target x86_64-pc-windows-msvc at e5ba98de0, from its pinned downloads",
+  "pe_files": 62,
+  "signed": 3,
+  "signed_and_timestamped_publishers": [
+    "Microsoft Windows Software Compatibility Publisher",
+    "Python Software Foundation"
+  ],
+  "files": [
+    {
+      "file": "export/ms-playwright/chromium_headless_shell-1259/chrome-headless-shell-win64/chrome-headless-shell.exe",
+      "signed": false
+    },
+    {
+      "file": "export/ms-playwright/chromium_headless_shell-1259/chrome-headless-shell-win64/libEGL.dll",
+      "signed": false
+    },
+    {
+      "file": "export/ms-playwright/chromium_headless_shell-1259/chrome-headless-shell-win64/libGLESv2.dll",
+      "signed": false
+    },
+    {
+      "file": "export/ms-playwright/chromium_headless_shell-1259/chrome-headless-shell-win64/vk_swiftshader.dll",
+      "signed": false
+    },
+    {
+      "file": "export/ms-playwright/chromium_headless_shell-1259/chrome-headless-shell-win64/vulkan-1.dll",
+      "signed": false
+    },
+    {
+      "file": "export/python/DLLs/_asyncio.pyd",
+      "signed": false
+    },
+    {
+      "file": "export/python/DLLs/_bz2.pyd",
+      "signed": false
+    },
+    {
+      "file": "export/python/DLLs/_ctypes.pyd",
+      "signed": false
+    },
+    {
+      "file": "export/python/DLLs/_ctypes_test.pyd",
+      "signed": false
+    },
+    {
+      "file": "export/python/DLLs/_decimal.pyd",
+      "signed": false
+    },
+    {
+      "file": "export/python/DLLs/_elementtree.pyd",
+      "signed": false
+    },
+    {
+      "file": "export/python/DLLs/_hashlib.pyd",
+      "signed": false
+    },
+    {
+      "file": "export/python/DLLs/_lzma.pyd",
+      "signed": false
+    },
+    {
+      "file": "export/python/DLLs/_msi.pyd",
+      "signed": false
+    },
+    {
+      "file": "export/python/DLLs/_multiprocessing.pyd",
+      "signed": false
+    },
+    {
+      "file": "export/python/DLLs/_overlapped.pyd",
+      "signed": false
+    },
+    {
+      "file": "export/python/DLLs/_queue.pyd",
+      "signed": false
+    },
+    {
+      "file": "export/python/DLLs/_socket.pyd",
+      "signed": false
+    },
+    {
+      "file": "export/python/DLLs/_sqlite3.pyd",
+      "signed": false
+    },
+    {
+      "file": "export/python/DLLs/_ssl.pyd",
+      "signed": false
+    },
+    {
+      "file": "export/python/DLLs/_testbuffer.pyd",
+      "signed": false
+    },
+    {
+      "file": "export/python/DLLs/_testcapi.pyd",
+      "signed": false
+    },
+    {
+      "file": "export/python/DLLs/_testclinic.pyd",
+      "signed": false
+    },
+    {
+      "file": "export/python/DLLs/_testconsole.pyd",
+      "signed": false
+    },
+    {
+      "file": "export/python/DLLs/_testimportmultiple.pyd",
+      "signed": false
+    },
+    {
+      "file": "export/python/DLLs/_testinternalcapi.pyd",
+      "signed": false
+    },
+    {
+      "file": "export/python/DLLs/_testmultiphase.pyd",
+      "signed": false
+    },
+    {
+      "file": "export/python/DLLs/_testsinglephase.pyd",
+      "signed": false
+    },
+    {
+      "file": "export/python/DLLs/_uuid.pyd",
+      "signed": false
+    },
+    {
+      "file": "export/python/DLLs/_wmi.pyd",
+      "signed": false
+    },
+    {
+      "file": "export/python/DLLs/_zoneinfo.pyd",
+      "signed": false
+    },
+    {
+      "file": "export/python/DLLs/libcrypto-3-x64.dll",
+      "signed": false
+    },
+    {
+      "file": "export/python/DLLs/libffi-8.dll",
+      "signed": false
+    },
+    {
+      "file": "export/python/DLLs/libssl-3-x64.dll",
+      "signed": false
+    },
+    {
+      "file": "export/python/DLLs/pyexpat.pyd",
+      "signed": false
+    },
+    {
+      "file": "export/python/DLLs/select.pyd",
+      "signed": false
+    },
+    {
+      "file": "export/python/DLLs/sqlite3.dll",
+      "signed": false
+    },
+    {
+      "file": "export/python/DLLs/unicodedata.pyd",
+      "signed": false
+    },
+    {
+      "file": "export/python/DLLs/winsound.pyd",
+      "signed": false
+    },
+    {
+      "file": "export/python/DLLs/zlib1.dll",
+      "signed": true,
+      "publisher": "Python Software Foundation",
+      "timestamped": true
+    },
+    {
+      "file": "export/python/Lib/site-packages/PIL/_avif.cp312-win_amd64.pyd",
+      "signed": false
+    },
+    {
+      "file": "export/python/Lib/site-packages/PIL/_imaging.cp312-win_amd64.pyd",
+      "signed": false
+    },
+    {
+      "file": "export/python/Lib/site-packages/PIL/_imagingcms.cp312-win_amd64.pyd",
+      "signed": false
+    },
+    {
+      "file": "export/python/Lib/site-packages/PIL/_imagingft.cp312-win_amd64.pyd",
+      "signed": false
+    },
+    {
+      "file": "export/python/Lib/site-packages/PIL/_imagingmath.cp312-win_amd64.pyd",
+      "signed": false
+    },
+    {
+      "file": "export/python/Lib/site-packages/PIL/_imagingmorph.cp312-win_amd64.pyd",
+      "signed": false
+    },
+    {
+      "file": "export/python/Lib/site-packages/PIL/_imagingtk.cp312-win_amd64.pyd",
+      "signed": false
+    },
+    {
+      "file": "export/python/Lib/site-packages/PIL/_webp.cp312-win_amd64.pyd",
+      "signed": false
+    },
+    {
+      "file": "export/python/Lib/site-packages/lxml/_elementpath.cp312-win_amd64.pyd",
+      "signed": false
+    },
+    {
+      "file": "export/python/Lib/site-packages/lxml/builder.cp312-win_amd64.pyd",
+      "signed": false
+    },
+    {
+      "file": "export/python/Lib/site-packages/lxml/etree.cp312-win_amd64.pyd",
+      "signed": false
+    },
+    {
+      "file": "export/python/Lib/site-packages/lxml/html/_difflib.cp312-win_amd64.pyd",
+      "signed": false
+    },
+    {
+      "file": "export/python/Lib/site-packages/lxml/html/diff.cp312-win_amd64.pyd",
+      "signed": false
+    },
+    {
+      "file": "export/python/Lib/site-packages/lxml/objectify.cp312-win_amd64.pyd",
+      "signed": false
+    },
+    {
+      "file": "export/python/Lib/site-packages/lxml/sax.cp312-win_amd64.pyd",
+      "signed": false
+    },
+    {
+      "file": "export/python/Lib/venv/scripts/nt/python.exe",
+      "signed": false
+    },
+    {
+      "file": "export/python/Lib/venv/scripts/nt/pythonw.exe",
+      "signed": false
+    },
+    {
+      "file": "export/python/python.exe",
+      "signed": false
+    },
+    {
+      "file": "export/python/python3.dll",
+      "signed": false
+    },
+    {
+      "file": "export/python/python312.dll",
+      "signed": false
+    },
+    {
+      "file": "export/python/vcruntime140.dll",
+      "signed": true,
+      "publisher": "Microsoft Windows Software Compatibility Publisher",
+      "timestamped": true
+    },
+    {
+      "file": "export/python/vcruntime140_1.dll",
+      "signed": true,
+      "publisher": "Microsoft Windows Software Compatibility Publisher",
+      "timestamped": true
+    }
+  ]
+}

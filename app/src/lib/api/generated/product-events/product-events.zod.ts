@@ -323,6 +323,44 @@ export const RecordFirstTouchBody = zod
 export const RecordFirstTouchResponse = zod.void();
 
 /**
+ * Tell OpenBot Cloud that a person accepted tracking on OpenBot's website, or withdrew it, after they already signed up. The website sends it when the choice is made. A withdrawal applies to every account and OpenBot Desktop installation recorded with `choiceId`, and, when the request carries a signed-in OpenBot session, to that account. An acceptance applies only to the signed-in account, only when that account had withdrawn, and only when the request carries the website's own cookie for the acceptance. Send choices one at a time, in the order they were made. Send a withdrawal again with the same body until it is answered 204: one sent twice changes nothing more. Send an acceptance once, when the person makes it, with the new `choiceId` made for it, and never again: one with no `choiceId` does nothing. The answer is 204 whether or not anything matched, and never says which. Only the website's own origin may send it: any other request, one with no Origin included, is refused with 403, and the answer carries CORS headers, with credentials allowed, for the website alone. OpenBot Cloud only: anywhere else a valid choice is accepted and dropped. A body over 1 KiB (1,024 bytes) is refused with 413. OpenBot limits how many it takes from one address and in all, per server, and answers 429 past either.
+ * @summary Record a tracking choice made on OpenBot's website
+ */
+export const recordTrackingChoiceHeaderIdempotencyKeyMin = 1;
+export const recordTrackingChoiceHeaderIdempotencyKeyMax = 128;
+
+export const RecordTrackingChoiceHeader = zod.object({
+  "Idempotency-Key": zod
+    .string()
+    .min(recordTrackingChoiceHeaderIdempotencyKeyMin)
+    .max(recordTrackingChoiceHeaderIdempotencyKeyMax)
+    .describe(
+      "Made by the page for each choice, 1 to 128 characters, as on every write. Nothing is kept under it: the answer is never replayed, and the same key with another body is no conflict.",
+    ),
+});
+
+export const recordTrackingChoiceBodyChoiceIdRegExp = new RegExp(
+  "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$",
+);
+
+export const RecordTrackingChoiceBody = zod
+  .object({
+    choice: zod
+      .enum(["accepted", "withdrawn"])
+      .describe("What the person chose."),
+    choiceId: zod
+      .uuid()
+      .regex(recordTrackingChoiceBodyChoiceIdRegExp)
+      .optional()
+      .describe(
+        "The random (version 4) UUID the website made for the acceptance this choice is about: the new acceptance, or the one withdrawn. A withdrawal leaves it out when the website has none; an acceptance without it does nothing. Any other UUID version is refused.",
+      ),
+  })
+  .describe("A choice about tracking a person made on OpenBot's website.");
+
+export const RecordTrackingChoiceResponse = zod.void();
+
+/**
  * Tell OpenBot that the caller saw a Bot's answer on screen, or copied it, so OpenBot can count which answers people use. It is best effort: a client sends one for each answer it shows or copies, waits on nothing, and sends it with keepalive so it still leaves when the page closes. The event counts for the caller, and names only the answer. Where this OpenBot has product telemetry switched off, it is accepted and dropped.
  * @summary Record that the caller saw or copied a Bot's answer
  */

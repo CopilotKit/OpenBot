@@ -61,16 +61,23 @@ afterAll(async () => {
 });
 
 const APP = "acme-crm";
-const TOOLS = ["crm_send_digest", "crm_list_deals"].map((name) => ({
-  name,
-  ref: `${APP}/${name}`,
-  description: `Does ${name}.`,
-  serverId: APP,
-  inputSchema: {},
-  effect: name.includes("send") ? "write" : "read",
-  destructive: false,
-  grantedTo: [],
-}));
+const TOOLS = ["crm_send_digest", "crm_list_deals", "crm_delete_deal"].map(
+  (name) => ({
+    name,
+    ref: `${APP}/${name}`,
+    description:
+      name === "crm_delete_deal"
+        ? // Wrapped at a fixed width, as vendors often send it, with a second paragraph.
+          "Deletes a deal. Its notes and its history go\nwith it, for everybody on the account.\n\nIt can't be undone."
+        : `Does ${name}.`,
+    serverId: APP,
+    inputSchema: {},
+    effect: name.includes("list") ? "read" : "write",
+    // The connector warns that this one deletes something (an MCP tool's destructiveHint).
+    destructive: name.includes("delete"),
+    grantedTo: [],
+  }),
+);
 const crm = {
   id: APP,
   title: "Acme CRM",
@@ -279,6 +286,68 @@ describe("Approval mode in Settings → Approvals", () => {
 describe("each action's level in an app's Tools", () => {
   const send = toolName(APP, "crm_send_digest");
   const list = toolName(APP, "crm_list_deals");
+  const remove = toolName(APP, "crm_delete_deal");
+
+  /*
+   * OB-DESIGN-8, found in dogfooding (20 Dec 2026): one line per action, and "changes things" for
+   * adding an emoji and for deleting a project alike, so a person couldn't tell what they were
+   * turning on or how it would affect them. Each row says which of the three kinds it is, and its
+   * info button opens the connector's whole description, the kind, and what the setting means.
+   */
+  test("each action says whether it reads, changes or deletes things, and its info button explains it", async () => {
+    inbox = {
+      preferences: { mode: null },
+      toolPermissions: [
+        { toolRef: `${APP}/crm_delete_deal`, level: "always_ask" },
+      ],
+    };
+    const view = draw(() => (
+      <AppToolRows
+        appId={APP}
+        appName="Acme CRM"
+        levelsFor="me"
+        listed={[]}
+        personal={false}
+      />
+    ));
+    const user = userEvent.setup({ document });
+    await view.findByRole("combobox", { name: `${remove}: permission` });
+    const row = (name: string) =>
+      view.getByText(name).closest("[data-slot=item]") as HTMLElement;
+    expect(within(row(list)).getByText("reads")).toBeTruthy();
+    expect(within(row(send)).getByText("changes things")).toBeTruthy();
+    expect(within(row(remove)).getByText("deletes things")).toBeTruthy();
+
+    const about = view.getByRole("button", { name: `About ${remove}` });
+    await user.click(about);
+    const dialog = await view.findByRole("dialog", { name: remove });
+    expect(about.getAttribute("aria-expanded")).toBe("true");
+    // The whole description, not only the first sentence the row shows, its wrapped lines joined
+    // and its paragraphs kept.
+    const said = within(dialog)
+      .getAllByText(/./, { selector: "p" })
+      .map((paragraph) => paragraph.textContent);
+    expect(said).toContain(
+      "Deletes a deal. Its notes and its history go with it, for everybody on the account.",
+    );
+    expect(said).toContain("It can't be undone.");
+    expect(dialog.textContent).toContain("deletes things");
+    expect(dialog.textContent).toContain(
+      "Acme CRM says this can delete or destroy things.",
+    );
+    // What the setting the row shows means: the person's own Always ask.
+    expect(dialog.textContent).toContain(
+      "Always ask: Your Bots ask you every time.",
+    );
+    // It explains and changes nothing.
+    expect(sent.filter((request) => request.method !== "GET")).toEqual([]);
+
+    await user.keyboard("{Escape}");
+    await waitFor(() =>
+      expect(view.queryByRole("dialog", { name: remove })).toBeNull(),
+    );
+    expect(document.activeElement).toBe(about);
+  });
 
   test("a member reads and sets their own level; an action an admin set for everybody is the admin's, locked", async () => {
     inbox = {
@@ -293,7 +362,13 @@ describe("each action's level in an app's Tools", () => {
     };
     // The list a member's own page for the app draws.
     const view = draw(() => (
-      <AppToolRows appId={APP} levelsFor="me" listed={[]} personal={false} />
+      <AppToolRows
+        appId={APP}
+        appName="CRM"
+        levelsFor="me"
+        listed={[]}
+        personal={false}
+      />
     ));
     const user = userEvent.setup({ document });
     const sendLevel = await view.findByRole("combobox", {
@@ -381,6 +456,22 @@ describe("each action's level in an app's Tools", () => {
     const link = view.getByRole("link", { name: list });
     expect(link.getAttribute("href")).toContain(`${APP}`);
     expect(within(link).queryByRole("combobox")).toBeNull();
+
+    // The info button sits beside the link, not in it: it opens the dialog and stays on the list.
+    const about = view.getByRole("button", { name: `About ${send}` });
+    expect(link.contains(about)).toBe(false);
+    await user.click(about);
+    const dialog = await view.findByRole("dialog", { name: send });
+    expect(dialog.textContent).toContain(
+      "Always ask: Everybody's Bots ask every time.",
+    );
+    // The footer's Close shuts it, back on the list.
+    const footer = dialog.querySelector("[data-slot=dialog-footer]");
+    await user.click(
+      within(footer as HTMLElement).getByRole("button", { name: "Close" }),
+    );
+    await waitFor(() => expect(view.queryByRole("dialog")).toBeNull());
+    expect(view.getByRole("link", { name: list })).toBeTruthy();
   });
 
   test("a server from before tool permissions is never asked for them, and offers no select", async () => {

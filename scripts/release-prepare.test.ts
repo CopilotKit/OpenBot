@@ -367,11 +367,11 @@ test("a release candidate fixes any dist-tag CLI to an exact version", () => {
   expect(read(cliPath)).toBe(`{\n  "cli": "4.34.0-rc.2",\n  ${nodeText}\n}\n`);
 });
 
-test("a release candidate leaves a pkg.pr.new CLI alone", () => {
-  const { root, read } = withCli(
-    "0.1.0",
-    "https://pkg.pr.new/CopilotKit/Intelligence/copilotkit-pr@4dd2119",
-  );
+test.each([
+  "https://pkg.pr.new/CopilotKit/Intelligence/copilotkit-pr@4dd2119",
+  "file:copilotkit-cli.tgz",
+])("a release candidate leaves the CLI %s alone", (cli) => {
+  const { root, read } = withCli("0.1.0", cli);
   const before = read(cliPath);
   prepareRelease(root, "minor", "rc", {
     npmView: () => {

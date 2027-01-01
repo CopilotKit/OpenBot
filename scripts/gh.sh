@@ -31,6 +31,10 @@
 #   "unexpected end of JSON input", or a body that opens as JSON and doesn't parse) is tried again GH_ATTEMPTS times in all (4),
 #   after a random wait of up to GH_FIRST_DELAY seconds (5), doubling (full jitter). Anything else (a 404 a caller reads as "absent", a
 #   401, a 422) fails at once, with gh's own status and words.
+# - Each try has a time limit, GH_TRY_SECONDS: a minute (a good call takes seconds), or 10 for what
+#   moves files (a release's or a run's files, a job's logs). One stopped at it counts as a request
+#   that never got an answer, above. gh has no limit of its own, and a call that stalls never fails.
+#   A machine with no timeout command runs without one.
 # Output is held until the last try, so a half-read page never reaches the caller twice.
 #
 # Usage: scripts/gh.sh <gh arguments...>   (gh's own exit status, or 75 for the quota)
@@ -72,6 +76,52 @@ case "${1:-}" in
 esac
 if [ -z "$resource" ]; then exec "$real" "$@"; fi
 
+case " $* " in
+  *" release list "* | *" release view "* | *" release edit "*) usual=60 ;;
+  # Any other release command may move files.
+  *" release "* | *" run download "* | *"/zip "* | *"/logs "*) usual=600 ;;
+  *) usual=60 ;;
+esac
+try_seconds="${GH_TRY_SECONDS:-$usual}"
+
+# One try, stopped after $try_seconds (0: never) with everything it started. The same lines in
+# scripts/gh.sh and scripts/retry.sh, held to each other by scripts/ci-downloads.test.ts: a job that checks
+# out only one of them still has them.
+stopper=()
+for each in timeout gtimeout; do
+  # Asked, not looked up: Windows has a timeout of its own that only waits.
+  if "$each" --kill-after=1s 5s true >/dev/null 2>&1; then
+    stopper=("$each" --kill-after=10s)
+    break
+  fi
+done
+running=""
+took=0
+trap '[ -z "$running" ] || kill -TERM "$running" 2>/dev/null; exit 143' TERM
+trap '[ -z "$running" ] || kill -TERM "$running" 2>/dev/null; exit 130' INT
+one_try() {
+  if [ "${#stopper[@]}" = 0 ] || [ "$try_seconds" = 0 ]; then
+    "$@"
+    return
+  fi
+  local began=$SECONDS
+  # In the background and waited for, so a signal to this script reaches the command at once.
+  "${stopper[@]}" "${try_seconds}s" "$@" <&0 &
+  running=$!
+  wait "$running"
+  local ended=$?
+  running=""
+  took=$((SECONDS - began))
+  return "$ended"
+}
+# Whether that try ended at its limit (124, or 137 when it had to be killed), and not by a command's
+# own 124 or something else's kill, which came sooner.
+at_limit() {
+  [ "${#stopper[@]}" != 0 ] && [ "$try_seconds" != 0 ] && ((took + 1 >= try_seconds)) &&
+    { [ "$1" = 124 ] || [ "$1" = 137 ]; }
+}
+# (one try ends)
+
 # The token's count for this budget: "<remaining> <limit> <reset>", from a file kept per job and per
 # token, read again from GitHub when older than 30 seconds (or `fresh`). Empty when unreadable.
 key="$(printf '%s' "${GH_TOKEN:-}${GITHUB_TOKEN:-}" | cksum | cut -d' ' -f1)"
@@ -85,7 +135,7 @@ quota() {
     return 0
   fi
   local read_out
-  read_out="$("$real" api rate_limit --jq ".resources.$resource | \"\(.remaining) \(.limit) \(.reset)\"" 2>/dev/null)" || return 1
+  read_out="$(one_try "$real" api rate_limit --jq ".resources.$resource | \"\(.remaining) \(.limit) \(.reset)\"" 2>/dev/null)" || return 1
   read -r remaining limit reset <<<"$read_out"
   [[ "${remaining:-}" =~ ^[0-9]+$ && "${limit:-}" =~ ^[0-9]+$ && "${reset:-}" =~ ^[0-9]+$ ]] || return 1
   echo "$now $remaining $limit $reset" >"$cache" 2>/dev/null || true
@@ -173,8 +223,9 @@ finish() {
 waited=0
 secondary="$limited"
 for ((attempt = 1; ; attempt++)); do
-  if [ -n "$held" ]; then "$real" "$@" <"$held" >"$out" 2>"$err"; else "$real" "$@" >"$out" 2>"$err"; fi
+  if [ -n "$held" ]; then one_try "$real" "$@" <"$held" >"$out" 2>"$err"; else one_try "$real" "$@" >"$out" 2>"$err"; fi
   status=$?
+  if at_limit "$status"; then echo "gh $1: timed out, no answer in ${try_seconds} s" >>"$err"; fi
   spent
   if [ "$status" = 0 ] && cut_short "$@"; then
     echo "gh $1: GitHub's answer ended before its JSON did (unexpected end of JSON input), $(wc -c <"$out" | tr -d ' ') bytes, ending: $(tail -c 80 "$out" | tr '\n' ' ')" >>"$err"

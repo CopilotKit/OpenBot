@@ -20,6 +20,7 @@ import {
 } from "@/components/ui/item";
 import { Separator } from "@/components/ui/separator";
 import { appsQueryOptions } from "@/lib/apps/queries";
+import { CONNECT_PRESSED } from "@/lib/connections/connect-press";
 import { loadFailure } from "@/lib/load-failure";
 import { cameFrom, connectedWhere } from "@/lib/moves/imported-apps";
 import { botList, type MovedApp } from "@/lib/moves/moved-apps";
@@ -92,17 +93,21 @@ function ReconnectPage() {
 /**
  * The list itself. `working` is the app whose Reconnect is under way (`/reconnect/<appId>` finding
  * the app here, or adding it): the list stays on screen with that row saying so, until its page
- * opens. It used to be a blank page for those seconds, which read as the screen breaking.
+ * opens. It used to be a blank page for those seconds, which read as the screen breaking. `ready`
+ * is the app a link opened `/reconnect/<appId>` for (OpenBot Desktop's move screen): its Reconnect
+ * is focused, and nothing is added or started until it is pressed.
  */
 export function ReconnectList({
   notAdded,
   refused,
   working,
+  ready,
 }: {
   notAdded?: string;
   /** Why adding `notAdded` was refused, in the server's words, where it gave them. */
   refused?: string;
   working?: string;
+  ready?: string;
 }) {
   const moved = useMovedApps();
   const navigate = useNavigate();
@@ -188,6 +193,7 @@ export function ReconnectList({
               mayAdd={moved.mayAdd}
               notAdded={notAdded === app.appId}
               onDismiss={() => moved.dismiss(app)}
+              ready={ready === app.appId}
               refused={notAdded === app.appId ? refused : undefined}
               working={working === app.appId}
             />
@@ -280,6 +286,7 @@ function MovedAppRow({
   notAdded,
   dismissing,
   onDismiss,
+  ready,
   refused,
   working,
 }: {
@@ -290,6 +297,8 @@ function MovedAppRow({
   notAdded: boolean;
   dismissing: boolean;
   onDismiss: () => void;
+  /** A link opened the list for it: its Reconnect is focused, the one press that adds it. */
+  ready: boolean;
   /** Why its add was just refused, in the server's words, where it gave them. */
   refused?: string;
   /** Its Reconnect is under way: the button says so, and nothing on the row can be pressed. */
@@ -297,6 +306,13 @@ function MovedAppRow({
 }) {
   const summary = movedAppSummary(app);
   const note = movedAppNote(app, mayAdd, notAdded, admins, refused);
+  // Once, as Reconnect is drawn for a link that opened the list for this app.
+  const focusReady = React.useCallback(
+    (node: HTMLElement | null) => {
+      if (ready && node) node.focus();
+    },
+    [ready],
+  );
   return (
     <Item data-moved-app={app.appId} size="sm">
       <RowMark>
@@ -335,8 +351,18 @@ function MovedAppRow({
               </Button>
             ) : app.cloudId !== null || mayAdd ? (
               <Button
+                // A link, so `autoFocus` (which React gives only a button or a field) won't do.
+                ref={focusReady}
+                /*
+                 * The press goes on in router state (`CONNECT_PRESSED`): `/reconnect/<appId>` adds
+                 * the app and starts its connect only for it, never for a link to the same address.
+                 */
                 render={
-                  <Link params={{ appId: app.appId }} to="/reconnect/$appId" />
+                  <Link
+                    params={{ appId: app.appId }}
+                    state={CONNECT_PRESSED}
+                    to="/reconnect/$appId"
+                  />
                 }
                 size="sm"
               >

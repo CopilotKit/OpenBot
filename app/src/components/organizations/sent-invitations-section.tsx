@@ -1,3 +1,4 @@
+import { WorkButton } from "@/components/licence/work-button";
 import { useInfiniteQuery, useMutation, useQuery } from "@tanstack/react-query";
 import { Fragment, useEffect, useId, useState } from "react";
 import { IconMail, IconMailPlus, IconSearch } from "@/components/icons";
@@ -68,6 +69,8 @@ import {
   sentInvitationLine,
 } from "@/lib/organizations/words";
 import { SEARCH_MAX } from "@/lib/people/queries";
+import { usePlan, useSeatPrice } from "@/lib/plan/queries";
+import { seatCost } from "@/lib/plan/words";
 import { useOutsideLink } from "@/lib/public-address";
 import { cn } from "@/lib/utils";
 import { queryClient } from "@/query-client";
@@ -158,10 +161,14 @@ export function SentInvitationsSection({
   return (
     <PageSection
       action={
-        <Button onClick={() => setInviting(true)} size="sm" variant="outline">
+        <WorkButton
+          onClick={() => setInviting(true)}
+          size="sm"
+          variant="outline"
+        >
           <IconMailPlus />
           Invite
-        </Button>
+        </WorkButton>
       }
       description="Invite somebody by email. An invitation lasts 7 days."
       title="Invitations"
@@ -326,6 +333,11 @@ function InviteDialog({
   const [role, setRole] = useState<AssignableRole>("member");
   const [sent, setSent] = useState<OrganizationInvitationResponse | null>(null);
   const seat = seatRequired(invite.error);
+  const plan = usePlan();
+  const price = useSeatPrice(plan, { now: true, wanted: open });
+  const cost = seatCost(plan, price);
+  // Nobody adds a seat before they are told what it costs, or that it couldn't be read.
+  const checking = cost !== null && price === undefined;
 
   // Each opening starts empty, or as it was left to add a seat, and what the last one said is not
   // news about this one.
@@ -372,7 +384,8 @@ function InviteDialog({
                 id={formId}
                 onSubmit={(event) => {
                   event.preventDefault();
-                  if (!invite.isPending && email.trim()) void send();
+                  if (!invite.isPending && !checking && email.trim())
+                    void send();
                 }}
               >
                 <FieldGroup>
@@ -423,6 +436,15 @@ function InviteDialog({
                   </Field>
                 </FieldGroup>
               </form>
+              {/* What pressing Invite costs. A refusal for want of a seat says the price itself. */}
+              {cost && !seat ? (
+                <p
+                  className="mt-4 text-pretty text-sm"
+                  data-slot="invite-seat-cost"
+                >
+                  {cost}
+                </p>
+              ) : null}
               {invite.error ? (
                 <p
                   className={cn(
@@ -460,7 +482,7 @@ function InviteDialog({
                 </a>
               ) : (
                 <Button
-                  disabled={invite.isPending || !email.trim()}
+                  disabled={invite.isPending || checking || !email.trim()}
                   form={formId}
                   size="sm"
                   type="submit"

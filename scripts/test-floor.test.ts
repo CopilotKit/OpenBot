@@ -272,6 +272,7 @@ describe("scripts/test-ci.ts on a shard", () => {
       );
     }
 
+    // ci-reads: none (the counts its own runs wrote)
     expect((await readdir(counts)).sort()).toEqual([
       "shard-1-of-2.json",
       "shard-2-of-2.json",

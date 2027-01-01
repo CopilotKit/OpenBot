@@ -1,4 +1,5 @@
 import type { ActivityMessage, Message, ToolCall } from "@ag-ui/core";
+import { isMadeForTheModel } from "@openbot/shared/app-note";
 import { answeredBy } from "@openbot/shared/handoff-markers";
 import { pointedCallId } from "@openbot/shared/openbot-notes";
 import { isProgressLine } from "@openbot/shared/progress-update";
@@ -261,7 +262,7 @@ function readAttachmentMetadata(part: { type: string }): {
  *
  * OPTIONAL, AND NARROWED THE WAY `readAttachmentMetadata` NARROWS ITS TWO. The same unvalidated
  * live-run array feeds this, so a non-string is refused — and so is `""`, which matters more than
- * it looks: `classifyAttachment("")` answers `"unsupported"`, so an empty string taken as an answer
+ * it looks: `classifyAttachment("")` answers `"file"`, so an empty string taken as an answer
  * would draw a file card over a screenshot on the strength of a field that says nothing.
  */
 function readUrlSource(part: { type: string }): {
@@ -748,6 +749,10 @@ export function toVisibleChatItems(
     }
 
     if (message.role !== "user") return [];
+
+    // Written for the Bot's model, never said by anybody: the server keeps these out, and one an
+    // older server sent, or an older conversation holds, is not drawn in the person's name.
+    if (isMadeForTheModel(message)) return [];
 
     if (
       typeof message.content !== "string" &&

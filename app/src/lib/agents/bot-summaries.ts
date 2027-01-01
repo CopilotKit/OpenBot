@@ -4,7 +4,7 @@
  */
 
 import { type PublicAudience, publicSharingSummary } from "./public-words";
-import { botSharing } from "./sharing";
+import type { BotSharing } from "./sharing";
 
 export function countLabel(
   count: number,
@@ -17,22 +17,20 @@ export function countLabel(
 }
 
 /**
- * Who else can use it. Publishing and visibility are separate records: a public Bot nobody published
- * is still open to everyone in the organization, which is only the person where they are its one
- * member.
+ * Who else can use it (`useBotSharing`), in a row's words. `onlyPublic` is a public Bot nobody
+ * published: still open to everyone in the organization, which is only the person where they are its
+ * one member.
  */
 export function sharingSummary(
-  published: { audience: "team" | "people" } | undefined,
-  visibility: "public" | "private",
+  sharing: BotSharing,
+  onlyPublic = false,
   audience: PublicAudience = {},
 ): string {
-  const sharing = botSharing(visibility, published);
   if (sharing === "private") return "Not shared";
   if (sharing === "people") return "Specific people and teams";
-  // Public and not published: who that reaches, which is only them where they are its one member.
-  return published
-    ? "Everyone in the organization"
-    : publicSharingSummary(audience);
+  return onlyPublic
+    ? publicSharingSummary(audience)
+    : "Everyone in the organization";
 }
 
 /**

@@ -28,7 +28,7 @@ import { seedAppReads } from "./apps-api";
 import { settleReactWork } from "./settle-react-work";
 
 /*
- * Both editions use Plugins as the page title while people switch between Skills and Apps.
+ * In both editions Plugins opens on Connectors, and keeps its title while people switch to Skills.
  */
 
 class OfflineWebSocket extends EventTarget {
@@ -199,38 +199,26 @@ test.each(["team", "personal"] as const)(
     await user.click(within(sections).getByRole("link", { name: "Plugins" }));
     const main = view.container.querySelector("main") as HTMLElement;
     await within(main).findByRole("heading", { level: 1, name: "Plugins" });
-    expect(router.state.location.pathname).toBe("/skills");
+    expect(router.state.location.pathname).toBe("/connections");
     const header = main.querySelector("header");
     expect(header).not.toBeNull();
     const tabs = await within(main).findByRole("tablist", { name: "Plugins" });
     expect(header?.contains(tabs)).toBe(true);
-    const addSkill = within(main).getByRole("button", { name: "Add skill" });
-    const skillsSearch = within(main).getByRole("searchbox", {
-      name: "Search skills",
-    });
-    expect(header?.contains(addSkill)).toBe(false);
-    expect(addSkill.parentElement?.contains(skillsSearch)).toBe(true);
-    expect(addSkill.getAttribute("aria-haspopup")).toBe("menu");
+    // Connectors first and selected: what a person pressing Plugins is looking for.
+    const [first, second, ...rest] = within(tabs).getAllByRole("tab");
+    expect(rest).toEqual([]);
     expect(
-      within(tabs).getByRole("tab", { name: "Skills", selected: true }),
-    ).toBeTruthy();
-
-    await user.type(skillsSearch, "Notion");
-    await user.click(within(tabs).getByRole("tab", { name: "Connectors" }));
-    expect(router.state.location.pathname).toBe("/connections");
-    await within(main).findByRole("heading", { level: 1, name: "Connectors" });
-    const appsTab = await within(main).findByRole("tab", {
-      name: "Connectors",
-      selected: true,
-    });
-    expect(appsTab).toBeTruthy();
+      within(tabs).getByRole("tab", { name: "Connectors", selected: true }),
+    ).toBe(first);
+    expect(
+      within(tabs).getByRole("tab", { name: "Skills", selected: false }),
+    ).toBe(second);
     const search = await within(main).findByRole<HTMLInputElement>(
       "searchbox",
       { name: "Search connectors" },
     );
-    expect(search.value).toBe("");
     const addApp = within(main).getByRole("button", { name: "Add connector" });
-    expect(main.querySelector("header")?.contains(addApp)).toBe(false);
+    expect(header?.contains(addApp)).toBe(false);
     expect(addApp.parentElement?.contains(search)).toBe(true);
     await user.click(addApp);
     expect(
@@ -238,6 +226,22 @@ test.each(["team", "personal"] as const)(
         .getByRole("menuitem", { name: "Add custom MCP connector" })
         .getAttribute("href"),
     ).toBe("/connections/new");
+    await user.keyboard("{Escape}");
     expect(main.textContent).not.toContain("Connections");
+
+    await user.type(search, "Notion");
+    await user.click(second);
+    expect(router.state.location.pathname).toBe("/skills");
+    await within(main).findByRole("heading", { level: 1, name: "Plugins" });
+    await within(main).findByRole("tab", { name: "Skills", selected: true });
+    const skillsSearch = await within(main).findByRole<HTMLInputElement>(
+      "searchbox",
+      { name: "Search skills" },
+    );
+    expect(skillsSearch.value).toBe("");
+    const addSkill = within(main).getByRole("button", { name: "Add skill" });
+    expect(main.querySelector("header")?.contains(addSkill)).toBe(false);
+    expect(addSkill.parentElement?.contains(skillsSearch)).toBe(true);
+    expect(addSkill.getAttribute("aria-haspopup")).toBe("menu");
   },
 );

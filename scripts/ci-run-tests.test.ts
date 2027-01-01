@@ -1,6 +1,8 @@
-import { describe, expect, test, setDefaultTimeout } from "bun:test";
+import { afterEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import {
   chmodSync,
+  copyFileSync,
+  existsSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -11,6 +13,7 @@ import {
 import { availableParallelism, tmpdir } from "node:os";
 import { join } from "node:path";
 import { data, Evaluator, Lexer, Parser } from "@actions/expressions";
+import type { Subprocess } from "bun";
 import { browserParallel } from "./ci-run-tests";
 
 // It starts real processes (scripts/test-timeouts.ts): 5x its slowest test (170 ms on a laptop), at least 15 s, not bun's default 5 s.
@@ -141,11 +144,18 @@ if (process.env.FAIL_WEBKIT === "1" && process.env.OPENBOT_APP_ENGINE === "webki
 }
 
 test("changed browser files run side by side as a shard runs them, and gently on a fork's 4 cores", () => {
+  const ci = { CI: "true" };
   // Depot's 16 cores: eight files at once, four of a file's tests at a time, as ci.yml's lists.
-  expect(browserParallel(16)).toEqual(["--parallel=8", "--max-concurrency=4"]);
+  expect(browserParallel(16, ci)).toEqual([
+    "--parallel=8",
+    "--max-concurrency=4",
+  ]);
   // GitHub's standard runner, a fork's: two files, one test at a time each.
-  expect(browserParallel(4)).toEqual(["--parallel=2", "--max-concurrency=1"]);
-  expect(browserParallel(1)[0]).toBe("--parallel=1");
+  expect(browserParallel(4, ci)).toEqual([
+    "--parallel=2",
+    "--max-concurrency=1",
+  ]);
+  expect(browserParallel(1, ci)[0]).toBe("--parallel=1");
 });
 
 describe("changed desktop browser tests", () => {
@@ -163,7 +173,7 @@ describe("changed desktop browser tests", () => {
           "test",
           "--timeout=15000",
           // Side by side, as the desktop setup window's job runs them.
-          ...browserParallel(availableParallelism()),
+          ...browserParallel(availableParallelism(), process.env),
           "--retry=1",
           "./src/setupLayout.browser.test.ts",
           "./src/other.browser.test.ts",
@@ -212,6 +222,8 @@ describe("changed desktop browser tests", () => {
     ] as const) {
       const args = runs[index] ?? [];
       expect(args.slice(0, 3)).toEqual(["run", "--rm", "--ipc=host"]);
+      // Named, so a group past its limit is killed with the container (see "a group past its limit").
+      expect(args[args.indexOf("--name") + 1]).toMatch(/^openbot-ci-tests-/);
       expect(args).toContain(`${result.root}:${result.root}`);
       expect(args[args.indexOf("--workdir") + 1]).toBe(result.cwd);
       expect(args).toContain("OPENBOT_APP_BROWSER=1");
@@ -249,4 +261,153 @@ describe("changed desktop browser tests", () => {
       /^mcr\.microsoft\.com\/playwright:v[\d.]+-noble@sha256:[0-9a-f]{64}$/,
     );
   });
+});
+
+describe("a group's time and output", () => {
+  // Regression, 1 January 2027: a pull request's layout test failed slowly, and the job sat with
+  // nothing in its log for 25 minutes until it was cancelled. The runner started each group with no
+  // limit, and held Bun's report until the group ended.
+  const FIXTURES = join(ROOT, "scripts/ci-run-tests.fixtures");
+  const started: Subprocess[] = [];
+  const recorded: string[] = [];
+
+  // What a runner that never stops its group leaves behind is stopped here, so a red run of these
+  // tests leaves nothing running either.
+  afterEach(() => {
+    const pids = [
+      ...started.splice(0).map((proc) => -proc.pid),
+      ...recorded
+        .splice(0)
+        .flatMap((file) =>
+          existsSync(file)
+            ? readFileSync(file, "utf8").split("\n").filter(Boolean).map(Number)
+            : [],
+        ),
+    ];
+    for (const pid of pids) {
+      try {
+        process.kill(pid, "SIGKILL");
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== "ESRCH") throw error;
+      }
+    }
+  });
+
+  /** A checkout of its own holding one fixture as a test file, run as `bun run test` runs it. */
+  function checkout(fixture: string): string {
+    const directory = realpathSync(
+      mkdtempSync(join(tmpdir(), "openbot-ci-run-tests-")),
+    );
+    writeFileSync(
+      join(directory, "package.json"),
+      JSON.stringify({ scripts: { test: "bun test" } }),
+    );
+    copyFileSync(
+      join(FIXTURES, `${fixture}.fixture.ts`),
+      join(directory, `${fixture}.test.ts`),
+    );
+    return directory;
+  }
+
+  /** The runner over `tests`, as the changed-tests job runs it, in a process group of its own. */
+  function start(
+    directory: string,
+    tests: string[],
+    env: Record<string, string>,
+  ) {
+    const runner = Bun.spawn(
+      [process.execPath, join(ROOT, "scripts/ci-run-tests.ts")],
+      {
+        cwd: directory,
+        detached: true,
+        env: {
+          ...process.env,
+          TESTS: JSON.stringify(tests),
+          BROWSER_TESTS: "[]",
+          WEBKIT_TESTS: "[]",
+          DESKTOP_BROWSER_TESTS: "[]",
+          CHANGED_BASE: "",
+          ...env,
+        },
+        stdout: "pipe",
+        stderr: "pipe",
+      },
+    );
+    started.push(runner);
+    return runner;
+  }
+
+  /** The processes still running (a zombie is over) that are in `pids` or in process group `group`. */
+  function stillRunning(pids: number[], group: number): number[] {
+    const ps = Bun.spawnSync(["ps", "-A", "-o", "pid=,pgid=,stat="]);
+    return ps.stdout
+      .toString()
+      .split("\n")
+      .map((line) => line.trim().split(/\s+/))
+      .filter(
+        ([pid, pgid, stat]) =>
+          pid &&
+          !stat?.startsWith("Z") &&
+          (pids.includes(Number(pid)) || Number(pgid) === group),
+      )
+      .map(([pid]) => Number(pid));
+  }
+
+  test("a group past its limit is stopped with every process it started, its file and last test named, and the job fails", async () => {
+    const directory = checkout("hangs");
+    const pids = join(directory, "pids");
+    writeFileSync(pids, "");
+    recorded.push(pids);
+    try {
+      const runner = start(directory, ["hangs.test.ts"], {
+        FIXTURE_PIDS: pids,
+        // Timed on purpose: the group's limit is the subject, and the fixture never ends on its own.
+        CI_TEST_GROUP_LIMIT_MS: "10000",
+      });
+      // A runner that never stops its group never exits, and this test meets its own limit.
+      const [stdout, stderr, exitCode] = await Promise.all([
+        new Response(runner.stdout).text(),
+        new Response(runner.stderr).text(),
+        runner.exited,
+      ]);
+      const log = `${stdout}\n${stderr}`;
+      expect({ exitCode, log }).toMatchObject({ exitCode: 1 });
+      expect(log).toContain(
+        'it was in hangs.test.ts, where the last test to finish was "finishes first"',
+      );
+      // Bun's worker, and the process it started in a session of its own, as Playwright starts a
+      // browser: neither is left, nor anything else the runner started.
+      const left = readFileSync(pids, "utf8").split("\n").filter(Boolean);
+      expect(left).toHaveLength(2);
+      expect(stillRunning(left.map(Number), runner.pid)).toEqual([]);
+    } finally {
+      rmSync(directory, { recursive: true, force: true });
+    }
+  }, 60_000);
+
+  test("a group's report reaches the log while the group still runs", async () => {
+    const directory = checkout("streams");
+    const latch = join(directory, "latch");
+    try {
+      const runner = start(directory, ["streams.test.ts"], {
+        FIXTURE_LATCH: latch,
+      });
+      // The fixture's second test waits for the latch, made once its first test's result is in the
+      // log: a report held until the group ends never lets it go, and this test meets its own limit.
+      let log = "";
+      const decoder = new TextDecoder();
+      const reading = (async () => {
+        for await (const chunk of runner.stderr) {
+          log += decoder.decode(chunk, { stream: true });
+          if (!existsSync(latch) && log.includes("(pass) says it passed"))
+            writeFileSync(latch, "");
+        }
+      })();
+      expect(await runner.exited).toBe(0);
+      await reading;
+      expect(log).toContain("(pass) waits to be let go");
+    } finally {
+      rmSync(directory, { recursive: true, force: true });
+    }
+  }, 60_000);
 });

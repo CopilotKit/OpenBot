@@ -240,6 +240,7 @@ describe("the flaky tests watch, used from another repository, runs its own scri
       "flaky-tests.ts",
       "flaky-tests-watch.ts",
       "ci-tick.ts",
+      "exit-written.ts",
       "fetch-retry.ts",
     ])
       cpSync(join(ROOT, "scripts", script), join(copy, "scripts", script));

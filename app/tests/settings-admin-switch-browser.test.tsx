@@ -329,7 +329,7 @@ describe.skipIf(!asked)("Settings and Admin share the rail", () => {
       }
     }, 60_000);
 
-    test(`Bot admin opens from Organization within the Admin frame, in ${name}`, async () => {
+    test(`Bot admin opens from the top of Admin settings within the Admin frame, in ${name}`, async () => {
       const page = await open(browser(), "/admin", {
         role: "admin",
         botAdmin: true,

@@ -28,7 +28,7 @@
  *
  * Usage:
  *   bun scripts/guards-on-tip.ts list                     the guard test files, one per line
- *   bun scripts/guards-on-tip.ts run                      runs them, PARALLEL (default 4) at a time
+ *   bun scripts/guards-on-tip.ts run                      runs them, PARALLEL at a time (4 in CI, else 1)
  *   bun scripts/guards-on-tip.ts run <guard> -t <pattern> one test of one guard, as the flaky-test
  *                                                         wrapper's retry asks (scripts/flaky-tests.ts)
  *   bun scripts/guards-on-tip.ts sweep [--all] [--dry-run] (GITHUB_REPOSITORY, GH_TOKEN, BEFORE, AFTER)
@@ -36,7 +36,9 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, join, normalize, relative } from "node:path";
 import { ciOfCi } from "./ci-of-ci";
+import { exitWritten } from "./exit-written";
 import { GH } from "./gh";
+import { processesAtOnce } from "./processes-at-once";
 
 /**
  * Source that walks the tree (lists files it does not name) rather than reading its own module or a
@@ -249,10 +251,37 @@ export function relayed(
 }
 
 /**
- * Runs the guards, each from its own package, PARALLEL processes at a time (each a slice of one
- * package's files), and says which failed. Exit 1 when any did. Bun's output goes to stderr, where
- * scripts/flaky-tests.ts reads it, with the run's counts at the end. `pattern`, with one test file
- * given, runs only the tests it matches (`-t`): the wrapper's retry of one test, in a fresh process.
+ * What a process that stopped short had printed, its results set off, so scripts/flaky-tests.ts takes
+ * none of them for a result: every one of its files runs again.
+ */
+const withoutResults = (text: string) =>
+  text.replace(/^(\((?:pass|fail|skip|todo)\))/gm, "| $1");
+
+/**
+ * The most test files one bun process runs. Bun runs every file it is given in one process, and what
+ * a file leaves in memory (a module's cache, a parsed tree) stays until that process ends: with a
+ * quarter of the guards in each, one grew to 2.7 GB of the runner's 8, and to 1.5 GB with 8 files
+ * (28 Dec 2026, run 52332259918). A new process every few files gives it all back, as Jest does with a
+ * worker past `workerIdleMemoryLimit` and Vitest past `vmMemoryLimit`. It also shares the work out:
+ * a quarter each left some processes idle while the slowest one finished.
+ */
+export const FILES_A_PROCESS = 8;
+
+/**
+ * How many guard processes run at once: PARALLEL when given, 4 in CI, one on a machine a run shares
+ * (scripts/processes-at-once.ts).
+ */
+export const guardsAtOnce = (env: Record<string, string | undefined>) =>
+  processesAtOnce(env, ["PARALLEL"], 4);
+
+/**
+ * Runs the guards, each from its own package, guardsAtOnce processes at a time (each FILES_A_PROCESS of
+ * one package's files at most), and says which failed. Exit 1 when any did. A process that ends
+ * before bun's closing counts (killed, or crashed) runs its files once more; one that does so again
+ * fails the run by name, and the run then has no counts, so no test set aside can pass it.
+ * Bun's output goes to stderr, where scripts/flaky-tests.ts reads it, with the run's counts at the
+ * end. `pattern`, with one test file given, runs only the tests it matches (`-t`): the wrapper's retry
+ * of one test, in a fresh process.
  * `--retry=1`, when the run is given it, goes on to bun: a wrapper that leaves the retry to bun.
  */
 async function runGuards(
@@ -261,7 +290,7 @@ async function runGuards(
   pattern?: string,
   retry = false,
 ) {
-  const parallel = Math.max(1, Number(process.env.PARALLEL ?? 4));
+  const parallel = guardsAtOnce(process.env);
   const groups = new Map<string, string[]>();
   for (const file of tests) {
     const pkg = packageOf(root, file);
@@ -270,13 +299,16 @@ async function runGuards(
       relative(pkg, join(root, file)),
     ]);
   }
-  const slices: { pkg: string; files: string[] }[] = [];
+  const slices: { pkg: string; files: string[]; again?: boolean }[] = [];
+  // Dealt out like cards, not cut in runs of eight: the tests that scan the whole tree are neighbours
+  // by name, and four processes of them at once took a scan of 4 s to 11 (run 52333605860).
   for (const [pkg, files] of groups) {
-    const size = Math.ceil(files.length / parallel);
-    for (let i = 0; i < files.length; i += size)
-      slices.push({ pkg, files: files.slice(i, i + size) });
+    const processes = Math.ceil(files.length / FILES_A_PROCESS);
+    for (let i = 0; i < processes; i++)
+      slices.push({ pkg, files: files.filter((_, n) => n % processes === i) });
   }
   let failed = false;
+  let stopped = false;
   const counts: Record<string, number> = {};
   const queue = [...slices];
   await Promise.all(
@@ -299,10 +331,30 @@ async function runGuards(
         ]);
         const where = relative(root, slice.pkg) || ".";
         const relay = relayed(where, `${out}${err}`);
+        const most = `${Math.round((proc.resourceUsage()?.maxRSS ?? 0) / 1e6)} MB at most`;
+        // Bun prints "N pass" at the end of every run that got there, even one with no test to run.
+        if (relay.counts.pass === undefined) {
+          const how = `ended ${proc.signalCode ? `by ${proc.signalCode}` : `with exit ${code}`} before its closing counts (${most}): ${where}: ${slice.files.join(" ")}`;
+          process.stderr.write(
+            `::group::${how}\n${withoutResults(relay.text)}\n::endgroup::\n`,
+          );
+          if (slice.again) {
+            failed = stopped = true;
+            console.log(
+              `::error title=Guards stopped on main's tip::bun ${how}. It did so twice, so these guards have no answer.`,
+            );
+          } else {
+            console.log(
+              `::warning title=Guards run again::bun ${how}. They run once more, in a new process.`,
+            );
+            queue.push({ ...slice, again: true });
+          }
+          continue;
+        }
         for (const [kind, n] of Object.entries(relay.counts))
           counts[kind] = (counts[kind] ?? 0) + n;
         process.stderr.write(
-          `::group::${where}: ${slice.files.join(" ")} (${code === 0 ? "passed" : "FAILED"})\n${relay.text}\n::endgroup::\n`,
+          `::group::${where}: ${slice.files.join(" ")} (${code === 0 ? "passed" : "FAILED"}, ${most})\n${relay.text}\n::endgroup::\n`,
         );
         if (code !== 0) {
           failed = true;
@@ -315,11 +367,13 @@ async function runGuards(
       }
     }),
   );
-  process.stderr.write(
-    `${Object.entries(counts)
-      .map(([kind, n]) => ` ${n} ${kind}`)
-      .join("\n")}\n`,
-  );
+  // With a process that never reached its counts, the run has none: scripts/flaky-tests.ts fails it.
+  if (!stopped)
+    process.stderr.write(
+      `${Object.entries(counts)
+        .map(([kind, n]) => ` ${n} ${kind}`)
+        .join("\n")}\n`,
+    );
   return failed;
 }
 
@@ -839,12 +893,14 @@ async function main() {
         throw new Error(
           "A retry names one guard file and its test: run <guard file> -t <pattern>.",
         );
-      if (await runGuards(root, files, pattern, retry)) process.exit(1);
-      return;
+      return exitWritten(
+        (await runGuards(root, files, pattern, retry)) ? 1 : 0,
+      );
     }
     console.log(`${tests.length} guards on ${process.env.TIP ?? "this tree"}.`);
-    if (await runGuards(root, tests, undefined, retry)) process.exit(1);
-    return;
+    return exitWritten(
+      (await runGuards(root, tests, undefined, retry)) ? 1 : 0,
+    );
   }
   if (command !== "sweep")
     throw new Error(

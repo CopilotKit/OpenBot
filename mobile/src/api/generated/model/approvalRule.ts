@@ -20,4 +20,6 @@ export interface ApprovalRule {
    */
   createdBy: string | null;
   createdAt: string;
+  /** This rule holds the Bot until an admin removes it. It can't be changed, only removed. */
+  moveHold?: boolean;
 }
