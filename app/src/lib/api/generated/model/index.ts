@@ -729,6 +729,7 @@ export * from "./botRoutineTestResponse";
 export * from "./botRoutineTriggerRequest";
 export * from "./botRunNotFoundResponse";
 export * from "./botRunTrace";
+export * from "./botRunTraceConversationRun";
 export * from "./botRunTracePerson";
 export * from "./botRunTraceRoutine";
 export * from "./botRunTraceStep";
