@@ -1904,6 +1904,10 @@ paths:
         listConversationFiles), and go to every Bot the message names as the
         sender's files. Whoever is no longer in the conversation can't read
         them, at any address.
+        For a caller whose OpenBot-Capabilities header names request-held, a
+        message that only agrees, sent while a request waits on them in the
+        conversation, is not posted and starts no run, and the answer names
+        that request in heldFor.
       security:
         - webSession: []
         - appOAuth:
@@ -7636,6 +7640,31 @@ components:
             conversation is not one person's alone with one Bot. The same
             message sent again is answered exactly as its first send was, id
             and queued alike.
+        heldFor:
+          $ref: '#/components/schemas/SendHeldFor'
+    SendHeldFor:
+      type: object
+      description: >-
+        The message only agreed ("yes", "ok", "go ahead", alone or with
+        "please" or "thanks") while a request waits on the caller in this
+        conversation, so it was held: not posted, no run started, and no
+        request answered or closed. Only the request's own controls answer
+        it: the app brings its card forward and keeps the words in the box.
+        queued is false and there is no id. Sent only to a request whose
+        OpenBot-Capabilities header names request-held; any other is sent as
+        before.
+      required:
+        - requestId
+        - kind
+      properties:
+        requestId:
+          type: string
+          description: >-
+            The request the message was held for, as listRequests and
+            getRequest name it: the caller's newest in this conversation they
+            didn't save for later, else their newest.
+        kind:
+          $ref: './requests.yaml#/components/schemas/BotRequestKind'
     Attachment:
       type: object
       description: A file held for a message, or sent with one.
