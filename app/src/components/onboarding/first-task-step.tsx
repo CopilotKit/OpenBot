@@ -326,6 +326,8 @@ function TodayFirstTaskStep({ finish }: StepProps) {
           to: "/",
           state: {
             firstTask: words,
+            // The Bot this step showed: home sends to exactly it.
+            firstTaskBot: bot?.id,
             firstTaskRun: {
               runId,
               onboardingAttemptId: attempt?.id,

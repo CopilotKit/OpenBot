@@ -46,8 +46,8 @@ and the screen's buttons at its foot. **Welcome** shows the Bots already in your
 many there are. The demo calendar for OpenBot for Business opens in the card, under the offer.
 Your first task is the card's last screen, **Start your first task**: pick one of the suggested
 tasks, each with the Bot it goes to, or change the message under them, then press **Start task**.
-Setup is then done and OpenBot opens the conversation with the Bot at work. On a phone the card
-fills the screen.
+Setup is then done and OpenBot opens the chat with the Bot the task you picked shows, with the Bot
+at work on it. On a phone the card fills the screen.
 
 To leave setup from any screen, press **Close setup** (the X at the card's top right). What you've
 set up so far is kept, setup counts as done, and OpenBot opens Home (or the page a link was taking
