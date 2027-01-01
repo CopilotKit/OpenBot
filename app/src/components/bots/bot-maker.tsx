@@ -38,6 +38,7 @@ import {
   FinishPickerTrigger,
   firstFreeFinish,
 } from "@/components/bots/finish-picker";
+import { ConnectorsPageLink } from "@/components/connections/connectors-page-link";
 import {
   IconAiMagic,
   IconCheck,
@@ -1340,9 +1341,22 @@ function MakerFlow({
     content = (
       <>
         <p className="mk-explanation">
-          {personal
-            ? "Every connector you turn on is available to every Bot. Manage them in Connectors in the sidebar."
-            : "Choose which accounts this Bot can use. Add accounts in Connectors in the sidebar."}
+          {/* The Connectors page linked, closing New Bot so it shows: never where it sits. */}
+          {personal ? (
+            <>
+              Every connector you turn on is available to every Bot. Manage them
+              on <ConnectorsPageLink onFollow={onClose} />.
+            </>
+          ) : (
+            <>
+              Choose which accounts this Bot can use. Add accounts in Settings
+              under{" "}
+              <ConnectorsPageLink onFollow={onClose}>
+                Connectors
+              </ConnectorsPageLink>
+              .
+            </>
+          )}
           {personal ? null : (
             // Today's line, kept: a connector never carries the account of whoever set it up.
             <span className="block" data-note="asker-account">

@@ -7,6 +7,7 @@ import {
   OnChiefOfStaffSchedule,
   useReportsToChiefOfStaff,
 } from "@/components/chief-of-staff/schedule";
+import { ConnectorsPageLink } from "@/components/connections/connectors-page-link";
 import { IconChevronRight } from "@/components/icons";
 import { PageCard, PageShell } from "@/components/layout/page-shell";
 import { ReadOnlyNotice } from "@/components/licence/read-only";
@@ -842,8 +843,8 @@ export function NewRoutinePage({
                 </div>
                 {starts === "event" && eventSource === "github" ? (
                   <FieldDescription>
-                    Events come from the repositories you connected in{" "}
-                    <Link to="/connections">Connectors in the sidebar</Link>.
+                    Events come from the repositories you connected on{" "}
+                    <ConnectorsPageLink />.
                   </FieldDescription>
                 ) : null}
                 {starts === "event" ? (

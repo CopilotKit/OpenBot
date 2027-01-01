@@ -311,6 +311,17 @@
   font-size: 13px;
   line-height: 1.5;
 }
+/*
+ * An empty state anywhere in the panel sits inside the column, 10px in as the rows' words are, on
+ * every page (Skills, Memory, Plugins, Notifications and the rest). shadcn's Empty is `w-full`: with
+ * 10px beside it, it ran 20px past the panel's edge (found on the staging walk, 31 Dec 2026).
+ */
+:root[data-redesign] .bot-settings [data-slot="empty"] {
+  box-sizing: border-box;
+  width: auto;
+  max-width: 100%;
+  margin-inline: 10px;
+}
 :root[data-redesign] .bot-settings-section [data-slot="page-section-title"] {
   margin: 0 10px 7px;
   font-size: 13px;
@@ -890,4 +901,20 @@
   > [data-slot="item-actions"] {
   flex-wrap: wrap;
   justify-content: flex-start;
+}
+
+/*
+ * A way this OpenBot doesn't offer (Notifications' Slack, Teams, SMS): still its row, said on it, at
+ * the design's .7 for a row that can't be pressed, and no fill on hover. Last: it is the most
+ * particular of the rows' rules.
+ */
+:root[data-redesign]
+  .bot-settings-group[data-destinations]
+  > .bot-settings-row:disabled {
+  opacity: 0.7;
+}
+:root[data-redesign]
+  .bot-settings-group[data-destinations]
+  > .bot-settings-row:disabled:hover {
+  background: none;
 }
