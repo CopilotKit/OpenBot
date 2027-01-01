@@ -16,6 +16,10 @@ import { sendNewSubthread } from "../src/main-chat/api";
 import { useChatPaint } from "../src/main-chat/paint";
 import { queries } from "../src/queries";
 import { redesignOffer } from "../src/redesign";
+import {
+  MESSAGE_PROMPT,
+  messagePrompt,
+} from "../src/shared-copy/message-box-words";
 import { useLoad } from "../src/use-load";
 
 /**
@@ -74,6 +78,7 @@ export default function NewSubthread() {
   }
 
   const name = bot?.name ?? "";
+  const prompt = name ? messagePrompt(name) : MESSAGE_PROMPT;
   return (
     <Screen>
       <Stack.Screen options={{ title: "New subthread" }} />
@@ -104,7 +109,9 @@ export default function NewSubthread() {
             value={text}
             onChangeText={setText}
             onSend={() => void send()}
-            placeholder={name ? `Message ${name}` : "Message"}
+            // The new design's words (shared/message-box-words.ts): who the first message goes to.
+            placeholder={prompt.placeholder}
+            label={prompt.label}
             sending={busy}
             disabled={!botId || Boolean(bots.error && !bots.data)}
             autoFocus

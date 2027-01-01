@@ -16,6 +16,7 @@ import type {
   BotLifecycle as BotLifecycleModel,
   BotNotify as BotNotifyModel,
   BotResetCounts,
+  BotSpeaksFirst,
   NotificationSettings,
 } from "@/lib/api/generated/model";
 import { getNotificationSettings } from "@/lib/api/generated/notification-settings/notification-settings";
@@ -39,7 +40,15 @@ export type BotAttention = BotAttentionModel;
  * ping, across all their Bots: one ping folds every Bot's items, so the app sends one browser
  * notification each time it changes, never one per item.
  */
-export type AttentionBody = { bots: BotAttention[]; lastPingId: string | null };
+export type AttentionBody = {
+  bots: BotAttention[];
+  lastPingId: string | null;
+  /**
+   * The one Bot that speaks first when several want the person at once, as the server orders them
+   * (`BotAttentionPage.speaksFirst`). Undefined from a server that doesn't say; null when none does.
+   */
+  speaksFirst?: BotSpeaksFirst | null;
+};
 
 export type ActivityKind = BotActivityItemKind;
 export type ActivityItem = BotActivityItem;
@@ -75,6 +84,7 @@ export const botLifecycleKeys = {
 async function everyAttention(signal: AbortSignal): Promise<AttentionBody> {
   const bots: BotAttention[] = [];
   let lastPingId: string | null = null;
+  let speaksFirst: BotSpeaksFirst | null | undefined;
   const seen = new Set<string>();
   let cursor: string | undefined;
   do {
@@ -86,10 +96,17 @@ async function everyAttention(signal: AbortSignal): Promise<AttentionBody> {
     );
     bots.push(...page.attention);
     lastPingId = page.lastPingId ?? lastPingId;
+    // Chosen across every page, so the first page's says it.
+    if (speaksFirst === undefined && page.speaksFirst !== undefined)
+      speaksFirst = page.speaksFirst;
     if (cursor) seen.add(cursor);
     cursor = page.nextCursor ?? undefined;
   } while (cursor && !seen.has(cursor));
-  return { bots, lastPingId };
+  return {
+    bots,
+    lastPingId,
+    ...(speaksFirst === undefined ? {} : { speaksFirst }),
+  };
 }
 
 /*

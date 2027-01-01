@@ -19,6 +19,15 @@
  * same words and glyph, and Open, Stop and Mark done). Stacked is the default and side by side is
  * what the container earns (MDN, "CSS container queries"; Chrome's "Size aware styling").
  *
+ * A CONTROL OF THE ROW'S OWN AFTER ITS WORDS AND ACTIONS (a notice's Dismiss, a chevron) stays at the
+ * end of the row's first line, beside the words, as the design's notice line keeps its Dismiss
+ * (`.noticeLine`: one line, the words, their button, then Dismiss). FOUND IN THE PRODUCT (1.5): the
+ * transcript's "Your message wasn't sent" notice drew its Dismiss on a line of its own under the
+ * icon, because the grid placed the glyph, the words and the actions and left any other part to fall
+ * into the next line's first cell. Such a part gets a column of its own at the row's end (`end`), on
+ * the first line it fits (`dense`), and the words keep their 240px: 2.75rem more at each width, the
+ * control's 32px and its gap.
+ *
  * The parts are placed at the lowest specificity (`:where`), so each width's placement below wins by
  * order alone, and a part's grid column does nothing in a row that stays a flex row.
  *
@@ -37,12 +46,26 @@
   ) {
   container: item-row / inline-size;
   display: grid;
-  grid-template-columns: [text] minmax(0, 1fr) [actions] auto;
+  grid-template-columns: [text] minmax(0, 1fr) [actions] auto [end];
   align-items: center;
   row-gap: 8px;
 
   &:has(> [data-slot="item-media"]) {
-    grid-template-columns: [media] auto [text] minmax(0, 1fr) [actions] auto;
+    grid-template-columns: [media] auto [text] minmax(0, 1fr) [actions] auto [end];
+  }
+
+  /* A control of its own after the words: the `end` column, on the first line with room. */
+  &:has(> [data-slot="item-content"] ~ :not([data-slot^="item-"])) {
+    grid-template-columns: [text] minmax(0, 1fr) [actions] auto [end] auto;
+    grid-auto-flow: row dense;
+  }
+
+  &:has(> [data-slot="item-media"]):has(
+    > [data-slot="item-content"] ~ :not([data-slot^="item-"])
+  ) {
+    grid-template-columns:
+      [media] auto [text] minmax(0, 1fr) [actions] auto
+      [end] auto;
   }
 }
 
@@ -51,7 +74,7 @@
 }
 
 :where(:root[data-redesign] [data-slot="item"]) > [data-slot="item-content"] {
-  grid-column: text / -1;
+  grid-column: text / end;
 }
 
 /* Under the words, from where they start, the design's few pixels below them. */
@@ -66,12 +89,18 @@
       )
     )
   ) {
-  grid-column: text / -1;
+  grid-column: text / end;
   flex-wrap: wrap;
   justify-content: flex-start;
   width: auto;
   margin: 0;
   padding: 0;
+}
+
+/* The row's own control after its words: at its end. */
+:where(:root[data-redesign] [data-slot="item"])
+  > :where([data-slot="item-content"] ~ :not([data-slot^="item-"])) {
+  grid-column: end;
 }
 
 :where(:root[data-redesign] [data-slot="item"])
@@ -102,5 +131,53 @@
   :where(:root[data-redesign] [data-slot="item"]) > [data-slot="item-actions"] {
     grid-column: actions;
     justify-content: flex-end;
+  }
+}
+
+/*
+ * With a control of its own at the end, the same room needs its 2.75rem more: short of it, the
+ * actions stay under the words.
+ */
+@container item-row (23.5rem <= width < 26.25rem) {
+  :where(
+      :root[data-redesign]
+        [data-slot="item"]:has(
+          > [data-slot="item-content"] ~ :not([data-slot^="item-"])
+        )
+    )
+    > [data-slot="item-content"] {
+    grid-column: text / end;
+  }
+  :where(
+      :root[data-redesign]
+        [data-slot="item"]:has(
+          > [data-slot="item-content"] ~ :not([data-slot^="item-"])
+        )
+    )
+    > [data-slot="item-actions"] {
+    grid-column: text / end;
+    justify-content: flex-start;
+  }
+}
+
+@container item-row (33rem <= width < 35.75rem) {
+  :where(
+      :root[data-redesign]
+        [data-slot="item"]:has(
+          > [data-slot="item-content"] ~ :not([data-slot^="item-"])
+        ):has(> [data-slot="item-actions"] > :nth-child(2))
+    )
+    > [data-slot="item-content"] {
+    grid-column: text / end;
+  }
+  :where(
+      :root[data-redesign]
+        [data-slot="item"]:has(
+          > [data-slot="item-content"] ~ :not([data-slot^="item-"])
+        ):has(> [data-slot="item-actions"] > :nth-child(2))
+    )
+    > [data-slot="item-actions"] {
+    grid-column: text / end;
+    justify-content: flex-start;
   }
 }
