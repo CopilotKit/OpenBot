@@ -235,7 +235,7 @@ async function checkBotSettings(page: Page) {
   await page
     .locator("#side-panel .bot-settings-intro")
     .getByText(NORMAL, { exact: true })
-    .waitFor({ timeout: 10_000 });
+    .waitFor();
   const search = new URL(page.url()).searchParams;
   expect(search.get("panel")).toBe("bot-settings");
   expect(search.get("panelBot")).toBe(BOT_ID);

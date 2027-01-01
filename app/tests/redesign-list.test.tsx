@@ -510,7 +510,7 @@ describe.skipIf(!asked)("the new design's subthread list", () => {
         );
         await page
           .locator('#topicList [data-ref="bot_atlas_c100"]:focus')
-          .waitFor({ timeout: 5000 });
+          .waitFor();
         expect(await cursors()).toEqual(["50", "100"]);
         await expectSettled(() =>
           page
@@ -530,9 +530,7 @@ describe.skipIf(!asked)("the new design's subthread list", () => {
             list.scrollTop = list.scrollHeight;
           });
           if (response === "error")
-            await page
-              .locator('#topicList [role="alert"]')
-              .waitFor({ timeout: 6000 });
+            await page.locator('#topicList [role="alert"]').waitFor();
           else
             await expectSettled(() => rowsOf(page, "recent")).toEqual([
               "bot_atlas_c50",
