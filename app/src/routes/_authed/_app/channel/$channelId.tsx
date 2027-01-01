@@ -32,7 +32,6 @@ import {
 } from "@/components/channels/canvas";
 import { CanvasPanel } from "@/components/channels/canvas-panel";
 import { useCanvasSidePanel } from "@/components/channels/canvas-side-panel";
-import { useFilesSidePanel } from "@/components/channels/files-side-panel";
 import { ChannelChat } from "@/components/channels/channel-chat";
 import {
   conversationDraftKey,
@@ -49,6 +48,7 @@ import {
   type ConversationNotHere,
   useConversationElsewhere,
 } from "@/components/channels/conversation-gone";
+import { useFilesSidePanel } from "@/components/channels/files-side-panel";
 import {
   HeaderCallButton,
   HeaderCallPanel,
