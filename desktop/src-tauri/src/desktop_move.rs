@@ -316,7 +316,7 @@ pub(crate) fn engine_seen<R: tauri::Runtime>(
 
 /// `engine_seen`, of Regular's earlier OpenBot at `root`, whichever OpenBot this app runs: the one
 /// kept after its move into native is Regular. None when nothing of it was set up on an engine.
-fn regular_engine_seen<R: tauri::Runtime>(
+pub(crate) fn regular_engine_seen<R: tauri::Runtime>(
     app: &tauri::AppHandle<R>,
     root: &Path,
 ) -> Option<EngineSeen> {

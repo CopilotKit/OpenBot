@@ -151,6 +151,14 @@ engine](using-openbot.md#set-up-openbot-desktop-with-no-container-engine).
   runtime and the Computer need the version in `desktop/src-tauri/native-runtime-macos-minimum.txt`:
   below it nothing is downloaded or started (`mac_runtime`), setup shows "OpenBot needs macOS 15",
   and an app connected to OpenBot Cloud or a company stays connected.
+- **The earlier OpenBot is stopped first.** The update stops the earlier OpenBot's server and
+  database, and goes on even when that fails. So each Start here, and the move, looks whether they
+  are down and stops them (`desktop_scv1_move/earlier_server.rs`). If they can't be stopped, nothing
+  of this OpenBot starts and no move begins. The screen says "Your earlier OpenBot is still running
+  and couldn't be stopped, so OpenBot can't go on." with **Retry** and **Use the earlier version**.
+  OpenBot's own Podman machine that is off runs nothing, so Start goes on. Docker that doesn't answer
+  is started first. If it still doesn't answer, the screen asks the person to start it and select
+  **Retry**.
 - **Use the earlier version.** Beside Retry after a failed move or a failed Start, and on the screens
   that say this computer can't run OpenBot, while an earlier OpenBot is here and its removal hasn't
   begun (`scv1_can_go_back`). `scv1_use_earlier` puts back what the move left, then installs the

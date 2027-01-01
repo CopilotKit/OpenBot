@@ -4005,7 +4005,14 @@ fn kept_engine<R: tauri::Runtime>(
     app: &tauri::AppHandle<R>,
     root: &Path,
 ) -> Result<Option<engine::Address>, String> {
-    let Some(seen) = desktop_move::engine_seen(app, root) else {
+    regular_engine(desktop_move::engine_seen(app, root))
+}
+
+/// `kept_engine`, from what this computer says of the engine (`seen`).
+pub(crate) fn regular_engine(
+    seen: Option<desktop_move::EngineSeen>,
+) -> Result<Option<engine::Address>, String> {
+    let Some(seen) = seen else {
         return Ok(None);
     };
     if let Some(address) = seen.answering {
@@ -7150,6 +7157,7 @@ async fn start_stack<R: tauri::Runtime>(
                         "This native preview uses OpenBot’s built-in Bot.",
                     ));
                 }
+                desktop_scv1_move::earlier_server::down_before_start(&app)?;
                 start_native_locked_with_folder_access(&app, &root, NativeConnection::Chosen(model))
             })
             .await;
@@ -16506,6 +16514,9 @@ async fn native_intelligence_command<R: tauri::Runtime>(
         ));
     }
     tauri::async_runtime::spawn_blocking(move || {
+        if action == local_eval::Action::Start {
+            desktop_scv1_move::earlier_server::down_before_start(&app)?;
+        }
         let shell = app.state::<Shell>();
         let _startup = shell.startup.lock().unwrap();
         // Again under the lock the floor's one stop takes: a floor that rose while this Start
@@ -33365,6 +33376,46 @@ fn main() {
         assert_eq!(off, (own, false));
         assert!(kept, "something of the earlier OpenBot was deleted");
         assert!(!begun, "something of this OpenBot, or the move, began");
+    }
+
+    /// An engine that doesn't answer is started before the earlier OpenBot counts as down, and one
+    /// that came up with its engine is stopped: never taken for down while it was off.
+    #[test]
+    fn earlier_server_comes_up_with_its_engine_and_is_stopped() {
+        use openbot_desktop_lib::engine::{Address, Engine};
+        if crate::test_support::isolated_process(
+            "tests::earlier_server_comes_up_with_its_engine_and_is_stopped",
+        ) {
+            return;
+        }
+        let _path = SerializedPath::set_with("docker", "earlier-running");
+        let root = temp_root("earlier-server-woken");
+        write_installed_deployment(&root);
+        let _engine = fake_engine(&root.join("commands.log"));
+        let app = tauri::test::mock_builder()
+            .manage(Shell::default())
+            .build(tauri::test::mock_context(tauri::test::noop_assets()))
+            .unwrap();
+        let seen = |answering| {
+            desktop_move::engine_seen_for_test(
+                app.handle(),
+                desktop_move::EngineSeen {
+                    engine: Engine::Docker,
+                    installed: true,
+                    answering,
+                    own_machine: None,
+                },
+            )
+        };
+        seen(None);
+        let ended = desktop_scv1_move::earlier_server::down_with(app.handle(), &root, || {
+            seen(Some(Address::new(Engine::Docker, None)));
+            Ok(())
+        });
+        let down = root.join(".fixture-down").exists();
+        let _ = std::fs::remove_dir_all(&root);
+        assert_eq!(ended.map_err(|problem| problem.said), Ok(true));
+        assert!(down, "it still runs");
     }
 
     /// By hand only: a native Start through the app's own command on a prepared, licensed

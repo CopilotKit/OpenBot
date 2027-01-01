@@ -45,6 +45,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use tauri::{Emitter, Manager};
 
+pub(crate) mod earlier_server;
 pub(crate) mod earlier_version;
 
 /// What the window needs at launch: the scv1 folder, when one waits to move.
@@ -994,6 +995,13 @@ pub(crate) async fn scv1_move_run(
         .map_err(|error| {
             Problem::with("OpenBot couldn't do that. Try again.", error.to_string())
         })??;
+        // Down before the move reads how it is, so nothing puts it back beside this OpenBot.
+        let (stopping, stopped_at) = (app.clone(), scv1.clone());
+        tauri::async_runtime::spawn_blocking(move || earlier_server::down(&stopping, &stopped_at))
+            .await
+            .map_err(|error| {
+                Problem::with("OpenBot couldn't do that. Try again.", error.to_string())
+            })??;
         // A try after an earlier one is a Retry, on record before anything of this one starts: its
         // removal waits for the person.
         let retry = journal.tried;
@@ -2520,6 +2528,8 @@ pub(crate) async fn scv1_export_session(
     let app = app.clone();
     let root = root.to_path_buf();
     tauri::async_runtime::spawn_blocking(move || {
+        // An engine that was off starts its server again with it, its schedules on.
+        earlier_server::down(&app, &root)?;
         let mut steps = crate::DesktopSteps {
             app: app.clone(),
             root: root.clone(),
