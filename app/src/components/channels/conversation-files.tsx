@@ -237,6 +237,25 @@ export function FilesAndLinksList({
 }
 
 /**
+ * A new subthread's draft, before its first send has made the conversation: nothing to list yet, in
+ * the design's words, and the rows after the list (Attach a file puts it in the draft's box).
+ */
+export function DraftFilesAndLinks() {
+  return (
+    <div className="p-3" data-slot="files-and-links">
+      <NoFilesYet />
+      <FilesAfterList actions={DRAFT_ACTIONS} />
+    </div>
+  );
+}
+
+/** A draft lists nothing, so nothing in it opens or is shown. */
+const DRAFT_ACTIONS: FilesActions = {
+  openArtifact: () => {},
+  openFile: () => {},
+};
+
+/**
  * THE ROWS AFTER THE LIST, in the new design (prototype `filesPanel`'s after-list): "Attach a file"
  * where the conversation's box takes one now (it opens that box's own file picker), "Open canvas"
  * where the conversation has a canvas answer, and "All artifacts", the person's Artifacts page.

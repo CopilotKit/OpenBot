@@ -299,6 +299,9 @@ on a phone). New Bot opens over the page you're on; close it and you're back whe
   you've scrolled to its end. On Home the list holds every Bot's subthreads: the ones you started
   from your chats with them, the work they handed out, and the conversations you share with people.
   Your chats with your Bots themselves, and archived subthreads, aren't in it.
+- The filter never hides what a Bot asks you. A subthread that waits on you (a question, an
+  approval, a run paused at its limit) is under **For review** whichever choice you're on, even work a
+  Bot is driving. Dismiss it, or save it for **Later**, and the filter decides again.
 - The list keeps up by itself, in every window you have open: take a subthread over, or hand it
   back, and it moves to the other choice, with the counts.
 - You can ask a Bot too: "which subthreads are my Bots driving?" or "what am I driving for Atlas?"
@@ -391,8 +394,12 @@ top are the Bot's orb, its name and what it does. Under them:
 - Where Bot Admin is on, Sharing also has **Share conversations**: turn it on, then choose who can
   see the Bot's conversations, everyone with access (**Read** or **Read & reply**) or only some
   people and teams, each at their own level.
-- **Activity** lists your conversations with the Bot, the latest first, each with what it's doing
-  and when; press one to open it. For the organization's admins, where Bot Admin is on,
+- **Activity** lists your conversations with the Bot, the latest first, each with where it stands
+  and when: **Approval** (an approval waits for you), **Needs input** (a question waits for you),
+  **Working**, **Done** (the Bot said the last thing) or **Idle**. Where you answered its latest
+  approval, it says **Approved** or **Declined** instead of Done or Idle. An archived conversation
+  starts its line with **Archived**, and a dot marks one with something you haven't read. Press one
+  to open it. For the organization's admins, where Bot Admin is on,
   **Changes** follows: who changed the Bot (its settings, sharing, roles, exports) and when, newest
   first. The Bot's work follows.
 - **Memory** lists what the Bot has learned about you, then **Add fact**. A fact you add is
@@ -701,7 +708,11 @@ started that has nothing in it yet opens as its draft does (see **Start a subthr
   your first message, as a new chat in Claude or ChatGPT: leave the draft without sending and it
   leaves nothing in your list. Send, and the subthread of your chat with that Bot is made with your
   message in it, and opens in the draft's place. You can choose another Bot in the box before you
-  send, and **Open computer** at the top opens the Bot's computer. You drive a subthread, so **Take over** and **Hand back** work in it as in any subthread.
+  send. At the top, **Call** makes the subthread and opens it with a voice call starting, as voice
+  from a new chat does in ChatGPT and Claude; **Files and links** is empty until you send, with
+  **Attach a file** and **All artifacts**; and **Open computer** opens the Bot's computer. On a
+  phone, as on Home, the model and approvals are in **+** (**Message options**). You drive a
+  subthread, so **Take over** and **Hand back** work in it as in any subthread.
   On Home, **New Subthread** asks which Bot first, and the draft opens with that Bot in the box
   while Home stays chosen with its list; the subthread stays in Home's list once you send. A
   subthread you open from Home's list keeps Home chosen too, and one you open from a link opens in
@@ -972,6 +983,16 @@ note under it that says which limit it reached, such as "The Bot reached its lim
 the web app, OpenBot Desktop and OpenBot Mobile the note has **Continue**, which sends the reply that
 carries the work on from where it stopped. In Slack or Teams, reply in the conversation and it carries
 on the same way.
+
+## Choosing the model
+
+The model button in the message box, beside **Approvals**, says which model your next message runs
+on. Its menu opens on **Auto**: on, OpenBot picks the model, the Bot's default. Turn Auto off to
+choose one yourself, from the whole list or by size. In the new design the button is in every
+message box, on Home, in a conversation and in a new subthread, even where there is only one model
+you can use: it then says **Auto**, and Auto stays on, because there is nothing else to pick. On a
+narrow window, Home's **+** opens it under **Model**. A Bot connected from outside OpenBot runs its
+own model, so its box has no model button.
 
 ## When the model declines to answer
 
@@ -3049,7 +3070,8 @@ was answered elsewhere before your answer arrived, it says so and shows it as it
 or discarded, and is never sent to the changed request.
 
 **Subthreads** lists your subthreads in three parts: **Pinned**, **For review** (where a Bot waits on you) and
-**Subthreads**, with **You're driving**, **Bots are driving** or **All subthreads** at its heading. Pins keep your own
+**Subthreads**, with **You're driving**, **Bots are driving** or **All subthreads** at its heading. That choice never
+hides **For review**: a subthread that waits on you is there whoever drives it. Pins keep your own
 order: sort them with the grip, or **Move up** and **Move down** in a row's menu (up to 50 pins). Swipe a row left to
 show **Pin**, then tap it. **Archive**, in the row's menu, takes it off the list with **Undo** for a few seconds;
 search finds archived ones under **Archived**. A subthread that waits on you carries a small solid mark in its Bot's

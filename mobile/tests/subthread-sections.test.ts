@@ -78,12 +78,42 @@ test("the driver filter applies to all three sections, and asks the server for t
   // A driver the app doesn't know yet is the person's, as absent is.
   expect(mine.rest.map((r) => r.id)).toContain("unknown-driver");
   const bots = subthreadSections(rows, "bot");
-  expect(
-    [...bots.pinned, ...bots.review, ...bots.rest].map((r) => r.id),
-  ).toEqual(["bot-led"]);
+  // The Bot's own, and what waits on the person whoever drives it; never what was dismissed or put off for Later.
+  expect({
+    pinned: bots.pinned.map((r) => r.id),
+    review: bots.review.map((r) => r.id),
+    rest: bots.rest.map((r) => r.id),
+  }).toEqual({
+    pinned: ["p2"],
+    review: ["r-approval", "r-input"],
+    rest: ["bot-led"],
+  });
   expect(driverParam("you")).toBe("person");
   expect(driverParam("bot")).toBe("bot");
   expect(driverParam("all")).toBeUndefined();
+});
+
+/*
+ * FOUND ON STAGING (1.5, 258): a task a Bot handed out asked the person which day; Inbox counted it, and You're
+ * driving, the list's default, showed it nowhere, For review included. A filter never hides what a Bot asks.
+ */
+test("work a Bot drives that waits on the person is in For review under every filter, until it is dismissed or put off", () => {
+  const asks = listRow(
+    summary("doors", { driver: "bot", state: "input", task: true }),
+  );
+  const quiet = listRow(summary("venues", { driver: "bot", task: true }));
+  for (const filter of DRIVER_FILTERS) {
+    const s = subthreadSections([asks, quiet], filter);
+    expect({ filter, review: s.review.map((r) => r.id) }).toEqual({
+      filter,
+      review: ["doors"],
+    });
+  }
+  expect(subthreadSections([asks, quiet], "you").rest).toHaveLength(0);
+  for (const done of [{ dismissed: true }, { later: true }]) {
+    const s = subthreadSections([{ ...asks, ...done }], "you");
+    expect([...s.pinned, ...s.review, ...s.rest]).toHaveLength(0);
+  }
 });
 
 test("moving a pin names its shown neighbour, so other Bots' pins keep their places", () => {

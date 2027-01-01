@@ -556,7 +556,9 @@ paths:
         added, and without their main chats or the conversations of their
         built-in checks across Bots. Its first page also says how many
         conversations that list holds for each driver (driverCounts),
-        counted before driver narrows it."
+        counted before driver narrows it. On that list driver never leaves out
+        a conversation that waits on the caller (as needsInput finds it),
+        whoever drives it, and each driver's count holds those too."
       security:
         - webSession: []
         - appOAuth:
@@ -641,8 +643,10 @@ paths:
           in: query
           description: >-
             Only the conversations a person drives (person) or a Bot drives
-            (bot), as each one's driver says. Absent, both. A client sends it
-            only where getDeployment says personalOrder.
+            (bot), as each one's driver says. Absent, both. With subthreads
+            true, a conversation that waits on the caller (needsInput) is kept
+            whoever drives it. A client sends it only where getDeployment says
+            personalOrder.
           schema:
             $ref: '#/components/schemas/ConversationDriverFilter'
         - name: withSubthreads
@@ -5188,6 +5192,18 @@ components:
         on anything else that carries a conversation. An app reads absence
         and a value it doesn't know alike: as nothing known, and draws no
         state.
+    ConversationDecision:
+      type: string
+      x-extensible-enum: [approved, declined]
+      description: >-
+        How the caller answered the newest approval asked of them in the
+        conversation: approved (any of the allow answers) or declined (deny).
+        Absent while that approval still waits (state says approval), when it
+        closed without an answer (it expired or was withdrawn), when the caller
+        handled the action themselves, and where no approval was ever asked.
+        Sent on each conversation a list or a search of listConversations
+        reads, beside state. Absent from a server that predates it. An app
+        reads absence and a value it doesn't know alike: as no decision.
     ConversationWork:
       type: object
       description: 'Something still owed an answer in a conversation: another Bot
@@ -5415,6 +5431,8 @@ components:
           description: Present and true while a Bot is working in it.
         state:
           $ref: '#/components/schemas/ConversationState'
+        decision:
+          $ref: '#/components/schemas/ConversationDecision'
         importedFrom:
           $ref: './imports.yaml#/components/schemas/ConversationImportedFrom'
         shared:
@@ -5609,11 +5627,13 @@ components:
         person:
           type: integer
           minimum: 0
-          description: The conversations a person drives (driver person).
+          description: The conversations a person drives (driver person), and
+            those waiting on the caller whoever drives them.
         bot:
           type: integer
           minimum: 0
-          description: The conversations a Bot drives (driver bot).
+          description: The conversations a Bot drives (driver bot), and those
+            waiting on the caller whoever drives them.
         all:
           type: integer
           minimum: 0

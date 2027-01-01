@@ -38,6 +38,11 @@ export type PhoneShellProps = {
   listShown: PhoneList | null;
   /** Whether the tab bar is drawn: a skin with tabs of its own draws those instead. Default true. */
   tabs?: boolean;
+  /**
+   * Hands the frame the way to open a list as its tab opens it (Home at its head, the tab bar at its
+   * foot), for a list its address names after a reload; null once the shell is gone.
+   */
+  shareListOpener?: (open: ((kind: PhoneList) => void) | null) => void;
 };
 
 /** Where the Inbox is. */
@@ -90,6 +95,7 @@ export function PhoneShell({
   closeList,
   listShown,
   tabs = true,
+  shareListOpener,
 }: PhoneShellProps) {
   const pathname = useRouterState({ select: (s) => s.location.pathname });
   const navigate = useNavigate();
@@ -149,6 +155,15 @@ export function PhoneShell({
     closeList();
     void navigate({ to: tab === "inbox" ? INBOX_PATH : SETTINGS_PATH });
   };
+
+  const openAsTab = useRef<(kind: PhoneList) => void>(() => {});
+  openAsTab.current = (kind) =>
+    openList(kind, { phoneHeader: home, phoneFooter: bar(TAB_OF[kind]) });
+  useEffect(() => {
+    if (!shareListOpener) return;
+    shareListOpener((kind) => openAsTab.current(kind));
+    return () => shareListOpener(null);
+  }, [shareListOpener]);
 
   const onPage = tabs && !listShown && tabBarOnPage(pathname);
   useEffect(() => {

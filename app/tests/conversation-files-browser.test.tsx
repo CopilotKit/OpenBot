@@ -1178,6 +1178,30 @@ describe.skipIf(!asked)("Files and links in the new design", () => {
 
             await file.getByRole("button", { name: "Back" }).click();
             await panel("Files and links").waitFor({ timeout: 15_000 });
+
+            // The one side-panel head every panel has: Close and Search OpenBot, at the same height.
+            const filesPanel = panel("Files and links");
+            await filesPanel
+              .getByRole("button", { name: "Close panel" })
+              .waitFor();
+            await filesPanel
+              .getByRole("button", { name: "Search OpenBot" })
+              .waitFor();
+            const headHeight = async (shown: Locator) =>
+              (await shown.locator(".side-panel-head").boundingBox())?.height;
+            const filesHead = await headHeight(filesPanel);
+            expect(filesHead).toBeGreaterThan(0);
+            if (width === 390)
+              await filesPanel
+                .getByRole("button", { name: "Close panel" })
+                .click();
+            await page.getByRole("button", { name: "Open Computer" }).click();
+            const computer = panel("Computer");
+            await computer
+              .getByRole("button", { name: "Close panel" })
+              .waitFor({ timeout: 15_000 });
+            expect(await headHeight(computer)).toBe(filesHead);
+            await shoot(page, `redesign-heads-${engine}-${theme}-${width}`);
           } finally {
             redesigned = false;
             await page.close();

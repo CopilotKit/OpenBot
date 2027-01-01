@@ -91,10 +91,13 @@ import {
 export function RecordDetail({
   kind,
   id,
+  edit = false,
 }: {
   kind: "routine" | "goal";
   id: string;
   chat: string | null;
+  /** Open a routine's Edit form over it at once: its Edit address (`/routines/schedules/<id>/edit`). */
+  edit?: boolean;
 }) {
   const { records, pending, error } = usePlanRecords();
   const bots = useQuery(agentListQueryOptions());
@@ -137,7 +140,7 @@ export function RecordDetail({
       ) : null}
       <GoalProgress record={record} />
       {record.kind === "routine" ? (
-        <RoutineActions record={record} title={title} />
+        <RoutineActions edit={edit} record={record} title={title} />
       ) : (
         <GoalActions record={record} title={title} />
       )}
@@ -242,9 +245,12 @@ function ConversationRow({
 function RoutineActions({
   record,
   title,
+  edit,
 }: {
   record: RoutineRow;
   title: string;
+  /** Edit open from the start. */
+  edit: boolean;
 }) {
   const { routine } = record;
   const setEnabled = useMutation(setRoutineEnabledMutationOptions(queryClient));
@@ -252,7 +258,7 @@ function RoutineActions({
   const remove = useMutation(deleteRoutineMutationOptions(queryClient));
   const on = recordOn(record);
   const failed = setEnabled.error ?? runNow.error;
-  const [editing, setEditing] = useState(false);
+  const [editing, setEditing] = useState(edit);
   return (
     <>
       <div className="plan-buttons">

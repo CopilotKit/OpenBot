@@ -15,7 +15,7 @@ import {
   RouterProvider,
   useParams,
 } from "@tanstack/react-router";
-import { cleanup, render, waitFor } from "@testing-library/react";
+import { cleanup, render, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { FirstGreeting } from "@/components/bots/first-greeting";
 import { takeSendOnOpen } from "@/components/channels/composer/send-on-open";
@@ -24,7 +24,10 @@ import { MainChatHeading } from "@/components/main-chat/main-chat-heading";
 import { useStartSubthread } from "@/components/main-chat/use-start-subthread";
 import { RailFooter } from "@/components/redesign-shell/bot-rail/rail-footer";
 import { ShellProvider } from "@/components/redesign-shell/shell-state";
-import { SidePanelProvider } from "@/components/redesign-shell/side-panel/side-panel";
+import {
+  SidePanelHost,
+  SidePanelProvider,
+} from "@/components/redesign-shell/side-panel/side-panel";
 import { type AgentProfile, agentKeys } from "@/lib/agents/queries";
 import { type AuthenticatedUser, authKeys } from "@/lib/auth/queries";
 import { takeFailedStart } from "@/lib/channels/pending-start";
@@ -623,6 +626,7 @@ function renderNewSubthread(client: QueryClient) {
       <ShellProvider>
         <SidePanelProvider>
           <Outlet />
+          <SidePanelHost />
         </SidePanelProvider>
       </ShellProvider>
     ),
@@ -748,6 +752,69 @@ test("a draft's first send makes the subthread of the Bot's main chat, and its s
   // The draft gave way to the subthread: Back goes where New Subthread was pressed.
   view.router.history.back();
   await waitFor(() => expect(view.router.state.location.pathname).toBe("/"));
+});
+
+test("a draft's head has Call and Files and links: Files is empty until the first send, and Call makes the subthread under the draft's one key and opens it calling", async () => {
+  const writes: Write[] = [];
+  installServer(writes);
+  const client = clientWith([GENERAL, WRITER]);
+  client.setQueryData(deploymentKeys.capabilities(), {
+    ...client.getQueryData<DeploymentCapabilities>(
+      deploymentKeys.capabilities(),
+    ),
+    voice: true,
+    conversationFiles: true,
+  });
+  // A browser that can call: a microphone and a secure page.
+  const devices = Object.getOwnPropertyDescriptor(navigator, "mediaDevices");
+  Object.defineProperty(navigator, "mediaDevices", {
+    configurable: true,
+    value: { getUserMedia: async () => ({}) },
+  });
+  try {
+    const view = renderNewSubthread(client);
+    await view.user.click(
+      await view.findByRole("button", { name: "New Subthread" }),
+    );
+    await view.findByRole("heading", { level: 1, name: "New Subthread" });
+
+    const files = view.getByRole("button", { name: "Files and links" });
+    expect(files.getAttribute("aria-expanded")).toBe("false");
+    await view.user.click(files);
+    const panel = await view.findByRole("complementary", {
+      name: "Files and links",
+    });
+    expect(panel.querySelector("[data-slot=files-empty]")).toBeTruthy();
+    expect(
+      within(panel).getByRole("link", { name: "All artifacts" }),
+    ).toBeTruthy();
+    expect(
+      view
+        .getByRole("button", { name: "Files and links" })
+        .getAttribute("aria-expanded"),
+    ).toBe("true");
+    // Opening the panel made nothing.
+    expect(writes).toEqual([]);
+    await view.user.click(
+      within(panel).getByRole("button", { name: "Close panel" }),
+    );
+
+    await view.user.click(await view.findByRole("button", { name: "Call" }));
+    await waitFor(() =>
+      expect(view.router.state.location.pathname).toBe("/channel/sub-1"),
+    );
+    expect(view.router.state.location.search).toEqual({ call: true });
+    const made = writes.filter((write) => write.path.endsWith("/subthreads"));
+    expect(made.map((write) => write.path)).toEqual([
+      `${ORGANIZATION_PATH}/conversations/main-writer/subthreads`,
+    ]);
+    expect(made[0]?.key).toBeTruthy();
+    // No message: a call is not a send.
+    expect(messages(writes)).toEqual([]);
+  } finally {
+    if (devices) Object.defineProperty(navigator, "mediaDevices", devices);
+    else Reflect.deleteProperty(navigator, "mediaDevices");
+  }
 });
 
 test("the recipient rule and the picker's ranking, on the Bots people really have", () => {

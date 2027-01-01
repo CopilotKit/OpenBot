@@ -90,15 +90,24 @@ function matches(query: string, ...fields: (string | undefined)[]): boolean {
  * `@` selects the agent that answers this message.
  *
  * `reopenOnChipClick` keeps an inserted mention editable without deleting and retyping.
+ *
+ * `heading`, read when somebody searches: the words the list is headed with, over everyone it offers
+ * (the design's `.pickHead`, the @'s own words by place: shared/mention-words.ts). prompt-area draws
+ * one heading over each run of suggestions in a `group`, as a group named by it; all of them are in
+ * the one, so there is one heading. None (today's design): no heading.
  */
-export function agentTrigger(agents: OptionSource<AgentOption>): TriggerConfig {
+export function agentTrigger(
+  agents: OptionSource<AgentOption>,
+  heading: () => string | undefined = () => undefined,
+): TriggerConfig {
   return mentionTrigger({
     char: AGENT_TRIGGER,
     accessibilityLabel: "Bot",
     reopenOnChipClick: true,
     emptyMessage: "No Bots in this conversation",
-    onSearch: (query): TriggerSuggestion[] =>
-      current(agents)
+    onSearch: (query): TriggerSuggestion[] => {
+      const group = heading();
+      return current(agents)
         .filter((agent) =>
           matches(query, agent.name, agent.description, agent.person?.email),
         )
@@ -107,6 +116,7 @@ export function agentTrigger(agents: OptionSource<AgentOption>): TriggerConfig {
             ? {
                 value: `${PERSON_MENTION}${agent.id}`,
                 label: agent.name,
+                ...(group ? { group } : {}),
                 description: agent.description,
                 icon: (
                   <span aria-hidden="true" className="contents">
@@ -124,6 +134,7 @@ export function agentTrigger(agents: OptionSource<AgentOption>): TriggerConfig {
             : {
                 value: agent.id,
                 label: agent.name,
+                ...(group ? { group } : {}),
                 description: agent.description,
                 // Hidden: the option is already announced by the Bot's name.
                 icon: (
@@ -137,7 +148,8 @@ export function agentTrigger(agents: OptionSource<AgentOption>): TriggerConfig {
                   </span>
                 ),
               },
-        ),
+        );
+    },
     onSelect: (suggestion) => suggestion.label,
   });
 }
@@ -176,9 +188,12 @@ export function slashCommandTrigger(
 export function buildTriggers({
   agents,
   commands,
+  mentionHeading,
 }: {
   agents: OptionSource<AgentOption>;
   commands: OptionSource<CommandOption>;
+  /** What the `@` list is headed with, read as somebody searches (`agentTrigger`). */
+  mentionHeading?: () => string | undefined;
 }): TriggerConfig[] {
-  return [agentTrigger(agents), slashCommandTrigger(commands)];
+  return [agentTrigger(agents, mentionHeading), slashCommandTrigger(commands)];
 }
