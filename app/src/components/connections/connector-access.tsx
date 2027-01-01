@@ -22,7 +22,11 @@ import { Separator } from "@/components/ui/separator";
  * (claude.com/docs, "Use connectors", read 31 Dec 2026).
  */
 
-/** The connected account: the app's mark, and who the account is at the app where it said. */
+/**
+ * The connected account: the app's mark, and who the account is at the app where it said. The mark
+ * sits in the design's app tile (`.brandTile`: 37px, the page's pale fill, the scheme's own corner),
+ * the same tile the Connectors list draws.
+ */
 export function ConnectorAccountRow({
   logo,
   name,
@@ -38,7 +42,7 @@ export function ConnectorAccountRow({
       <PageRows className="mt-0">
         <Item data-connector-account="" size="sm">
           <ItemMedia
-            className="size-[37px] shrink-0 items-center justify-center rounded-[9px] border border-page-line bg-background"
+            className="size-9.25 shrink-0 items-center justify-center rounded-lg bg-page-pale"
             data-connector-tile=""
           >
             <PluginLogo logo={logo} name={name} />

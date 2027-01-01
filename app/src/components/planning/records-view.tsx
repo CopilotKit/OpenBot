@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { Link } from "@tanstack/react-router";
+import { useState } from "react";
 import { useBotLooking } from "@/components/bot-proactivity/use-bot-looking";
 import {
   IconBell,
@@ -40,6 +40,7 @@ import {
 import { responsibilitiesQueryOptions } from "@/lib/responsibilities";
 import { routinesQueryOptions } from "@/lib/routines/queries";
 import { type PlanBot, usePlanPanel } from "./openers";
+import { NewRoutineDialog } from "./routine-dialogs";
 import {
   AfterList,
   GoalMeter,
@@ -56,8 +57,8 @@ import {
  * active. Each row says the one fact worth knowing first (`recordFact`) and opens its own view in
  * the panel. After the list: the Bot's Proactivity, and Routines for all Bots.
  *
- * New routine and Set a goal open the one New routine screen, for this Bot: what the person writes
- * there makes a routine or a goal.
+ * New routine and Set a goal open the one New routine form, for this Bot, in a dialog over the panel:
+ * what the person writes there makes a routine or a goal.
  */
 
 /** The person's routines and goals, as the panel's rows, for one Bot or every Bot. */
@@ -191,18 +192,27 @@ function PlanPointers({ bot, chat }: { bot: PlanBot; chat: string | null }) {
   );
 }
 
-/** New routine or Set a goal: the New routine screen, for this Bot. */
-function AddButton({ botId, goal }: { botId: string; goal: boolean }) {
+/** New routine or Set a goal: the New routine form, for this Bot, in a dialog over the panel. */
+function AddButton({ bot, goal }: { bot: PlanBot; goal: boolean }) {
+  const [open, setOpen] = useState(false);
   return (
-    <Button
-      className="plan-add"
-      render={<Link search={{ agentId: botId }} to="/routines/new" />}
-      size="sm"
-      variant="ghost"
-    >
-      <IconPlus aria-hidden />
-      {goal ? "Set a goal" : "New routine"}
-    </Button>
+    <>
+      <Button
+        className="plan-add"
+        onClick={() => setOpen(true)}
+        size="sm"
+        variant="ghost"
+      >
+        <IconPlus aria-hidden />
+        {goal ? "Set a goal" : "New routine"}
+      </Button>
+      <NewRoutineDialog
+        bot={bot}
+        goal={goal}
+        onOpenChange={setOpen}
+        open={open}
+      />
+    </>
   );
 }
 
@@ -217,7 +227,7 @@ export function RoutinesTabView({
   return (
     <div data-plan-view="routines">
       <PlanLine
-        action={<AddButton botId={bot.id} goal={false} />}
+        action={<AddButton bot={bot} goal={false} />}
         label="Schedules and goals"
       />
       <RecordsBody
@@ -245,7 +255,7 @@ export function GoalsTabView({
     <div data-plan-view="goals">
       <div className="plan-line">
         <span className="plan-tally">{activeGoals(goals)} active</span>
-        <AddButton botId={bot.id} goal />
+        <AddButton bot={bot} goal />
       </div>
       <RecordsBody
         chat={chat}

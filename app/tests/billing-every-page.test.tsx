@@ -232,6 +232,8 @@ function pagesBehindSignIn(): string[] {
   const leaves = routes.filter(
     (route) =>
       route.id.startsWith("/_authed/") &&
+      // The catch-all for an address with no page (`_authed/_app/$.tsx`) is no page of its own.
+      route.id !== "/_authed/_app/$" &&
       !routes.some((other) => other.parentRoute === route),
   );
   return [

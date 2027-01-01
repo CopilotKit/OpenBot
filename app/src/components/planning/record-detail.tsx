@@ -12,8 +12,8 @@ import {
   IconTrash,
 } from "@/components/icons";
 import { WorkButton } from "@/components/licence/work-button";
-import { GoalTriggerStarts } from "@/components/plan-admin/goal-trigger-starts";
 import { useSidePanel } from "@/components/redesign-shell/side-panel/side-panel";
+import { useGoalRuns } from "@/components/responsibilities/use-goal-reads";
 import { MoreRuns } from "@/components/routines/routine-runs";
 import { useRoutineRuns } from "@/components/routines/use-routine-runs";
 import { Button } from "@/components/ui/button";
@@ -27,8 +27,10 @@ import {
 } from "@/components/ui/dialog";
 import { Switch } from "@/components/ui/switch";
 import { agentListQueryOptions } from "@/lib/agents/queries";
+import type { RunStopReason } from "@/lib/api/generated/model";
 import { deleteQuestion } from "@/lib/delete-question";
-import { stopIfReadOnly } from "@/lib/licence/read-only";
+import { stopIfReadOnly, useReadOnly } from "@/lib/licence/read-only";
+import { OFF_WHILE_READ_ONLY } from "@/lib/licence/read-only-words";
 import { failureSaid, loadFailure } from "@/lib/load-failure";
 import { stopIfNeedsCard } from "@/lib/plan/queries";
 import {
@@ -52,11 +54,17 @@ import {
   runRoutineNowMutationOptions,
   setRoutineEnabledMutationOptions,
 } from "@/lib/routines/mutations";
-import { conversationOpens, type RoutineRecord } from "@/lib/routines/queries";
+import {
+  conversationOpens,
+  type RoutineRecord,
+  routinesQueryOptions,
+} from "@/lib/routines/queries";
 import { runSourceLabel } from "@/lib/routines/run-source";
 import { type RunTone, runStatusWords } from "@/lib/routines/words";
 import { queryClient } from "@/query-client";
+import { GoalStartsAdd, GoalTriggerStarts } from "./goal-starts-slot";
 import { usePlanRecords } from "./records-view";
+import { EditRoutineDialog } from "./routine-dialogs";
 import {
   AfterList,
   GoalMeter,
@@ -69,8 +77,9 @@ import {
 /*
  * ONE ROUTINE'S OR GOAL'S VIEW IN THE PANEL: its title, its Bot and its one fact, what it does word for
  * word, Run now and Edit (Complete too, for a goal), its switch (Routine on, Goal on), its
- * conversation, a routine's runs, and Delete, which asks first. Every press is the same write the
- * Routines pages make. Edit opens the full page's fields: a routine's Edit screen, a goal's page.
+ * conversation, a goal's starts, its runs, and Delete, which asks first. Every press is the same write
+ * the Routines pages make. A routine's Edit opens the Edit routine form in a dialog over the panel; a
+ * goal's still opens its page.
  *
  * Read from the same lists as the panel's rows, so the row and the view are one record.
  */
@@ -238,6 +247,7 @@ function RoutineActions({
   const remove = useMutation(deleteRoutineMutationOptions(queryClient));
   const on = recordOn(record);
   const failed = setEnabled.error ?? runNow.error;
+  const [editing, setEditing] = useState(false);
   return (
     <>
       <div className="plan-buttons">
@@ -249,18 +259,18 @@ function RoutineActions({
         />
         <Button
           className="plan-act"
-          render={
-            <Link
-              params={{ routineId: routine.id }}
-              to="/routines/schedules/$routineId/edit"
-            />
-          }
+          onClick={() => setEditing(true)}
           size="sm"
           variant="ghost"
         >
           <IconPencil aria-hidden />
           Edit
         </Button>
+        <EditRoutineDialog
+          onOpenChange={setEditing}
+          open={editing}
+          routine={routine}
+        />
       </div>
       <OnRow
         busy={setEnabled.isPending}
@@ -352,9 +362,11 @@ function GoalActions({ record, title }: { record: GoalRow; title: string }) {
           }
         />
       )}
-      <GoalTriggerStarts goal={goal} />
       <ConversationRow channelId={goal.conversationId} title={title} />
       <Said error={act.error}>{null}</Said>
+      <GoalStarts goal={goal} />
+      <PlanLine label="Runs" />
+      <GoalRunRows goal={goal} />
       <DeleteRecord
         name={title}
         noun="goal"
@@ -411,52 +423,170 @@ function RunRows({ routine }: { routine: RoutineRecord }) {
   const opens = conversationOpens(routine);
   return (
     <>
-      {runs.data.map((run) => {
-        const said = runStatusWords(run.status, run.stopReason);
-        const Mark = said ? RUN_MARKS[said.tone] : IconClock;
-        const title = [said?.text, runSourceLabel(run.source)]
-          .filter(Boolean)
-          .join(" · ");
-        const words = (
-          <>
-            <Mark
-              aria-hidden
-              className={
-                said?.tone === "running"
-                  ? "plan-row-icon animate-spin"
-                  : "plan-row-icon"
-              }
-            />
-            <RowWords
-              meta={run.error ?? relativeTime(run.startedAt)}
-              title={title}
-            />
-            {opens ? (
-              <IconArrowUpRight aria-hidden className="plan-row-end" />
-            ) : null}
-          </>
-        );
-        return opens ? (
-          <Link
-            className="plan-row"
-            data-run-status={run.status}
-            key={run.id}
-            params={{ channelId: routine.conversation.id }}
-            to="/channel/$channelId"
-          >
-            {words}
-          </Link>
-        ) : (
-          <div className="plan-row" data-run-status={run.status} key={run.id}>
-            {words}
-          </div>
-        );
-      })}
+      {runs.data.map((run) => (
+        <RunRow
+          channelId={opens ? routine.conversation.id : null}
+          key={run.id}
+          meta={run.error ?? relativeTime(run.startedAt)}
+          source={runSourceLabel(run.source)}
+          status={run.status}
+          stopReason={run.stopReason}
+        />
+      ))}
       {runs.hasNextPage ? (
         <div className="plan-buttons">
           <MoreRuns runs={runs} />
         </div>
       ) : null}
+    </>
+  );
+}
+
+/**
+ * A goal's runs, newest first, as a routine's are: how it went, over when and, where it didn't go
+ * well, why. Each opens the goal's conversation. Older runs on Show more.
+ */
+function GoalRunRows({ goal }: { goal: GoalRow["goal"] }) {
+  const runs = useGoalRuns(goal.id);
+  if (runs.isPending) return null;
+  if (runs.error)
+    return (
+      <p className="plan-reason" role="alert">
+        {failureSaid(runs.error)}
+      </p>
+    );
+  if (!runs.data.length) return <PlanEmpty>No runs yet.</PlanEmpty>;
+  return (
+    <>
+      {runs.data.map((run) => (
+        <RunRow
+          channelId={goal.conversationId}
+          key={run.id}
+          meta={[relativeTime(run.startedAt ?? run.createdAt), run.error]
+            .filter(Boolean)
+            .join(" · ")}
+          status={run.status}
+          stopReason={run.stopReason}
+        />
+      ))}
+      {runs.hasNextPage ? (
+        <div className="plan-buttons">
+          <MoreRuns runs={runs} />
+        </div>
+      ) : null}
+    </>
+  );
+}
+
+/** One run's row: its mark, how it went (and what started it), over `meta`; a link to its conversation. */
+function RunRow({
+  status,
+  stopReason,
+  source,
+  meta,
+  channelId,
+}: {
+  status: string;
+  stopReason?: RunStopReason | null;
+  source?: string;
+  meta: string;
+  /** The conversation it ran in, or null where that can't be opened. */
+  channelId: string | null;
+}) {
+  const said = runStatusWords(status, stopReason);
+  const Mark = said ? RUN_MARKS[said.tone] : IconClock;
+  const title = [said?.text, source].filter(Boolean).join(" · ");
+  const words = (
+    <>
+      <Mark
+        aria-hidden
+        className={
+          said?.tone === "running"
+            ? "plan-row-icon animate-spin"
+            : "plan-row-icon"
+        }
+      />
+      <RowWords meta={meta} title={title} />
+      {channelId ? (
+        <IconArrowUpRight aria-hidden className="plan-row-end" />
+      ) : null}
+    </>
+  );
+  return channelId ? (
+    <Link
+      className="plan-row"
+      data-run-status={status}
+      params={{ channelId }}
+      to="/channel/$channelId"
+    >
+      {words}
+    </Link>
+  ) : (
+    <div className="plan-row" data-run-status={status}>
+      {words}
+    </div>
+  );
+}
+
+/**
+ * A goal's starts (.pStartLabel): its schedules, each a row with its switch, as the goal's page lists
+ * them (`GoalSchedules`), then what else starts it (`GoalTriggerStarts`). The switch is the same write
+ * the goal's page makes. A completed goal's schedules keep their rows and lose their switch's use.
+ */
+function GoalStarts({ goal }: { goal: GoalRow["goal"] }) {
+  const routines = useQuery(routinesQueryOptions());
+  const setEnabled = useMutation(setRoutineEnabledMutationOptions(queryClient));
+  const readOnly = useReadOnly();
+  const schedules = (routines.data?.routines ?? []).filter(
+    (routine) => routine.goalId === goal.id,
+  );
+  const completed = goal.status === "completed";
+  const paused = goal.status === "paused";
+  const intro = completed
+    ? "This goal is complete."
+    : paused
+      ? "Resume the goal to use these starts."
+      : routines.isSuccess && schedules.length === 0
+        ? "Run this goal when you ask, or add a start."
+        : null;
+  return (
+    <>
+      <PlanLine action={<GoalStartsAdd goal={goal} />} label="Starts" />
+      {intro ? <p className="plan-intro">{intro}</p> : null}
+      {routines.error ? (
+        <p className="plan-reason" role="alert">
+          {loadFailure(
+            routines.error,
+            "Couldn't load this goal's schedules. Try again in a moment.",
+          )}
+        </p>
+      ) : null}
+      {schedules.map((routine) => (
+        <OnRow
+          busy={
+            completed ||
+            (setEnabled.isPending && setEnabled.variables?.id === routine.id)
+          }
+          id={`plan-schedule-${routine.id}`}
+          key={routine.id}
+          label={routine.schedule}
+          on={routine.enabled}
+          onChange={(enabled) => setEnabled.mutate({ id: routine.id, enabled })}
+          said={
+            completed
+              ? "The goal is completed, so this schedule won't start it again."
+              : !routine.enabled
+                ? "Off. This schedule won't start it."
+                : paused
+                  ? `Starts it again when you resume it · ${routine.timezone}`
+                  : readOnly
+                    ? `${OFF_WHILE_READ_ONLY} · ${routine.timezone}`
+                    : `Starts it on a schedule · ${routine.timezone}`
+          }
+        />
+      ))}
+      <GoalTriggerStarts goal={goal} />
+      <Said error={setEnabled.error}>{null}</Said>
     </>
   );
 }

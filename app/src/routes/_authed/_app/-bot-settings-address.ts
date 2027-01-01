@@ -16,8 +16,9 @@ import { redesignOffered } from "./-redesign-old-address";
  *
  * Where the new design isn't offered, nothing changes: today's page opens as it always has. Closed
  * when unsure, as `redesignOffered` is. Asked after Bot Admin's own redirect (`openInBotAdmin`),
- * where a page has one: Bot Admin's tabs still hold what Bot settings doesn't yet (INSTRUCTIONS.md,
- * each action's level, usage and the audit log), so whoever Bot Admin serves keeps landing there.
+ * where a page has one: Bot Admin's Overview, Skills, Activity and Routines still hold what Bot
+ * settings doesn't yet (INSTRUCTIONS.md, the spend limit, usage and the audit log, routine triggers),
+ * so whoever Bot Admin serves keeps landing there; its Connectors and Sharing go on to Bot settings.
  */
 export async function toBotSettings(
   queryClient: QueryClient | undefined,
@@ -38,10 +39,23 @@ export async function setupFieldToBotSettings(
 }
 
 /**
- * `toBotSettings` for a page named by its page of Bot settings, for an old address that isn't under
- * `/bots/<id>` (a Bot Admin tab that moved into Bot settings or the plan panel).
+ * For the `beforeLoad` of a Bot's page in Bot Admin whose content Bot settings now holds: its
+ * Connectors tab and Add connector (Plugins: the connectors the Bot uses and, under Add connector,
+ * the ones it could, each opening the connector's page where it is given; each action's level is on
+ * Approvals), its Sharing tab (Sharing, with People and teams and shared conversations), and its
+ * Routines & triggers tab (the plan panel's Routines & triggers, under the Bot's Routines). Where the
+ * new design is offered, the address opens that page of Bot settings. Bot Admin's other tabs hold
+ * what Bot settings doesn't have yet, and open as before.
  */
-export async function toBotSettingsPage(
+export async function botAdminTabToBotSettings(
+  queryClient: QueryClient | undefined,
+  botId: string,
+  page: BotSettingsPage,
+): Promise<void> {
+  await toBotSettingsPage(queryClient, botId, page);
+}
+
+async function toBotSettingsPage(
   queryClient: QueryClient | undefined,
   agentId: string,
   page: BotSettingsPage,

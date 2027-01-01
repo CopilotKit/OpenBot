@@ -180,6 +180,9 @@ export type GroupFixture = {
     answeredBy?: string;
     consent?: { botId: string; serverId: string };
     stoppedBy?: string;
+    /** A line the server writes itself ("Ada took over this conversation"), with what happened. */
+    role?: "system";
+    event?: { action: string; actorId?: string; personId?: string };
     [other: string]: unknown;
   }[];
   /** What a shared conversation's Bots wait for, as `GET /conversations/{id}/waits` answers it. */
@@ -215,11 +218,12 @@ export function messagesOf(group: Pick<GroupFixture, "messages">) {
       id: message.id,
       // A membership line is the server's system line carrying its event.
       role:
-        message.event !== undefined
+        message.role ??
+        (message.event !== undefined
           ? "system"
           : message.agentId === null
             ? "person"
-            : "bot",
+            : "bot"),
       ...(message.event === undefined ? {} : { event: message.event }),
       personId: message.ownerUserId || null,
       botId: message.agentId,

@@ -6,7 +6,8 @@
  * - A main chat ("Chat options"): New subthread, Add people where the server offers shared conversations, Files and
  *   links where it lists a conversation's files; then Tasks, Routines and Goals; then Bot settings, Global settings and
  *   OpenBot home.
- * - A subthread ("Subthread options"): Back to {Bot}, Add people and Files and links likewise; then the subthread's
+ * - A subthread ("Subthread options"): Back to {Bot}, People in this group for a group (its details) or Add people
+ *   likewise, Files and links likewise; then the subthread's
  *   own rows (src/subthreads/menu.ts): Rename, Pin, Move to…, Schedule a routine, with Bot settings and Global settings
  *   after them; then Archive, and Delete subthread or Leave group.
  *
@@ -28,6 +29,7 @@ export type ChatMenuRowId =
   | "new-subthread"
   | "back-to-bot"
   | "add-people"
+  | "people-in-group"
   | "bot-settings"
   | ChatExtraId
   | SubthreadMenuId;
@@ -44,8 +46,11 @@ export function chatMenuRows({
   botName,
   addPeople,
   files = false,
+  group = false,
   subthread,
 }: {
+  /** It opens as a group (two Bots or more): People in this group opens its details, in Add people's place. */
+  group?: boolean;
   kind: ChatPlaceKind;
   botName: string;
   /** The server offers this person shared conversations, and this one can start one (not a group, not a task's). */
@@ -64,7 +69,14 @@ export function chatMenuRows({
           image: "chevron.backward",
         },
   ];
-  if (addPeople)
+  // The design's people row: a group's own people and Bots (its details), else starting one where offered.
+  if (group)
+    rows.push({
+      id: "people-in-group",
+      title: "People in this group",
+      image: "person.2",
+    });
+  else if (addPeople)
     rows.push({
       id: "add-people",
       title: "Add people",

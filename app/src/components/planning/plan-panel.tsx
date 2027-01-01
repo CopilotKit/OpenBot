@@ -81,7 +81,7 @@ export function PlanPanel({
         role="tabpanel"
       >
         {tab === "tasks" ? (
-          <TasksView botId={bot.id} botName={bot.name} />
+          <TasksView botId={bot.id} botName={bot.name} chat={chat} />
         ) : tab === "routines" ? (
           <RoutinesTabView bot={bot} chat={chat} />
         ) : (

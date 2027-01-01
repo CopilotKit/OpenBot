@@ -1,0 +1,213 @@
+import { homeRecipient } from "@openbot/shared/home-recipient";
+import { useQueryClient } from "@tanstack/react-query";
+import { useNavigate } from "@tanstack/react-router";
+import { useMemo, useRef, useState } from "react";
+import type { ComposerDraft } from "@/components/channels/composer";
+import { heldFileOf } from "@/components/channels/composer/attachments";
+import { forgetSavedDraft } from "@/components/channels/composer/saved-draft";
+import { stashFirstMessage } from "@/components/channels/transcript-messages";
+import { useRailModel } from "@/components/redesign-shell/bot-rail/rail-model";
+import type { AgentProfile } from "@/lib/agents/queries";
+import { orderBots } from "@/lib/bots/order";
+import { useMainChats } from "@/lib/deployment/queries";
+import { carryHomePicks, sendToMainChat } from "@/lib/main-chat/home-send";
+import { openMainChatNow } from "@/lib/main-chat/mutations";
+import { type SendScope, sendScope } from "@/lib/main-chat/send-scope";
+import type { ConversationModelInput } from "@/lib/models/queries";
+import { newId } from "@/lib/new-id";
+import type { FirstTaskRun } from "@/lib/onboarding/first-task";
+import { arranged } from "@/lib/sidebar-layout/rail-order";
+import { useDevicePreference } from "@/lib/sidebar-layout/device";
+import { SendScopeLine } from "./send-scope-line";
+import { useMainChatSend } from "./use-main-chat-send";
+
+/** Where this device remembers the Bot the person last sent to from Home (per organization). */
+const REMEMBERED = "home-recipient";
+
+const idOrNothing = (stored: unknown) =>
+  typeof stored === "string" ? stored : undefined;
+
+/**
+ * HOME, IN THE NEW DESIGN, WHERE OPENBOT KEEPS MAIN CHATS: a message goes into the picked Bot's main
+ * chat with the person, not into a new conversation (HANDOFF "Home", the design's `sendFromHome`;
+ * OpenBot Mobile's Home does the same, mobile/src/home-send.ts).
+ *
+ * - WHO. The pill in the box says who it goes to (`HomeRecipient`): a link's Bot (`?bot=`), else the
+ *   one picked in the pill, else the one the words speak to by name ("Chief of Staff, plan my
+ *   week"), else the one last sent to from Home on this device, else the default Bot
+ *   (shared/home-recipient.ts, the same rule OpenBot Mobile's Home picks by).
+ * - TAGS. A Bot tagged with `@` starts a subthread of the main chat with it, as a tag in the main chat
+ *   itself does (`useMainChatSend`), and the line above the box says so.
+ * - SEND. The main chat is opened (or started), and the message sent there (`sendToMainChat`); then
+ *   the main chat opens, the same conversation every time. Onboarding's first task, in a main chat
+ *   started just now, is sent by the main chat's screen as a new conversation's first message is, so
+ *   its run is joined to the onboarding attempt as before.
+ *
+ * Off (`on` false) with the switch off or an OpenBot that keeps no main chats: Home is today's.
+ */
+export function useHomeMainChat({
+  agents,
+  linked,
+  fallback,
+  addressed,
+  tagged,
+  draftKey,
+}: {
+  agents: readonly AgentProfile[] | undefined;
+  /** The Bot a link names (`?bot=`), from the person's own Bots. */
+  linked: AgentProfile | undefined;
+  /** The default Bot. */
+  fallback: AgentProfile | undefined;
+  /** The Bot the box names, with `@` or by name in its words (the composer's `onAddressedChange`). */
+  addressed: string | null;
+  /** The Bots tagged with `@` in the box (the composer's `onTaggedChange`). */
+  tagged: readonly string[];
+  /** Where the box keeps its unsent words, let go once the message is sent. */
+  draftKey: string;
+}) {
+  const on = useMainChats();
+  const queryClient = useQueryClient();
+  const navigate = useNavigate();
+  const sendTagged = useMainChatSend();
+  const rail = useRailModel();
+  const [chosen, setChosen] = useState<string | null>(null);
+  const [remembered, remember] = useDevicePreference<string | null>(
+    REMEMBERED,
+    null,
+    idOrNothing,
+  );
+  const [sending, setSending] = useState(false);
+  /** The message being sent, and its id, kept until it is delivered: a retry sends the same one. */
+  const unsent = useRef<{ text: string; botId: string; id: string } | null>(
+    null,
+  );
+
+  /** The person's Bots in their own order: the rail's, or today's order while it is read. */
+  const bots = useMemo(() => {
+    const byId = new Map((agents ?? []).map((bot) => [bot.id, bot]));
+    const inRail = arranged(rail.order).flatMap((id) => {
+      const bot = byId.get(id);
+      return bot ? [bot] : [];
+    });
+    const rest = orderBots(agents ?? []).filter((bot) => !inRail.includes(bot));
+    return [...inRail, ...rest];
+  }, [agents, rail.order]);
+
+  // Words that name a Bot pick it; a Bot's `@` chip is a tag, not the recipient.
+  const byWords = addressed && !tagged.includes(addressed) ? addressed : null;
+  const recipient =
+    homeRecipient(bots, {
+      linked: linked?.id,
+      chosen: chosen ?? byWords,
+      remembered,
+      fallback: fallback?.id,
+    }) ?? undefined;
+
+  const scope: SendScope | null = recipient
+    ? sendScope({ kind: "main", lead: recipient.id }, tagged)
+    : null;
+  const nameOf = new Map(
+    bots.map((bot) => [
+      bot.id,
+      {
+        id: bot.id,
+        name: bot.name,
+        seed: bot.avatarSeed,
+        finish: bot.finish ?? null,
+      },
+    ]),
+  );
+  const scopeLine = scope ? (
+    <SendScopeLine bots={nameOf} scope={scope} />
+  ) : undefined;
+
+  /**
+   * Send a message from Home into the recipient's main chat, and open it there. Throws when it could
+   * not be sent, for the box to put the words back.
+   */
+  const send = async (
+    draft: Pick<ComposerDraft, "text" | "attachments" | "agentIds">,
+    picked: {
+      /** The model picked in the box for this Bot (`usePickedBotModel`'s `pickFor`). */
+      pickFor: (botId: string) => Promise<{
+        pick: ConversationModelInput | null;
+        notUsed?: () => void;
+      }>;
+      /** Skip approvals as picked in the box: null follows the Bot's own setting. */
+      skipApprovals: boolean | null;
+    },
+    firstTaskRun?: FirstTaskRun,
+  ) => {
+    const { pickFor, skipApprovals } = picked;
+    const to = recipient;
+    if (!to) return;
+    setSending(true);
+    try {
+      const botId = to.id;
+      const kept = unsent.current;
+      const id =
+        kept && kept.text === draft.text && kept.botId === botId
+          ? kept.id
+          : newId();
+      unsent.current = { text: draft.text, botId, id };
+      const { pick, notUsed } = await pickFor(botId);
+      const { channel: main, created } = await openMainChatNow(
+        queryClient,
+        botId,
+      );
+      const tags = sendScope(
+        { kind: "main", lead: botId },
+        draft.agentIds ?? [],
+      );
+      if (tags) {
+        // Tagged Bots: a subthread of the main chat with them, opened there.
+        await carryHomePicks(main, { pick, skipApprovals });
+        await sendTagged({
+          scope: tags,
+          conversationId: main.id,
+          members: main.agentIds,
+          text: draft.text,
+        });
+      } else if (firstTaskRun && created) {
+        // Onboarding's first task, in a main chat started now: its screen sends it, joined as before.
+        await carryHomePicks(main, { pick, skipApprovals });
+        stashFirstMessage(main.id, draft.text, [], undefined, firstTaskRun);
+        await navigate({
+          params: { channelId: main.id },
+          to: "/channel/$channelId",
+        });
+      } else {
+        await sendToMainChat(queryClient, main, {
+          botId,
+          text: draft.text,
+          id,
+          files: draft.attachments
+            .map(heldFileOf)
+            .filter((file) => file !== undefined),
+          pick,
+          skipApprovals,
+        });
+        await navigate({
+          params: { channelId: main.id },
+          to: "/channel/$channelId",
+        });
+      }
+      unsent.current = null;
+      remember(botId);
+      forgetSavedDraft(draftKey);
+      notUsed?.();
+    } finally {
+      setSending(false);
+    }
+  };
+
+  return {
+    on,
+    bots,
+    recipient,
+    choose: setChosen,
+    scopeLine,
+    send,
+    sending,
+  };
+}

@@ -421,6 +421,10 @@ function RouteComponent() {
     [navigate, canvasPanel?.setOpen],
   );
 
+  // In the new design a conversation that is gone is the frame's unavailable state, in place of the
+  // whole page: no header over it naming a conversation that isn't there.
+  if (redesign && notHere === "gone") return <ConversationGone />;
+
   return (
     <CanvasContext.Provider value={canvasControls}>
       <VoiceCallSlot.Provider value={redesign ? callSlot : null}>

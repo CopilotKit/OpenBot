@@ -100,6 +100,7 @@ import {
 import { ComputerSettingsPage } from "./computer-settings";
 import { useDuplicateBot } from "./duplicate-bot";
 import { ExploreBots, ExploreBotsActions } from "./explore-bots";
+import { InstructionsFiles } from "./instructions-files";
 import { ButtonRow, LinkRow, SwitchRow, useFollow } from "./rows";
 
 /*
@@ -663,6 +664,7 @@ function Setup({ bot, at: here }: { bot: AgentProfile; at: BotAt }) {
           title="Instructions for every Bot"
         />
       ) : null}
+      <InstructionsFiles at={here} bot={bot} />
       <div className="bot-settings-group">
         {connected ? (
           <PageRow

@@ -3,8 +3,8 @@ import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Browser, BrowserType, Page } from "playwright-core";
 import { compile } from "tailwindcss";
-import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { browserBuild } from "./browser-bundle";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
 
@@ -233,6 +233,23 @@ async function look(page: Page, selector: string) {
     });
 }
 
+/** Where an element is on the page, to the tenth of a pixel. */
+async function place(page: Page, selector: string) {
+  return page
+    .locator(selector)
+    .first()
+    .evaluate((element) => {
+      const rect = element.getBoundingClientRect();
+      const round = (value: number) => Math.round(value * 10) / 10;
+      return {
+        x: round(rect.x),
+        y: round(rect.y),
+        w: round(rect.width),
+        h: round(rect.height),
+      };
+    });
+}
+
 describe.skipIf(!asked)("a shared conversation in the new design", () => {
   for (const scene of SCENES)
     for (const engine of engines)
@@ -260,6 +277,25 @@ describe.skipIf(!asked)("a shared conversation in the new design", () => {
                 "610",
               ]);
               expect(heading.line).toBeCloseTo(phone ? 20.8 : 22.5, 1);
+
+              /*
+               * .cHead (geometry "multi" and "takeover"): the rails toggle 16px in and 12px down,
+               * 32px square, then #location (here Back to its Bot) 6px after it, at 54px and in line
+               * with it. On a phone the 44px toggle is 8px in and 5px down, and #location starts at
+               * 52px. The title is never drawn under the toggle.
+               */
+              const toggle = await place(page, ".shell-rails-toggle");
+              expect(toggle).toEqual(
+                phone
+                  ? { x: 8, y: 5, w: 44, h: 44 }
+                  : { x: 16, y: 12, w: 32, h: 32 },
+              );
+              const back = await place(page, "[aria-label='Back to Courier']");
+              expect([back.x, back.y, back.h]).toEqual(
+                phone ? [52, 5, 44] : [54, 12, 32],
+              );
+              const title = await place(page, "#pageHeading");
+              expect(title.x).toBeGreaterThanOrEqual(toggle.x + toggle.w);
 
               // .mainReply: the transcript 688px wide; 18px off each edge on a phone.
               const transcript = await look(page, "[data-transcript-column]");
@@ -338,6 +374,53 @@ describe.skipIf(!asked)("a shared conversation in the new design", () => {
               const words = await look(page, "[data-slot=person-message] p");
               expect(words.size).toBe(phone ? "16px" : "15.5px");
               expect(words.line).toBeCloseTo(phone ? 24.8 : 25.11, 1);
+
+              // .tagText, for a person (morgan) and a Bot (atlas) mentioned in Ines's words: 24px
+              // tall, 3px 4px inside, a 16px mark then the name, 14px at 545. Its line is the bottom
+              // of the mark, set 3px below the words' line (vertical-align: -3px), so the chip's
+              // centre sits on their cap height: the mark's bottom 3px under the words' baseline.
+              for (const who of ["morgan", "atlas"]) {
+                const chip = `[data-slot=person-message] [data-mention=${who}]`;
+                const box = await look(page, chip);
+                expect([box.height, box.padding, box.size]).toEqual([
+                  24,
+                  "3px 4px",
+                  "14px",
+                ]);
+                const name = await look(page, `${chip} b`);
+                expect(name.weight).toBe("545");
+                const placed = await page
+                  .locator(chip)
+                  .first()
+                  .evaluate((element) => {
+                    const mark = element.firstElementChild as Element;
+                    // A zero-sized inline block sits with its bottom on the words' baseline.
+                    const probe = document.createElement("span");
+                    probe.style.cssText =
+                      "display:inline-block;width:0;height:0;vertical-align:baseline";
+                    element.after(probe);
+                    const markBox = mark.getBoundingClientRect();
+                    const baseline = probe.getBoundingClientRect().bottom;
+                    probe.remove();
+                    return {
+                      mark: [
+                        Math.round(markBox.width),
+                        Math.round(markBox.height),
+                      ],
+                      below: Math.round((markBox.bottom - baseline) * 10) / 10,
+                    };
+                  });
+                expect(placed.mark).toEqual([16, 16]);
+                expect(placed.below).toBeCloseTo(3, 0);
+                // Filled in both schemes (mention-chip.css), never a bare name on the page.
+                const fill = await page
+                  .locator(chip)
+                  .first()
+                  .evaluate(
+                    (element) => getComputedStyle(element).backgroundColor,
+                  );
+                expect(fill).not.toBe("rgba(0, 0, 0, 0)");
+              }
 
               // .replyBubble: 24px corners, 11px by 17px, 15.5px on 24.49px; 22px, 10px by 15px,
               // 16px on 23.84px on a phone.

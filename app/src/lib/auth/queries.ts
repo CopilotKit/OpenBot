@@ -90,6 +90,12 @@ export type SignInOptions = {
   sso: boolean;
   /** An administrator requires SSO; social sign-in stays only as the administrators' break-glass. */
   ssoRequired: boolean;
+  /**
+   * Whether the pages shown before anybody is in an organization (sign-in and the gates) draw the new
+   * design (`redesignBeforeSignIn`): only where the server offers it in every organization. Absent,
+   * on an older server, is today's design.
+   */
+  redesign: boolean;
 };
 
 async function signInOptions(): Promise<SignInOptions> {
@@ -100,6 +106,7 @@ async function signInOptions(): Promise<SignInOptions> {
     hosted: body.hostedSignIn === true,
     sso: body.ssoConfigured,
     ssoRequired: body.ssoRequired,
+    redesign: body.redesignBeforeSignIn === true,
   };
 }
 
