@@ -804,9 +804,9 @@ function open(selected = channel) {
 async function send(view: ReturnType<typeof open>, text: string) {
   const user = userEvent.setup({ document: view.container.ownerDocument });
   const box = await view.findByRole("textbox", { name: "Message" });
-  await user.clear(box);
+  // Cleared only when it holds words, as a person would: a box a sent turn already emptied is typed in.
+  if ((box.textContent ?? "") !== "") await user.clear(box);
   await user.type(box, text);
-  // Found, not got: the first keystroke after a turn ended can redraw the composer under it.
   await user.click(await view.findByRole("button", { name: "Send message" }));
   return user;
 }
