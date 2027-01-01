@@ -101,6 +101,7 @@ import {
 import { ImportGallery } from "../src/imports/gallery";
 import { InboxGallery } from "../src/inbox/inbox-gallery";
 import { MainChatGallery } from "../src/main-chat/gallery";
+import { NotificationsGallery } from "../src/notification-gallery";
 import { FINISH_SAMPLES } from "../src/orb-samples";
 import { BotsTabGallery } from "../src/personal-order/bots-gallery";
 import { REDESIGN_OFF, type RedesignOffer } from "../src/redesign";
@@ -1358,6 +1359,11 @@ export default function Gallery() {
         {/* Account access, new design (src/account-access/gallery.tsx). */}
         <Part only={params.only} title="Account access">
           <AccountAccessGallery />
+        </Part>
+
+        {/* Notifications, new design (src/notification-gallery.tsx). */}
+        <Part only={params.only} title="Notifications, new design">
+          <NotificationsGallery />
         </Part>
       </ScrollScreen>
       <SearchBar

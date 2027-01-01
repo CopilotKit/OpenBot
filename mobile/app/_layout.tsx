@@ -16,8 +16,8 @@ import { chooseOrganization, setSignedInPerson } from "../src/api";
 import { authClient } from "../src/auth";
 import { AwayCover, useAwayCover } from "../src/away-cover";
 import { checksWords } from "../src/checks-words";
-import { useCriticalUpdate } from "../src/critical-update-gate";
 import { INTER_VARIABLE } from "../src/components/weight";
+import { useCriticalUpdate } from "../src/critical-update-gate";
 import { DeletionGate, useDeletionGate } from "../src/deletion-gate";
 import { useDevLaunchRoute } from "../src/dev-launch-route";
 import { withSecurityFloor } from "../src/floor-gate";
@@ -360,6 +360,12 @@ function Layout() {
             <Stack.Screen
               name="notification-settings"
               options={{ title: "Notifications" }}
+            />
+            {/* The new design's pages under Notifications: one kind of update's switches (it names itself), the brief. */}
+            <Stack.Screen name="notification-kind" options={{ title: "" }} />
+            <Stack.Screen
+              name="morning-brief"
+              options={{ title: "Morning brief" }}
             />
             <Stack.Screen
               name="organizations"
