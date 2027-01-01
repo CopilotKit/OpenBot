@@ -1736,11 +1736,12 @@ yours, with the one you're working in marked, and choosing one switches to it an
 
 ### Accept an invitation
 
-When somebody invites you to an organization, open **Invitations** (from **Your invitations** in your
-organization's settings) and press **Accept** or **Decline**. On OpenBot Cloud, Accept also works when
-you already had an account before you were invited: it checks you're signed in, adds you to the
-organization and opens it. Elsewhere you keep working where you are, and the invitation then offers
-the switch. You can also accept from the invitation's email.
+When somebody invites you to an organization, **Invitations** shows in the menu under your name.
+Choose it (in the new design, **Your invitations** in your organization's settings), then press
+**Accept** or **Decline**. On OpenBot Cloud, Accept also works when you already had an account
+before you were invited: it checks you're signed in, adds you to the organization and opens it.
+Elsewhere you keep working where you are, and the invitation then offers the switch. You can also
+accept from the invitation's email.
 
 ## Report a bug
 
