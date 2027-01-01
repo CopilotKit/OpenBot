@@ -2,7 +2,6 @@ import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { IconChevronRight, IconPlug } from "@/components/icons";
 import { DirectoryMark } from "@/components/plugins/directory-mark";
-import { appVendorLogo } from "@/components/plugins/plugin-logo";
 import {
   Item,
   ItemActions,
@@ -13,6 +12,7 @@ import {
 import { Separator } from "@/components/ui/separator";
 import {
   appsQueryOptions,
+  catalogueQueryOptions,
   directoryAppPagesQueryOptions,
   directorySlug,
 } from "@/lib/apps/queries";
@@ -41,8 +41,9 @@ import {
  * Connect is. Nothing here adds or connects; the Bot offers that with show_app_access.
  *
  * The tool's output carries no logos, so the marks come from the same directory read Add connector
- * makes for the same search (cached with it), and an added app's page from the apps list. Until they
- * answer, or where they can't, each row has its initial and its slug's page.
+ * makes for the same search (cached with it), OpenBot's own catalogue for its entries, and an added
+ * app's page from the apps list. Until they answer, or where they can't, each row has the mark the
+ * app ships for the service, else its initial, and its slug's page.
  */
 
 /** One match as the tool sends it. */
@@ -123,6 +124,14 @@ function useDirectoryFacts(
     ...appsQueryOptions(),
     enabled: answered && found.some((one) => one.added),
   });
+  // OpenBot's own catalogue answers each entry's official logo (null for OpenBot's own apps).
+  const catalogue = useQuery({
+    ...catalogueQueryOptions(),
+    enabled: answered && found.some((one) => one.id.startsWith("catalogue:")),
+  });
+  const catalogueLogos = new Map(
+    (catalogue.data ?? []).map((entry) => [entry.key, entry.logo ?? null]),
+  );
   const entries = new Map(
     (directory.data?.pages ?? [])
       .flatMap((page) => page.apps)
@@ -136,7 +145,7 @@ function useDirectoryFacts(
   return {
     logo: (one: FoundConnector): string | null =>
       one.id.startsWith("catalogue:")
-        ? (appVendorLogo(one.id.slice("catalogue:".length)) ?? null)
+        ? (catalogueLogos.get(one.id.slice("catalogue:".length)) ?? null)
         : (entries.get(one.id)?.logo ?? null),
     appId: (one: FoundConnector): string | null =>
       one.id.startsWith("catalogue:")
@@ -184,7 +193,11 @@ function FoundRow({
       }
       size="sm"
     >
-      <DirectoryMark logo={logo} name={one.name} />
+      <DirectoryMark
+        appId={directorySlug(one.id) ?? one.id.replace(/^catalogue:/, "")}
+        logo={logo}
+        name={one.name}
+      />
       <ItemContent className="min-w-0">
         <ItemTitle className="block w-auto truncate">{one.name}</ItemTitle>
         {said ? (

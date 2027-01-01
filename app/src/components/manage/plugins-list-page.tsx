@@ -3,8 +3,6 @@ import { Link } from "@tanstack/react-router";
 import * as React from "react";
 import {
   IconApps,
-  IconBrandGoogleDrive,
-  IconBrandNotion,
   IconChevronRight,
   IconCircleCheck,
   IconPlug,
@@ -72,30 +70,6 @@ import { toolsListError } from "@/lib/plugins/tools-error";
  *
  * Drawn under Admin in the team edition and under Settings in the personal one: see `manage-paths`.
  */
-
-/**
- * A vendor's own mark where the icon set ships one. Everything else draws the server's logo, or its
- * initial: a server an administrator added by URL has no catalogue entry and so no mark of its own,
- * and a column of identical plugs would tell one vendor from another no better than no icon at all.
- */
-const MARKS: Record<string, React.ComponentType<{ className?: string }>> = {
-  "google-drive": IconBrandGoogleDrive,
-  notion: IconBrandNotion,
-};
-
-function VendorMark({
-  id,
-  logo,
-  name,
-}: {
-  id: string;
-  logo?: string | null;
-  name: string;
-}) {
-  const Brand = MARKS[id];
-  if (Brand) return <Brand className="size-4" />;
-  return <PluginLogo logo={logo} name={name} />;
-}
 
 /**
  * What a connected row says on the right.
@@ -273,8 +247,8 @@ export function PluginsListPage({
                         size="sm"
                       >
                         <RowMark>
-                          <VendorMark
-                            id={server.id}
+                          <PluginLogo
+                            appId={server.id}
                             logo={server.logo}
                             name={server.title}
                           />
@@ -338,7 +312,11 @@ export function PluginsListPage({
                         size="sm"
                       >
                         <RowMark>
-                          <VendorMark id={entry.key} name={entry.title} />
+                          <PluginLogo
+                            appId={entry.key}
+                            logo={entry.logo}
+                            name={entry.title}
+                          />
                         </RowMark>
                         <ItemContent>
                           <ItemTitle>{entry.title}</ItemTitle>
@@ -524,7 +502,7 @@ function DrawnConnectorsPage({
                 size="sm"
               >
                 <RowMark>
-                  <VendorMark id={row.id} logo={row.logo} name={row.title} />
+                  <PluginLogo appId={row.id} logo={row.logo} name={row.title} />
                 </RowMark>
                 <ItemContent>
                   <ItemTitle>{row.title}</ItemTitle>
