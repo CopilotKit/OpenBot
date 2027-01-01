@@ -1052,6 +1052,77 @@
   outline-offset: -3px;
 }
 
+/*
+ * The filter's choices on a phone, in a sheet from the bottom (prototype #desk.formDesk .driverChoices,
+ * 4830-4837): 48px rows, 10px sides, the label at 15px, its count beside it, a tick on the one shown.
+ */
+:root[data-redesign] .driver-sheet .driver-choices .phone-sheet-item {
+  min-height: 48px;
+  padding-inline: 10px;
+}
+
+:root[data-redesign] .driver-sheet .driver-choices .phone-sheet-item > b {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  font-weight: inherit;
+}
+
+:root[data-redesign] .driver-sheet .driver-label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  font-size: var(--text-15);
+  font-weight: 510;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+:root[data-redesign] .driver-sheet .driver-count {
+  flex: none;
+  color: var(--soft);
+  font-size: var(--text-12);
+  font-style: normal;
+  font-weight: 420;
+  font-variant-numeric: tabular-nums;
+}
+
+:root[data-redesign] .driver-sheet .driver-tick {
+  flex: none;
+  width: 15px;
+  height: 15px;
+  color: var(--foreground);
+}
+
+:root[data-redesign] .driver-sheet [aria-pressed="false"] .driver-tick {
+  visibility: hidden;
+}
+
+/*
+ * The phone's empty list (prototype `.phoneEmpty`): its words centred a sixth of the screen down
+ * (just under a Bot's tools), then what starts one.
+ */
+#phoneSubthreads .phoneEmpty {
+  margin: 15vh auto 0;
+  color: var(--muted-foreground);
+  text-align: center;
+}
+
+#phoneSubthreads .phoneEmpty[data-scoped] {
+  margin-top: 16px;
+}
+
+#phoneSubthreads .phoneEmpty p {
+  margin: 0;
+}
+
+#phoneSubthreads .phoneEmpty button {
+  margin-top: 12px;
+  font-weight: 540;
+}
+
 #phoneSubthreads .chatSpot {
   margin: 4px 0 9px;
 }

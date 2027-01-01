@@ -36,6 +36,7 @@ import { RenameConversationDialog } from "@/components/channels/rename-conversat
 import { askForOptions } from "@/components/main-chat/conversation-options-request";
 import { useStartSubthread } from "@/components/main-chat/use-start-subthread";
 import { LeaveConversationDialog } from "@/components/shared-conversation/leave-conversation";
+import { Button } from "@/components/ui/button";
 import { toast } from "@/components/ui/toast";
 import { useFocusBand } from "@/hooks/use-focus-band";
 import { type AgentProfile, agentListQueryOptions } from "@/lib/agents/queries";
@@ -649,10 +650,43 @@ export function ScopedList({
     );
   };
 
-  const nothing =
-    !subthreads.pending && !subthreads.error && shown === 0 ? (
-      <p className="noHits">{DRIVER_FILTER_EMPTY[shownFilter]}</p>
-    ) : null;
+  const empty = !subthreads.pending && !subthreads.error && shown === 0;
+  /*
+   * Nothing in this list at all, whoever drives it (known once the counts are): the design's empty
+   * list, in the scope's words, and on a phone centred, with New Subthread under it at All Bots.
+   * Otherwise the filter left nothing, and says so in its own words.
+   */
+  const noneAtAll =
+    empty && subthreads.countsKnown && subthreads.counts().all === 0;
+  const emptyWords =
+    scope.kind === "home" ? DRIVER_FILTER_EMPTY.all : DRIVER_FILTER_EMPTY.you;
+  let nothing: ReactNode = null;
+  if (empty && noneAtAll && phone)
+    nothing = (
+      <div
+        className="phoneEmpty"
+        data-empty-list=""
+        data-scoped={scope.kind === "bot" ? "" : undefined}
+      >
+        <p>{emptyWords}</p>
+        {scope.kind === "home" ? (
+          <Button
+            data-empty-new-subthread=""
+            onClick={() => startSubthread()}
+            size="sm"
+            variant="outline"
+          >
+            New Subthread
+          </Button>
+        ) : null}
+      </div>
+    );
+  else if (empty)
+    nothing = (
+      <p className="noHits" data-empty-list={noneAtAll ? "" : undefined}>
+        {noneAtAll ? emptyWords : DRIVER_FILTER_EMPTY[shownFilter]}
+      </p>
+    );
 
   const bucket = phone ? "phoneBucket" : "railBucket";
   const botTools =
@@ -743,10 +777,12 @@ export function ScopedList({
       <Section
         count={sections.rest.length}
         filter={
-          personalOrder ? (
+          // With nothing in the list there is nothing to filter: the design draws no funnel.
+          personalOrder && !noneAtAll ? (
             <DriverFilterMenu
               choose={choose}
               counts={subthreads.countsKnown ? subthreads.counts : noCounts}
+              phone={phone}
               value={filter}
             />
           ) : null
