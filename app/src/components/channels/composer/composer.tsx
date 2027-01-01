@@ -69,6 +69,7 @@ import { stopIfNeedsCard } from "@/lib/plan/queries";
 import { cn } from "@/lib/utils";
 import { onAppleMobile } from "@/lib/web-push/browser";
 import { Button } from "../../ui/button";
+import { PopupBoundary } from "../../ui/popup-boundary";
 import { AttachmentStrip } from "./attachment-strip";
 import {
   attachmentsConfigFor,
@@ -3161,13 +3162,25 @@ function MessageBox({
   );
 
   /*
+   * EVERY POPUP THE BOX OPENS STAYS ACROSS THE BOX: the model picker, the approvals, the + menu, the
+   * Bot picker and Home's Send to flip and shift to keep inside its sides (ui/popup-boundary.tsx), as
+   * they keep inside the window. Placed against the window alone, the model picker hung past the
+   * box's right side on a laptop.
+   */
+  const within = (drawn: ReactNode) => (
+    <PopupBoundary holder={containerRef} select='[data-slot="composer"]'>
+      {drawn}
+    </PopupBoundary>
+  );
+
+  /*
    * THE NEW DESIGN'S BOX, on its glass (components/message-box): under the `redesign` switch, where a
    * screen names its place. One row (+, the words, then the model, the microphone and Send) until
    * the words wrap; the words across a row of their own at Home and on a phone. A question sits on
    * the same glass, above the box. Today's box, below, is untouched.
    */
   if (onGlass && glass) {
-    return (
+    return within(
       // The same `containerRef` and drop zone as today's box: see the compact branch below.
       <div
         className={cn("flex flex-col", !compact && "w-xl", className)}
@@ -3288,12 +3301,12 @@ function MessageBox({
           </form>
         </MessageBoxStack>
         <TrialNote />
-      </div>
+      </div>,
     );
   }
 
   if (compact) {
-    return (
+    return within(
       /*
        * THE WRAPPER EXISTS TO HOLD `containerRef`, AND HOLDING IT IS NOT OPTIONAL. The ref is the
        * boundary our own `document` paste listener asks about — it claims a paste only when the
@@ -3419,11 +3432,11 @@ function MessageBox({
         </form>
         {/* Under the box once most of the free trial is used: components/plan/trial-note.tsx. */}
         <TrialNote />
-      </div>
+      </div>,
     );
   }
 
-  return (
+  return within(
     // The same `containerRef`, on the wrapper this branch already had: the paste listener is scoped
     // to whatever holds the ref, so a branch without it can be pasted into and nothing happens.
     <div
@@ -3538,7 +3551,7 @@ function MessageBox({
       >
         <LiveDictationNotice dictation={dictation} />
       </div>
-    </div>
+    </div>,
   );
 }
 
