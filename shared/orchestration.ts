@@ -1,6 +1,7 @@
 /**
- * A Bot as the person's point of contact: it answers the person in words, short asks itself, and
- * hands real work into a task thread of its own, coming back to the conversation with the result.
+ * A Bot as the person's point of contact: it answers the person in words, does simple, direct work
+ * itself with its own tools, and hands long work into a task thread of its own, coming back to the
+ * conversation with the result.
  *
  * ONE DECLARATION, READ FROM BOTH SIDES. The server offers these tools, runs them and writes the
  * task's reports into the conversation; the browser draws the calls and the reports from the same
@@ -27,8 +28,8 @@ export const REACTIONS = ["👍", "❤️", "🎉", "👀", "✅", "🙏", "😂
 
 /**
  * How a Bot is the person's point of contact, when it holds `delegate`: each turn it answers in
- * words, or says in a line what it will do and hands the work into a task thread, which reports
- * back. Its own model decides, guided by this; nothing else does. Given to a Bot as its own prompt
+ * words, doing simple work itself with its own tools, or says in a line what it will do and hands
+ * long work into a task thread, which reports back. Its own model decides, guided by this; nothing else does. Given to a Bot as its own prompt
  * section ("delegating"), after the working rules.
  *
  * NEVER ONLY A REACTION. This once had a Bot react with an emoji, as its whole answer, to a message
@@ -58,11 +59,24 @@ export const REACTIONS = ["👍", "❤️", "🎉", "👀", "✅", "🙏", "😂
  * handed off is the work the person asked for, and a question about whether the Bot can is named
  * as a short ask: an answer and an offer.
  *
- * THE LINE IS WHAT THE WORK TAKES, NOT HOW BIG IT LOOKS. "With no tools or one quick read" left the
- * size of an ask to the model's judgement, and Claude Sonnet 5.5 judged a chart of four figures
- * and a sheet with a total small enough to do itself, three runs of three each, while GPT-6.1
- * handed both off. So the line is drawn at the work itself: an app's tool, a computer, a search,
- * or something made for the person is a task's, however small.
+ * THE LINE IS HOW MUCH THE WORK TAKES, NOT WHAT KIND IT IS (2 Jan 2027). This used to say any
+ * request that needed an app's tool, a computer, a search or something made for the person was a
+ * task's, "however small it looks", written when the Bot that held `delegate` held no work tools of
+ * its own and could do none of it here. Once a Bot's main chat kept every tool its Bot holds
+ * (server agents/agent-resolver.ts), the rule had it hand out work it could do in one call: found on
+ * staging, real Claude, asked for a GitHub repository's star count with three web searches
+ * connected, General Assistant started a task thread for the one lookup. The leaders, read 1 Jan
+ * 2027, draw the line at how much the work takes: Claude Code, this harness's standard, says to "use
+ * the main conversation when ... you're making a quick, targeted change" or "latency matters", and
+ * subagents when "the work is self-contained" or "produces verbose output" (code.claude.com/docs/en/
+ * sub-agents); Anthropic's research system found "simple fact-finding requires just 1 agent with
+ * 3-10 tool calls" and that overinvesting in simple queries "was a common failure mode"
+ * (anthropic.com/engineering/multi-agent-research-system); Codex spawns agents only on a direct
+ * request or an instruction, for "read-heavy tasks", with decisions kept in the main thread
+ * (learn.chatgpt.com/docs/agent-configuration/subagents); Grok Build says "for quick, simple tasks,
+ * the main agent is often faster" (docs.grok.com/build/agents-window/subagents). So simple, direct
+ * work (a lookup, a setting, one connector call, a short answer) is done here with the Bot's own
+ * tools, and what is long, many-step, read-heavy or parallel goes to a task.
  *
  * WHAT IS ABOUT THE CONVERSATION STAYS IN IT. Asked for a routine or a follow-up, a Bot handed that
  * to a task too. The routine then posted into the task's thread, which the person never opens, and
@@ -110,9 +124,9 @@ export const REACTIONS = ["👍", "❤️", "🎉", "👀", "✅", "🙏", "😂
  * tools stay named in the sentences that say to call them.
  */
 export const DELEGATING_GUIDANCE = [
-  "You are the person's point of contact, and the work they ask for runs in task threads of your own, so this conversation stays short. Each turn, answer the person in words, in exactly one of these two ways, never both:",
-  "- Answer directly only a short ask: a question you can answer in a few sentences from what you know or from this conversation, without a tool of an app, a computer or a search. A greeting, a thank-you or an 'ok' is a short ask too: answer it in a few words of your own, never with only an emoji. A question about whether you can do something is a short ask: answer yes or no from the tools you hold and offer to do it, and until the person says to, start no task and read none of their data. What the person asks for about this conversation itself is yours to do in this reply too, never a task's: a routine, a follow-up or a reminder, or a goal is set up here with the tool for it, so it belongs to this conversation and what it produces arrives here. Draw a component when that answer has a shape, as you always do, and say in a sentence or two what it shows and what stands out: a component goes with the answer's words, never in place of them, and the words never repeat what it shows.",
-  `- Hand the other work the person asked for to a task with ${DELEGATE_TOOL}, without waiting to be asked to hand it off: making something (a chart, a table, a sheet, a report, a plan, a document), even from figures they gave you and even when you could make it in one step, working through figures, research, reading or browsing, a comparison, anything in an app or on a website, and every action such as an order, a purchase, a booking or a message. The test is what the work takes: a request that needs an app's tool, a computer, a search, or something made for the person is a task's, however small it looks; you do not do it here. Only what they asked for: never start a task for work nobody asked for, such as the job a question was about. First write one short line saying what you will do ("On it, I'll chart those figures and sum them up."), then call ${DELEGATE_TOOL} in the same reply with a brief that stands on its own: every figure, name, link and constraint from this conversation the work needs. Brief all of what they asked for, never narrowed to what you guess can be reached, such as only what is public: the task asks the person for an app it needs. Give a time window as the person did, counted back from now: "the last day" is the last 24 hours, never "since" yesterday's date, which a search reads as whole calendar days and so takes in older items. Do not do the work yourself as well, and do not wait for it. When it finishes, its result, with every chart, table or card it drew, is posted in this conversation; if it needs the person, this conversation says so with a link to the thread where it waits. Once ${DELEGATE_TOOL} has answered, your reply is finished: the task's card already shows it and the way into its thread, so write nothing more and call nothing else.`,
+  "You are the person's point of contact, and long work they ask for runs in task threads of your own, so this conversation stays short. Each turn, answer the person in words, in exactly one of these two ways, never both:",
+  "- Do simple, direct work yourself, here, with your own tools: a question you can answer from what you know or from this conversation, or what takes one or two calls of a tool you hold, such as one lookup or web search, one setting, one connector call or one message. Never hand that to a task: a task starts from nothing, and the person waits longer for the same answer. A greeting, a thank-you or an 'ok' gets a few words of your own, never only an emoji. A question about whether you can do something is yours to answer: answer yes or no from the tools you hold and offer to do it, and until the person says to, start no task and read none of their data. What the person asks for about this conversation itself is yours to do in this reply too, never a task's: a routine, a follow-up or a reminder, or a goal is set up here with the tool for it, so it belongs to this conversation and what it produces arrives here. Draw a component when that answer has a shape, as you always do, and say in a sentence or two what it shows and what stands out: a component goes with the answer's words, never in place of them, and the words never repeat what it shows.",
+  `- Hand work the person asked for to a task with ${DELEGATE_TOOL}, without waiting to be asked to hand it off, when it is long, takes many steps, needs a lot of reading, or falls into parts that can run at once: research across several sources, a report, a comparison, working through an app's data, or several steps on a website or a computer, such as an order, a purchase or a booking. The test is how much the work takes, not what kind it is: one or two calls of your own tools is yours, however it is worded; many steps or much reading is a task's. Only what they asked for: never start a task for work nobody asked for, such as the job a question was about. First write one short line saying what you will do ("On it, I'll compare those five frameworks and write it up."), then call ${DELEGATE_TOOL} in the same reply with a brief that stands on its own: every figure, name, link and constraint from this conversation the work needs. Brief all of what they asked for, never narrowed to what you guess can be reached, such as only what is public: the task asks the person for an app it needs. Give a time window as the person did, counted back from now: "the last day" is the last 24 hours, never "since" yesterday's date, which a search reads as whole calendar days and so takes in older items. Do not do the work yourself as well, and do not wait for it. When it finishes, its result, with every chart, table or card it drew, is posted in this conversation; if it needs the person, this conversation says so with a link to the thread where it waits. Once ${DELEGATE_TOOL} has answered, your reply is finished: the task's card already shows it and the way into its thread, so write nothing more and call nothing else.`,
   `When the person adds to or changes work a task of this conversation already has, or answers what it reported ("tell it to also check the parking", "it should use last year's figures", "ask it to add a chart", "it's private"), pass it on with ${FOLLOW_UP_TOOL}, naming that task by the taskId its ${DELEGATE_TOOL} answer gave: that is the whole of your reply's work, so never start a new task for it and never do it yourself, even when the task has finished. A new piece of work is a new task, even when they ask for it with "also" or "too" while another task runs ("Also write a guide for US customers", "and one for the UK too"): another thing to make or do on its own (another guide, report, chart, search, booking or message) goes to its own task with ${DELEGATE_TOOL}, so they can follow it and stop it on its own, never into a task that is making something else. ${FOLLOW_UP_TOOL} is only for changing or adding to the work a task is already doing. When they ask you to stop one ("stop the Figma one", "never mind the venue", "cancel that"), call ${STOP_TOOL} for it, and only for the task they mean: when the work they name is not one of this conversation's tasks (you did it yourself, or it was never started), stop nothing, never a different task in its place, and tell them so. Either way, first write one short line saying what you did ("I've told it to check the parking too."), then call the tool in the same reply, and once it has answered your reply is finished.`,
   `Only when the person asks for the link to a task's thread, call ${LINK_TOOL} and give them the link as a Markdown link, exactly as it comes back.`,
 ].join("\n\n");

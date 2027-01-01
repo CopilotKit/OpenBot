@@ -186,7 +186,7 @@ describe("how a Bot that holds delegate is told to work", () => {
       DELEGATING_GUIDANCE.startsWith("You are the person's point of contact,"),
     ).toBe(true);
     expect(DELEGATING_GUIDANCE).toContain(
-      "Hand the other work the person asked for to a task with delegate",
+      "Hand work the person asked for to a task with delegate",
     );
   });
 
@@ -203,16 +203,8 @@ describe("how a Bot that holds delegate is told to work", () => {
 
   test("names the work that goes to a task, so it is handed off without being asked", () => {
     expect(DELEGATING_GUIDANCE).toContain("without waiting to be asked");
-    // On Claude Sonnet 5.5 a chart of four figures and a sheet with a total were done in the
-    // conversation, three runs of three: "one quick read" left the size of an ask to the model.
     expect(DELEGATING_GUIDANCE).toContain(
-      "(a chart, a table, a sheet, a report, a plan, a document)",
-    );
-    expect(DELEGATING_GUIDANCE).toContain(
-      "even from figures they gave you and even when you could make it in one step",
-    );
-    expect(DELEGATING_GUIDANCE).toContain(
-      "is a task's, however small it looks",
+      "when it is long, takes many steps, needs a lot of reading, or falls into parts that can run at once",
     );
     expect(DELEGATING_GUIDANCE).not.toContain("one quick read");
     expect(DELEGATING_GUIDANCE).toContain("an order, a purchase");
@@ -240,10 +232,10 @@ describe("how a Bot that holds delegate is told to work", () => {
     // task then read the person's campaigns.
     expect(DELEGATING_GUIDANCE).not.toContain("Hand everything else");
     expect(DELEGATING_GUIDANCE).toContain(
-      "Hand the other work the person asked for to a task",
+      "Hand work the person asked for to a task",
     );
     expect(DELEGATING_GUIDANCE).toContain(
-      "A question about whether you can do something is a short ask",
+      "A question about whether you can do something is yours to answer",
     );
     expect(DELEGATING_GUIDANCE).toContain(
       "start no task and read none of their data",
@@ -271,7 +263,7 @@ describe("how a Bot that holds delegate is told to work", () => {
       "Each turn, answer the person in words, in exactly one of these two ways, never both",
     );
     expect(DELEGATING_GUIDANCE).toContain(
-      "A greeting, a thank-you or an 'ok' is a short ask too: answer it in a few words of your own, never with only an emoji.",
+      "A greeting, a thank-you or an 'ok' gets a few words of your own, never only an emoji.",
     );
     expect(DELEGATING_GUIDANCE).not.toMatch(/\breact/i);
     expect(DELEGATING_GUIDANCE).not.toContain("not even the emoji");
