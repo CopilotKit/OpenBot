@@ -2448,6 +2448,12 @@ export const ListAppDirectoryResponse = zod.object({
                 .nullable()
                 .describe("The app it was added as, or null."),
               vendor: zod.string().describe("Who makes the app."),
+              logo: zod
+                .string()
+                .nullish()
+                .describe(
+                  "The address of the vendor's logo, as a data address holding its SVG. Null for OpenBot's own apps. Absent from an older server.",
+                ),
               docsUrl: zod.string().describe("The vendor's documentation."),
               auth: zod
                 .enum(["none", "deployment-bearer", "user-oauth", "builtin"])
