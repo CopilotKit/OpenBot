@@ -28,7 +28,7 @@ mock.module("./Mark", () => ({
 }));
 
 process.env.VITE_OPENBOT_NATIVE = "true";
-const { Scv1MoveRun } = await import("./Scv1Move");
+const { Scv1Carry, Scv1MoveRun } = await import("./Scv1Move");
 const { WindowsBlocker } = await import("./WindowsBlocker");
 const { NativeEvaluationAccount } = await import("./NativeEvaluationAccount");
 
@@ -58,6 +58,10 @@ const blocked = (
 const SCREENS = {
   "a move that failed": {
     screen: <Scv1MoveRun root="/o" starting={[]} onDone={() => {}} />,
+    up: "Retry",
+  },
+  "a license or AI sign-in that couldn't be brought over": {
+    screen: <Scv1Carry root="/o" onDone={() => {}} />,
     up: "Retry",
   },
   "Windows' prompt said no to": {
@@ -92,7 +96,8 @@ const shell =
   (command) => {
     if (command === "scv1_can_go_back") return canGoBack;
     if (command === "scv1_use_earlier") return use();
-    if (command === "scv1_move_run") throw { said: "The move failed." };
+    if (command === "scv1_move_run" || command === "scv1_move_carry")
+      throw { said: "The move failed." };
     if (command === "windows_fix") return "declined";
     if (command === "native_operator_license_status")
       throw { said: "OpenBot isn't prepared yet." };
