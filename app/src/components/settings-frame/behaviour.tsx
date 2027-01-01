@@ -1,7 +1,7 @@
 import { useRouter, useRouterState } from "@tanstack/react-router";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { goBackIfFrom, goBackToApp } from "@/lib/history-trail";
-import { settingsParent } from "./places";
+import { inSettings, settingsParent } from "./places";
 
 /**
  * HOW SETTINGS BEHAVES in the new design, as the design's account scene does it:
@@ -95,7 +95,8 @@ export function SettingsBehaviour() {
         if (!goBackIfFrom(router, to)) void router.navigate(parent.linkProps);
         return;
       }
-      if (!goBackToApp(router)) void router.navigate({ to: "/" });
+      if (!goBackToApp(router, undefined, inSettings))
+        void router.navigate({ to: "/" });
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);

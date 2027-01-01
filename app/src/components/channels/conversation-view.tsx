@@ -1170,7 +1170,7 @@ export function ConversationView({
         </SendAsPersonContext.Provider>
       </div>
       {/* The composer's column, shared with a group conversation; see `ComposerColumn`. */}
-      <ComposerColumn>
+      <ComposerColumn dock={dock}>
         {notice}
         {/*
          * The ask to star OpenBot on GitHub, when the server says it is due (`StarPrompt`), and never
@@ -1206,8 +1206,10 @@ export function ConversationView({
         ) : answerPrompt || dock || firstView ? null : (
           starterSuggestions
         )}
-        {/* The design's order: the dock, then the box, whose own top line says what Send will do. */}
-        {dock}
+        {/*
+         * The design's order: the dock, then the box, whose own top line says what Send will do. The
+         * dock is drawn on the box's glass, by its stack (`ComposerColumn`'s `dock`).
+         */}
         {aboveComposer}
         {inPlaceOfComposer ?? (
           <Composer

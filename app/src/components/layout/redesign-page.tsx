@@ -27,13 +27,14 @@ import { type BackButton, PageBackLink } from "./page-shell";
  * WHERE BACK GOES. The page's own `backButton` first. Else, in Settings and Admin, the page it sits
  * under (`settingsParent`: an Admin page goes back to Admin settings). Else a section's own page
  * leaves Settings, back to where the person was ("‹ Home"); on a phone, where Settings is one list,
- * it goes back to that list instead.
+ * it goes back to that list instead. A page that closes (`closes`, its X in the action) has no Back.
  */
 export function RedesignPage({
   action,
   backButton,
   children,
   className,
+  closes = false,
   description,
   learnMore,
   media,
@@ -46,6 +47,8 @@ export function RedesignPage({
   backButton?: BackButton;
   children: React.ReactNode;
   className?: string;
+  /** The page closes with an X in its action (`ClosePage`) rather than going back. */
+  closes?: boolean;
   description?: React.ReactNode;
   learnMore?: React.ReactNode;
   media?: React.ReactNode;
@@ -58,9 +61,11 @@ export function RedesignPage({
   const pathname = page ?? "";
   const settings = inSettings(pathname);
   const exists = (path: string) => routeExists(router, path);
-  const parent =
-    backButton ?? (settings ? settingsParent(pathname) : undefined);
-  const leave = useLeaveSettings(settings && !parent);
+  // A page that closes (a Bot's page in Bot admin) has its X as its one way out: no Back as well.
+  const parent = closes
+    ? undefined
+    : (backButton ?? (settings ? settingsParent(pathname) : undefined));
+  const leave = useLeaveSettings(settings && !parent && !closes);
   const isGeneral = pathname === "/settings" || pathname === "/settings/";
   const sectionPage =
     settings && !parent && !!sectionOf(pathname, exists) && !isGeneral;
@@ -157,7 +162,8 @@ export function routeExists(
  */
 function useLeaveSettings(wanted: boolean): BackButton | undefined {
   const router = useRouter({ warn: false });
-  const before = wanted && router ? appPageBeforeSettings(router) : null;
+  const before =
+    wanted && router ? appPageBeforeSettings(router, inSettings) : null;
   const conversation = useConversationBackLabel(before);
   if (!wanted || !router) return undefined;
   const to = before ?? "/";
@@ -166,7 +172,7 @@ function useLeaveSettings(wanted: boolean): BackButton | undefined {
     label,
     linkProps: { to } as unknown as LinkProps,
     onClick: (event: React.MouseEvent) => {
-      if (goBackToApp(router)) event.preventDefault();
+      if (goBackToApp(router, undefined, inSettings)) event.preventDefault();
     },
   };
 }
