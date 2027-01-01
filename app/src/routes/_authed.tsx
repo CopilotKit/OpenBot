@@ -10,8 +10,9 @@ import {
 import type { ReactNode } from "react";
 import { useRedesign } from "@/lib/deployment/queries";
 import { markRedesign, RedesignRoot } from "@/lib/deployment/redesign-root";
+import { designMemoryFor } from "@/lib/deployment/remembered-design";
 import { LastConversationProvider } from "@/lib/sections";
-import { redesignOffered } from "@/routes/_authed/_app/-redesign-old-address";
+import { redesignToDraw } from "@/routes/_authed/_app/-redesign-old-address";
 import { BotLookProvider } from "../components/agents/bot-look";
 import { AppOpenedReport } from "../components/auth/app-opened";
 import { BeingDeletedGate } from "../components/auth/being-deleted-page";
@@ -328,6 +329,8 @@ async function guard({ context, location, preload }: GuardArgs) {
   }
   // Somebody is signed in: a click a long landing kept for the sign-in has gone with it.
   if (!preload) forgetSignUpClick();
+  // The design answers this browser keeps are theirs from here (lib/deployment/remembered-design.ts).
+  designMemoryFor(user.id);
   /*
    * The last model list, Bots and apps this browser saw for this person, back in the cache before
    * any screen asks for them, so the composer and its model picker draw at once and refresh quietly
@@ -371,8 +374,14 @@ async function guard({ context, location, preload }: GuardArgs) {
       ? aiConnectionRequired(context.queryClient)
       : null;
   const toolNames = learnShortenedToolNames(context.queryClient);
-  // Which design to draw: never rejects (closed when unsure), so it needs no handler of its own.
-  const design = redesignOffered(context.queryClient);
+  /*
+   * Which design to draw: the answer this browser kept for the person in this organization, at once,
+   * when there is one; the server's is read behind it, and wins. With none kept and a read that
+   * failed, it rejects: the gate's error page says OpenBot isn't answering and asks again, never
+   * today's design in its place (`redesignToDraw`). Awaited below, where the design is needed.
+   */
+  const design = redesignToDraw(context.queryClient);
+  design.catch(() => undefined);
   // The visit's to wait for: a hover draws nothing.
   const billing = preload ? null : firstBillingAnswer(context.queryClient);
   terms.catch(() => undefined);
