@@ -1145,7 +1145,8 @@ brought over. Select **Bring it over** to switch to this computer, then **Instal
 screen.
 
 The move adds your earlier Bots, conversations and files beside what you made since: nothing here
-is replaced. Before the move, OpenBot updates your earlier OpenBot and its data to this version.
+is replaced. Before the move, OpenBot updates your earlier OpenBot and its data to this version. If
+the updated one doesn't start, OpenBot puts its previous version and its data back and moves nothing.
 
 If your earlier OpenBot's license has ended, or ends within 14 days, OpenBot renews it before it
 starts the move. If CopilotKit asks for your agreement, the move's screen shows it with **Accept and

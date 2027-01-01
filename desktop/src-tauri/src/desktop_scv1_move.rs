@@ -33,8 +33,8 @@ use openbot_desktop_lib::scv1_export::{
 };
 use openbot_desktop_lib::scv1_move::{self, Journal, Next, RegularBefore, Step};
 use openbot_desktop_lib::{
-    env as openbot_env, local_eval, local_eval_state, own_podman, platform_writers, preparation,
-    stack, uninstall, upgrade,
+    deployment, env as openbot_env, local_eval, local_eval_state, own_podman, platform_writers,
+    preparation, stack, uninstall, upgrade,
 };
 use openbot_desktop_lib::{
     move_earlier, move_skills_left, move_waiting, scv1_computer_files, scv1_delivery,
@@ -2501,8 +2501,9 @@ from. Everything here is scv1's own code, kept for the move until scv1 itself is
 Start is removed, keep each of these.
 
 - `wake_installation_engine`, `engine_ready`: wake Docker Desktop or OpenBot's own Podman machine.
-- `upgrade::recover`, `upgrade::due`, `upgrade::run` with `DesktopSteps` (start left out):
-  scv1 moved to this app's release, its database backed up and put back on failure.
+- `upgrade::recover`, `upgrade::due`, `upgrade::run` with `DesktopSteps` and the start below
+  (`MoveUpdate`): scv1 moved to this app's release, its database backed up, and put back when the
+  new release fails or doesn't answer.
 - `back_end_started_again` over `local_eval_answer`: `local start`, then `local status` until the
   Platform cluster is ready.
 - `start_environment_with` (`compose_environment`), `stack::make_sign_in_folder`, `stack::up`,
@@ -2674,8 +2675,14 @@ async fn scv1_engine(
     .map_err(|detail| engine_problem(Problem::plain(detail)))
 }
 
-/// scv1 in `root` at this app's release, `own`, and running for the export as `raise` starts it: an
-/// update cut part way put back first, then updated when it is due. What `raise` gave.
+/**
+scv1 in `root` at this app's release, `own`, and running for the export as `raise` starts it: an
+update cut part way put back first, then updated when it is due. What `raise` gave.
+
+An update is done only once `raise` says the new release answered: that start is the update's own
+(`MoveUpdate`), so its backup is kept until then, and one that fails puts the earlier release and
+its database back (`upgrade::run`). scv1 already at the release is raised as it is.
+*/
 pub(crate) fn scv1_at_release<S>(
     root: &Path,
     own: &upgrade::Own,
@@ -2686,12 +2693,84 @@ pub(crate) fn scv1_at_release<S>(
     if upgrade::due(root, own).is_none() {
         return raise();
     }
-    match upgrade::run(root, steps) {
-        upgrade::Ran::Moved => raise(),
+    let mut update = MoveUpdate {
+        root,
+        steps,
+        raise: &mut raise,
+        updated: false,
+        up: None,
+    };
+    match upgrade::run(root, &mut update) {
+        upgrade::Ran::Moved => update.up.ok_or_else(|| {
+            gave_up("the update ended before its new version was started".to_owned())
+        }),
         upgrade::Ran::Short(problem) | upgrade::Ran::Unhealthy { problem, .. } => Err(problem),
         upgrade::Ran::Kept { failed, .. }
         | upgrade::Ran::Back { failed, .. }
         | upgrade::Ran::Stuck { failed, .. } => Err(failed),
+    }
+}
+
+/**
+The update of scv1 during its move: `steps`, and a start that is the export's own (`raise`).
+
+Its start is the new release's alone: it first writes what `.env` says of that release, which is
+where Compose reads the images from and what only the window's Start wrote, then raises it. For the
+earlier release, put back, it does nothing: `.env` is back exactly as it was, and the move's put-back
+starts that release from it, if it ran before the move (`put_back`).
+*/
+struct MoveUpdate<'a, S> {
+    root: &'a Path,
+    steps: &'a mut dyn upgrade::Steps,
+    raise: &'a mut dyn FnMut() -> Result<S, Problem>,
+    /// The new release is installed and nothing has stopped it since.
+    updated: bool,
+    /// What `raise` gave for the new release.
+    up: Option<S>,
+}
+
+impl<S> upgrade::Steps for MoveUpdate<'_, S> {
+    fn now(&mut self, now: upgrade::Now) {
+        self.steps.now(now)
+    }
+    fn room(&mut self) -> Result<(), Problem> {
+        self.steps.room()
+    }
+    fn stop(&mut self) -> Result<(), Problem> {
+        self.updated = false;
+        self.steps.stop()
+    }
+    fn has_database(&mut self) -> Result<bool, Problem> {
+        self.steps.has_database()
+    }
+    fn back_up(&mut self, to: &Path) -> Result<(), Problem> {
+        self.steps.back_up(to)
+    }
+    fn lay_out(&mut self) -> Result<(), Problem> {
+        self.steps.lay_out()
+    }
+    fn install(&mut self) -> Result<(), Problem> {
+        self.steps.install()?;
+        self.updated = true;
+        Ok(())
+    }
+    fn start(&mut self) -> Result<(), Problem> {
+        if self.updated {
+            deployment::write_release_settings(self.root).map_err(|error| {
+                Problem::with(
+                    "OpenBot couldn't prepare your earlier OpenBot for the move.",
+                    error,
+                )
+            })?;
+            self.up = Some((self.raise)()?);
+        }
+        Ok(())
+    }
+    fn restore(&mut self, from: &Path) -> Result<(), Problem> {
+        self.steps.restore(from)
+    }
+    fn database_health(&mut self) -> Option<openbot_desktop_lib::database_health::Health> {
+        self.steps.database_health()
     }
 }
 
@@ -2749,12 +2828,12 @@ fn platform_ready_for_export(
 
 /**
 The move gave up before anything moved: what the window says, in one sentence, and why (`detail`).
-It is true when said: `move_from_session` takes down what the session raised, and scv1's `.env`
-was never written (`scv1_session_ports`).
+It is true when said: `move_from_session` takes down what the session raised, and an update whose
+new release didn't answer is put back with its data (`scv1_at_release`).
 */
-/// What `gave_up` says. scv1 was updated to this release before the move (`scv1_at_release`).
+/// What `gave_up` says.
 const GAVE_UP_SAID: &str = "Your earlier OpenBot didn't start, so OpenBot moved nothing; its data \
-                            is still there, updated for this version of OpenBot.";
+                            is still there.";
 
 fn gave_up(detail: String) -> Problem {
     Problem::with(GAVE_UP_SAID, detail)
@@ -7250,7 +7329,6 @@ pub(crate) mod settled_order_tests {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use openbot_desktop_lib::deployment;
 
     /// One of Regular's containers, stopped, last started at `started`, made at 100.
     fn seen(id: &str, started: i64, restarts: bool) -> Seen {
