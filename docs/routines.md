@@ -253,6 +253,16 @@ address and key, and never changes kind. Its key or signing secret never goes th
 the person replaces it on the goal's page. The person sees the trigger before and after, and a change
 nobody asked for in a conversation asks them every time.
 
+**A goal's starts, in the new design.** Open a goal from the plan panel (its chat's **Goals**). Under
+**Starts** are the app events it is subscribed to, each with its exact name, and its triggers. An
+event that nothing on this OpenBot sends says it never starts the goal, and what to do instead. Each
+trigger has its switch, and **Trigger options** beside it opens what it takes to wire it up: the URL
+to copy (**Copy URL**), an email trigger's address (**Copy address**), its key (**Show key**, **Copy
+key**, **Copy header** for a webhook, **Replace key**), and a vendor's signing secret to paste or
+replace (**Save secret**). **Remove trigger** asks first; its past runs stay. **Trigger** beside
+Starts adds one, as **Add trigger** on the goal's page does, and its options open at once with its
+new key.
+
 A Bot can also list the GitHub repositories whose events reach the person's goals (Repositories on
 GitHub's page in Connectors) with `list_github_event_sources`, and stop one with
 `disconnect_github_events`, as Remove there does: its webhook secret is retired, and the goals that
@@ -510,6 +520,16 @@ goal's runs that an event started. No conversation's words are shown here.
 A Bot can do the same when asked, with its `manage_bot_routines` tool: list them, show one's runs,
 and pause or resume one. Pausing and resuming ask on the approval card every time, and never run in
 a routine.
+
+**In the new design** the tab lives in the Bot's plan panel. Open the Bot's chat, press **Routines**
+in its heading, and under the list press **Routines & triggers** (only the Bot's owner, its Bot admins
+and organization admins see the row, and never in the personal edition). It lists the same items,
+each with where it stands and **Set up by**, and its switch beside it. The box and **More triggers**
+are at the top; a routine drafted from either is made paused and opens at once. Press an item to
+open it: its draft note, **Test** (which asks every time whether its writes are simulated or real),
+its switch, when it runs, **Only if**, what it does, **Posts in** with **Change**, and its run
+history. A link to the old tab (`/bot-admin/<bot>/routines`) opens it there, at
+`/bots/<bot>?settings=adminRoutines`.
 
 ### Draft, test and switch on a routine (Bot Admin)
 

@@ -6,6 +6,7 @@ import {
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useRef } from "react";
 import { useBot } from "@/components/bot-profile/use-bot-reads";
+import { openAdminRoutines } from "@/components/plan-admin/admin-routines";
 import { usePlanPanel } from "@/components/planning/openers";
 import { useSidePanel } from "@/components/redesign-shell/side-panel/side-panel";
 import { botDeterminedQueryOptions } from "@/lib/bot-determined/queries";
@@ -54,8 +55,10 @@ export function BotSettingsFromAddress({
 }) {
   const panel = useSidePanel();
   const plan = usePlanPanel();
-  // Routines and Proactivity are the plan panel's, titled with the Bot's name.
-  const needsName = page === "routines" || page === "proactivity";
+  // Routines and Proactivity are the plan panel's, titled with the Bot's name; so is Bot Admin's
+  // Routines & triggers, opened under Routines.
+  const needsName =
+    page === "routines" || page === "proactivity" || page === "adminRoutines";
   const bot = useBot(at.botId);
   const name = bot.data?.name;
   const skillFile =
@@ -92,6 +95,9 @@ export function BotSettingsFromAddress({
             runId: item,
             chat: at.chatId,
           });
+      } else if (step === "adminRoutines") {
+        if (name === undefined) break;
+        openAdminRoutines(panel, { id: at.botId, name }, { chat: at.chatId });
       } else openBotPage(panel, at, step);
     }
     if (skillFile) {

@@ -43,7 +43,7 @@
     },
     "_authed/_app/bot-admin.$botId.routines.tsx": {
       "partOf": "bot_admin_bot",
-      "why": "The Routines & triggers tab of a Bot in Bot admin: its routines and proactivity."
+      "why": "The Routines & triggers tab of a Bot in Bot admin: its routines and proactivity. In the new design it opens the Bot's plan panel on Routines & triggers (?settings=adminRoutines)."
     },
     "_authed/_app/bot-admin.$botId.sharing.tsx": {
       "partOf": "bot_admin_bot",

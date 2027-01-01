@@ -475,14 +475,16 @@ test("without the new design, old addresses open today's pages, and a page's add
 
 /**
  * Bot Admin's pages of one Bot whose content Bot settings holds, and its page there (Instructions &
- * skills has its own test above). Its Overview and Routines hold what Bot settings doesn't (the
- * spend limit, routine triggers) and stay.
+ * skills has its own test above). Its Overview holds what Bot settings doesn't (the spend limit)
+ * and stays.
  */
 const BOT_ADMIN_MOVED: [string, BotSettingsPage][] = [
   [`/bot-admin/${BOT}/connectors`, "connectors"],
   [`/bot-admin/${BOT}/connectors/new`, "connectors"],
   [`/bot-admin/${BOT}/sharing`, "sharing"],
   [`/bot-admin/${BOT}/activity`, "activity"],
+  // The plan panel's Routines & triggers, under the Bot's Routines.
+  [`/bot-admin/${BOT}/routines`, "adminRoutines"],
   [`/bots/${BOT}/connectors/new`, "connectors"],
 ];
 
@@ -499,7 +501,7 @@ test("Bot Admin's pages that Bot settings holds land on its page's address with 
     letHeldGo();
     queryClient.clear();
   }
-  const stays = `/bot-admin/${BOT}/routines`;
+  const stays = `/bot-admin/${BOT}`;
   const { router: admin } = openApp(stays);
   await settleReactWork();
   await waitFor(() => expect(where(admin).path).toBe(stays), LONG);
