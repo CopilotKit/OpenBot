@@ -171,7 +171,10 @@ you're looking at, **New Subthread**, **Inbox**, **All routines**, **Explore Bot
 settings**, and that Bot's tasks and routines. Type two characters or more and it finds Bots, your
 conversations (each naming its Bot and where the words were), files in your conversations by name,
 where your OpenBot offers it, and the pages and actions whose name matches. Use the arrow keys and
-Enter, or press a row. **Show more conversations** lists more.
+Enter, or press a row. **Show more conversations** lists more. A conversation found by its first
+message or its last one quotes the words it found ("Research · Last message · …the launch numbers")
+and, where your OpenBot offers it, opens at that message, marked. One found by its name opens as
+usual.
 
 Search looks through everything your sidebar lists (your subthreads, the work your Bots handed out,
 group and shared conversations, and your chat with each Bot), and finds each one by the title the
@@ -181,7 +184,9 @@ has named yet is **New subthread**.
 The filter button beside the search box narrows the conversations, where your OpenBot offers it:
 
 - **All Bots**, or one Bot: only conversations with it.
-- **Led by**: **You** (the default), **Bot** (subthreads a Bot started for you), or **All**.
+- **Led by**: **You** (the default), **Bot** (subthreads a Bot started for you), or **All**. Once
+  you type, the words search every conversation whoever leads it, and no choice is marked; pick one
+  to narrow them.
 - **Unread**, **For review** (waiting on you), **Pinned**, **Shared** (with another person, or with
   more than one Bot) and **Archived**.
 
