@@ -662,6 +662,10 @@ Before anything is said in it, the chat opens on the Bot: its name, what it does
 start. Choose the first to send it as your first message, **Work with another Bot** to tag one with
 `@`, or **Open computer** to watch the Bot's computer.
 
+A subthread opens on its name at the top, with **Back to** the Bot beside it, and then its messages.
+It never opens on the Bot's introduction, a subthread a Bot started for you included. One you
+started that has nothing in it yet opens as its draft does (see **Start a subthread** below).
+
 - **Send from Home.** Home's message box shows who your message goes to, in the box, with the Bot's
   orb and name. Press it to choose another Bot: **Send to** lists your Bots in your own order, and
   **Search Bots** finds one by name or by what it does. What you typed stays. Send, and the message
