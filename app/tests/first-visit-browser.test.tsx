@@ -757,7 +757,10 @@ describe.skipIf(!asked)("the first visit in the new design", () => {
         await page.locator("[data-terms-screen] [data-first-visit]").waitFor();
         expect(new URL(page.url()).pathname).toBe("/terms");
         await page.locator("#first-visit-heading").waitFor();
-        await page.locator("[data-first-visit-steps]").waitFor();
+        // Attached: its dashes have no size until the page is styled, as `measured` does.
+        await page
+          .locator("[data-first-visit-steps]")
+          .waitFor({ state: "attached" });
         await page.locator("[data-first-visit-bots]").waitFor();
         let at = await measured(page);
         near(at.card?.x, 278);
