@@ -1,7 +1,6 @@
 import { Combobox as ComboboxPrimitive } from "@base-ui/react";
 import { recipientRows } from "@openbot/shared/home-recipient";
 import {
-  defaultRangeExtractor,
   useVirtualizer,
   type Range as VirtualRange,
 } from "@tanstack/react-virtual";
@@ -24,6 +23,7 @@ import {
   ComboboxList,
 } from "@/components/ui/combobox";
 import { InputGroupAddon } from "@/components/ui/input-group";
+import { useFocusBand } from "@/hooks/use-focus-band";
 import type { AgentProfile } from "@/lib/agents/queries";
 import { EASE_OUT } from "@/lib/motion";
 
@@ -247,15 +247,16 @@ function LongRecipients({
 }) {
   const box = useRef<HTMLDivElement>(null);
   const active = highlight?.index ?? -1;
+  const { rangeExtractor: aroundFocus, focusProps } = useFocusBand(6, rows);
   const rangeExtractor = useCallback(
     (range: VirtualRange) => {
-      const shown = new Set(defaultRangeExtractor(range));
+      const shown = new Set(aroundFocus(range));
       shown.add(0);
       shown.add(range.count - 1);
       if (active >= 0 && active < range.count) shown.add(active);
       return [...shown].sort((a, b) => a - b);
     },
-    [active],
+    [active, aroundFocus],
   );
   const getItemKey = useCallback(
     (index: number) => rows[index]?.id ?? index,
@@ -277,14 +278,22 @@ function LongRecipients({
     list.scrollToOffset(0);
   }, [list, query]);
   useLayoutEffect(() => {
-    if (highlight?.reveal && highlight.index < rows.length)
+    if (!highlight?.reveal || highlight.index >= rows.length) return;
+    // A no-op scrollToIndex still reconciles its target on the next frame,
+    // pulling someone back if they wheel away from an already visible option.
+    const target = list.getOffsetForIndex(highlight.index, "auto");
+    if (target && target[0] !== list.scrollOffset)
       list.scrollToIndex(highlight.index, { align: "auto" });
   }, [list, highlight, rows.length]);
   return (
     // A zero-height empty list draws no rows until ResizeObserver runs. Keep it
     // measurable so Escape to clear, immediately followed by End, names a real option.
     <ComboboxList className={`${LIST_HEIGHT} min-h-px`} ref={box}>
-      <div className="relative" style={{ height: list.getTotalSize() }}>
+      <div
+        className="relative"
+        style={{ height: list.getTotalSize() }}
+        {...focusProps}
+      >
         {list.getVirtualItems().map((item) => {
           const bot = rows[item.index];
           if (!bot) return null;
