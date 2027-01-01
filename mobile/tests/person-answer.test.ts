@@ -9,6 +9,7 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { ConversationMessage } from "../src/api/generated/model";
+import { filesOn } from "../src/shared-conversation/shared-files";
 import { shownMessages } from "../src/shown-messages";
 
 const LEAD = "In response to your question: ";
@@ -45,6 +46,31 @@ describe("an answer to a Bot's question on the phone", () => {
       expect(answer?.text).not.toContain("In response to your question");
       expect(answer?.text).not.toContain("The person gave you a file");
     });
+
+  test("a file answer the server lists its file on draws the file's chip and no words of the Bot's", () => {
+    const file = {
+      id: "att-1",
+      name: "x.csv",
+      mimeType: "text/csv",
+      sizeBytes: 2048,
+    };
+    const [answer] = shownMessages([
+      { ...person("person-response:q-1", `${LEAD}${QUESTION}\n\n${NOTE}`), files: [file] },
+    ]);
+    expect(answer?.text).toBe("");
+    expect(filesOn(answer ?? {})).toEqual([
+      { id: "att-1", name: "x.csv", size: expect.any(String) },
+    ]);
+  });
+
+  test("any message a person sent a file with, in a chat with one Bot, draws the file's chip", () => {
+    const file = { id: "att-2", name: "q3.pdf", mimeType: "application/pdf", sizeBytes: 1 };
+    const [sent] = shownMessages([
+      { ...person("m-2", "Totals?"), files: [file] },
+    ]);
+    expect(sent?.text).toBe("Totals?");
+    expect(filesOn(sent ?? {}).map((one) => one.name)).toEqual(["q3.pdf"]);
+  });
 
   test("leaves a message that is not an answer as it is", () => {
     const typed = person("m-1", `${LEAD}just what I typed`);
