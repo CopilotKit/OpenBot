@@ -1,0 +1,177 @@
+import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
+import type { Message } from "@ag-ui/core";
+import { CopilotKitProvider } from "@copilotkit/react-core/v2";
+import { GlobalRegistrator } from "@happy-dom/global-registrator";
+import { TURN_ORIGIN_ACTIVITY } from "@openbot/shared/turn-origin";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import {
+  createMemoryHistory,
+  createRootRoute,
+  createRouter,
+  RouterProvider,
+} from "@tanstack/react-router";
+import { cleanup, render, within } from "@testing-library/react";
+import { ChatTranscript } from "@/components/channels/chat-transcript";
+import {
+  currentOrganizationId,
+  setCurrentOrganization,
+} from "@/lib/organizations/current";
+import { answerBotsList } from "./bots-api";
+import { ORGANIZATION_PATH, problem } from "./conversations-api";
+import { settleReactWork } from "./settle-react-work";
+
+/*
+ * A FINDING'S SUBTHREAD, AS THE NEW DESIGN OPENS IT (its `fix` scene), from what the server keeps.
+ *
+ * Found on staging's E2E (1 Jan 2027): a worked finding's row in the Inbox opened a subthread titled
+ * "New subthread" with only the Bot's intro. Work on it keeps, at the top of the subthread, the app's
+ * own line naming the item (`shared/turn-origin.ts`, kind `item`, the same line a real turn writes),
+ * then the Bot's answer as its own message. The new design draws that line as the finding: "Found by
+ * a proactive check" leading to the Bot's checks, the finding's words as its Bot's message, and what
+ * the Bot was asked as the design's message "sent by {Bot}", with the Bot's answer after it. A reply
+ * the person wrote on the finding's page is their own message instead.
+ *
+ * The server is a stand-in at the fetch boundary, answering at the spec's addresses and in its shapes:
+ * the finding (getCheckInItem) and the Bots list (listBots).
+ */
+const ITEM = "item_trial";
+const FINDING = {
+  id: ITEM,
+  botId: "ledger",
+  checkInId: "check_in_1",
+  title: "Fix the trial length in the launch analysis",
+  detail:
+    "The launch analysis says **30-day trial**, but the pricing page and the launch email both say 14 days.",
+  sourceApp: "Google Docs",
+  sourceRef: null,
+  sourceLink: null,
+  status: "started",
+  pingId: null,
+  deliveredAt: null,
+  resolvedAt: null,
+  createdAt: "2026-12-31T09:00:00.000Z",
+};
+const ANSWER =
+  'I changed both places in the analysis to "14-day trial". Nothing else needed it.';
+
+const originalFetch = globalThis.fetch;
+let originalOrganization: string | undefined;
+
+beforeAll(() => {
+  GlobalRegistrator.register({ url: "http://openbot.invalid/" });
+  originalOrganization = currentOrganizationId();
+  setCurrentOrganization("default");
+  globalThis.fetch = Object.assign(
+    async (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
+      const path = new URL(String(input), "http://openbot.invalid").pathname;
+      if (path.endsWith("/deployment"))
+        return Response.json({
+          edition: "team",
+          generativeUi: true,
+          selfHostBanner: false,
+          localEvaluation: false,
+          redesign: true,
+        });
+      if (path === `${ORGANIZATION_PATH}/check-in-items/${ITEM}`)
+        return Response.json({ checkInItem: FINDING });
+      const bots = answerBotsList(input, init, {
+        visible: [
+          {
+            id: "ledger",
+            name: "Ledger",
+            avatarSeed: "ledger",
+            finish: "gold",
+          },
+        ],
+      });
+      if (bots) return bots;
+      return problem(404, "Not served here.", "NOT_FOUND");
+    },
+    { preconnect: originalFetch.preconnect },
+  );
+});
+
+afterEach(() => cleanup());
+
+afterAll(async () => {
+  await settleReactWork();
+  globalThis.fetch = originalFetch;
+  setCurrentOrganization(originalOrganization);
+  await GlobalRegistrator.unregister();
+});
+
+/** The subthread's transcript as the server keeps it: the app's line for the item, the Bot's answer. */
+function transcript(origin: Record<string, unknown>) {
+  const messages = [
+    {
+      id: `turn-origin:${ITEM}`,
+      role: "activity",
+      activityType: TURN_ORIGIN_ACTIVITY,
+      content: { kind: "item", itemId: ITEM, title: FINDING.title, ...origin },
+    },
+    { id: "answer", role: "assistant", content: ANSWER },
+  ] as Message[];
+  const router = createRouter({
+    history: createMemoryHistory({ initialEntries: ["/channel/sub_trial"] }),
+    routeTree: createRootRoute({
+      component: () => (
+        <CopilotKitProvider runtimeUrl="http://openbot.invalid/api/copilotkit">
+          <ChatTranscript messages={messages} />
+        </CopilotKitProvider>
+      ),
+    }),
+  });
+  return render(
+    <QueryClientProvider
+      client={
+        new QueryClient({ defaultOptions: { queries: { retry: false } } })
+      }
+    >
+      <RouterProvider router={router as never} />
+    </QueryClientProvider>,
+  );
+}
+
+test("a worked finding's subthread opens on the finding: found by a proactive check, its words, the Bot's ask, then its answer", async () => {
+  const view = transcript({});
+  // What the Bot was asked, as the design's message sent by the Bot: the finding, in its words.
+  const sent = await view.findByRole("group", { name: "Sent by Ledger" });
+  expect(within(sent).getByText(FINDING.title)).toBeTruthy();
+
+  // The context line, leading to the Bot's proactive checks.
+  const found = await view.findByRole("link", {
+    name: "Found by a proactive check",
+  });
+  expect(found.getAttribute("href")).toBe("/bots/ledger/proactivity");
+
+  // The finding's words, as its Bot's message, drawn as the Bot's replies are.
+  const words = await view.findByText("30-day trial");
+  expect(words.closest('[data-slot="finding-words"]')).toBeTruthy();
+
+  // In the design's order: context line, the finding, the ask, the Bot's answer.
+  const text = view.container.textContent ?? "";
+  const at = (words: string) => text.indexOf(words);
+  expect(at("Found by a proactive check")).toBeGreaterThanOrEqual(0);
+  expect(at("Found by a proactive check")).toBeLessThan(at("30-day trial"));
+  expect(at("30-day trial")).toBeLessThan(at(FINDING.title));
+  expect(at(FINDING.title)).toBeLessThan(at("I changed both places"));
+
+  // Nothing in the person's name they didn't type.
+  expect(view.container.querySelector('[data-role="user"]')).toBeNull();
+  expect(view.queryByText("You asked it to work on")).toBeNull();
+});
+
+test("a reply the person wrote on the finding's page is their own message under the finding, never the Bot's ask", async () => {
+  const view = transcript({ reply: "Change it to 14 days in both places." });
+  await view.findByText("30-day trial");
+  const reply = await view.findByText("Change it to 14 days in both places.");
+  expect(reply.getAttribute("data-slot")).toBe("turn-origin-reply");
+  expect(view.queryByRole("group", { name: /^Sent by / })).toBeNull();
+  const text = view.container.textContent ?? "";
+  expect(text.indexOf("30-day trial")).toBeLessThan(
+    text.indexOf("Change it to 14 days"),
+  );
+  expect(text.indexOf("Change it to 14 days")).toBeLessThan(
+    text.indexOf("I changed both places"),
+  );
+});

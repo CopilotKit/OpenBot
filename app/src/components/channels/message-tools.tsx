@@ -414,7 +414,8 @@ export function SentByBot({
         {children}
       </div>
       <div
-        className="flex max-w-full items-center gap-1.5 px-2.5 font-[490] text-muted-foreground text-xs/[17px] tracking-[-0.01em]"
+        // The design's `.sentBy`: 12px, as the prototype draws it (the app's text-xs is 11.25px).
+        className="flex max-w-full items-center gap-1.5 px-2.5 font-[490] text-12 text-muted-foreground leading-[17px] tracking-[-0.01em]"
         data-slot="sent-by"
       >
         <span aria-hidden="true" className="flex shrink-0">

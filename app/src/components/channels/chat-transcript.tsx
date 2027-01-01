@@ -58,7 +58,6 @@ import {
 import { InlineApproval } from "@/components/approvals/inline-approval";
 import { useOpenArtifact } from "@/components/artifacts/artifact-tool-cards";
 import { AddModelKeyLink } from "@/components/channels/add-model-key-link";
-import { useArtifactFromDrawing } from "@/lib/artifacts/from-drawing";
 import {
   BrowserWaitContext,
   BrowserWaitFor,
@@ -149,6 +148,7 @@ import {
 } from "@/components/ui/message-scroller";
 import { Skeleton } from "@/components/ui/skeleton";
 import { agentListQueryOptions } from "@/lib/agents/queries";
+import { useArtifactFromDrawing } from "@/lib/artifacts/from-drawing";
 import {
   attachmentAddress,
   attachmentUrl,
@@ -278,6 +278,7 @@ import { transcriptColumn } from "./conversation-columns";
 import { drawnSurfaceIds, makeArtifactAsks } from "./drawn-answers";
 import { FileTypeIcon } from "./file-icon";
 import { FileViewer } from "./file-viewer";
+import { FindingOrigin } from "./finding-origin";
 import { FollowScroll, RESUME_PX, useFollowIntent } from "./follow-intent";
 import { useLandingMessage } from "./landing-message";
 import { LateRenderersContext, LateRenderersWatch } from "./late-renderers";
@@ -1744,6 +1745,9 @@ function TurnOriginLine({ origin }: { origin: TurnOrigin }) {
    * under it, so it reads as the Bot's and never as the person's. Only where the task names its Bot.
    */
   const redesign = useRedesign();
+  // Something a Bot found, worked on: the design's finding subthread (`FindingOrigin`).
+  if (redesign && origin.kind === "item")
+    return <FindingOrigin origin={origin} />;
   if (
     redesign &&
     (origin.kind === "task" || origin.kind === "passed-on") &&

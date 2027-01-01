@@ -105,11 +105,21 @@ export async function startConversationServer({
   answer: answered,
   fixture = "composer-long-paste.fixture.tsx",
   also,
+  turn,
 }: {
   answer: string;
   fixture?: string;
   /** What this test's server answers itself, asked first: undefined leaves it to the scene. */
   also?: (request: Request) => Promise<Response | undefined>;
+  /**
+   * A run this test answers itself, with more than words (a tool call and its result): the events
+   * between the run's start and its end, and the messages the thread then holds after the person's.
+   * Undefined leaves the run to `answer`.
+   */
+  turn?: (run: {
+    runId: string;
+    person: string;
+  }) => { events: Record<string, unknown>[]; stored: unknown[] } | undefined;
 }): Promise<ConversationServer> {
   let firstRunInCreate = false;
   /** What a streamed run's first words wait on; null while runs go through the gateway. */
@@ -161,6 +171,24 @@ export async function startConversationServer({
     const run: Run = { id: input.runId, events: [], over: false };
     scene.current = run;
     const messageId = `reply-${run.id}`;
+    const last = person.at(-1)?.content;
+    const own = turn?.({
+      runId: run.id,
+      person: typeof last === "string" ? last : JSON.stringify(last ?? ""),
+    });
+    if (own) {
+      scene.stored = [...person.slice(-1), ...own.stored];
+      setTimeout(() => {
+        emit(run, { type: "RUN_STARTED" });
+        for (const event of own.events) emit(run, event);
+        emit(run, { type: "RUN_FINISHED" });
+        run.over = true;
+        for (const send of scene.listeners)
+          send("stream_idle", { latestEventId: `event-${seq}` });
+        scene.listeners.clear();
+      }, 150);
+      return;
+    }
     scene.stored = [
       ...person.slice(-1),
       { id: messageId, role: "assistant", content: answered },

@@ -5681,7 +5681,8 @@ export function ChannelChat({
                   return;
                 }
                 mainChat.onSent?.();
-                // In a main chat or subthread, tagged Bots start a subthread or join this one.
+                // In a subthread, tagged Bots join this one. In a main chat they go on to its Bot,
+                // sent below as any message is, which works with them and reports back here.
                 if (
                   await sendFromMainChat({
                     scope: mainChat.scope ?? null,

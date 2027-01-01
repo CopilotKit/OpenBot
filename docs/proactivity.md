@@ -179,6 +179,12 @@ finding leaves **For review**. A reply you pick or write does the same, with you
 Bot answers your reply with the item in front of it. For something your checks across Bots brought
 from one other Bot, you reply to that Bot, which does the work.
 
+The new conversation is a subthread named after the finding. It opens on the finding: **Found by a
+proactive check** (it leads to that Bot's proactive checks), what the Bot found, what it was asked to
+do, marked **sent by** the Bot (or your reply, if you wrote one), and then the Bot's answer. When the
+Bot says the work looks done, its row in the Inbox opens to the result, with **Copy**, **Mark done**
+and **Keep open**.
+
 **Now or Today.** A Bot says how soon something needs you. **Now** is a decision or a risk that
 can't wait: you get a notification within a minute, and it goes to the top of **For review**.
 Everything else is **Today**: it waits for the next of your checks across Bots and for your morning
