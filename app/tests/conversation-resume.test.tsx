@@ -232,24 +232,8 @@ function answer(path: string): { status?: number; json?: unknown } | undefined {
       },
     };
   }
-  const joinToken = path.match(/\/conversations\/([^/]+)\/join-tokens$/);
-  if (joinToken) {
-    const threadId =
-      joinToken[1] === "design-conversation" ? DESIGN_THREAD : NOTES_THREAD;
-    return {
-      status: 201,
-      json: {
-        joinToken: "join-token",
-        expiresAt: new Date(Date.now() + 30_000).toISOString(),
-        threadId,
-        runId: null,
-        realtime: {
-          clientUrl: `ws://127.0.0.1:${port}/client`,
-          topic: `thread:${threadId}`,
-        },
-      },
-    };
-  }
+  if (/\/conversations\/[^/]+\/run-status$/.test(path))
+    return { json: { runId: null } };
   const bot = path.match(/\/bots\/([^/]+)$/);
   if (bot) return { json: { bot: bot[1] === "notes-bot" ? NOTES_BOT : BOT } };
   if (path === `${ORGANIZATION}/bots`)

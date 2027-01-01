@@ -2,8 +2,9 @@ import { appKey } from "@openbot/shared/audit-filters";
 import type * as React from "react";
 import { useState } from "react";
 import notionLogo from "@/assets/brands/notion.svg";
-import { IconBrandGoogleDrive, IconPlug } from "@/components/icons";
+import { ChatIcon, IconBrandGoogleDrive, IconPlug } from "@/components/icons";
 import { brandMark } from "@/components/onboarding/brand-marks";
+import { type OwnApp, ownApp } from "@/lib/plugins/own-apps";
 import { cn } from "@/lib/utils";
 
 /**
@@ -17,11 +18,16 @@ export const LOGO_TILE = "rounded-sm dark:bg-white dark:p-0.5";
 
 const vendorMarks = new Map([["googledrive", IconBrandGoogleDrive]]);
 
-export function appVendorMark(id: string) {
+/*
+ * Not exported: a screen that picked its own mark from these (its logo, else Notion's, else an
+ * initial) skipped the server's logo and the other bundled marks, and drew its own order. Every
+ * screen asks `PluginLogo`, with the app's key and name.
+ */
+function appVendorMark(id: string) {
   return vendorMarks.get(appKey(id));
 }
 
-export function appVendorLogo(id: string): string | undefined {
+function appVendorLogo(id: string): string | undefined {
   return appKey(id) === "notion" ? notionLogo : undefined;
 }
 
@@ -29,7 +35,20 @@ export function appVendorLogo(id: string): string | undefined {
  * A mark drawn in the code rather than loaded as a picture: an SVG that takes `currentColor`, so it
  * follows light and dark, a skin and a customer's theme, and needs no white tile.
  */
-export type BundledMark = (props: { className?: string }) => React.ReactNode;
+export type BundledMark = React.ComponentType<{ className?: string }>;
+
+/**
+ * THE APPS OPENBOT RUNS ITSELF DREW A BARE LETTER. Routines and OpenBot settings have no logo from
+ * the server (`logo: null`, on purpose: nothing to load), so a Bot's Plugins page drew "R" and "O"
+ * among vendors' marks. Each draws the glyph the design gives its feature everywhere else (the
+ * prototype's `Repeat` for Routines, `Settings02` for settings, as the app's own menus draw them),
+ * not OpenBot's orb, which would read as a Bot. Typed by `OwnApp`, so a new one with no mark here
+ * doesn't compile.
+ */
+const OWN_APP_MARKS: Record<OwnApp, BundledMark> = {
+  routines: ChatIcon.routines,
+  "openbot-settings": ChatIcon.globalSettings,
+};
 
 /**
  * GitHub's Invertocat, from GitHub_Logos.zip at https://brand.github.com/foundations/logo, drawn
@@ -53,8 +72,9 @@ export function GithubMark({ className }: { className?: string }) {
 
 /**
  * GitHub's mark for its account tile and page, bundled, so it is the same in every organization and
- * loads nothing from outside. Slack has none bundled yet: its tile keeps its own icon, which a logo
- * address loaded from the directory left blank in WebKit.
+ * loads nothing from outside. Slack's is the one the app ships (`brand-marks.ts`), which `PluginLogo`
+ * finds by the key or name; a logo address loaded from the directory had left its tile blank in
+ * WebKit.
  */
 export function identityVendorLogo(
   provider: "github" | "slack",
@@ -63,13 +83,16 @@ export function identityVendorLogo(
 }
 
 /**
- * The mark the app ships for a service, found by its id or key, else by its name: one of the ten
- * most used services' own marks (onboarding's `brand-marks.ts`), else Notion's or Google Drive's.
+ * The mark the app ships for a service, found by its id or key, else by its name: an app OpenBot
+ * runs itself (by its exact key), one of the ten most used services' own marks (onboarding's
+ * `brand-marks.ts`), else Notion's or Google Drive's.
  */
-export function bundledAppMark(
-  appId: string | undefined,
-  name: string | undefined,
+function bundledAppMark(
+  appId: string | null | undefined,
+  name: string,
 ): string | BundledMark | undefined {
+  const own = ownApp(appId);
+  if (own) return OWN_APP_MARKS[own];
   return (
     brandMark({ key: appId ?? "", title: name }) ??
     (appId ? (appVendorLogo(appId) ?? appVendorMark(appId)) : undefined)
@@ -89,35 +112,53 @@ export function bundledAppMark(
  *
  * The initial rather than a generic plug because a list of apps that all show the same plug is a
  * column of identical tiles, which tells nobody anything; "T" and "G" at least tell Todoist from
- * GitHub at a glance. The plug is left only for a caller with no name to take an initial from.
+ * GitHub at a glance. The plug is left only for an empty name.
+ *
+ * THE NAME AND THE KEY ARE REQUIRED. Four screens (New Bot, a Bot's access, and two chat cards)
+ * passed the server's logo alone, so the bundled mark was never found and they drew a plug where
+ * every other screen drew the vendor's mark. Leaving either out is now a type error: `appId` is
+ * `undefined` only where the caller has no key at all.
  */
 export function PluginLogo({
   logo,
   name,
   appId,
   fallback,
+  frame = (mark) => mark,
 }: {
   logo?: string | BundledMark | null;
-  name?: string;
+  /** The app's name: finds its bundled mark by name, and gives the initial where it has none. */
+  name: string;
   /** The app's id or key, to find its bundled mark where the server has no logo. */
-  appId?: string;
+  appId: string | null | undefined;
   /** Drawn instead of the initial when there is no logo or it fails: a vendor's own icon. */
   fallback?: React.ReactNode;
+  /**
+   * The box the mark is drawn in, told whether it is a picture: Add connector draws a picture
+   * full-bleed and a glyph or an initial on a tile (`DirectoryMark`). The mark itself is still
+   * picked here, in the one order, and moves on down it when a picture fails to load.
+   */
+  frame?: (mark: React.ReactNode, picture: boolean) => React.ReactNode;
 }) {
   const [failed, setFailed] = useState<readonly string[]>([]);
   const shown = [logo, bundledAppMark(appId, name)].find(
     (mark) => !!mark && !(typeof mark === "string" && failed.includes(mark)),
   );
-  if (typeof shown === "function") {
-    const Mark = shown;
-    return <Mark className="size-5" />;
-  }
   if (!shown) {
-    if (fallback) return fallback;
-    return name ? <AppInitial name={name} /> : <IconPlug className="size-4" />;
+    if (fallback) return frame(fallback, false);
+    return frame(
+      name ? <AppInitial name={name} /> : <IconPlug className="size-4" />,
+      false,
+    );
+  }
+  // A component, not an address: a function, or a `forwardRef` icon, which is an object. Testing
+  // for a function alone sent the icons to `<img src>` as "[object Object]".
+  if (typeof shown !== "string") {
+    const Mark = shown;
+    return frame(<Mark className="size-5" />, false);
   }
 
-  return (
+  return frame(
     <img
       alt=""
       src={shown}
@@ -127,12 +168,16 @@ export function PluginLogo({
       // tile stayed blank and the fallback never ran. A 24px mark gains nothing from waiting.
       loading="eager"
       onError={() => setFailed((was) => [...was, shown])}
-    />
+    />,
+    true,
   );
 }
 
-/** The first letter of an app's name, drawn where its logo would go. Hidden from screen readers: the row's title already says the name. */
-export function AppInitial({ name }: { name: string }) {
+/**
+ * The first letter of an app's name, drawn where its logo would go. Hidden from screen readers: the
+ * row's title already says the name. Only `PluginLogo` draws it, last, once no mark is found.
+ */
+function AppInitial({ name }: { name: string }) {
   const initial = name.trim().charAt(0).toUpperCase();
   return (
     <span aria-hidden className="font-medium text-sm leading-none">

@@ -816,20 +816,11 @@ function answer(
       },
     };
   }
-  const joinToken = path.match(/\/conversations\/([^/]+)\/join-tokens$/);
-  if (joinToken) {
-    const threadId = threadOfConversation(joinToken[1] ?? "");
+  const runStatus = path.match(/\/conversations\/([^/]+)\/run-status$/);
+  if (runStatus && method === "GET")
     return {
-      status: 201,
-      json: {
-        joinToken: "join-token",
-        expiresAt: new Date(Date.now() + 30_000).toISOString(),
-        threadId,
-        runId: runOf(threadId),
-        realtime: realtime(threadId),
-      },
+      json: { runId: runOf(threadOfConversation(runStatus[1] ?? "")) },
     };
-  }
   const bot = path.match(/\/bots\/([^/]+)$/);
   if (bot)
     return { json: { bot: BOTS.find((one) => one.id === bot[1]) ?? BOT } };

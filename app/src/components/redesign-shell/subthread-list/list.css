@@ -415,6 +415,26 @@
   font-size: var(--text-13);
 }
 
+/*
+ * The filter left nothing of subthreads that are there: its words, then the way to the ones it hides
+ * ("Show 5 driven by Bots"), as the design's small action (`.act`) under them.
+ */
+:is(#chatListRail, #phoneSubthreads) .filterEmpty .filterEmptyShow {
+  height: auto;
+  margin: 0 12px 8px;
+  padding: 5px 9px;
+  border: 1px solid var(--border);
+  box-shadow: none;
+  color: var(--muted-foreground);
+  font-size: var(--text-13);
+  font-weight: 510;
+}
+
+#phoneSubthreads .filterEmpty .filterEmptyShow {
+  min-height: 36px;
+  padding: 7px 11px;
+}
+
 /* One steady reading line per subthread. */
 :is(#topicList, #phoneTopics) .railItem {
   --threadFace: var(--list-face);
@@ -458,6 +478,31 @@
 :is(#topicList, #phoneTopics) .topic-title {
   min-width: 0;
   overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/*
+ * The phone's All Bots row: the title over its Bot's name (prototype .recentText, 3862-3866), each
+ * one line, the second 13px muted, 2px under the first.
+ */
+#phoneTopics .topic-text {
+  display: block;
+  flex: 1;
+  min-width: 0;
+}
+
+#phoneTopics .topic-text > :is(.topic-title, .topic-bot) {
+  display: block;
+  line-height: 1.46;
+}
+
+#phoneTopics .topic-bot {
+  overflow: hidden;
+  margin-top: 2px;
+  color: var(--muted-foreground);
+  font-size: var(--text-13);
+  font-weight: 450;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -849,7 +894,7 @@
  * The list's menus, a row's options and the filter's choices, at the design's popover width: 244px,
  * less on a narrow screen. The filter's choices each sit on one line with their count, then the check.
  */
-:is(.driver-choices, .row-menu) {
+[data-slot="dropdown-menu-content"]:is(.driver-choices, .row-menu) {
   width: min(244px, 94vw);
   padding: 5px;
 }
@@ -1050,6 +1095,84 @@
 
 .side-panel-title .byBot:focus-visible {
   outline-offset: -3px;
+}
+
+/*
+ * The filter's choices on a phone, in a sheet from the bottom (prototype #desk.formDesk .driverChoices,
+ * 4830-4837): 48px rows, 10px sides, the label at 15px, its count beside it, a tick on the one shown.
+ */
+:root[data-redesign] .driver-sheet .driver-choices .phone-sheet-item {
+  min-height: 48px;
+  padding-inline: 10px;
+}
+
+:root[data-redesign] .driver-sheet .driver-choices .phone-sheet-item > b {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  font-weight: inherit;
+}
+
+:root[data-redesign] .driver-sheet .driver-label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  font-size: var(--text-15);
+  font-weight: 510;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+:root[data-redesign] .driver-sheet .driver-count {
+  flex: none;
+  color: var(--soft);
+  font-size: var(--text-12);
+  font-style: normal;
+  font-weight: 420;
+  font-variant-numeric: tabular-nums;
+}
+
+:root[data-redesign] .driver-sheet .driver-tick {
+  flex: none;
+  width: 15px;
+  height: 15px;
+  color: var(--foreground);
+}
+
+:root[data-redesign] .driver-sheet [aria-pressed="false"] .driver-tick {
+  visibility: hidden;
+}
+
+/*
+ * The phone's empty list (prototype `.phoneEmpty`): its words centred a sixth of the screen down
+ * (just under a Bot's tools), then what starts one.
+ */
+#phoneSubthreads .phoneEmpty {
+  margin: 15vh auto 0;
+  color: var(--muted-foreground);
+  text-align: center;
+}
+
+#phoneSubthreads .phoneEmpty[data-scoped] {
+  margin-top: 16px;
+}
+
+#phoneSubthreads .phoneEmpty p {
+  margin: 0;
+}
+
+/* The design's action button (prototype `.act`, 547): bordered, muted, 13px. */
+#phoneSubthreads .phoneEmpty button {
+  height: auto;
+  margin-top: 12px;
+  padding: 7px 11px;
+  border: 1px solid var(--border);
+  box-shadow: none;
+  color: var(--muted-foreground);
+  font-size: var(--text-13);
+  font-weight: 540;
 }
 
 #phoneSubthreads .chatSpot {

@@ -5,7 +5,7 @@ import { Button } from "@/components/ui/button";
 import { removePluginServerMutationOptions } from "@/lib/apps/mutations";
 import { appsQueryOptions } from "@/lib/apps/queries";
 import { failureSaid, loadFailure } from "@/lib/load-failure";
-import { useCurrentOrganizationName } from "@/lib/organizations/queries";
+import { useCurrentOrganizationInWords } from "@/lib/organizations/queries";
 import { queryClient } from "@/query-client";
 
 /**
@@ -18,7 +18,7 @@ import { queryClient } from "@/query-client";
 export function TurnAppOffPage({ appId }: { appId: string }) {
   const navigate = useNavigate();
   const apps = useQuery(appsQueryOptions());
-  const organization = useCurrentOrganizationName();
+  const organization = useCurrentOrganizationInWords();
   const remove = useMutation(removePluginServerMutationOptions(queryClient));
   const app = apps.data?.find((one) => one.id === appId);
   const title = app?.title ?? appId;

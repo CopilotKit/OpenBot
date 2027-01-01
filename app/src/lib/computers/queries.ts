@@ -325,13 +325,14 @@ export type DryRunReport = {
  */
 export async function dryRunActionPolicy(
   candidate: ActionPolicyDraft,
+  signal?: AbortSignal,
 ): Promise<DryRunReport> {
   // A test writes nothing, but it is a POST to the API, so it carries a key of its own.
   return replayBoundaries(
     organizationId(),
     { boundaries: candidate },
     { "Idempotency-Key": idempotencyKey() },
-    { fallback: "The rule could not be tested against history." },
+    { signal, fallback: "The rule could not be tested against history." },
   );
 }
 
@@ -345,7 +346,8 @@ export async function dryRunActionPolicy(
 export function policyDryRunQueryOptions(candidate: ActionPolicyDraft) {
   return queryOptions({
     queryKey: computerKeys.dryRun(candidate),
-    queryFn: (): Promise<DryRunReport> => dryRunActionPolicy(candidate),
+    queryFn: ({ signal }): Promise<DryRunReport> =>
+      dryRunActionPolicy(candidate, signal),
     retry: false,
   });
 }

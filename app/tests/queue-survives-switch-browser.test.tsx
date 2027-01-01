@@ -53,10 +53,6 @@ const APP = join(import.meta.dir, "..");
 const ORGANIZATION = "/api/v2/organizations/default";
 const LAUNCH = "launch-conversation";
 const RESEARCH = "research-conversation";
-const THREADS: Record<string, string> = {
-  [LAUNCH]: "launch-thread",
-  [RESEARCH]: "research-thread",
-};
 
 const ASKED = "Draft the launch plan for the spring release.";
 const WORKING = "Working through the launch plan";
@@ -286,21 +282,12 @@ async function answer(request: Request): Promise<Response | undefined> {
   if (/\/conversations\/[^/]+\/refused-turns$/.test(path))
     return json({ refusedTurns: [], nextCursor: null });
   if (/\/conversations\/[^/]+\/work$/.test(path)) return json({ work: [] });
-  const token = path.match(
-    new RegExp(`^${ORGANIZATION}/conversations/([^/]+)/join-tokens$`),
+  const status = path.match(
+    new RegExp(`^${ORGANIZATION}/conversations/([^/]+)/run-status$`),
   );
-  if (token) {
-    const conversation = decodeURIComponent(token[1] ?? "");
-    return json(
-      {
-        joinToken: "jt",
-        expiresAt: new Date(Date.now() + 30_000).toISOString(),
-        threadId: THREADS[conversation],
-        runId: conversation === LAUNCH ? scene.going : null,
-        realtime: { clientUrl: "ws://127.0.0.1/client", topic: "thread" },
-      },
-      201,
-    );
+  if (status && request.method === "GET") {
+    const conversation = decodeURIComponent(status[1] ?? "");
+    return json({ runId: conversation === LAUNCH ? scene.going : null });
   }
   const ran = path.match(
     new RegExp(`^${ORGANIZATION}/conversations/[^/]+/runs/([^/]+)$`),

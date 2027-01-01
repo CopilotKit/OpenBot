@@ -31,8 +31,8 @@ import { test } from "./renderer-crash";
  * the conversation heard it, but a failure was said again only from a join that finished, and the
  * join that resumed the thread took longer than its deadline (1.5 s, on a phone), so the
  * conversation came back with nothing said. A reload on a slow link was the same, with no agent
- * kept to have heard anything: the server now names the thread's last run and how it ended on the
- * join token (`lastRun`), so a last run that failed is said there too.
+ * kept to have heard anything: the server now names the thread's last run and how it ended in the
+ * conversation's run status (`lastRun`), so a last run that failed is said there too.
  *
  * Most of each test is waiting: for a run to break while the person is elsewhere, and for a notice
  * that may still come (`settled`). So each test has a thread and a server of its own (`stage`), and
@@ -100,7 +100,7 @@ type Scene = {
   ending: string | null;
   replayAfterMs: number;
   breaksAfterMs: number;
-  /** Whether the server names the thread's last run on a join token (`lastRun`), as one from 1.2.12 does. */
+  /** Whether the server names the thread's last run in its run status (`lastRun`), as one from 1.2.12 does. */
   saysLastRun: boolean;
   /** Whether it says why a run failed (getConversationRun's `failure`), as one from 1.3.3 does. */
   saysWhy: boolean;
@@ -405,25 +405,21 @@ async function answer(
     return json({ refusedTurns: [], nextCursor: null });
   if (/\/conversations\/[^/]+\/work$/.test(path)) return json({ work: [] });
   // No run going in the conversation, but for one it was opened during.
-  if (path === `${ORGANIZATION}/conversations/${CONVERSATION}/join-tokens`)
-    return json(
-      {
-        joinToken: "jt",
-        expiresAt: new Date(Date.now() + 30_000).toISOString(),
-        threadId: "launch-thread",
-        runId: scene.opening?.going ? scene.opening.runId : null,
-        // The thread's last run and how it ended, from a server that says it.
-        ...(scene.saysLastRun
-          ? {
-              lastRun: scene.last
-                ? { ...scene.last, endedAt: new Date().toISOString() }
-                : null,
-            }
-          : {}),
-        realtime: { clientUrl: "ws://127.0.0.1/client", topic: "thread" },
-      },
-      201,
-    );
+  if (
+    request.method === "GET" &&
+    path === `${ORGANIZATION}/conversations/${CONVERSATION}/run-status`
+  )
+    return json({
+      runId: scene.opening?.going ? scene.opening.runId : null,
+      // The thread's last run and how it ended, from a server that says it.
+      ...(scene.saysLastRun
+        ? {
+            lastRun: scene.last
+              ? { ...scene.last, endedAt: new Date().toISOString() }
+              : null,
+          }
+        : {}),
+    });
   // How each run ended, as the server keeps it.
   const ran = path.match(
     new RegExp(`^${ORGANIZATION}/conversations/${CONVERSATION}/runs/([^/]+)$`),

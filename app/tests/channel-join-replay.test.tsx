@@ -93,7 +93,7 @@ let core: ReturnType<typeof useCopilotKit>["copilotkit"] | undefined;
 /** Intelligence has stopped answering: a join and a history read are taken and never answered. */
 let frozen = false;
 /**
- * The run the conversation has going, which the server's join token names, as it does while a Bot
+ * The run the conversation has going, which the server's run status names, as it does while a Bot
  * is answering (`askRunLiveness`); null once it is over, or when there is none.
  */
 let runGoing: string | null = null;
@@ -205,31 +205,18 @@ beforeAll(() => {
           intelligence: { wsUrl: `ws://127.0.0.1:${gateway.port}/client` },
           telemetryDisabled: true,
         });
-      // Whether the conversation still has a run going is asked with the API's join token.
-      const joinTokenAsked = /\/conversations\/[^/]+\/join-tokens$/.test(
-        url.pathname,
-      );
+      // Whether the conversation still has a run going is asked with the API's run status.
+      const runStatusAsked =
+        init?.method === "GET" &&
+        /\/conversations\/[^/]+\/run-status$/.test(url.pathname);
       if (
         frozen &&
         (url.pathname.endsWith("/agent/join-bot/connect") ||
-          joinTokenAsked ||
+          runStatusAsked ||
           /\/threads\/[^/]+\/messages$/.test(url.pathname))
       )
         return neverAnswered(init);
-      if (joinTokenAsked)
-        return NativeResponse.json(
-          {
-            joinToken: "join-token",
-            expiresAt: new Date(Date.now() + 30_000).toISOString(),
-            threadId: channel.threadId,
-            runId: runGoing,
-            realtime: {
-              clientUrl: `ws://127.0.0.1:${gateway.port}/client`,
-              topic: TOPIC,
-            },
-          },
-          { status: 201 },
-        );
+      if (runStatusAsked) return NativeResponse.json({ runId: runGoing });
       if (url.pathname.endsWith("/agent/join-bot/connect"))
         return NativeResponse.json({
           threadId: channel.threadId,
@@ -601,12 +588,18 @@ test("the answers a step was still waiting on reach a conversation opened part w
   // live, and says the thread is idle once the turn is over.
   const start = lookupsReplayStart(channel.threadId);
   const end = lookupsReplayEnd(channel.threadId);
+  /*
+   * The server says the run is going, as it does while a step's lookups run: its join token names
+   * the run. A server saying none is going ends a join the roster alone kept (`reachable`).
+   */
+  runGoing = (start[0] as { runId: string }).runId;
   script = async (send) => {
     await new Promise((resolve) => setTimeout(resolve, 2000));
     sending(send, start);
     send("replay_complete", { latestEventId: `event-${start.length - 1}` });
     await new Promise((resolve) => setTimeout(resolve, 500));
     sending(send, end, start.length);
+    runGoing = null;
     send("stream_idle", {
       latestEventId: `event-${start.length + end.length - 1}`,
     });

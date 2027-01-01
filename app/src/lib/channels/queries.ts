@@ -500,8 +500,8 @@ export function channelListQueryOptions() {
     queryKey: channelKeys.list(),
     staleTime: CONVERSATION_LIST_FRESH_MS,
     initialPageParam: FIRST_ROSTER_PAGE as unknown,
-    queryFn: async ({ pageParam }): Promise<ChannelPage> =>
-      readRosterPage(rosterPageParam(pageParam).cursors.at(-1)),
+    queryFn: async ({ pageParam, signal }): Promise<ChannelPage> =>
+      readRosterPage(rosterPageParam(pageParam).cursors.at(-1), signal),
     getNextPageParam: (
       page: ChannelPage,
       _pages: ChannelPage[],
@@ -531,9 +531,13 @@ export function channelListQueryOptions() {
 }
 
 /** One page of the roster, from the top or after `cursor`. */
-export async function readRosterPage(cursor?: string): Promise<ChannelPage> {
+export async function readRosterPage(
+  cursor?: string,
+  signal?: AbortSignal,
+): Promise<ChannelPage> {
   return channelPageOf(
     await listConversations(organizationId(), cursor ? { cursor } : undefined, {
+      signal,
       fallback: "Couldn't load your conversations.",
     }),
   );
@@ -543,26 +547,36 @@ export async function readRosterPage(cursor?: string): Promise<ChannelPage> {
  * One Bot's conversations, newest first, `limit` at a time: the Bots panel's list under a Bot, read
  * from the server (`botId` on listConversations) so a Bot's older conversations are there too, not
  * only the ones the roster happens to have loaded. Group conversations are listed under each Bot.
+ *
+ * With `sidebarSet` (only where getDeployment says `subthreadSearch`), the Bot's share of what the new
+ * design's sidebar lists, the set its search reads: its subthreads, the work it handed out and the
+ * person's main chat with it (listConversations `subthreads` with `mainChats`), archived ones too.
+ * FOUND ON STAGING (1.5): a Bot's Activity read the old list, which leaves every subthread out, so a
+ * subthread with an approval never showed there with Approved or Declined.
  */
 export function botConversationsInfiniteQueryOptions(
   botId: string,
   limit: number,
+  sidebarSet = false,
 ) {
   return infiniteQueryOptions({
-    queryKey: channelKeys.byBot(botId),
+    queryKey: sidebarSet
+      ? ([...channelKeys.byBot(botId), "sidebar-set"] as const)
+      : channelKeys.byBot(botId),
     // Patched by the socket as the roster is, and read again with it on a reconnect.
     staleTime: CONVERSATION_LIST_FRESH_MS,
     initialPageParam: "",
-    queryFn: async ({ pageParam }): Promise<ChannelPage> =>
+    queryFn: async ({ pageParam, signal }): Promise<ChannelPage> =>
       channelPageOf(
         await listConversations(
           organizationId(),
           {
             botId,
+            ...(sidebarSet ? { subthreads: true, mainChats: true } : {}),
             limit,
             ...(pageParam ? { cursor: pageParam as string } : {}),
           },
-          { fallback: "Couldn't load this Bot's conversations." },
+          { signal, fallback: "Couldn't load this Bot's conversations." },
         ),
       ),
     getNextPageParam: (page: ChannelPage) => page.nextCursor ?? undefined,
@@ -741,10 +755,11 @@ export function channelSearchInfiniteQueryOptions(
 export function channelQueryOptions(channelId: string) {
   return queryOptions({
     queryKey: channelKeys.detail(channelId),
-    queryFn: async (): Promise<AgentChannel> =>
+    queryFn: async ({ signal }): Promise<AgentChannel> =>
       channelOf(
         (
           await getConversation(organizationId(), channelId, {
+            signal,
             fallback: "Couldn't load this conversation.",
           })
         ).conversation,

@@ -4,6 +4,8 @@ import { useState } from "react";
 import { OpenBotLogo } from "@/components/edition/openbot-logo";
 import {
   IconAnalytics,
+  IconArrowRight,
+  IconChevronRight,
   IconCoins,
   IconCreditCard,
   IconExternalLink,
@@ -47,18 +49,25 @@ import {
 } from "@/lib/plan/queries";
 import {
   ADDRESS_NEEDED,
+  BILLING_DETAILS_ROW,
   CONTACT_SALES,
   cardAction,
   cardRowWords,
   INVOICES_ROW,
   noPaymentPage,
   PRICING_URL,
+  planPriceLine,
   planSummary,
   pricingRow,
   SEE_PRICING,
 } from "@/lib/plan/words";
 import { cn } from "@/lib/utils";
-import { estimateTitle } from "./bill-estimate-page";
+import {
+  beforePlan,
+  estimateTitle,
+  SET_UP_BILLING,
+  upgradeAddress,
+} from "./bill-estimate-page";
 
 /**
  * BILLING, in the new design: where the organization stands on its plan, on a page of its own in
@@ -250,6 +259,7 @@ function AdminBilling({ plan }: { plan: PlanStatus }) {
   const price = useSeatPrice(plan);
   const [noPage] = useState(() => noPaymentPage(window.location.search));
   const ending = planEnding(plan);
+  const upgrade = upgradeAddress(plan);
   const action =
     organizationNeedsCard(plan) && plan.addCardUrl ? (
       <a
@@ -257,6 +267,12 @@ function AdminBilling({ plan }: { plan: PlanStatus }) {
         href={plan.addCardUrl}
       >
         {cardAction(plan)}
+      </a>
+    ) : upgrade ? (
+      // The design's "Upgrade to Team" on the trial: the same payment page Add a card opens.
+      <a className={cn(buttonVariants({ variant: "default" }))} href={upgrade}>
+        {SET_UP_BILLING}
+        <IconArrowRight aria-hidden />
       </a>
     ) : ending === "keep" ? (
       <KeepPlanButton />
@@ -273,7 +289,9 @@ function AdminBilling({ plan }: { plan: PlanStatus }) {
       <div className="org-plan-options" data-slot="plan-options">
         <div>
           <strong>{planSummary(plan)}</strong>
-          <span>{pricingRow(plan)}</span>
+          <span>
+            {beforePlan(plan) ? planPriceLine(plan, price) : pricingRow(plan)}
+          </span>
         </div>
         {action ? <div className="org-plan-action">{action}</div> : null}
         {/* The design's `priceLink`: the server's price where it gives one, else the pricing page. */}
@@ -315,28 +333,13 @@ function AdminBilling({ plan }: { plan: PlanStatus }) {
       <PageSection className="org-payment" title="Payment">
         <PageRows>
           <PaymentMethodRow plan={plan} price={price} />
-          {plan.billingAddressNeeded && plan.billingUrl ? (
+          {plan.billingUrl ? (
             <>
               <Separator />
-              <Item data-row="billing-address" size="sm">
-                <ItemMedia variant="icon">
-                  <IconOrganization />
-                </ItemMedia>
-                <ItemContent className="min-w-0">
-                  <ItemTitle>Billing details</ItemTitle>
-                  <ItemDescription className="line-clamp-none">
-                    {ADDRESS_NEEDED.said}
-                  </ItemDescription>
-                </ItemContent>
-                <ItemActions className="max-sm:basis-full">
-                  <a
-                    className={cn(buttonVariants({ variant: "outline" }))}
-                    href={addSeatAddress(plan.billingUrl)}
-                  >
-                    {ADDRESS_NEEDED.action}
-                  </a>
-                </ItemActions>
-              </Item>
+              <BillingDetailsRow
+                billingUrl={plan.billingUrl}
+                needed={plan.billingAddressNeeded === true}
+              />
             </>
           ) : null}
           <Separator />
@@ -391,6 +394,61 @@ function PaymentMethodRow({
           </a>
         </ItemActions>
       ) : null}
+    </Item>
+  );
+}
+
+/**
+ * Billing details (the design's `billingInfo` row): the billing address and the email invoices go
+ * to, kept on the payment company's page (`billingUrl`), which the row opens. OpenBot isn't told the
+ * email, so the row names what is there and shows none. While the server says the address is
+ * missing (`billingAddressNeeded`), the row says so and offers Add address; nothing stops for it.
+ */
+function BillingDetailsRow({
+  billingUrl,
+  needed,
+}: {
+  billingUrl: string;
+  needed: boolean;
+}) {
+  const href = addSeatAddress(billingUrl);
+  const media = (
+    <ItemMedia variant="icon">
+      <IconOrganization />
+    </ItemMedia>
+  );
+  if (needed)
+    return (
+      <Item data-row="billing-details" size="sm">
+        {media}
+        <ItemContent className="min-w-0">
+          <ItemTitle>Billing details</ItemTitle>
+          <ItemDescription className="line-clamp-none">
+            {ADDRESS_NEEDED.said}
+          </ItemDescription>
+        </ItemContent>
+        <ItemActions className="max-sm:basis-full">
+          <a className={cn(buttonVariants({ variant: "outline" }))} href={href}>
+            {ADDRESS_NEEDED.action}
+          </a>
+        </ItemActions>
+      </Item>
+    );
+  return (
+    <Item data-row="billing-details" render={<a href={href} />} size="sm">
+      {media}
+      <ItemContent className="min-w-0">
+        <ItemTitle>Billing details</ItemTitle>
+        <ItemDescription className="line-clamp-none">
+          {BILLING_DETAILS_ROW}
+        </ItemDescription>
+      </ItemContent>
+      <ItemActions>
+        <IconChevronRight
+          aria-hidden
+          className="size-4 text-muted-foreground"
+        />
+      </ItemActions>
     </Item>
   );
 }

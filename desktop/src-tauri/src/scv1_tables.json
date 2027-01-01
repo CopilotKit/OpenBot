@@ -859,8 +859,8 @@
       "why": "Other people and how the organization is run: invitations, membership and roles. The move runs only when the earlier OpenBot has one person (scv1_tables::others), and this OpenBot has its own organization."
     },
     "routine_conversations": {
-      "class": "history",
-      "why": "The conversation a routine posts in for one event, begun again on its next run."
+      "class": "exported",
+      "said": "your routines' conversations"
     },
     "routine_runs": {
       "class": "history",
@@ -873,6 +873,10 @@
     "routine_tests": {
       "class": "history",
       "why": "History of what already happened (runs, usage, deliveries). Nothing in it is set by a person, and nothing reads it to decide what happens next."
+    },
+    "routine_threads": {
+      "class": "exported",
+      "said": "your routines' conversations"
     },
     "routines": {
       "class": "history",
@@ -1012,7 +1016,7 @@
     },
     "subthread_drivers": {
       "class": "history",
-      "why": "Who drives each subthread and its run, a moment's state. Where it lands, a task's conversation is its Bot's again and a subthread the person started is one of their conversations; everything said in either moves with it."
+      "why": "Who drives each subthread and its run, a moment's state. Where it lands, a task's conversation, or one a routine began, is its Bot's again and a subthread the person started is one of their conversations; everything said in either moves with it."
     },
     "support_entries": {
       "class": "history",

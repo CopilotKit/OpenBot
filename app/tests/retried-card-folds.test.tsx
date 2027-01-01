@@ -107,7 +107,8 @@ for (const path of ["live", "reload"] as const)
     test(`(${path}, ${failure}) a call the Bot got wrong and then made again: one card, the one that worked, and the miss is a step of the work`, async () => {
       const view = draw(retriedTurn({ failure }), path);
       expect(await view.findByText(ANSWER)).toBeTruthy();
-      expect(view.getByText(CARD_TITLE)).toBeTruthy();
+      // The cards load a moment after the conversation (settings-tools/lazy-cards.tsx).
+      expect(await view.findByText(CARD_TITLE)).toBeTruthy();
       // Only the card that worked is in view: no failed card, and nothing said as an alert.
       expect(cardStates(view.container)).toEqual(["done"]);
       expect(view.queryAllByRole("alert")).toHaveLength(0);

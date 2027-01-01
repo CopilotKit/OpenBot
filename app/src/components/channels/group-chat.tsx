@@ -82,6 +82,7 @@ import { currentUserQueryOptions } from "@/lib/auth/queries";
 import { useBotAdmin } from "@/lib/bot-admin/use-bot-admin";
 import { refreshConversationFiles } from "@/lib/channels/conversation-files";
 import { conversationLoadFailure } from "@/lib/channels/load-failure";
+import { GROUP_PROMPT, messagePrompt } from "@/lib/channels/message-box-words";
 import { useOpenedUnread } from "@/lib/channels/mark-read";
 import { channelQueryOptions } from "@/lib/channels/queries";
 import {
@@ -1245,14 +1246,8 @@ export function GroupChat({
                       : question
                         ? {}
                         : aloneWithOneBot && !othersHere
-                          ? {
-                              placeholder: `Message ${bots[0]?.name ?? "the Bot"}…`,
-                              label: `Message ${bots[0]?.name ?? "the Bot"}`,
-                            }
-                          : {
-                              placeholder: "Message the group…",
-                              label: "Message the group",
-                            }),
+                          ? messagePrompt(bots[0]?.name ?? "the Bot")
+                          : GROUP_PROMPT),
                   }
                 : {})}
               {...(newLook
@@ -1442,7 +1437,7 @@ function SharedBotLine({
   mine: boolean;
   /** The dock draws what it waits on: its line says only that it waits (`drawn-once.ts`). */
   dockOwnsQuestions?: boolean;
-  /** Under its answer, once it is finished: the tools every transcript draws (message-tools.tsx). */
+  /** Its answer's tools, once it is finished, on the reply bubble's line (message-tools.tsx). */
   tools?: ReactNode;
   /** Its run as it streams, while it is followed live (useSharedTurnStreams). */
   live?: RunReply;
@@ -1496,6 +1491,13 @@ function SharedBotLine({
       : message.status === "running" || message.status === "waiting"
         ? "Stop"
         : null;
+  // Its words are drawn (`SharedReply`, below): the reply's bubble, whose line takes its tools.
+  const worded =
+    message.status !== "queued" &&
+    !(running && !text && steps.length === 0) &&
+    message.status !== "waiting" &&
+    message.status !== "failed" &&
+    Boolean(text);
   return (
     <MessageRow align="start" data-speaker={agentId}>
       <div className="shrink-0 pt-0.5">
@@ -1556,6 +1558,7 @@ function SharedBotLine({
                 stoppedBy={message.status === "stopped" ? stoppedBy : undefined}
                 text={text}
                 files={message.files}
+                tools={worded ? tools : undefined}
               />
             )}
             {message.private ? (
@@ -1566,7 +1569,7 @@ function SharedBotLine({
             ) : null}
           </>
         )}
-        {tools}
+        {worded ? null : tools}
       </MessageContent>
     </MessageRow>
   );
@@ -1706,22 +1709,24 @@ function PrivateBotLine({
   );
 }
 
-/** A shared line's words, and who stopped it, once it was stopped. */
+/** A shared line's words, its tools on their line (`ReplyBubble`), and who stopped it, once it was. */
 function SharedReply({
   text,
   files,
   running,
   stoppedBy,
+  tools,
 }: {
   text: string;
   files: GroupMessage["files"];
   running: boolean;
   stoppedBy?: string;
+  tools?: ReactNode;
 }) {
   return (
     <>
       {text ? (
-        <ReplyBubble aria-busy={running}>
+        <ReplyBubble aria-busy={running} tools={tools}>
           <BotMarkdown
             components={markdownComponents}
             files={files}
@@ -1776,7 +1781,10 @@ function GroupLine({
   name: string;
   answeredBy?: string;
   mine: boolean;
-  /** Under the line: the tools every transcript draws (message-tools.tsx), where it has them. */
+  /**
+   * The tools every transcript draws (message-tools.tsx), where it has them: a Bot's on its reply
+   * bubble's line (`ReplyBubble`), the person's own under their bubble.
+   */
   tools?: ReactNode;
   /** In the new design, whom the words can mention: each mention drawn as the design's chip. */
   mentionable: readonly Mentionable[];
@@ -1836,6 +1844,17 @@ function GroupLine({
       steps={steps}
     />
   ) : null;
+  // Its words are drawn (below): the reply's bubble, whose line takes its tools (`ReplyBubble`).
+  const worded =
+    !(
+      (message.status === "running" || message.status === "queued") &&
+      !message.text &&
+      !lineSteps
+    ) &&
+    message.status !== "waiting" &&
+    !message.consent &&
+    message.status !== "failed" &&
+    Boolean(message.text || !lineSteps);
   return (
     <MessageRow align="start" data-speaker={message.agentId}>
       <div className="shrink-0 pt-0.5">
@@ -1906,10 +1925,11 @@ function GroupLine({
           </p>
         ) : (
           <>
-            {message.text || !lineSteps ? (
+            {worded ? (
               <ReplyBubble
                 aria-busy={message.status === "running"}
                 bare={!message.text.trim()}
+                tools={tools}
               >
                 <BotMarkdown
                   components={markdownComponents}
@@ -1938,7 +1958,7 @@ function GroupLine({
             )}
           </>
         )}
-        {tools}
+        {worded ? null : tools}
       </MessageContent>
     </MessageRow>
   );

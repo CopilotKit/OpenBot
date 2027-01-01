@@ -19,7 +19,8 @@ import { test } from "./renderer-crash";
  * - Every reply's tools, the newest's too, are hidden until wanted: they come out under the pointer
  *   on a laptop and after a tap on a touch screen, without moving a word: Copy reply, Quote reply,
  *   More reply options, on the bubble's line: beside it on a laptop, 27 by 29 with a 15px glyph;
- *   over its top edge at a phone's width, 44px, the glyph 17px to a finger. A tap on the
+ *   over its top edge at a phone's width (under its foot near the transcript's top), 44px, the
+ *   glyph 17px to a finger. A tap on the
  *   person's own message shows its Copy and hides the reply's.
  * - Quote reply puts the reply's first line in the box as a quote.
  * - Read further up while a reply lands, and the jump over the message box is named "New update";
@@ -320,18 +321,28 @@ describe.skipIf(!asked)("the new design's message tools", () => {
               const row = reply
                 .querySelector("[data-reply-actions]")
                 ?.getBoundingClientRect();
+              // Under its foot instead where its top is too near the transcript's top (`placeTools`).
+              const below =
+                reply.matches("[data-tools-below]") ||
+                reply.querySelector("[data-tools-below]") !== null;
               return bubble && row
                 ? {
                     beside: row.left >= bubble.right - 0.5,
                     level: row.top >= bubble.top && row.top < bubble.bottom,
-                    over: row.bottom <= bubble.top + 3,
+                    over: !below && row.bottom <= bubble.top + 3,
+                    under: below && row.top >= bubble.bottom - 3,
                   }
                 : null;
             });
             expect(line).toEqual(
               touch
-                ? { beside: false, level: false, over: true }
-                : { beside: true, level: true, over: false },
+                ? {
+                    beside: false,
+                    level: false,
+                    over: !line?.under,
+                    under: !line?.over,
+                  }
+                : { beside: true, level: true, over: false, under: false },
             );
             await shoot(page, `message-tools-hover-${at}`);
 

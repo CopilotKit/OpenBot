@@ -8,6 +8,7 @@ import {
   redirect,
 } from "@tanstack/react-router";
 import type { ReactNode } from "react";
+import { useRedesign } from "@/lib/deployment/queries";
 import { markRedesign, RedesignRoot } from "@/lib/deployment/redesign-root";
 import { LastConversationProvider } from "@/lib/sections";
 import { redesignOffered } from "@/routes/_authed/_app/-redesign-old-address";
@@ -592,10 +593,16 @@ function AuthedApp() {
   );
 }
 
-/** Bots are drawn the way the active skin asks for, on every authed page and in every dialog over one. */
+/**
+ * Bots are drawn the way the active skin asks for, on every authed page and in every dialog over one.
+ * In the new design a Bot is its one orb, in the finish it saved, in every skin: a skin is a variant
+ * of the new design's frame, and a Bot drawn as a face in one place and an orb in the next is two
+ * Bots to the person.
+ */
 function SkinBotLook({ children }: { children: ReactNode }) {
+  const skinLook = skinBotLook(useSkinId());
   return (
-    <BotLookProvider value={skinBotLook(useSkinId())}>
+    <BotLookProvider value={useRedesign() ? "orb" : skinLook}>
       {children}
     </BotLookProvider>
   );

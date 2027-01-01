@@ -125,16 +125,19 @@ async function open(
  */
 const menuFit = (page: Page) =>
   page.evaluate(() => {
+    // The open menu, or on a phone the sheet its choices come up in.
     const menu = document.querySelector<HTMLElement>(
-      '[data-slot="dropdown-menu-content"]',
+      '[data-slot="dropdown-menu-content"], .phone-sheet',
     );
     // How many lines the words take: each text run gives a rect per line. Rects whose middles sit
     // within 8px are one line (a smaller count beside a label still shares it); icons are no words.
-    const lines = (element: Element) => {
+    // With `own`, only the element's own words, not those of an element inside it.
+    const lines = (element: Element, own = false) => {
       const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
       const middles: number[] = [];
       for (let node = walker.nextNode(); node; node = walker.nextNode()) {
         if (!node.textContent?.trim()) continue;
+        if (own && node.parentElement !== element) continue;
         const range = document.createRange();
         range.selectNodeContents(node);
         for (const rect of range.getClientRects())
@@ -147,11 +150,16 @@ const menuFit = (page: Page) =>
     };
     const items = [
       ...(menu?.querySelectorAll<HTMLElement>(
-        '[role="menuitemradio"], [role="menuitem"]',
+        '[role="menuitemradio"], [role="menuitem"], [data-select-driver]',
       ) ?? []),
     ];
     return {
       width: menu ? Math.round(menu.getBoundingClientRect().width) : 0,
+      // A sheet sits on the bottom of the window.
+      onBottom: menu
+        ? Math.abs(menu.getBoundingClientRect().bottom - innerHeight) < 1
+        : false,
+      dialog: menu?.getAttribute("role") === "dialog",
       withinWindow: menu
         ? menu.getBoundingClientRect().right <= innerWidth + 0.5 &&
           menu.getBoundingClientRect().left >= -0.5
@@ -161,16 +169,31 @@ const menuFit = (page: Page) =>
         const count = item.querySelector<HTMLElement>(".driver-count");
         const labelBox = label.getBoundingClientRect();
         const countBox = count?.getBoundingClientRect();
-        // The account menu's person is two lines by design, the name over the email: each its own.
-        const parts = [
-          ...item.querySelectorAll<HTMLElement>(
-            '[data-slot="account-row"] .truncate',
-          ),
-        ];
-        const units = parts.length ? parts : [label];
+        // Each piece of text on its own: an item may stack two by design (the account menu's name
+        // over its email, its organization over Switch organization), and each must keep to one line.
+        // Words said only to a screen reader (1px, clipped) are not on screen, so neither wrap nor cut.
+        const seen = (element: Element) =>
+          element.getBoundingClientRect().width > 1;
+        const units: HTMLElement[] = [];
+        const walker = document.createTreeWalker(label, NodeFilter.SHOW_TEXT);
+        for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+          const parent = node.parentElement;
+          if (
+            node.textContent?.trim() &&
+            parent &&
+            seen(parent) &&
+            !units.includes(parent)
+          )
+            units.push(parent);
+        }
+        if (!units.length) units.push(label);
         return {
-          lines: Math.max(...units.map(lines)),
-          cut: units.some((unit) => unit.scrollWidth > unit.clientWidth + 0.5),
+          text: label.textContent?.trim().slice(0, 60),
+          lines: Math.max(...units.map((unit) => lines(unit, true))),
+          // A piece whose words run past its box, or an item's own label (the filter's) cut short.
+          cut: [...(label === item ? [] : [label]), ...units].some(
+            (unit) => unit.scrollWidth > unit.clientWidth + 0.5,
+          ),
           countBeside: countBox
             ? Math.abs(
                 countBox.top +
@@ -206,7 +229,11 @@ describe.skipIf(!asked)(
             const filter = page.locator(`${list} [data-driver-filter]`);
             await filter.hover();
             await filter.click();
-            await page.getByRole("menuitemradio").first().waitFor();
+            // On a phone the choices come up in a sheet from the bottom (the design's), else a menu.
+            await (phone
+              ? page.getByRole("dialog", { name: "Filter subthreads" })
+              : page.getByRole("menuitemradio").first()
+            ).waitFor();
             await style(page);
             // A count is said once known for certain: the choice shown has one, the others may not.
             await expectSettled(() =>
@@ -215,7 +242,8 @@ describe.skipIf(!asked)(
             await expectSettled(async () => {
               const fit = await menuFit(page);
               return {
-                width: fit.width,
+                width: phone ? "sheet" : fit.width,
+                onBottom: phone ? fit.onBottom && fit.dialog : null,
                 withinWindow: fit.withinWindow,
                 choices: fit.items.length,
                 oneLine: fit.items.every((item) => item.lines === 1),
@@ -225,13 +253,56 @@ describe.skipIf(!asked)(
                 ),
               };
             }).toEqual({
-              width: POPOVER,
+              width: phone ? "sheet" : POPOVER,
+              onBottom: phone ? true : null,
               withinWindow: true,
               choices: 3,
               oneLine: true,
               cut: false,
               countOffLine: false,
             });
+            if (phone) {
+              // Every choice is kept, the one shown ticked; choosing one closes the sheet and filters.
+              await expectSettled(() =>
+                page
+                  .locator('[data-select-driver][aria-pressed="true"]')
+                  .getAttribute("data-select-driver"),
+              ).toBe("you");
+              // The choices span the sheet, inside its sides, the tick at each row's end.
+              await expectSettled(() =>
+                page.evaluate(() => {
+                  const sheet = document
+                    .querySelector(".phone-sheet")
+                    ?.getBoundingClientRect();
+                  return [
+                    ...document.querySelectorAll("[data-select-driver]"),
+                  ].every((choice) => {
+                    const row = choice.getBoundingClientRect();
+                    const tick = choice
+                      .querySelector(".driver-tick")
+                      ?.getBoundingClientRect();
+                    return (
+                      !!sheet &&
+                      !!tick &&
+                      row.width >= sheet.width - 2 * 24 &&
+                      row.right - tick.right <= 12
+                    );
+                  });
+                }),
+              ).toBe(true);
+              if (shots) {
+                mkdirSync(shots, { recursive: true });
+                await page.screenshot({
+                  path: join(shots, `fit-filter-${theme}-${width}.png`),
+                });
+              }
+              await page.locator('[data-select-driver="all"]').click();
+              await expectSettled(async () => ({
+                sheet: await page.locator(".phone-sheet").count(),
+                filter: await filter.getAttribute("data-driver-filter"),
+              })).toEqual({ sheet: 0, filter: "all" });
+              return;
+            }
             if (shots) {
               mkdirSync(shots, { recursive: true });
               await page.screenshot({
@@ -302,14 +373,18 @@ describe.skipIf(!asked)(
                 return {
                   withinWindow: fit.withinWindow,
                   items: fit.items.length > 3,
-                  oneLine: fit.items.every((item) => item.lines === 1),
-                  cut: fit.items.some((item) => item.cut),
+                  wrapped: fit.items
+                    .filter((item) => item.lines !== 1)
+                    .map((item) => item.text),
+                  cut: fit.items
+                    .filter((item) => item.cut)
+                    .map((item) => item.text),
                 };
               }).toEqual({
                 withinWindow: true,
                 items: true,
-                oneLine: true,
-                cut: false,
+                wrapped: [],
+                cut: [],
               });
               if (shots) {
                 mkdirSync(shots, { recursive: true });
@@ -321,6 +396,241 @@ describe.skipIf(!asked)(
               await page.close();
             }
           }, 120_000);
+
+        /*
+         * The phone's All Bots list shows the subthreads Home's list shows on a desktop, from the
+         * server's own list of them, under the same filter. Staging builds 261 and 262 showed the
+         * phone's Subthreads empty beside a desktop listing five.
+         */
+        if (phone)
+          test(`the phone's Subthreads list shows desktop's subthreads, ${theme}`, async () => {
+            const keys = (page: Page, list: string) =>
+              page
+                .locator(`${list} [data-chat-key]`)
+                .evaluateAll((rows) =>
+                  rows
+                    .slice(0, 6)
+                    .map((row) => row.getAttribute("data-chat-key")),
+                );
+            const desk = await open(
+              "/?served=1",
+              theme,
+              1440,
+              "#topicList [data-chat-key]",
+            );
+            let desktop: (string | null)[] = [];
+            try {
+              await expectSettled(() => keys(desk, "#topicList")).toHaveLength(
+                6,
+              );
+              desktop = await keys(desk, "#topicList");
+            } finally {
+              await desk.close();
+            }
+            const page = await open(
+              "/?frame=phone&served=1",
+              theme,
+              width,
+              "#open-phone-tab",
+            );
+            try {
+              await page.locator("#open-phone-tab").click();
+              await expectSettled(() => keys(page, "#phoneTopics")).toEqual(
+                desktop,
+              );
+              // Each row names its Bot on a second line under its title, as the design's phone list
+              // of every Bot does, one line each.
+              await style(page);
+              await expectSettled(() =>
+                page
+                  .locator("#phoneTopics [data-chat-key]")
+                  .evaluateAll((rows) =>
+                    rows.slice(0, 6).map((row) => {
+                      const title = row.querySelector(".topic-title");
+                      const bot = row.querySelector<HTMLElement>(".topic-bot");
+                      const titleBox = title?.getBoundingClientRect();
+                      const botBox = bot?.getBoundingClientRect();
+                      return {
+                        bot: bot?.textContent?.split(" · ")[0] ?? null,
+                        under:
+                          !!titleBox &&
+                          !!botBox &&
+                          botBox.top >= titleBox.bottom - 1,
+                        oneLine:
+                          !!bot &&
+                          bot.scrollHeight <=
+                            Math.ceil(botBox?.height ?? 0) + 1,
+                      };
+                    }),
+                  ),
+              ).toEqual(
+                desktop.map((key) => ({
+                  bot: key?.startsWith("bot_juno") ? "Juno" : "Atlas",
+                  under: true,
+                  oneLine: true,
+                })),
+              );
+              if (shots) {
+                mkdirSync(shots, { recursive: true });
+                await page.screenshot({
+                  path: join(shots, `fit-phone-served-${theme}-${width}.png`),
+                });
+              }
+            } finally {
+              await page.close();
+            }
+          }, 120_000);
+
+        // A person with no subthreads, from a server that lists them itself and one from before.
+        for (const served of [true, false])
+          if (phone)
+            test(`the phone's empty Subthreads${served ? ", served" : ""}, ${theme}, ${width}px`, async () => {
+              const page = await open(
+                `/?frame=phone&empty=1${served ? "&served=1" : ""}`,
+                theme,
+                width,
+                "#open-phone-tab",
+              );
+              try {
+                await page.locator("#open-phone-tab").click();
+                await expectSettled(() =>
+                  page.evaluate(() => ({
+                    empty:
+                      document.querySelector(
+                        "#side-panel [data-empty-list]",
+                      ) !== null,
+                    // What the list shows instead, and what the stand-in server left unanswered.
+                    says: document
+                      .querySelector("#side-panel #phoneSubthreads")
+                      ?.textContent?.slice(0, 200),
+                    unanswered: (window as unknown as { unanswered: string[] })
+                      .unanswered,
+                  })),
+                ).toMatchObject({ empty: true });
+                await style(page);
+                // The design's empty list: its words centred a sixth of the way down, New Subthread
+                // under them, and no filter with nothing to filter.
+                const empty = () =>
+                  page.evaluate(() => {
+                    const box = document.querySelector<HTMLElement>(
+                      "#side-panel [data-empty-list]",
+                    );
+                    const body = document.querySelector<HTMLElement>(
+                      "#side-panel .side-panel-body",
+                    );
+                    if (!box || !body) return null;
+                    const shown = box.getBoundingClientRect();
+                    const within = body.getBoundingClientRect();
+                    return {
+                      centred:
+                        getComputedStyle(box).textAlign === "center" &&
+                        Math.abs(
+                          shown.left +
+                            shown.width / 2 -
+                            (within.left + within.width / 2),
+                        ) < 2,
+                      words: box.querySelector("p")?.textContent,
+                      startsOne:
+                        box.querySelector("[data-empty-new-subthread]") !==
+                        null,
+                      filter:
+                        document.querySelector(
+                          "#side-panel [data-driver-filter]",
+                        ) !== null,
+                    };
+                  });
+                await expectSettled(empty).toEqual({
+                  centred: true,
+                  words: "No subthreads yet.",
+                  startsOne: true,
+                  filter: false,
+                });
+                if (shots) {
+                  mkdirSync(shots, { recursive: true });
+                  await page.screenshot({
+                    path: join(
+                      shots,
+                      `fit-phone-empty${served ? "-served" : ""}-${theme}-${width}.png`,
+                    ),
+                  });
+                }
+              } finally {
+                await page.close();
+              }
+            }, 120_000);
+
+        /*
+         * Bots drive every subthread, so You're driving leaves nothing: the same words and the same
+         * way to them on a phone and a computer (listEmptyState), and choosing it lists them.
+         */
+        test(`a filter that leaves nothing shows the way to what it hides, ${theme}, ${width}px`, async () => {
+          const page = phone
+            ? await open(
+                "/?frame=phone&served=1&botsonly=1",
+                theme,
+                width,
+                "#open-phone-tab",
+              )
+            : await open(
+                "/?served=1&botsonly=1",
+                theme,
+                width,
+                "#topicList [data-filter-empty]",
+              );
+          const list = phone ? "#phoneTopics" : "#topicList";
+          try {
+            if (phone) await page.locator("#open-phone-tab").click();
+            const state = () =>
+              page.evaluate((selector) => {
+                const root = document.querySelector(selector);
+                const show = root?.querySelector<HTMLElement>(
+                  "[data-filter-empty] [data-show-driver]",
+                );
+                const box = show?.getBoundingClientRect();
+                return {
+                  filtered:
+                    root
+                      ?.querySelector("[data-filter-empty]")
+                      ?.getAttribute("data-filter-empty") ?? null,
+                  show: show?.getAttribute("data-show-driver") ?? null,
+                  // One line, inside the list.
+                  oneLine: show
+                    ? show.scrollHeight <= show.clientHeight + 1
+                    : null,
+                  within:
+                    !!box &&
+                    !!root &&
+                    box.right <= root.getBoundingClientRect().right + 0.5,
+                  rows: root?.querySelectorAll(
+                    '[data-section="recent"] [data-chat-key]',
+                  ).length,
+                  // The filter stays, to choose again.
+                  filter: root?.querySelector("[data-driver-filter]") != null,
+                };
+              }, list);
+            await expectSettled(state).toMatchObject({
+              filtered: "you",
+              show: "bot",
+              oneLine: true,
+              within: true,
+              rows: 0,
+              filter: true,
+            });
+            await style(page);
+            if (shots) {
+              mkdirSync(shots, { recursive: true });
+              await page.screenshot({
+                path: join(shots, `fit-filter-empty-${theme}-${width}.png`),
+              });
+            }
+            await page.locator(`${list} [data-show-driver]`).click();
+            await expectSettled(
+              async () => (await state()).rows,
+            ).toBeGreaterThan(0);
+          } finally {
+            await page.close();
+          }
+        }, 120_000);
 
         if (phone)
           test(`the phone's Subthreads title, ${theme}, ${width}px`, async () => {

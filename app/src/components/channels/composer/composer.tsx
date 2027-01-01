@@ -58,6 +58,7 @@ import {
   mediaTypeOf,
   shouldClaimPaste,
 } from "@/lib/channels/attachments";
+import { MESSAGE_PROMPT } from "@/lib/channels/message-box-words";
 import { cancelUpload, wasCancelled } from "@/lib/channels/upload-progress";
 import { attachmentLimitsNow } from "@/lib/deployment/attachment-limits-now";
 import type { ComposerAttachmentLimits } from "@/lib/deployment/queries";
@@ -69,6 +70,7 @@ import { stopIfNeedsCard } from "@/lib/plan/queries";
 import { cn } from "@/lib/utils";
 import { onAppleMobile } from "@/lib/web-push/browser";
 import { Button } from "../../ui/button";
+import { PopupBoundary } from "../../ui/popup-boundary";
 import { AttachmentStrip } from "./attachment-strip";
 import {
   attachmentsConfigFor,
@@ -103,6 +105,7 @@ import {
   toDraft,
 } from "./draft";
 import { CONTROLS_ROW, MESSAGE_BOX_FRAME } from "./frame";
+import { type PutBack, recordPutBack, sentUnderOf } from "./kept-first-message";
 import { keepLinesAsTyped } from "./line-breaks";
 import { type ComposerMenuRow, MessageOptions } from "./message-options";
 import { setOutgoingIn } from "./outgoing";
@@ -131,7 +134,7 @@ import {
   wasHandedOn,
   writeSavedDraft,
 } from "./saved-draft";
-import { takeSendOnOpen } from "./send-on-open";
+import { listenForSendAgain, takeSendOnOpen } from "./send-on-open";
 import { type AgentOption, buildTriggers } from "./triggers";
 import { useUnansweredPress } from "./unanswered-press";
 import { useDictation } from "./use-dictation";
@@ -165,6 +168,9 @@ const NO_MENU_ROWS: readonly ComposerMenuRow[] = [];
 
 /** Send was pressed while live dictation listened, it heard nothing, and the box had nothing else. */
 const NOTHING_HEARD = "No words were heard, so nothing was sent. Try again.";
+
+/** What an empty box says in today's design, where a screen asks nothing else of it. */
+const OLD_DESIGN_PLACEHOLDER = "Ask anything";
 
 /**
  * The SDK's upload failure, derived rather than imported for the reason `attachments.ts` records
@@ -529,7 +535,10 @@ export type ComposerProps = {
    * nothing, as before.
    */
   draftKey?: string;
-  /** What the empty box says. "Ask anything" unless a screen asks something else of it. */
+  /**
+   * What the empty box says. Unless a screen asks something else of it, the new design's "Message…"
+   * (shared/message-box-words.ts), and today's design's "Ask anything".
+   */
   placeholder?: string;
   /**
    * What a screen reader calls the box. "Message" unless a screen asks something else of it, and
@@ -715,8 +724,8 @@ export function Composer({
 
 function MessageBox({
   outOfSight = false,
-  placeholder: emptyPlaceholder = "Ask anything",
-  label = "Message",
+  placeholder: askedPlaceholder,
+  label = MESSAGE_PROMPT.label,
   dictates = true,
   spinsWhileSending = false,
   oneLine = false,
@@ -874,6 +883,10 @@ function MessageBox({
   /** Drawn as the new design's box, on its glass: see the branch that draws it, below. */
   const redesign = useRedesign();
   const onGlass = redesign && glass !== undefined;
+  // The design's "Message…" (shared/message-box-words.ts), unless the screen says who it goes to.
+  const emptyPlaceholder =
+    askedPlaceholder ??
+    (redesign ? MESSAGE_PROMPT.placeholder : OLD_DESIGN_PLACEHOLDER);
   /**
    * What live dictation has heard so far, drawn in the new design's dictation line where a recording
    * draws its waveform: the recognizer gives no sound to draw, and the words are what it heard.
@@ -1605,6 +1618,14 @@ function MessageBox({
   /** Where what was typed during a Send that makes a conversation was kept, until that Send is over. */
   const wroteFollowUp = useRef<string | undefined>(undefined);
   const followUpHeld = useRef(0);
+  /**
+   * A failed Send's words and files, put back in the box (`submitDraft`) under the id the message
+   * went under: recorded with the draft they are saved in, so a next page can take them out again if
+   * the server had the message after all (`recordPutBack`, kept-first-message.ts).
+   */
+  const putBackPending = useRef<Omit<PutBack, "whole" | "between"> | null>(
+    null,
+  );
   // biome-ignore lint/correctness/useExhaustiveDependencies: `draftRestored` is the trigger to save once the saved files are back.
   useEffect(() => {
     if (!savedKey) {
@@ -1679,6 +1700,16 @@ function MessageBox({
         : held.length,
       savedAt: Date.now(),
     });
+    // The first save after a failed Send put its words back: the box as the put-back left it.
+    const putBack = putBackPending.current;
+    if (putBack && !isSubmitting) {
+      putBackPending.current = null;
+      recordPutBack(savedKey, {
+        ...putBack,
+        between: " ",
+        whole: segmentsToPlainText(value),
+      });
+    }
     const before = savedHeld.current;
     if (
       holdsFilesUntilSent &&
@@ -2474,6 +2505,25 @@ function MessageBox({
          */
         for (const id of refusedHeldAttachments(error)) removeAttachment(id);
         /*
+         * RECORDED UNDER THE MESSAGE'S ID, WHEN IT GOT ONE (`sentUnderOf`). A page going away sees its
+         * Send fail though the server may have the message; the next page takes these words out of
+         * the box again if the thread has it, and the box is as this left it (`takeBackDelivered`).
+         */
+        const sentAs = sentUnderOf(error);
+        const refused = new Set(refusedHeldAttachments(error));
+        putBackPending.current = sentAs
+          ? {
+              id: sentAs,
+              words: segmentsToPlainText(segments),
+              files: submitted.attachments.flatMap((attachment) => {
+                const rowId = stagedRowId(attachment);
+                return rowId === undefined || refused.has(attachment.id)
+                  ? []
+                  : [rowId];
+              }),
+            }
+          : null;
+        /*
          * THE WORDS COME BACK IN FRONT OF WHATEVER ARRIVED WHILE THE SEND WAS OUT, NOT OVER IT.
          *
          * The editor is never disabled mid-turn, and that is deliberate — it is how a correction
@@ -2605,6 +2655,21 @@ function MessageBox({
     if (staged.length < expected) return;
     void submitDraft(value);
   }, [staged, value, stagedForSend, submitDraft]);
+  /*
+   * TRY AGAIN ON A MESSAGE THAT WASN'T SENT presses this box's Send (`sendBoxAgain`): its words are
+   * back in the box, and they go from here once, as a Send pressed by hand would send them.
+   */
+  const sendAgainRef = useRef<() => boolean>(() => false);
+  sendAgainRef.current = () => {
+    if (disabled || (isSegmentsEmpty(value) && staged.length === 0))
+      return false;
+    void submitDraft(value);
+    return true;
+  };
+  useEffect(() => {
+    if (channelId === undefined) return;
+    return listenForSendAgain(channelId, () => sendAgainRef.current());
+  }, [channelId]);
 
   /**
    * SEND WHILE LIVE DICTATION LISTENS STOPS IT AND SENDS, IN ONE PRESS.
@@ -3146,13 +3211,25 @@ function MessageBox({
   );
 
   /*
+   * EVERY POPUP THE BOX OPENS STAYS ACROSS THE BOX: the model picker, the approvals, the + menu, the
+   * Bot picker and Home's Send to flip and shift to keep inside its sides (ui/popup-boundary.tsx), as
+   * they keep inside the window. Placed against the window alone, the model picker hung past the
+   * box's right side on a laptop.
+   */
+  const within = (drawn: ReactNode) => (
+    <PopupBoundary holder={containerRef} select='[data-slot="composer"]'>
+      {drawn}
+    </PopupBoundary>
+  );
+
+  /*
    * THE NEW DESIGN'S BOX, on its glass (components/message-box): under the `redesign` switch, where a
    * screen names its place. One row (+, the words, then the model, the microphone and Send) until
    * the words wrap; the words across a row of their own at Home and on a phone. A question sits on
    * the same glass, above the box. Today's box, below, is untouched.
    */
   if (onGlass && glass) {
-    return (
+    return within(
       // The same `containerRef` and drop zone as today's box: see the compact branch below.
       <div
         className={cn("flex flex-col", !compact && "w-xl", className)}
@@ -3273,12 +3350,12 @@ function MessageBox({
           </form>
         </MessageBoxStack>
         <TrialNote />
-      </div>
+      </div>,
     );
   }
 
   if (compact) {
-    return (
+    return within(
       /*
        * THE WRAPPER EXISTS TO HOLD `containerRef`, AND HOLDING IT IS NOT OPTIONAL. The ref is the
        * boundary our own `document` paste listener asks about — it claims a paste only when the
@@ -3404,11 +3481,11 @@ function MessageBox({
         </form>
         {/* Under the box once most of the free trial is used: components/plan/trial-note.tsx. */}
         <TrialNote />
-      </div>
+      </div>,
     );
   }
 
-  return (
+  return within(
     // The same `containerRef`, on the wrapper this branch already had: the paste listener is scoped
     // to whatever holds the ref, so a branch without it can be pasted into and nothing happens.
     <div
@@ -3523,7 +3600,7 @@ function MessageBox({
       >
         <LiveDictationNotice dictation={dictation} />
       </div>
-    </div>
+    </div>,
   );
 }
 

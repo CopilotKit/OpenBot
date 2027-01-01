@@ -282,21 +282,11 @@ function answer(
       },
     };
   }
-  const joinToken = path.match(/\/conversations\/([^/]+)\/join-tokens$/);
-  if (joinToken) {
-    const threadId = threadOfConversation(joinToken[1] ?? "");
+  const runStatus = path.match(/\/conversations\/([^/]+)\/run-status$/);
+  if (runStatus && method === "GET") {
+    const threadId = threadOfConversation(runStatus[1] ?? "");
     return {
-      status: 201,
-      json: {
-        joinToken: "join-token",
-        expiresAt: new Date(Date.now() + 30_000).toISOString(),
-        threadId,
-        runId: threadId === WORK_THREAD ? "work-run" : null,
-        realtime: {
-          clientUrl: `ws://127.0.0.1:${port}/client`,
-          topic: `thread:${threadId}`,
-        },
-      },
+      json: { runId: threadId === WORK_THREAD ? "work-run" : null },
     };
   }
   const bot = path.match(/\/bots\/([^/]+)$/);

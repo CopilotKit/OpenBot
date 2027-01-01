@@ -833,6 +833,21 @@
       "responsibilityId",
       "updatedAt"
     ],
+    "routine_conversations": [
+      "channelId",
+      "createdAt",
+      "key",
+      "organizationId",
+      "routineId"
+    ],
+    "routine_threads": [
+      "agentId",
+      "channelId",
+      "createdAt",
+      "organizationId",
+      "ownerUserId",
+      "routineId"
+    ],
     "sandboxed_components": [
       "authoredBy",
       "createdAt",

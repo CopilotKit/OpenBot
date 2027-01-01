@@ -17,7 +17,7 @@ import { Fragment, type ReactNode, useState } from "react";
 import { BotOrb } from "@/components/agents/bot-orb";
 import { ShareItem } from "@/components/approvals/action-details";
 import {
-  ApprovalPictures,
+  WithApprovalPictures,
   withoutPictureNames,
 } from "@/components/approvals/approval-pictures";
 import { ShareDetails, shareOf } from "@/components/approvals/share-details";
@@ -177,13 +177,11 @@ export function ApprovalDetails({
   request: WaitingRequest;
   className?: string;
 }) {
-  const words = <ApprovalWords action={request.action} className={className} />;
-  if (!request.action.pictures?.length) return words;
+  // Its screenshots first, as the card and the decision dock draw them (approval-pictures.tsx).
   return (
-    <div className="space-y-2">
-      <ApprovalPictures request={request} />
-      {words}
-    </div>
+    <WithApprovalPictures request={request}>
+      <ApprovalWords action={request.action} className={className} />
+    </WithApprovalPictures>
   );
 }
 

@@ -230,6 +230,16 @@ describe("the Tasks tab lists what the web app's Tasks tab lists", () => {
     // The badge says the server's count of the whole list, past the page the phone read.
     expect(needsYouCount(list)).toBe(page.counts.needsYou);
     expect(needsYouCount({ ...list, counts: undefined })).toBe(4);
+    /*
+     * What the person put off for Later waits and counts for nothing, as on the web's For review.
+     * Red before: the tab counted it as one more thing waiting.
+     */
+    expect(
+      needsYouCount({
+        ...list,
+        counts: { ...page.counts, needsYou: 5, later: 2 },
+      }),
+    ).toBe(3);
   });
 
   test("Proactivity 2 is read through the generated client, and an OpenBot from before each part is not an error", async () => {
@@ -482,6 +492,19 @@ describe("a Bot's Proactivity at a phone's size", () => {
     // Event wake-ups are asked of a server only where it offers them; looks are left off where it has none.
     expect(screen).toContain("deployment.data?.eventWakeUps === true");
     expect(screen).toContain("if (looks.data === null");
+  });
+
+  /*
+   * Found on staging, 1 Jan 2027: what the checks across Bots held back of a Bot's showed with no
+   * reason and no Raise anyway. A held row says why and offers Raise anyway, as the web app's tab does,
+   * through the spec's own operation, and opens what it raised.
+   */
+  test("a held row says why and offers Raise anyway, which raises it through the API and opens it", () => {
+    const screen = source("app", "bot-proactivity.tsx");
+    expect(screen).toContain("raiseHeldBackItem(ORGANIZATION_ID, ME, itemId)");
+    expect(screen).toContain('"Raise anyway"');
+    expect(screen).toContain("closedItem.why");
+    expect(screen).toContain("params: { itemId: raised.itemId }");
   });
 
   /** One spec file's named example, as the server answers it. */

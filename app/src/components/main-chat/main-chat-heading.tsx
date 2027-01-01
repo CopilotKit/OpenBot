@@ -4,7 +4,7 @@ import { BotOrb } from "@/components/agents/bot-orb";
 import {
   BOT_SETTINGS_PANEL,
   openBotSettings,
-} from "@/components/bot-settings/bot-settings-panel";
+} from "@/components/bot-settings/open-bot-settings";
 import {
   IconArrowLeft,
   IconArrowRight,
@@ -129,8 +129,13 @@ export function MainChatHeading({
   );
 }
 
-/** `#backMain`: the quiet 32px button, its Bot's 18px orb and name; an arrow alone where it's narrow. */
-export const BACK = `inline-flex h-8 min-w-8 max-w-[38%] flex-[0_1_auto] items-center gap-1.5 rounded-md ps-1.5 pe-2 text-foreground hover:bg-muted @max-[735px]/conversation-header:gap-0 phone:min-h-11 phone:min-w-11 phone:justify-center phone:gap-0 phone:p-0 ${BACK_TYPE}`;
+/**
+ * `#backMain`: the quiet 32px button, its Bot's 18px orb and name; an arrow alone where it's narrow.
+ * It keeps its whole width up to the design's 38% of the heading, and the title beside it gives way
+ * first: shrinking both by their widths cut a short Bot name ("General As…") while the title still
+ * had room to give, where a breadcrumb keeps the way back legible and cuts the page's own title.
+ */
+export const BACK = `inline-flex h-8 min-w-8 max-w-[38%] flex-none items-center gap-1.5 rounded-md ps-1.5 pe-2 text-foreground hover:bg-muted @max-[735px]/conversation-header:gap-0 phone:min-h-11 phone:min-w-11 phone:justify-center phone:gap-0 phone:p-0 ${BACK_TYPE}`;
 
 /** What Back to {Bot} shows: the Bot's orb and name, or an arrow where there's no room for them. */
 export function BackFace({

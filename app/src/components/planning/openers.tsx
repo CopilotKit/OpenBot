@@ -1,12 +1,27 @@
 import { useMemo } from "react";
+import { lazyPanelView } from "@/components/redesign-shell/side-panel/lazy-view";
 import { useSidePanel } from "@/components/redesign-shell/side-panel/side-panel";
-import { type PlanTab, setPlanTab } from "@/lib/planning/plan-tab";
-import { AllRoutinesView } from "./all-routines-view";
-import { PlanHeadActions } from "./plan-head";
-import { PlanPanel } from "./plan-panel";
-import { ProactivityView } from "./proactivity-view";
-import { RecordDetail } from "./record-detail";
 import type { NewRoutineRequest } from "@/components/routines/new-routine-here";
+import { type PlanTab, setPlanTab } from "@/lib/planning/plan-tab";
+
+// Each view loads when the panel may be opened, not with everything that can open it (lazy-view.ts).
+const AllRoutinesView = lazyPanelView(
+  () => import("./all-routines-view"),
+  "AllRoutinesView",
+);
+const PlanHeadActions = lazyPanelView(
+  () => import("./plan-head"),
+  "PlanHeadActions",
+);
+const PlanPanel = lazyPanelView(() => import("./plan-panel"), "PlanPanel");
+const ProactivityView = lazyPanelView(
+  () => import("./proactivity-view"),
+  "ProactivityView",
+);
+const RecordDetail = lazyPanelView(
+  () => import("./record-detail"),
+  "RecordDetail",
+);
 
 /*
  * THE PLAN PANEL'S OPENERS, for whatever opens it: the conversation's heading (its Tasks, Routines and

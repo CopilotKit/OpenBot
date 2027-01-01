@@ -18,6 +18,7 @@ import {
   type OlderMessages,
   skillLabels,
 } from "@/components/channels/chat-transcript";
+import { BotMentionable } from "@/components/shared-chat/mention-text";
 import {
   type AgentOption,
   type CommandOption,
@@ -121,6 +122,8 @@ export function ConversationView({
   refusals,
   stoppedNotice,
   carryOn,
+  onSendUnsent,
+  stoppedWay,
   onStopResume,
   continueStopped,
   stoppedDismissed,
@@ -209,7 +212,7 @@ export function ConversationView({
   answerPrompt?: ComposerProps["answerPrompt"];
   /**
    * What the empty box says, and what a screen reader calls it, when the next message is not a new
-   * request: an answer to a Bot's question. Absent, the composer's own "Ask anything".
+   * request: an answer to a Bot's question. Absent, the composer's own ("Message…" in the new design).
    */
   composerPrompt?: { placeholder: string; label: string };
   /**
@@ -266,6 +269,10 @@ export function ConversationView({
    * parked, drawn as queued, and sent once that turn is over.
    */
   carryOn?: string;
+  /** Try again beside `stopped`, for a message that never reached the server (the transcript's). */
+  onSendUnsent?: () => void;
+  /** The way on beside `stopped`, for a message refused for good (the transcript's `stoppedWay`). */
+  stoppedWay?: ReactNode;
   /**
    * Stops a turn that goes on by itself at a usage limit's reset, before it does (the transcript's
    * `onStopResume`), given when it would have.
@@ -1120,53 +1127,63 @@ export function ConversationView({
          * conversation to change nothing.
          */}
         <SendAsPersonContext.Provider value={sendAsPerson}>
-          <ChatTranscript
-            {...(hiddenMessages ? { hiddenMessages } : {})}
-            {...(divider ? { divider } : {})}
-            {...(onFollowing ? { onFollowing } : {})}
-            {...(transcriptLabel ? { label: transcriptLabel } : {})}
-            threadId={threadId}
-            {...(channelId ? { conversationId: channelId } : {})}
-            busy={busy}
-            commandLabels={skillLabels(commands ?? [])}
-            {...(firstView
-              ? { intro: firstView }
-              : orbs && intro
-                ? { intro }
+          <BotMentionable>
+            <ChatTranscript
+              {...(hiddenMessages ? { hiddenMessages } : {})}
+              {...(divider ? { divider } : {})}
+              {...(onFollowing ? { onFollowing } : {})}
+              {...(transcriptLabel ? { label: transcriptLabel } : {})}
+              threadId={threadId}
+              {...(channelId ? { conversationId: channelId } : {})}
+              busy={busy}
+              commandLabels={skillLabels(commands ?? [])}
+              {...(firstView
+                ? { intro: firstView }
+                : orbs && intro
+                  ? { intro }
+                  : {})}
+              messages={messages}
+              onRemoveQueued={removeQueued}
+              onSendQueuedNow={disabled ? undefined : sendQueuedNow}
+              queued={queued}
+              restoring={restoring}
+              unreadOnOpen={unreadOnOpen}
+              readThroughOnOpen={readThroughOnOpen}
+              onReadThrough={onReadThrough}
+              readOnly={readOnly}
+              kept={kept}
+              {...(carriedCalls ? { carriedCalls } : {})}
+              older={older}
+              {...(newer ? { newer } : {})}
+              {...(stopped ? { stopped } : {})}
+              {...(refusals ? { refusals } : {})}
+              {...((stopped || refusals) && stoppedNotice
+                ? { stoppedNotice }
                 : {})}
-            messages={messages}
-            onRemoveQueued={removeQueued}
-            onSendQueuedNow={disabled ? undefined : sendQueuedNow}
-            queued={queued}
-            restoring={restoring}
-            unreadOnOpen={unreadOnOpen}
-            readThroughOnOpen={readThroughOnOpen}
-            onReadThrough={onReadThrough}
-            readOnly={readOnly}
-            kept={kept}
-            {...(carriedCalls ? { carriedCalls } : {})}
-            older={older}
-            {...(newer ? { newer } : {})}
-            {...(stopped ? { stopped } : {})}
-            {...(refusals ? { refusals } : {})}
-            {...((stopped || refusals) && stoppedNotice
-              ? { stoppedNotice }
-              : {})}
-            {...(stopped && pressCarryOn && !disabled
-              ? { onCarryOn: pressCarryOn }
-              : {})}
-            {...(pressContinueStopped && !disabled && !readOnly
-              ? { onContinueStopped: pressContinueStopped }
-              : {})}
-            {...(disabled ? {} : { onMakeArtifact: pressMakeArtifact })}
-            {...(stopped && stoppedDismissed ? { stoppedDismissed } : {})}
-            {...(stopped && onDismissStopped ? { onDismissStopped } : {})}
-            {...(stopped && onStopResume && !readOnly ? { onStopResume } : {})}
-            working={working}
-            reconnecting={reconnecting}
-            {...(modelFallbacks ? { modelFallbacks } : {})}
-            {...(partsNotLoaded ? { partsNotLoaded } : {})}
-          />
+              {...(stopped && pressCarryOn && !disabled
+                ? { onCarryOn: pressCarryOn }
+                : {})}
+              {...(stopped && onSendUnsent && !disabled && !readOnly
+                ? { onSendUnsent }
+                : {})}
+              {...(stopped && stoppedWay && !disabled && !readOnly
+                ? { stoppedWay }
+                : {})}
+              {...(pressContinueStopped && !disabled && !readOnly
+                ? { onContinueStopped: pressContinueStopped }
+                : {})}
+              {...(disabled ? {} : { onMakeArtifact: pressMakeArtifact })}
+              {...(stopped && stoppedDismissed ? { stoppedDismissed } : {})}
+              {...(stopped && onDismissStopped ? { onDismissStopped } : {})}
+              {...(stopped && onStopResume && !readOnly
+                ? { onStopResume }
+                : {})}
+              working={working}
+              reconnecting={reconnecting}
+              {...(modelFallbacks ? { modelFallbacks } : {})}
+              {...(partsNotLoaded ? { partsNotLoaded } : {})}
+            />
+          </BotMentionable>
         </SendAsPersonContext.Provider>
       </div>
       {/* The composer's column, shared with a group conversation; see `ComposerColumn`. */}
@@ -1302,6 +1319,35 @@ export function ConversationView({
         )}
       </ComposerColumn>
     </div>
+  );
+}
+
+/**
+ * A PRESS THAT SPEAKS FOR THE PERSON (a button a Bot drew) WHILE THE BOT STILL HAS THE TURN WAITS AS
+ * QUEUED, exactly as a message typed then does: drawn as Queued, with Send now and Remove, and sent
+ * once the turn is over. Claude Code queues what is sent while it works ("Queue messages while Claude
+ * works", code.claude.com/docs/en/interactive-mode), and ChatGPT's Work and Codex queue while a run
+ * goes. It used to go in the box with "Your message wasn't sent", which was false: nothing failed.
+ * Pressed again while the same words wait, it changes nothing. `key` is the conversation's queue
+ * (`conversationQueueKey`), kept where a reload finds it, as a typed message's is.
+ */
+export function queueBehindTurn(key: string, text: string): void {
+  if (queuedIn(key).some((message) => message.text === text)) return;
+  applyToQueue(
+    key,
+    {
+      type: "submit",
+      id: newId(),
+      draft: {
+        agentId: null,
+        attachments: [],
+        commandIds: [],
+        isEmpty: false,
+        text,
+      },
+      busy: true,
+    },
+    true,
   );
 }
 

@@ -87,7 +87,7 @@ type Scene = {
   runs: { runId: string; last: unknown }[];
   current: Run | null;
   listeners: Set<Send>;
-  /** The run going on the server, as a join token names it. */
+  /** The run going on the server, as a join token and the conversation's run status name it. */
   going: string | null;
   /** The gateway is stalled: it keeps the run's events and sends none, replay included. */
   stalled: boolean;
@@ -268,7 +268,7 @@ const json = (body: unknown, status = 200) =>
     headers: { "cache-control": "private, no-store" },
   });
 
-/** The last run as a join token says it (`lastRun`). */
+/** The last run as the conversation's run status says it (`lastRun`). */
 const lastRun = () => {
   const run = scene.current;
   if (!run) return null;
@@ -367,16 +367,11 @@ async function answer(request: Request): Promise<Response | undefined> {
       202,
     );
   }
-  if (path === `${ORGANIZATION}/conversations/${CONVERSATION}/join-tokens`)
-    return json(
-      {
-        ...credentials(),
-        expiresAt: new Date(Date.now() + 30_000).toISOString(),
-        runId: scene.going,
-        lastRun: lastRun(),
-      },
-      201,
-    );
+  if (
+    request.method === "GET" &&
+    path === `${ORGANIZATION}/conversations/${CONVERSATION}/run-status`
+  )
+    return json({ runId: scene.going, lastRun: lastRun() });
   const ran = path.match(
     new RegExp(`^${ORGANIZATION}/conversations/${CONVERSATION}/runs/([^/]+)$`),
   );

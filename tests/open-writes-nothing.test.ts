@@ -341,6 +341,27 @@ const EXPECTED: Expected[] = [
     CONNECT_PRESSED,
   ],
   [
+    "app/src/components/inbox/finding-source.tsx",
+    "useMarkOpened",
+    "useEffect",
+    "mark.mutate",
+    `${READ_MARK}: the first time a finding's page shows it (markCheckInItemOpened keeps the first opening)`,
+  ],
+  [
+    "app/src/routes/_authed/_app/bots.$agentId.index.tsx",
+    "OpenBotSettings",
+    "useEffect",
+    "open.mutate",
+    "an address of a Bot's settings lands in that Bot's main chat with the page beside it, as the rail does: the one chat the server keeps per person and Bot (openMainConversation finds it, and makes it only the first time)",
+  ],
+  [
+    "app/src/routes/_authed/_app/new-subthread.tsx",
+    "NewSubthread",
+    "render",
+    "openMainConversation",
+    `${PRESSED}: the first message they sent from New Subthread goes, and finds the Bot's main chat it starts under (ConversationView's send)`,
+  ],
+  [
     "app/src/routes/_authed/onboarding.tsx",
     "OnboardingSteps",
     "useEffect",

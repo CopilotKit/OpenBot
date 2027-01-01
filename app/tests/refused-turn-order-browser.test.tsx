@@ -296,7 +296,7 @@ const json = (body: unknown, status = 200, type = "application/json") =>
     headers: { "content-type": type, "cache-control": "private, no-store" },
   });
 
-/** A fresh join token, as the runtime hands one out on every run, connect and join-token ask. */
+/** A fresh join token, as the runtime hands one out on every run and connect. */
 function credentials() {
   minted += 1;
   const joinToken = `join-token-${minted}`;
@@ -520,14 +520,11 @@ async function answer(request: Request): Promise<Response | undefined> {
       refusedTurns: [...refused].reverse().map(served),
       nextCursor: null,
     });
-  if (path === `${ORGANIZATION}/conversations/${CONVERSATION}/join-tokens`)
-    return json(
-      {
-        ...credentials(),
-        expiresAt: new Date(Date.now() + 30_000).toISOString(),
-      },
-      201,
-    );
+  if (
+    request.method === "GET" &&
+    path === `${ORGANIZATION}/conversations/${CONVERSATION}/run-status`
+  )
+    return json({ runId: current && !current.over ? current.id : null });
   const ran = path.match(
     new RegExp(`^${ORGANIZATION}/conversations/${CONVERSATION}/runs/([^/]+)$`),
   );

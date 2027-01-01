@@ -96,6 +96,7 @@ async function open(
   engine: string,
   theme: (typeof THEMES)[number],
   window: { width: number; height: number },
+  scene: "answered" | "failed" | "helper" = "answered",
 ): Promise<Page> {
   const browser = browsers.get(engine);
   if (!browser) throw new Error(`no ${engine}`);
@@ -122,12 +123,21 @@ async function open(
       body: `<!doctype html><html lang="en" class="${theme}" style="color-scheme: ${theme}" data-redesign=""><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"></head><body><div id="root"></div><script type="module" src="/screens.js"></script></body></html>`,
     });
   });
-  await page.goto(`${ORIGIN}/`);
+  await page.goto(`${ORIGIN}/${scene === "answered" ? "" : `?scene=${scene}`}`);
+  if (scene === "helper") {
+    await page.getByText("Doors open at 7:30 pm").waitFor();
+    await style(page);
+    await page.evaluate(() => document.fonts.ready);
+    await still(page);
+    return page;
+  }
   await page.getByRole("group", { name: "Sent by Ledger" }).waitFor();
   await page
     .getByRole("link", { name: "Found by a proactive check" })
     .waitFor();
-  await page.getByText("Nothing else in the document").waitFor();
+  if (scene === "failed")
+    await page.getByRole("button", { name: "Try again" }).waitFor();
+  else await page.getByText("Nothing else in the document").waitFor();
   await style(page);
   await page.evaluate(() => document.fonts.ready);
   await still(page);
@@ -222,3 +232,121 @@ describe.skipIf(!asked)("a worked finding's subthread", () => {
           }
         }, 90_000);
 });
+
+/*
+ * FOUND ON STAGING (1.5, candidate 290, 2 Jan 2027): a helper's thread opened with "sent by General
+ * Assistant to OpenBot" under "General Assistant is driving". "OpenBot" was the agent General Assistant
+ * runs the work on, named as if another Bot had been sent it. The request is sent by the Bot that
+ * handed the work out and does it, in its finish, leading back to the conversation that asked, and
+ * names nobody else (lib/tasks/opened-by.ts).
+ */
+describe.skipIf(!asked)("a helper's thread", () => {
+  for (const engine of engines)
+    for (const theme of THEMES)
+      for (const window of WINDOWS)
+        test(`opens with the request sent by the Bot that handed it out and does it, never its agent, in ${engine}, ${theme}, ${window.width}px`, async () => {
+          const page = await open(engine, theme, window, "helper");
+          try {
+            await shoot(
+              page,
+              `helper-thread-${engine}-${theme}-${window.width}`,
+            );
+            const group = page.getByRole("group", {
+              name: "Sent by General Assistant",
+            });
+            await group.waitFor();
+            const drawn = await page.evaluate(() => {
+              const box = (element: Element | null) =>
+                element?.getBoundingClientRect() ?? new DOMRect();
+              const all = document.querySelectorAll(
+                '[data-slot="sent-by-bot"]',
+              );
+              const sent = all[0] ?? null;
+              const by = sent?.querySelector('[data-slot="sent-by"]') ?? null;
+              const back = by?.querySelector("a") ?? null;
+              return {
+                requests: all.length,
+                line: by?.textContent?.trim(),
+                href: back?.getAttribute("href"),
+                finish: sent?.getAttribute("data-finish"),
+                agentNamed: document.querySelector('[data-slot="task-agent"]'),
+                inside: box(by).left >= 0 && box(by).right <= innerWidth,
+                oneLine: box(by).height <= 20,
+              };
+            });
+            expect(drawn.requests).toBe(1);
+            expect(drawn.line).toBe("sent by General Assistant");
+            expect(drawn.href).toBe("/channel/main_general");
+            expect(drawn.finish).toBe("sky");
+            expect(drawn.agentNamed).toBeNull();
+            expect(drawn.inside).toBe(true);
+            expect(drawn.oneLine).toBe(true);
+          } finally {
+            await page.close();
+          }
+        }, 90_000);
+});
+
+/*
+ * FOUND ON STAGING (1.5, E2E 277): a finding's subthread whose turn never named the finding opened as
+ * an empty new subthread with the Bot's starter. Headed by the finding from its task's link, and a turn
+ * that couldn't finish says so under it with Try again, inside the column at every width.
+ */
+describe.skipIf(!asked)(
+  "a finding's subthread whose turn couldn't finish",
+  () => {
+    for (const engine of engines)
+      for (const theme of THEMES)
+        for (const window of WINDOWS)
+          test(`opens on the finding, then says it couldn't finish with Try again, in ${engine}, ${theme}, ${window.width}px`, async () => {
+            const page = await open(engine, theme, window, "failed");
+            try {
+              await shoot(
+                page,
+                `finding-subthread-failed-${engine}-${theme}-${window.width}`,
+              );
+              const drawn = await page.evaluate(() => {
+                const box = (element: Element | null) =>
+                  element?.getBoundingClientRect() ?? new DOMRect();
+                const words = document.querySelector(
+                  '[data-slot="finding-words"]',
+                );
+                const by = document.querySelector('[data-slot="sent-by"]');
+                const failed = document.querySelector(
+                  '[data-slot="finding-turn-failed"]',
+                );
+                const again = failed?.querySelector("button") ?? null;
+                return {
+                  starter: document.querySelector(
+                    '[data-slot="subthread-first-view"]',
+                  ),
+                  found: Boolean(
+                    document.querySelector(
+                      '[data-slot="finding-context-line"] a',
+                    ),
+                  ),
+                  failedAfterAsk: box(failed).top >= box(by).bottom,
+                  gap: Math.round(box(failed).top - box(by).bottom),
+                  sameColumn:
+                    Math.abs(box(failed).left - box(words).left) <= 1 &&
+                    Math.abs(box(failed).right - box(words).right) <= 1,
+                  inside:
+                    box(failed).left >= 0 &&
+                    box(failed).right <= innerWidth &&
+                    box(again).right <= innerWidth,
+                  again: again?.textContent,
+                };
+              });
+              expect(drawn.starter).toBeNull();
+              expect(drawn.found).toBe(true);
+              expect(drawn.failedAfterAsk).toBe(true);
+              expect(drawn.gap).toBe(24);
+              expect(drawn.sameColumn).toBe(true);
+              expect(drawn.inside).toBe(true);
+              expect(drawn.again).toBe("Try again");
+            } finally {
+              await page.close();
+            }
+          }, 90_000);
+  },
+);

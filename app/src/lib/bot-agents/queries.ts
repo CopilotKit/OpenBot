@@ -10,6 +10,7 @@ import type {
 } from "@/lib/api/generated/model";
 import { organizationId } from "@/lib/api/request";
 import { redesignQueryOptions, useRedesign } from "@/lib/deployment/queries";
+import type { ModelTaking } from "@/lib/models/connections";
 
 /** How a Bot works, and the agents it may use, the first being its default. */
 export type Delegation = BotDelegation;
@@ -70,18 +71,43 @@ export function botDelegationQueryOptions(botId: string) {
 export function useBotTakesModelChoice(
   bot: { id: string; runsOnOpenBotModel: boolean } | undefined,
 ): boolean {
+  return useBotModelTaking(bot) === "pick";
+}
+
+/**
+ * How a conversation with this Bot takes its model, for a message box's model control
+ * (lib/models/model-control.ts `modelControlFor`):
+ *
+ * - `pick`: on OpenBot's model, doing the work itself: the person picks, and the pick is saved.
+ * - `handsOut`: on OpenBot's model, handing work to agents (the new design, where the server turns
+ *   that on for a built-in Bot nobody set, the General Assistant among them): it answers on its own
+ *   default model, and a pick is not used (bot-agents/runners.ts, the server's).
+ * - `own`: connected from outside OpenBot, on a model of its own.
+ * - `pending`: the Bot, or how it works, is still on its way.
+ *
+ * `null` is a Bot not chosen yet, picked when the message is sent (Home, a new conversation with
+ * nobody in To:): it takes the pick, which is saved or not once the Bot is known (`usePickedBotModel`).
+ * A Bot whose answer could not be read takes the pick.
+ */
+export type BotModelTaking = ModelTaking;
+
+export function useBotModelTaking(
+  bot: { id: string; runsOnOpenBotModel: boolean } | null | undefined,
+): BotModelTaking {
   const onOpenBotModel = bot?.runsOnOpenBotModel === true;
   const offered = useTaskThreadsOffered();
   const delegation = useQuery({
     ...botDelegationQueryOptions(bot?.id ?? ""),
     enabled: onOpenBotModel,
   });
-  if (!onOpenBotModel) return false;
-  if (delegation.isError) return true;
-  return (
-    delegation.isSuccess &&
-    workingMode(delegation.data, offered) !== "orchestrate"
-  );
+  if (bot === null) return "pick";
+  if (bot === undefined) return "pending";
+  if (!onOpenBotModel) return "own";
+  if (delegation.isError) return "pick";
+  if (!delegation.isSuccess) return "pending";
+  return workingMode(delegation.data, offered) === "orchestrate"
+    ? "handsOut"
+    : "pick";
 }
 
 /**

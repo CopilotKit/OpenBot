@@ -105,6 +105,15 @@ for (const [index, mentions] of [
   row.unreadMentions = mentions;
 }
 
+// `empty=1`: a person with no subthreads at all, for the empty list.
+if (new URLSearchParams(location.search).has("empty")) conversations.length = 0;
+// `botsonly=1`: Bots drive every subthread, so You're driving leaves nothing.
+if (new URLSearchParams(location.search).has("botsonly"))
+  for (const each of conversations) {
+    each.driver = "bot";
+    each.pinned = false;
+    each.pinRank = null;
+  }
 // `long=1`: a person and an organization with long names, as the account menu meets them.
 const longNames = new URLSearchParams(location.search).has("long");
 
@@ -263,9 +272,8 @@ async function answer(
     return Response.json({
       person: {
         id: "dana",
-        email: longNames
-          ? "openbot-riley.walkthrough@example.com"
-          : "dana@example.com",
+        // As long as the design's 264px account panel shows whole; a longer one ends in an ellipsis.
+        email: longNames ? "riley.walk@example.com" : "dana@example.com",
         name: longNames ? "Riley Walkthrough" : "Dana Fresh",
         needsName: false,
         image: null,
