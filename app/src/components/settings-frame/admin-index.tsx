@@ -1,14 +1,23 @@
-import { Link } from "@tanstack/react-router";
+import { useQuery } from "@tanstack/react-query";
+import { Link, useRouter } from "@tanstack/react-router";
 import { Fragment } from "react";
 import type {
   AdminEntry,
   AdminSection,
 } from "@/components/admin/admin-sections";
-import { IconChevronRight } from "@/components/icons";
+import {
+  IconChevronRight,
+  IconCreditCard,
+  IconListCheck,
+} from "@/components/icons";
 import { PageRows, PageSection } from "@/components/layout/page-parts";
 import { PageSearch } from "@/components/layout/page-search";
+import { routeExists } from "@/components/layout/redesign-page";
 import { Item, ItemContent, ItemMedia, ItemTitle } from "@/components/ui/item";
 import { Separator } from "@/components/ui/separator";
+import { appAccessInboxQueryOptions } from "@/lib/app-access/queries";
+import { botAdminSummaryQueryOptions } from "@/lib/bot-admin/queries";
+import { setupWords, useSectionFacts, useSetup } from "./access";
 import { useKeptFilter } from "./behaviour";
 import { ADMIN_SYNONYMS, matchesSearch } from "./places";
 
@@ -40,10 +49,69 @@ const GROUPS: readonly { title: string | null; keys: readonly string[] }[] = [
   { title: "Access", keys: ["permissions", "boundaries", "what-if"] },
   {
     title: "Controls",
-    keys: ["computers", "setup", "usage", "learning", "support-access"],
+    keys: ["computers", "setup", "learning", "support-access"],
   },
-  { title: "Organization", keys: ["credentials", "people", "teams"] },
+  {
+    title: "Organization",
+    keys: ["credentials", "people", "teams", "billing", "usage"],
+  },
 ];
+
+/**
+ * The rows Admin settings has in the new design beyond Admin's own pages: Setup (an admin's
+ * checklist, today's Settings → Setup) and Billing (the organization's plan, once its page is in
+ * this app). Each only where its page would open.
+ */
+function useExtraEntries(): AdminEntry[] {
+  const router = useRouter();
+  const facts = useSectionFacts();
+  const setup = useSetup();
+  return [
+    ...(setup.mayOpen
+      ? [
+          {
+            title: "Setup",
+            description: "What this OpenBot has, and what it still needs.",
+            icon: IconListCheck,
+            linkOptions: { to: "/settings/setup" },
+          },
+        ]
+      : []),
+    ...(facts.inOrganization && routeExists(router, "/settings/billing")
+      ? [
+          {
+            title: "Billing",
+            description: "The organization's plan, payment and invoices.",
+            icon: IconCreditCard,
+            linkOptions: { to: "/settings/billing" },
+          },
+        ]
+      : []),
+  ];
+}
+
+/**
+ * What a row counts at its end, by its key, as the design's rows do: how many Bots there are, how
+ * many connector requests wait, and how many setup items need something. Nothing while a count is
+ * loading or is nought.
+ */
+function useCounts(keys: ReadonlySet<string>): Record<string, string> {
+  const facts = useSectionFacts();
+  const setup = useSetup();
+  const bots = useQuery({
+    ...botAdminSummaryQueryOptions(),
+    enabled: keys.has("bot-admin"),
+  }).data?.bots.length;
+  const requests = useQuery(
+    appAccessInboxQueryOptions(facts.admin && keys.has("plugins")),
+  ).data?.counts.total;
+  const counts: Record<string, string> = {};
+  if (bots) counts["bot-admin"] = String(bots);
+  if (requests)
+    counts.plugins = `${requests} ${requests === 1 ? "request" : "requests"}`;
+  if (setup.toFix > 0) counts.setup = setupWords(setup.toFix);
+  return counts;
+}
 
 /** A page's key: the last part of its address ("/admin/people" is "people"). */
 function keyOf(entry: AdminEntry): string {
@@ -53,7 +121,8 @@ function keyOf(entry: AdminEntry): string {
 
 /**
  * ADMIN SETTINGS' LIST in the new design: a search over every page, then the pages in the design's
- * groups, each a row with its glyph and a chevron, a hairline between rows. The search keeps a row
+ * groups, each a row with its glyph, its count where it has one (`useCounts`) and a chevron, a
+ * hairline between rows. The search keeps a row
  * when every word typed is in its group's name, its title, its description or its other names
  * (`ADMIN_SYNONYMS`); a group with no row left is hidden, and "No matching settings." says when
  * nothing is.
@@ -66,9 +135,14 @@ export function AdminSettingsIndex({
   sections: readonly AdminSection[];
 }) {
   const [filter, setFilter] = useKeptFilter();
-  const entries = sections.flatMap((section) =>
-    section.items.map((item) => ({ item, from: section.title })),
-  );
+  const extra = useExtraEntries();
+  const entries = [
+    ...sections.flatMap((section) =>
+      section.items.map((item) => ({ item, from: section.title })),
+    ),
+    ...extra.map((item) => ({ item, from: "Organization" })),
+  ];
+  const counts = useCounts(new Set(entries.map(({ item }) => keyOf(item))));
   const placed = new Set<string>();
   const groups = GROUPS.map((group) => {
     const items = group.keys.flatMap((key) =>
@@ -140,6 +214,11 @@ export function AdminSettingsIndex({
                   <ItemContent>
                     <ItemTitle>{item.title}</ItemTitle>
                   </ItemContent>
+                  {counts[keyOf(item)] ? (
+                    <span className="settings-suffix" data-slot="row-count">
+                      {counts[keyOf(item)]}
+                    </span>
+                  ) : null}
                   <IconChevronRight className="icon-chevron-right" />
                 </Item>
                 {index !== group.items.length - 1 && <Separator />}

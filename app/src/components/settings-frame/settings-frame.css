@@ -90,6 +90,20 @@
   font-variant-numeric: tabular-nums;
 }
 
+/*
+ * A ROW'S COUNT in words at its end, before the chevron (the design's .wsSuffix): how many Bots, how
+ * many connector requests wait, how many setup items need something. Muted 13px, never wrapped.
+ */
+.settings-suffix {
+  flex: none;
+  margin-left: auto;
+  color: var(--muted-foreground);
+  font-size: 13px;
+  line-height: 1.45;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
 .settings-nav-item:hover {
   background: var(--accent);
   color: var(--foreground);
