@@ -2423,6 +2423,7 @@ export * from "./runCheckInHeaders";
 export * from "./runComputerCommandHeaders";
 export * from "./runComputerStepHeaders";
 export * from "./runGoalHeaders";
+export * from "./runGoalTriggerSampleHeaders";
 export * from "./runImportSyncHeaders";
 export * from "./runRoutineHeaders";
 export * from "./runStopReason";

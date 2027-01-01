@@ -1,11 +1,21 @@
 import { useMutation } from "@tanstack/react-query";
 import { useState } from "react";
-import { IconDots, IconPlus, IconTrash } from "@/components/icons";
-import { RowWords } from "@/components/planning/rows";
+import {
+  IconDots,
+  IconPencil,
+  IconPlayerPlay,
+  IconPlus,
+  IconTrash,
+} from "@/components/icons";
+import {
+  PlanRowButton,
+  RowChevron,
+  RowIcon,
+  RowWords,
+} from "@/components/planning/rows";
 import {
   describeFilter,
   KIND_LABEL,
-  NewTriggerDialog,
   TriggerSetup,
   triggersNote,
 } from "@/components/responsibilities/triggers";
@@ -21,12 +31,16 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Switch } from "@/components/ui/switch";
-import { useGoalEventSources } from "@/lib/deployment/queries";
+import {
+  useGoalEventSources,
+  useOffersTriggerSamples,
+} from "@/lib/deployment/queries";
 import { stopIfReadOnly, useReadOnly } from "@/lib/licence/read-only";
 import { failureSaid } from "@/lib/load-failure";
 import {
   type ResponsibilityRecord,
   removeTriggerMutationOptions,
+  sampleTriggerMutationOptions,
   setTriggerEnabledMutationOptions,
   type TriggerRecord,
 } from "@/lib/responsibilities";
@@ -37,6 +51,7 @@ import {
   subscriptionStarts,
 } from "@/lib/routines/events";
 import { queryClient } from "@/query-client";
+import { TriggerFormDialog } from "./trigger-form";
 
 /*
  * A GOAL'S TRIGGERS AND APP EVENTS, IN ITS STARTS (the plan panel's goal view). The design's Starts
@@ -49,10 +64,12 @@ import { queryClient } from "@/query-client";
  *   nothing on this OpenBot ever sends it, why it never starts the goal and what to do instead.
  * - A trigger: its switch (on runs the goal on its events), what it listens for, and its options
  *   sheet: how to wire it up, its URL or address to copy, its key (show, copy, copy as a header,
- *   replace), the vendor's signing secret pasted or replaced, and Remove trigger, asked first.
- * - Trigger: the goal page's Add trigger. A new trigger's sheet opens at once, with its key.
+ *   replace), the vendor's signing secret pasted or replaced, Run sample, Edit trigger, and Remove
+ *   trigger, asked first.
+ * - Trigger: Add trigger (trigger-form.tsx). A new trigger's sheet opens at once, with its key.
  *
- * Every write is the goal page's own (responsibilities/triggers.tsx). The goal view says when a
+ * Every write is the goal page's own (responsibilities/triggers.tsx, lib/responsibilities.ts), and
+ * Run sample is the server's `runGoalTriggerSample`, offered where it says it serves it. The goal view says when a
  * paused or completed goal's starts won't start it; these rows add why while OpenBot is read-only.
  */
 
@@ -82,11 +99,10 @@ export function TriggerStartsAdd({ goal }: { goal: ResponsibilityRecord }) {
         Trigger
       </Button>
       {adding ? (
-        <NewTriggerDialog
-          botId={goal.botId}
-          goalId={goal.id}
+        <TriggerFormDialog
+          goal={goal}
           onClose={() => setAdding(false)}
-          onCreated={(created) => {
+          onSaved={(created) => {
             setAdding(false);
             // Its sheet opens at once, with the key it was made with.
             setMade({ trigger: created.trigger, secret: created.secret });
@@ -95,9 +111,8 @@ export function TriggerStartsAdd({ goal }: { goal: ResponsibilityRecord }) {
       ) : null}
       {shown ? (
         <TriggerSheet
-          completed={false}
           freshSecret={made?.secret ?? null}
-          goalTitle={goal.title}
+          goal={goal}
           onClose={() => setMade(null)}
           onSecret={(secret) =>
             setMade((was) => (was ? { ...was, secret } : was))
@@ -174,9 +189,8 @@ export function TriggerStartRows({ goal }: { goal: ResponsibilityRecord }) {
       ))}
       {shown ? (
         <TriggerSheet
-          completed={completed}
           freshSecret={opened?.secret ?? null}
-          goalTitle={goal.title}
+          goal={goal}
           onClose={() => setOpened(null)}
           onSecret={(secret) =>
             setOpened((was) => (was ? { ...was, secret } : was))
@@ -247,35 +261,62 @@ function TriggerStartRow({
 }
 
 /**
- * A trigger's options sheet: what it listens for, how to wire it up (URL, address, key, signing
- * secret), and Remove trigger, which asks first and keeps its past runs.
+ * Why a trigger's sample can't run now, in the design's words, or null when it can. A completed goal
+ * offers no Run sample at all.
+ */
+function sampleBlocked(
+  goal: ResponsibilityRecord,
+  trigger: TriggerRecord,
+): string | null {
+  if (goal.status === "paused") return "This goal is paused.";
+  if (goal.status !== "active") return `This goal is ${goal.status}.`;
+  if (!trigger.enabled) return "This trigger is paused.";
+  if (goal.running === true) return "The goal is already running.";
+  return null;
+}
+
+/**
+ * A trigger's options sheet, as the design draws it: what it listens for, how to wire it up (URL,
+ * address, key, signing secret), then Run sample (the goal now, with a sample of an event it listens
+ * for, where the server offers it), Edit trigger (what it listens for, keeping its address and key)
+ * and Remove trigger, which asks first and keeps its past runs. A completed goal's trigger can only
+ * be removed.
  */
 function TriggerSheet({
   trigger,
-  goalTitle,
-  completed,
+  goal,
   freshSecret,
   onSecret,
   onClose,
 }: {
   trigger: TriggerRecord;
-  goalTitle: string;
-  completed: boolean;
+  goal: ResponsibilityRecord;
   freshSecret: string | null;
   onSecret: (secret: string) => void;
   onClose: () => void;
 }) {
   const [confirming, setConfirming] = useState(false);
+  const [editing, setEditing] = useState(false);
   const remove = useMutation(removeTriggerMutationOptions(queryClient));
+  const sample = useMutation(sampleTriggerMutationOptions(queryClient));
+  const offersSample = useOffersTriggerSamples();
+  const completed = goal.status === "completed";
   const name = KIND_LABEL[trigger.kind];
+  const blocked = sampleBlocked(goal, trigger);
+  const sampleLine = sample.isSuccess
+    ? "Started. Its reply appears in the goal's conversation."
+    : (blocked ?? "Try a matching event in this conversation.");
   return (
     <>
-      <Dialog onOpenChange={(next) => !next && onClose()} open={!confirming}>
+      <Dialog
+        onOpenChange={(next) => !next && onClose()}
+        open={!confirming && !editing}
+      >
         <DialogContent data-trigger-sheet={trigger.id}>
           <DialogHeader>
             <DialogTitle>{name} trigger</DialogTitle>
             <DialogDescription>
-              {describeFilter(trigger.config)} · {goalTitle}
+              {describeFilter(trigger.config)} · {goal.title}
             </DialogDescription>
           </DialogHeader>
           <DialogBody className="mt-4 flex flex-col gap-3 overflow-y-auto">
@@ -286,29 +327,72 @@ function TriggerSheet({
               }}
               trigger={trigger}
             />
-          </DialogBody>
-          <DialogFooter className="mt-4">
-            {completed ? null : (
-              <Button
-                className="text-destructive"
+            <div className="-mx-2.5 flex flex-col" data-trigger-actions="">
+              {offersSample && !completed ? (
+                <PlanRowButton
+                  className="disabled:cursor-not-allowed disabled:opacity-60"
+                  data-sample-state={
+                    sample.isSuccess ? "started" : blocked ? "blocked" : "ready"
+                  }
+                  disabled={Boolean(blocked) || sample.isPending}
+                  onClick={() => {
+                    if (stopIfReadOnly()) return;
+                    sample.mutate(trigger);
+                  }}
+                >
+                  <RowIcon icon={IconPlayerPlay} />
+                  <RowWords title="Run sample">
+                    <em aria-live="polite">
+                      {sample.isPending ? "Starting…" : sampleLine}
+                    </em>
+                  </RowWords>
+                  <RowChevron />
+                </PlanRowButton>
+              ) : null}
+              {completed ? null : (
+                <PlanRowButton
+                  onClick={() => {
+                    sample.reset();
+                    setEditing(true);
+                  }}
+                >
+                  <RowIcon icon={IconPencil} />
+                  <RowWords title="Edit trigger" />
+                  <RowChevron />
+                </PlanRowButton>
+              )}
+              <PlanRowButton
                 onClick={() => {
                   remove.reset();
                   setConfirming(true);
                 }}
-                size="sm"
-                type="button"
-                variant="ghost"
               >
-                <IconTrash aria-hidden />
-                Remove trigger
-              </Button>
-            )}
+                <RowIcon icon={IconTrash} />
+                <RowWords title="Remove trigger" />
+                <RowChevron />
+              </PlanRowButton>
+            </div>
+            {sample.error ? (
+              <p className="plan-reason" role="alert">
+                {failureSaid(sample.error)}
+              </p>
+            ) : null}
+          </DialogBody>
+          <DialogFooter className="mt-4">
             <Button onClick={onClose} size="sm" type="button" variant="outline">
               Done
             </Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
+      {editing ? (
+        <TriggerFormDialog
+          goal={goal}
+          onClose={() => setEditing(false)}
+          onSaved={() => setEditing(false)}
+          trigger={trigger}
+        />
+      ) : null}
       <Dialog
         onOpenChange={(next) => !next && setConfirming(false)}
         open={confirming}

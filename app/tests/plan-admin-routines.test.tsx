@@ -57,6 +57,9 @@ import {
   getGetGoalTriggerSecretResponseMock,
   getListGoalTriggersMockHandler,
   getListGoalTriggersResponseMock,
+  getRunGoalTriggerSampleMockHandler,
+  getUpdateGoalTriggerMockHandler,
+  getUpdateGoalTriggerResponseMock,
 } from "@/lib/api/generated/goals/goals.msw";
 import type {
   BotRoutineDetail,
@@ -84,7 +87,9 @@ import { settleReactWork } from "./settle-react-work";
  *   new design is off;
  * - today's Bot Admin tab sends its address there under the new design, and stays without it;
  * - a goal's Starts says when its app event never starts it, switches a trigger off at the API, and
- *   opens the trigger's sheet: its URL, its key and header, and Remove trigger, asked first.
+ *   opens the trigger's sheet: its URL, its key and header, Run sample, Edit trigger, and Remove
+ *   trigger, asked first;
+ * - Add trigger and Edit trigger share the design's form, which says what to fix beside the field.
  */
 
 process.env.TZ = "America/Los_Angeles";
@@ -96,6 +101,7 @@ const DRAFTED = getDraftBotRoutineResponseMock().routine as BotRoutineDetail;
 let redesign = true;
 let botAdmin = true;
 let canManage = true;
+let triggerSamples = true;
 let made: BotRoutineOrTrigger[] = [];
 const requests: string[] = [];
 const bodies: Record<string, unknown[]> = {};
@@ -143,8 +149,18 @@ const server = setupServer(
     return getCreateGoalTriggerResponseMock();
   }),
   getGetGoalTriggerSecretMockHandler(),
+  getUpdateGoalTriggerMockHandler(async ({ request }) => {
+    await keep("update", request);
+    return getUpdateGoalTriggerResponseMock();
+  }),
+  getRunGoalTriggerSampleMockHandler(),
   http.get("*/api/v2/organizations/:organizationId/deployment", () =>
-    HttpResponse.json({ ...deploymentBody(), botAdmin, redesign }),
+    HttpResponse.json({
+      ...deploymentBody(),
+      botAdmin,
+      redesign,
+      triggerSamples,
+    }),
   ),
   // Anything else around it (the person's routines and goals, the Bot's proactivity): not this
   // test's business.
@@ -171,6 +187,7 @@ afterEach(() => {
   redesign = true;
   botAdmin = true;
   canManage = true;
+  triggerSamples = true;
   made = [];
   requests.length = 0;
   for (const key of Object.keys(bodies)) delete bodies[key];
@@ -467,6 +484,109 @@ test("Trigger beside Starts adds one as the goal page does, and its sheet opens 
       getCreateGoalTriggerResponseMock().secret ?? "",
     ),
   ).toBeTruthy();
+});
+
+const TRIGGER_AT = `/api/v2/organizations/${ORG}/goals/${GOAL.id}/triggers/${TRIGGER?.id}`;
+
+async function openSheet(view: ReturnType<typeof draw>) {
+  fireEvent.click(
+    await view.findByRole("button", { name: "Trigger options for Webhook" }),
+  );
+  return within(await view.findByRole("dialog", { name: "Webhook trigger" }));
+}
+
+test("Run sample starts the goal at the API's sample address; Edit trigger opens what it listens for and Save sends it", async () => {
+  const view = drawStarts();
+  const sheet = await openSheet(view);
+  const sample = await sheet.findByRole("button", { name: /Run sample/ });
+  expect(sample.hasAttribute("disabled")).toBe(false);
+  fireEvent.click(sample);
+  await waitFor(() => expect(requests).toContain(`POST ${TRIGGER_AT}/sample`));
+  await waitFor(() =>
+    expect(sample.getAttribute("data-sample-state")).toBe("started"),
+  );
+
+  fireEvent.click(sheet.getByRole("button", { name: /Edit trigger/ }));
+  const editing = await view.findByRole("dialog", { name: "Edit trigger" });
+  // A saved trigger's kind never changes, so the form names it instead of asking.
+  expect(within(editing).queryByLabelText("Source")).toBeNull();
+  const user = userEvent.setup({ document });
+  await user.type(
+    within(editing).getByLabelText("Events (optional)"),
+    "deploy.finished, deploy.failed",
+  );
+  fireEvent.click(within(editing).getByRole("button", { name: "Save" }));
+  await waitFor(() => expect(bodies.update).toHaveLength(1));
+  expect(bodies.update?.[0]).toEqual({
+    config: {
+      kind: "webhook",
+      filter: { eventTypes: ["deploy.finished", "deploy.failed"] },
+    },
+  });
+  expect(requests).toContain(`PATCH ${TRIGGER_AT}`);
+  // Nothing new is made: the trigger keeps its address and key.
+  expect(bodies.create).toBeUndefined();
+});
+
+test("Run sample says why it can't run, and an older server's sheet doesn't offer it", async () => {
+  const paused = { ...TRIGGER, enabled: false } as NonNullable<typeof TRIGGER>;
+  server.use(
+    getListGoalTriggersMockHandler({ triggers: [paused], nextCursor: null }),
+  );
+  const view = drawStarts();
+  let sheet = await openSheet(view);
+  const sample = await sheet.findByRole("button", { name: /Run sample/ });
+  expect(sample.hasAttribute("disabled")).toBe(true);
+  expect(sample.getAttribute("data-sample-state")).toBe("blocked");
+  expect(sample.textContent).toContain("This trigger is paused.");
+  cleanup();
+  queryClient.clear();
+
+  triggerSamples = false;
+  const older = drawStarts();
+  sheet = await openSheet(older);
+  expect(sheet.getByRole("button", { name: /Edit trigger/ })).toBeTruthy();
+  expect(sheet.queryByRole("button", { name: /Run sample/ })).toBeNull();
+  expect(requests.some((line) => line.endsWith("/sample"))).toBe(false);
+});
+
+test("Add trigger says what to fix beside the field, and sends nothing until it is fixed", async () => {
+  const view = drawStarts();
+  fireEvent.click(await view.findByRole("button", { name: "Trigger" }));
+  const adding = await view.findByRole("dialog", { name: "Add trigger" });
+  const form = within(adding);
+  const user = userEvent.setup({ document });
+  fireEvent.click(form.getByRole("button", { name: /Match a field/ }));
+  await user.type(await form.findByLabelText("Field"), "data.team.key");
+  fireEvent.click(form.getByRole("button", { name: "Add trigger" }));
+  const equals = form.getByLabelText("Equals");
+  await waitFor(() => expect(equals.getAttribute("aria-invalid")).toBe("true"));
+  expect(bodies.create).toBeUndefined();
+
+  await user.type(equals, "ENG");
+  expect(equals.getAttribute("aria-invalid")).toBeNull();
+  fireEvent.click(form.getByRole("button", { name: "Add trigger" }));
+  await waitFor(() => expect(bodies.create).toHaveLength(1));
+  expect(bodies.create?.[0]).toEqual({
+    config: {
+      kind: "webhook",
+      filter: {
+        eventTypes: [],
+        field: { path: "data.team.key", equals: "ENG" },
+      },
+    },
+  });
+});
+
+test("a completed goal's trigger can only be removed: no Run sample, no Edit trigger", async () => {
+  const view = drawStarts({
+    ...GOAL,
+    status: "completed",
+  } as ResponsibilityRecord);
+  const sheet = await openSheet(view);
+  expect(sheet.getByRole("button", { name: /Remove trigger/ })).toBeTruthy();
+  expect(sheet.queryByRole("button", { name: /Run sample/ })).toBeNull();
+  expect(sheet.queryByRole("button", { name: /Edit trigger/ })).toBeNull();
 });
 
 test("a completed goal's Starts offers no Trigger and no switch that works", async () => {
