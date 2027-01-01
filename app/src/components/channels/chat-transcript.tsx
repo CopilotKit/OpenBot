@@ -4257,6 +4257,8 @@ export function ChatTranscript({
    * Each finished reply's words, under its last line. A task's folded working is not what it said
    * back, a steer note is the person's words, not the Bot's, and OpenBot's note on a turn it stopped
    * is OpenBot's (`RunGuardNotice`): Copy copies the Bot's answer, and its actions stay under it.
+   * In the new design each job's report is a reply of its own, with its own tools and Inspect work,
+   * even right after another (a Stop's receipt, then its outcome).
    */
   const replies = replyCopies(
     items,
@@ -4264,6 +4266,7 @@ export function ChatTranscript({
       folds.inside.has(id) ||
       readTaskReport(id)?.kind === "steer" ||
       isRunGuardNotice(id),
+    (id) => redesign && (readTaskReport(id)?.kind ?? "steer") !== "steer",
   );
   // The latest reply's Copy stays shown; earlier ones show on hover (`TranscriptMessage`).
   const newestReply = [...replies.keys()].at(-1);

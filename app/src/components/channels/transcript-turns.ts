@@ -124,11 +124,15 @@ export function turnsOf(items: readonly TranscriptItem[]): Turn[] {
  * person's message, their files, a routine firing): every line of it, joined as paragraphs, and
  * none of the tool cards drawn between them. Its toolbar goes under its last line. Another Bot
  * answering in the same turn is its own reply, under its own name. `skip` names rows that are not
- * part of what the reply says: a task's folded working, a steer note.
+ * part of what the reply says: a task's folded working, a steer note. `alone` names rows that are a
+ * reply of their own, whatever comes before or after them: in the new design, each job's report (its
+ * result, a Stop's receipt and then its outcome, two jobs finishing back to back), so each carries
+ * its own toolbar and Inspect work.
  */
 export function replyCopies(
   items: readonly TranscriptItem[],
   skip: (id: string) => boolean,
+  alone: (id: string) => boolean = () => false,
 ): Map<string, string> {
   const replies = new Map<string, string>();
   let speaker: string | null = null;
@@ -151,10 +155,12 @@ export function replyCopies(
     }
     if (item.kind !== "text" || skip(item.id)) continue;
     const said = answeredBy(item.id) ?? "";
-    if (last !== null && said !== speaker) close();
+    const own = alone(item.id);
+    if (last !== null && (said !== speaker || own)) close();
     speaker = said;
     last = item.id;
     if (item.text.trim() !== "") words.push(item.text);
+    if (own) close();
   }
   close();
   return replies;

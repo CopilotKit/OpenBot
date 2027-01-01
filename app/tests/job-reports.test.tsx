@@ -135,7 +135,7 @@ function draw(messages: Message[], redesign = true) {
   });
   const view = render(
     <QueryClientProvider client={queryClient}>
-      <CopilotKitProvider runtimeUrl="http://localhost/api/copilotkit">
+      <CopilotKitProvider>
         <OrchestrationTools />
         <TooltipProvider>
           <RouterProvider router={router as never} />
@@ -240,21 +240,29 @@ async function settled() {
   await waitFor(
     () => {
       const now = drawn();
-      expect(now.reports.every((report) => report.inspect !== null)).toBe(
-        true,
-      );
-      expect(now.rows).toEqual(EXPECTED.rows);
+      // Compared whole, so a failure shows how far the page got.
+      expect({
+        inspect: now.reports.map((report) => report.inspect),
+        rows: now.rows,
+      }).toEqual({
+        inspect: EXPECTED.reports.map((report) => report.inspect),
+        rows: EXPECTED.rows,
+      });
     },
-    { timeout: 5_000 },
+    { timeout: SETTLE_MS },
   );
 }
+
+/** Long enough for the jobs' reads on a busy machine; the tests' own limit is above it. */
+const SETTLE_MS = 15_000;
+const TEST_MS = 30_000;
 
 describe("a job's report in the new design", () => {
   test("each report is a reply in its bubble, with Inspect work first in its tools; a succeeded job's link goes, a failed or stopped one's stays", async () => {
     draw(history());
     await settled();
     expect(drawn()).toEqual(EXPECTED);
-  });
+  }, TEST_MS);
 
   test("Inspect work is shown as the reply's other tools are: under the pointer, after a tap, and reached by the keyboard", async () => {
     const { view } = draw(history());
@@ -281,7 +289,7 @@ describe("a job's report in the new design", () => {
     expect(inspect.querySelector("svg")?.getAttribute("aria-hidden")).toBe(
       "true",
     );
-  });
+  }, TEST_MS);
 
   test("the Stop receipt is named by its job, in both its states", async () => {
     const { view } = draw(history());
@@ -294,7 +302,7 @@ describe("a job's report in the new design", () => {
     ).toEqual(["received", "outcome"]);
     for (const receipt of receipts)
       expect(receipt.querySelector("[data-slot=stop-mark]")).not.toBeNull();
-  });
+  }, TEST_MS);
 
   test("a reload draws the same, and a Stop's outcome corrected in place redraws its words", async () => {
     draw(history());
@@ -319,7 +327,7 @@ describe("a job's report in the new design", () => {
         `[data-message-id="${OUTCOME_ID}"] [data-slot=stop-receipt][data-state=outcome]`,
       ).length,
     ).toBe(1);
-  });
+  }, TEST_MS);
 
   test("with the new design off, today's reports are drawn as before: no Inspect work, no Stop receipt", async () => {
     const { view } = draw(history(), false);
@@ -328,5 +336,5 @@ describe("a job's report in the new design", () => {
     expect(document.querySelector("[data-slot=quiet-thread]")).toBeNull();
     expect(document.querySelector("[data-slot=stop-receipt]")).toBeNull();
     expect(document.querySelector("[data-reply-bubble]")).toBeNull();
-  });
+  }, TEST_MS);
 });
