@@ -4,8 +4,10 @@
 # Run from the repository root by the `publish` job of desktop-signing.yml, with the signing job's
 # artifact downloaded into $ARTIFACTS, and for a build with the updater the `sign-update` job's
 # `<installer>.sig` anywhere under it. And by release-signing.yml's `attach-native` with the native
-# build: a stable release that carries the native app (scripts/release-app.sh) takes only that one,
-# once it is the release's own (scripts/release-native-build.sh), and never a regular one instead.
+# build, which a stable release that carries the native app (scripts/release-app.sh) takes once it is
+# the release's own (scripts/release-native-build.sh). The regular build of such a release is
+# attached only as OpenBot-regular_<version>_x64-setup.exe, which only regular.json names
+# (scripts/release-update-feed.sh), and never under a download name or in latest.json.
 #
 # Env:
 #   RELEASE_TAG        the release to attach to, such as v0.3.0
@@ -49,13 +51,14 @@ if [ -n "$pinned" ] && [ "$pinned" != "$RELEASE_TAG" ]; then
   exit 1
 fi
 bash "$root/scripts/gh.sh" release view "$RELEASE_TAG" -R "$GITHUB_REPOSITORY" > /dev/null
+regular=""
 if [ -z "$pinned" ]; then
   app="$(bash "$root/scripts/release-app.sh" "$RELEASE_TAG")"
   if [ -n "$(jq -r '.pinnedImages // empty' "$artifacts/build-version.json")" ]; then
     bash "$root/scripts/release-native-build.sh" "$artifacts/build-version.json"
   elif [ "$app" = native ]; then
-    echo "::error::$RELEASE_TAG carries the native app for Windows (desktop/release-app.json), and this is the regular one. It is not attached."
-    exit 1
+    echo "$RELEASE_TAG carries the native app for Windows, so this regular build is attached for regular.json alone."
+    regular="OpenBot-regular_${version}_x64-setup.exe"
   fi
 fi
 
@@ -87,9 +90,20 @@ if [ -z "$pinned" ]; then
   fi
   uploads+=("$installer.sig")
 fi
+if [ -n "$regular" ]; then
+  # The same bytes and the same signature: neither covers the file's name.
+  cp "$installer" "$fixed_dir/$regular"
+  cp "$installer.sig" "$fixed_dir/$regular.sig"
+  fixed="$regular"
+  uploads=("$fixed_dir/$regular" "$fixed_dir/$regular.sig")
+fi
 
 bash "$root/scripts/gh.sh" release upload "$RELEASE_TAG" -R "$GITHUB_REPOSITORY" "${uploads[@]}" --clobber
-echo "Attached the signed $(basename "$installer") to $RELEASE_TAG, also as $fixed."
+if [ -n "$regular" ]; then
+  echo "Attached the signed regular $(basename "$installer") to $RELEASE_TAG, only as $regular."
+else
+  echo "Attached the signed $(basename "$installer") to $RELEASE_TAG, also as $fixed."
+fi
 if [ -n "$pinned" ]; then
   echo "It is pinned to the images of $RELEASE_TAG."
 fi
@@ -97,11 +111,15 @@ if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
   {
     echo "### Signed Windows installer attached to $RELEASE_TAG"
     echo ""
-    echo "- \`$(basename "$installer")\`, also as \`$fixed\`"
+    echo "- \`$(basename "$installer")\`, attached as \`$fixed\`"
   } >> "$GITHUB_STEP_SUMMARY"
 fi
 
 if [ -z "$pinned" ]; then
-  VERSION="$version" "$root/scripts/release-update-feed.sh" "windows-x86_64=$installer"
+  if [ -n "$regular" ]; then
+    FEED=regular.json VERSION="$version" "$root/scripts/release-update-feed.sh" "windows-x86_64=$fixed_dir/$regular"
+  else
+    VERSION="$version" "$root/scripts/release-update-feed.sh" "windows-x86_64=$installer"
+  fi
   MAKE_LATEST="${MAKE_LATEST:-false}" "$root/scripts/release-make-latest.sh"
 fi

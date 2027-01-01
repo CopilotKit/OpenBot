@@ -8,11 +8,12 @@
 #
 # Where each file goes, in the bucket behind the CloudFront distribution:
 #   latest/<fixed name>              each installer under its fixed download name
-#                                    (scripts/release-download-names.sh), latest.json, and the
-#                                    security floor when the release carries one; cached for five
-#                                    minutes
+#                                    (scripts/release-download-names.sh), latest.json, and
+#                                    regular.json and the security floor when the release carries
+#                                    one; cached for five minutes
 #   releases/<tag>/<versioned name>  each installer under the name Tauri gave it, container-images.json,
-#                                    desktop-images.json and the Mac updater archives; never changes,
+#                                    desktop-images.json, the Mac updater archives and the regular builds
+#                                    regular.json names; never changes,
 #                                    so cached for a year
 #   rollout/<tag>/<fixed name>       in a rollout only: what latest/ would hold if <tag> were Latest,
 #                                    for the edge function (scripts/downloads-rollout.js) to hand to
@@ -36,7 +37,8 @@
 #   DOWNLOADS_VERIFY_DELAY          seconds between checks of a download the feed names (default 10)
 #   and AWS credentials that may read and write the bucket and invalidate the distribution.
 #
-# latest/latest.json (or rollout/<tag>/latest.json) is the release's feed with each platform's
+# latest/latest.json (or rollout/<tag>/latest.json), and regular.json beside it on a release that
+# carries the native app (scripts/release-update-feed.sh), is the release's feed with each platform's
 # download moved here, where this run put it (releases/<tag>/<file>); see the comment where it is
 # written.
 #
@@ -195,13 +197,67 @@ done
 # The rest of what the app downloads from the release: the image list a deployment pins
 # (desktop/src-tauri/src/deployment.rs), the list of every image the app may pull for it, which an
 # older app reads to get the release's images ready before its Update click
-# (desktop/src-tauri/src/update_ready.rs), and the Mac updater's archives, which latest.json names.
-for asset in container-images.json desktop-images.json OpenBot-darwin-aarch64.app.tar.gz OpenBot-darwin-x86_64.app.tar.gz; do
+# (desktop/src-tauri/src/update_ready.rs), the Mac updater's archives, which latest.json names, and
+# the regular builds only regular.json names.
+for asset in container-images.json desktop-images.json OpenBot-darwin-aarch64.app.tar.gz OpenBot-darwin-x86_64.app.tar.gz \
+  OpenBot-regular-darwin-aarch64.app.tar.gz "OpenBot-regular_${tag#v}_x64-setup.exe"; do
   if grep -qxF "$asset" <<<"$names"; then
     add "releases/$tag/$asset" "$asset" "$release_cache"
   fi
 done
+# Each address a feed names here, as "<feed> <address>".
 feed_urls=()
+# The feed the app updates from, with each platform's download moved to this address: a URL that
+# is exactly this release's GitHub download of a file this run puts under releases/<tag>/ becomes
+# that file's address here. Nothing else changes, by a byte: minisign signs each file, not its
+# URL, so every signature stays as the signing run wrote it. The release's own file is
+# left as it is. It is compared and uploaded by the SHA-256 of what this run wrote, and last.
+add_feed() {
+  local name="$1" feed="$work/assets/$1" text github url file asset moved from to
+  local moves=()
+  bash "$(dirname "${BASH_SOURCE[0]}")/retry.sh" gh release download "$tag" --clobber -R "$GITHUB_REPOSITORY" --pattern "$name" --dir "$work/assets"
+  if [ "$(openssl dgst -sha256 -binary "$feed" | od -An -v -tx1 | tr -d ' \n')" != "$(digest "$name")" ]; then
+    echo "::error::$name downloaded from $tag does not match the digest GitHub reports for it. Nothing was mirrored."
+    exit 1
+  fi
+  cp "$feed" "$work/github.$name"
+  # Read whole, trailing newlines included, and changed only by replacing whole JSON strings.
+  text="$(cat "$feed"; printf x)"
+  text="${text%x}"
+  github="https://github.com/$GITHUB_REPOSITORY/releases/download/$tag/"
+  while IFS= read -r url; do
+    file="${url#"$github"}"
+    if [ "$file" = "$url" ] || [ -z "$file" ] || [[ "$file" == */* ]]; then continue; fi
+    for asset in "${mirrored[@]}"; do
+      if [ "$asset" = "$file" ]; then
+        moved="$downloads_url/${prefix}releases/$tag/$file"
+        # Quoted pattern, unquoted replacement, and patsub_replacement off (above): the one form
+        # that replaces literally in both macOS's bash 3.2 and bash 5.2+, where a quoted
+        # replacement keeps its quotes and an unquoted & stands for the match.
+        from="\"$url\""
+        to="\"$moved\""
+        text="${text//"$from"/$to}"
+        moves+=("$moved")
+        feed_urls+=("$name $moved")
+        break
+      fi
+    done
+  done < <(jq -r '.platforms // {} | .[] | .url // empty' "$feed")
+  printf '%s' "$text" > "$feed"
+  # Every rewritten URL is in the feed, and every other field reads as it did.
+  for moved in ${moves[@]+"${moves[@]}"}; do
+    if ! jq -e --arg url "$moved" '[.platforms[].url] | index($url)' "$feed" > /dev/null; then
+      echo "::error::$name on $tag names its downloads in a form this cannot rewrite. Nothing was mirrored."
+      exit 1
+    fi
+  done
+  if [ "$(jq -S 'del(.platforms[]?.url)' "$feed")" != "$(jq -S 'del(.platforms[]?.url)' "$work/github.$name")" ]; then
+    echo "::error::Rewriting $name on $tag would change more than its URLs. Nothing was mirrored."
+    exit 1
+  fi
+  add "$served$name" "$name" "$latest_cache" \
+    "$(openssl dgst -sha256 -binary "$feed" | od -An -v -tx1 | tr -d ' \n')"
+}
 # The folder that serves the fixed names and the feed: latest/ for the Latest release, and
 # rollout/<tag>/ for a release being rolled out, which the edge hands out in latest/'s place.
 served=""
@@ -218,53 +274,8 @@ if [ -n "$served" ]; then
   if [ "$mode" = latest ] && grep -qxF security-floor.json <<<"$names"; then
     add "${served}security-floor.json" security-floor.json "$latest_cache"
   fi
-  # The feed the app updates from, with each platform's download moved to this address: a URL that
-  # is exactly this release's GitHub download of a file this run puts under releases/<tag>/ becomes
-  # that file's address here. Nothing else changes, by a byte: minisign signs each file, not its
-  # URL, so every signature stays as the signing run wrote it. The release's own latest.json is
-  # left as it is. It is compared and uploaded by the SHA-256 of what this run wrote, and last.
-  feed="$work/assets/latest.json"
-  bash "$(dirname "${BASH_SOURCE[0]}")/retry.sh" gh release download "$tag" --clobber -R "$GITHUB_REPOSITORY" --pattern latest.json --dir "$work/assets"
-  if [ "$(openssl dgst -sha256 -binary "$feed" | od -An -v -tx1 | tr -d ' \n')" != "$(digest latest.json)" ]; then
-    echo "::error::latest.json downloaded from $tag does not match the digest GitHub reports for it. Nothing was mirrored."
-    exit 1
-  fi
-  cp "$feed" "$work/latest.github.json"
-  # Read whole, trailing newlines included, and changed only by replacing whole JSON strings.
-  text="$(cat "$feed"; printf x)"
-  text="${text%x}"
-  github="https://github.com/$GITHUB_REPOSITORY/releases/download/$tag/"
-  while IFS= read -r url; do
-    file="${url#"$github"}"
-    if [ "$file" = "$url" ] || [ -z "$file" ] || [[ "$file" == */* ]]; then continue; fi
-    for name in "${mirrored[@]}"; do
-      if [ "$name" = "$file" ]; then
-        moved="$downloads_url/${prefix}releases/$tag/$file"
-        # Quoted pattern, unquoted replacement, and patsub_replacement off (above): the one form
-        # that replaces literally in both macOS's bash 3.2 and bash 5.2+, where a quoted
-        # replacement keeps its quotes and an unquoted & stands for the match.
-        from="\"$url\""
-        to="\"$moved\""
-        text="${text//"$from"/$to}"
-        feed_urls+=("$moved")
-        break
-      fi
-    done
-  done < <(jq -r '.platforms // {} | .[] | .url // empty' "$feed")
-  printf '%s' "$text" > "$feed"
-  # Every rewritten URL is in the feed, and every other field reads as it did.
-  for moved in ${feed_urls[@]+"${feed_urls[@]}"}; do
-    if ! jq -e --arg url "$moved" '[.platforms[].url] | index($url)' "$feed" > /dev/null; then
-      echo "::error::latest.json on $tag names its downloads in a form this cannot rewrite. Nothing was mirrored."
-      exit 1
-    fi
-  done
-  if [ "$(jq -S 'del(.platforms[]?.url)' "$feed")" != "$(jq -S 'del(.platforms[]?.url)' "$work/latest.github.json")" ]; then
-    echo "::error::Rewriting latest.json on $tag would change more than its URLs. Nothing was mirrored."
-    exit 1
-  fi
-  add "${served}latest.json" latest.json "$latest_cache" \
-    "$(openssl dgst -sha256 -binary "$feed" | od -An -v -tx1 | tr -d ' \n')"
+  if grep -qxF regular.json <<<"$names"; then add_feed regular.json; fi
+  add_feed latest.json
 fi
 
 # What S3 holds now. S3 computed ChecksumSHA256 itself when the object was uploaded with one, so an
@@ -312,13 +323,15 @@ done
 # seconds (default 10), which outlasts CloudFront's caching of a 403 from before the upload, and up
 # to half that again at random, so a release's checks never ask the address on one beat.
 check_feed() {
-  local url code attempt every="${DOWNLOADS_VERIFY_DELAY:-10}"
-  for url in ${feed_urls[@]+"${feed_urls[@]}"}; do
+  local name="$1" entry url code attempt every="${DOWNLOADS_VERIFY_DELAY:-10}"
+  for entry in ${feed_urls[@]+"${feed_urls[@]}"}; do
+    if [ "${entry%% *}" != "$name" ]; then continue; fi
+    url="${entry#* }"
     for attempt in 1 2 3; do
       code="$(curl --retry 5 --retry-all-errors --retry-connrefused --retry-max-time 120 --connect-timeout 20 --silent --head --output /dev/null --write-out '%{http_code}' "$url" || true)"
       if [ "$code" = 200 ]; then break; fi
       if [ "$attempt" = 3 ]; then
-        echo "::error::$url answers $code, so latest.json, which names it, was not uploaded."
+        echo "::error::$url answers $code, so $name, which names it, was not uploaded."
         exit 1
       fi
       sleep "$((every + RANDOM % (every / 2 + 1)))"
@@ -329,8 +342,8 @@ check_feed() {
 changed_served=false
 for key in "${uploads[@]}"; do
   IFS=$'\t' read -r _ asset _ cache type < <(awk -F '\t' -v key="$key" '$1 == key' "$plan")
-  if [ -n "$served" ] && [ "$key" = "${prefix}${served}latest.json" ]; then
-    check_feed
+  if [ -n "$served" ] && { [ "$asset" = latest.json ] || [ "$asset" = regular.json ]; }; then
+    check_feed "$asset"
   fi
   # S3 refuses the upload unless the bytes it received hash to this checksum.
   aws s3api put-object --bucket "$bucket" --key "$key" --body "$work/assets/$asset" \

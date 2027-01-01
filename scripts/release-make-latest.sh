@@ -21,7 +21,9 @@
 # A release that carries the native app (scripts/release-app.sh) is never published by a workflow.
 # Once it carries every signed file it stays a draft, whichever attach was last, and a person
 # publishes it, after testing it, by running this with RELEASE_SUMS: only while every file on it is
-# still the one that was tested. Nothing is built, signed or uploaded again in between.
+# still the one that was tested. Nothing is built, signed or uploaded again in between. Such a release
+# is complete only with the regular builds too, and a regular.json that lists every platform
+# (scripts/release-update-feed.sh): what an installed native app goes back to the regular app with.
 #
 # Two holds, for two jobs:
 # - The branch release-hold-latest/<tag> holds a release for a check by hand, such as the signed
@@ -114,28 +116,36 @@ if [ "$make_latest" = true ] || [ "$draft" = true ]; then
   # Assigned first: a failure inside a command's argument would not stop the script.
   attached="$(bash "$(dirname "${BASH_SOURCE[0]}")/gh.sh" release view "$RELEASE_TAG" -R "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name')"
   required="$("$root/scripts/release-download-names.sh" --all)"
+  app="$(bash "$root/scripts/release-app.sh" "$RELEASE_TAG")"
+  feeds=(latest.json)
+  if [ "$app" = native ]; then
+    feeds+=(regular.json)
+    for name in OpenBot-regular-darwin-aarch64.app.tar.gz "OpenBot-regular_${RELEASE_TAG#v}_x64-setup.exe"; do
+      required+=$'\n'"$name"$'\n'"$name.sig"
+    done
+  fi
   missing=()
   while IFS= read -r name; do
     if ! grep -qxF "$name" <<<"$attached"; then
       missing+=("$name")
     fi
-  done < <(printf '%s\n%s\n' latest.json "$required")
+  done < <(printf '%s\n' "${feeds[@]}" "$required")
   if [ "${#missing[@]}" -eq 0 ]; then
     feed="$(mktemp -d "${RUNNER_TEMP:-${TMPDIR:-/tmp}}/release-feed.XXXXXX")"
-    bash "$(dirname "${BASH_SOURCE[0]}")/retry.sh" gh release download "$RELEASE_TAG" -R "$GITHUB_REPOSITORY" --pattern latest.json --dir "$feed" --clobber
-    while IFS= read -r platform; do
-      if ! lists "$feed/latest.json" "${RELEASE_TAG#v}" "$platform"; then
-        missing+=("$platform in latest.json")
-      fi
-    done < <("$root/scripts/release-update-feed.sh" --platforms)
+    for name in "${feeds[@]}"; do
+      bash "$(dirname "${BASH_SOURCE[0]}")/retry.sh" gh release download "$RELEASE_TAG" -R "$GITHUB_REPOSITORY" --pattern "$name" --dir "$feed" --clobber
+      while IFS= read -r platform; do
+        if ! lists "$feed/$name" "${RELEASE_TAG#v}" "$platform"; then
+          missing+=("$platform in $name")
+        fi
+      done < <("$root/scripts/release-update-feed.sh" --platforms)
+    done
   fi
   if [ "${#missing[@]}" -gt 0 ]; then
     echo "$RELEASE_TAG is not Latest yet: it still needs the signed ${missing[*]}. The signing run that attaches the last of them makes it Latest."
     if [ "$draft" = true ]; then echo "$RELEASE_TAG stays a draft until then."; fi
   else
     becomes="$(VERSION="$RELEASE_TAG" PRERELEASE=false "$root/scripts/release-becomes-latest.sh")"
-    # Assigned first: a failure inside a command's argument would not stop the script.
-    app="$(bash "$root/scripts/release-app.sh" "$RELEASE_TAG")"
     untested=false
     if [ -n "${RELEASE_SUMS:-}" ]; then
       tested="$(LC_ALL=C sort -k 2 "$RELEASE_SUMS")"
