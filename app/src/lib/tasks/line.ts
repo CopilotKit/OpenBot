@@ -115,12 +115,12 @@ function withoutMarks(line: string): string {
  * only a list of sources or citations. The row then stands on its title and status.
  */
 export function taskLine(said: string | null | undefined): string | null {
-  if (said && onlySources(said)) return null;
   const lines = (said ?? "")
     .split("\n")
+    .filter((line) => !onlySources(line))
     .map((line) => withoutMarks(tableRow(line) ?? line))
+    .filter((line) => !FOOTNOTE.test(line))
     .filter((line) => /[\p{L}\p{N}]/u.test(line));
   const text = lines.join(" ").trim();
-  if (!text || FOOTNOTE.test(text)) return null;
-  return text;
+  return text || null;
 }
