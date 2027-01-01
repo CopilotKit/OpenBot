@@ -5,6 +5,7 @@ import {
   UseAgentUpdate,
   useCopilotKit,
 } from "@copilotkit/react-core/v2";
+import { mentionableIds } from "@openbot/shared/mentionable";
 import { readTaskReport } from "@openbot/shared/orchestration";
 import { equalJitter, fullJitter } from "@openbot/shared/retry-wait";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -145,6 +146,7 @@ import {
   conversationWorkNow,
   refusedTurnsQueryOptions,
 } from "@/lib/channels/queries";
+import { serverHasMessage } from "@/lib/channels/message-held";
 import {
   keepRefusedMessage,
   refusedMessageKept,
@@ -1286,6 +1288,9 @@ export function ChannelChat({
   const pageSizeRef = useRef<number | undefined>(undefined);
   pageSizeRef.current =
     capabilities?.runHistoryByReference === true ? HISTORY_PAGE : undefined;
+  // Whether the conversation is shared, read when a kept message is asked of the server.
+  const sharedRef = useRef(channel.shared);
+  sharedRef.current = channel.shared;
   /**
    * Where the older messages begin when the agent holds only the newest part of the conversation
    * (`olderThan` of the read that brought it): what the next older page is read before. Undefined
@@ -1931,13 +1936,29 @@ export function ChannelChat({
            * thread read again, as the one read here is older than its page going.
            */
           const still = () => current;
+          // The newest page again, as the opening reads it: never the whole conversation.
           const readAgain = async () => {
             const again = await readThreadMessages(
               channel.threadId,
               runtimeAgentId,
+              { pageSize: pageSizeRef.current },
             );
             return again.availability === "ready" ? again.messages : null;
           };
+          /*
+           * A kept message not in that page, when the page is not the whole conversation (it moved on
+           * past the message, from a phone, say): the server is asked for that one message, so a
+           * message it has is never offered to send again (`serverHasMessage`).
+           */
+          const askServer =
+            stored.olderThan !== undefined
+              ? (id: string) =>
+                  serverHasMessage(
+                    { id: channel.id, shared: sharedRef.current },
+                    runtimeAgentId,
+                    id,
+                  )
+              : undefined;
           void putBackFirstMessage(
             channel.id,
             delivered,
@@ -1957,23 +1978,31 @@ export function ChannelChat({
           // What a failed send put in the box while its page went away, when the server had the
           // message after all: out of the box again, by its id (`takeBackDelivered`). Never while
           // the page that put it there is still open, as above.
-          void takeBackDelivered(channel.id, inThread, still, readAgain).then(
-            (changed) => {
-              if (changed && still()) setComposerOpenings((count) => count + 1);
-            },
-          );
-          void putBackUnsent(channel.id, inThread, still, readAgain).then(
-            (unsent) => {
-              if (unsent === null || !still()) return;
-              if (unsent.said === "put back")
-                setComposerOpenings((count) => count + 1);
-              if (turnsRef.current === 0) {
-                // Try again sends it under the id it first went under (`sendUnsentAgain`).
-                setUnsentTurn(unsent.id);
-                setRunError((shown) => shown ?? { message: NOT_SENT });
-              }
-            },
-          );
+          void takeBackDelivered(
+            channel.id,
+            inThread,
+            still,
+            readAgain,
+            askServer,
+          ).then((changed) => {
+            if (changed && still()) setComposerOpenings((count) => count + 1);
+          });
+          void putBackUnsent(
+            channel.id,
+            inThread,
+            still,
+            readAgain,
+            askServer,
+          ).then((unsent) => {
+            if (unsent === null || !still()) return;
+            if (unsent.said === "put back")
+              setComposerOpenings((count) => count + 1);
+            if (turnsRef.current === 0) {
+              // Try again sends it under the id it first went under (`sendUnsentAgain`).
+              setUnsentTurn(unsent.id);
+              setRunError((shown) => shown ?? { message: NOT_SENT });
+            }
+          });
         }
       } finally {
         // Cleared on failure too: placeholders over an empty transcript promise messages that are
@@ -5517,8 +5546,15 @@ export function ChannelChat({
   // Drawn, as the channel route asks it, so the paused line and its old banner never both show.
   const redesignDrawn = useRedesignDrawn();
   const chatPlace = useMainChats() ? chatPlaceOf(channel) : null;
+  // Any other conversation of the new design, an older one too, has the @ that brings a Bot in.
   const boxPlace: MessageBoxPlace | null =
-    chatPlace === null ? null : chatPlace.kind === "main" ? "main" : "other";
+    chatPlace === null
+      ? redesign
+        ? "other"
+        : null
+      : chatPlace.kind === "main"
+        ? "main"
+        : "other";
   const noComputers = useNoBotComputers() === true;
   /*
    * What heads the transcript, by the one rule every app keeps (`transcriptHead`): the Bot introduces
@@ -5659,17 +5695,16 @@ export function ChannelChat({
                     }
                   : undefined
               }
+              // Every Bot the person can use, in any conversation of the new design (the one rule).
               agents={toAgentOptions(
                 agentProfiles,
-                mainChat.taggable
-                  ? agentProfiles
-                      ?.map((profile) => profile.id)
-                      .filter(mainChat.taggable)
-                      .filter(
-                        (id) =>
-                          listed.shows(id) || channel.agentIds.includes(id),
-                      )
-                  : channel.agentIds,
+                mentionableIds({
+                  usable: agentProfiles,
+                  inIt: channel.agentIds,
+                  shows: listed.shows,
+                  anyBot: redesign || mainChat.taggable !== undefined,
+                  taggable: mainChat.taggable,
+                }),
               )}
               channelId={channel.id}
               // What waits as queued goes once the conversation is free (`askFreeFirst`).

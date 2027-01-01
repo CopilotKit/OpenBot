@@ -4,6 +4,7 @@ import {
   coordinatorConversationId,
   fromName,
   listedBots,
+  showsBot,
   showsConversation,
 } from "./coordinator";
 import { queries } from "./queries";
@@ -40,6 +41,22 @@ export function useListedBots<
         : undefined,
     [bots, settled, redesign, state],
   );
+}
+
+/**
+ * Whether a list of the person's Bots shows a Bot ({@link showsBot}): never the coordinator's in the new design.
+ * Undefined until getChiefOfStaff answers, as {@link useListedBots} is.
+ */
+export function useShowsBot(
+  redesign: boolean,
+  signedIn: boolean,
+): ((botId: string) => boolean) | undefined {
+  const { settled, state } = useCoordinator(redesign, signedIn);
+  return useMemo(() => {
+    if (!settled) return undefined;
+    const bots = coordinatorBotIds(state);
+    return (botId: string) => showsBot(botId, redesign, bots);
+  }, [settled, state, redesign]);
 }
 
 /** A conversation as the phone's lists hold it: the API's summary, with its Bots and whether people share it. */
