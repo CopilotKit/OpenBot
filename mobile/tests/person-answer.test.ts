@@ -55,7 +55,10 @@ describe("an answer to a Bot's question on the phone", () => {
       sizeBytes: 2048,
     };
     const [answer] = shownMessages([
-      { ...person("person-response:q-1", `${LEAD}${QUESTION}\n\n${NOTE}`), files: [file] },
+      {
+        ...person("person-response:q-1", `${LEAD}${QUESTION}\n\n${NOTE}`),
+        files: [file],
+      },
     ]);
     expect(answer?.text).toBe("");
     expect(filesOn(answer ?? {})).toEqual([
@@ -64,7 +67,12 @@ describe("an answer to a Bot's question on the phone", () => {
   });
 
   test("any message a person sent a file with, in a chat with one Bot, draws the file's chip", () => {
-    const file = { id: "att-2", name: "q3.pdf", mimeType: "application/pdf", sizeBytes: 1 };
+    const file = {
+      id: "att-2",
+      name: "q3.pdf",
+      mimeType: "application/pdf",
+      sizeBytes: 1,
+    };
     const [sent] = shownMessages([
       { ...person("m-2", "Totals?"), files: [file] },
     ]);
