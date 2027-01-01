@@ -265,9 +265,8 @@ async function answer(
     return Response.json({
       person: {
         id: "dana",
-        email: longNames
-          ? "openbot-riley.walkthrough@example.com"
-          : "dana@example.com",
+        // As long as the design's 264px account panel shows whole; a longer one ends in an ellipsis.
+        email: longNames ? "riley.walk@example.com" : "dana@example.com",
         name: longNames ? "Riley Walkthrough" : "Dana Fresh",
         needsName: false,
         image: null,

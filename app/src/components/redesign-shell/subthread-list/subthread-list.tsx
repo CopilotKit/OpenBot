@@ -605,6 +605,8 @@ export function ScopedList({
         actions={actions}
         archive={personalOrder}
         botName={botName(row)}
+        // The phone's All Bots draws each row's Bot under its title, as the design's does.
+        botLine={phone && home}
         canMove={group === "pinned" && canMove}
         current={row.id === openId}
         draft={hasDraft(row.id)}

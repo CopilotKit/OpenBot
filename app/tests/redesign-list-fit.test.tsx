@@ -225,17 +225,27 @@ const menuFit = (page: Page) =>
         const countBox = count?.getBoundingClientRect();
         // Each piece of text on its own: an item may stack two by design (the account menu's name
         // over its email, its organization over Switch organization), and each must keep to one line.
+        // Words said only to a screen reader (1px, clipped) are not on screen, so neither wrap nor cut.
+        const seen = (element: Element) =>
+          element.getBoundingClientRect().width > 1;
         const units: HTMLElement[] = [];
         const walker = document.createTreeWalker(label, NodeFilter.SHOW_TEXT);
         for (let node = walker.nextNode(); node; node = walker.nextNode()) {
           const parent = node.parentElement;
-          if (node.textContent?.trim() && parent && !units.includes(parent))
+          if (
+            node.textContent?.trim() &&
+            parent &&
+            seen(parent) &&
+            !units.includes(parent)
+          )
             units.push(parent);
         }
         if (!units.length) units.push(label);
         return {
+          text: label.textContent?.trim().slice(0, 60),
           lines: Math.max(...units.map((unit) => lines(unit, true))),
-          cut: [label, ...units].some(
+          // A piece whose words run past its box, or an item's own label (the filter's) cut short.
+          cut: [...(label === item ? [] : [label]), ...units].some(
             (unit) => unit.scrollWidth > unit.clientWidth + 0.5,
           ),
           countBeside: countBox
@@ -312,6 +322,28 @@ describe.skipIf(!asked)(
                   .locator('[data-select-driver][aria-pressed="true"]')
                   .getAttribute("data-select-driver"),
               ).toBe("you");
+              // The choices span the sheet, inside its sides, the tick at each row's end.
+              await expectSettled(() =>
+                page.evaluate(() => {
+                  const sheet = document
+                    .querySelector(".phone-sheet")
+                    ?.getBoundingClientRect();
+                  return [
+                    ...document.querySelectorAll("[data-select-driver]"),
+                  ].every((choice) => {
+                    const row = choice.getBoundingClientRect();
+                    const tick = choice
+                      .querySelector(".driver-tick")
+                      ?.getBoundingClientRect();
+                    return (
+                      !!sheet &&
+                      !!tick &&
+                      row.width >= sheet.width - 2 * 24 &&
+                      row.right - tick.right <= 12
+                    );
+                  });
+                }),
+              ).toBe(true);
               if (shots) {
                 mkdirSync(shots, { recursive: true });
                 await page.screenshot({
@@ -395,14 +427,18 @@ describe.skipIf(!asked)(
                 return {
                   withinWindow: fit.withinWindow,
                   items: fit.items.length > 3,
-                  oneLine: fit.items.every((item) => item.lines === 1),
-                  cut: fit.items.some((item) => item.cut),
+                  wrapped: fit.items
+                    .filter((item) => item.lines !== 1)
+                    .map((item) => item.text),
+                  cut: fit.items
+                    .filter((item) => item.cut)
+                    .map((item) => item.text),
                 };
               }).toEqual({
                 withinWindow: true,
                 items: true,
-                oneLine: true,
-                cut: false,
+                wrapped: [],
+                cut: [],
               });
               if (shots) {
                 mkdirSync(shots, { recursive: true });
@@ -417,7 +453,8 @@ describe.skipIf(!asked)(
 
         /*
          * The phone's All Bots list shows the subthreads Home's list shows on a desktop, from the
-         * server's own list of them. Found on staging builds 261 and 262: the phone's showed none.
+         * server's own list of them, under the same filter. Staging builds 261 and 262 showed the
+         * phone's Subthreads empty beside a desktop listing five.
          */
         if (phone)
           test(`the phone's Subthreads list shows desktop's subthreads, ${theme}`, async () => {
@@ -454,6 +491,38 @@ describe.skipIf(!asked)(
               await page.locator("#open-phone-tab").click();
               await expectSettled(() => keys(page, "#phoneTopics")).toEqual(
                 desktop,
+              );
+              // Each row names its Bot on a second line under its title, as the design's phone list
+              // of every Bot does, one line each.
+              await style(page);
+              await expectSettled(() =>
+                page
+                  .locator("#phoneTopics [data-chat-key]")
+                  .evaluateAll((rows) =>
+                    rows.slice(0, 6).map((row) => {
+                      const title = row.querySelector(".topic-title");
+                      const bot = row.querySelector<HTMLElement>(".topic-bot");
+                      const titleBox = title?.getBoundingClientRect();
+                      const botBox = bot?.getBoundingClientRect();
+                      return {
+                        bot: bot?.textContent?.split(" · ")[0] ?? null,
+                        under:
+                          !!titleBox &&
+                          !!botBox &&
+                          botBox.top >= titleBox.bottom - 1,
+                        oneLine:
+                          !!bot &&
+                          bot.scrollHeight <=
+                            Math.ceil(botBox?.height ?? 0) + 1,
+                      };
+                    }),
+                  ),
+              ).toEqual(
+                desktop.map((key) => ({
+                  bot: key?.startsWith("bot_juno") ? "Juno" : "Atlas",
+                  under: true,
+                  oneLine: true,
+                })),
               );
               if (shots) {
                 mkdirSync(shots, { recursive: true });

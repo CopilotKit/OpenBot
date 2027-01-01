@@ -278,6 +278,7 @@ export const SubthreadRowView = memo(function SubthreadRowView({
   status,
   draft,
   botName,
+  botLine = false,
   seed,
   finish,
   archive,
@@ -303,6 +304,11 @@ export const SubthreadRowView = memo(function SubthreadRowView({
   draft: boolean;
   /** Its Bot's name, said at Home where every Bot's subthreads are listed together. */
   botName: string | undefined;
+  /**
+   * Draw the Bot's name on a second line under the title, with what the row waits on or its draft
+   * ("Atlas · Needs a reply"), as the design's phone list of every Bot does.
+   */
+  botLine?: boolean;
   /** Its Bot's seed, for the Bot's finish: its open fill and unread dot. */
   seed: string | undefined;
   /** Its Bot's saved finish, which wins over its seed's. */
@@ -388,9 +394,24 @@ export const SubthreadRowView = memo(function SubthreadRowView({
         title={name}
         type="button"
       >
-        <span className="topic-title" dir="auto">
-          {row.title}
-        </span>
+        {botLine && botName ? (
+          // The design's phone row (prototype chatRow): the title, and under it the Bot's name with
+          // what the row waits on, or Draft; a working row's dots say the rest.
+          <span className="topic-text">
+            <span className="topic-title" dir="auto">
+              {row.title}
+            </span>
+            <small aria-hidden="true" className="topic-bot" dir="auto">
+              {[botName, mark ? ATTENTION_WORDS[mark] : draft ? "Draft" : ""]
+                .filter(Boolean)
+                .join(" · ")}
+            </small>
+          </span>
+        ) : (
+          <span className="topic-title" dir="auto">
+            {row.title}
+          </span>
+        )}
         {working && !flag && !mark ? (
           <span
             aria-hidden="true"
