@@ -340,6 +340,7 @@ export function fakeDownloads(): FakeDownloads {
   const objects = join(state, "s3", BUCKET);
   const metas = join(state, "s3-meta", BUCKET);
 
+  // ci-reads: none (the pretend bucket's and release's own folders)
   const keys = (base: string, at = ""): string[] =>
     readdirSync(join(base, at), { withFileTypes: true }).flatMap((entry) =>
       entry.isDirectory()
