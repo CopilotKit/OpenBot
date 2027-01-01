@@ -732,6 +732,28 @@ export function useRedesign(): boolean {
   );
 }
 
+/**
+ * THE SERVER'S ANSWER ON THE NEW DESIGN, OR UNDEFINED WHILE IT ISN'T IN YET. For a page that goes
+ * somewhere else in one design (a page only the new design has, sent to its place in today's): it
+ * decides where to go on this, never on `useRedesign` or `useRedesignDrawn`, which both say "no"
+ * while the answer is on its way, so a page opened from a link or a reload sent itself away before
+ * the answer came. Undefined until the server answers, so the page waits (draws nothing) rather than
+ * leave; a read that failed, or none to make (no organization, no query client), is no, as
+ * `useRedesign` has it, so the page never waits for ever. The signed-in gate reads it before the
+ * first page draws (routes/_authed.tsx), so a page under it has the answer from its first draw.
+ */
+export function useRedesignAnswer(): boolean | undefined {
+  const client = useContext(QueryClientContext);
+  const options = redesignQueryOptions();
+  const query = useQuery(
+    { ...options, enabled: client !== undefined && options.enabled },
+    client ?? NO_CLIENT,
+  );
+  if (query.data !== undefined) return query.data;
+  // Asked and not answered yet (its retries after a failure, or waiting for the network): not decided.
+  return query.fetchStatus === "idle" ? false : undefined;
+}
+
 /** For a component drawn with no query client around it: it asks nothing. */
 const NO_CLIENT = new QueryClient();
 

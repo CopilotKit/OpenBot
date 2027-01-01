@@ -17,6 +17,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
+import { useRedesignAnswer } from "@/lib/deployment/queries";
 import { failureSaid } from "@/lib/load-failure";
 import { changeMemberRoleMutationOptions } from "@/lib/organizations/mutations";
 import {
@@ -32,7 +33,6 @@ import {
   roleChangeQuestion,
   roleName,
 } from "@/lib/organizations/words";
-import { useRedesignDrawn } from "@/lib/redesign-drawn";
 import { queryClient } from "@/query-client";
 import {
   ChangeRoleDialog,
@@ -52,12 +52,14 @@ const ORGANIZATION = "/settings/organization";
  * there this address goes back to the organization.
  */
 export function MemberPage({ personId }: { personId: string }) {
-  const drawn = useRedesignDrawn();
+  const redesign = useRedesignAnswer();
   const choices = useOrganizationChoices();
   const organization = choices?.organizations.find(
     (one) => one.id === choices.currentId,
   );
-  if (!drawn) return <Navigate replace to={ORGANIZATION} />;
+  // Decided on the server's answer, never before it is in (`useRedesignAnswer`).
+  if (redesign === undefined) return null;
+  if (!redesign) return <Navigate replace to={ORGANIZATION} />;
   if (!organization) return null;
   return <Member organization={organization} personId={personId} />;
 }
