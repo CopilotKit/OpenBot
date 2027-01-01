@@ -45,8 +45,6 @@
 @import "./components/settings-frame/settings-frame.css";
 /* The organization's pages, Billing, Usage, Monthly spend and the run limit card, in the new design. */
 @import "./components/org-pages/org-pages.css";
-/* Admin settings' delete and error colour in the new design, on Admin's pages only. */
-@import "./components/admin/admin-danger.css";
 /* The new design's first visit: onboarding's card, drawn only where the new design is offered. */
 @import "./components/onboarding/first-visit.css";
 
