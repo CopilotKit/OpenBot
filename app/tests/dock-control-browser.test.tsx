@@ -518,9 +518,18 @@ describe.skipIf(!asked)("the dock's control", () => {
         '[data-inbox-page] article.inbox-row[data-entry-key="question:signups"]',
       );
       await row.waitFor({ timeout: 20_000 });
+      // Opened on it by the link; opened by hand only where the page didn't.
+      const toggle = row.locator(".inbox-review-toggle");
+      await toggle.waitFor();
+      if ((await toggle.getAttribute("aria-expanded")) !== "true")
+        await toggle.click();
+      await expectSettled(() => toggle.getAttribute("aria-expanded")).toBe(
+        "true",
+      );
       const chips = row.getByRole("group", { name: "Suggested replies" });
-      if (!(await chips.isVisible()))
-        await row.locator(".inbox-review-toggle").click();
+      await expectSettled(() =>
+        chips.getByRole("button").allTextContents(),
+      ).toEqual(["By channel", "By plan"]);
       await chips.getByRole("button", { name: "By plan" }).click();
       await expectSettled(() => api.answers.length).toBe(1);
       expect(api.answers[0]).toEqual({
