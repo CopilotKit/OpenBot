@@ -108,6 +108,13 @@ for (const [index, mentions] of [
  * server keeps them: for the person, the list leaving a dismissed entry out and its history listing it.
  */
 const reviewScene = new URLSearchParams(location.search).has("review");
+/*
+ * `?served=1`: the server lists the new design's subthreads itself (getDeployment `subthreadList`):
+ * listConversations with `subthreads` answers every Bot's (or one Bot's) subthreads, not archived,
+ * narrowed by driver, its first page counting each driver. The conversation list holds none of them,
+ * as on a real server, where they are a main chat's.
+ */
+const servedScene = new URLSearchParams(location.search).has("served");
 const waiting = [
   {
     id: "question:juno_plan",
@@ -228,6 +235,7 @@ async function answer(
       redesign: true,
       personalOrder: true,
       ...(reviewScene ? { inbox: true } : {}),
+      ...(servedScene ? { subthreadList: true } : {}),
     });
   if (path === "/api/v2/people/me/organizations")
     return Response.json({
@@ -288,12 +296,21 @@ async function answer(
   if (method === "GET" && path === `${org}/conversations`) {
     const query = Object.fromEntries(url.searchParams);
     reads.push(query);
+    const listing = query.subthreads === "true";
+    if (servedScene && !listing)
+      return Response.json({ conversations: [], nextCursor: null });
     let rows = conversations;
     if (query.botId)
       rows = rows.filter((row) => row.botIds.includes(query.botId));
     if (query.archived === "false")
       rows = rows.filter((row) => !row.archivedAt);
     if (query.archived === "true") rows = rows.filter((row) => row.archivedAt);
+    // Counted before the driver narrows it, as the server counts them.
+    const counted = {
+      person: rows.filter((row) => row.driver === "person").length,
+      bot: rows.filter((row) => row.driver === "bot").length,
+      all: rows.length,
+    };
     if (query.driver) rows = rows.filter((row) => row.driver === query.driver);
     rows = ordered(rows);
     const from = Number(query.cursor ?? 0);
@@ -302,6 +319,7 @@ async function answer(
     return Response.json({
       conversations: page,
       nextCursor: from + limit < rows.length ? String(from + limit) : null,
+      ...(listing && from === 0 ? { driverCounts: counted } : {}),
     });
   }
   const taskList = `${org}/people/me/task-list`;

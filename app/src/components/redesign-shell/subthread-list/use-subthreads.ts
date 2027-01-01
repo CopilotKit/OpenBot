@@ -6,10 +6,15 @@ import {
   type ChannelPage,
   channelListQueryOptions,
   SUBTHREAD_PAGE,
+  type SubthreadPage,
+  subthreadListInfiniteQueryOptions,
   subthreadsInfiniteQueryOptions,
 } from "@/lib/channels/queries";
 import { useListedBot } from "@/lib/chief-of-staff/coordinator";
-import { personalOrderQueryOptions } from "@/lib/deployment/queries";
+import {
+  personalOrderQueryOptions,
+  subthreadListQueryOptions,
+} from "@/lib/deployment/queries";
 import { useDevicePreference } from "@/lib/sidebar-layout/device";
 import {
   DRIVER_FILTERS,
@@ -53,13 +58,15 @@ export type Subthreads = {
   error: Error | null;
   /** Every row read so far, archived ones left out where archive is offered. */
   rows: ListRow[];
-  /** Every page has been read: counts can be said. */
+  /** Every page has been read. */
   complete: boolean;
+  /** The filter's counts can be said: the server said them, or every page has been read. */
+  countsKnown: boolean;
   more: () => void;
   loadingMore: boolean;
   /**
-   * How many subthreads each choice of the filter shows, where that is known for certain: every
-   * page of it read. Null where it isn't.
+   * How many subthreads each choice of the filter shows, where that is known for certain: as the
+   * server counted them on the list's first page, or every page of it read. Null where it isn't.
    */
   counts: () => Record<DriverFilter, number | null>;
 };
@@ -74,39 +81,71 @@ const live = (pages: Pages) =>
     .flatMap((page) => page.channels)
     .filter((channel) => !channel.archivedAt);
 
+/** The filter's choices as the server counted them, on the first page of the list. */
+function countsOf(
+  data: InfiniteData<SubthreadPage, unknown> | undefined,
+): Record<DriverFilter, number | null> | null {
+  const said = data?.pages[0]?.driverCounts;
+  return said ? { you: said.person, bot: said.bot, all: said.all } : null;
+}
+
 /**
- * The subthreads this list shows. One Bot's, from the server, already narrowed to the filter's
- * driver and without archived ones where the server keeps personal order (and every one of the
- * Bot's otherwise), with the shared conversations it takes part in added (`withSharedRows`). Home's
- * are the roster's, every Bot's, shared ones included, with archived ones and other drivers left
- * out here: the server has no "every Bot, not archived" list.
+ * The subthreads this list shows.
+ *
+ * Where the server lists them itself (getDeployment `subthreadList`), Home's and each Bot's come from
+ * its list of subthreads: every main chat's subthreads and the work Bots handed out, the shared
+ * conversations the person is in, never a main chat or an archived one, already narrowed to the
+ * filter's driver, with the counts of each choice on its first page.
+ *
+ * On a server from before it: one Bot's, from the server, narrowed to the filter's driver and without
+ * archived ones where the server keeps personal order (and every one of the Bot's otherwise), with the
+ * shared conversations it takes part in added (`withSharedRows`); Home's are the roster's, with
+ * archived ones and other drivers left out here.
  */
 export function useSubthreads(
   scope: ShellScope,
   filter: DriverFilter,
 ): Subthreads {
   const order = useQuery(personalOrderQueryOptions());
-  const known = order.data !== undefined || order.isError;
+  const listed = useQuery(subthreadListQueryOptions());
+  const known =
+    (order.data !== undefined || order.isError) &&
+    (listed.data !== undefined || listed.isError);
   const personalOrder = order.data === true;
+  // The server's own list of subthreads, where it keeps personal order (the filter is its).
+  const served = personalOrder && listed.data === true;
   const botId = scope.kind === "bot" ? scope.botId : "";
   const driver = personalOrder ? driverParam(filter) : undefined;
 
+  const listOfSubthreads = useInfiniteQuery({
+    ...subthreadListInfiniteQueryOptions(
+      scope.kind === "bot" ? scope.botId : null,
+      driver,
+    ),
+    enabled: known && served,
+  });
   const ranked = useInfiniteQuery({
     ...subthreadsInfiniteQueryOptions(botId, driver),
-    enabled: known && personalOrder && scope.kind === "bot",
+    enabled: known && !served && personalOrder && scope.kind === "bot",
   });
   // The Bot's plain list: its subthreads where the server keeps no personal order, and where it
   // does, where its shared conversations come from (`withSharedRows`).
   const plain = useInfiniteQuery({
     ...botConversationsInfiniteQueryOptions(botId, SUBTHREAD_PAGE),
-    enabled: known && scope.kind === "bot",
+    enabled: known && !served && scope.kind === "bot",
   });
   const roster = useInfiniteQuery({
     ...channelListQueryOptions(),
-    enabled: known && scope.kind === "home",
+    enabled: known && !served && scope.kind === "home",
   });
-  const query = scope.kind === "home" ? roster : personalOrder ? ranked : plain;
-  const addsShared = scope.kind === "bot" && personalOrder;
+  const query = served
+    ? listOfSubthreads
+    : scope.kind === "home"
+      ? roster
+      : personalOrder
+        ? ranked
+        : plain;
+  const addsShared = !served && scope.kind === "bot" && personalOrder;
   // The one rule of which conversations a list shows: never the coordinator's, in the new design
   // (lib/chief-of-staff/coordinator.ts, shared/coordinator.ts).
   const shown = useListedBot();
@@ -135,6 +174,20 @@ export function useSubthreads(
     filter,
   ]);
 
+  // The pages as the cache holds them (the list's `select` flattens them): the first says the counts.
+  // Read on every render, which each new page of the list brings.
+  const servedCounts = () =>
+    served
+      ? countsOf(
+          queryClient.getQueryData<InfiniteData<SubthreadPage, unknown>>(
+            subthreadListInfiniteQueryOptions(
+              scope.kind === "bot" ? scope.botId : null,
+              driver,
+            ).queryKey,
+          ),
+        )
+      : null;
+
   const done =
     !query.hasNextPage &&
     query.data !== undefined &&
@@ -150,6 +203,7 @@ export function useSubthreads(
     error: query.error ?? (addsShared ? plain.error : null),
     rows,
     complete: done,
+    countsKnown: served ? servedCounts() !== null : done,
     more: () => {
       if (query.hasNextPage && !query.isFetchingNextPage && !query.isError)
         void query.fetchNextPage();
@@ -174,6 +228,8 @@ export function useSubthreads(
         bot: null,
         all: null,
       };
+      // As the server counted them on the list's first page: the whole list, read to its end or not.
+      if (served) return servedCounts() ?? counts;
       if (scope.kind === "home") {
         const data = queryClient.getQueryData<Pages>(
           channelListQueryOptions().queryKey,

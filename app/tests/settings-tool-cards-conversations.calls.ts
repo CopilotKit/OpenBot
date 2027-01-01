@@ -553,7 +553,26 @@ export const CONVERSATION_CALLS: ConversationCall[] = [
     },
     NOT_PINNED,
   ),
-  // A subthread its Bot drives, taken over, then handed back with what to do next.
+  // The subthreads the person's Bots are driving, as their list's filter shows them; then one of
+  // them taken over, then handed back with what to do next.
+  ran({
+    id: "call-conversations-driven",
+    scene: "conversations-driver",
+    ask: "Which subthreads are my Bots driving?",
+    tool: "manage_conversation",
+    args: { action: "list", driver: "bot" },
+    output: {
+      action: "list",
+      filters: { driver: "bot" },
+      conversations: [
+        {
+          ...PRICING,
+          lastMessageAt: ago(0.5 * HOUR),
+          driver: "bot",
+        },
+      ].map(({ group: _group, ...rest }) => rest),
+    },
+  }),
   ran({
     id: "call-conversations-take-over",
     scene: "conversations-driver",

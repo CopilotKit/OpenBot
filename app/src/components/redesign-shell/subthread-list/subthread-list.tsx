@@ -620,7 +620,7 @@ export function ScopedList({
           personalOrder ? (
             <DriverFilterMenu
               choose={choose}
-              counts={subthreads.complete ? subthreads.counts : noCounts}
+              counts={subthreads.countsKnown ? subthreads.counts : noCounts}
               value={filter}
             />
           ) : null

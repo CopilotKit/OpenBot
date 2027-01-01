@@ -240,6 +240,11 @@ export const channelKeys = {
   byBots: () => ["channels", "bot"] as const,
   /** One Bot's conversations, as the Bots panel lists them under it. */
   byBot: (botId: string) => ["channels", "bot", botId] as const,
+  /** Every list of subthreads the new design reads from the server, to patch or read them together. */
+  subthreadLists: () => ["channels", "subthread-list"] as const,
+  /** One list of subthreads: every Bot's (Home's) or one Bot's, narrowed to a driver or not. */
+  subthreadList: (botId: string | null, driver: "person" | "bot" | null) =>
+    ["channels", "subthread-list", { botId, driver }] as const,
   /** The caller's turns in one conversation that were refused before they ran. */
   refusedTurns: (channelId: string) =>
     ["channels", "refused-turns", channelId] as const,
@@ -577,6 +582,55 @@ export function subthreadsInfiniteQueryOptions(
         ),
       ),
     getNextPageParam: (page: ChannelPage) => page.nextCursor ?? undefined,
+    select: (data): ChannelSummary[] =>
+      data.pages.flatMap((page) => page.channels),
+  });
+}
+
+/** How many conversations a list of subthreads holds for each driver, as its first page says. */
+export type DriverCounts = { person: number; bot: number; all: number };
+
+/** A page of a list of subthreads: its first page also says how many each driver holds. */
+export type SubthreadPage = ChannelPage & { driverCounts?: DriverCounts };
+
+/**
+ * The new design's list of subthreads, from the server (listConversations `subthreads`): every Bot's
+ * for Home (`botId` null), or one Bot's. The person's conversations with the subthreads of their main
+ * chats and the work their Bots handed out, never a main chat or an archived one, narrowed to the
+ * driver asked for, newest first with pins at the top, a page at a time. Its first page says how many
+ * each driver holds, whatever driver narrows it, so the filter counts before the list is read to its
+ * end. Sent only where getDeployment says `subthreadList`.
+ *
+ * The socket patches it as it patches every list, and reads it again when a subthread changes
+ * driver or turns up new (`applyToSubthreadLists`, use-channel-events.ts).
+ */
+export function subthreadListInfiniteQueryOptions(
+  botId: string | null,
+  driver: "person" | "bot" | undefined,
+) {
+  return infiniteQueryOptions({
+    queryKey: channelKeys.subthreadList(botId, driver ?? null),
+    staleTime: CONVERSATION_LIST_FRESH_MS,
+    initialPageParam: "",
+    queryFn: async ({ pageParam, signal }): Promise<SubthreadPage> => {
+      const page = await listConversations(
+        organizationId(),
+        {
+          subthreads: true,
+          archived: false,
+          ...(botId ? { botId } : {}),
+          ...(driver ? { driver } : {}),
+          limit: SUBTHREAD_PAGE,
+          ...(pageParam ? { cursor: pageParam as string } : {}),
+        },
+        { fallback: "Couldn't load your subthreads.", signal },
+      );
+      return {
+        ...channelPageOf(page),
+        ...(page.driverCounts ? { driverCounts: page.driverCounts } : {}),
+      };
+    },
+    getNextPageParam: (page: SubthreadPage) => page.nextCursor ?? undefined,
     select: (data): ChannelSummary[] =>
       data.pages.flatMap((page) => page.channels),
   });

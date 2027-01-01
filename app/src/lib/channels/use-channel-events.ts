@@ -38,6 +38,7 @@ import {
 } from "@/lib/notifications/reply-notice";
 import { currentOrganizationId } from "@/lib/organizations/current";
 import { apiSocketPath, socketUrl as buildSocketUrl } from "@/lib/socket-url";
+import { mainChatKeys } from "@/lib/main-chat/queries";
 import { type BotTask, taskKeys } from "@/lib/tasks/queries";
 import { forgetHeardBusy, noteBusyHeard, withOwnTurnHeld } from "./held-busy";
 import { watchConversationView } from "./on-screen";
@@ -773,6 +774,72 @@ export function applyToBotLists(
   if (activity.lastMessageAgentId) readFor([activity.lastMessageAgentId]);
 }
 
+/** Whether this tab knows the conversation for a Bot's main chat, which no list of subthreads holds. */
+function isMainChat(queryClient: QueryClient, channelId: string): boolean {
+  for (const [, id] of queryClient.getQueriesData<string>({
+    queryKey: mainChatKeys.mains(),
+  }))
+    if (id === channelId) return true;
+  const detail = queryClient.getQueryData<{ main?: boolean }>(
+    channelKeys.detail(channelId),
+  );
+  if (detail?.main) return true;
+  return (
+    queryClient
+      .getQueryData<ChannelCache>(channelKeys.list())
+      ?.pages.some((page) =>
+        page.channels.some(
+          (channel) => channel.id === channelId && channel.main === true,
+        ),
+      ) ?? false
+  );
+}
+
+/**
+ * Apply one event to every list of subthreads the new design has read from the server (Home's and
+ * each Bot's, `subthreadListInfiniteQueryOptions`), and read a list again where a patch can't say
+ * what changed. A row it holds is patched in place, as every list's is. A list is read again, its
+ * counts per driver with it, when:
+ * - a subthread changed driver (a take over or a hand back, in any tab): it moves between the
+ *   filter's choices, and their counts change;
+ * - a conversation went (deleted, or left): one fewer to count;
+ * - somebody spoke in a conversation the list doesn't hold, other than a main chat: a new subthread
+ *   or a Bot's newly handed-out work, or an older one coming to the top.
+ */
+export function applyToSubthreadLists(
+  queryClient: QueryClient,
+  activity: ChannelActivityEvent,
+): void {
+  const shown = withOwnTurnHeld(activity);
+  if (!shown) return;
+  const lists = queryClient
+    .getQueryCache()
+    .findAll({ queryKey: channelKeys.subthreadLists() });
+  if (lists.length === 0) return;
+  const moved = activity.driver !== undefined || activity.deleted === true;
+  const arrived =
+    saidSomething(activity) && !isMainChat(queryClient, activity.channelId);
+  for (const query of lists) {
+    const data = query.state.data as ChannelCache | undefined;
+    if (!data?.pages) continue;
+    if (moved) {
+      readAgain(queryClient, query);
+      continue;
+    }
+    const patched = applyChannelEvent(data, shown);
+    if (patched === "unknown") {
+      if (arrived) readAgain(queryClient, query);
+      continue;
+    }
+    const holding = patched.pages.findIndex((page) =>
+      page.channels.some((channel) => channel.id === activity.channelId),
+    );
+    // Said something past the first page: it comes to the top, which only a read puts it at.
+    if (holding > 0 && saidSomething(activity)) readAgain(queryClient, query);
+    else if (patched !== data) queryClient.setQueryData(query.queryKey, patched);
+  }
+}
+
 /**
  * Apply one event to every search held, in place: a search's rows are what the server matched,
  * so a conversation it does not hold is not read in, and none is moved. What a row says (its
@@ -808,6 +875,7 @@ export function applyToLists(
   const before = rowUnread(queryClient, activity.channelId);
   applyToRoster(queryClient, activity);
   applyToBotLists(queryClient, activity);
+  applyToSubthreadLists(queryClient, activity);
   applyToSearches(queryClient, activity);
   noteUnreadChange(queryClient, activity.channelId, before);
 }
@@ -948,6 +1016,9 @@ export function useChannelEvents() {
       void refreshRoster(queryClient, { settleBusy: true });
       void queryClient.invalidateQueries({ queryKey: channelKeys.details() });
       void queryClient.invalidateQueries({ queryKey: channelKeys.byBots() });
+      void queryClient.invalidateQueries({
+        queryKey: channelKeys.subthreadLists(),
+      });
     };
     /**
      * After a reconnect or a resync, hints sent meanwhile were never heard either: every hint-fed
