@@ -1,0 +1,100 @@
+import { CopilotKitProvider } from "@copilotkit/react-core/v2";
+import { type InfiniteData, QueryClientProvider } from "@tanstack/react-query";
+import {
+  createBrowserHistory,
+  createRootRoute,
+  createRoute,
+  createRouter,
+  Outlet,
+  RouterProvider,
+} from "@tanstack/react-router";
+import { createRoot } from "react-dom/client";
+import { ChannelChat } from "@/components/channels/channel-chat";
+import { TooltipProvider } from "@/components/ui/tooltip";
+import { type AuthenticatedUser, authKeys } from "@/lib/auth/queries";
+import {
+  type AgentChannel,
+  type ChannelPage,
+  channelKeys,
+} from "@/lib/channels/queries";
+import { setCurrentOrganization } from "@/lib/organizations/current";
+import { queryClient } from "@/query-client";
+
+/**
+ * A subthread of a Bot's main chat, for send-fails-out-loud-browser.test.tsx to bundle and load in a
+ * browser: the real conversation (`ChannelChat`) and its message box, where a message that tags a Bot
+ * not in the subthread adds it, then goes to it. A group's screen is there too, drawn as a marked
+ * page, so a send that went is seen leaving.
+ */
+setCurrentOrganization("default");
+queryClient.setQueryDefaults(authKeys.currentUser(), { staleTime: Infinity });
+queryClient.setQueryData(authKeys.currentUser(), {
+  id: "sam",
+  name: "Sam Rivera",
+  email: "sam.rivera@northwind.example",
+} as AuthenticatedUser);
+
+const SUBTHREAD: AgentChannel = {
+  id: "launch-conversation",
+  name: "Launch plan",
+  agentIds: ["general-assistant"],
+  threadId: "launch-thread",
+  active: true,
+  lastMessageAt: "2026-12-08T18:00:00.000Z",
+  main: false,
+  originConversationId: "main-chat",
+};
+
+function Conversation() {
+  return (
+    <div className="flex h-svh min-h-0 flex-col">
+      <div
+        className="flex min-h-12 items-center px-3 py-2"
+        data-slot="conversation-header"
+      >
+        <h1 className="font-medium text-sm">{SUBTHREAD.name}</h1>
+      </div>
+      <ChannelChat channel={SUBTHREAD} runtimeAgentId="general-assistant" />
+    </div>
+  );
+}
+
+queryClient.setQueryDefaults(channelKeys.list(), { staleTime: Infinity });
+queryClient.setQueryData<InfiniteData<ChannelPage>>(channelKeys.list(), {
+  pages: [{ channels: [], nextCursor: null }],
+  pageParams: [""],
+});
+
+const rootRoute = createRootRoute({ component: () => <Outlet /> });
+const router = createRouter({
+  history: createBrowserHistory(),
+  routeTree: rootRoute.addChildren([
+    createRoute({
+      getParentRoute: () => rootRoute,
+      path: "channel/$channelId",
+      component: Conversation,
+    }),
+    createRoute({
+      getParentRoute: () => rootRoute,
+      path: "group/$channelId",
+      component: () => <main data-slot="group-screen">A group</main>,
+    }),
+    createRoute({
+      getParentRoute: () => rootRoute,
+      path: "$",
+      component: () => null,
+    }),
+  ]),
+});
+
+const root = document.getElementById("root");
+if (root)
+  createRoot(root).render(
+    <QueryClientProvider client={queryClient}>
+      <CopilotKitProvider credentials="include" runtimeUrl="/api/copilotkit">
+        <TooltipProvider>
+          <RouterProvider router={router as never} />
+        </TooltipProvider>
+      </CopilotKitProvider>
+    </QueryClientProvider>,
+  );
