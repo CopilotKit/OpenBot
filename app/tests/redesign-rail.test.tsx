@@ -123,6 +123,7 @@ async function open(
   theme: Theme,
   width = 1440,
   path = "/",
+  height = width < 768 ? 844 : 900,
 ): Promise<Page> {
   const playwright = await import("playwright-core");
   let browser = launched.get(engine);
@@ -138,7 +139,7 @@ async function open(
     launched.set(engine, browser);
   }
   const page = await (await browser).newPage({
-    viewport: { width, height: width < 768 ? 844 : 900 },
+    viewport: { width, height },
     colorScheme: theme,
   });
   page.on("pageerror", (error) => console.error(error));
@@ -287,6 +288,82 @@ describe.skipIf(!asked)("the Bot rail", () => {
         await page.close();
       }
     }, 120_000);
+
+    /*
+     * A short window shows whole orbs and scrolls the rest, with the fade that says there's more: in
+     * a window 460 high the list's box cut an orb in half above Show bot names (the new design's
+     * end-to-end run, in WebKit, 1 Jan 2027). 537 is a height no row pitch divides.
+     */
+    for (const height of [460, 537])
+      test(`in a window ${height} high shows whole orbs and scrolls to every Bot, with names hidden and shown, in ${engine}`, async () => {
+        const page = await open(engine, "light", 1440, "/", height);
+        try {
+          await ready(page);
+          for (const names of [false, true]) {
+            if (names) {
+              await page
+                .getByRole("button", { name: "Show bot names" })
+                .click();
+              await page.waitForSelector(".redesign-shell[data-names-open]");
+              await still(page);
+            }
+            // At rest: every row is whole inside the list's box or wholly beyond it.
+            const rest = await page.evaluate(() => {
+              const list = document.querySelector<HTMLElement>(".rail-list");
+              if (!list) return null;
+              const box = list.getBoundingClientRect();
+              const rows = [
+                ...list.querySelectorAll<HTMLElement>("[data-bot-row]"),
+              ].map((row) => {
+                const r = row.getBoundingClientRect();
+                return {
+                  id: row.dataset.botRow,
+                  shown: r.top >= box.top - 0.5 && r.bottom <= box.bottom + 0.5,
+                  beyond:
+                    r.top >= box.bottom - 0.5 || r.bottom <= box.top + 0.5,
+                };
+              });
+              return {
+                cut: rows
+                  .filter((row) => !row.shown && !row.beyond)
+                  .map((row) => row.id),
+                beyond: rows.filter((row) => row.beyond).length,
+                moreBelow: list.hasAttribute("data-more-below"),
+              };
+            });
+            expect(rest).toEqual({
+              cut: [],
+              beyond: expect.any(Number),
+              moreBelow: true,
+            });
+            expect(rest?.beyond).toBeGreaterThan(0);
+            // The rest is a scroll away: the last Bot comes wholly into the list's box.
+            await page.evaluate(() => {
+              const list = document.querySelector<HTMLElement>(".rail-list");
+              if (list) list.scrollTop = list.scrollHeight;
+            });
+            await expectSettled(() =>
+              page.evaluate(() => {
+                const list = document.querySelector(".rail-list");
+                const last = [
+                  ...document.querySelectorAll("[data-bot-row]"),
+                ].at(-1);
+                if (!list || !last) return false;
+                const box = list.getBoundingClientRect();
+                const r = last.getBoundingClientRect();
+                return r.top >= box.top - 0.5 && r.bottom <= box.bottom + 0.5;
+              }),
+            ).toBe(true);
+            await shoot(page, `short-${height}-${names ? "wide" : "compact"}`);
+            await page.evaluate(() => {
+              const list = document.querySelector<HTMLElement>(".rail-list");
+              if (list) list.scrollTop = 0;
+            });
+          }
+        } finally {
+          await page.close();
+        }
+      }, 120_000);
 
     test(`says the open destination with aria-current, and a Bot opens its chat, in ${engine}`, async () => {
       const page = await open(engine, "light");
