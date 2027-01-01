@@ -15,9 +15,9 @@ import { redirectTaskMutationOptions } from "./mutations";
  * the conversation's own message box is turned to that work for one message. It says which work
  * ("Redirecting {title}"), keeps its own draft apart from the conversation's, and Send gives the
  * person's words to the work, where it carries on with them without being stopped (`redirectTask`),
- * as Cursor's follow-up reaches a running agent. It reaches the work once the turn under way ends, as
- * the Bot's own follow_up does. Close leaves the draft where it is, for the next Redirect to the
- * same work.
+ * as Cursor's follow-up reaches a running agent. It reaches the work at its next step, as VS Code's
+ * Steer with Message and Claude Code's message typed mid-task do; a turn that ends first runs it as a
+ * turn of its own. Close leaves the draft where it is, for the next Redirect to the same work.
  *
  * Offered only where the server takes it (`useTaskRedirect`). A Bot does the same through
  * manage_tasks_list's redirect, on the person's word.
