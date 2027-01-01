@@ -86,7 +86,7 @@ export function WorkItemMenu({
     channelId && thread ? offersTakeOver(channelId, thread, []) : false;
   /*
    * Stop from any open stage, an approval waiting included: stopping withdraws the approval as
-   * stopped, and never runs it (tasks/stop.ts on the server).
+   * stopped, and never runs it (the server's job stop).
    */
   const canStop = task !== null && task !== undefined && LIVE.has(task.status);
   /*
