@@ -30,11 +30,13 @@ import {
   subscribeToViews,
   takeRequestedView,
 } from "@/lib/computers/panel-view";
+import { computerStatusQueryOptions } from "@/lib/computers/queries";
 import { useComputerControl } from "@/lib/computers/use-control";
 import { useNoBotComputers, useRedesign } from "@/lib/deployment/queries";
 import { loadFailure } from "@/lib/load-failure";
 import { windowsComputerQueryOptions } from "@/lib/windows-computer/queries";
 import { ActivityLog } from "./activity-log";
+import { ComputerPaused } from "./computer-starting";
 import { ComputerTerminal } from "./computer-terminal";
 import { ComputerView } from "./computer-view";
 import { ComputerPanelControl } from "./panel-control";
@@ -184,6 +186,10 @@ function LiveComputerPanel({
   // One wheel for the whole computer: whoever holds it holds the screen and the terminal both.
   const { control, someoneElse, refused } = useComputerControl(agentId);
   const redesign = useRedesign();
+  // Read as the screen reads it, never waking the computer: the same status every place names its state from.
+  const paused =
+    useQuery({ ...computerStatusQueryOptions(agentId), enabled: redesign }).data
+      ?.paused === true;
   const youHaveIt =
     control?.holder === "human" && !control.transitioning && !someoneElse;
 
@@ -231,17 +237,28 @@ function LiveComputerPanel({
             ) : null}
           </div>
           <TabsContent keepMounted value="screen">
-            <ComputerView
-              active
-              bare
-              computerId={agentId}
-              name={name}
-              minWidth={0}
-              opensToDrive
-            />
+            {/* Paused by the person: said in place of the screen, with Resume computer, as the design has it. */}
+            {paused ? (
+              <div className="computer-tile @container relative h-[clamp(16rem,55vh,30rem)] bg-muted">
+                <ComputerPaused
+                  botId={agentId}
+                  className="absolute inset-0"
+                  owner={name ? `${name}'s` : "the Bot's"}
+                />
+              </div>
+            ) : (
+              <ComputerView
+                active
+                bare
+                computerId={agentId}
+                name={name}
+                minWidth={0}
+                opensToDrive
+              />
+            )}
           </TabsContent>
           <TabsContent value="terminal">
-            <ComputerTerminal computerId={agentId} />
+            <ComputerTerminal bare computerId={agentId} name={name} />
           </TabsContent>
         </Tabs>
         <ComputerPanelControl botId={agentId} name={name} />

@@ -266,11 +266,20 @@ test("a task the Bot starts and a subthread the person starts show in the list w
   // Every subthread, the Bot's side too: the list's "All subthreads", as the person picked it.
   rememberOnDevice(HERE, `driver:${OPS}`, "all");
   const root = view();
-  await waitFor(() => expect(rows(root)).toContain(MAIN), { timeout: 4000 });
   // The list asks for the Bot's subthreads with its conversations.
-  expect(asked.some((query) => query.includes("withSubthreads=true"))).toBe(
-    true,
+  await waitFor(
+    () =>
+      expect(asked.some((query) => query.includes("withSubthreads=true"))).toBe(
+        true,
+      ),
+    { timeout: 4000 },
   );
+  /*
+   * Never the main chat, though this stand-in sends it, as the server did before 1.5 (244): FOUND ON
+   * STAGING, it listed as one more subthread, drawn open whenever the main chat was.
+   */
+  await act(() => settleReactWork());
+  expect(rows(root)).not.toContain(MAIN);
 
   // The Bot hands out a task from the main chat: its thread is made, and the Bot speaks in it.
   held.push(

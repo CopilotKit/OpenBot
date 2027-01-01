@@ -31,6 +31,7 @@ import {
   retimeReads,
 } from "@/lib/live/apply-hints";
 import { deliverSharedLive, parseSharedLive } from "@/lib/live/shared-live";
+import { mainChatKeys } from "@/lib/main-chat/queries";
 import { nudgeMoment } from "@/lib/notices";
 import {
   isBotReply,
@@ -784,6 +785,73 @@ export function applyToBotLists(
   readFor(spoke);
 }
 
+/** Whether this tab knows the conversation for a Bot's main chat, which no list of subthreads holds. */
+function isMainChat(queryClient: QueryClient, channelId: string): boolean {
+  for (const [, id] of queryClient.getQueriesData<string>({
+    queryKey: mainChatKeys.mains(),
+  }))
+    if (id === channelId) return true;
+  const detail = queryClient.getQueryData<{ main?: boolean }>(
+    channelKeys.detail(channelId),
+  );
+  if (detail?.main) return true;
+  return (
+    queryClient
+      .getQueryData<ChannelCache>(channelKeys.list())
+      ?.pages.some((page) =>
+        page.channels.some(
+          (channel) => channel.id === channelId && channel.main === true,
+        ),
+      ) ?? false
+  );
+}
+
+/**
+ * Apply one event to every list of subthreads the new design has read from the server (Home's and
+ * each Bot's, `subthreadListInfiniteQueryOptions`), and read a list again where a patch can't say
+ * what changed. A row it holds is patched in place, as every list's is. A list is read again, its
+ * counts per driver with it, when:
+ * - a subthread changed driver (a take over or a hand back, in any tab): it moves between the
+ *   filter's choices, and their counts change;
+ * - a conversation went (deleted, or left): one fewer to count;
+ * - somebody spoke in a conversation the list doesn't hold, other than a main chat: a new subthread
+ *   or a Bot's newly handed-out work, or an older one coming to the top.
+ */
+export function applyToSubthreadLists(
+  queryClient: QueryClient,
+  activity: ChannelActivityEvent,
+): void {
+  const shown = withOwnTurnHeld(activity);
+  if (!shown) return;
+  const lists = queryClient
+    .getQueryCache()
+    .findAll({ queryKey: channelKeys.subthreadLists() });
+  if (lists.length === 0) return;
+  const moved = activity.driver !== undefined || activity.deleted === true;
+  const arrived =
+    saidSomething(activity) && !isMainChat(queryClient, activity.channelId);
+  for (const query of lists) {
+    const data = query.state.data as ChannelCache | undefined;
+    if (!data?.pages) continue;
+    if (moved) {
+      readAgain(queryClient, query);
+      continue;
+    }
+    const patched = applyChannelEvent(data, shown);
+    if (patched === "unknown") {
+      if (arrived) readAgain(queryClient, query);
+      continue;
+    }
+    const holding = patched.pages.findIndex((page) =>
+      page.channels.some((channel) => channel.id === activity.channelId),
+    );
+    // Said something past the first page: it comes to the top, which only a read puts it at.
+    if (holding > 0 && saidSomething(activity)) readAgain(queryClient, query);
+    else if (patched !== data)
+      queryClient.setQueryData(query.queryKey, patched);
+  }
+}
+
 /**
  * Apply one event to every search held, in place: a search's rows are what the server matched,
  * so a conversation it does not hold is not read in, and none is moved. What a row says (its
@@ -819,8 +887,25 @@ export function applyToLists(
   const before = rowUnread(queryClient, activity.channelId);
   applyToRoster(queryClient, activity);
   applyToBotLists(queryClient, activity);
+  applyToSubthreadLists(queryClient, activity);
   applyToSearches(queryClient, activity);
   noteUnreadChange(queryClient, activity.channelId, before);
+}
+
+/**
+ * A conversation's read with the name an event gives it (a summary written, or first words): what
+ * every list's row is patched with, so the heading over it says what its row says.
+ */
+export function withEventTitle<T extends AgentChannel>(
+  channel: T,
+  activity: Pick<ChannelActivityEvent, "summary" | "opening">,
+): T {
+  const summary =
+    activity.summary !== undefined ? activity.summary : channel.summary;
+  const opening = activity.opening ?? channel.opening;
+  if (summary === channel.summary && opening === channel.opening)
+    return channel;
+  return { ...channel, summary, opening };
 }
 
 const FIRST_RETRY_MS = 500;
@@ -959,6 +1044,9 @@ export function useChannelEvents() {
       void refreshRoster(queryClient, { settleBusy: true });
       void queryClient.invalidateQueries({ queryKey: channelKeys.details() });
       void queryClient.invalidateQueries({ queryKey: channelKeys.byBots() });
+      void queryClient.invalidateQueries({
+        queryKey: channelKeys.subthreadLists(),
+      });
     };
     /**
      * After a reconnect or a resync, hints sent meanwhile were never heard either: every hint-fed
@@ -1097,6 +1185,20 @@ export function useChannelEvents() {
             channelKeys.detail(activity.channelId),
             (channel: AgentChannel | undefined) =>
               applyChannelWork(channel, activity),
+          );
+        }
+
+        /*
+         * Named, or its first words written: on its read too, as on every list, so a screen open on
+         * it is headed by the name its row shows. FOUND ON STAGING (2026-12-31): a subthread a Bot
+         * started, named after it was opened, stayed headed "New subthread" over its subject; a
+         * task's thread is on no roster page, so nothing but its read could name it.
+         */
+        if (activity.summary !== undefined || activity.opening !== undefined) {
+          queryClient.setQueryData(
+            channelKeys.detail(activity.channelId),
+            (channel: AgentChannel | undefined) =>
+              channel ? withEventTitle(channel, activity) : channel,
           );
         }
 
