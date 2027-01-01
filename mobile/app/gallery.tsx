@@ -106,6 +106,7 @@ import {
   BotsTabGallery,
   HiddenBotsGallery,
 } from "../src/personal-order/bots-gallery";
+import { NotificationBlockedView } from "../src/notification-blocked-view";
 import { REDESIGN_OFF, type RedesignOffer } from "../src/redesign";
 import { PHONE_PROVIDERS, startingForm } from "../src/setup";
 // The new design's shared conversation (M7).
@@ -1108,6 +1109,19 @@ export default function Gallery() {
 
         <Part only={params.only} title="Deleted conversation">
           <ConversationGone onBack={() => {}} />
+        </Part>
+
+        <Part only={params.only} title="Notification not opened">
+          <NotificationBlockedView
+            why="not-member"
+            onTryAgain={() => {}}
+            onHome={() => {}}
+          />
+          <NotificationBlockedView
+            why="unverified"
+            onTryAgain={() => {}}
+            onHome={() => {}}
+          />
         </Part>
 
         <Part only={params.only} title="Shared access lost">
