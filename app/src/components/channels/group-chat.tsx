@@ -183,8 +183,8 @@ export function GroupChat({
   /** A shared conversation offered to this person: its Bots work for it, its turns stream live. */
   shared?: boolean;
   /**
-   * In the new design, the line at the top of a shared conversation's transcript saying who is in
-   * it ("3 people · 2 Bots"), drawn by the people part. Nothing is drawn without it.
+   * In the new design, the line at the top of a shared conversation's or a group's transcript saying
+   * who is in it ("3 people · 2 Bots"), drawn by the people part. Nothing is drawn without it.
    */
   contextLine?: ReactNode;
 }) {
@@ -207,7 +207,8 @@ export function GroupChat({
    * the reader's own in the sent bubble, the design's columns, Mention someone, and which Bot is
    * answering whom. A plain group, and everything with the switch off, stays as it is.
    */
-  const newLook = useRedesign() && shared;
+  const redesign = useRedesign();
+  const newLook = redesign && shared;
   /*
    * A PERSON'S FILES GO WITH THEIR MESSAGE only where the server says it takes them; elsewhere the
    * box says why it takes none, rather than offering what the send would drop.
@@ -701,10 +702,11 @@ export function GroupChat({
               ref={linesRef}
             >
               {/*
-               * Who is in it ("3 people · 2 Bots"), at the top of the transcript in the new design:
-               * the people part's line, passed in by the screen.
+               * Who is in it ("3 people · 2 Bots"), at the top of the transcript in the new design,
+               * in a shared conversation and a plain group alike: the people part's line, passed in
+               * by the screen. It is where the People panel opens from.
                */}
-              {newLook && contextLine ? (
+              {redesign && contextLine ? (
                 <div data-slot="shared-context-line">{contextLine}</div>
               ) : null}
               {newLook && messages.length === 0 && olderCursor === null ? (

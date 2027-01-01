@@ -30,17 +30,24 @@ import {
   detailFitsBeside,
 } from "@/components/layout/detail-panel";
 import { SidebarToggle } from "@/components/layout/sidebar-toggle";
-import { SharedHeading } from "@/components/shared-chat/shared-heading";
+import {
+  BACK,
+  BackFace,
+  SubthreadHeading,
+} from "@/components/main-chat/main-chat-heading";
 import { PeopleLineOpener } from "@/components/shared-conversation/people-line-opener";
+import { agentListQueryOptions } from "@/lib/agents/queries";
 import type { ConversationAudience } from "@/lib/api/generated/model";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
 import { useBotAdmin } from "@/lib/bot-admin/use-bot-admin";
+import { subthreadTitle } from "@/lib/channels/label";
 import { useMarkOpenChannelRead } from "@/lib/channels/mark-read";
-import { channelQueryOptions } from "@/lib/channels/queries";
+import { type AgentChannel, channelQueryOptions } from "@/lib/channels/queries";
 import { type ChatPlace, showInChat } from "@/lib/channels/show-in-chat";
 import { useRedesign, useSharedConversations } from "@/lib/deployment/queries";
 import { groupQueryOptions } from "@/lib/groups";
 import { useOpensFromHere } from "@/lib/history-trail";
+import { useOpenMainChat } from "@/lib/main-chat/mutations";
 import { loadFirstScreen } from "@/lib/route-data";
 
 /** A conversation with several Bots. The channel is an ordinary channel with more than one Bot. */
@@ -142,6 +149,7 @@ function RouteComponent() {
         }
       >
         <GroupBody
+          channel={channel.data}
           channelId={channelId}
           name={channel.data?.name}
           agentIds={channel.data?.agentIds ?? []}
@@ -166,6 +174,7 @@ function RouteComponent() {
 }
 
 function GroupBody({
+  channel,
   channelId,
   name,
   agentIds,
@@ -176,6 +185,8 @@ function GroupBody({
   shared,
   threadId,
 }: {
+  /** The conversation, once read: its title and its lead Bot head it in the new design. */
+  channel: AgentChannel | undefined;
   channelId: string;
   name: string | undefined;
   agentIds: string[];
@@ -200,7 +211,7 @@ function GroupBody({
       >
         <SidebarToggle />
         {redesign ? (
-          <SharedHeading name={name ?? "Group"} />
+          <GroupHeading channel={channel} />
         ) : (
           <>
             <ChannelAvatar participantIds={agentIds} size={24} />
@@ -217,10 +228,11 @@ function GroupBody({
           />
         ) : null}
         {/*
-         * In the new design a shared conversation's people open from "N people · M Bots" at the top of
-         * its transcript (`PeopleLineOpener`), so the header doesn't offer them twice.
+         * In the new design the people of a shared conversation and of a group alike open from
+         * "N people · M Bots" at the top of its transcript (`PeopleLineOpener`), the design's one
+         * People panel, so the header doesn't offer them twice.
          */}
-        {redesign && shared ? null : (
+        {redesign ? null : (
           <GroupPeopleButton channelId={channelId} shared={shared} />
         )}
         <div className="ml-auto flex shrink-0 flex-row items-center gap-1.5">
@@ -252,8 +264,8 @@ function GroupBody({
         <GroupChat
           channelId={channelId}
           contextLine={
-            redesign && shared ? (
-              <PeopleLineOpener channelId={channelId} title={name} />
+            redesign ? (
+              <PeopleLineOpener channelId={channelId} shared={shared} />
             ) : undefined
           }
           key={channelId}
@@ -262,6 +274,47 @@ function GroupBody({
         />
       )}
     </div>
+  );
+}
+
+/**
+ * The top of a group or a shared conversation in the new design, as the design heads a group
+ * subthread: Back to its lead Bot (the person's own main chat with it, as the prototype's Back goes to
+ * `rails[bot].main`), an arrow, then the conversation's title. No Back where the person can't use
+ * that Bot (somebody else's private one): there is no chat of theirs with it to go back to.
+ */
+function GroupHeading({ channel }: { channel: AgentChannel | undefined }) {
+  const lead = useQuery(agentListQueryOptions()).data?.find(
+    (bot) => bot.id === channel?.agentIds[0],
+  );
+  const openMainChat = useOpenMainChat();
+  if (!channel) return <div className="min-w-0 flex-1" />;
+  return (
+    <SubthreadHeading
+      back={
+        lead ? (
+          <button
+            aria-label={`Back to ${lead.name}`}
+            className={BACK}
+            // A phone's swipe in from the left edge presses this (lib/phone/edge-back.ts).
+            data-phone-back=""
+            disabled={openMainChat.pending}
+            onClick={() => void openMainChat.open(lead.id)}
+            title={`Back to ${lead.name}`}
+            type="button"
+          >
+            <BackFace
+              bot={{
+                name: lead.name,
+                seed: lead.avatarSeed,
+                finish: lead.finish ?? null,
+              }}
+            />
+          </button>
+        ) : null
+      }
+      title={subthreadTitle(channel)}
+    />
   );
 }
 
@@ -298,6 +351,7 @@ function GroupPrivacy({
       botName={group.data?.bots[0]?.name || "this Bot"}
       conversationId={channelId}
       starter={starter}
+      withPeople={shared}
     />
   );
 }

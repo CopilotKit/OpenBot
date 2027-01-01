@@ -990,6 +990,26 @@ export function sharedRowOffers(
   return rowOffers(inConversation(person), people.map(inConversation), me);
 }
 
+/**
+ * What a row offers in any conversation with people in it: a shared conversation's rule
+ * ({@link sharedRowOffers}), or a plain group's as every release has drawn it, where whoever started
+ * it takes others out, everyone else may leave, and nobody is made the owner.
+ */
+export function groupRowOffers(
+  person: GroupPerson,
+  people: readonly GroupPerson[],
+  me: string | undefined,
+  shared: boolean,
+): RowOffers {
+  if (shared) return sharedRowOffers(person, people, me);
+  const reader = people.find((one) => one.userId === me);
+  if (me === undefined || !reader)
+    return { leave: false, remove: false, makeOwner: false };
+  return person.userId === me
+    ? { leave: !reader.creator, remove: false, makeOwner: false }
+    : { leave: false, remove: reader.creator, makeOwner: false };
+}
+
 function inConversation(person: GroupPerson): PersonInConversation {
   return {
     id: person.userId,

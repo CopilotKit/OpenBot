@@ -9,10 +9,21 @@ import {
   RouterProvider,
   useParams,
 } from "@tanstack/react-router";
+import type { ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { GroupChat } from "@/components/channels/group-chat";
 import { HereNow } from "@/components/channels/here-now";
-import { SharedHeading } from "@/components/shared-chat/shared-heading";
+import {
+  BACK,
+  BackFace,
+  SubthreadHeading,
+} from "@/components/main-chat/main-chat-heading";
+import { RailsToggle } from "@/components/redesign-shell/rails-toggle";
+import {
+  ShellProvider,
+  useShell,
+} from "@/components/redesign-shell/shell-state";
+import { SidePanelProvider } from "@/components/redesign-shell/side-panel/side-panel";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { collaborationSettingKeys } from "@/lib/artifacts/collaboration-settings/queries";
 import { deploymentKeys } from "@/lib/deployment/queries";
@@ -175,6 +186,19 @@ window.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
   return Response.json({ detail: "Not found." }, { status: 404 });
 }) as typeof fetch;
 
+/** The frame's page, with its rails toggle over the top left, as the new design's frame draws it. */
+function Frame({ children }: { children: ReactNode }) {
+  const shell = useShell();
+  return (
+    <div className="redesign-shell" data-small={shell.small ? "" : undefined}>
+      <div className="shell-main">
+        <RailsToggle />
+        {children}
+      </div>
+    </div>
+  );
+}
+
 function Conversation() {
   const { scene } = useParams({ strict: false }) as { scene: string };
   if (!SCENES[scene]) return null;
@@ -183,11 +207,21 @@ function Conversation() {
       className="flex h-svh flex-col bg-background text-foreground"
       data-slot="conversation"
     >
+      {/* The group screen's own header (routes/_authed/_app/group/$channelId.tsx). */}
       <div
         className="@container/conversation-header sticky top-0 flex min-h-12 flex-row items-center gap-1.5 px-3 py-2 md:min-h-14 md:px-5"
         data-slot="conversation-header"
       >
-        <SharedHeading name="Office move" />
+        <SubthreadHeading
+          back={
+            <button aria-label="Back to Courier" className={BACK} type="button">
+              <BackFace
+                bot={{ name: "Courier", seed: "courier", finish: "cobalt" }}
+              />
+            </button>
+          }
+          title="Office move"
+        />
         <div className="ml-auto flex shrink-0 flex-row items-center gap-1.5">
           <HereNow channelId={CHANNEL} enabled />
         </div>
@@ -204,7 +238,15 @@ const router = createRouter({
     createRoute({
       getParentRoute: () => rootRoute,
       path: "/scene/$scene",
-      component: Conversation,
+      component: () => (
+        <ShellProvider>
+          <SidePanelProvider>
+            <Frame>
+              <Conversation />
+            </Frame>
+          </SidePanelProvider>
+        </ShellProvider>
+      ),
     }),
     createRoute({
       getParentRoute: () => rootRoute,

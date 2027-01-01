@@ -287,8 +287,18 @@ export function renameChannelMutationOptions(queryClient: QueryClient) {
        * patched before the refetch starts: a write to a read after it is marked to be read again
        * takes that mark away.
        */
-      if (name !== "") patchRows(queryClient, channelId, { summary: name });
+      if (name !== "") {
+        patchRows(queryClient, channelId, { summary: name });
+        // The open conversation is headed by its title too (`subthreadTitle`).
+        queryClient.setQueryData<AgentChannel>(
+          channelKeys.detail(channelId),
+          (held) => held && { ...held, summary: name },
+        );
+      }
       const refresh = Promise.all([
+        queryClient.invalidateQueries({
+          queryKey: channelKeys.detail(channelId),
+        }),
         // The first page; a row further down takes its name from the socket's word of it.
         refreshRoster(queryClient),
         // A search found it by its old name, or would find it by its new one.

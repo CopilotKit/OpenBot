@@ -3,8 +3,8 @@ import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Browser, BrowserType, Page } from "playwright-core";
 import { compile } from "tailwindcss";
-import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { browserBuild } from "./browser-bundle";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
 
@@ -213,6 +213,23 @@ async function look(page: Page, selector: string) {
     });
 }
 
+/** Where an element is on the page, to the tenth of a pixel. */
+async function box(page: Page, selector: string) {
+  return page
+    .locator(selector)
+    .first()
+    .evaluate((element) => {
+      const rect = element.getBoundingClientRect();
+      const round = (value: number) => Math.round(value * 10) / 10;
+      return {
+        x: round(rect.x),
+        y: round(rect.y),
+        w: round(rect.width),
+        h: round(rect.height),
+      };
+    });
+}
+
 describe.skipIf(!asked)("a shared conversation in the new design", () => {
   for (const scene of SCENES)
     for (const engine of engines)
@@ -240,6 +257,25 @@ describe.skipIf(!asked)("a shared conversation in the new design", () => {
                 "610",
               ]);
               expect(heading.line).toBeCloseTo(phone ? 20.8 : 22.5, 1);
+
+              /*
+               * .cHead (geometry "multi" and "takeover"): the rails toggle 16px in and 12px down,
+               * 32px square, then #location (here Back to its Bot) 6px after it, at 54px and in line
+               * with it. On a phone the 44px toggle is 8px in and 5px down, and #location starts at
+               * 52px. The title is never drawn under the toggle.
+               */
+              const toggle = await box(page, ".shell-rails-toggle");
+              expect(toggle).toEqual(
+                phone
+                  ? { x: 8, y: 5, w: 44, h: 44 }
+                  : { x: 16, y: 12, w: 32, h: 32 },
+              );
+              const back = await box(page, "[aria-label='Back to Courier']");
+              expect([back.x, back.y, back.h]).toEqual(
+                phone ? [52, 5, 44] : [54, 12, 32],
+              );
+              const title = await box(page, "#pageHeading");
+              expect(title.x).toBeGreaterThanOrEqual(toggle.x + toggle.w);
 
               // .mainReply: the transcript 688px wide; 18px off each edge on a phone.
               const transcript = await look(page, "[data-transcript-column]");

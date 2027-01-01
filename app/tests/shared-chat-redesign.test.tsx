@@ -182,6 +182,17 @@ beforeAll(() => {
           "DRIVER_CHANGED",
         );
       driver = { personId: MORGAN.userId, run: driver.run + 1 };
+      // The server writes the change into the transcript, for everyone in it.
+      group = {
+        ...group,
+        messages: [
+          ...group.messages,
+          said(`took-${driver.run}`, "", "Morgan took over", 59, {
+            role: "system",
+            event: { action: "took_over", actorId: MORGAN.userId },
+          }),
+        ],
+      };
       return Response.json({
         conversationId: CHANNEL,
         driver: "person",
@@ -484,6 +495,10 @@ test("when someone else drives, the box says who, and Take over names the run re
   fireEvent.click(view.getByRole("button", { name: "Take over" }));
   await waitFor(() => expect(drivingLine(view)).toBeNull());
   expect(takeOvers).toEqual([3]);
+  // My own line in the transcript, from the server, with no live connection to bring it.
+  expect(
+    await view.findByText("You took over this conversation"),
+  ).not.toBeNull();
 });
 
 test("a Take over somebody beat me to says so, and the line shows who drives now", async () => {
