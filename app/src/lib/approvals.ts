@@ -22,9 +22,9 @@ import {
   deletePersonApprovalRule,
   dismissQuestion,
   getApprovalMode,
-  getGetApprovalPictureUrl,
   getApprovalPreferences,
   getBotApprovalMode,
+  getGetApprovalPictureUrl,
   listApprovals,
   listConversationApprovals,
   listConversationGrants,
@@ -41,12 +41,15 @@ import {
 import type {
   ApprovalModeChoice,
   ApprovalPicture,
+  ApprovalRuleChange,
   BotApprovalMode,
   ConversationSkipApprovals,
   OrganizationToolPermission,
   OrganizationToolPermissionLevel,
   ToolPermission,
   ToolPermissionLevel,
+  UpdateApprovalPreferencesRequest,
+  UpdateApprovalSettingsRequest,
 } from "@/lib/api/generated/model";
 import { idempotencyKey, organizationId } from "@/lib/api/request";
 import { botLifecycleKeys } from "@/lib/bot-lifecycle/queries";
@@ -56,11 +59,6 @@ import { inBackground } from "@/lib/in-background";
 import { hinted } from "@/lib/live/hinted";
 import { optimistically } from "@/lib/optimistic";
 import { taskKeys } from "@/lib/tasks/queries";
-import type {
-  ApprovalRuleChange,
-  UpdateApprovalPreferencesRequest,
-  UpdateApprovalSettingsRequest,
-} from "@/lib/api/generated/model";
 
 /** The person asking: every approval, question, preference and rule here is their own. */
 const ME = "me";
@@ -809,6 +807,7 @@ export const conversationSkipQueryOptions = (threadId: string) =>
 export const setConversationSkip = async (
   threadId: string,
   skipApprovals: boolean | null,
+  signal?: AbortSignal,
 ) =>
   (
     await updateApprovalMode(
@@ -817,7 +816,7 @@ export const setConversationSkip = async (
       threadId,
       { skipApprovals },
       once(),
-      { fallback: "Couldn't change Skip approvals. Try again." },
+      { signal, fallback: "Couldn't change Skip approvals. Try again." },
     )
   ).skipApprovals ?? null;
 

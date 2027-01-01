@@ -12,13 +12,26 @@ import {
   RouterProvider,
   useParams,
 } from "@tanstack/react-router";
-import { cleanup, render, waitFor, within } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { FirstGreeting } from "@/components/bots/first-greeting";
+import {
+  followUpDraftKey,
+  forgetHeldFilesInMemory,
+  hasUnsentDraft,
+} from "@/components/channels/composer/saved-draft";
 import { takeSendOnOpen } from "@/components/channels/composer/send-on-open";
 import { takeFirstMessage } from "@/components/channels/transcript-messages";
 import { MainChatHeading } from "@/components/main-chat/main-chat-heading";
 import { useStartSubthread } from "@/components/main-chat/use-start-subthread";
+import { OrganizationBoundary } from "@/components/organizations/organization-boundary";
 import { RailFooter } from "@/components/redesign-shell/bot-rail/rail-footer";
 import { ShellProvider } from "@/components/redesign-shell/shell-state";
 import {
@@ -37,7 +50,14 @@ import {
   type DeploymentCapabilities,
   deploymentKeys,
 } from "@/lib/deployment/queries";
-import { currentOrganizationId } from "@/lib/organizations/current";
+import { mainChatKeys } from "@/lib/main-chat/queries";
+import { deferred } from "@/lib/older-browsers";
+import {
+  currentOrganizationId,
+  setCurrentOrganization,
+} from "@/lib/organizations/current";
+import { cardNeededShown, hideCardNeeded } from "@/lib/plan/card-needed";
+import { queryClient as appClient } from "@/query-client";
 import { Route as HomeRoute } from "@/routes/_authed/_app/index";
 import { Route as NewSubthreadRoute } from "@/routes/_authed/_app/new-subthread";
 import { ORGANIZATION_PATH } from "./conversations-api";
@@ -72,6 +92,10 @@ const originalFetch = global.fetch;
 afterEach(() => {
   global.fetch = originalFetch;
   cleanup();
+  appClient.clear();
+  forgetHeldFilesInMemory();
+  setCurrentOrganization("default");
+  hideCardNeeded();
   takeFailedStart();
   localStorage.clear();
 });
@@ -128,6 +152,14 @@ function clientWith(bots: AgentProfile[], mainChats = true) {
       queries: { retry: false, staleTime: Number.POSITIVE_INFINITY },
     },
   });
+  return seedHome(queryClient, bots, mainChats);
+}
+
+function seedHome(
+  queryClient: QueryClient,
+  bots: AgentProfile[],
+  mainChats = true,
+) {
   queryClient.setQueryData(agentKeys.list(false), bots);
   queryClient.setQueryData(
     deploymentKeys.redesign(currentOrganizationId()),
@@ -147,6 +179,7 @@ type Write = {
   path: string;
   body: Record<string, unknown>;
   key: string | null;
+  signal?: AbortSignal | null;
 };
 
 /**
@@ -157,7 +190,13 @@ type Write = {
  */
 function installServer(
   writes: Write[],
-  { loseFirstSubthread = false }: { loseFirstSubthread?: boolean } = {},
+  {
+    loseFirstSubthread = false,
+    holdMain,
+  }: {
+    loseFirstSubthread?: boolean;
+    holdMain?: Promise<Response | undefined>;
+  } = {},
 ) {
   const mains = new Set<string>();
   let subthreads = 0;
@@ -179,11 +218,17 @@ function installServer(
       const key = new Headers(init?.headers).get("Idempotency-Key");
       // Writes to the API; the chat runtime's own start-up probe is not one.
       if (init?.method === "POST" && path.startsWith("/api/v2/"))
-        writes.push({ path, body, key });
+        writes.push({ path, body, key, signal: init.signal });
       const main = path.match(/\/bots\/([^/]+)\/main-conversation$/);
       if (main && init?.method === "POST") {
         const botId = main[1] ?? "";
         const created = !mains.has(botId);
+        if (holdMain) {
+          const waiting = holdMain;
+          holdMain = undefined;
+          const refusal = await waiting;
+          if (refusal) return refusal;
+        }
         mains.add(botId);
         return Response.json({
           conversation: conversation(`main-${botId}`, [botId], { main: true }),
@@ -224,7 +269,7 @@ function installServer(
         );
       if (path.endsWith("/messages") && init?.method === "POST")
         return Response.json({ id: body.id, queued: true }, { status: 202 });
-      if (path === `${ORGANIZATION_PATH}/people/me/chief-of-staff`)
+      if (path.endsWith("/people/me/chief-of-staff"))
         return Response.json({
           chiefOfStaff: {
             botId: "chief",
@@ -253,7 +298,13 @@ function Opened() {
 }
 
 function renderHome(queryClient: QueryClient, entry = "/") {
-  const rootRoute = createRootRoute({ component: Outlet });
+  const rootRoute = createRootRoute({
+    component: () => (
+      <OrganizationBoundary>
+        <Outlet />
+      </OrganizationBoundary>
+    ),
+  });
   const routeTree = rootRoute.addChildren([
     createRoute({
       getParentRoute: () => rootRoute,
@@ -294,6 +345,187 @@ async function send(view: ReturnType<typeof renderHome>, text: string) {
 
 const messages = (writes: Write[]) =>
   writes.filter((write) => write.path.endsWith("/messages"));
+
+// Home is the real route. A switch remounts it through OrganizationBoundary, and the app's
+// singleton client hashes by the current organization and tells the box who owns its draft.
+function signedInHome(organization: string) {
+  setCurrentOrganization(organization);
+  appClient.setQueryData(authKeys.currentUser(), {
+    id: "ann",
+    email: "ann@example.com",
+    name: "Ann",
+  } as AuthenticatedUser);
+  seedHome(appClient, [GENERAL, WRITER]);
+}
+
+async function attach(view: ReturnType<typeof renderHome>, name: string) {
+  await view.findByRole("textbox", { name: "Message" });
+  const input = view.container.querySelector('input[type="file"]');
+  if (!input) throw new Error("No file picker");
+  fireEvent.change(input, {
+    target: { files: [new File(["notes"], name, { type: "text/plain" })] },
+  });
+  await view.findByRole("button", { name: `Remove ${name}` });
+}
+
+async function delayedHome(file?: string) {
+  const first = deferred<Response | undefined>();
+  const writes: Write[] = [];
+  installServer(writes, { holdMain: first.promise });
+  signedInHome("default");
+  const view = renderHome(appClient);
+  if (file) await attach(view, file);
+  await send(view, "draft for my first visit");
+  const opening = () =>
+    writes.find((write) => write.path.endsWith("/main-conversation"));
+  await waitFor(() => expect(opening()).toBeDefined());
+  expect(hasUnsentDraft("home")).toBeTrue();
+  const read = async () =>
+    (await view.findByRole("textbox", { name: "Message" })).textContent;
+  const settle = (refuse: boolean) =>
+    act(async () => {
+      first.resolve(
+        refuse
+          ? Response.json(
+              { code: "PLAN_REQUIRED", detail: "A card is needed." },
+              { status: 402 },
+            )
+          : undefined,
+      );
+      await first.promise;
+    });
+  return { view, signal: opening()?.signal, read, settle };
+}
+
+test.each(["success", "refusal"])(
+  "Home still owns a delayed reply when the same organization is confirmed (%s)",
+  async (answer) => {
+    const { view, signal, read, settle } = await delayedHome();
+    setCurrentOrganization("default");
+    expect(signal?.aborted).toBeFalse();
+    await settle(answer === "refusal");
+    if (answer === "refusal") {
+      expect(cardNeededShown()).toBeTrue();
+      expect(view.router.state.location.pathname).toBe("/");
+      expect(await read()).toBe("draft for my first visit");
+      expect(hasUnsentDraft("home")).toBeTrue();
+      expect(takeFirstMessage("main-general")).toBeNull();
+      return;
+    }
+    expect(view.router.state.location.pathname).toBe("/channel/main-general");
+    expect(appClient.getQueryData<string>(mainChatKeys.main(GENERAL.id))).toBe(
+      "main-general",
+    );
+    expect(
+      appClient.getQueryData(channelKeys.detail("main-general")),
+    ).toMatchObject({ id: "main-general" });
+    expect(takeFirstMessage("main-general")?.text).toBe(
+      "draft for my first visit",
+    );
+    expect(hasUnsentDraft("home")).toBeFalse();
+  },
+);
+
+test.each(["switch", "switch back", "late refusal", "open another chat"])(
+  "Home's delayed reply leaves the new page, its draft and its cache alone (%s)",
+  async (move) => {
+    const { view, signal, read, settle } = await delayedHome();
+    const user = userEvent.setup({ document: view.container.ownerDocument });
+    await user.type(
+      view.getByRole("textbox", { name: "Message" }),
+      "extra notes",
+    );
+    expect(hasUnsentDraft(followUpDraftKey("home"))).toBeTrue();
+    if (move === "open another chat") {
+      await act(() =>
+        view.router.navigate({
+          to: "/channel/$channelId",
+          params: { channelId: "other" },
+        }),
+      );
+    } else {
+      await act(async () => signedInHome("other"));
+      await view.findByRole("combobox", {
+        name: "Send to General Assistant, choose a Bot",
+      });
+      expect(await read()).toBe("");
+      await user.type(
+        view.getByRole("textbox", { name: "Message" }),
+        "another organization",
+      );
+      expect(await read()).toBe("another organization");
+      expect(hasUnsentDraft("home")).toBeTrue();
+      if (move === "switch back") {
+        await act(async () => signedInHome("default"));
+        expect(await read()).toBe("draft for my first visit extra notes");
+        await user.type(
+          view.getByRole("textbox", { name: "Message" }),
+          " revised",
+        );
+      }
+    }
+    // Even an answer too late to cancel must never land in a different visit.
+    const abandoned = signal?.aborted;
+    await settle(move === "late refusal");
+    expect(cardNeededShown()).toBeFalse();
+    expect(view.router.state.location.pathname).toBe(
+      move === "open another chat" ? "/channel/other" : "/",
+    );
+    expect(
+      appClient.getQueryData(mainChatKeys.main(GENERAL.id)),
+    ).toBeUndefined();
+    expect(
+      appClient.getQueryData(channelKeys.detail("main-general")),
+    ).toBeUndefined();
+    expect(takeFirstMessage("main-general")).toBeNull();
+    expect(takeSendOnOpen("main-general")).toBeUndefined();
+    expect(hasUnsentDraft("home")).toBeTrue();
+    if (move === "open another chat")
+      await act(() => view.router.navigate({ to: "/" }));
+    if (move === "switch" || move === "late refusal") {
+      expect(await read()).toBe("another organization");
+      await act(async () => signedInHome("default"));
+    }
+    expect(await read()).toBe(
+      move === "switch back"
+        ? "draft for my first visit extra notes revised"
+        : "draft for my first visit extra notes",
+    );
+    expect(view.queryByRole("alert")).toBeNull();
+    expect(abandoned).toBeTrue();
+  },
+);
+
+test("both files stay in the original organization when a Home send is interrupted", async () => {
+  const { view, settle } = await delayedHome("first.txt");
+  await attach(view, "later.txt");
+  await act(async () => signedInHome("other"));
+  await settle(false);
+  expect(view.queryAllByRole("button", { name: /^Remove / })).toHaveLength(0);
+  await act(async () => signedInHome("default"));
+  await view.findByRole("button", { name: "Remove first.txt" });
+  await view.findByRole("button", { name: "Remove later.txt" });
+  expect(view.getAllByRole("button", { name: /^Remove / })).toHaveLength(2);
+});
+
+test("the main chat gets only what was sent, and later words stay unsent on Home", async () => {
+  const { view, read, settle } = await delayedHome();
+  const user = userEvent.setup({ document: view.container.ownerDocument });
+  await user.type(
+    view.getByRole("textbox", { name: "Message" }),
+    "still writing",
+  );
+  expect(hasUnsentDraft(followUpDraftKey("home"))).toBeTrue();
+  await settle(false);
+  expect(view.router.state.location.pathname).toBe("/channel/main-general");
+  expect(takeFirstMessage("main-general")?.text).toBe(
+    "draft for my first visit",
+  );
+  expect(takeSendOnOpen("main-general")).toBeUndefined();
+  await act(() => view.router.navigate({ to: "/" }));
+  expect(await read()).toBe("still writing");
+  expect(hasUnsentDraft(followUpDraftKey("home"))).toBeFalse();
+});
 
 test("Home sends into the Bot's main chat, the same one every time, and opens it there", async () => {
   const writes: Write[] = [];

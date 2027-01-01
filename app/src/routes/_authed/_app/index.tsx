@@ -1,4 +1,5 @@
 import {
+  isCancelledError,
   useInfiniteQuery,
   useQuery,
   useQueryClient,
@@ -577,6 +578,11 @@ function RouteComponent() {
         );
         if (starter) spendDraftPicks(draftKey);
       } catch (caught) {
+        // A different visit owns the screen. Leave the submitted draft with its own box.
+        if (isCancelledError(caught)) {
+          if (!starter && !firstTaskRun) throw caught;
+          return;
+        }
         const failure = failureOf(
           caught,
           starter

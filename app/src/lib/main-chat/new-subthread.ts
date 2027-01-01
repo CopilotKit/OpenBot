@@ -90,10 +90,13 @@ export async function openWithMessage(
     pick?: ConversationModelInput | null;
     skipApprovals?: boolean | null;
   },
+  signal?: AbortSignal,
 ): Promise<void> {
-  await carryHomePicks(conversation, input);
+  await carryHomePicks(conversation, input, signal);
+  signal?.throwIfAborted();
   const attachments = input.attachments?.length
     ? await uploadHeldFiles(conversation.id, input.attachments)
     : [];
+  signal?.throwIfAborted();
   stashFirstMessage(conversation.id, input.text, attachments);
 }

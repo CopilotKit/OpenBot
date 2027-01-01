@@ -669,6 +669,19 @@ export function followUpDraftKey(draftKey: string): string {
   return `${draftKey}:then`;
 }
 
+/**
+ * A box whose next words stay in that box (Home opening a main chat). Take both keys at Send:
+ * by the time the person leaves, the active organization may already be a different one. If the
+ * send was interrupted the later words and files go after the original ones, as on a failed Send.
+ */
+export function returnFollowUpTo(draftKey: string): () => void {
+  const box = savedDraftKey(draftKey);
+  const later = savedDraftKey(followUpDraftKey(draftKey));
+  return () => {
+    if (box && later && readSavedDraft(later)) carryDraft(later, box);
+  };
+}
+
 /** The drafts handed on to each box, by the box's own name, waiting for that box to open. */
 const handedOn = new Map<string, Set<string>>();
 
