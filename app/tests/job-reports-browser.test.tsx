@@ -225,7 +225,7 @@ describe.skipIf(!asked)("a job's report in the new design", () => {
               label: label ? getComputedStyle(label).display !== "none" : false,
             };
           });
-          expect(drawn.name).toBe(`Inspect work: ${DONE.title}`);
+          expect(drawn.name).toBe(`Subthread: Inspect work: ${DONE.title}`);
           expect(drawn.first).toBe(true);
           expect(drawn.glyph).toBe(16);
           if (touch) {
