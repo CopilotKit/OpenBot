@@ -258,7 +258,7 @@ describe.skipIf(!asked)("Settings in the new design", () => {
 
               // The navigation (.setNav): the list's 310px at 1440 beside the 66px rail; none on a phone.
               const nav = await look(page, "nav[aria-label=Settings]");
-              if (phone) {
+              if (phone && scene === "settings") {
                 expect(nav.display).toBe("none");
                 // The phone's tab bar at the foot, Account current, and the page above it: the
                 // design's #settingsScroll is 714px tall on a 844px phone.
@@ -269,6 +269,18 @@ describe.skipIf(!asked)("Settings in the new design", () => {
                   account.getAttribute("aria-current"),
                 ).toBe("page");
                 expect(scroll.height).toBe(714);
+              } else if (phone) {
+                expect(nav.display).toBe("none");
+                /*
+                 * Admin settings is a page opened from Settings: on a phone it has its Back at the top
+                 * and the whole screen, with no tab bar, as every page under a tab's first screen does
+                 * (phone-shell.tsx tabBarOnPage; the prototype draws the tabs on Settings' general
+                 * page only). So no tab bar, and the page runs to the screen's foot.
+                 */
+                await expectSettled(() =>
+                  page.getByRole("navigation", { name: "OpenBot" }).count(),
+                ).toBe(0);
+                expect(scroll.y + scroll.height).toBe(PHONE.height);
               } else {
                 expect([nav.x, nav.width]).toEqual([66, 310]);
                 // A 38px entry at 14px; the current one at 555.
