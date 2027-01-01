@@ -27,6 +27,7 @@
   --soft: var(--muted-foreground);
   --rail: var(--sidebar);
   --enabled: var(--primary);
+  --hero: var(--primary);
   --alert: var(--destructive);
   --page-danger: var(--destructive);
   --composer-face: var(--card);
@@ -35,6 +36,7 @@
   --glass-base: var(--popover);
   --glass-light: transparent;
   --glass-edge: var(--border);
+  --maker-face: var(--popover);
   --draft-edge: var(--border);
   --float-tint: var(--card);
   --float-rim: transparent;
@@ -91,6 +93,7 @@
   --glass-base: #FFFFFF;
   --glass-light: #FFFFFFDE;
   --glass-edge: #2022370B;
+  --maker-face: #FFFFFFF6;
   --draft-edge: #25273726;
   --float-tint: color-mix(in srgb, #101116 1.75%, #FFFFFF);
   --float-rim: #FFFFFFD9;
@@ -151,6 +154,7 @@
   --glass-base: #242428;
   --glass-light: #FFFFFF19;
   --glass-edge: #FFFFFF08;
+  --maker-face: #1D1D1FF5;
   --draft-edge: #FFFFFF19;
   --float-tint: color-mix(in srgb, white 3.1%, #171719);
   --float-rim: #FFFFFF08;
@@ -878,6 +882,7 @@
   --color-glass-base: var(--glass-base);
   --color-glass-light: var(--glass-light);
   --color-glass-edge: var(--glass-edge);
+  --color-maker-face: var(--maker-face);
   --color-draft-edge: var(--draft-edge);
   --color-float-tint: var(--float-tint);
   --color-float-rim: var(--float-rim);

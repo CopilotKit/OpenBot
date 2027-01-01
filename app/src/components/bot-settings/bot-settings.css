@@ -406,8 +406,8 @@
  * can't be undone, a row with its title in the alert colour (`.wRow[data-do^="ws:deleteSkill"]`)
  * opening a question page (`editor(..., 'Delete', true)`: its words as the page's first copy, 3px
  * above and below, then Cancel and the change, 8px apart at the end, 14px under it; each 13px at 510,
- * padded 7px 11px, 44px to touch; the change filled with the alert colour, `--destructive`, and
- * its words in the page's own colour, padded 15px across).
+ * padded 7px 11px, 44px to touch; the change filled with a settings page's Delete colour,
+ * `--page-danger`, as the admin pages' Delete is, and its words in the page's own colour, padded 15px across).
  */
 :root[data-redesign] .bot-settings-intro p.bot-settings-whose {
   margin-top: 2px;
@@ -469,7 +469,7 @@
 :root[data-redesign] .bot-settings-act[data-danger] {
   padding-inline: 15px;
   border: 0;
-  background: var(--destructive);
+  background: var(--page-danger);
   color: var(--background);
 }
 :root[data-redesign] .bot-settings-act[data-danger]:hover {
