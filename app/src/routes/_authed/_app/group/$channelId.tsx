@@ -23,6 +23,7 @@ import {
   useConversationElsewhere,
 } from "@/components/channels/conversation-gone";
 import { GroupChat } from "@/components/channels/group-chat";
+import { GroupKnownBots } from "@/components/channels/group-known-bots";
 import { GroupPeopleButton } from "@/components/channels/group-people";
 import { HereNow } from "@/components/channels/here-now";
 import {
@@ -193,6 +194,8 @@ function GroupBody({
 }) {
   const redesign = useRedesign();
   return (
+    // Every Bot in it drawn in its own colours, a colleague's included (group-known-bots.tsx).
+    <GroupKnownBots channelId={channelId} shared={shared}>
     <div className="flex h-full min-h-0 flex-col">
       <div
         className="@container/conversation-header sticky top-0 flex flex-row gap-1.5 min-h-12 items-center px-3 py-2 md:min-h-14 md:px-5"
@@ -262,6 +265,7 @@ function GroupBody({
         />
       )}
     </div>
+    </GroupKnownBots>
   );
 }
 

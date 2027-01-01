@@ -130,10 +130,14 @@ export function SharedPeoplePanel({
   const full = people.length >= SHARED_PEOPLE_MAX;
   const botsIn = new Set(bots.map((bot) => bot.id));
   const invitable = mine.filter((bot) => !botsIn.has(bot.id));
-  const recordOf = (botId: string) => mine.find((bot) => bot.id === botId);
+  /*
+   * The person's own record of a Bot, else what the members list says it is drawn from, the same for
+   * everyone in it: a Bot somebody else brought in (their private one) is drawn in its own colours.
+   */
+  const recordOf = (botId: string) =>
+    mine.find((bot) => bot.id === botId) ??
+    bots.find((bot) => bot.id === botId);
   const seedOf = (botId: string) => recordOf(botId)?.avatarSeed ?? null;
-  // A Bot in it the person can't list (somebody else's private one) has no record here: null draws
-  // it from its seed, as before a finish was chosen.
   const finishOf = (botId: string) => recordOf(botId)?.finish ?? null;
   // The server's own rule: the owner or the Bot's owner, and one Bot always stays.
   const mayRemoveBot = (botId: string) =>

@@ -11,9 +11,11 @@ import {
   useCallback,
   useEffect,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
 } from "react";
+import { KnownBotsProvider } from "@/components/agents/known-bots";
 import {
   ANSWER_PROMPT,
   QuestionNotice,
@@ -89,6 +91,8 @@ import {
   groupKeys,
   groupQueryOptions,
   loadOlderGroupLinesMutationOptions,
+  namedBots,
+  namedPeople,
   readOnlyMember,
   respondSharedQuestionMutationOptions,
   sendGroupMessageMutationOptions,
@@ -215,20 +219,30 @@ export function GroupChat({
   const takesFiles = useSharedConversationAttachments() && newLook;
   const attachmentLimits = useAttachmentLimits();
   const agents = useQuery(agentListQueryOptions()).data;
-  // No record of the Bot: the neutral orb, never a colour from its id.
-  const seedOf = (botId: string) =>
-    agents?.find((bot) => bot.id === botId)?.avatarSeed ?? null;
-  // The finish the Bot saved; null for a Bot the person can't list, drawn in the finish named like its seed.
-  const finishOf = (botId: string) =>
-    agents?.find((bot) => bot.id === botId)?.finish ?? null;
   const listed = agents;
-  // The roster names each Bot by id alone: its seed and finish come from the person's Bots list.
+  /*
+   * EVERY BOT IN IT IN ITS OWN COLOURS, FOR EVERYONE. The members list says what each Bot's orb is
+   * drawn from, the same for everyone in it; the person's own record wins where they have one. A Bot
+   * somebody else brought in, which the reader can't use elsewhere, was a blank orb before.
+   */
   const bots = (group.data?.bots ?? []).map((bot) => {
     const own = listed?.find((one) => one.id === bot.id);
     return own
       ? { ...bot, avatarSeed: own.avatarSeed, finish: own.finish }
       : bot;
   });
+  // Those taken out first, so a Bot in it now wins.
+  const knownBots = useMemo(
+    () => [...(group.data?.former?.bots ?? []), ...bots],
+    // Read again only when what the server or the person's list says of them changes.
+    // biome-ignore lint/correctness/useExhaustiveDependencies: `bots` is derived from these two.
+    [group.data?.former?.bots, group.data?.bots, listed],
+  );
+  const looks = new Map(knownBots.map((bot) => [bot.id, bot]));
+  // No record of the Bot anywhere: the neutral orb, never a colour from its id.
+  const seedOf = (botId: string) => looks.get(botId)?.avatarSeed ?? null;
+  // The finish the Bot saved; null where it saved none, drawn in the finish named like its seed.
+  const finishOf = (botId: string) => looks.get(botId)?.finish ?? null;
   /*
    * THE CONVERSATION'S COLOUR, in the new design: its first Bot's finish, the one that Bot saved, as a
    * group subthread takes its lead Bot's. Your own messages and everything else that takes a Bot's
@@ -252,14 +266,13 @@ export function GroupChat({
     readOnlyMember(
       group.data?.people.find((person) => person.userId === me?.id),
     );
-  const names = new Map(bots.map((bot) => [bot.id, bot.name]));
-  // The people in it, as its members list names them: a person's line is headed with who sent it.
-  const people = new Map(
-    (group.data?.people ?? []).map((person) => [
-      person.userId,
-      person.name || person.email,
-    ]),
-  );
+  /*
+   * WHO THE LINES NAME, IN IT OR NOT. The people and Bots in it now, as its members list names them,
+   * and those who left it or were taken out, as the pages name them (`formerMembers`): what they
+   * said, asked and did keeps their name, as Slack and Teams keep it, never "Someone who left".
+   */
+  const names = namedBots(group.data, bots);
+  const people = namedPeople(group.data);
   /*
    * In a shared conversation `@` lists its Bots and its people together, as Slack's and Teams' do:
    * naming a Bot asks it, naming a person tells them (the server notifies them).
@@ -351,7 +364,7 @@ export function GroupChat({
       : // A message whose sender deleted their account stays, with no sender: a deleted user's.
         !ownerUserId || isDeletedUser(ownerUserId)
         ? DELETED_USER
-        : // Only the people still in it are named: someone taken out is no longer the reader's to see.
+        : // Named whether still in it or not; only an account the server can't name is nobody.
           people.get(ownerUserId) || "Someone who left";
   // In the new design, the people's lines headed with their name: the first of each run of theirs.
   const speakerLabels = newLook ? labelledLines(messages, me?.id) : NO_LABELS;
@@ -647,6 +660,8 @@ export function GroupChat({
     ) : undefined;
 
   return (
+    // Every Bot it names drawn in its own colours, one somebody else brought in too (known-bots.tsx).
+    <KnownBotsProvider bots={knownBots}>
     <div className="flex min-h-0 flex-1 flex-col" {...conversationFinish}>
       {/*
        * The message scroller a conversation with one Bot is drawn in (`MessageScroller`): its
@@ -889,6 +904,7 @@ export function GroupChat({
               bots={bots}
               channelId={channelId}
               meId={me?.id}
+              named={people}
               people={group.data?.people ?? []}
               waits={sharedWaits}
             />
@@ -1014,6 +1030,7 @@ export function GroupChat({
         )}
       </ComposerColumn>
     </div>
+    </KnownBotsProvider>
   );
 }
 
