@@ -6,6 +6,7 @@ import type { HttpResponseResolver, RequestHandlerOptions } from "msw";
 
 import type {
   AppsLockDownPreview,
+  AppsNarrowing,
   AppsSetting,
   ArtifactCollaborationSetting,
   ComputerActionPage,
@@ -153,6 +154,7 @@ export const getGetAppsSettingResponseMock = (): AppsSetting => ({
 
 export const getUpdateAppsSettingResponseMock = (): AppsSetting => ({
   lockedDown: true,
+  takenBack: { bots: 2, apps: [{ id: "github", name: "GitHub", bots: 2 }] },
 });
 
 export const getPreviewAppsLockDownResponseMock = (): AppsLockDownPreview => ({
@@ -161,6 +163,11 @@ export const getPreviewAppsLockDownResponseMock = (): AppsLockDownPreview => ({
     { id: "github", name: "GitHub", bots: 2 },
     { id: "notion", name: "Notion", bots: 1 },
   ],
+});
+
+export const getPreviewAppsNarrowingResponseMock = (): AppsLockDownPreview => ({
+  bots: 2,
+  apps: [{ id: "github", name: "GitHub", bots: 2 }],
 });
 
 export const getGetOrganizationInstructionsResponseMock =
@@ -522,6 +529,36 @@ export const getPreviewAppsLockDownMockHandler = (
             ? await overrideResponse(info)
             : overrideResponse
           : getPreviewAppsLockDownResponseMock(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getPreviewAppsNarrowingMockHandler = (
+  overrideResponse?:
+    | AppsLockDownPreview
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ organizationId: string }, AppsNarrowing>
+        >[0],
+      ) => Promise<AppsLockDownPreview> | AppsLockDownPreview),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<{ organizationId: string }, AppsNarrowing>(
+    "*/api/v2/organizations/:organizationId/settings/apps/narrowing-preview",
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ organizationId: string }, AppsNarrowing>
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === "function"
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getPreviewAppsNarrowingResponseMock(),
         { status: 200 },
       );
     },
@@ -1049,6 +1086,7 @@ export const getOrganizationSettingsMock = () => [
   getGetAppsSettingMockHandler(),
   getUpdateAppsSettingMockHandler(),
   getPreviewAppsLockDownMockHandler(),
+  getPreviewAppsNarrowingMockHandler(),
   getGetOrganizationInstructionsMockHandler(),
   getUpdateOrganizationInstructionsMockHandler(),
   getUpdateModelAllowlistMockHandler(),
