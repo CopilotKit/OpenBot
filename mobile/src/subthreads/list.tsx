@@ -44,6 +44,8 @@ import {
   SortablePin,
   UndoToast,
 } from "./parts";
+import { subthreadPeek } from "./peek";
+import { SubthreadPeek } from "./peek-card";
 import { archivedSearch, openRequests, subthreadPages } from "./queries";
 import { type Group, type RowPaint, SubthreadListRow } from "./row";
 import {
@@ -378,6 +380,16 @@ export function SubthreadList({
         paint={paintOf(row)}
         actions={actions}
         grip={grip}
+        peek={
+          <SubthreadPeek
+            peek={subthreadPeek(
+              conversation,
+              row.title,
+              row.attention && !row.later ? row.attention : undefined,
+            )}
+            bot={bot}
+          />
+        }
       />
     );
   };

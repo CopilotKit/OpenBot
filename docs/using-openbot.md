@@ -2333,6 +2333,11 @@ colour at the row's end: a shield when a Bot needs your approval, a speech bubbl
 title turns heavier only while there is something you haven't read. With two or more pins, each pinned row has a grip
 at its start. On an iPad, the subthread open beside the list is filled in its Bot's colour.
 
+**Peek at a subthread.** On an iPhone or iPad, press and hold a row in **Subthreads**: a preview shows its Bot, what
+it's waiting on you for (or "Working", or when it last changed), its title and the start of its last message ("You ·"
+first when you wrote it), with the row's menu under it. Tap **Open subthread** to open it, or tap outside to close
+the preview. On Android, holding a row opens its menu.
+
 **Inbox** is where your Bots bring you work, in three tabs: **For review** (what can't wait under **Now**, the rest
 under **Today**, and what you saved under **Later**), **In progress**, and **Done today**, with **Done before today**
 and **Dismissed** going back as far as you like, a page at a time. Tap **Review** or **Answer**, or swipe a row right,
