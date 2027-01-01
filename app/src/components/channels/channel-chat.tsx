@@ -302,6 +302,7 @@ import { useClearWhenHoldEnds } from "@/lib/held-ends";
 import { writeInMessageBox } from "@/lib/hotkeys/type-to-focus";
 import { stopIfReadOnly } from "@/lib/licence/read-only";
 import { type Failure, failureSaid, loadFailure } from "@/lib/load-failure";
+import { useComputerStepHere } from "@/lib/main-chat/computer-step";
 import { waitingFrom } from "@/lib/main-chat/driver";
 import { useBoxModelControl } from "@/lib/models/model-control";
 import { conversationModelQueryOptions } from "@/lib/models/queries";
@@ -5398,6 +5399,11 @@ export function ChannelChat({
       : null;
   // The screen's canvas, when it has one: the Bot's analysis drawn beside the conversation.
   const canvas = useContext(CanvasContext);
+  // A subthread's work waiting on the person at its Bot's computer (`useComputerStepHere`).
+  const computerStepHere = useComputerStepHere(
+    channel.originConversationId ? channel.agentIds[0] : undefined,
+    transcript,
+  );
   /*
    * A Bot's main chat or one of its subthreads, in the redesign: what it leaves out, its unread line,
    * the stack above the box and, in a subthread its Bot drives, the bar in place of the box. Nothing
@@ -5416,6 +5422,10 @@ export function ChannelChat({
         : { kind: "none" },
     // Review brings the waiting request forward in the dock, where it is decided.
     ...(requestDock.on ? { onReview: requestDock.review } : {}),
+    // A reply to one request is open: the box is that reply's, even where the Bot drives (R58).
+    replying: dockReply !== null,
+    // The work waits on the person at its Bot's computer: Hand back leaves that alone, and says so (R60).
+    computerStep: computerStepHere,
     inCall: call.active,
   });
   const sendFromMainChat = useMainChatSend();
@@ -5931,6 +5941,8 @@ export function ChannelChat({
                     return;
                   }
                   mainChat.onSent?.();
+                  // An approval still waiting comes forward in the dock: a "yes" here grants nothing.
+                  requestDock.messageSent();
                   // In a subthread, tagged Bots join this one. In a main chat they go on to its Bot,
                   // sent below as any message is, which works with them and reports back here. Under
                   // Try again's id when it is Try again (`sendAgainAs`); `say` takes it otherwise.
