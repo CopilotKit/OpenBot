@@ -375,11 +375,13 @@ async function guard({ context, location, preload }: GuardArgs) {
       : null;
   const toolNames = learnShortenedToolNames(context.queryClient);
   /*
-   * Which design to draw: never rejects (closed when unsure), so it needs no handler of its own. The
-   * answer this browser kept for the person in this organization, at once, when there is one: the
-   * server's is read behind it, and wins (`redesignToDraw`).
+   * Which design to draw: the answer this browser kept for the person in this organization, at once,
+   * when there is one; the server's is read behind it, and wins. With none kept and a read that
+   * failed, it rejects: the gate's error page says OpenBot isn't answering and asks again, never
+   * today's design in its place (`redesignToDraw`). Awaited below, where the design is needed.
    */
   const design = redesignToDraw(context.queryClient);
+  design.catch(() => undefined);
   // The visit's to wait for: a hover draws nothing.
   const billing = preload ? null : firstBillingAnswer(context.queryClient);
   terms.catch(() => undefined);

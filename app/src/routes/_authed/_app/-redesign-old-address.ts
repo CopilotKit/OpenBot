@@ -1,4 +1,5 @@
 import type { QueryClient } from "@tanstack/react-query";
+import { DesignUnknownError } from "@/lib/deployment/design-unknown";
 import { redesignQueryOptions } from "@/lib/deployment/queries";
 import { rememberedDesign } from "@/lib/deployment/remembered-design";
 import { currentOrganizationId } from "@/lib/organizations/current";
@@ -43,7 +44,12 @@ export async function redesignOffered(
  * WHICH DESIGN TO DRAW, FOR THE SIGNED-IN GATE: the server's answer when it is in, else the one this
  * browser kept for the person in this organization (lib/deployment/remembered-design.ts), drawn at
  * once while the server is asked again behind it, as a feature switch service starts from its cached
- * flags. With nothing kept it waits for the server, as it always did. Never throws: a failed read is no.
+ * flags. With nothing kept it waits for the server, as it always did.
+ *
+ * A FAILED READ IS NOT NO (lib/deployment/design-unknown.ts): with nothing kept it throws
+ * `DesignUnknownError`, and the gate's error page says OpenBot isn't answering and asks again by
+ * itself, backing off. FOUND ON STAGING BUILD 311, 1 JAN 2027: the deployment read answered 503, the
+ * failure was read as no, and the app was drawn whole in today's design and stayed so.
  *
  * The kept answer is put in the cache here as well as by the read's own `initialData`: the frame's
  * placeholder may have built the read before the gate knew who is signed in, with nothing in it.
@@ -53,13 +59,19 @@ export async function redesignToDraw(
 ): Promise<boolean> {
   const organization = currentOrganizationId();
   if (!client || organization === undefined) return false;
+  const options = redesignQueryOptions();
+  const kept = rememberedDesign(organization);
+  if (kept !== undefined && client.getQueryData(options.queryKey) === undefined)
+    client.setQueryData(options.queryKey, kept, { updatedAt: 0 });
   try {
-    const options = redesignQueryOptions();
-    const kept = rememberedDesign(organization);
-    if (kept !== undefined && client.getQueryData(options.queryKey) === undefined)
-      client.setQueryData(options.queryKey, kept, { updatedAt: 0 });
-    return await client.ensureQueryData({ ...options, revalidateIfStale: true });
-  } catch {
-    return false;
+    return await client.ensureQueryData({
+      ...options,
+      revalidateIfStale: true,
+    });
+  } catch (error) {
+    throw new DesignUnknownError(
+      error,
+      client.getQueryState(options.queryKey)?.errorUpdatedAt ?? Date.now(),
+    );
   }
 }

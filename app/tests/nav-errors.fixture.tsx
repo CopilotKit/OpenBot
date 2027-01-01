@@ -170,6 +170,19 @@ const seen = window as unknown as {
   inFlight: number;
   held: number;
   releaseHeld: () => void;
+  deploymentRefused: number;
+  answerDeployment: () => void;
+};
+/*
+ * `?deployment=503`: THE DEPLOYMENT READ ANSWERS 503 until the test lets it answer
+ * (`window.answerDeployment()`), as the end-to-end run on staging build 311 had it: a plain 503, no
+ * sentence of OpenBot's and no Retry-After, as a proxy in front of a server that is down answers.
+ * `window.deploymentRefused` counts the refusals, so a test sees the app ask again.
+ */
+let deploymentDown = params.get("deployment") === "503";
+seen.deploymentRefused = 0;
+seen.answerDeployment = () => {
+  deploymentDown = false;
 };
 /*
  * `?hold=1`: EVERY /api/ ANSWER IS HELD UNTIL THE TEST LETS THEM GO (`window.releaseHeld()`), as the
@@ -258,7 +271,14 @@ async function answer(
   if (
     path === "/api/v2/organizations/default/deployment" ||
     path === `${O}/deployment`
-  )
+  ) {
+    if (deploymentDown) {
+      seen.deploymentRefused += 1;
+      return new Response("Service Unavailable", {
+        status: 503,
+        headers: { "content-type": "text/plain", "x-unserved": "down" },
+      });
+    }
     return Response.json({
       generativeUi: true,
       selfHostBanner: false,
@@ -268,6 +288,7 @@ async function answer(
       personalOrder: newDesign,
       mainConversations: newDesign,
     });
+  }
   // Artifacts, from the artifacts server, which serves one organization under its own path.
   if (path.startsWith(`${O}/artifacts`)) {
     const served = new URL(url);

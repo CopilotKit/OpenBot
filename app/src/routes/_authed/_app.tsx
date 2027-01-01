@@ -30,7 +30,7 @@ import { SettingsFrame } from "@/components/settings-frame/settings-frame";
 import { SidebarInset } from "@/components/ui/sidebar";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
 import { isOrganizationAdmin } from "@/lib/auth/roles";
-import { useRedesignAnswer } from "@/lib/deployment/queries";
+import { useFrameDesign } from "@/lib/deployment/queries";
 import {
   CONVERSATIONS,
   isBotAdminPath,
@@ -63,12 +63,13 @@ function RouteComponent() {
     select: (state) => inSettings(state.location.pathname),
   });
   const role = useQuery(currentUserQueryOptions()).data?.role;
-  const answer = useRedesignAnswer();
+  const answer = useFrameDesign();
   const redesign = answer === true;
   /*
-   * Neither design until the server has said which (`useRedesignAnswer`): a page drawn in today's
+   * Neither design until the server has said which (`useFrameDesign`): a page drawn in today's
    * frame and then the new one is built twice, and loses what the person typed in it. The signed-in
-   * gate waits for the answer, so this holds only while another organization's is asked.
+   * gate waits for the answer, so this holds only while another organization's is asked. A read
+   * that failed, with no answer kept, is the route's error page saying OpenBot isn't answering.
    */
   if (answer === undefined) return <AppFrameSkeleton />;
   /*

@@ -10,6 +10,7 @@ import {
   framesLog,
   go,
   ORIGIN,
+  oldDesignSeen,
   refused,
 } from "./nav-errors-page";
 // A WebKit renderer crash under CI's load runs the test again (renderer-crash.ts).
@@ -43,10 +44,11 @@ const SLOW_MS = 700;
 const app = appOnSlowServer();
 const open = app.open;
 
+// Bundling the whole app takes longer than a hook's default 5 s on a loaded machine.
 beforeAll(async () => {
   if (!asked) return;
   await app.build();
-});
+}, 120_000);
 
 afterAll(async () => {
   await app.close();
@@ -263,8 +265,10 @@ describe.skipIf(!asked)("the new design on a slow server", () => {
     test(`with every answer held, a first visit draws neither design's frame, in ${engine}`, async () => {
       const { page } = await open(engine, `${CHAT}?hold=1`);
       try {
-        await whileHeld(page, "[data-slot=frame-pending]", `${engine}-first`);
+        await whileHeld(page, "#root", `${engine}-first`);
         expect(await oldDesignSeen(page)).toEqual([]);
+        // at once: the answers are held; nothing of the new design's frame is drawn either.
+        expect(await page.locator(".redesign-shell").count()).toBe(0);
         await letGo(page);
         await drawn(page);
         expect(await oldDesignSeen(page)).toEqual([]);
@@ -293,8 +297,73 @@ describe.skipIf(!asked)("the new design on a slow server", () => {
         await page.close();
       }
     }, 180_000);
+
+    /*
+     * FOUND BY THE END-TO-END RUN ON STAGING BUILD 311, 1 JAN 2027: the deployment read answered
+     * 503, the app stayed blank through its retries, then drew the whole of today's design (its
+     * rail with Chats, Bots, Routines, Plugins and Artifacts, and today's Admin settings) and stayed
+     * there, because a read that failed counted as "no". Not knowing is never "no": the page says
+     * OpenBot isn't answering and asks again by itself, and once it answers the new design is drawn.
+     */
+    test(`with the design unreadable, neither design is drawn, the page says so and asks again, in ${engine}`, async () => {
+      for (const path of ["/admin", CHAT]) {
+        const { page } = await open(engine, `${path}?deployment=503`);
+        try {
+          const saying = page.locator("[data-slot=back-in-a-moment]");
+          // Whichever comes first once the read has failed: the page saying so, or a frame.
+          await page
+            .locator(
+              "[data-slot=back-in-a-moment], .app-frame, [data-slot=strip], .redesign-shell:not([data-frame-placeholder])",
+            )
+            .first()
+            .waitFor({ state: "attached", timeout: 60_000 });
+          expect(await oldDesignSeen(page)).toEqual([]);
+          await saying.waitFor({ state: "visible", timeout: 60_000 });
+          // It asks again by itself, backing off, with nobody pressing anything.
+          const refusedOnce = await deploymentRefused(page);
+          await expectSettled(() => deploymentRefused(page)).toBeGreaterThan(
+            refusedOnce,
+          );
+          expect(await oldDesignSeen(page)).toEqual([]);
+          if (process.env.OPENBOT_TEST_SHOTS)
+            await page.screenshot({
+              path: `${process.env.OPENBOT_TEST_SHOTS}/down-waiting-${engine}${path.replaceAll("/", "-")}.png`,
+            });
+          await page.evaluate(() =>
+            (
+              window as unknown as { answerDeployment: () => void }
+            ).answerDeployment(),
+          );
+          await page
+            .locator(".redesign-shell")
+            .first()
+            .waitFor({ state: "attached", timeout: 60_000 });
+          await expectSettled(() => saying.count()).toBe(0);
+          expect(
+            await page.evaluate(() =>
+              document.documentElement.hasAttribute("data-redesign"),
+            ),
+          ).toBe(true);
+          expect(await oldDesignSeen(page)).toEqual([]);
+          const shots = process.env.OPENBOT_TEST_SHOTS;
+          if (shots)
+            await page.screenshot({
+              path: `${shots}/down-${engine}${path.replaceAll("/", "-")}.png`,
+            });
+        } finally {
+          await page.close();
+        }
+      }
+    }, 300_000);
   }
 });
+
+/** How many times the stand-in refused the deployment read. */
+function deploymentRefused(page: Page) {
+  return page.evaluate(
+    () => (window as unknown as { deploymentRefused: number }).deploymentRefused,
+  );
+}
 
 /**
  * The page with every answer held: it has asked, drawn `shown`, and painted it, and the test has

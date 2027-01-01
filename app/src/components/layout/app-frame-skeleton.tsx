@@ -140,8 +140,7 @@ export function AppFrameSkeleton({
     select: (state) => state.location.pathname,
   });
   const design = useDesignToDraw();
-  if (!wasSignedIn() || ownFrame || outsideTheFrame(pathname))
-    return <NeutralPending>{line}</NeutralPending>;
+  if (!wasSignedIn() || ownFrame || outsideTheFrame(pathname)) return line;
   if (design === undefined) return <NeutralPending>{line}</NeutralPending>;
   if (design)
     return (
