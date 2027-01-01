@@ -2768,6 +2768,22 @@ function MessageBox({
       if (!writeAtCaret(character)) editor.appendText(character);
       return true;
     },
+    /*
+     * QUOTE REPLY puts the quote at the end of the draft, on a line of its own when there is already
+     * something written, and leaves the caret after it for the answer: what the design's `putDraft`
+     * does, and where Slack and Teams put a quoted message.
+     */
+    (quote) => {
+      const editor = promptAreaRef.current;
+      if (!editor) return false;
+      editor.focus();
+      const written = editor.getPlainText();
+      editor.appendText(
+        written === "" || written.endsWith("\n") ? quote : `\n${quote}`,
+      );
+      editor.setCursorToEnd();
+      return true;
+    },
   );
   /*
    * MENTION SOMEONE writes `@` at the caret, as typing it does, so the mention menu opens on the

@@ -38,6 +38,7 @@ import {
   ArrowMoveDownRightIcon,
   ArrowRight01Icon,
   ArrowRight02Icon,
+  ArrowTurnBackwardIcon,
   ArrowUp01Icon,
   ArrowUp02Icon,
   ArrowUpDownIcon,
@@ -861,4 +862,12 @@ export const ListIcon = {
   pin: defineIcon("pin-02", Pin02Icon),
   details: defineIcon("sliders-horizontal", SlidersHorizontalIcon),
   check: defineIcon("tick-02", Tick02Icon),
+};
+
+/** The glyphs the new design's message tools draw, by the design's own names. */
+export const MessageToolIcon = {
+  copy: defineIcon("copy-01", Copy01Icon),
+  quote: defineIcon("arrow-turn-backward", ArrowTurnBackwardIcon),
+  more: defineIcon("more-horizontal", MoreHorizontalIcon),
+  latest: defineIcon("arrow-down-02", ArrowDown02Icon),
 };
