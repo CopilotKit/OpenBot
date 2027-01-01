@@ -215,15 +215,13 @@ async function draftWithFile(page: Page) {
   await box(page).waitFor();
   await box(page).click();
   await page.keyboard.type("Send Northwind the freight summary");
-  await page
-    .locator('input[type="file"]')
-    .setInputFiles([
-      {
-        name: "brief.txt",
-        mimeType: "text/plain",
-        buffer: Buffer.from("freight"),
-      },
-    ]);
+  await page.locator('input[type="file"]').setInputFiles([
+    {
+      name: "brief.txt",
+      mimeType: "text/plain",
+      buffer: Buffer.from("freight"),
+    },
+  ]);
   const remove = page.getByRole("button", { name: "Remove brief.txt" });
   await remove.waitFor();
   return remove;
@@ -233,6 +231,16 @@ const note = (page: Page) =>
   page.locator('[data-slot="toast"]').filter({
     has: page.locator('[data-slot="toast-action"]'),
   });
+
+/**
+ * The note's Open, pressed. A high-priority toast is announced through Base UI's own live region and
+ * its card is `aria-hidden` until focused, so the button is found by its slot, not its role.
+ */
+const openFromNote = (page: Page) =>
+  note(page)
+    .locator('[data-slot="toast-action"]')
+    .filter({ hasText: "Open" })
+    .click();
 
 /** Whether a draft this browser keeps holds a file: uploaded for it, or held here for a box with no conversation. */
 const keptWithFile = (page: Page) =>
@@ -280,7 +288,7 @@ describe.skipIf(!asked)("a link that switches organization", () => {
         await expectSettled(() =>
           page.getByRole("button", { name: /^Remove / }).count(),
         ).toBe(0);
-        await note(page).getByRole("button", { name: "Open" }).click();
+        await openFromNote(page);
         await expectSettled(() => switched).toEqual([OTHER]);
         await expectSettled(() => new URL(page.url()).pathname).toBe("/inbox");
         await page.close();
@@ -308,7 +316,7 @@ describe.skipIf(!asked)("a link that switches organization", () => {
       await shoot(page, shots, `link-held-call-390-light-${engine}`);
 
       await end.click();
-      await note(page).getByRole("button", { name: "Open" }).click();
+      await openFromNote(page);
       await expectSettled(() => switched).toEqual([OTHER]);
     });
 
