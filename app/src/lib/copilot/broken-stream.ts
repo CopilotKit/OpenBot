@@ -1,3 +1,5 @@
+import { FAILURE_WORDS } from "./failure-words";
+
 /**
  * A run whose live stream reached this browser out of shape, while the run itself went fine.
  *
@@ -37,5 +39,4 @@ export function isBrokenStream(error: unknown): boolean {
 }
 
 /** Said when the turn could not be read back or carried on: never silence. */
-export const STREAM_BROKE =
-  "Part of this answer didn't come through. Open the conversation again, or ask the Bot to carry on.";
+export const STREAM_BROKE = FAILURE_WORDS.streamBroke.words;

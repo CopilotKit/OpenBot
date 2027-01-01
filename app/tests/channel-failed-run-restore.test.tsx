@@ -1145,7 +1145,7 @@ test("a usage limit whose time to go on has passed is said as the limit it was",
 });
 
 const UNREACHABLE =
-  "OpenBot couldn't reach its backend, so your message wasn't sent. Try again, or quit and reopen OpenBot.";
+  "Couldn't reach OpenBot, so your message wasn't sent. Try again, or quit and reopen OpenBot.";
 
 test.each(["intelligence", "sse"] as const)(
   "a message to a Bot that was taken away from the person says the Bot isn't shared with them any more (runs over %s)",
@@ -1222,7 +1222,7 @@ test.each([
       within(shown).queryByRole("button", { name: "Try again" }) !== null,
     ).toBe(SENDS_AGAIN.has(sentence));
     if (kind !== "unreachable")
-      expect(live.queryByText(/couldn't reach|quit and reopen/)).toBeNull();
+      expect(live.queryByText(/couldn't reach|quit and reopen/i)).toBeNull();
   },
 );
 
