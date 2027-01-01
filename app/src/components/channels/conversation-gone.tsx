@@ -1,5 +1,7 @@
+import { LINK_ORGANIZATION_PARAM } from "@openbot/shared/bot-link";
 import { useQuery } from "@tanstack/react-query";
-import { Link } from "@tanstack/react-router";
+import { Link, useNavigate } from "@tanstack/react-router";
+import { useEffect } from "react";
 import { IconMessageOff } from "@/components/icons";
 import { buttonVariants } from "@/components/ui/button";
 import {
@@ -51,6 +53,26 @@ export function useConversationElsewhere(
     retry: false,
     staleTime: Number.POSITIVE_INFINITY,
   });
+  /*
+   * Another of theirs has it, and the switch's rule holds the switch (switch-guard.ts): that
+   * organization is named in the address, as a link that names it is, so the frame says where the
+   * conversation is and why it waits (`SwitchHeldPage`), with the way to go once it can.
+   */
+  const navigate = useNavigate();
+  const held = typeof looked.data === "object" ? looked.data.held : undefined;
+  useEffect(() => {
+    if (held === undefined) return;
+    void navigate({
+      to: ".",
+      search: (search: Record<string, unknown>) => ({
+        ...search,
+        [LINK_ORGANIZATION_PARAM]: held,
+      }),
+      replace: true,
+      // The page already left; only the address changes, so the switch's guard has nothing to keep.
+      ignoreBlocker: true,
+    } as never);
+  }, [held, navigate]);
   if (!notHere) return undefined;
   if (embedded) return "gone";
   if (looked.isError) return "unknown";

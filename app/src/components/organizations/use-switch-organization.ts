@@ -7,10 +7,7 @@ import { failureToastType } from "@/lib/load-failure";
 import { useCurrentOrganizationId } from "@/lib/organizations/current";
 import { switchOrganizationMutationOptions } from "@/lib/organizations/mutations";
 import { queryClient } from "@/query-client";
-import { switchRefusal } from "./switch-guard";
-
-/** The one toast a switch that did not finish says itself in. */
-const SWITCH_TOAST = "organization-switch-unfinished";
+import { SWITCH_TOAST, switchRefusal } from "./switch-guard";
 
 /**
  * Work in another organization, from home.

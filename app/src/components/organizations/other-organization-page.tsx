@@ -1,15 +1,18 @@
 import { useQuery } from "@tanstack/react-query";
-import { Link, useLocation } from "@tanstack/react-router";
+import { Link, useLocation, useRouterState } from "@tanstack/react-router";
 import type { ReactNode } from "react";
 import { OpenBotOrb } from "@/components/agents/openbot-orb";
 import { buttonVariants } from "@/components/ui/button";
+import { useRedesign } from "@/lib/deployment/queries";
 import { useCurrentOrganizationId } from "@/lib/organizations/current";
 import {
   linkedOrganizationOf,
+  linkHeldOrganization,
   linkNamesOtherOrganization,
 } from "@/lib/organizations/link-organization";
 import { ownOrganizationsQueryOptions } from "@/lib/organizations/queries";
 import { cn } from "@/lib/utils";
+import { SwitchHeldPage } from "./switch-by-link";
 
 /**
  * Pages that say an organization the person isn't in in their own words: a Bot's link
@@ -27,16 +30,30 @@ const SAYS_IT_ITSELF = new Set(["/channel/new"]);
 export function OtherOrganizationGate({ children }: { children: ReactNode }) {
   const location = useLocation();
   const linked = linkedOrganizationOf(location.search ?? {});
+  /*
+   * The address the page stands at, not one still on its way: while the signed-in gate follows a
+   * link into another of the person's organizations, the link's address is already the location,
+   * and the organization not yet changed over.
+   */
+  const arrived = useRouterState({
+    select: (state) =>
+      linkedOrganizationOf(state.resolvedLocation?.search ?? {}),
+  });
   const own = useQuery({
     ...ownOrganizationsQueryOptions(),
-    enabled: linked !== undefined,
+    enabled: linked !== undefined || arrived !== undefined,
   }).data;
   const here = useCurrentOrganizationId();
+  const redesign = useRedesign();
   if (
     !SAYS_IT_ITSELF.has(location.pathname) &&
     linkNamesOtherOrganization(linked, own, here)
   )
     return <OtherOrganizationPage />;
+  // One of theirs the app didn't move to, in the new design: the switch's rule held it, or the server refused it.
+  const held = linkHeldOrganization(arrived, own, here);
+  if (redesign && held && arrived === linked)
+    return <SwitchHeldPage organization={held} />;
   return children;
 }
 

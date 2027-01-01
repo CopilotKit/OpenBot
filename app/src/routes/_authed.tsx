@@ -3,6 +3,7 @@ import { equalJitter } from "@openbot/shared/retry-wait";
 import type { QueryClient } from "@tanstack/react-query";
 import { createFileRoute, Outlet, redirect } from "@tanstack/react-router";
 import type { ReactNode } from "react";
+import { RedesignRoot } from "@/lib/deployment/redesign-root";
 import { LastConversationProvider } from "@/lib/sections";
 import { BotLookProvider } from "../components/agents/bot-look";
 import { AppOpenedReport } from "../components/auth/app-opened";
@@ -22,6 +23,7 @@ import { CommandMenu } from "../components/navigation/command-menu";
 import { NewOrganizationDialog } from "../components/organizations/new-organization-dialog";
 import { OrganizationBoundary } from "../components/organizations/organization-boundary";
 import { OtherOrganizationGate } from "../components/organizations/other-organization-page";
+import { SwitchByLinkGuard } from "../components/organizations/switch-by-link";
 import { CardNeededDialog } from "../components/plan/card-needed-dialog";
 import { FreeRunsHeadsUpDialog } from "../components/plan/free-runs-heads-up-dialog";
 import { AccessRequestWatch } from "../components/plugins/access-request-watch";
@@ -65,8 +67,8 @@ import {
 } from "../lib/embed/session";
 import { ReportedErrorComponent } from "../lib/error-reporting";
 import { AppHotkeys } from "../lib/hotkeys/app-hotkeys";
-import { standingInWhileLoadingAgain } from "../lib/load-again";
 import { firstBillingAnswer } from "../lib/licence/billing";
+import { standingInWhileLoadingAgain } from "../lib/load-again";
 import { PickerModeAccountSync } from "../lib/models/picker-mode-account-sync";
 import { onboardingDestination } from "../lib/onboarding/destination";
 import {
@@ -88,7 +90,6 @@ import {
   noteSupportEntry,
   supportSessionMemory,
 } from "../lib/support-access/session-memory";
-import { RedesignRoot } from "@/lib/deployment/redesign-root";
 import { SkinAccountSync } from "../skins/account-sync";
 import { useActiveSkin } from "../skins/registry";
 
@@ -302,8 +303,10 @@ async function guard({ context, location, preload }: GuardArgs) {
    * address itself, never home: every notification and link the server writes names its organization.
    * One that isn't theirs stays in the address, and the page says so (`OtherOrganizationGate`). A
    * hover changes nothing, and nor does an
-   * embedded OpenBot, which works in the one organization its host named. A switch that fails leaves
-   * the person where they were, and the page says what it finds there.
+   * embedded OpenBot, which works in the one organization its host named. A switch the switch's rule
+   * holds (unsent files, a live call: components/organizations/switch-guard.ts), or one that fails,
+   * leaves the person where they were with the organization still in the address, and the frame says
+   * which organization the link is in and why it waits (`SwitchHeldPage`), never this one's page.
    */
   const linked = linkedOrganizationOf(location.search ?? {});
   if (
@@ -524,6 +527,8 @@ function AuthedApp() {
           <CommandMenu />
           {/* Back from signing in again to delete the account: General settings, where the dialog opens again. */}
           <ResumeAccountDeletion />
+          {/* A link followed here that would switch organization asks the switch's rule before it leaves the page. */}
+          <SwitchByLinkGuard />
           {/* A link into an organization the person isn't in says so, with the way home, wherever it opens. */}
           <OtherOrganizationGate>
             <LastConversationProvider>

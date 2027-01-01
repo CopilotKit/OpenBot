@@ -106,7 +106,8 @@ export const Route = createFileRoute("/_authed/_app/channel/new")({
     ...searchTextEntry("from", search.from),
     /*
      * The organization a Bot's link names, left here by the signed-in gate only when it is not one
-     * of the person's (lib/organizations/link-organization.ts), so the page can say so.
+     * of the person's, or one the switch's rule holds the switch to (lib/organizations/link-organization.ts),
+     * so the page can say so.
      */
     ...searchTextEntry("organization", search.organization),
   }),
@@ -140,13 +141,22 @@ export const Route = createFileRoute("/_authed/_app/channel/new")({
        * person's where the server lets them open it, when that is not the one they work in
        * (lib/organizations/link-organization.ts). On arrival only, and never on a hover.
        */
-      if (!preload && search.agent && !search.organization)
-        await findBotOrganization(context.queryClient, search.agent).catch(
-          () => undefined,
-        );
+      /*
+       * One the switch's rule holds (switch-guard.ts) is named in the address, as a link that names
+       * it would be, so the frame says which organization the Bot is in and why it waits
+       * (`SwitchHeldPage`), never this organization's page for a Bot it doesn't have.
+       */
+      const held =
+        !preload && search.agent && !search.organization
+          ? await findBotOrganization(context.queryClient, search.agent).catch(
+              () => undefined,
+            )
+          : undefined;
       throw redirect({
         replace: true,
-        search: location.search,
+        search: held
+          ? { ...location.search, organization: held }
+          : location.search,
         state: ownedBy(newId()),
         to: "/channel/new",
       });

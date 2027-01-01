@@ -14,8 +14,13 @@ import { keptDraftsHoldFiles } from "@/components/channels/composer/saved-draft"
  *
  * Every deliberate switch asks here (`useSwitchOrganization`): the account menu's organizations, the
  * Invitations page's Open organization, New organization, the moved-elsewhere banner and the
- * setup's way out.
+ * setup's way out. So does every link that switches (lib/organizations/link-organization.ts): one
+ * that names its organization, a conversation's or a Bot's found in another, a notification's, in
+ * the open app (`SwitchByLinkGuard`) or a new tab (`SwitchHeldPage`).
  */
+
+/** The one pop-up note a switch that did not happen says itself in, wherever it was asked for. */
+export const SWITCH_TOAST = "organization-switch-unfinished";
 
 /** What the person is told, in the design's words. */
 export const SWITCH_REFUSED = {

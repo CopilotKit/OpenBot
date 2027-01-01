@@ -1430,6 +1430,14 @@ sent, or while you're on a voice call. The menu says why under the list: send or
 or end the call, then switch. Your words and files stay where they were, and the words you leave
 unsent in each organization are kept for when you come back.
 
+The same holds for a link that would move you to another of your organizations: a notification, a
+link someone shared, or an address from an email. Followed while OpenBot is open, it doesn't leave
+the page you're on: a note says to send or remove your files, or end your call, and its **Open**
+button follows the link once you have. Opened in a new tab while a draft still holds files, the page
+says which organization the link is in and why it waits, with **Switch to** that organization and
+**Go home**, where nothing changes. You never see the other organization's page until you've
+switched.
+
 ## Report a bug
 
 Press your picture at the bottom of the sidebar, open **Help**, and choose **Report a bug**. Under
