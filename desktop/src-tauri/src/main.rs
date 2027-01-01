@@ -33283,9 +33283,13 @@ fn main() {
         let home = temp_root("native-start-earlier-home");
         std::fs::create_dir_all(&home).unwrap();
         std::env::set_var("HOME", &home);
+        // Where this OpenBot's own folder is on Windows.
+        let local = home.join("local");
+        std::fs::create_dir_all(&local).unwrap();
+        std::env::set_var("LOCALAPPDATA", &local);
         let record = home.join("commands.log");
         let _engine = fake_engine(&record);
-        let native = native_vnext::testing::host("embedded-postgres")
+        let native =native_vnext::testing::host("embedded-postgres")
             .root(None)
             .unwrap();
         let app_with = |seen: Option<desktop_move::EngineSeen>| {
