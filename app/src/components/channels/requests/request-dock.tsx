@@ -35,18 +35,19 @@ import {
   WorkIcon,
 } from "@/components/icons";
 import { useSkipTarget } from "@/components/redesign-shell/skip-links";
+import { wantsFile } from "@/components/requests/file-request";
 import { type AgentChannel, channelQueryOptions } from "@/lib/channels/queries";
 import { showInChat } from "@/lib/channels/show-in-chat";
 import { useRedesign } from "@/lib/deployment/queries";
 import { finishAttributes } from "@/lib/finish";
+import { failureSaid } from "@/lib/load-failure";
+import { offersTakeOver } from "@/lib/main-chat/driver";
 import {
   answeredHere,
   noteAnsweredHere,
   requestNames,
 } from "@/lib/requests/answered-here";
 import { askerWords, handedOn, useRosterNames } from "@/lib/requests/asker";
-import { failureSaid } from "@/lib/load-failure";
-import { offersTakeOver } from "@/lib/main-chat/driver";
 import {
   newestCounted,
   rememberedSelection,
@@ -777,8 +778,9 @@ export function useRequestDock(options: RequestDockOptions): RequestDock {
       : replying
         ? {
             draftKey: replyDraftKey(botId, replying.id, replying.version),
-            placeholder:
-              replying.kind === "question" || replyCard
+            placeholder: wantsFile(replying)
+              ? "Paste the part it needs"
+              : replying.kind === "question" || replyCard
                 ? "Write your answer"
                 : "Write a reply",
             label: `Reply to ${replying.subject}`,
