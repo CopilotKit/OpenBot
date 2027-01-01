@@ -276,6 +276,28 @@ model is saved with **Save**, and Setup comes back.
 You can also ask a Bot to do these: "draw Scout in Gold" or "duplicate Scout". It asks before it
 changes anything.
 
+**A Bot's Plugins.** **Plugins** in Bot settings lists the connectors the Bot can use, under its
+name, each with the account it uses. Under **Add connector** are the rest, each with the step that
+gives it to this Bot: **Allow access**, **Connect account**, **Request access**, or **Requested**
+while an admin decides. Press one to open that connector. **All connectors** opens every connector.
+
+**A connector's page.** Once your account is connected, a connector's page shows **Your account**,
+then **Bot access** and **Tools**:
+
+- **Bot access** has a switch for each of your Bots: on, the Bot may use the connector. A Bot always
+  uses the account of whoever is asking. Under **Other Bots** are Bots of other people that an admin
+  gave this connector. Where an admin decides which Bots use it, the switches are locked.
+- **Tools** lists what the connector can do, and for each, whether your Bots ask you first.
+- **Disconnect account** asks before it signs your account out of the connector.
+
+**Add a custom connector.** In **Add custom MCP connector**, type a **Name** and the **Server
+address**, then press **Review**. The review shows the connector, who it's for and how its Bots
+reach it. Nothing is added until you press **Add connector**; **Back** returns to the form with what
+you typed. You choose Bot access separately, on the connector's page.
+
+You can also ask a Bot: "add Figma's MCP server", "give Research my Notion" or "disconnect my
+Notion". It asks before it changes anything.
+
 You can also ask a Bot: "show how my Bots are arranged", "move Atlas under Ledger", "group Scout and
 Atlas as Sales", "rename the Sales group to Revenue", "fold Sales", "archive this subthread",
 "unarchive the invoices one" or "move this pin to the top". The Bot shows each change on a card,
