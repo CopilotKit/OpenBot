@@ -1920,6 +1920,7 @@ export * from "./moveRecipientKey";
 export * from "./moveUnavailableResponse";
 export * from "./narrateInBotBrowserHeaders";
 export * from "./narrateInPersonBrowserHeaders";
+export * from "./narrowingPreviewSkill";
 export * from "./navigateBotBrowserHeaders";
 export * from "./navigateComputerHeaders";
 export * from "./navigatePersonBrowserHeaders";

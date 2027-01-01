@@ -847,6 +847,7 @@ export * from "./morningBrief";
 export * from "./morningBriefEntry";
 export * from "./morningBriefNotFoundResponse";
 export * from "./morningBriefSettings";
+export * from "./narrowingPreviewSkill";
 export * from "./noBotToAnswerResponse";
 export * from "./noSpeechResponse";
 export * from "./noticeId";
