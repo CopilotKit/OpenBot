@@ -13,6 +13,7 @@ import { z } from "zod";
 import { CanvasContext } from "@/components/channels/canvas";
 import { ChannelChat } from "@/components/channels/channel-chat";
 import { Composer } from "@/components/channels/composer/composer";
+import { GroupChat } from "@/components/channels/group-chat";
 import { Button } from "@/components/ui/button";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { type AuthenticatedUser, authKeys } from "@/lib/auth/queries";
@@ -30,7 +31,8 @@ import { queryClient } from "@/query-client";
  * conversation itself (`ChannelChat`), with its starter tasks where the person's preferences offer
  * them, and a button a Bot draws. Everything is the app's own: its CopilotKit provider with every
  * tool it registers, the start of a conversation Home uses (`useStartChannel`), and the conversation.
- * What the server answers comes from the test.
+ * A group's screen (`GroupChat`) too, whose messages go to the group. What the server answers comes
+ * from the test.
  */
 setCurrentOrganization("default");
 /*
@@ -146,9 +148,21 @@ const homeRoute = createRoute({
   component: HomePage,
 });
 
+/** A group of two Bots, drawn by the real group screen: its sends go to the group's messages. */
+function GroupScreen() {
+  const { channelId } = groupRoute.useParams();
+  return <GroupChat channelId={channelId} />;
+}
+
+const groupRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "group/$channelId",
+  component: GroupScreen,
+});
+
 const router = createRouter({
   history: createBrowserHistory(),
-  routeTree: rootRoute.addChildren([conversationRoute, homeRoute]),
+  routeTree: rootRoute.addChildren([conversationRoute, homeRoute, groupRoute]),
 });
 
 const root = document.getElementById("root");

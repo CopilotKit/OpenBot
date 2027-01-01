@@ -137,6 +137,7 @@ import {
   turnsLeftRunning,
   turnsNoLongerAway,
 } from "@/lib/channels/turns-finished-away";
+import { NOT_SENT, unsentSaid } from "@/lib/channels/unsent";
 import { readWorkAgain } from "@/lib/channels/work-read-again";
 import { publishedPlaygroundQueryOptions } from "@/lib/components/queries";
 import { useConversationActivity } from "@/lib/computers/activity";
@@ -403,9 +404,6 @@ const SEND_WITHOUT_RUNTIME_AFTER_MS = 1500;
 
 /** What a Stop the server didn't take says, under the turn that goes on. */
 const STOP_FAILED = "Couldn't stop the Bot. Try again.";
-
-/** What a turn that never left the browser says, with the person's words back in the box. */
-const NOT_SENT = "Your message wasn't sent. Try again.";
 
 /** Where a conversation keeps what waits as queued (`queue-store.ts`), by the conversation. */
 const conversationQueueKey = (channelId: string) => `conversation:${channelId}`;
@@ -4208,7 +4206,8 @@ export function ChannelChat({
       setComposerOpenings((count) => count + 1);
     if (typeof error === "object" && error !== null && saidOnScreen.has(error))
       return;
-    setRunError({ message: NOT_SENT });
+    // Said as every screen that sends a message says it (lib/channels/unsent.ts).
+    setRunError(unsentSaid(error).ending);
   };
   const sayUnsaidRef = useRef(sayUnsaid);
   sayUnsaidRef.current = sayUnsaid;

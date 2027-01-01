@@ -104,6 +104,7 @@ export function ConversationView({
   agents = [],
   commands,
   channelId,
+  sendAgainKey,
   holdsFilesUntilSent = false,
   severalAgents = false,
   attachmentLimits,
@@ -173,6 +174,11 @@ export function ConversationView({
    * first send.
    */
   channelId?: string;
+  /**
+   * For a screen with no channel yet: the key its Try again presses this box's Send by
+   * (`useUnsentNotice`). Forwarded to the composer.
+   */
+  sendAgainKey?: string;
   /**
    * No channel yet, and files are still welcome: the composer holds them until the first message
    * creates the conversation. See `Composer`.
@@ -1156,6 +1162,7 @@ export function ConversationView({
           // Typing anywhere in the conversation writes here, as ChatGPT's does.
           takesPageTyping
           {...(channelId ? { channelId } : {})}
+          {...(sendAgainKey ? { sendAgainKey } : {})}
           holdsFilesUntilSent={holdsFilesUntilSent}
           // No channel yet: this box's Send makes the conversation (`/channel/new`).
           startsConversation={channelId === undefined}
