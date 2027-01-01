@@ -1,6 +1,8 @@
 import { localStore } from "@openbot/shared/browser-storage";
+import { useQuery } from "@tanstack/react-query";
 import { useRouterState } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
+import { currentUserQueryOptions } from "@/lib/auth/queries";
 
 /**
  * OPENING A CONNECTOR'S PAGE NEVER CONNECTS ANYTHING; A PRESS DOES.
@@ -18,6 +20,17 @@ import { useEffect, useState } from "react";
  * (`noteConnectPressForNewTab`), which a link can't write either. Arriving with neither, an address
  * that asks for the connect (`?connect=true`) lands on the page with its Connect ready (focused), and
  * one press starts it.
+ *
+ * A SIGN-IN OR A REDIRECT BETWEEN THE PRESS AND ITS PAGE KEEPS IT. Router state doesn't survive a
+ * redirect, and a sign-in leaves the app altogether. So whatever sends a pressed navigation
+ * elsewhere first leaves a short-lived, one-time mark in this browser for that page and the person
+ * who pressed ({@link keepPressAcross}), a cookie on this origin no link can set: the app's own
+ * gates (`_authed`: sign-in, the terms, onboarding), and OpenBot's server when a consent comes back
+ * to a browser signed in to nobody (Connect, then Allow, in a browser that isn't signed in). The
+ * page takes it on arrival ({@link useKeptPress}), once, and goes on only for the person it names.
+ * The address still says only where to go. This is how the leaders carry what somebody was doing
+ * across a sign-in (Auth0's `appState`, Okta's `originalUri`, Auth.js's callback-url cookie: kept
+ * in the browser, short-lived, read once), bound to the browser as RFC 9700 section 2.1 asks.
  */
 
 declare module "@tanstack/react-router" {
@@ -76,6 +89,93 @@ function dropNote(): void {
   }
 }
 
+/**
+ * The mark a press leaves across a sign-in or a redirect, named as OpenBot's server names it when it
+ * sets one (`__Host-` on https, so only this very host can set it). It carries no secret: the page
+ * it is for, and who pressed.
+ */
+export const PRESS_MARK_COOKIE = "openbot_connect_pressed";
+/** How long a kept press lasts: as long as the consent it asked for (ten minutes). */
+export const PRESS_MARK_SECONDS = 600;
+
+type Mark = { page: string; user: string };
+
+const markName = (https: boolean) =>
+  `${https ? "__Host-" : ""}${PRESS_MARK_COOKIE}`;
+
+const onHttps = () => window.location.protocol === "https:";
+
+/** The press this browser keeps across a sign-in, whichever way it was named, or null. */
+function keptMark(): Mark | null {
+  try {
+    for (const pair of document.cookie.split(";")) {
+      const at = pair.indexOf("=");
+      const name = pair.slice(0, at).trim();
+      if (at < 0 || (name !== markName(true) && name !== markName(false)))
+        continue;
+      const mark = JSON.parse(
+        decodeURIComponent(pair.slice(at + 1).trim()),
+      ) as Partial<Mark>;
+      if (typeof mark.page === "string" && typeof mark.user === "string")
+        return { page: mark.page, user: mark.user };
+    }
+  } catch {
+    // Unreadable: no press kept, and the page lands with its Connect ready.
+  }
+  return null;
+}
+
+/**
+ * Keep a press across what sends it elsewhere before its page (a sign-in, a gate): for `page`, and
+ * for `user`, who pressed. Short-lived, and taken on arrival at that page.
+ */
+export function keepPressAcross(page: string, user: string): void {
+  try {
+    // biome-ignore lint/suspicious/noDocumentCookie: a cookie is the one mark a server's redirect and this page both write; no link can.
+    document.cookie = [
+      `${markName(onHttps())}=${encodeURIComponent(JSON.stringify({ page, user }))}`,
+      "Path=/",
+      ...(onHttps() ? ["Secure"] : []),
+      "SameSite=Lax",
+      `Max-Age=${PRESS_MARK_SECONDS}`,
+    ].join("; ");
+  } catch {
+    // No cookies: the page lands with its Connect ready, one press more.
+  }
+}
+
+function dropMark(): void {
+  try {
+    for (const https of [true, false])
+      // biome-ignore lint/suspicious/noDocumentCookie: ends the mark above, under either name.
+      document.cookie = `${markName(https)}=; Path=/; Max-Age=0; SameSite=Lax${https ? "; Secure" : ""}`;
+  } catch {
+    // No cookies, so no mark.
+  }
+}
+
+/**
+ * Whether a press was kept for this page across a sign-in or a redirect, by the person signed in
+ * now. Read once as the page opens and held for the visit; the mark is taken on arrival whoever it
+ * names (in an effect, as a render may run twice), so a reload, Back or the same link later starts
+ * nothing.
+ */
+export function useKeptPress(page: string): boolean {
+  const user = useQuery(currentUserQueryOptions()).data?.id;
+  const read = () => {
+    const mark = keptMark();
+    const here = mark !== null && safeDecode(mark.page) === page;
+    return { page, here, pressed: here && user !== undefined && mark?.user === user };
+  };
+  const [kept, setKept] = useState(read);
+  if (kept.page !== page) setKept(read());
+  const { here } = kept;
+  useEffect(() => {
+    if (here) dropMark();
+  }, [here]);
+  return kept.page === page && kept.pressed;
+}
+
 /** How an app's page was arrived at, for this visit. */
 export type ConnectArrival = {
   /** A press on the screen before asked for the connect: the page starts it, once. */
@@ -85,8 +185,8 @@ export type ConnectArrival = {
 };
 
 /**
- * Read once per app as its page opens, and held for the visit: the press carried in router state or
- * left for this tab, and the address's ask (`asked`, its `?connect=true`). The note is dropped once
+ * Read once per app as its page opens, and held for the visit: the press carried in router state,
+ * left for this tab, or kept across a sign-in ({@link useKeptPress}), and the address's ask (`asked`, its `?connect=true`). The note is dropped once
  * read (in an effect, as a render may run twice); the caller drops the address's ask and the state
  * with one replacing navigation, so a reload or Back starts nothing.
  *
@@ -106,6 +206,8 @@ export function useConnectArrival(page: string, key: string, asked: boolean) {
   });
   const carried = pressedState && ofThisPage;
   const linked = asked && ofThisPage;
+  // A press kept across a sign-in or a gate on the way here.
+  const kept = useKeptPress(page);
   const read = () => {
     const noted = !carried && notedFor(key);
     const pressed = carried || noted;
@@ -123,8 +225,8 @@ export function useConnectArrival(page: string, key: string, asked: boolean) {
   }, [noted]);
   const here = arrival.key === key;
   return {
-    pressed: here && arrival.pressed,
-    ready: here && arrival.ready,
+    pressed: here && (arrival.pressed || kept),
+    ready: here && arrival.ready && !kept,
     /** Whether this app's address or its state still holds an ask to drop. */
     toDrop: linked || carried,
   } satisfies ConnectArrival & { toDrop: boolean };

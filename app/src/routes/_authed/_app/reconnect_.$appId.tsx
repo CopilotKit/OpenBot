@@ -17,7 +17,10 @@ import {
 } from "@/lib/apps/queries";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
 import { isOrganizationAdmin } from "@/lib/auth/roles";
-import { CONNECT_PRESSED } from "@/lib/connections/connect-press";
+import {
+  CONNECT_PRESSED,
+  useKeptPress,
+} from "@/lib/connections/connect-press";
 import { appPageReads } from "@/lib/connections/open-app-page";
 import { useAppsOpen } from "@/lib/enterprise/apps-open";
 import { cloudAppFor } from "@/lib/moves/moved-apps";
@@ -51,7 +54,8 @@ import { ReconnectList } from "./reconnect";
  *
  * OPENING IT ADDS AND STARTS NOTHING; THE PRESS DOES. All of the above runs only for the list's
  * Reconnect (or the form that just added the app), whose press comes in router state
- * (`CONNECT_PRESSED`), which a link can't carry. A link (Desktop's move screen, one pasted from
+ * (`CONNECT_PRESSED`), which a link can't carry, or kept across a sign-in on the way here
+ * (`useKeptPress`). A link (Desktop's move screen, one pasted from
  * elsewhere) lands on the list with this app's Reconnect focused, and that press goes on from here.
  */
 export const Route = createFileRoute("/_authed/_app/reconnect_/$appId")({
@@ -60,9 +64,12 @@ export const Route = createFileRoute("/_authed/_app/reconnect_/$appId")({
 
 function ReconnectOne() {
   const { appId } = Route.useParams();
-  const pressed = useRouterState({
+  const carried = useRouterState({
     select: (state) => state.location.state.connectPressed === true,
   });
+  // Or kept across a sign-in or a gate between the list's Reconnect and here.
+  const kept = useKeptPress(`/reconnect/${appId}`);
+  const pressed = carried || kept;
   // A link, not a press: the list, with this app's Reconnect ready.
   if (!pressed) return <ReconnectList ready={appId} />;
   return <ReconnectPressed appId={appId} />;
