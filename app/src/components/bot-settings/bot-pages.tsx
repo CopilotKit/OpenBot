@@ -1,7 +1,7 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { type ReactNode, useEffect, useRef } from "react";
 import { BotApprovalRules } from "@/components/approvals/bot-rules";
-import { AppsSections, SkillsSections } from "@/components/bot-profile/access";
+import { SkillsSections } from "@/components/bot-profile/access";
 import { BotActivitySections } from "@/components/bot-profile/activity";
 import {
   DefaultModelFields,
@@ -30,6 +30,7 @@ import {
 } from "@/lib/bot-lifecycle/queries";
 import { failureSaid } from "@/lib/load-failure";
 import { queryClient } from "@/query-client";
+import { BotPluginsSections } from "./bot-plugins";
 import { ButtonRow, LinkRow, useFollow } from "./rows";
 
 /*
@@ -129,7 +130,7 @@ function PageContent({
       return (
         <>
           <Section>
-            <AppsSections agent={bot} />
+            <BotPluginsSections agent={bot} />
           </Section>
           <After>
             <LinkRow

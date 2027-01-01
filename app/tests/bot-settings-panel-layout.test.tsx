@@ -393,6 +393,54 @@ describe.skipIf(!asked)("Bot settings in the side panel", () => {
               page,
               `computer-signed-out-${device}-${theme}-${engine}`,
             );
+
+            // What today's Computer page has beyond the design's frame, in the design's patterns: the
+            // notice on the inset card, a section's label, its hint lines, and its rows.
+            await page
+              .getByRole("switch", { name: "Work on your Windows computer" })
+              .waitFor();
+            await page.getByRole("button", { name: /^Reports/ }).waitFor();
+            await page.getByRole("link", { name: /^Growth Analyst/ }).waitFor();
+            await style(page);
+            const notice = await measure(page, ".computer-settings-notice");
+            near(notice.padTop, 14);
+            near(notice.padLeft, 14);
+            expect(notice.ruleTop).toBe(0);
+            const subhead = await measure(
+              page,
+              '.bot-settings[data-page="computer"] > .bot-settings-subhead',
+            );
+            near(subhead.size, 12);
+            const hint = await measure(page, ".bot-settings-hint");
+            // `.pcSettings>p`: 13px on a phone too.
+            near(hint.size, 13);
+            near(hint.padLeft, 10);
+            for (const row of [
+              await measure(page, '.bot-settings-row[role="switch"]'),
+              await measure(page, 'a.bot-settings-row[href^="/admin/"]'),
+            ]) {
+              near(row.padTop, want.row.padTop);
+              near(row.padLeft, want.row.padLeft);
+              near(row.size, want.row.size);
+              near(row.radius, want.row.radius);
+            }
+            await page
+              .locator("#side-panel-body")
+              .evaluate((body) => body.scrollTo(0, body.scrollHeight));
+            await still(page);
+            await save(page, `computer-more-${device}-${theme}-${engine}`);
+
+            // Files and links opens the conversation's list in the panel, with Back.
+            await page
+              .getByRole("button", { name: /^Files and links/ })
+              .click();
+            await page.getByText("No files or links yet").waitFor();
+            await style(page);
+            await save(page, `computer-files-${device}-${theme}-${engine}`);
+            await page.getByRole("button", { name: "Back" }).click();
+            await page
+              .getByRole("button", { name: /^Open computer/ })
+              .waitFor();
           } finally {
             await page.close();
           }

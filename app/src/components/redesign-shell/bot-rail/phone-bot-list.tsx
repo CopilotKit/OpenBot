@@ -1,3 +1,4 @@
+import { HIDDEN_BOTS_WORDS } from "@openbot/shared/bot-list-words";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import {
   type ReactElement,
@@ -23,6 +24,7 @@ import {
 import { setAgentHiddenMutationOptions } from "@/lib/agents/mutations";
 import { type AgentProfile, agentListQueryOptions } from "@/lib/agents/queries";
 import { openBotMaker } from "@/lib/bot-maker";
+import { useListedBot } from "@/lib/chief-of-staff/coordinator";
 import { finishAttributes } from "@/lib/finish";
 import { failureSaid } from "@/lib/load-failure";
 import { useOpenMainChat } from "@/lib/main-chat/mutations";
@@ -339,7 +341,9 @@ function PhoneBotRow({
  * list, and under Explore Bots in Bot settings (rows at the panel's 13.5px there, 15px on a phone).
  */
 export function HiddenBots({ onOpen }: { onOpen: (botId: string) => void }) {
-  const hidden = useQuery(agentListQueryOptions(true)).data ?? [];
+  const listed = useListedBot();
+  const all = useQuery(agentListQueryOptions(true)).data ?? [];
+  const hidden = listed.ready ? all.filter((bot) => listed.shows(bot.id)) : [];
   const show = useMutation(setAgentHiddenMutationOptions(queryClient));
   if (!hidden.length) return null;
   return (
@@ -349,7 +353,7 @@ export function HiddenBots({ onOpen }: { onOpen: (botId: string) => void }) {
           aria-hidden
           className="size-[15px] group-open:rotate-90"
         />
-        {`Hidden · ${hidden.length}`}
+        {HIDDEN_BOTS_WORDS.heading(hidden.length)}
       </summary>
       {hidden.map((bot) => (
         <div className="flex items-center gap-1.5" key={bot.id}>
@@ -375,7 +379,7 @@ export function HiddenBots({ onOpen }: { onOpen: (botId: string) => void }) {
             </b>
           </button>
           <button
-            aria-label={`Show ${bot.name}`}
+            aria-label={HIDDEN_BOTS_WORDS.showBot(bot.name)}
             className={cn(
               "inline-flex min-h-11 min-w-[52px] items-center justify-center gap-[7px] rounded-md border border-border px-[11px] py-[7px] font-[510] text-14 text-muted-foreground",
               show.isPending && show.variables?.agentId === bot.id
@@ -398,7 +402,7 @@ export function HiddenBots({ onOpen }: { onOpen: (botId: string) => void }) {
             }
             type="button"
           >
-            Show
+            {HIDDEN_BOTS_WORDS.show}
           </button>
         </div>
       ))}

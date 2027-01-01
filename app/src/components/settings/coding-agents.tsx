@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { IconChevronRight } from "@/components/icons";
+import { IconChevronRight, IconDeviceDesktop } from "@/components/icons";
 import {
   PageEmpty,
   PageRows,
@@ -12,6 +12,7 @@ import {
   ItemActions,
   ItemContent,
   ItemDescription,
+  ItemMedia,
   ItemTitle,
 } from "@/components/ui/item";
 import { Separator } from "@/components/ui/separator";
@@ -30,6 +31,7 @@ import { desktopLacksCommand } from "@/lib/desktop/queries";
 import { desktopShell } from "@/lib/desktop/shell";
 import { loadFailure } from "@/lib/load-failure";
 import { useOnePress } from "@/lib/one-press";
+import { useRedesignDrawn } from "@/lib/redesign-drawn";
 import { relativeTime } from "@/lib/relative-time";
 
 /**
@@ -73,6 +75,7 @@ export function CodingAgentsSections() {
    * runs is taken up by that sync (desktop_agent_sync.rs).
    */
   const nowOnce = useOnePress();
+  const drawn = useRedesignDrawn();
   if (desktopShell() === null)
     return (
       <PageEmpty title="Only in OpenBot Desktop">
@@ -97,7 +100,7 @@ export function CodingAgentsSections() {
   return (
     <>
       {failed ? (
-        <p className="text-destructive text-sm" role="alert">
+        <p className="text-page-danger text-sm" role="alert">
           {loadFailure(failed, "Couldn't change this setting. Try again.")}
         </p>
       ) : null}
@@ -114,6 +117,12 @@ export function CodingAgentsSections() {
           syncNowPending={now.isPending && now.variables === source.id}
         />
       ))}
+      {drawn ? (
+        <p className="text-13 text-muted-foreground" data-page-note="">
+          Switching a source off stops future transfers. Previously imported
+          items remain.
+        </p>
+      ) : null}
     </>
   );
 }
@@ -137,6 +146,24 @@ function SourceSection({
   onSyncNow: () => void;
   syncNowPending: boolean;
 }) {
+  const drawn = useRedesignDrawn();
+  // The design's row: a tool that isn't here says so and offers nothing to turn on.
+  if (!source.found && drawn)
+    return (
+      <PageSection title={source.name}>
+        <PageRows>
+          <Item data-source={source.id} size="sm">
+            <ItemMedia variant="icon">
+              <IconDeviceDesktop />
+            </ItemMedia>
+            <ItemContent>
+              <ItemTitle>Not installed</ItemTitle>
+              <ItemDescription>Unavailable on this computer.</ItemDescription>
+            </ItemContent>
+          </Item>
+        </PageRows>
+      </PageSection>
+    );
   if (!source.found)
     return (
       <PageSection title={source.name}>
@@ -164,11 +191,15 @@ function SourceSection({
       <PageRows>
         <Item size="sm">
           <ItemContent>
-            <ItemTitle>Keep in step</ItemTitle>
+            <ItemTitle>
+              {drawn ? `Sync ${source.name}` : "Keep in step"}
+            </ItemTitle>
             <ItemDescription className="line-clamp-none">
-              {source.on
-                ? `OpenBot brings what's new from ${source.name} every hour.`
-                : "Off. OpenBot reads nothing from it until you turn this on."}
+              {drawn
+                ? `From this computer to ${window.location.host}`
+                : source.on
+                  ? `OpenBot brings what's new from ${source.name} every hour.`
+                  : "Off. OpenBot reads nothing from it until you turn this on."}
             </ItemDescription>
           </ItemContent>
           <ItemActions>
@@ -246,7 +277,7 @@ function SourceSection({
 function LastSync({ source }: { source: AgentSyncSource }) {
   if (source.syncing) return <>Syncing now.</>;
   if (source.lastError)
-    return <span className="text-destructive">{source.lastError}</span>;
+    return <span className="text-page-danger">{source.lastError}</span>;
   if (source.lastSyncedAt === null) return <>Not synced yet.</>;
   const when = relativeTime(new Date(source.lastSyncedAt).toISOString());
   const conversations =

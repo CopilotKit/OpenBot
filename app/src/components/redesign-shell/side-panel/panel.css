@@ -75,6 +75,33 @@
   color: var(--foreground);
 }
 
+/*
+ * In a page's head (`data-in-head`) it is the head's first button, in its row, as the design's
+ * `.cHead` draws `#toggleRails`: the title starts after it and can never sit under it. The head
+ * keeps the design's inset, 16px at a computer and 8px on a phone; its own row parts the toggle from
+ * the title. On a phone a head with its own way back (a subthread's) shows that instead, as the
+ * design does in a thread.
+ */
+.redesign-shell .shell-rails-toggle[data-in-head] {
+  position: static;
+  flex: none;
+}
+
+.redesign-shell [data-slot="conversation-header"]:has([data-in-head]) {
+  padding-inline-start: 16px;
+}
+
+.redesign-shell[data-small]
+  [data-slot="conversation-header"]:has([data-in-head]) {
+  padding-inline: 8px;
+}
+
+.redesign-shell[data-small]
+  [data-slot="conversation-header"]:has([data-phone-back])
+  .shell-rails-toggle[data-in-head] {
+  display: none;
+}
+
 /* ---------- Mod+B and focus mode ---------- */
 
 /* The list's wrapper adds no box of its own: the list lays out as the rails' own column. */

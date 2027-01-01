@@ -516,31 +516,58 @@ export function briefLine(
   brief: Pick<MorningBriefSettings, "time" | "weekdays"> &
     Partial<Pick<MorningBriefSettings, "timeZone">>,
 ): string {
-  const [hours, minutes] = brief.time.split(":").map(Number);
-  const clock =
-    hours === undefined || Number.isNaN(hours)
-      ? brief.time
-      : formatTime(new Date(2026, 0, 5, hours, minutes || 0), {
-          hour: "numeric",
-          minute: "2-digit",
-        });
+  const clock = briefClock(brief.time);
   // The zone it is kept in, always, as the web app's Morning brief row says it: "8:00 AM Pacific Time".
   const time = brief.timeZone ? `${clock} ${zoneName(brief.timeZone)}` : clock;
-  const sorted = [...new Set(brief.weekdays)].sort((a, b) => a - b);
-  const days = sorted.join(",");
-  const on =
-    days === "1,2,3,4,5"
-      ? "on weekdays"
-      : days === "1,2,3,4,5,6,7"
-        ? "every day"
-        : `on ${sorted
-            // 2026-01-05 is a Monday, so day n is the 4th plus n.
-            .map((day) =>
-              formatDate(new Date(2026, 0, 4 + day), { weekday: "short" }),
-            )
-            .join(", ")}`;
-  return `${time} ${on}`;
+  return `${time} ${briefDays(brief.weekdays)}`;
 }
+
+/** A brief's 24-hour HH:MM on the person's clock: "8:00 AM". One the phone can't read is said as it is. */
+export function briefClock(time: string): string {
+  const [hours, minutes] = time.split(":").map(Number);
+  return hours === undefined || Number.isNaN(hours)
+    ? time
+    : formatTime(new Date(2026, 0, 5, hours, minutes || 0), {
+        hour: "numeric",
+        minute: "2-digit",
+      });
+}
+
+/** A brief's ISO days (1 Monday to 7 Sunday): "on weekdays", "every day", or "on Mon, Wed". */
+function briefDays(weekdays: readonly number[]): string {
+  const sorted = [...new Set(weekdays)].sort((a, b) => a - b);
+  const days = sorted.join(",");
+  return days === "1,2,3,4,5"
+    ? "on weekdays"
+    : days === "1,2,3,4,5,6,7"
+      ? "every day"
+      : `on ${sorted
+          // 2026-01-05 is a Monday, so day n is the 4th plus n.
+          .map((day) =>
+            formatDate(new Date(2026, 0, 4 + day), { weekday: "short" }),
+          )
+          .join(", ")}`;
+}
+
+/**
+ * When the morning brief comes, as the new design's Notifications row says it and the web app's does: "Weekdays · 8:00
+ * AM", "Every day · 7:30 AM", "Mon, Wed · 9:00 AM", or "Off".
+ */
+export function briefSummary(
+  brief: Pick<MorningBriefSettings, "enabled" | "time" | "weekdays">,
+): string {
+  if (!brief.enabled) return "Off";
+  // The same clock and days as the brief's own line, without the zone.
+  const days = briefDays(brief.weekdays).replace(/^on /, "");
+  return `${days.charAt(0).toUpperCase()}${days.slice(1)} · ${briefClock(brief.time)}`;
+}
+
+/** The times the new design's Morning brief offers, half an hour apart from 6:00 to 11:00, as 24-hour HH:MM. */
+export const BRIEF_TIMES = Array.from(
+  { length: 11 },
+  (_, n) =>
+    `${String(6 + Math.floor(n / 2)).padStart(2, "0")}:${n % 2 ? "30" : "00"}`,
+);
 
 /**
  * One event that wakes a check (listEventWakeUps), as its row says it: the event in the server's plain words ("A new

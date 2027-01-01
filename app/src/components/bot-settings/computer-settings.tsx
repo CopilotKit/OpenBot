@@ -1,7 +1,8 @@
 import { formatTime } from "@openbot/shared/time-text";
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import { dayOf, hostOf } from "@/components/bot-profile/browser-sign-ins";
+import { useOpenFilesPanel } from "@/components/channels/files-side-panel";
 import { useOpenComputerPanel } from "@/components/computer/redesign-computer";
 import {
   IconClock,
@@ -15,7 +16,6 @@ import {
   RestoreStatus,
   useSettledRestore,
 } from "@/components/manage/workspace-snapshots-section";
-import { Button } from "@/components/ui/button";
 import { toast } from "@/components/ui/toast";
 import type { AgentProfile } from "@/lib/agents/queries";
 import { signOutOfBotBrowserSiteMutationOptions } from "@/lib/bot-browser/mutations";
@@ -34,17 +34,27 @@ import {
 import {
   useNoBotComputers,
   useOffersBotBrowserSignIns,
+  useOffersConversationFiles,
 } from "@/lib/deployment/queries";
-import { finishAttributes } from "@/lib/finish";
 import { failureSaid } from "@/lib/load-failure";
 import { queryClient } from "@/query-client";
-import { ButtonRow, LinkRow, useFollow } from "./rows";
+import { Confirm } from "./computer-settings-confirm";
+import {
+  AdminComputers,
+  ComputerRetention,
+  DesktopFolders,
+  WindowsComputer,
+} from "./computer-settings-more";
+import { ButtonRow } from "./rows";
 
 /*
  * COMPUTER SETTINGS, the new design's page of Bot settings for the Bot's computer (Bot settings >
  * Computer, Setup > Computer, and the computer panel's own settings button): Open computer with how it
  * stands, Resume computer while it is off, who shares it, the sites its browser is signed in to with
- * Sign out, its saved copies with Restore, and the conversation's Files and links.
+ * Sign out, its saved copies with Restore, and the conversation's Files and links (in the side panel).
+ * Then what today's Computer page has beyond the design's frame, in the design's rows
+ * (computer-settings-more.tsx): the notice that an unused computer will lose its files, its folders on
+ * this computer, its Windows computer, and for an admin its computers in Admin.
  *
  * Every read and write is the one today's Computer page makes (the computer's status, its browser's
  * sign-ins and their sign-out, its saved copies and their restore, and the start opening its screen
@@ -109,8 +119,9 @@ export function ComputerSettingsPage({
   bot: AgentProfile;
   chatId: string | null;
 }) {
-  const follow = useFollow();
   const openComputer = useOpenComputerPanel();
+  const openFiles = useOpenFilesPanel();
+  const filesOffered = useOffersConversationFiles();
   const noComputers = useNoBotComputers();
   const computers = noComputers === false;
   const status = useQuery({
@@ -183,6 +194,11 @@ export function ComputerSettingsPage({
           {failureSaid(wake.error)}
         </p>
       ) : null}
+      {status.data?.state === "failed" && status.data.reason ? (
+        <p className="bot-settings-hint">{status.data.reason}</p>
+      ) : null}
+      {/* Under how it stands: losing its files is the most urgent thing the page can say. */}
+      <ComputerRetention botId={bot.id} computers={computers} />
       {noComputers === true ? (
         <p className="bot-settings-copy">
           Bots can't browse or run commands on this OpenBot.
@@ -302,89 +318,19 @@ export function ComputerSettingsPage({
         </>
       ) : null}
 
-      {chatId ? (
+      <DesktopFolders bot={bot} />
+      <WindowsComputer bot={bot} />
+      <AdminComputers botId={bot.id} computers={computers} />
+
+      {chatId && filesOffered ? (
         <div className="bot-settings-group">
-          <LinkRow
+          <ButtonRow
             icon={IconFolder}
-            link={{
-              to: "/channel/$channelId",
-              params: { channelId: chatId },
-              search: { files: true },
-            }}
-            onFollow={follow}
+            onClick={() => openFiles({ chat: chatId, bot: bot.id })}
             title="Files and links"
           />
         </div>
       ) : null}
     </div>
-  );
-}
-
-/**
- * The design's question in the page, in place of the row it is about: what it asks, what happens, then
- * the change (in the Bot's colour) and Cancel. A refusal stays in it with the server's words. It takes
- * focus from the row it replaced, so the question is what is read next.
- */
-function Confirm({
-  bot,
-  title,
-  children,
-  action,
-  pending,
-  error,
-  onConfirm,
-  onCancel,
-}: {
-  bot: AgentProfile;
-  title: string;
-  children: ReactNode;
-  action: string;
-  pending: boolean;
-  error: Error | null;
-  onConfirm: () => void;
-  onCancel: () => void;
-}) {
-  const box = useRef<HTMLFieldSetElement>(null);
-  useEffect(() => {
-    box.current?.focus({ preventScroll: true });
-  }, []);
-  return (
-    <fieldset
-      className="computer-settings-confirm"
-      ref={box}
-      tabIndex={-1}
-      {...finishAttributes(bot.avatarSeed, bot.finish)}
-    >
-      {/* Names the question; the same words are drawn as its heading. */}
-      <legend className="sr-only">{title}</legend>
-      <b aria-hidden>{title}</b>
-      <p className="computer-settings-said">{children}</p>
-      {error ? (
-        <p className="computer-settings-refused" role="alert">
-          {failureSaid(error)}
-        </p>
-      ) : null}
-      <div>
-        <Button
-          className="computer-button"
-          data-primary=""
-          disabled={pending}
-          onClick={onConfirm}
-          size="sm"
-        >
-          {action}
-        </Button>
-        <Button
-          className="computer-button"
-          data-quiet=""
-          disabled={pending}
-          onClick={onCancel}
-          size="sm"
-          variant="ghost"
-        >
-          Cancel
-        </Button>
-      </div>
-    </fieldset>
   );
 }

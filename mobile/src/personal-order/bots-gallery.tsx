@@ -1,11 +1,14 @@
 import { useMemo, useState } from "react";
 import { View } from "react-native";
 import type { BotOrder } from "../api/generated/model";
+import { SAMPLE_CHIEF } from "../checks-gallery";
 import { IconButton } from "../components";
+import { coordinatorBotIds, listedBots } from "../coordinator";
 import { IconFolderPlus, IconPlus } from "../icons";
 import type { RowBot } from "./bot-row";
 import { BotsList } from "./bots-list";
 import { GroupSheet, type GroupSheetFor } from "./group-sheet";
+import { HiddenBotsSection } from "./hidden-bots";
 import { arranged, groupsSortable, orderRows, topUnits } from "./rail-order";
 
 /**
@@ -16,6 +19,11 @@ import { arranged, groupsSortable, orderRows, topUnits } from "./rail-order";
  */
 const SAMPLE_ORDER: BotOrder = {
   entries: [
+    // The coordinator's Bot, pinned from before the new design: the one rule (../coordinator.ts) leaves it out.
+    {
+      kind: "bot",
+      bot: { botId: SAMPLE_CHIEF.botId, pinned: true, placed: true },
+    },
     { kind: "bot", bot: { botId: "research", pinned: true, placed: true } },
     {
       kind: "group",
@@ -52,22 +60,95 @@ const SAMPLE_ORDER: BotOrder = {
 
 const SAMPLE_BOTS: RowBot[] = [
   {
+    id: SAMPLE_CHIEF.botId,
+    name: SAMPLE_CHIEF.name,
+    title: "Checks across your Bots",
+  },
+  {
     id: "research",
     name: "Research",
     title: "Finds things out and writes them up",
+    avatarSeed: "seed-sky",
+    finish: "sky",
   },
   {
     id: "analyst",
     name: "Analyst",
     title: "Reads the numbers",
+    // No saved finish: the orb is worked out from the seed, as an older Bot's is.
     avatarSeed: "analyst",
   },
-  { id: "editor", name: "Editor", title: "Tightens every draft" },
-  { id: "writer", name: "Writer", title: "" },
-  { id: "contracts", name: "Contracts", title: "Reads the fine print" },
-  { id: "privacy", name: "Privacy", title: "Keeps data where it belongs" },
-  { id: "policy", name: "Policy", title: "Knows the rules" },
+  {
+    id: "editor",
+    name: "Editor",
+    title: "Tightens every draft",
+    avatarSeed: "seed-lilac",
+    finish: "lilac",
+  },
+  {
+    id: "writer",
+    name: "Writer",
+    title: "",
+    avatarSeed: "seed-mint",
+    finish: "mint",
+  },
+  {
+    id: "contracts",
+    name: "Contracts",
+    title: "Reads the fine print",
+    avatarSeed: "seed-cobalt",
+    finish: "cobalt",
+  },
+  {
+    id: "privacy",
+    name: "Privacy",
+    title: "Keeps data where it belongs",
+    avatarSeed: "seed-teal",
+    finish: "teal",
+  },
+  {
+    id: "policy",
+    name: "Policy",
+    title: "Knows the rules",
+    avatarSeed: "seed-orange",
+    finish: "orange",
+  },
 ];
+
+/** Bots the person hid, as listBots hidden=true gives them. */
+const SAMPLE_HIDDEN: RowBot[] = [
+  { id: "old-helper", name: "Old helper", avatarSeed: "old-helper" },
+  {
+    id: "travel",
+    name: "Travel planner for the offsite in Lisbon next spring",
+    avatarSeed: "travel",
+    finish: "sky",
+  },
+];
+
+/**
+ * The foot of the Bots tab, in the states the design draws: folded under "Hidden · N", and open with each hidden Bot
+ * and its Show, one of them on its way.
+ */
+export function HiddenBotsGallery() {
+  return (
+    // Edge to edge, then the page's side inset, as the tab places it.
+    <View className="-mx-4 px-2">
+      <HiddenBotsSection
+        bots={SAMPLE_HIDDEN}
+        onOpen={() => {}}
+        onShow={() => {}}
+      />
+      <HiddenBotsSection
+        bots={SAMPLE_HIDDEN}
+        startOpen
+        showing="travel"
+        onOpen={() => {}}
+        onShow={() => {}}
+      />
+    </View>
+  );
+}
 
 /** The list's height in the gallery: its rows, its top inset and its bottom room. */
 const SAMPLE_HEIGHT = 460;
@@ -75,13 +156,18 @@ const SAMPLE_HEIGHT = 460;
 export function BotsTabGallery() {
   const [order, setOrder] = useState(SAMPLE_ORDER);
   const [sheet, setSheet] = useState<GroupSheetFor | null>(null);
-  const bots = useMemo(
-    () => new Map(SAMPLE_BOTS.map((bot) => [bot.id, bot])),
+  // What the screen lists: the sample through the one rule, as the new design reads it.
+  const listed = useMemo(
+    () => listedBots(SAMPLE_BOTS, true, coordinatorBotIds(SAMPLE_CHIEF)),
     [],
+  );
+  const bots = useMemo(
+    () => new Map(listed.map((bot) => [bot.id, bot])),
+    [listed],
   );
   const rows = orderRows(
     order,
-    SAMPLE_BOTS.map((bot) => bot.id),
+    listed.map((bot) => bot.id),
   );
   const units = topUnits(order);
   const none = async () => null;

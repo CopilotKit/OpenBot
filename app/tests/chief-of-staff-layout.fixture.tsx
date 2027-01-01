@@ -27,6 +27,7 @@ import { authKeys } from "@/lib/auth/queries";
 import { NextStepCard } from "@/lib/copilot/next-step-tool";
 import { setCurrentOrganization } from "@/lib/organizations/current";
 import { queryClient } from "@/query-client";
+import { Route as ChatRoute } from "@/routes/_authed/_app/chief-of-staff.index";
 import { Route as MadeRoute } from "@/routes/_authed/_app/chief-of-staff.made";
 import { Route as ActivityRoute } from "@/routes/_authed/_app/chief-of-staff.settings.activity";
 import { Route as AppsRoute } from "@/routes/_authed/_app/chief-of-staff.settings.apps";
@@ -915,22 +916,24 @@ window.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
   const state = {
     // Its newest look paused at its limit, waiting on the person: it reads running with the run's id.
     chiefOfStaff:
-      view === "tasks-paused"
-        ? {
-            ...SET_UP,
-            lastRun: {
-              ...SET_UP.lastRun,
-              outcome: "running",
-              itemsRaised: 0,
-              finishedAt: null,
-              pausedRunId: "d4".padEnd(32, "0"),
-            },
-          }
-        : view === "tasks-never-looked-empty"
-          ? { ...SET_UP, hasLooked: false, lastRun: null }
-          : queuedLookEnded
-            ? { ...SET_UP, lastRun: queuedLookEnded }
-            : SET_UP,
+      view === "set-up"
+        ? null
+        : view === "tasks-paused"
+          ? {
+              ...SET_UP,
+              lastRun: {
+                ...SET_UP.lastRun,
+                outcome: "running",
+                itemsRaised: 0,
+                finishedAt: null,
+                pausedRunId: "d4".padEnd(32, "0"),
+              },
+            }
+          : view === "tasks-never-looked-empty"
+            ? { ...SET_UP, hasLooked: false, lastRun: null }
+            : queuedLookEnded
+              ? { ...SET_UP, lastRun: queuedLookEnded }
+              : SET_UP,
     off: view === "settings-off" ? "admin" : null,
   };
   const bots = answerBotsList(input, init, { visible: BOTS });
@@ -1192,8 +1195,13 @@ const rootRoute = createRootRoute({ component: Outlet });
 const routes = [
   screen("/channel/$channelId", Column),
   screen("/chief-of-staff/tasks", TasksRoute.options.component),
-  // Chat, where a look already running is opened.
-  screen("/chief-of-staff", () => <p data-slot="cos-chat">Chat</p>),
+  // Chat, where a look already running is opened; for one with none, its own page offering Set up.
+  screen(
+    "/chief-of-staff",
+    view === "set-up"
+      ? ChatRoute.options.component
+      : () => <p data-slot="cos-chat">Chat</p>,
+  ),
   screen("/chief-of-staff/made", MadeRoute.options.component),
   screen("/chief-of-staff/settings", SettingsRoute.options.component),
   screen("/chief-of-staff/settings/schedule", ScheduleRoute.options.component),
@@ -1229,6 +1237,7 @@ const routes = [
 /** Each view's address. */
 const START: Record<string, string> = {
   column: "/channel/ch_1",
+  "set-up": "/chief-of-staff",
   tasks: "/chief-of-staff/tasks",
   "tasks-empty": "/chief-of-staff/tasks",
   "tasks-never-looked-empty": "/chief-of-staff/tasks?entry=item_1",

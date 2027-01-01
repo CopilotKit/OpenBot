@@ -20,8 +20,7 @@ import {
 } from "../src/approval-words";
 import { chatModelOptions } from "../src/chat-model";
 import { ItemCard } from "../src/check-ins";
-import { ImportGallery } from "../src/imports/gallery";
-import { InboxGallery } from "../src/inbox/inbox-gallery";
+import { ChecksSample } from "../src/checks-gallery";
 import {
   AccessLost,
   BotOrb,
@@ -92,15 +91,22 @@ import {
   IconEyeOff,
   IconMessages,
   IconPlayerPause,
-  IconPlayerPlay,
   IconPlug,
   IconRadar,
   IconSettings,
   IconTool,
   IconTrash,
 } from "../src/icons";
+import { ImportGallery } from "../src/imports/gallery";
+import { InboxGallery } from "../src/inbox/inbox-gallery";
 import { MainChatGallery } from "../src/main-chat/gallery";
-import { BotsTabGallery } from "../src/personal-order/bots-gallery";
+import { NotificationsGallery } from "../src/notification-gallery";
+import { FINISH_SAMPLES } from "../src/orb-samples";
+import {
+  BotsTabGallery,
+  HiddenBotsGallery,
+} from "../src/personal-order/bots-gallery";
+import { REDESIGN_OFF, type RedesignOffer } from "../src/redesign";
 import { PHONE_PROVIDERS, startingForm } from "../src/setup";
 // The new design's shared conversation (M7).
 import { DriverBar } from "../src/shared-conversation/driver-bar";
@@ -126,9 +132,8 @@ import {
 import { typingLine } from "../src/shared-conversation/words";
 import type { MembershipEvent } from "../src/shared-copy/membership-words";
 import { SubthreadsGallery } from "../src/subthreads/gallery";
-import { FINISH_SAMPLES } from "../src/orb-samples";
-import { REDESIGN_OFF, type RedesignOffer } from "../src/redesign";
 import { RedesignPreview } from "../src/use-redesign";
+import { Overview } from "./chief-of-staff";
 
 /** The gallery's new-design orbs are drawn in the new design, signed in or not. */
 const NEW_DESIGN: RedesignOffer = { ...REDESIGN_OFF, on: true };
@@ -145,6 +150,14 @@ const BOTS = [
     finish: null,
   },
 ];
+
+/** The shared conversation's sample Bot, as the server sends one: its seed and its saved finish. */
+const SHARED_RESEARCH = {
+  id: "research",
+  name: "Research",
+  avatarSeed: "research",
+  finish: "sky",
+};
 
 const GALLERY_SKIP = { forBot: false, available: true, saving: false };
 
@@ -315,14 +328,25 @@ function ProviderKeySample({ id }: { id: string }) {
 function Part({
   only,
   title,
+  redesign = false,
   children,
 }: {
   only?: string;
   title: string;
+  /** A part of the new design: drawn with the new design on (its finishes, its colours), signed in or not. */
+  redesign?: boolean;
   children: ReactNode;
 }) {
   if (only && !title.toLowerCase().startsWith(only.toLowerCase())) return null;
-  return <Section title={title}>{children}</Section>;
+  return (
+    <Section title={title}>
+      {redesign ? (
+        <RedesignPreview offer={NEW_DESIGN}>{children}</RedesignPreview>
+      ) : (
+        children
+      )}
+    </Section>
+  );
 }
 
 /**
@@ -382,7 +406,7 @@ export default function Gallery() {
           </View>
         </Part>
 
-        <Part only={params.only} title="Weights, in the new design">
+        <Part only={params.only} title="Weights, in the new design" redesign>
           {/* 560 between today's 500 and 600 faces, then as the design sets a Bot's name and Take over. */}
           <View className="gap-1">
             <Text className="font-medium text-[34px] leading-[44px]">
@@ -624,10 +648,18 @@ export default function Gallery() {
             />
           </View>
         </Part>
-        <Part only={params.only} title="Bots tab (new design)">
+        <Part only={params.only} title="Bots tab (new design)" redesign>
           <BotsTabGallery />
         </Part>
-        <Part only={params.only} title="Subthreads, in the new design">
+        <Part
+          only={params.only}
+          title="Hidden Bots, at the foot of the Bots tab"
+        >
+          <RedesignPreview offer={NEW_DESIGN}>
+            <HiddenBotsGallery />
+          </RedesignPreview>
+        </Part>
+        <Part only={params.only} title="Subthreads, in the new design" redesign>
           <SubthreadsGallery />
         </Part>
         <Part only={params.only} title="A list's rows, to the screen's edges">
@@ -654,17 +686,15 @@ export default function Gallery() {
               />
             </SwipeRow>
             <SwipeCard
-              accept={{
-                label: "Work on it",
-                icon: IconPlayerPlay,
-                onSwipe: () => {},
-              }}
+              actions={[
+                { name: "work", label: "Work on it", onPress: () => {} },
+              ]}
               dismiss={{ label: "Hide", icon: IconEyeOff, onSwipe: () => {} }}
             >
               <ListRow
                 leading={<RowGlyph icon={IconRadar} />}
                 title="Reply to Acme about the renewal"
-                description="Swipe it right to work on it, left to hide it"
+                description="Swipe it left to hide it"
               />
             </SwipeCard>
             <ListRow
@@ -912,7 +942,7 @@ export default function Gallery() {
           </View>
         </Part>
 
-        <Part only={params.only} title="Decision dock">
+        <Part only={params.only} title="Decision dock" redesign>
           {/* The dock above the message box, on sample requests: tap through its pager, list, fold and reply. */}
           <View className="-mx-4 gap-4">
             <GalleryDock sample="approval" requests={[SAMPLE_APPROVAL]} />
@@ -959,7 +989,7 @@ export default function Gallery() {
           />
         </Part>
 
-        <Part only={params.only} title="Main chat (new design)">
+        <Part only={params.only} title="Main chat (new design)" redesign>
           <MainChatGallery />
         </Part>
 
@@ -1079,15 +1109,20 @@ export default function Gallery() {
         </Part>
 
         {/* The new design's shared conversation (M7): faces, who drives, the People sheet and its add sheet. */}
-        <Part only={params.only} title="Shared, new design">
+        <Part only={params.only} title="Shared, new design" redesign>
           <View className="gap-5">
             <View className="flex-row items-center gap-3">
               <PersonFace name="Ada Lovelace" />
-              <BotFace bot={{ id: "research", name: "Research" }} />
+              <BotFace bot={SHARED_RESEARCH} />
               <FacePile
                 bots={[
-                  { id: "research", name: "Research" },
-                  { id: "analyst", name: "Analyst", finish: "mint" },
+                  SHARED_RESEARCH,
+                  {
+                    id: "analyst",
+                    name: "Analyst",
+                    avatarSeed: "analyst",
+                    finish: "mint",
+                  },
                 ]}
                 people={[
                   { id: "ada", name: "Ada Lovelace" },
@@ -1101,7 +1136,7 @@ export default function Gallery() {
               <DriverBar
                 key={state}
                 state={state}
-                bot={{ id: "research", name: "Research" }}
+                bot={SHARED_RESEARCH}
                 person="Grace Hopper"
                 onTakeOver={() => {}}
                 onRefresh={() => {}}
@@ -1313,8 +1348,13 @@ export default function Gallery() {
         {/* The new design's shell: Home and Account (src/home/shell-gallery.tsx). */}
         <ShellGallery only={params.only} Part={Part} />
 
-        <Part only={params.only} title="Inbox">
+        <Part only={params.only} title="Inbox" redesign>
           <InboxGallery />
+        </Part>
+
+        {/* Checks across Bots, new design: the screen's own page on a sample (src/checks-gallery.tsx). */}
+        <Part only={params.only} title="Checks across Bots">
+          <ChecksSample>{(props) => <Overview {...props} />}</ChecksSample>
         </Part>
 
         <AppearanceHelpGallery only={params.only} Part={Part} />
@@ -1327,6 +1367,11 @@ export default function Gallery() {
         {/* Account access, new design (src/account-access/gallery.tsx). */}
         <Part only={params.only} title="Account access">
           <AccountAccessGallery />
+        </Part>
+
+        {/* Notifications, new design (src/notification-gallery.tsx). */}
+        <Part only={params.only} title="Notifications, new design">
+          <NotificationsGallery />
         </Part>
       </ScrollScreen>
       <SearchBar
