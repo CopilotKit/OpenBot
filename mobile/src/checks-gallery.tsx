@@ -23,7 +23,7 @@ const at = (hours: number) => new Date(NOW + hours * 3_600_000).toISOString();
 
 export const SAMPLE_CHIEF: ChiefOfStaff = {
   botId: "chief-of-staff",
-  name: "Chief of Staff",
+  name: "Checks",
   conversationId: "conv_chief",
   checkInId: "chk_chief",
   createdAt: at(-24 * 30),
