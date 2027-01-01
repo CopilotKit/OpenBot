@@ -8,6 +8,7 @@ import type { ConversationImportedFrom } from "./conversationImportedFrom";
 import type { ConversationMain } from "./conversationMain";
 import type { ConversationMemberAccess } from "./conversationMemberAccess";
 import type { ConversationOrigin } from "./conversationOrigin";
+import type { ConversationOwnedByCaller } from "./conversationOwnedByCaller";
 import type { ConversationRunNumber } from "./conversationRunNumber";
 import type { ConversationTookOver } from "./conversationTookOver";
 import type { ConversationUnread } from "./conversationUnread";
@@ -49,6 +50,7 @@ export interface Conversation {
   tookOver?: ConversationTookOver;
   run?: ConversationRunNumber;
   unread?: ConversationUnread;
+  owner?: ConversationOwnedByCaller;
   /**
    * When the caller archived it, or null when they haven't. Absent from a server that predates it. An app reads null and absence alike: as not archived.
    * @nullable
