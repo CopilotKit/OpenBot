@@ -1,6 +1,10 @@
 import type { Attachment } from "@copilotkit/react-core/v2";
 import { sessionStore } from "@openbot/shared/browser-storage";
 import {
+  mergeAdjacentTextSegments,
+  segmentsToPlainText,
+} from "prompt-area/helpers";
+import {
   readSavedDraft,
   readTabDraft,
   type SavedDraft,
@@ -181,11 +185,182 @@ export function forgetUnsent(channelId: string): void {
   for (const key of [unsentKey(channelId), handedBackKey(channelId)])
     if (key) writeTabDraft(key, undefined);
   const idKey = unsentIdKey(channelId);
+  const draftKey = draftKeyOf(channelId);
   try {
     if (idKey) sessionStore().removeItem(idKey);
+    if (draftKey) sessionStore().removeItem(putBackKey(draftKey));
   } catch {
     /* Nothing was kept. */
   }
+}
+
+/**
+ * THE ID A FAILED SEND WENT UNDER, BESIDE ITS ERROR (`say`). Whatever puts the failed message's words
+ * back in the box (`putInBox` for a send with no box of its own; the box itself, composer.tsx, for one
+ * typed there) records what it put back under this id (`recordPutBack`).
+ */
+const sentUnder = new WeakMap<object, string>();
+
+/** Note the id a failed send went under, beside the error it failed with. */
+export function noteSentUnder(error: unknown, id: string): void {
+  if (typeof error === "object" && error !== null && !sentUnder.has(error))
+    sentUnder.set(error, id);
+}
+
+/** The id a failed send went under, if it got that far. */
+export function sentUnderOf(error: unknown): string | undefined {
+  return typeof error === "object" && error !== null
+    ? sentUnder.get(error)
+    : undefined;
+}
+
+/**
+ * WHAT A FAILED SEND PUT BACK IN THE BOX, RECORDED UNDER THE MESSAGE'S ID. A page that goes away while
+ * the run's request is out sees that request fail, though the server may have the message: its words
+ * went back in the box, and the next page showed the message, its answer, and the same words ready to
+ * send twice (CI on #4776). A starter, a Bot's button, a first message and a message typed in the box
+ * all go the same way. So the next page takes them out again (`takeBackDelivered`), only when this
+ * record says that message put them there and the thread has it under its id: never by the words
+ * alone, which the person may have typed themselves. And only while the box is exactly as the put-back
+ * left it (`whole`): changed in any way since, it is the person's, and left alone. In this tab only, as
+ * the kept copy is.
+ *
+ * `words` went in at the start of the box, then `between`, then what was there already; `files`, the
+ * ids of the files that went in with them, ahead of the rest.
+ */
+export type PutBack = {
+  id: string;
+  words: string;
+  between: string;
+  whole: string;
+  files: string[];
+};
+
+/** Where the record of a box's put-back is: beside the box's own draft, in this tab. */
+function putBackKey(draftStorageKey: string): string {
+  return `${draftStorageKey}#put-back`;
+}
+
+function readPutBack(draftStorageKey: string): PutBack | null {
+  try {
+    const raw = sessionStore().getItem(putBackKey(draftStorageKey));
+    const parsed: unknown = raw ? JSON.parse(raw) : null;
+    if (
+      typeof parsed === "object" &&
+      parsed !== null &&
+      "id" in parsed &&
+      typeof parsed.id === "string" &&
+      "words" in parsed &&
+      typeof parsed.words === "string" &&
+      "between" in parsed &&
+      typeof parsed.between === "string" &&
+      "whole" in parsed &&
+      typeof parsed.whole === "string" &&
+      "files" in parsed &&
+      Array.isArray(parsed.files) &&
+      parsed.files.every((file) => typeof file === "string")
+    )
+      return {
+        id: parsed.id,
+        words: parsed.words,
+        between: parsed.between,
+        whole: parsed.whole,
+        files: parsed.files,
+      };
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Record what a failed send put back in the box kept at `draftStorageKey` (`savedDraftKey`), or
+ * forget the record with null.
+ */
+export function recordPutBack(
+  draftStorageKey: string,
+  putBack: PutBack | null,
+): void {
+  try {
+    if (putBack)
+      sessionStore().setItem(
+        putBackKey(draftStorageKey),
+        JSON.stringify(putBack),
+      );
+    else sessionStore().removeItem(putBackKey(draftStorageKey));
+  } catch {
+    /* Without storage the record lasts as long as the page, as the kept copy does. */
+  }
+}
+
+/**
+ * The box's segments without `words` and `between` at their start, as a put-back left them. Null
+ * when they are not there so.
+ */
+function withoutLeading(
+  kept: SavedDraft["segments"],
+  words: string,
+  between: string,
+): SavedDraft["segments"] | null {
+  if (!words) return kept;
+  // A run of text kept as several pieces reads as one.
+  const segments = mergeAdjacentTextSegments(kept);
+  const [first, ...rest] = segments;
+  if (first?.type !== "text" || !first.text.startsWith(words)) return null;
+  const after = first.text.slice(words.length);
+  if (after === "") {
+    if (rest.length === 0) return [];
+    const next = rest[0];
+    if (next?.type === "text" && next.text.startsWith(between)) {
+      const left = next.text.slice(between.length);
+      return left ? [{ ...next, text: left }, ...rest.slice(1)] : rest.slice(1);
+    }
+    return null;
+  }
+  if (!after.startsWith(between)) return null;
+  const left = after.slice(between.length);
+  return left ? [{ ...first, text: left }, ...rest] : rest;
+}
+
+/**
+ * Settle what an earlier page's failed send put back in the box (`recordPutBack`), once the thread
+ * has been read: `inThread`, the ids of its messages. The server has that message after all, so its
+ * words and files come out of the box again, with nothing said, unless the box has changed in any way
+ * since, when it is the person's and is left alone. Answers whether the box changed, so it reads the
+ * draft again. The record goes either way: decided.
+ */
+export function takeBackDelivered(
+  channelId: string,
+  inThread: ReadonlySet<string>,
+): boolean {
+  if (sendingHere.has(channelId)) return false;
+  const draftKey = draftKeyOf(channelId);
+  if (!draftKey) return false;
+  const putBack = readPutBack(draftKey);
+  if (!putBack) return false;
+  recordPutBack(draftKey, null);
+  if (!inThread.has(putBack.id)) return false;
+  const typed = readSavedDraft(draftKey);
+  if (!typed || segmentsToPlainText(typed.segments) !== putBack.whole)
+    return false;
+  const segments = withoutLeading(
+    typed.segments,
+    putBack.words,
+    putBack.between,
+  );
+  // Its files, wherever on the strip they came back: every one of them still there.
+  const itsFiles = new Set(putBack.files);
+  const onStrip = new Set(typed.staged.map((file) => file.attachmentId));
+  if (!segments || putBack.files.some((file) => !onStrip.has(file)))
+    return false;
+  const rest = typed.staged.filter((file) => !itsFiles.has(file.attachmentId));
+  writeSavedDraft(
+    draftKey,
+    segments.length === 0 && rest.length === 0
+      ? undefined
+      : { ...typed, segments, staged: rest, savedAt: Date.now() },
+  );
+  return true;
 }
 
 /**
@@ -290,11 +465,14 @@ export function putBackUnsent(
  * send with no box of its own (a starter, a button a Bot drew, a conversation's first message) that
  * failed is never lost, and Try again sends it from the box, as it sends one typed there. Nothing when
  * they are at the start of the box already. Answers whether they went in, so the box reads them.
+ * `id`: the id the message went under, if it went: what went in is recorded under it, for the next
+ * page to take out again if the server had the message after all (`takeBackDelivered`).
  */
 export function putInBox(
   channelId: string,
   text: string,
   attachments: readonly Attachment[] = [],
+  id?: string,
 ): boolean {
   const draftKey = draftKeyOf(channelId);
   const words = text.trim();
@@ -307,22 +485,29 @@ export function putInBox(
     return file ? [file] : [];
   });
   const segments = words ? [{ type: "text" as const, text: words }] : [];
-  writeSavedDraft(
-    draftKey,
-    typed
-      ? {
-          ...typed,
-          segments: [
-            ...segments,
-            ...(typed.segments.length > 0
-              ? [{ type: "text" as const, text: "\n\n" }, ...typed.segments]
-              : []),
-          ],
-          staged: [...staged, ...typed.staged],
-          savedAt: now,
-        }
-      : { segments, staged, heldFiles: 0, savedAt: now },
-  );
+  const between = "\n\n";
+  const draft: SavedDraft = typed
+    ? {
+        ...typed,
+        segments: [
+          ...segments,
+          ...(typed.segments.length > 0
+            ? [{ type: "text" as const, text: between }, ...typed.segments]
+            : []),
+        ],
+        staged: [...staged, ...typed.staged],
+        savedAt: now,
+      }
+    : { segments, staged, heldFiles: 0, savedAt: now };
+  writeSavedDraft(draftKey, draft);
+  if (id)
+    recordPutBack(draftKey, {
+      id,
+      words,
+      between,
+      whole: segmentsToPlainText(draft.segments),
+      files: staged.map((file) => file.attachmentId),
+    });
   return true;
 }
 
