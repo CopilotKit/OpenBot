@@ -1,16 +1,20 @@
 import { useQuery } from "@tanstack/react-query";
 import { useSidePanel } from "@/components/redesign-shell/side-panel/side-panel";
+import { GoalDetailsForm } from "@/components/responsibilities/goal-details-form";
 import { EditRoutinePage } from "@/components/routines/edit-routine-page";
 import { NewRoutinePage } from "@/components/routines/new-routine-page";
 import { Dialog, DialogContent } from "@/components/ui/dialog";
 import { agentListQueryOptions } from "@/lib/agents/queries";
+import type { RoutineDraft } from "@/lib/api/generated/model";
+import type { ResponsibilityRecord } from "@/lib/responsibilities";
 import type { RoutineRecord } from "@/lib/routines/queries";
 import { type PlanBot, usePlanPanel } from "./openers";
 
 /*
- * NEW ROUTINE AND EDIT ROUTINE OVER THE PLAN PANEL. The design opens both as a dialog over the panel
- * (its `formDesk`), not as a page: the panel stays where it was behind it. The form is the one the
- * Routines pages draw (`NewRoutinePage`, `EditRoutinePage`), every field of it, in the dialog's frame.
+ * NEW ROUTINE, EDIT ROUTINE AND EDIT GOAL OVER THE PLAN PANEL. The design opens them as a dialog over
+ * the panel (its `formDesk`), not as a page: the panel stays where it was behind it. The form is the
+ * one the pages draw (`NewRoutinePage`, `EditRoutinePage`, the goal page's `GoalDetailsForm`), every
+ * field of it, in the dialog's frame.
  *
  * The dialog traps focus, closes on Escape and gives focus back to the button that opened it. On a
  * phone it is a sheet the height of the screen (`planning.css`, `.routine-dialog`).
@@ -24,12 +28,22 @@ import { type PlanBot, usePlanPanel } from "./openers";
 export function NewRoutineDialog({
   bot,
   goal = false,
+  channelId,
+  draft,
   open,
   onOpenChange,
 }: {
-  bot: PlanBot;
+  /**
+   * The Bot it starts out for. None where it was opened for every Bot (Routines for all Bots, or
+   * today's `/routines/new` address without `?agentId=`): the person picks one in the form.
+   */
+  bot?: PlanBot | undefined;
   /** Opened as Set a goal, from the Goals tab. */
   goal?: boolean;
+  /** The conversation it posts in, from the clock beside a conversation's message box. */
+  channelId?: string | undefined;
+  /** What the Routines box read from a sentence (its Finish): the form opens filled in. */
+  draft?: RoutineDraft | undefined;
   open: boolean;
   onOpenChange: (open: boolean) => void;
 }) {
@@ -40,16 +54,20 @@ export function NewRoutineDialog({
     <Dialog onOpenChange={onOpenChange} open={open}>
       <DialogContent className="routine-dialog shadow-dialog">
         <NewRoutinePage
-          agentId={bot.id}
+          {...(bot ? { agentId: bot.id } : {})}
+          {...(channelId ? { channelId } : {})}
+          {...(draft ? { draft } : {})}
           dialog={{
             onCancel: () => onOpenChange(false),
             onDone: ({ agentId, kind }) => {
               onOpenChange(false);
               const from = { chat: panel.current?.chat ?? null };
+              const id = agentId || bot?.id || "";
               const name =
-                agents.data?.find((agent) => agent.id === agentId)?.name ??
-                bot.name;
-              const made = { id: agentId || bot.id, name };
+                agents.data?.find((agent) => agent.id === id)?.name ??
+                bot?.name ??
+                "Routines";
+              const made = { id, name };
               if (kind === "check-in") plan.openProactivity(made, from);
               else
                 plan.openTab(
@@ -59,6 +77,28 @@ export function NewRoutineDialog({
                 );
             },
           }}
+          goal={goal}
+        />
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+/** Edit goal, from a goal's view in the panel: the goal page's Details. Save and Cancel close it. */
+export function EditGoalDialog({
+  goal,
+  open,
+  onOpenChange,
+}: {
+  goal: ResponsibilityRecord;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+}) {
+  return (
+    <Dialog onOpenChange={onOpenChange} open={open}>
+      <DialogContent className="routine-dialog shadow-dialog">
+        <GoalDetailsForm
+          dialog={{ onDone: () => onOpenChange(false) }}
           goal={goal}
         />
       </DialogContent>

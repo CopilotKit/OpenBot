@@ -2,7 +2,9 @@ name: Set up Bun
 description: >-
   Puts the pinned Bun (and bunx) on the PATH, through .github/actions/cached-tool: from the Actions
   cache, keyed by version, runner and the zip's SHA-256, and downloaded from Bun's release only on a
-  miss, with a stalled download given up and tried again. The pin is in bun.sh.
+  miss, with a stalled download given up and tried again. The pin is in bun.sh. A `bun install`
+  that gets a broken package installs again (bun-with-retry.sh), except on Windows, where PowerShell
+  can't run that script.
 
 # Every job that runs Bun installs it here (scripts/ci-tool-cache.test.ts holds .github/ to it).
 # On 18 Dec 2026 oven-sh/setup-bun, run with no-cache, downloaded bun-linux-x64.zip from GitHub

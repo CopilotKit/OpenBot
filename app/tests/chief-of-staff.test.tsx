@@ -1761,7 +1761,7 @@ test("Settings: Your connectors opens the list where each switch changes one con
   expect(
     slack &&
       within(slack as HTMLElement)
-        .getByRole("link", { name: "Connectors in the sidebar" })
+        .getByRole("link", { name: "Connectors page" })
         .getAttribute("href"),
   ).toBe("/connections");
 

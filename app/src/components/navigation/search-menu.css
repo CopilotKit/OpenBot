@@ -19,32 +19,25 @@
   margin: clamp(14px, 14dvh, 168px) auto 0;
   padding: 0;
   overflow: hidden;
+  /*
+   * The dialog centres itself with Tailwind's -translate-x/y-1/2 (`translate`); the desk is placed by
+   * its margin, so none of that. Never `transform` beside it in one rule: the production build's CSS
+   * optimiser folds `translate` into `transform` and drops it (css-transform-fold.test.ts).
+   */
   translate: none;
-  transform: none;
   transition: none;
   border: 1px solid transparent;
   border-radius: var(--radius);
   color: var(--foreground);
   font-size: var(--text-body);
   line-height: var(--text-body--line-height);
-  background: color-mix(in srgb, var(--glass-base) 79%, transparent);
+  /* The design's glass face: see-through only where the blur is drawn (components/ui/glass.css). */
+  background: var(--glass-face);
   box-shadow:
     inset 0 1px 0 var(--glass-light),
     var(--elevation-desk);
   -webkit-backdrop-filter: blur(27px) saturate(var(--saturation));
   backdrop-filter: blur(27px) saturate(var(--saturation));
-}
-
-:root.dark[data-redesign] .search-menu {
-  background: color-mix(in srgb, var(--glass-base) 80%, transparent);
-}
-
-@media (prefers-reduced-transparency: reduce), (prefers-contrast: more),
-  (forced-colors: active) {
-  :root[data-redesign] .search-menu,
-  :root.dark[data-redesign] .search-menu {
-    background: var(--glass-base);
-  }
 }
 
 /* ---------- The lookup: the box, Filter and Close ---------- */
@@ -425,6 +418,28 @@
 :root[data-redesign] .search-menu-bot select {
   @variant touch {
     font-size: var(--text-16);
+  }
+}
+
+/* ---------- Search at the end of a page's head (`#homeSearch`): 32px, 44px on a phone ---------- */
+
+:root[data-redesign] .head-search {
+  flex: none;
+  width: 32px;
+  height: 32px;
+  color: var(--foreground);
+  @variant phone {
+    width: 44px;
+    height: 44px;
+  }
+}
+
+:root[data-redesign] .head-search svg {
+  width: 18px;
+  height: 18px;
+  @variant phone {
+    width: 20px;
+    height: 20px;
   }
 }
 

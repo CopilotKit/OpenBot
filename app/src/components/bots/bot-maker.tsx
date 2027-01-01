@@ -38,6 +38,7 @@ import {
   FinishPickerTrigger,
   firstFreeFinish,
 } from "@/components/bots/finish-picker";
+import { ConnectorsPageLink } from "@/components/connections/connectors-page-link";
 import {
   IconAiMagic,
   IconCheck,
@@ -54,9 +55,10 @@ import {
   IconX,
 } from "@/components/icons";
 import { ReadOnlyNotice } from "@/components/licence/read-only";
-import { PluginLogo } from "@/components/plugins/plugin-logo";
+import { ConnectorTile } from "@/components/plugins/connector-tile";
 import { RoutinesAppHint } from "@/components/routines/routines-app-hint";
 import { RadioGroup } from "@/components/ui/radio-group";
+import { SearchInput } from "@/components/ui/search-input";
 import { Switch } from "@/components/ui/switch";
 import { toast } from "@/components/ui/toast";
 import { agentFormSchema, agentInputFrom } from "@/lib/agents/form";
@@ -94,7 +96,7 @@ import { announce } from "@/lib/announce";
 import type { UpdateBotRequest } from "@/lib/api/generated/model";
 import { giveableAppsQueryOptions } from "@/lib/app-access/queries";
 import { appsQueryOptions } from "@/lib/apps/queries";
-import { rememberBorn, returnFocusTo } from "@/lib/bot-maker";
+import { type MakerStart, rememberBorn, returnFocusTo } from "@/lib/bot-maker";
 import {
   matchingTemplates,
   offeredCategories,
@@ -259,6 +261,8 @@ export type BotMakerProps = {
   copyFrom?: AgentProfile;
   /** What opened it, given focus back on close. */
   opener?: HTMLElement | null;
+  /** The screen it opens on, when not About: the template library or a template's details. */
+  startOn?: MakerStart;
 };
 
 export function BotMaker(props: BotMakerProps) {
@@ -324,6 +328,7 @@ function MakerFlow({
   template: startTemplate,
   agentAddress,
   copyFrom,
+  startOn,
   registerBack,
   onBorn,
 }: BotMakerProps & {
@@ -353,7 +358,7 @@ function MakerFlow({
   const paletteId = `${ids}-palette`;
 
   const connecting = agentAddress !== undefined;
-  const [screen, setScreen] = useState<Screen>("about");
+  const [screen, setScreen] = useState<Screen>(startOn?.screen ?? "about");
   /** The row on About a sub-screen was opened from, focused again on the way back. */
   const [returnTo, setReturnTo] = useState<string>("");
   const [name, setName] = useState(() =>
@@ -426,10 +431,16 @@ function MakerFlow({
       setHosting(hostingOf(copyFrom, catalogue));
   }, [catalogue]);
   /** Browse templates: what is typed, the category chosen, and the template whose details show. */
-  const [templateSearch, setTemplateSearch] = useState("");
+  const [templateSearch, setTemplateSearch] = useState(
+    startOn?.screen === "browse" ? (startOn.search ?? "") : "",
+  );
   const [templateCategory, setTemplateCategory] =
-    useState<BotTemplateCategory | null>(null);
-  const [viewing, setViewing] = useState<BotTemplate>();
+    useState<BotTemplateCategory | null>(
+      startOn?.screen === "browse" ? (startOn.category ?? null) : null,
+    );
+  const [viewing, setViewing] = useState<BotTemplate | undefined>(
+    startOn?.screen === "template" ? startOn.template : undefined,
+  );
   const [harness, setHarness] = useState("byo-url");
   const [endpoint, setEndpoint] = useState(agentAddress ?? "");
   const [secret, setSecret] = useState("");
@@ -1026,14 +1037,13 @@ function MakerFlow({
     const typed = templateSearch.trim();
     content = (
       <>
-        <input
+        <SearchInput
           aria-label="Search templates"
           autoComplete="off"
           className="mk-search"
           id="mkTemplateSearch"
           onChange={(event) => setTemplateSearch(event.target.value)}
           placeholder="Search templates"
-          type="search"
           value={templateSearch}
         />
         <fieldset aria-label="Categories" className="mk-filters">
@@ -1331,9 +1341,22 @@ function MakerFlow({
     content = (
       <>
         <p className="mk-explanation">
-          {personal
-            ? "Every connector you turn on is available to every Bot. Manage them in Connectors in the sidebar."
-            : "Choose which accounts this Bot can use. Add accounts in Connectors in the sidebar."}
+          {/* The Connectors page linked, closing New Bot so it shows: never where it sits. */}
+          {personal ? (
+            <>
+              Every connector you turn on is available to every Bot. Manage them
+              on <ConnectorsPageLink onFollow={onClose} />.
+            </>
+          ) : (
+            <>
+              Choose which accounts this Bot can use. Add accounts in Settings
+              under{" "}
+              <ConnectorsPageLink onFollow={onClose}>
+                Connectors
+              </ConnectorsPageLink>
+              .
+            </>
+          )}
           {personal ? null : (
             // Today's line, kept: a connector never carries the account of whoever set it up.
             <span className="block" data-note="asker-account">
@@ -1345,7 +1368,12 @@ function MakerFlow({
           <ul aria-label="Connectors it can use" className="mk-every">
             {(turnedOn.data ?? []).map((server) => (
               <li className="mk-switch" key={server.id}>
-                <PluginLogo logo={server.logo} />
+                <ConnectorTile
+                  appId={server.id}
+                  logo={server.logo}
+                  look="glyph"
+                  name={server.title}
+                />
                 <span>
                   <b>{server.title}</b>
                   {server.id === ALWAYS_ON_APP ? (
@@ -1364,7 +1392,14 @@ function MakerFlow({
               detail={
                 app.key === ALWAYS_ON_APP ? <RoutinesAppHint /> : undefined
               }
-              icon={<PluginLogo logo={app.logo} />}
+              icon={
+                <ConnectorTile
+                  appId={app.key}
+                  logo={app.logo}
+                  look="glyph"
+                  name={app.displayName}
+                />
+              }
               id={`mkApp-${app.key}`}
               key={app.key}
               label={app.displayName}

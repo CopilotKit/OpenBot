@@ -1,4 +1,5 @@
 import { type ReactNode, useEffect } from "react";
+import { MessageBoxDock } from "@/components/message-box/message-box";
 import { useRedesign } from "@/lib/deployment/queries";
 import { usePhoneViewport } from "@/lib/phone/phone-viewport";
 import { cn } from "@/lib/utils";
@@ -41,10 +42,16 @@ export const transcriptColumn = "mx-auto w-full max-w-3xl px-4";
 export function ComposerColumn({
   children,
   className,
+  dock,
 }: {
   children: ReactNode;
   /** A screen's own width for the column, such as the new design's shared conversation. */
   className?: string;
+  /**
+   * The new design's decision dock: drawn by the message box's stack, or the driver bar's in its
+   * place, first, on the same glass (`MessageBoxDock`), never above it in the column.
+   */
+  dock?: ReactNode;
 }) {
   // Under the new design, the phone's keyboard states on <html>, and the notice when the box is lost.
   const phone = usePhoneViewport(useRedesign());
@@ -69,7 +76,7 @@ export function ComposerColumn({
           {phone.notice}
         </p>
       ) : null}
-      {children}
+      <MessageBoxDock dock={dock}>{children}</MessageBoxDock>
     </div>
   );
 }

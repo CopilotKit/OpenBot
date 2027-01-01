@@ -23,8 +23,12 @@
 }
 
 /*
- * THE HEADER THAT STEPS ASIDE WHILE READING. The transcript runs on under the header, which sits on
- * 82% of the page's colour, blurred, and slides up out of the way while the person reads down.
+ * THE HEADER THAT STEPS ASIDE WHILE READING. The transcript runs on under the header, which slides up
+ * out of the way while the person reads down. It sits on 82% of the page's colour, blurred, and is
+ * the page's colour itself from 14px in from each side, as the design draws it on a phone's WebKit:
+ * what scrolls under it never shows through its heading and buttons. The design gave the solid middle
+ * to WebKit only (for when it drops the blur); a browser that kept only the 82% showed the transcript
+ * through the buttons wherever the blur was lost, so every browser draws the design's phone header.
  */
 :root[data-redesign] [data-phone-reading-layer] {
   @variant phone {
@@ -36,7 +40,14 @@
       transition:
         transform 0.22s cubic-bezier(0.22, 0.65, 0.25, 1),
         background-color 0.18s ease;
-      background: color-mix(in srgb, var(--background) 82%, transparent);
+      background:
+        linear-gradient(
+          90deg,
+          transparent,
+          var(--background) 14px calc(100% - 14px),
+          transparent
+        ),
+        color-mix(in srgb, var(--background) 82%, transparent);
       -webkit-backdrop-filter: blur(19px);
       backdrop-filter: blur(19px);
     }
@@ -52,22 +63,6 @@
 
     &[data-reading] [data-phone-header]:not(:focus-within) {
       transform: translateY(-102%);
-    }
-  }
-}
-
-/* Keep the layered header legible when WebKit drops the blur during a scroll. */
-@supports (-webkit-backdrop-filter: blur(1px)) {
-  :root[data-redesign] [data-phone-reading-layer] [data-phone-header] {
-    @variant phone {
-      background:
-        linear-gradient(
-          90deg,
-          transparent,
-          var(--background) 14px calc(100% - 14px),
-          transparent
-        ),
-        color-mix(in srgb, var(--background) 82%, transparent);
     }
   }
 }

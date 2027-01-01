@@ -29,10 +29,10 @@ import {
 import {
   activityState,
   type ComputerSnapshot,
-  type ComputerStatus,
   computerStatusQueryOptions,
   workspaceSnapshotsQueryOptions,
 } from "@/lib/computers/queries";
+import { computerStateLabel } from "@/lib/computers/state-words";
 import {
   useNoBotComputers,
   useOffersBotBrowserSignIns,
@@ -76,36 +76,6 @@ const STARTING_POLL_MS = 5_000;
 
 /** What the design says to press while the computer is busy with a task or in the person's hands. */
 const BUSY_WORDS = "Finish the current task or hand back control first.";
-
-/**
- * How the computer stands, in the design's words under Open computer: off, in the person's hands,
- * waiting for them, in a Bot's use, or ready. A state the design has no word for keeps the Computer
- * page's; one this app doesn't know says nothing.
- */
-export function computerStanding(
-  status: ComputerStatus | undefined,
-): string | undefined {
-  if (!status) return undefined;
-  // Paused by the person (`pauseComputer`), which the server says; off on its own, it is asleep.
-  if (status.paused === true) return "Paused";
-  if (status.state === "absent") return "Asleep";
-  const activity = status.activity ? activityState(status.activity) : "idle";
-  if (activity === "held") return "You have control";
-  if (activity === "waiting") return "Waiting for you";
-  if (activity === "working") return "In use";
-  switch (status.state) {
-    case "ready":
-      return "Ready";
-    case "starting":
-      return "Starting";
-    case "unreachable":
-      return "Not answering";
-    case "failed":
-      return "Can't start";
-    default:
-      return undefined;
-  }
-}
 
 /** When a site was signed in to: the time on the day it was, else the day. */
 function signedInWhen(iso: string, now: Date = new Date()): string | undefined {
@@ -200,7 +170,8 @@ export function ComputerSettingsPage({
           onClick={() =>
             openComputer({ botId: bot.id, name: bot.name, chat: chatId })
           }
-          sub={computerStanding(status.data)}
+          // How it stands, in the words every place that names a computer's state uses.
+          sub={computerStateLabel(status.data)}
           title="Open computer"
         />
       ) : null}

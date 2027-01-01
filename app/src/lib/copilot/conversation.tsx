@@ -5,6 +5,7 @@ import {
   useMemo,
   useState,
 } from "react";
+import { type WorkDock, WorkDockProvider } from "@/lib/requests/drawn-once";
 import { CarryOnGroup, type Resume } from "./carry-on-group";
 import { LeftSaidUnderTurn } from "./left-said-under-turn";
 
@@ -25,6 +26,7 @@ export function ConversationProvider({
   ask,
   resume = null,
   leftSaidUnderTurn = null,
+  workDock = null,
   children,
 }: {
   /**
@@ -39,6 +41,11 @@ export function ConversationProvider({
   resume?: Resume | null;
   /** The call whose `left` sentence the turn's own notice says (left-said-under-turn.ts). */
   leftSaidUnderTurn?: string | null;
+  /**
+   * The conversation's decision dock, while it is in charge: what it waits on draws there only, and
+   * a work item's menu reaches it (`drawn-once.ts`). Null where there is none.
+   */
+  workDock?: WorkDock | null;
   children: ReactNode;
 }) {
   // One for the life of the conversation, whatever `ask` is from render to render.
@@ -50,7 +57,7 @@ export function ConversationProvider({
   return (
     <ConversationContext.Provider value={value}>
       <LeftSaidUnderTurn.Provider value={leftSaidUnderTurn}>
-        {children}
+        <WorkDockProvider value={workDock}>{children}</WorkDockProvider>
       </LeftSaidUnderTurn.Provider>
     </ConversationContext.Provider>
   );

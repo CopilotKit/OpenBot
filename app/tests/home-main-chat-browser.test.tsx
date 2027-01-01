@@ -94,6 +94,45 @@ function mainOf(botId: string): Wire {
   };
 }
 
+/**
+ * A subthread the lead Bot started from its main chat for work it was asked for, as the server lists it to the
+ * person: driven by the Bot, under the main chat, opening on the Bot's own first message.
+ */
+const BOT_SUBTHREAD: Wire = {
+  id: "sub-by-bot",
+  name: "Reconcile the March accounts",
+  botIds: [BOT_ID],
+  threadId: "thread-sub-by-bot",
+  active: true,
+  lastMessageAt: "2026-12-31T16:05:00.000Z",
+  main: false,
+  originConversationId: CONVERSATION,
+  driver: "bot",
+  run: 1,
+  work: [],
+  // Its subject, as the server titles it.
+  summary: "Reconcile the March accounts",
+  opening: null,
+  lastMessage: "I'm matching the March statements against the ledger.",
+  lastMessageBotId: BOT_ID,
+  createdAt: "2026-12-31T16:00:00.000Z",
+  pinned: false,
+  pinRank: null,
+  archivedAt: null,
+  lastReadAt: "2026-12-31T16:05:00.000Z",
+  canRename: true,
+  task: true,
+};
+/** What the Bot said in it, as its thread has it stored. */
+const BOT_SUBTHREAD_SAID = [
+  {
+    id: "by-bot-1",
+    role: "assistant",
+    content:
+      "I'm matching the March statements against the ledger. Two card payments don't match yet; I'll list them here when I'm done.",
+  },
+];
+
 /** The models on offer, so Home's box has its model picker, as the app has it. */
 const CATALOGUE: ModelCatalogue = {
   provider: "openai",
@@ -218,6 +257,9 @@ async function mainChatServer(request: Request): Promise<Response | undefined> {
       ? json({ conversation: { ...chat, members: [] } })
       : json({ detail: "No such conversation." }, 404);
   }
+  // The Bot's subthread's history, as the runtime's store keeps it.
+  if (path === `/api/copilotkit/threads/${BOT_SUBTHREAD.threadId}/messages`)
+    return json({ messages: BOT_SUBTHREAD_SAID });
   if (path === `${ORGANIZATION}/people/me/requests`)
     return json({
       requests: [],
@@ -257,6 +299,8 @@ async function open(
   window: { width: number; height: number },
   theme: "light" | "dark",
   path: string,
+  /** The page's clock, pinned here, for a scene whose messages carry their day. */
+  at?: Date,
 ): Promise<Page> {
   const browser = browsers.find(([name]) => name === engine)?.[1];
   if (!browser) throw new Error(`no ${engine}`);
@@ -269,9 +313,35 @@ async function open(
   });
   atTestEnd(() => page.close());
   page.on("pageerror", (error) => console.error(error));
+  if (at) await page.clock.setFixedTime(at);
   const joiner = path.includes("?") ? "&" : "?";
   await page.goto(`${server.origin}${path}${joiner}theme=${theme}`);
   return page;
+}
+
+/**
+ * Until the box's button `slot` is open, and the popup it names (when it names one) is drawn and
+ * done moving: the moment a picture of the open picker shows it whole. Only the popup's own
+ * animations count; Home's backdrop may move for as long as it is shown.
+ */
+async function openAndStill(page: Page, slot: string): Promise<void> {
+  await page.waitForFunction((name) => {
+    const trigger = document.querySelector(
+      `[data-slot="${name}"][aria-expanded="true"]`,
+    );
+    if (!trigger) return false;
+    const controls = trigger.getAttribute("aria-controls");
+    // The popup it names, or else the one popup open on the page.
+    const popup = controls
+      ? document.getElementById(controls)
+      : document.querySelector(
+          '[role="menu"], [role="dialog"], [role="listbox"]',
+        );
+    if (!popup || popup.getBoundingClientRect().height === 0) return false;
+    return popup
+      .getAnimations({ subtree: true })
+      .every((animation) => animation.playState !== "running");
+  }, slot);
 }
 
 describe.skipIf(!asked)("Home and a Bot's main chat, in the new design", () => {
@@ -329,6 +399,74 @@ describe.skipIf(!asked)("Home and a Bot's main chat, in the new design", () => {
       });
 
   for (const engine of engines)
+    for (const [size, window] of [
+      ["laptop", LAPTOP],
+      ["phone", PHONE],
+    ] as const)
+      test(`Home draws the design's field of dots around its box, and New Subthread from Home keeps Home chosen, on a ${size} in ${engine}`, async () => {
+        for (const theme of ["light", "dark"] as const) {
+          conversations.clear();
+          sent.length = 0;
+          const page = await open(engine, window, theme, "/");
+          await page
+            .getByRole("combobox", {
+              name: "Send to General Assistant, choose a Bot",
+            })
+            .waitFor({ timeout: 30_000 });
+          await styleConversation(page);
+          // The field: two rings of dots, placed around the box once it is measured.
+          const field = page.locator('[data-slot="home-dots"][data-placed]');
+          await field.waitFor({ state: "attached" });
+          await expectSettled(() => field.isVisible()).toBe(true);
+          await expectSettled(
+            async () => (await field.locator("circle").count()) > 40,
+          ).toBe(true);
+          await shoot(page, shots, `home-field-${size}-${theme}-${engine}`);
+          if (size === "phone") {
+            await page.close();
+            continue;
+          }
+
+          // New Subthread on Home asks which Bot, then opens its draft with Home still chosen.
+          await page.locator("#newTopic").click();
+          const chooser = page.getByRole("dialog", { name: "New Subthread" });
+          await chooser.getByRole("button", { name: "Sales" }).waitFor();
+          await shoot(page, shots, `home-new-subthread-${theme}-${engine}`);
+          await chooser.getByRole("button", { name: "Sales" }).click();
+          await page.waitForURL(/\/new-subthread\?agent=sales/);
+          await page
+            .getByRole("combobox", { name: "Send to Sales, choose a Bot" })
+            .waitFor();
+          const home = page.getByRole("link", { name: "Home" });
+          await expectSettled(() => home.getAttribute("aria-current")).toBe(
+            "page",
+          );
+          await page
+            .locator('#topicList [data-draft] [aria-current="page"]')
+            .waitFor();
+          await expectSettled(() =>
+            page.locator("#botConversation").count(),
+          ).toBe(0);
+          expect(sent).toEqual([]);
+          await shoot(page, shots, `home-draft-laptop-${theme}-${engine}`);
+
+          // Its first send makes it a subthread of Sales's chat, still in Home's list.
+          await box(page).click();
+          await page.keyboard.type("Draft the renewal note.");
+          await page.getByRole("button", { name: "Send message" }).click();
+          await page.waitForURL(/\/channel\/sub-/);
+          await page.getByRole("link", { name: "Back to Sales" }).waitFor();
+          await expectSettled(() => home.getAttribute("aria-current")).toBe(
+            "page",
+          );
+          await expectSettled(() =>
+            page.locator("#botConversation").count(),
+          ).toBe(0);
+          await page.close();
+        }
+      });
+
+  for (const engine of engines)
     test(`a narrow Home moves the model and approvals into the message options, as the design's narrow box does, in ${engine}`, async () => {
       for (const theme of ["light", "dark"] as const) {
         // A laptop: beside the pill, in the row, and + attaches a file.
@@ -379,7 +517,7 @@ describe.skipIf(!asked)("Home and a Bot's main chat, in the new design", () => {
           '[data-slot="composer-model"][aria-expanded="true"]',
         );
         await modelOpen.waitFor({ state: "attached" });
-        await page.waitForTimeout(400);
+        await openAndStill(page, "composer-model");
         await shoot(page, shots, `home-narrow-model-phone-${theme}-${engine}`);
         await page.keyboard.press("Escape");
         await modelOpen.waitFor({ state: "detached" });
@@ -391,7 +529,7 @@ describe.skipIf(!asked)("Home and a Bot's main chat, in the new design", () => {
         await page
           .locator('[data-slot="composer-approvals"][aria-expanded="true"]')
           .waitFor({ state: "attached" });
-        await page.waitForTimeout(400);
+        await openAndStill(page, "composer-approvals");
         await shoot(
           page,
           shots,
@@ -471,11 +609,12 @@ describe.skipIf(!asked)("Home and a Bot's main chat, in the new design", () => {
               ),
             ]);
             expect(sent[1]?.body.text).toBe("Outline the launch.");
-            // Listed in the Bot's Subthreads as soon as it opens, not on the list's next read.
+            // Listed in the Bot's Subthreads once it opens: the list reads on no timer of its own, so
+            // the row comes from the subthread just made, not from a later read.
             await page
               .locator("#topicList")
               .getByText("New subthread")
-              .waitFor({ timeout: 10_000 });
+              .waitFor();
             await shoot(
               page,
               shots,
@@ -495,12 +634,86 @@ describe.skipIf(!asked)("Home and a Bot's main chat, in the new design", () => {
                 .isVisible(),
             ).toBe(false);
             expect(sent).toEqual([]);
+            // Home's narrow box: the model and approvals leave the row for +, never cut to a letter.
+            await page
+              .locator('[data-slot="home-pickers"][data-narrow]')
+              .waitFor({ state: "attached" });
+            await expectSettled(() =>
+              page.locator('[data-slot="composer-model"]').isVisible(),
+            ).toBe(false);
             await shoot(
               page,
               shots,
               `subthread-draft-${size}-${theme}-${engine}`,
             );
+            const options = page.getByRole("dialog", {
+              name: "Message options",
+            });
+            await page.getByRole("button", { name: "Message options" }).click();
+            await options.getByRole("button", { name: "Model" }).click();
+            await options.waitFor({ state: "detached" });
+            await page
+              .locator('[data-slot="composer-model"][aria-expanded="true"]')
+              .waitFor({ state: "attached" });
+            await page.keyboard.press("Escape");
           }
+          await page.close();
+        }
+      });
+
+  /*
+   * FOUND ON STAGING (1.5, candidate 252): a subthread a Bot started opened with the Bot's big
+   * introduction above its first message. The design heads it with its subject, Back to its Bot, and
+   * its messages (the handoff's takeover scene), never the main chat's introduction.
+   */
+  for (const engine of engines)
+    for (const [size, window] of [
+      ["laptop", LAPTOP],
+      ["phone", PHONE],
+    ] as const)
+      test(`a subthread a Bot started opens on its subject and its messages, with no introduction of the Bot, on a ${size} in ${engine}`, async () => {
+        for (const theme of ["light", "dark"] as const) {
+          conversations.clear();
+          conversations.set(CONVERSATION, mainOf(BOT_ID));
+          conversations.set(BOT_SUBTHREAD.id, BOT_SUBTHREAD);
+          sent.length = 0;
+          const page = await open(
+            engine,
+            window,
+            theme,
+            `/channel/${BOT_SUBTHREAD.id}`,
+            new Date("2026-12-31T17:00:00.000Z"),
+          );
+          // Its messages, in the transcript named for the subthread, under Back to its Bot.
+          const transcript = page.getByLabel(
+            `Subthread, ${BOT_SUBTHREAD.name}`,
+          );
+          await transcript
+            .getByText(
+              "I'm matching the March statements against the ledger.",
+              {
+                exact: false,
+              },
+            )
+            .waitFor({ timeout: 30_000 });
+          await page
+            .getByRole("link", { name: "Back to General Assistant" })
+            .waitFor();
+          await styleConversation(page);
+          // Nothing in it introduces the Bot: no heading named for it, and not what it does.
+          await expectSettled(() =>
+            transcript
+              .getByRole("heading", { name: "General Assistant" })
+              .count(),
+          ).toBe(0);
+          await expectSettled(() =>
+            transcript.getByText(LEAD.roleDescription).count(),
+          ).toBe(0);
+          await shoot(
+            page,
+            shots,
+            `subthread-by-bot-${size}-${theme}-${engine}`,
+          );
           await page.close();
         }
       });

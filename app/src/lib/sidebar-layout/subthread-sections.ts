@@ -92,8 +92,8 @@ export function sortPins<T extends SubthreadRow>(rows: readonly T[]): T[] {
 }
 
 /**
- * Whether a row is one the filter shows. A shared conversation is the people's in it, so it is
- * under "You're driving", as the design's group subthread is.
+ * Whether a row is one the filter's driver takes. A shared conversation is the people's in it, so it
+ * is under "You're driving", as the design's group subthread is.
  */
 export function matchesDriver(
   filter: DriverFilter,
@@ -105,6 +105,24 @@ export function matchesDriver(
 }
 
 /**
+ * Whether the filter shows a row: its driver's, or one waiting on the person whoever drives it. "A
+ * filter controls discovery. It ... cannot suppress a Bot's explicit requests", so work a Bot drives
+ * that asks the person is in For review under You're driving too. Dismissed or put off for Later, it
+ * waits no longer, and the driver decides again. The server's list keeps the same rows
+ * (listConversations `driver` on the list of subthreads).
+ *
+ * FOUND ON STAGING (1.5, 258): a task a Bot handed out asked the person a question; Inbox counted it,
+ * and the list showed it nowhere, For review included, because You're driving left out every row the
+ * Bot drives.
+ */
+export function shownByFilter(
+  filter: DriverFilter,
+  row: SubthreadRow,
+): boolean {
+  return matchesDriver(filter, row) || inReview(row);
+}
+
+/**
  * Split rows into the three sections. `rows` are what the server listed for the filter already; the
  * filter is applied again so a row whose driver just changed leaves at once.
  */
@@ -113,7 +131,7 @@ export function subthreadSections<T extends SubthreadRow>(
   filter: DriverFilter,
 ): SubthreadSections<T> {
   const shown = rows.filter(
-    (row) => !row.archived && matchesDriver(filter, row),
+    (row) => !row.archived && shownByFilter(filter, row),
   );
   const pinned = sortPins(shown.filter((row) => row.pinned));
   const review = shown

@@ -6,6 +6,7 @@ import { PlanHeadActions } from "./plan-head";
 import { PlanPanel } from "./plan-panel";
 import { ProactivityView } from "./proactivity-view";
 import { RecordDetail } from "./record-detail";
+import type { NewRoutineRequest } from "@/components/routines/new-routine-here";
 
 /*
  * THE PLAN PANEL'S OPENERS, for whatever opens it: the conversation's heading (its Tasks, Routines and
@@ -37,13 +38,27 @@ export type PlanPanelOpeners = {
   openGoals: (bot: PlanBot, from?: PlanFrom) => void;
   /** The Bot's panel on the tab given. */
   openTab: (bot: PlanBot, tab: PlanTab, from?: PlanFrom) => void;
-  /** One routine's or goal's own view. */
+  /**
+   * One routine's or goal's own view. `botId` where it is known (an address names only the record);
+   * `edit` opens its Edit form over it, as a routine's Edit address does.
+   */
   openRecord: (
-    record: { kind: "routine" | "goal"; id: string; botId: string },
+    record: {
+      kind: "routine" | "goal";
+      id: string;
+      botId?: string | null;
+      edit?: boolean;
+    },
     from?: PlanFrom,
   ) => void;
-  /** Routines for all Bots: the sentence box and every Bot's routines and goals. */
-  openAllRoutines: (from?: PlanFrom) => void;
+  /**
+   * Routines for all Bots: the sentence box and every Bot's routines and goals. `newRoutine` opens
+   * New routine over it, as today's `/routines/new` address does.
+   */
+  openAllRoutines: (
+    from?: PlanFrom,
+    options?: { newRoutine?: NewRoutineRequest },
+  ) => void;
   /** A Bot's Proactivity. */
   openProactivity: (bot: PlanBot, from?: PlanFrom) => void;
 };
@@ -74,23 +89,24 @@ export function usePlanPanel(): PlanPanelOpeners {
             name: PLAN_RECORD_PANEL,
             view: { screen: record.kind, arg: record.id },
             chat,
-            bot: record.botId,
+            bot: record.botId ?? null,
           },
           record.kind === "goal" ? "Goal" : "Routine",
           <RecordDetail
             chat={chat}
+            edit={record.edit === true}
             id={record.id}
             key={`${record.kind}:${record.id}`}
             kind={record.kind}
           />,
         );
       },
-      openAllRoutines: (from = {}) => {
+      openAllRoutines: (from = {}, options = {}) => {
         const chat = from.chat ?? null;
         panel.open(
           { name: ALL_ROUTINES_PANEL, view: null, chat, bot: null },
           "Routines",
-          <AllRoutinesView chat={chat} />,
+          <AllRoutinesView chat={chat} newRoutine={options.newRoutine} />,
         );
       },
       openProactivity: (bot, from = {}) => {

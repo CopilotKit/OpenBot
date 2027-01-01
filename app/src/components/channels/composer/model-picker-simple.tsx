@@ -372,6 +372,7 @@ export function SimplePicker({
                 <IconCpu aria-hidden className="size-4 shrink-0" />
               )}
               <span
+                data-slot="composer-model-name"
                 className={cn(
                   "min-w-0 truncate text-left",
                   showValue && "flex-1",

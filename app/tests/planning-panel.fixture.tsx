@@ -247,7 +247,46 @@ const GOALS = [
     updatedAt: ago(120),
     completedAt: null,
   },
+  {
+    // Started by a trigger alone: no schedule, no app event.
+    id: "goal_desk",
+    botId: BOT.id,
+    conversationId: "conv_goal_desk",
+    threadId: "thr_goal_desk",
+    title: "Clear the deal desk queue",
+    instruction: "Work the deal desk queue down whenever a request comes in.",
+    successCriteria: "",
+    status: "active",
+    progress: "",
+    lastResult: null,
+    running: false,
+    subscriptions: [],
+    recurring: true,
+    endsWhenMet: false,
+    createdAt: ago(10_000),
+    updatedAt: ago(180),
+    completedAt: null,
+  },
 ];
+
+/** Each goal's triggers, as `listGoalTriggers` answers them: only the deal desk has one. */
+const TRIGGERS: Record<string, unknown[]> = {
+  goal_desk: [
+    {
+      id: "trg_webhook",
+      goalId: "goal_desk",
+      kind: "webhook",
+      config: { kind: "webhook", filter: { eventTypes: ["deal.updated"] } },
+      hasSecret: true,
+      enabled: true,
+      path: "/api/events/triggers/trg_webhook",
+      url: "https://openbot.acme.example/api/events/triggers/trg_webhook",
+      address: null,
+      createdAt: ago(9_000),
+      updatedAt: ago(9_000),
+    },
+  ],
+};
 
 /** The signups goal's runs, newest first, as `listGoalRuns` answers them. */
 const GOAL_RUNS = [
@@ -389,6 +428,13 @@ async function answer(
       runs: goalRuns[1] === "goal_signups" ? GOAL_RUNS : [],
       nextCursor: null,
     });
+  // listGoalTriggers: the deal desk goal's trigger; the others have none.
+  const goalTriggers = path.match(/\/goals\/([^/]+)\/triggers$/);
+  if (method === "GET" && goalTriggers)
+    return Response.json({
+      triggers: TRIGGERS[goalTriggers[1]] ?? [],
+      nextCursor: null,
+    });
   // createConversation and updateConversation: the new conversation a new routine posts in.
   if (method === "POST" && path === `${org}/conversations`)
     return Response.json(
@@ -424,6 +470,25 @@ async function answer(
     });
     ROUTINES.push(made);
     return Response.json({ routine: made }, { status: 201 });
+  }
+  // createGoal: kept, so the list read after it has it.
+  if (method === "POST" && path === `${org}/goals`) {
+    const made = {
+      ...GOALS[0],
+      measure: undefined,
+      progress: "",
+      ...bodyOf(init),
+      id: "goal_made",
+    } as (typeof GOALS)[number];
+    GOALS.push(made);
+    return Response.json({ goal: made }, { status: 201 });
+  }
+  // updateGoal: the goal as it stands after.
+  const goalEdited = path.match(/\/goals\/([^/]+)$/);
+  const goal = goalEdited && GOALS.find((one) => one.id === goalEdited[1]);
+  if (goal && method === "PATCH") {
+    Object.assign(goal, bodyOf(init));
+    return Response.json({ goal });
   }
   // updateRoutine, pauseRoutine and resumeRoutine: the routine as it stands after.
   const edited = path.match(/\/routines\/([^/]+)(?:\/(pause|resume))?$/);

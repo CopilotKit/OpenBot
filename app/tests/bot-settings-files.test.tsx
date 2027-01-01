@@ -20,7 +20,10 @@ import { HttpResponse, http } from "msw";
 import { setupServer } from "msw/node";
 import { useState } from "react";
 import { openBotSettings } from "@/components/bot-settings/bot-settings-panel";
-import { BotSettingsFromAddress } from "@/components/bot-settings/from-address";
+import {
+  BotSettingsFromAddress,
+  botSettingsAddress,
+} from "@/components/bot-settings/from-address";
 import { ShellProvider } from "@/components/redesign-shell/shell-state";
 import {
   SidePanelHost,
@@ -218,16 +221,19 @@ function Opener() {
       >
         Open Bot settings
       </button>
-      {/* As the Bot's chat does for `?botSettings=instructionsFile&botFile=` (from-address.tsx). */}
+      {/* As the side panel does for its address of a skill's file (from-address.tsx). */}
       <button onClick={() => setAddressed(true)} type="button">
         Open the address
       </button>
       {addressed ? (
         <BotSettingsFromAddress
-          at={{ botId: BOT, chatId: "chat-1" }}
-          file={addressedFile}
-          onOpened={() => {}}
-          page="instructionsFile"
+          address={botSettingsAddress(BOT, {
+            page: "instructionsFile",
+            file: addressedFile,
+          })}
+          chat="chat-1"
+          drop={() => {}}
+          reopen={(opens) => opens()}
         />
       ) : null}
     </>

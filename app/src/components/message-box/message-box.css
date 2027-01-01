@@ -242,10 +242,11 @@
 }
 
 /*
- * A NARROW HOME (the design's `@container (max-width:588px)` on its box): the pill takes the row, and
- * the model and approvals leave it for the message options (+), which open them (index.tsx
- * `narrowRows`). Their buttons stay in the box, unseen and out of the row, at the + end, so the menus
- * they open rise from there. `data-narrow` is set from the same measure (use-narrow-home-box.ts).
+ * A NARROW BOX, Home's and a new subthread draft's (the design's `@container
+ * (max-width:588px)` on its box): the model and approvals leave the row for the message options (+),
+ * which open them (`useNarrowBox`). Their buttons stay in the box, unseen and out of the row, at the +
+ * end, so the menus they open rise from there. `data-narrow` is set from the same measure
+ * (use-narrow-home-box.ts).
  */
 :root:where([data-redesign]:not([data-skin]))
   [data-slot="home-pickers"][data-narrow] {
@@ -350,10 +351,11 @@
 
 /*
  * The placeholder is one line, as the empty row is (`useFittingPlaceholder` shortens it first): never
- * wrapped under the row and cut off there. PromptArea draws it last in its editor's wrapper.
+ * wrapped under the row and cut off there. PromptArea draws it last in its editor's wrapper. The same
+ * in every one-line box (the Routines sentence box), where it ends in an ellipsis as the design's does.
  */
 :root:where([data-redesign])
-  [data-glass]
+  :is([data-glass], [data-slot="composer"][data-one-line])
   [data-slot="composer-input"]
   .prompt-area-editor
   ~ div[aria-hidden="true"]:last-child {
@@ -592,6 +594,187 @@
   }
 }
 
+/*
+ * DICTATION (the design's `#dictation` and `.audioLine`, in the box in place of the draft): Cancel,
+ * the time, what is heard, Stop and transcribe, Transcribe and send, 8px apart on a 52px line. The
+ * meter is drawn in the Bot's colour (`.meter i`, `--hero`); a problem in the alert colour and a wait
+ * in the muted one, at the notice size (`.noticeLine`, `.dictNote`: 12px).
+ */
+:root:where([data-redesign]) [data-glass] [data-slot="composer-dictation"] {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 52px;
+  padding-inline: 8px 1px;
+}
+
+:root:where([data-redesign])
+  [data-glass]
+  [data-slot="composer-dictation"]
+  > :is(button, time) {
+  flex: none;
+}
+
+:root:where([data-redesign])
+  [data-glass]
+  :is(
+    [data-slot="composer-dictate-cancel"],
+    [data-slot="composer-dictate-stop"]
+  ) {
+  width: 32px;
+  height: 32px;
+  min-width: 32px;
+  padding: 0;
+  border-radius: 50%;
+  color: var(--muted-foreground);
+}
+
+:root:where([data-redesign])
+  [data-glass]
+  :is(
+    [data-slot="composer-dictate-cancel"],
+    [data-slot="composer-dictate-stop"],
+    [data-slot="composer-dictate-send"]
+  )
+  svg {
+  width: 18px;
+  height: 18px;
+}
+
+/* Transcribe and send is Send: the same ready fill and ink, the same size. */
+:root:where([data-redesign]) [data-glass] [data-slot="composer-dictate-send"] {
+  width: 34px;
+  height: 34px;
+  min-width: 34px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: var(--bot-ready);
+  color: var(--bot-ready-ink);
+  box-shadow: inset 0 0 0 1px var(--bot-stroke);
+}
+
+:root:where([data-redesign])
+  [data-glass]
+  [data-slot="composer-dictate-send"]:enabled:hover {
+  background: color-mix(in srgb, var(--bot-ready) 90%, var(--foreground));
+  color: var(--bot-ready-ink);
+}
+
+:root:where([data-redesign])
+  [data-glass]
+  [data-slot="composer-dictate-send"]:disabled {
+  opacity: 1;
+  background: var(--bot-idle);
+  color: var(--bot-idle-ink);
+  box-shadow: none;
+}
+
+:root:where([data-redesign])
+  [data-glass]
+  [data-slot="composer-dictate-send"]
+  svg {
+  stroke-width: 1.85;
+}
+
+:root:where([data-redesign])
+  [data-glass]
+  [data-slot="composer-dictation"]
+  time {
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  color: var(--foreground);
+}
+
+:root:where([data-redesign])
+  [data-glass]
+  [data-slot="composer-dictation-meter"] {
+  height: 40px;
+  color: var(--bot);
+}
+
+/* The words as they are heard: one line, the newest at the end, the oldest giving way at the start. */
+:root:where([data-redesign])
+  [data-glass]
+  [data-slot="composer-dictation-heard"] {
+  display: flex;
+  justify-content: flex-end;
+  overflow: hidden;
+  white-space: nowrap;
+  font-size: 15px;
+  line-height: 24px;
+  color: var(--foreground);
+}
+
+:root:where([data-redesign])
+  [data-glass]
+  [data-slot="composer-dictation"]
+  > :is([role="status"], [role="alert"]) {
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--muted-foreground);
+  overflow-wrap: anywhere;
+}
+
+/* A problem in the alert colour; on a phone muted, as the design's notice zone has it there. */
+:root:where([data-redesign])
+  [data-glass]
+  [data-slot="composer-dictation"]
+  > [data-slot="composer-dictate-error"] {
+  color: var(--destructive);
+}
+
+@media (max-width: 820px), (max-width: 950px) and (max-height: 500px) {
+  :root:where([data-redesign])
+    [data-glass]
+    [data-slot="composer-dictation"]
+    > [data-slot="composer-dictate-error"] {
+    color: var(--muted-foreground);
+  }
+}
+
+:root:where([data-redesign])
+  [data-glass]
+  [data-slot="composer-dictate-recover"] {
+  flex: none;
+  min-height: 28px;
+  padding: 2px 6px;
+  font-size: 12px;
+  font-weight: 550;
+  color: var(--foreground);
+}
+
+@container (max-width: 449px) {
+  :root:where([data-redesign]) [data-glass] [data-slot="composer-dictation"] {
+    gap: 3px;
+    padding-inline-start: 1px;
+  }
+}
+
+/* A phone: every control a 44px circle, as the rest of the box. */
+@media (max-width: 820px), (max-width: 950px) and (max-height: 500px) {
+  :root:where([data-redesign])
+    [data-glass]
+    :is(
+      [data-slot="composer-dictate-cancel"],
+      [data-slot="composer-dictate-stop"],
+      [data-slot="composer-dictate-send"],
+      [data-slot="composer-dictate-recover"]
+    ) {
+    min-width: 44px;
+    height: 44px;
+  }
+  :root:where([data-redesign])
+    [data-glass]
+    :is(
+      [data-slot="composer-dictate-cancel"],
+      [data-slot="composer-dictate-stop"],
+      [data-slot="composer-dictate-send"]
+    ) {
+    width: 44px;
+  }
+}
+
 /* 2. The glass, where the browser can blur and the page welcomes it. */
 
 @supports (backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px)) {
@@ -654,6 +837,17 @@
         transparent 50%
       ),
       color-mix(in srgb, var(--composer-face) 58%, transparent);
+  }
+  /*
+   * The conversation's decision dock on that surface (`MessageBoxDock`): its rim and shadow stay, its
+   * fill is the glass's, so the transcript shows through it blurred. With anything above the stack
+   * (no overlap), it keeps its own fill, as the design's does.
+   */
+  :root:where([data-redesign]:not([data-reduce-transparency]))
+    [data-slot="conversation"]:not([data-underlap="off"])
+    [data-slot="message-box-stack"]
+    [data-slot="request-dock"]::before {
+    background: none;
   }
 
   /* A fine rim, light at its top left. */
@@ -793,6 +987,13 @@
   }
   :root:where([data-redesign]) [data-slot="composer"][data-glass]::before {
     display: none;
+  }
+  /* The dock's own opaque fill back, as wide as the glass took it. */
+  :root:where([data-redesign])
+    [data-slot="conversation"]:not([data-underlap="off"])
+    [data-slot="message-box-stack"]
+    [data-slot="request-dock"]::before {
+    background: var(--rd-fill);
   }
   :root:where([data-redesign]) [data-slot="conversation"][data-underlap] {
     --underlap: 0px;
