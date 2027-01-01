@@ -1,13 +1,14 @@
-import { afterAll, afterEach, beforeAll, expect, mock, test } from "bun:test";
+import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { cleanup, render } from "@testing-library/react";
+import { mockModuleForThisFile } from "./module-mock";
 
 /**
  * The glob that inlines the vendored SVGs is Vite's, and `bun test` has no Vite. Mocked the same
  * way `desktop/src/App.test.tsx` mocks its own, so the behaviour this file cares about — what a
  * brand with no mark draws — is tested rather than the bundler.
  */
-mock.module("@/lib/marks", () => ({
+await mockModuleForThisFile("@/lib/marks", () => ({
   markFor: (id: string | null | undefined) =>
     id === "langgraph" ? "data:image/svg+xml,<svg/>" : null,
 }));
