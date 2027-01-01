@@ -578,9 +578,7 @@ test("a shared group chat opened from Home keeps Home chosen and Home's list", a
       );
     await waitFor(() => expect(button()).toBeTruthy(), { timeout: 3000 });
     act(() => button()?.click());
-    await waitFor(() =>
-      expect(seen.at(-1)?.path).toBe("/group/grp_shared"),
-    );
+    await waitFor(() => expect(seen.at(-1)?.path).toBe("/group/grp_shared"));
     await act(() => settleReactWork());
     expect(seen.at(-1)).toEqual({
       home: true,
