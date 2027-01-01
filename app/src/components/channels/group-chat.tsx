@@ -823,11 +823,16 @@ export function GroupChat({
             {...(shared ? { onTyping: sayTyping } : {})}
             onSubmit={async (draft) => {
               if (!draft.text) return;
+              /*
+               * The id a Try again left is this press's, whichever way it goes: taken here, so a press
+               * that goes as the answer to a Bot's question never leaves it for the next message.
+               */
+              const id = nextId();
               if (question && acceptsAnswer(draft)) {
                 await answerTo(draft.text, question);
                 return;
               }
-              await sendMessage(sendInputOf(shared, nextId(), draft));
+              await sendMessage(sendInputOf(shared, id, draft));
             }}
           />
         )}

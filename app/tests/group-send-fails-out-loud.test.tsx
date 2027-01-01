@@ -54,7 +54,11 @@ function line(id: string, agentId: string | null, text: string): GroupMessage {
 }
 
 /** How the server answers each message sent to the group, in turn; then it takes them. */
-type Answer = "unavailable" | "lost" | "read-only" | "taken";
+type Answer = "unavailable" | "busy" | "lost" | "read-only" | "taken";
+/** The server's sentence for a send it can't take for now, as the server words it. */
+const CANT_NOW = "Messages can't be sent right now.";
+/** Too many requests: the server's calm sentence, and when to ask again. */
+const BUSY_NOW = "OpenBot is busy right now. Try again in a moment.";
 let answers: Answer[] = [];
 let posts: Array<{ id: string; text: string }> = [];
 let messages: GroupMessage[] = [];
@@ -97,7 +101,12 @@ beforeAll(() => {
       };
       posts.push({ id: sent.id, text: sent.text });
       const answer = answers.shift() ?? "taken";
-      if (answer === "unavailable") return problem(503, "Unavailable.");
+      if (answer === "unavailable") return problem(503, CANT_NOW);
+      if (answer === "busy") {
+        const busy = problem(429, BUSY_NOW);
+        busy.headers.set("Retry-After", "30");
+        return busy;
+      }
       if (answer === "read-only")
         return problem(
           403,
@@ -170,8 +179,8 @@ test("a message to the group that wasn't sent says so in the notice, keeps the w
   const { view, user, box } = await sendFromTheBox();
 
   const ended = await notice(view);
-  within(ended).getByRole("alert");
-  // Never a raw status on screen.
+  // The server's own sentence for why, never only "wasn't sent", and never a raw status.
+  expect(within(ended).getByRole("alert").textContent).toContain(CANT_NOW);
   expect(view.container.textContent ?? "").not.toMatch(/HTTP \d{3}/);
   await waitFor(() => expect(box.textContent).toBe(WORDS));
   expect(posts).toHaveLength(1);
@@ -186,6 +195,19 @@ test("a message to the group that wasn't sent says so in the notice, keeps the w
     ).toBeNull(),
   );
   await waitFor(() => expect(box.textContent).toBe(""));
+});
+
+test("a message refused as too many for now is said calmly in the server's words, with the words kept in the box", async () => {
+  answers = ["busy"];
+  const { view, box } = await sendFromTheBox();
+
+  const ended = await notice(view);
+  // A hold, not a failure: said as a status, in the server's calm words.
+  expect(within(ended).getByRole("status").textContent).toContain(BUSY_NOW);
+  expect(within(ended).queryByRole("alert")).toBeNull();
+  expect(view.container.textContent ?? "").not.toMatch(/\b429\b|HTTP \d{3}/);
+  await waitFor(() => expect(box.textContent).toBe(WORDS));
+  expect(posts).toHaveLength(1);
 });
 
 test("a message the server took, whose answer was lost, is sent: no notice, the words leave the box, and nothing goes twice", async () => {

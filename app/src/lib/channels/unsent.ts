@@ -1,5 +1,6 @@
 import { ClientError } from "@/lib/client";
 import type { RunFailure } from "@/lib/copilot/stopped-turn";
+import { isHeld } from "@/lib/load-failure";
 
 /**
  * A MESSAGE THAT WASN'T SENT, SAID ONE WAY ON EVERY SCREEN THAT SENDS ONE.
@@ -39,9 +40,26 @@ function refusedForGood(error: unknown): error is ClientError {
 }
 
 /**
- * What a send that failed says: a refusal for good in the screen's words for it (`own`), else the
- * server's, with no Try again; anything else (no answer, a server error, a refusal that may pass) as
- * not sent, with Try again.
+ * The sentence the server wrote for the person, where it refused with one (`said`: a problem's
+ * `detail`). Never a status, nor a fallback of the caller's, nor the words of a page or a proxy in
+ * OpenBot's place, which carry no problem. Not a sign-in's, which has its own way on.
+ */
+function serverSentence(error: unknown): string | undefined {
+  if (!(error instanceof ClientError) || error.status === 401) return undefined;
+  return error.said?.trim() ? error.said : undefined;
+}
+
+/**
+ * What a send that failed says:
+ * - a refusal for good, in the screen's words for it (`own`), else the server's, with no Try again;
+ * - OpenBot holding off for now (too many requests, or a 503 that says when to come back): the
+ *   refusal itself, which the notice says calmly with its wait, as every screen says a hold;
+ * - any other refusal the server wrote a sentence for: that sentence, with Try again;
+ * - anything else (no answer, a server error with nothing to say): not sent, with Try again.
+ *
+ * FOUND ON #4793 (send-paints-at-once-browser.test.tsx): a group's send the server refused with 503
+ * "Messages can't be sent right now." said only "Your message wasn't sent. Try again.": the server's
+ * reason was kept only for a refusal for good, and a 429 lost its calm words and its wait the same way.
  */
 export function unsentSaid(
   error: unknown,
@@ -60,7 +78,12 @@ export function unsentSaid(
         sendsAgain: false,
       };
   }
-  return { ending: { message: NOT_SENT }, sendsAgain: true };
+  if (error instanceof Error && isHeld(error))
+    return { ending: error, sendsAgain: true };
+  return {
+    ending: { message: serverSentence(error) ?? NOT_SENT },
+    sendsAgain: true,
+  };
 }
 
 /**
