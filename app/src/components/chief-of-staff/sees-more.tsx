@@ -8,12 +8,7 @@ import {
   PageRows,
   PageSection,
 } from "@/components/layout/page-shell";
-import {
-  AppInitial,
-  appVendorLogo,
-  appVendorMark,
-  PluginLogo,
-} from "@/components/plugins/plugin-logo";
+import { PluginLogo } from "@/components/plugins/plugin-logo";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -221,21 +216,11 @@ export function ChooseBotRow({
 }
 
 /**
- * An app's mark on its tile: its logo where the app has one bundled, its initial otherwise. The
- * page's rows and the chat card's draw the same one.
+ * An app's mark on its tile: the mark the app ships for the service, found by its key or name, else
+ * its initial (`PluginLogo`). The page's rows and the chat card's draw the same one.
  */
 export function AppMark({ id, name }: { id: string; name: string }) {
-  const mark = appVendorMark(id);
-  if (mark) {
-    const Mark = mark;
-    return <Mark />;
-  }
-  const logo = appVendorLogo(id);
-  return logo ? (
-    <PluginLogo logo={logo} name={name} />
-  ) : (
-    <AppInitial name={name} />
-  );
+  return <PluginLogo appId={id} name={name} />;
 }
 
 /** The apps section's title, and each app's switch's name. */

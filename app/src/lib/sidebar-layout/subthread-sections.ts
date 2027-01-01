@@ -178,6 +178,65 @@ export function pinMoveRequest(
     : { after: rest[to - 1] as string };
 }
 
+/**
+ * What a list with nothing under its filter says, the same on a phone and a computer:
+ *
+ * - `none`: the list shows something (in any section), so no empty state.
+ * - `empty`: nothing in the list at all, whoever drives it: the scope's empty list (`words`).
+ * - `filtered`: the filter left nothing out of subthreads that are there: the design's words for the
+ *   filter, and where the others are counted, a way to them (`show`: "Show 5 driven by Bots").
+ *
+ * `shown` is every row the list draws under the filter, Pinned and For review included: as the
+ * design's list (chatGroups.render) says nothing while any row matches.
+ */
+export type ListEmptyState =
+  | { kind: "none" }
+  | { kind: "empty"; words: string }
+  | {
+      kind: "filtered";
+      words: string;
+      show: { filter: DriverFilter; count: number; label: string } | null;
+    };
+
+export function listEmptyState({
+  shown,
+  filter,
+  counts,
+  home,
+}: {
+  shown: number;
+  filter: DriverFilter;
+  /** The filter's counts, where known for certain, else null. */
+  counts: Record<DriverFilter, number | null> | null;
+  /** Home's list of every Bot's subthreads, else one Bot's. */
+  home: boolean;
+}): ListEmptyState {
+  if (shown > 0) return { kind: "none" };
+  if (counts?.all === 0)
+    return {
+      kind: "empty",
+      words: home ? DRIVER_FILTER_EMPTY.all : DRIVER_FILTER_EMPTY.you,
+    };
+  const other: DriverFilter | null =
+    filter === "you" ? "bot" : filter === "bot" ? "you" : null;
+  const count = other ? (counts?.[other] ?? null) : null;
+  return {
+    kind: "filtered",
+    words: DRIVER_FILTER_EMPTY[filter],
+    show:
+      other && count
+        ? {
+            filter: other,
+            count,
+            label:
+              other === "bot"
+                ? `Show ${count} driven by Bots`
+                : `Show ${count} you're driving`,
+          }
+        : null,
+  };
+}
+
 /** What a keyboard move of a pin announces. */
 export function pinPositionMessage(
   title: string,

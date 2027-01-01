@@ -186,7 +186,11 @@ function ConnectorLead({
       data-app={connector?.appId ?? title}
     >
       <div className="flex size-8 shrink-0 items-center justify-center rounded-md border border-border bg-background">
-        <PluginLogo logo={connector?.logo ?? null} name={title} />
+        <PluginLogo
+          appId={connector?.appId}
+          logo={connector?.logo ?? null}
+          name={title}
+        />
       </div>
       <div className="flex min-w-0 flex-col gap-1">
         <span className="font-medium text-sm [overflow-wrap:anywhere]">
