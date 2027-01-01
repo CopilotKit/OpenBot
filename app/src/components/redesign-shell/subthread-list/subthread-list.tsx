@@ -438,6 +438,8 @@ export function ScopedList({
   const [deleting, setDeleting] = useState<ListRow | null>(null);
   const [moving, setMoving] = useState<ListRow | null>(null);
   const [leaving, setLeaving] = useState<ListRow | null>(null);
+  // Said once the server has deleted it, as the design's list says it (its `remove`).
+  const deleted = () => shell.announce("Subthread deleted.");
 
   const open = (row: ListRow) => {
     void navigate({
@@ -765,6 +767,7 @@ export function ScopedList({
       {deleting?.channel.shared === true ? (
         <DeleteForEveryoneDialog
           channelId={deleting.id}
+          onDeleted={deleted}
           leave={
             deleting.id === openId
               ? () =>
@@ -785,6 +788,7 @@ export function ScopedList({
       ) : deleting && mayDeleteConversation(deleting.channel) ? (
         <DeleteConversationDialog
           channelId={deleting.id}
+          onDeleted={deleted}
           leave={
             deleting.id === openId
               ? () =>
