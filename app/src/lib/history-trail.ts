@@ -2,6 +2,7 @@ import { sessionStore } from "@openbot/shared/browser-storage";
 import type { AnyRouter, LinkOptions } from "@tanstack/react-router";
 import { useRouter } from "@tanstack/react-router";
 import type * as React from "react";
+import { inSettings } from "@/components/settings-frame/places";
 import { isPlainClick } from "@/lib/link-clicks";
 
 /**
@@ -256,8 +257,17 @@ export function tabCameFrom(
   return null;
 }
 
-/** Settings and Admin: the screens "Back to app" leaves. Everything else is the app. */
+/**
+ * Settings and Admin: the screens "Back to app" leaves. Everything else is the app. Where the new
+ * design is drawn, Settings' pages at other addresses too (your invitations, Connectors, Memory,
+ * Skills: `inSettings`), which it draws in Settings' frame; today's app draws them as the app's.
+ */
 export function isOutsideApp(pathname: string): boolean {
+  if (
+    typeof document !== "undefined" &&
+    document.documentElement.hasAttribute("data-redesign")
+  )
+    return inSettings(pathname);
   return /^\/(?:settings|admin)(?:\/|$)/.test(pathname);
 }
 
