@@ -51,7 +51,7 @@ function webLocks() {
       if (held.has(asked.name)) continue;
       waiting.splice(waiting.indexOf(asked), 1);
       held.add(asked.name);
-      setTimeout(async () => {
+      setImmediate(async () => {
         try {
           asked.resolve(
             await asked.callback({
@@ -65,7 +65,7 @@ function webLocks() {
           held.delete(asked.name);
           grant();
         }
-      }, 0);
+      });
     }
   };
   return {
@@ -86,13 +86,13 @@ function webLocks() {
           options.ifAvailable &&
           (held.has(name) || waiting.some((asked) => asked.name === name))
         ) {
-          setTimeout(async () => {
+          setImmediate(async () => {
             try {
               resolve(await callback(null));
             } catch (error) {
               reject(error);
             }
-          }, 0);
+          });
           return;
         }
         waiting.push({ name, callback, resolve, reject });
@@ -120,7 +120,10 @@ const keptWith = (words: string) => {
 };
 
 /** The page's own tasks run: every lock it asked for is granted. */
-const granted = () => new Promise((resolve) => setTimeout(resolve, 20));
+const granted = async () => {
+  for (let task = 0; task < 10; task++)
+    await new Promise((resolve) => setImmediate(resolve));
+};
 
 beforeAll(() => {
   GlobalRegistrator.register({ url: "https://localhost/" });
