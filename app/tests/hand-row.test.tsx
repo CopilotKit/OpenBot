@@ -239,6 +239,19 @@ function rows(page: Page) {
         /** One line: never a boxed card. */
         oneLine: box.height <= 48,
         inside: box.left >= -0.5 && box.right <= innerWidth + 0.5,
+        /**
+         * A hand-off sits just under the reply that handed it out (the design's 5px), not a
+         * transcript step away; a report's citation sits under the report's own words instead.
+         */
+        tucked: row.closest("[data-slot=task-report]")
+          ? null
+          : (() => {
+              const item = row.closest("[data-slot=message-scroller-item]");
+              const above = item?.previousElementSibling;
+              if (!above) return false;
+              const gap = box.top - above.getBoundingClientRect().bottom;
+              return gap >= 0 && gap <= 12;
+            })(),
       };
     }),
   );
@@ -269,6 +282,7 @@ describe.skipIf(!asked)("a Bot's hand-off in the new design", () => {
               href: "/channel/c-working",
               oneLine: true,
               inside: true,
+              tucked: true,
             },
             {
               title: TITLES.needs,
@@ -280,6 +294,7 @@ describe.skipIf(!asked)("a Bot's hand-off in the new design", () => {
               href: "/channel/c-needs",
               oneLine: true,
               inside: true,
+              tucked: true,
             },
             {
               title: TITLES.done,
@@ -291,6 +306,7 @@ describe.skipIf(!asked)("a Bot's hand-off in the new design", () => {
               href: "/channel/c-done",
               oneLine: true,
               inside: true,
+              tucked: true,
             },
             // The result that came back away from its row cites its task, quietly, once.
             {
@@ -303,6 +319,7 @@ describe.skipIf(!asked)("a Bot's hand-off in the new design", () => {
               href: "/channel/c-done",
               oneLine: true,
               inside: true,
+              tucked: null,
             },
           ]);
           // Today's boxed card is gone, and so is the second "Needs your input" card: with the dock
