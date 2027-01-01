@@ -200,8 +200,8 @@ export function GroupChat({
   /** A shared conversation offered to this person: its Bots work for it, its turns stream live. */
   shared?: boolean;
   /**
-   * In the new design, the line at the top of a shared conversation's transcript saying who is in
-   * it ("3 people · 2 Bots"), drawn by the people part. Nothing is drawn without it.
+   * In the new design, the line at the top of a shared conversation's or a group's transcript saying
+   * who is in it ("3 people · 2 Bots"), drawn by the people part. Nothing is drawn without it.
    */
   contextLine?: ReactNode;
 }) {
@@ -801,10 +801,11 @@ export function GroupChat({
                   ref={linesRef}
                 >
                   {/*
-                   * Who is in it ("3 people · 2 Bots"), at the top of the transcript in the new design:
-                   * the people part's line, passed in by the screen.
+               * Who is in it ("3 people · 2 Bots"), at the top of the transcript in the new design,
+               * in a shared conversation and a plain group alike: the people part's line, passed in
+               * by the screen. It is where the People panel opens from.
                    */}
-                  {newLook && contextLine ? (
+              {redesign && contextLine ? (
                     <div data-slot="shared-context-line">{contextLine}</div>
                   ) : null}
                   {newLook && messages.length === 0 && olderCursor === null ? (

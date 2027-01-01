@@ -22,6 +22,7 @@ import {
 } from "@/lib/channels/queries";
 import { refreshConversations } from "@/lib/channels/roster-head";
 import { ClientError } from "@/lib/client";
+import { groupKeys } from "@/lib/groups";
 import { inBackground } from "@/lib/in-background";
 import { HAND_BACK_NOTE_MAX } from "./driver";
 import { mainChatKeys } from "./queries";
@@ -124,6 +125,18 @@ function applyDriverChange(
   );
   inBackground(
     queryClient.invalidateQueries({ queryKey: mainChatKeys.subthreadLists() }),
+  );
+  /*
+   * WHAT THE PERSON DID SHOWS AT ONCE, WITHOUT THE LIVE CONNECTION: the server writes "You took over
+   * this conversation" (or handed it back) into the transcript, and the transcript and its people are
+   * read with the group. The person who pressed it saw their own line only after a reload when the
+   * live connection was slow or down, as every other write in a shared conversation reads the group
+   * again after it lands.
+   */
+  inBackground(
+    queryClient.invalidateQueries({
+      queryKey: groupKeys.detail(change.conversationId),
+    }),
   );
 }
 

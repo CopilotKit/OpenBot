@@ -172,7 +172,6 @@ const router = createRouter({
           <SharedPeoplePanel
             channelId={CHANNEL}
             onMention={() => undefined}
-            title="Launch plan"
           />
           <Openers />
         </aside>

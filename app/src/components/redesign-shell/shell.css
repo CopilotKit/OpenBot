@@ -49,6 +49,31 @@
   overflow: hidden;
 }
 
+/*
+ * THE PAGE'S HEADER STARTS AFTER THE RAILS TOGGLE. The toggle sits over the top left of the page
+ * (panel.css), where the design's `.cHead` holds it in the header's own row: padding 16px, the 32px
+ * toggle, a 6px gap, then `#location` at 54px. Every screen's header band (a Bot's chat, a subthread,
+ * a group, a shared conversation, a task) keeps that room, so nothing it heads is drawn under the
+ * toggle: a shared conversation's title was cut off beneath it. On a small screen the 44px toggle
+ * sits 8px in and `#location` starts at 52px, in a 54px band; in focus mode the gear beside the
+ * toggle takes its place too.
+ */
+.redesign-shell .shell-main [data-slot="conversation-header"] {
+  padding-inline-start: 54px;
+}
+
+.redesign-shell
+  .shell-main:has(> .shell-collapsed-gear)
+  [data-slot="conversation-header"] {
+  padding-inline-start: 83px;
+}
+
+.redesign-shell[data-small] .shell-main [data-slot="conversation-header"] {
+  min-height: 54px;
+  padding-block: 5px;
+  padding-inline-start: 52px;
+}
+
 /* A small screen: the rails open over the page, with a scrim behind them. */
 .redesign-shell[data-small] .shell-rails[data-overlay] {
   position: fixed;

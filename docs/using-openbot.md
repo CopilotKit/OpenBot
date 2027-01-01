@@ -141,6 +141,12 @@ someone from the organization, who then sees everything said in it so far. The p
 the group can take others out, and anyone else can leave. The person who started it stays while
 others are in it.
 
+Where your OpenBot shows its new look, a group or a shared conversation is headed by its title, with
+**Back to** its first Bot before it. Press the line at the top of the conversation saying who is in
+it ("3 people · 2 Bots") to open **People in this conversation** beside it: the same list for a
+group and a shared conversation, with **Add someone**, **Leave** on your own row and, in a group,
+**Start a shared conversation** with everyone in it. **Leave** asks first, naming the conversation.
+
 You can also ask a Bot: "list my conversations with Ledger", "call this one Q3 budget", "pin the
 Northwind invoices conversation", "delete the launch plan group", "who's in this group?", "add Ana
 to it", "take Raj out" or "leave this group". The Bot shows each change on a card before it happens,
