@@ -171,8 +171,12 @@ fn main() {
     }
     // An installation whose containers run until Compose takes them down, as the engine lists them
     // (`stack::any_running_of`), in the folder it is asked from. `.fixture-engine-fails` there: the
-    // engine can't be asked.
-    if SCENARIO == "kept-running" {
+    // engine can't be asked. `.fixture-down-fails`: Compose can't take them down. As
+    // `earlier-running`, the engine also says it answers.
+    if SCENARIO == "kept-running" || SCENARIO == "earlier-running" {
+        if SCENARIO == "earlier-running" && joined.starts_with("version ") {
+            println!("1.51");
+        }
         if std::path::Path::new(".fixture-engine-fails").exists() {
             eprintln!("Cannot connect to the Docker daemon. Is the docker daemon running?");
             std::process::exit(125);
@@ -183,12 +187,17 @@ fn main() {
                 r#"{"services":{"supervisor":{"environment":{"COMPUTER_NAMESPACE":"openbot"}}}}"#
             );
         }
-        if joined.starts_with("ps --quiet --filter status=running ")
+        if joined.starts_with("ps --quiet --filter ")
+            && joined.contains("label=com.docker.compose.project=")
             && !std::path::Path::new(".fixture-down").exists()
         {
             println!("c0ffee5e7f0c");
         }
         if joined.starts_with("compose ") && joined.ends_with(" down") {
+            if std::path::Path::new(".fixture-down-fails").exists() {
+                eprintln!("synthetic Compose refusal");
+                std::process::exit(71);
+            }
             std::fs::write(".fixture-down", "").unwrap();
         }
         return;
