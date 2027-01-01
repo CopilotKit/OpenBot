@@ -163,8 +163,10 @@ engine](using-openbot.md#set-up-openbot-desktop-with-no-container-engine).
   that say this computer can't run OpenBot, while an earlier OpenBot is here and its removal hasn't
   begun (`scv1_can_go_back`). `scv1_use_earlier` puts back what the move left, then installs the
   regular app of the latest release through the same updater and signature check, from
-  `regular.json` beside the regular `latest.json`, whatever its version
-  (`desktop_scv1_move/earlier_version.rs`). Both OpenBots' data stays where it is.
+  `regular.json` beside the regular `latest.json` (`desktop_scv1_move/earlier_version.rs`). An app
+  older than the running one is refused. After the download this OpenBot is stopped, and nothing is
+  installed until its server, database and Computer are seen down (`this_one_down`). Both OpenBots'
+  data stays where it is.
 - **Welcome's disk figure.** What this computer needs says "10 GB of free disk space for setup"
   when the native side reports `nativeMacFreshSetup` in `already_configured`, and "20 GB of free
   disk space" otherwise: stock Mac, Windows, and a native Mac whose installation is already

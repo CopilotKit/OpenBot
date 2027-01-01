@@ -1123,6 +1123,45 @@ pub fn end_leftover_children(root: &Path) -> Result<(), Vec<String>> {
 }
 
 /**
+Ok when no child on record under `root` runs, this app's own or an earlier run's. Err, with why for
+each: one that runs, with what it started, or can't be told for certain to be gone. Nothing is
+stopped and the record stays as it is. `_parts`: where their programs are, which Windows looks by.
+*/
+pub fn children_left(root: &Path, _parts: &Path) -> Result<(), Vec<String>> {
+    if written_before_this_boot(&record_file(root)) {
+        return Ok(());
+    }
+    let record = read_record(root).map_err(|detail| vec![detail])?;
+    let left: Vec<String> = record
+        .children
+        .iter()
+        .filter_map(|entry| {
+            let named = entry.executable.display();
+            let Some(pid) = entry.pid else {
+                return match any_runs(&entry.executable) {
+                    Ok(false) => None,
+                    Ok(true) => Some(format!("{named} runs")),
+                    Err(detail) => Some(detail),
+                };
+            };
+            let gone = match look(pid) {
+                // What it started can outlive it, in the group of its number.
+                Look::Gone => group_left(pid) == Ok(false),
+                Look::Other => true,
+                Look::Ours { started, .. } => entry.started.is_some_and(|then| then != started),
+                Look::Unreadable => false,
+            };
+            (!gone).then(|| format!("{named} ({pid}) runs, or left processes running"))
+        })
+        .collect();
+    if left.is_empty() {
+        Ok(())
+    } else {
+        Err(left)
+    }
+}
+
+/**
 At a launch: what an earlier run left running ended (`end_leftover_children`), then each child this
 process launches is on record under `root`. Once per launch: a later call for the same root does
 nothing, since the record then holds this run's own children. Err: nothing is put on record, and the
