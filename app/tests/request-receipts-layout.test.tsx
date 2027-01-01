@@ -40,6 +40,9 @@ const engines = (process.env.OPENBOT_APP_ENGINES ?? "chromium")
   | "webkit"
 )[];
 
+/** The moment the page is drawn at, on its own clock (browser-clock-pinned.test.ts says why). */
+const DRAWN_AT = "2026-12-10T12:00:00Z";
+
 const browsers = new Map<string, Browser>();
 let script: string;
 
@@ -82,6 +85,9 @@ async function open(engine: string, theme: Theme, window: Window, at: string) {
       body: `<!doctype html><html lang="en" class="${theme}" style="color-scheme: ${theme}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"></head><body><div id="root"></div><script type="module" src="/screens.js"></script></body></html>`,
     });
   });
+  // The fixture's times are made off the page's clock, so the page's Date says one stated moment
+  // (browser-clock-pinned.test.ts says why).
+  await page.clock.setFixedTime(DRAWN_AT);
   await page.goto(`${ORIGIN}${at}`);
   return page;
 }
