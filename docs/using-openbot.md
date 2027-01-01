@@ -54,11 +54,14 @@ at work on it. On a phone the card fills the screen.
 
 To leave setup from any screen, press **Close setup** (the X at the card's top right). What you've
 set up so far is kept, setup counts as done, and OpenBot opens Home (or the page a link was taking
-you to), so it doesn't come back the next time you open OpenBot. On your first task, that skips
-the task: nothing is sent. You can set up the rest later: your AI and apps in Settings and
-Connectors, and your approvals and notifications in Settings. On OpenBot Cloud, the X isn't there
-until an AI is connected, since OpenBot needs one to work. **Sign out** is at the foot of the card,
-under OpenBot on the left (at the left of the buttons on a phone).
+you to), so it doesn't come back the next time you open OpenBot. If you hadn't chosen a name yet,
+you keep the one from the account you signed in with, or the part of your email before the @; you
+can change it in Settings. On your first task, closing skips the task: nothing is sent. You can set
+up the rest later: your AI and apps in Settings and Connectors, and your approvals and
+notifications in Settings. On OpenBot Cloud, OpenBot needs an AI to work: until one is connected,
+closing takes you to **Choose your AI** as the one step left, and that screen has no X. **Sign
+out** is at the foot of the card, under OpenBot on the left (at the left of the buttons on a
+phone).
 
 Where your OpenBot offers the new design to everyone, the pages you see before you're in follow the
 same card: signing in, an invitation's link, the page OpenBot Desktop's sign-in comes back to, and
@@ -873,7 +876,7 @@ What you queued stays queued when you open another conversation or another Bot, 
 sent when the turn ends.
 
 When a Bot stops to ask you before it uses a tool, see
-[Approvals, "When a Bot asks by itself"](approvals.md#when-a-bot-asks-by-itself).
+[Approvals, "When a Bot asks by itself to allow a tool"](approvals.md#when-a-bot-asks-by-itself-to-allow-a-tool).
 
 ## When a question says "Not answered"
 
@@ -997,12 +1000,16 @@ on the same way.
 ## Choosing the model
 
 The model button in the message box, beside **Approvals**, says which model your next message runs
-on. Its menu opens on **Auto**: on, OpenBot picks the model, the Bot's default. Turn Auto off to
-choose one yourself, from the whole list or by size. In the new design the button is in every
-message box, on Home, in a conversation and in a new subthread, even where there is only one model
-you can use: it then says **Auto**, and Auto stays on, because there is nothing else to pick. On a
-narrow window, Home's **+** opens it under **Model**. A Bot connected from outside OpenBot runs its
-own model, so its box has no model button.
+on. Its menu starts with **Auto**: on, OpenBot picks the model, the Bot's default. Turn Auto off to
+choose one yourself, from the whole list (**All models**) or by size (**Simplified**). Until you
+choose, the new design starts on Auto and today's design on Simplified. Once you choose, OpenBot
+keeps your choice on your account, so it's the same on every device. In the new design the button
+is in every message box, on Home, in a conversation and in a new subthread, even where there is
+only one model you can use: it then says **Auto**, and Auto stays on, because there is nothing else
+to pick. A Bot that hands its work out (the General Assistant, unless you set it otherwise) answers
+on its own default, so its box says **Auto** too, held on. On a narrow window, Home's **+** opens it
+under **Model**. A Bot connected from outside
+OpenBot runs its own model, so its box has no model button.
 
 ## When the model declines to answer
 
@@ -2051,16 +2058,23 @@ page too, with **Leave organization**. **Teams** and, for an admin, **Admin sett
 
 **Billing** shows where the organization stands on its plan. On the free trial it shows how many of
 your free Bot runs you've used, how many are left, and **View usage**. An owner or an admin then has
-the plan's one action (**Add a card** while Bots wait for one, **Keep plan** for a canceled plan, or
-**Cancel plan**), **Estimate your bill** (**Price breakdown** once the plan has started), and
-**Payment**: the card, the billing address while it's missing, and **Invoices**. Adding or changing
-the card happens on the payment company's own page. A member sees who manages the plan, and **Ask an
-admin** while their runs wait for a card.
+the plan's one action (**Set up billing** on the free trial, **Add a card** while Bots wait for one,
+**Keep plan** for a canceled plan, or **Cancel plan**), what a seat costs, **Estimate your bill**
+(**Price breakdown** once the plan has started), and **Payment**: the card, **Billing details**, and
+**Invoices**. **Billing details** opens the payment company's page, where you change your billing
+address and the email your invoices go to. While the address is missing it says so, with **Add
+address**; nothing stops in the meantime. Adding or changing the card happens on the payment
+company's own page too. A member sees who manages the plan, and **Ask an admin** while their runs wait
+for a card.
 
-**Estimate your bill** shows what your plan costs each month as OpenBot prices it today: your seats
-(every member and every open invitation is one), what they cost a month, and what one more seat
-adds, in US dollars before tax. Looking at it changes nothing. Where there's no price to show, Billing
-offers **See pricing** instead.
+**Estimate your bill** shows what your plan costs each month, in US dollars before tax. Every member
+and every open invitation is a seat. Type a number into **Seats** to see what that many would cost:
+each seat costs the price of its band (the first few seats at one price, the next ones at another),
+and the breakdown lists each band's seats, what one more seat would add, and the monthly total. **All
+seat rates** lists every band. Past the last listed seat you pay for that many until you agree a
+price with sales. On the free trial, **Set up billing** opens the same payment page as **Add a card**,
+and **Back to billing** goes back. Trying numbers changes nothing. Where there's no price to show,
+Billing offers **See pricing** instead.
 
 You can also ask your Bot, as an owner or an admin, "What does our plan cost?" or "What would one
 more seat add?". It shows the same three numbers as Estimate your bill, with a link to open it. It

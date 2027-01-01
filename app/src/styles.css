@@ -9,6 +9,8 @@
 @import "./redesign.css";
 /* The glass face every glass surface draws with, and the dim behind a dialog or a sheet. */
 @import "./components/ui/glass.css";
+/* A row's actions under its words when the row is narrow, under data-redesign only (components/ui/item.css). */
+@import "./components/ui/item.css";
 /* The new design's message box and its glass, under data-redesign only (components/message-box). */
 @import "./components/message-box/message-box.css";
 @import "./lib/generated/tenant-theme.css";

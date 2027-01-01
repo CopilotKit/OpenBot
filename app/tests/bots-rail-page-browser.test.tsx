@@ -1,19 +1,21 @@
 import { afterAll, beforeAll, describe, expect } from "bun:test";
-import { existsSync, mkdirSync, readFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { existsSync, mkdirSync } from "node:fs";
+import { join } from "node:path";
 import type { Browser, BrowserType, Locator, Page } from "playwright-core";
-import { compile } from "tailwindcss";
 import { getGetBotResponseMock } from "@/lib/api/generated/bots/bots.msw";
+import { expectSettled } from "../../tests/support/settled-read";
 import { personBody } from "./accounts-api";
 import { answerBotAttention, answerBotsList } from "./bots-api";
+import { browserBuild } from "./browser-bundle";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { CONVERSATIONS_PATH, conversationPage } from "./conversations-api";
 import { marksPlugin } from "./marks-plugin";
 import { still } from "./page-still";
+import { drawnBox, styler } from "./page-style";
 import { test } from "./renderer-crash";
 import { pathOf } from "./schedules-api";
-import { expectSettled } from "../../tests/support/settled-read";
-import { browserBuild } from "./browser-bundle";
+
+const style = styler({ settle: "still" });
 
 /**
  * Bots on the strip opens the Bots page, as every other section on the strip opens its own.
@@ -233,40 +235,6 @@ function packageDir(name: string): string {
   return dir;
 }
 
-/** Where `@import "<package>[/<file>]"` lands, by the package's `style` export as Vite reads it. */
-function packageStylesheet(id: string): string {
-  const parts = id.split("/");
-  const name = id.startsWith("@") ? parts.slice(0, 2).join("/") : parts[0];
-  const dir = packageDir(name);
-  const pkg = JSON.parse(readFileSync(join(dir, "package.json"), "utf8"));
-  const subpath = `.${id.slice(name.length)}`;
-  const entry = pkg.exports?.[subpath];
-  const file =
-    typeof entry === "string"
-      ? entry
-      : (entry?.style ?? entry?.default ?? pkg.main ?? "index.css");
-  return join(dir, file);
-}
-
-/** The app's stylesheet, built by Tailwind for these classes, as the app's build does. */
-async function stylesheet(classes: string[]): Promise<string> {
-  const tailwind = dirname(Bun.resolveSync("tailwindcss/package.json", APP));
-  const entry = join(APP, "src", "styles.css");
-  const compiler = await compile(readFileSync(entry, "utf8"), {
-    base: dirname(entry),
-    loadStylesheet: async (id, base) => {
-      const path =
-        id === "tailwindcss"
-          ? join(tailwind, "index.css")
-          : id.startsWith(".")
-            ? join(base, id)
-            : packageStylesheet(id);
-      return { path, base: dirname(path), content: readFileSync(path, "utf8") };
-    },
-  });
-  return compiler.build(classes);
-}
-
 const browsers = new Map<string, Browser>();
 let script: string;
 
@@ -287,19 +255,6 @@ beforeAll(async () => {
 afterAll(async () => {
   for (const browser of browsers.values()) await browser.close();
 }, BROWSER_TEARDOWN_MS);
-
-/** Every class the page draws with, styled by one stylesheet built from them. */
-async function style(page: Page) {
-  const classes = await page.evaluate(() =>
-    [...document.querySelectorAll("[class]")].flatMap((element) => [
-      ...element.classList,
-    ]),
-  );
-  await page.addStyleTag({
-    content: await stylesheet([...new Set(classes)]),
-  });
-  await still(page);
-}
 
 async function open(path: string, engine: string, width: number) {
   const browser = browsers.get(engine);
@@ -694,8 +649,8 @@ describe.skipIf(!asked)("Bots on the strip", () => {
           await expectSettled(() => row.textContent()).toContain("Finance Bot");
           await style(page);
           await shot(page, `search-panel-${width}`, engine, width);
-          const box = await row.boundingBox();
-          const sheetOrPanel = await panel.boundingBox();
+          const box = await drawnBox(row);
+          const sheetOrPanel = await drawnBox(panel);
           expect(box && sheetOrPanel).toBeTruthy();
           if (box && sheetOrPanel)
             expect(box.x + box.width).toBeLessThanOrEqual(

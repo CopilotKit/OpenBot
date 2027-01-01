@@ -1,5 +1,5 @@
 import type { LinkComponentProps } from "@tanstack/react-router";
-import { openExploreBots } from "@/components/bot-settings/explore-bots";
+import { openExploreBots } from "@/components/bot-settings/open-bot-settings";
 import { ButtonRow, LinkRow, useFollow } from "@/components/bot-settings/rows";
 import {
   ChatIcon,

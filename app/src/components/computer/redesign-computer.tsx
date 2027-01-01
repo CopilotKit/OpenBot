@@ -6,13 +6,14 @@ import {
   useMemo,
   useState,
 } from "react";
-import { openComputerSettings } from "@/components/bot-settings/bot-settings-panel";
+import { openComputerSettings } from "@/components/bot-settings/open-bot-settings";
 import {
   IconAdjustmentsHorizontal,
   IconArrowsMaximize,
   IconChevronRight,
   IconDeviceDesktop,
 } from "@/components/icons";
+import { lazyPanelView } from "@/components/redesign-shell/side-panel/lazy-view";
 import {
   type SidePanel,
   useSidePanel,
@@ -37,7 +38,6 @@ import { COMPUTER_STATE_WORDS } from "@/lib/computers/state-words";
 import { useComputerControl } from "@/lib/computers/use-control";
 import { finishAttributes } from "@/lib/finish";
 import { INBOX_WORDS } from "@/lib/inbox/words";
-import { ComputerViewPanel } from "./computer-panel";
 import { PANEL_PRIMARY_ID, useWho } from "./panel-control";
 import { useComputerInUse } from "./use-computer-in-use";
 
@@ -69,6 +69,15 @@ export type OpenComputer = {
 
 /** The panel's name in the side panel's way back. */
 export const COMPUTER_PANEL = "computer";
+
+/**
+ * The computer's screen and terminal, loaded when the panel may be opened (lazy-view.ts), not with
+ * the request card every conversation can draw: they bring Windows computers' own page with them.
+ */
+const ComputerViewPanel = lazyPanelView(
+  () => import("./computer-panel"),
+  "ComputerViewPanel",
+);
 
 /** Open the computer panel in `panel`. */
 function openIn(

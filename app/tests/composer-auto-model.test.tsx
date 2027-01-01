@@ -29,7 +29,7 @@ import { Route as HomeRoute } from "@/routes/_authed/_app/index";
  *
  * The bug: the server says a catalogue of one model has nothing to pick (`choosable` false), and the
  * picker drew nothing then, so the box had no model control at all, and a narrow box's + had no
- * Model. The rule is one, shared by every box and its + (`offersModelControl`); this holds it through
+ * Model. The rule is one, shared by every box and its + (`modelControlFor`); this holds it through
  * Home's real box. Today's design, with the switch off, keeps drawing nothing.
  */
 beforeAll(() => {
@@ -186,14 +186,21 @@ test("with one model the box's control says Auto, and its menu offers Auto, held
     if (!open) throw new Error("the menu is not open");
     return open;
   });
-  const auto = within(popup).getByRole("switch", { name: "Auto" });
+  // Held on, named for what it does, so a screen reader hears more than a bare "switch".
+  const auto = within(popup).getByRole("switch", {
+    name: "Auto · OpenBot picks the model",
+  });
   expect(auto.getAttribute("aria-checked")).toBe("true");
-  // Nothing else to run: it stays on.
-  expect(
-    auto.hasAttribute("disabled") ||
-      auto.getAttribute("aria-disabled") === "true" ||
-      auto.hasAttribute("data-disabled"),
-  ).toBe(true);
+  expect(auto.getAttribute("aria-disabled")).toBe("true");
+  // Reachable, not natively disabled, and nothing turns it off: a press or a key.
+  expect(auto.hasAttribute("disabled")).toBe(false);
+  await user.click(auto);
+  auto.focus();
+  await user.keyboard(" ");
+  await user.keyboard("{Enter}");
+  expect(auto.getAttribute("aria-checked")).toBe("true");
+  expect(localStorage.getItem(PICKER_MODE_STORAGE_KEY)).toBe("all");
+  expect(control()?.getAttribute("aria-label")).toBe("Model: Auto");
   expect(within(popup).queryByRole("option")).toBeNull();
 
   // The narrow box's + offers Model too, the design's "options that no longer fit".
@@ -228,6 +235,32 @@ test("with several models the menu lists Auto and the models", async () => {
     expect.stringContaining(SONNET.label),
     expect.stringContaining(OPUS.label),
   ]);
+});
+
+/*
+ * With nothing chosen, the new design starts on Auto, as the design's `preferences()` opens, and
+ * today's on Simplified. A person who chose keeps it (model-picker-mode-account.test.tsx).
+ */
+test("with several models and no way chosen yet, the new design's box starts on Auto", async () => {
+  serve([SONNET, OPUS]);
+  renderHome(true);
+  await waitFor(() =>
+    expect(control()?.getAttribute("aria-label")).toBe("Model: Auto"),
+  );
+  expect(localStorage.getItem(PICKER_MODE_STORAGE_KEY)).toBeNull();
+});
+
+test("with several models and no way chosen yet, today's box starts on Simplified", async () => {
+  serve([SONNET, OPUS]);
+  renderHome(false);
+  await waitFor(() => expect(control()).not.toBeNull());
+  const trigger = control();
+  if (!trigger) throw new Error("no model control");
+  expect(trigger.getAttribute("aria-label")).not.toBe("Model: Auto");
+  // Simplified's trigger is a size, not a model or Auto.
+  expect(trigger.getAttribute("aria-label")).toMatch(
+    /^Model: (Extra small|Small|Medium|Large|Extra large)/,
+  );
 });
 
 test("with the switch off, one model draws no control, as today", async () => {
