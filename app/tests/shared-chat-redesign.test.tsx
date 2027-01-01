@@ -90,16 +90,8 @@ let sends: Record<string, unknown>[] = [];
 /** Every file uploaded, by name. */
 let uploads: string[] = [];
 let joins = 0;
-/**
- * Who drives the conversation, as the server holds it; absent from a server that predates it.
- * `origin`: the main chat it was started from, making it a task thread; absent, a chat between people.
- */
-let driver: {
-  personId?: string;
-  run: number;
-  refuse?: boolean;
-  origin?: string;
-} = {
+/** Who drives the conversation, as the server holds it; absent from a server that predates it. */
+let driver: { personId?: string; run: number; refuse?: boolean } = {
   personId: MORGAN.userId,
   run: 3,
 };
@@ -234,7 +226,6 @@ beforeAll(() => {
           shared: true,
           driver: "person",
           ...(driver.personId ? { driverPersonId: driver.personId } : {}),
-          ...(driver.origin ? { originConversationId: driver.origin } : {}),
           run: driver.run,
         },
       });
@@ -248,7 +239,7 @@ beforeAll(() => {
           "Somebody else just took this conversation over.",
           "DRIVER_CHANGED",
         );
-      driver = { ...driver, personId: MORGAN.userId, run: driver.run + 1 };
+      driver = { personId: MORGAN.userId, run: driver.run + 1 };
       // The server writes the change into the transcript, for everyone in it.
       group = {
         ...group,
@@ -750,32 +741,8 @@ test("while a Bot works for someone else, the box says who it is answering, with
 const drivingLine = (view: ReturnType<typeof render>) =>
   view.container.querySelector<HTMLElement>("[data-slot=driving-line]");
 
-/** The main chat a task thread was started from. */
-const MAIN = "main-chat";
-
-test("a chat between two people has no driving line for either of them, whoever the server names", async () => {
-  // Ines named as its driver, as the server names a shared conversation's owner: I see no line.
+test("when someone else drives, the box says who, and Take over names the run read and makes me the driver", async () => {
   driver = { personId: INES.userId, run: 3 };
-  const theirs = await open(
-    twoPeople([said("i1", INES.userId, "Morning.", 0)]),
-  );
-  await theirs.findByText("Morning.");
-  await settleReactWork();
-  expect(drivingLine(theirs)).toBeNull();
-  expect(theirs.queryByRole("button", { name: "Take over" })).toBeNull();
-  cleanup();
-  queryClient.clear();
-
-  // And me named: none either.
-  driver = { personId: MORGAN.userId, run: 3 };
-  const mine = await open(twoPeople([said("i1", INES.userId, "Morning.", 0)]));
-  await mine.findByText("Morning.");
-  await settleReactWork();
-  expect(drivingLine(mine)).toBeNull();
-});
-
-test("in a task thread someone else drives, the box says who, and Take over names the run read and makes me the driver", async () => {
-  driver = { personId: INES.userId, run: 3, origin: MAIN };
   const view = await open(twoPeople([said("i1", INES.userId, "Morning.", 0)]));
   const line = await waitFor(() => {
     const found = drivingLine(view);
@@ -797,7 +764,7 @@ test("in a task thread someone else drives, the box says who, and Take over name
 });
 
 test("a Take over somebody beat me to says so, and the line shows who drives now", async () => {
-  driver = { personId: INES.userId, run: 3, refuse: true, origin: MAIN };
+  driver = { personId: INES.userId, run: 3, refuse: true };
   const view = await open(twoPeople([said("i1", INES.userId, "Morning.", 0)]));
   fireEvent.click(await view.findByRole("button", { name: "Take over" }));
   const alert = await view.findByRole("alert");
@@ -807,8 +774,7 @@ test("a Take over somebody beat me to says so, and the line shows who drives now
   expect(drivingLine(view)?.getAttribute("data-driver-id")).toBe(INES.userId);
 });
 
-test("in a task thread, while I drive, or on a server that doesn't say who drives, there is no driving line", async () => {
-  driver = { personId: MORGAN.userId, run: 3, origin: MAIN };
+test("while I drive, or on a server that doesn't say who drives, there is no driving line", async () => {
   const mine = await open(twoPeople([said("i1", INES.userId, "Morning.", 0)]));
   await mine.findByText("Morning.");
   await settleReactWork();
@@ -816,7 +782,7 @@ test("in a task thread, while I drive, or on a server that doesn't say who drive
   cleanup();
   queryClient.clear();
 
-  driver = { run: 0, origin: MAIN };
+  driver = { run: 0 };
   const older = await open(twoPeople([said("i1", INES.userId, "Morning.", 0)]));
   await older.findByText("Morning.");
   await settleReactWork();

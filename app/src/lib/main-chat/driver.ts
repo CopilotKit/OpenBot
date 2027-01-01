@@ -74,24 +74,9 @@ export function composerLocked(chat: DrivenChat): boolean {
 /** A conversation as far as Take over cares: whether it is a subthread, and who drives it. */
 type Drivable = {
   id: string;
-  main?: boolean;
   originConversationId?: string | null;
   driver?: ConversationDriver | string;
 };
-
-/**
- * THE ONE RULE FOR WHO DRIVES BEING SHOWN: only a task thread has a driver to show or take over from,
- * a subthread carrying work started from a main chat, which a Bot or a person runs. A main chat is
- * never driven, and a chat between people (a group, shared or not) has nobody driving it: the design
- * shows its driver bar only on a subthread its Bot leads (prototype `canCompose`: main, or driven by
- * the reader) and gives a person-led one no driving chrome. The dock's Take over and the shared
- * conversation's driving line both ask this first.
- */
-export function isTaskThread(
-  conversation: Pick<Drivable, "main" | "originConversationId">,
-): boolean {
-  return conversation.main !== true && !!conversation.originConversationId;
-}
 
 /**
  * Whether the dock offers Take over beside a request raised in `conversationId`, on the screen of
@@ -109,7 +94,7 @@ export function offersTakeOver(
     conversationId === here.id
       ? here
       : subthreads.find((row) => row.id === conversationId);
-  if (!at || !isTaskThread(at)) return false;
+  if (!at?.originConversationId) return false;
   return at.driver === "bot";
 }
 
