@@ -1,12 +1,17 @@
 import { useGenerativeUIRuntime } from "@copilotkit/react-core/v2/generative-ui/native";
+import { useQuery } from "@tanstack/react-query";
 import { useCallback } from "react";
+import { useOpenArtifact } from "@/components/artifacts/artifact-tool-cards";
 import { IconCanvas, IconMessage } from "@/components/icons";
 import {
   AfterList,
   PlanRowButton,
+  RowChevron,
   RowIcon,
   RowWords,
 } from "@/components/planning/rows";
+import { artifactFromDrawingQueryOptions } from "@/lib/artifacts/queries";
+import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
 import {
   type SidePanel,
   useSidePanelIfAny,
@@ -25,13 +30,15 @@ import { surfaceTitle } from "./drawn-answers";
 export const CANVAS_PANEL = "canvas";
 
 /**
- * THE CANVAS'S ROWS AFTER ITS ANSWER (prototype `canvas()`'s after-list): "Make this an artifact",
- * which sends the person's ask as a drawn answer's own button does, where the conversation can send
- * now; and "Show in conversation", which takes the transcript to the answer's card.
+ * THE CANVAS'S ROWS AFTER ITS ANSWER (prototype `canvas()`'s after-list): "Open artifact" once the
+ * drawing was made into one, else "Make this an artifact", which sends the person's ask as a drawn
+ * answer's own button does, where the conversation can send now; and "Show in conversation", which
+ * takes the transcript to the answer's card.
  *
- * The design's "Open artifact", in place of Make, for a drawing already made into one, needs the
- * server to link an artifact to the answer it was made from, which it doesn't yet: Make is offered
- * every time, and the Bot's reply says when one already exists.
+ * Which artifact a drawing became is the server's to say (`artifactFromDrawingQueryOptions`): the Bot
+ * names the drawing when it makes the artifact (artifact_create's `drawing`), built-in or connected
+ * alike. A server that doesn't keep drawings (no `artifactsFromDrawings`) is never asked, and Make is
+ * offered as before.
  */
 function CanvasAfterList({
   threadId,
@@ -43,15 +50,48 @@ function CanvasAfterList({
   const runtime = useGenerativeUIRuntime();
   useSurfacesVersion(runtime);
   const surface = newestCanvasSurface(runtime, threadId);
-  const asks = useTakesArtifactAsks(chat);
   if (!surface) return null;
-  const title = surfaceTitle({ operations: surface.operations });
+  return (
+    <CanvasAfterRows
+      chat={chat}
+      drawing={{
+        surfaceId: surface.surfaceId,
+        title: surfaceTitle({ operations: surface.operations }),
+        streaming: surface.status === "streaming",
+      }}
+    />
+  );
+}
+
+/** The canvas's rows after its drawing, for the drawing it shows (`CanvasAfterList`). */
+export function CanvasAfterRows({
+  chat,
+  drawing,
+}: {
+  chat: string;
+  drawing: { surfaceId: string; title: string | undefined; streaming: boolean };
+}) {
+  const asks = useTakesArtifactAsks(chat);
+  const keepsDrawings =
+    useQuery(deploymentCapabilitiesQueryOptions()).data
+      ?.artifactsFromDrawings === true;
+  const made = useQuery({
+    ...artifactFromDrawingQueryOptions(chat, drawing.surfaceId),
+    enabled: keepsDrawings,
+  }).data;
+  const openArtifact = useOpenArtifact();
   return (
     <AfterList>
-      {asks ? (
+      {made ? (
+        <PlanRowButton onClick={() => openArtifact(made.id)}>
+          <RowIcon icon={IconCanvas} />
+          <RowWords title="Open artifact" />
+          <RowChevron />
+        </PlanRowButton>
+      ) : asks ? (
         <PlanRowButton
-          disabled={surface.status === "streaming"}
-          onClick={() => askForArtifact(chat, canvasArtifactAsk(title))}
+          disabled={drawing.streaming}
+          onClick={() => askForArtifact(chat, canvasArtifactAsk(drawing.title))}
         >
           <RowIcon icon={IconCanvas} />
           <RowWords title="Make this an artifact" />
@@ -59,7 +99,7 @@ function CanvasAfterList({
       ) : null}
       <PlanRowButton
         onClick={() =>
-          showInChat(chat, { messageId: null, surfaceId: surface.surfaceId })
+          showInChat(chat, { messageId: null, surfaceId: drawing.surfaceId })
         }
       >
         <RowIcon icon={IconMessage} />
