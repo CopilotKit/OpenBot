@@ -15,11 +15,14 @@ import {
 } from "@tanstack/react-router";
 import { createRoot } from "react-dom/client";
 import { ChatTranscript } from "@/components/channels/chat-transcript";
+import { useRequestDock } from "@/components/channels/requests/request-dock";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { agentListQueryOptions } from "@/lib/agents/queries";
+import { ConversationProvider } from "@/lib/copilot/conversation";
 import { OrchestrationTools } from "@/lib/copilot/orchestration-tools";
 import { deploymentKeys } from "@/lib/deployment/queries";
 import { setCurrentOrganization } from "@/lib/organizations/current";
+import { useWorkDockValue } from "@/lib/requests/drawn-once";
 import { requestKeys } from "@/lib/requests/queries";
 import { queryClient } from "@/query-client";
 import {
@@ -110,14 +113,30 @@ const messages: Message[] = [
 function Conversation() {
   // Where the page is, for the test to read after a row is followed.
   const at = useRouterState({ select: (state) => state.location.pathname });
+  // The main chat's dock, as channel-chat.tsx has it: it draws what waits on the person.
+  const dock = useRequestDock({
+    conversationId: "c-main",
+    botId: LEAD.id,
+    botName: LEAD.name,
+    savedFinishOf: () => null,
+    active: true,
+    allWork: true,
+    onReplyMessage: async () => undefined,
+  });
+  const workDock = useWorkDockValue(dock);
   return (
-    <div
-      className="flex h-svh flex-col bg-background text-foreground"
-      data-at={at}
-      data-slot="conversation"
-    >
-      <ChatTranscript messages={messages} restoring={false} />
-    </div>
+    <ConversationProvider ask={null} workDock={workDock}>
+      <div
+        className="flex h-svh flex-col bg-background text-foreground"
+        data-at={at}
+        data-slot="conversation"
+      >
+        <ChatTranscript messages={messages} restoring={false} />
+        <div className="mx-auto w-full max-w-[896px] px-3 pb-3">
+          {dock.dock}
+        </div>
+      </div>
+    </ConversationProvider>
   );
 }
 

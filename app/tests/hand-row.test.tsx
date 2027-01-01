@@ -11,6 +11,7 @@ import {
   MADE,
   MADE_FILES,
   MADE_RECORD,
+  NEEDS_WORDS,
   TASKS,
   type TaskKey,
   TITLES,
@@ -171,6 +172,11 @@ async function open(theme: Theme, width: number) {
       const key = read[1] as TaskKey;
       return route.fulfill({ json: { task: apiTask(key, stopped.has(key)) } });
     }
+    // The dock's read: nothing waits in this test; the dock being on is what counts.
+    if (path.endsWith("/people/me/requests") && method === "GET")
+      return route.fulfill({
+        json: { requests: [], counts: { open: 0, later: 0 }, nextCursor: null },
+      });
     const files = THREAD_FILES.exec(path);
     if (files && method === "GET")
       return route.fulfill({
@@ -227,7 +233,7 @@ function rows(page: Page) {
         dots: row.querySelectorAll("[data-slot=hand-row-working]").length,
         manage:
           row
-            .querySelector("[data-slot=hand-row-manage]")
+            .querySelector("[data-slot=work-item-manage]")
             ?.getAttribute("aria-label") ?? null,
         href: link?.getAttribute("href") ?? null,
         /** One line: never a boxed card. */
@@ -299,16 +305,21 @@ describe.skipIf(!asked)("a Bot's hand-off in the new design", () => {
               inside: true,
             },
           ]);
-          // Today's boxed card is gone, and so is the boxed "This needs you" card under it. (Where
-          // the dock is on, the needs line itself is left out of the transcript by the one rule
-          // for waiting questions, lib/requests/drawn-once.ts, tested with the dock.)
-          const boxes = await page.evaluate(() => ({
-            cards: document.querySelectorAll("[data-slot=task-card]").length,
-            needsCards: document.querySelectorAll(
-              "section[data-slot=task-report]",
-            ).length,
-          }));
-          expect(boxes).toEqual({ cards: 0, needsCards: 0 });
+          // Today's boxed card is gone, and so is the second "Needs your input" card: with the dock
+          // on, what the task waits on is the dock's to draw, once (lib/requests/drawn-once.ts).
+          const boxes = await page.evaluate(
+            ({ needs }) => ({
+              cards: document.querySelectorAll("[data-slot=task-card]").length,
+              needsCards: document.querySelectorAll(
+                "[data-slot=task-report][data-kind=needs]",
+              ).length,
+              needsWords: [
+                ...document.querySelectorAll("[data-slot=conversation] p"),
+              ].filter((p) => p.textContent?.includes(needs)).length,
+            }),
+            { needs: NEEDS_WORDS },
+          );
+          expect(boxes).toEqual({ cards: 0, needsCards: 0, needsWords: 0 });
 
           // What the finished task made shows with its result in the chat that asked, once, as the
           // app's artifact card, at the version it stands at now, and opens from there.

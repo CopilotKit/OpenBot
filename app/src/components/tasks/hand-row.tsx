@@ -2,18 +2,13 @@ import type {
   DrawnTaskReportKind,
   LinkedThread,
 } from "@openbot/shared/orchestration";
-import { useInfiniteQuery, useMutation, useQuery } from "@tanstack/react-query";
-import { Link, useNavigate } from "@tanstack/react-router";
-import { type ReactNode, useId, useState } from "react";
+import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
+import { type ReactNode, useId } from "react";
 import { BotOrb } from "@/components/agents/bot-orb";
 import { useKnownBot } from "@/components/agents/known-bots";
 import { ArtifactCard } from "@/components/artifacts/artifact-card";
-import {
-  IconChevronDown,
-  IconChevronRight,
-  IconMessage,
-  IconPlayerStop,
-} from "@/components/icons";
+import { IconChevronRight } from "@/components/icons";
 import {
   type CardState,
   cardState,
@@ -23,13 +18,7 @@ import {
   ThreadLinks,
   useStateLabel,
 } from "@/components/tasks/task-thread";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
+import { WorkItemMenu } from "@/components/tasks/work-item-menu";
 import {
   Tooltip,
   TooltipContent,
@@ -42,8 +31,6 @@ import {
 } from "@/lib/channels/conversation-files";
 import { useRedesign } from "@/lib/deployment/queries";
 import { useNow } from "@/lib/elapsed";
-import { type Failure, failureSaid } from "@/lib/load-failure";
-import { stopTaskMutationOptions } from "@/lib/tasks/mutations";
 import {
   type BotTask,
   TASK_STOPPED_LABEL,
@@ -51,7 +38,6 @@ import {
   taskStateLabel,
 } from "@/lib/tasks/queries";
 import { cn } from "@/lib/utils";
-import { queryClient } from "@/query-client";
 
 /*
  * WHERE A BOT HANDED WORK TO ANOTHER, IN EVERY TRANSCRIPT: ONE ROW.
@@ -63,7 +49,10 @@ import { queryClient } from "@/query-client";
  *
  * - both Bots' orbs (17px, the second tucked 6px under the first, each ringed in the page's colour),
  *   the task's title, the typing dots while it works, and on open work a ▾ that opens what can be
- *   done with it (the design's `manageTask`, "Manage {title}"): Open thread, and Stop;
+ *   done with it (the design's `manageTask`, "Manage {title}": `WorkItemMenu`);
+ * - where the dock is on, the question a task waits on draws in the dock only, never here
+ *   (`lib/requests/drawn-once.ts`, the one rule for waiting questions);
+ * - a finished task's result carries what it made, as the app's artifact card (`MadeByTask`);
  * - the title leads into the task's thread, and its state is said where the design says it: the dots,
  *   the row's description, and the hint beside it (the design's `threadHint`: who works on it, and
  *   where it stands, with how long it has worked and when it last did something);
@@ -76,11 +65,6 @@ import { queryClient } from "@/query-client";
 /** Open work the person can act on: drawn live. Finished or stopped work is a citation. */
 function isLive(state: CardState): boolean {
   return state !== "done" && state !== "stopped";
-}
-
-/** What can still be stopped: working, or waiting on the person. */
-function stoppable(state: CardState): boolean {
-  return state === "working" || state === "needs";
 }
 
 /** One Bot's orb, from the reader's own record of it; neutral where there is none. */
@@ -199,7 +183,6 @@ export function HandRow({
   const labelOf = useStateLabel();
   const names = useNames(data);
   const now = useNow(state === "working" ? 1_000 : 30_000, Boolean(data));
-  const [stopError, setStopError] = useState<Failure | null>(null);
   const describedBy = useId();
   // A task this OpenBot has no such task for: no row, rather than one that says Working for ever.
   if (taskId && task.data === null) return null;
@@ -214,7 +197,9 @@ export function HandRow({
         ? (taskStateLabel(data) ?? TASK_STOPPED_LABEL)
         : labelOf(state);
   const described = names ? `${names} · ${caption}` : caption;
-  const menu = live && Boolean(taskId) && Boolean(to) && stoppable(state);
+  // Open work carries its menu (`WorkItemMenu`: Review request, Write a reply, Later, Take over,
+  // Open subthread, Stop); finished work is a citation and has none.
+  const menu = live && Boolean(taskId) && Boolean(to);
   const size = live ? 17 : 16;
 
   const inner = (
@@ -303,77 +288,11 @@ export function HandRow({
           </TooltipContent>
         </Tooltip>
         {menu && taskId && to ? (
-          <ManageTask
-            channelId={to}
-            onStopError={setStopError}
-            taskId={taskId}
-            title={title}
-          />
+          <WorkItemMenu channelId={to} taskId={taskId} title={title} />
         ) : null}
       </div>
-      {stopError ? (
-        <p className="mt-1 text-destructive text-xs" role="alert">
-          {failureSaid(stopError)}
-        </p>
-      ) : null}
       {children}
     </div>
-  );
-}
-
-/**
- * The ▾ beside open work: what can be done with it from here. Open thread, as the card's Go to thread
- * did, and Stop, the same stop as Stop in its thread; the row reads Stopped once the answer is back.
- */
-function ManageTask({
-  taskId,
-  channelId,
-  title,
-  onStopError,
-}: {
-  taskId: string;
-  channelId: string;
-  title: string;
-  onStopError: (failure: Failure | null) => void;
-}) {
-  const navigate = useNavigate();
-  const stop = useMutation({
-    ...stopTaskMutationOptions(queryClient),
-    onMutate: () => onStopError(null),
-    onError: (error) => onStopError(error),
-  });
-  const label = `Manage ${title}`;
-  return (
-    <DropdownMenu>
-      <DropdownMenuTrigger
-        aria-label={label}
-        className="inline-grid size-8 shrink-0 place-items-center rounded-md text-muted-foreground outline-none transition-colors hover:bg-accent hover:text-foreground focus-visible:text-foreground focus-visible:ring-2 focus-visible:ring-ring tap:size-11"
-        data-slot="hand-row-manage"
-        title={label}
-      >
-        <IconChevronDown aria-hidden className="size-3.5" />
-      </DropdownMenuTrigger>
-      <DropdownMenuContent aria-label={title} align="start" sideOffset={5}>
-        <DropdownMenuItem
-          data-action="open"
-          onClick={() =>
-            void navigate({ params: { channelId }, to: "/channel/$channelId" })
-          }
-        >
-          <IconMessage />
-          <span>Open thread</span>
-        </DropdownMenuItem>
-        <DropdownMenuSeparator />
-        <DropdownMenuItem
-          data-action="stop"
-          disabled={stop.isPending}
-          onClick={() => stop.mutate(taskId)}
-        >
-          <IconPlayerStop />
-          <span>{stop.isPending ? "Stopping…" : "Stop"}</span>
-        </DropdownMenuItem>
-      </DropdownMenuContent>
-    </DropdownMenu>
   );
 }
 
