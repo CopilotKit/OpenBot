@@ -230,9 +230,8 @@ describe("a bun install in a CI step", () => {
 // PowerShell takes a file named exactly `bun` before bun.exe, can't run a shell script, and the step
 // passes with nothing run.
 test("on Windows, no folder setup-bun puts on the PATH holds a bun that is not bun.exe", () => {
-  const bin = join(work, "windows");
-  const added = join(work, "windows-github-path");
-  mkdirSync(bin);
+  const bin = mkdtempSync(join(work, "windows-"));
+  const added = join(bin, "github-path");
   symlinkSync(process.execPath, join(bin, "bun.exe"));
   writeFileSync(added, "");
   const linked = Bun.spawnSync(["bash", BUN_SH, "link", bin], {
