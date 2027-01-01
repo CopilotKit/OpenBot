@@ -355,6 +355,8 @@ answer, a card in a conversation or an email can point straight at it, such as t
 its Default model. Opened, it takes you to your chat with the Bot with that page open in the panel,
 and **Back** walks up to Bot settings. Reloading the page then shows the chat alone. A link or
 bookmark to one of a Bot's pages from before still works: it opens the same page in Bot settings.
+So do links to a Bot's Connectors and Sharing in Bot admin, and to its Add connector: they open
+the Bot's Plugins and Sharing in Bot settings. Bot admin's other pages open as before.
 
 **Choose a Bot's orb color.** If you may change the Bot, press its orb at the top of Bot settings.
 Sixteen finishes open under it: twelve colors, Marble, and three metals. Pick one and the Bot is
