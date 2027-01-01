@@ -6,6 +6,8 @@ import {
   RouterProvider,
 } from "@tanstack/react-router";
 import { createRoot } from "react-dom/client";
+import { IconHome } from "@/components/icons";
+import { PhoneTabBar } from "@/components/redesign-phone/tab-bar";
 import { RedesignFrame, swipeToPin } from "@/components/redesign-shell/frame";
 import { useOpenPhoneList } from "@/components/redesign-shell/side-panel/phone-list";
 import type { WrapRow } from "@/components/redesign-shell/subthread-list/row";
@@ -102,6 +104,9 @@ for (const [index, mentions] of [
   row.lastMessagePersonId = "sam";
   row.unreadMentions = mentions;
 }
+
+// `long=1`: a person and an organization with long names, as the account menu meets them.
+const longNames = new URLSearchParams(location.search).has("long");
 
 /*
  * `&review=1`: the server serves Inbox, and two of Juno's subthreads wait on the person on their
@@ -240,7 +245,14 @@ async function answer(
     });
   if (path === "/api/v2/people/me/organizations")
     return Response.json({
-      organizations: [{ ...ACME, role: "owner", active: true }],
+      organizations: [
+        {
+          ...ACME,
+          name: longNames ? "Personal workspace" : ACME.name,
+          role: "owner",
+          active: true,
+        },
+      ],
       canCreate: true,
       nextCursor: null,
     });
@@ -251,8 +263,10 @@ async function answer(
     return Response.json({
       person: {
         id: "dana",
-        email: "dana@example.com",
-        name: "Dana Fresh",
+        email: longNames
+          ? "openbot-riley.walkthrough@example.com"
+          : "dana@example.com",
+        name: longNames ? "Riley Walkthrough" : "Dana Fresh",
         needsName: false,
         image: null,
         role: "admin",
@@ -488,6 +502,28 @@ function PhonePage() {
         type="button"
       >
         Subthreads, as the phone shell opens them
+      </button>
+      <button
+        id="open-phone-tab"
+        onClick={() =>
+          openPhoneList("chats", {
+            // The phone shell's head and foot: its Home button and the tab bar.
+            phoneHeader: (
+              <button
+                aria-label="Home"
+                className="phone-home"
+                data-phone-home=""
+                type="button"
+              >
+                <IconHome aria-hidden="true" />
+              </button>
+            ),
+            phoneFooter: <PhoneTabBar current="subthreads" onTab={() => {}} />,
+          })
+        }
+        type="button"
+      >
+        Subthreads, from the phone's tab bar
       </button>
     </main>
   );

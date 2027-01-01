@@ -3,14 +3,15 @@
  * `.phoneRoutes` / `#phoneHome`: x 0, y 768, 390 x 76, padding 6px 16px 12px, gap 6px.
  */
 
-/* The Home button at the head of the Subthreads and Bots lists: 44px, as the header's buttons. */
+/* The Home button first in the Subthreads and Bots lists' head row: 44px, as the head's buttons. */
 :root[data-redesign] .phone-home {
   display: inline-flex;
+  flex: none;
   align-items: center;
   justify-content: center;
   width: 44px;
   height: 44px;
-  margin: calc(var(--phone-top-area, 0px) + 5px) 0 0 4px;
+  margin: 0;
   padding: 0;
   border: 0;
   border-radius: var(--radius);
@@ -179,6 +180,21 @@
 
 :root[data-redesign][data-phone-tabs-shown] .shell-main {
   padding-bottom: calc(var(--phone-safe-bottom, 12px) + 64px);
+}
+
+/*
+ * The scroller just above the tab bar, on every tab's first screen (the Subthreads and Bots lists,
+ * the Inbox, Settings): an 18px foot, and its last 14px fade into the bar (prototype 5243-5247).
+ */
+:root[data-redesign]
+  .side-panel[data-phone][data-full-screen]:has(.side-panel-phone-footer)
+  .side-panel-body,
+:root[data-redesign][data-phone-tabs-shown]
+  :is(.inbox-body, .redesign-page [data-slot="page-scroll"]) {
+  padding-bottom: 18px;
+  scroll-padding-bottom: 18px;
+  -webkit-mask-image: linear-gradient(#000 calc(100% - 14px), transparent);
+  mask-image: linear-gradient(#000 calc(100% - 14px), transparent);
 }
 
 /* Typing, or too short a window: the keyboard and the message box have the foot of the screen. */
