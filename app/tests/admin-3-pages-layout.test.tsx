@@ -377,7 +377,7 @@ describe.skipIf(!asked)(
           try {
             const button = await look(
               page,
-              "[data-slot=page-body] [data-slot=button].text-destructive",
+              "[data-slot=page-body] [data-slot=button][data-button-variant=destructive]",
             );
             expect(button.fill).toBe(DANGER[theme]);
             const canvas = await page.evaluate(() => {
