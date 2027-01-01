@@ -20,7 +20,7 @@ import {
   MY_CONNECTIONS_PATH,
   myConnectionPath,
 } from "./connections-api";
-import { answerNoTeamGrants } from "./team-grants-api";
+import { answerNoTeamGrants } from "./no-team-grants-api";
 import {
   type ToolPermissionsServer,
   toolPermissionsHandlers,
