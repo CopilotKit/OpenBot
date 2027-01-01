@@ -381,15 +381,20 @@ describe.skipIf(!asked)("The organization group in the new design", () => {
                 }
               }
               if (scene === "usage") {
-                // The owner reads the whole organization's runs: seven days, one bar a day.
+                // The owner reads the whole organization's runs: thirty days, one bar a day.
                 await expectSettled(() =>
                   page
                     .getByRole("button", { name: "Everyone in Northstar" })
                     .getAttribute("aria-pressed"),
                 ).toBe("true");
                 await expectSettled(() =>
+                  page
+                    .getByRole("button", { name: "30 days" })
+                    .getAttribute("aria-pressed"),
+                ).toBe("true");
+                await expectSettled(() =>
                   page.locator(".org-day").count(),
-                ).toBe(7);
+                ).toBe(30);
               }
               if (scene === "spend") {
                 await expectSettled(() =>
