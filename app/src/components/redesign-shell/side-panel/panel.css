@@ -320,21 +320,29 @@
 }
 
 /* The phone's two lists, Subthreads and Bots: the design's shorter bar and larger title. */
-:root[data-redesign] .side-panel[data-phone]:is([data-panel="chats"], [data-panel="bots"]) .side-panel-head {
+:root[data-redesign]
+  .side-panel[data-phone]:is([data-panel="chats"], [data-panel="bots"])
+  .side-panel-head {
   height: 54px;
   min-height: 54px;
   padding-inline: 4px 8px;
 }
 
-:root[data-redesign] .side-panel[data-phone][data-panel="chats"] .side-panel-title {
+:root[data-redesign]
+  .side-panel[data-phone][data-panel="chats"]
+  .side-panel-title {
   margin-inline-start: 0;
 }
 
-:root[data-redesign] .side-panel[data-phone][data-panel="bots"] .side-panel-title {
+:root[data-redesign]
+  .side-panel[data-phone][data-panel="bots"]
+  .side-panel-title {
   margin-inline-start: 5px;
 }
 
-:root[data-redesign] .side-panel[data-phone]:is([data-panel="chats"], [data-panel="bots"]) .side-panel-title {
+:root[data-redesign]
+  .side-panel[data-phone]:is([data-panel="chats"], [data-panel="bots"])
+  .side-panel-title {
   font-size: var(--text-20);
   font-weight: 615;
   line-height: 1.18;

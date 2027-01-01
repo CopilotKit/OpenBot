@@ -227,84 +227,48 @@ const menuFit = (page: Page) =>
     };
   });
 
-describe.skipIf(!asked)("the new design's list menus and phone title fit their words", () => {
-  for (const theme of ["light", "dark"] as const)
-    for (const width of [1440, 390] as const) {
-      const phone = width === 390;
-      test(`the Subthreads filter, ${theme}, ${width}px`, async () => {
-        const page = phone
-          ? await open("/?frame=phone", theme, width, "#open-subthreads")
-          : await open(ATLAS, theme, width, "#topicList button[data-topic]");
-        try {
-          const list = phone ? "#phoneTopics" : "#topicList";
-          if (phone) {
-            await page.locator("#open-subthreads").click();
-            await page.locator(`${list} button[data-topic]`).first().waitFor();
-            await style(page);
-          }
-          const filter = page.locator(`${list} [data-driver-filter]`);
-          await filter.hover();
-          await filter.click();
-          await page.getByRole("menuitemradio").first().waitFor();
-          await style(page);
-          // Counts are said once known; every choice has one here.
-          await expectSettled(() =>
-            page.locator(".driver-choices .driver-count").count(),
-          ).toBe(3);
-          await expectSettled(() => menuFit(page)).toEqual({
-            width: POPOVER,
-            withinWindow: true,
-            items: [0, 1, 2].map(() => ({
-              lines: 1,
-              cut: false,
-              countBeside: true,
-            })),
-          });
-          if (shots) {
-            mkdirSync(shots, { recursive: true });
-            await page.screenshot({
-              path: join(shots, `fit-filter-${theme}-${width}.png`),
-            });
-          }
-        } finally {
-          await page.close();
-        }
-      }, 120_000);
-
-      if (!phone)
-        test(`a row's options, ${theme}, ${width}px`, async () => {
-          const page = await open(
-            ATLAS,
-            theme,
-            width,
-            "#topicList button[data-topic]",
-          );
+describe.skipIf(!asked)(
+  "the new design's list menus and phone title fit their words",
+  () => {
+    for (const theme of ["light", "dark"] as const)
+      for (const width of [1440, 390] as const) {
+        const phone = width === 390;
+        test(`the Subthreads filter, ${theme}, ${width}px`, async () => {
+          const page = phone
+            ? await open("/?frame=phone", theme, width, "#open-subthreads")
+            : await open(ATLAS, theme, width, "#topicList button[data-topic]");
           try {
-            const row = page
-              .locator('#topicList [data-bucket="recent"] [data-chat-key]')
-              .first();
-            await row.hover();
-            await row.locator("[data-row-menu]").click();
-            await page.getByRole("menuitem").first().waitFor();
+            const list = phone ? "#phoneTopics" : "#topicList";
+            if (phone) {
+              await page.locator("#open-subthreads").click();
+              await page
+                .locator(`${list} button[data-topic]`)
+                .first()
+                .waitFor();
+              await style(page);
+            }
+            const filter = page.locator(`${list} [data-driver-filter]`);
+            await filter.hover();
+            await filter.click();
+            await page.getByRole("menuitemradio").first().waitFor();
             await style(page);
-            await expectSettled(async () => {
-              const fit = await menuFit(page);
-              return {
-                width: fit.width,
-                withinWindow: fit.withinWindow,
-                oneLine: fit.items.every((item) => item.lines === 1),
-                cut: fit.items.some((item) => item.cut),
-              };
-            }).toEqual({
+            // Counts are said once known; every choice has one here.
+            await expectSettled(() =>
+              page.locator(".driver-choices .driver-count").count(),
+            ).toBe(3);
+            await expectSettled(() => menuFit(page)).toEqual({
               width: POPOVER,
               withinWindow: true,
-              oneLine: true,
-              cut: false,
+              items: [0, 1, 2].map(() => ({
+                lines: 1,
+                cut: false,
+                countBeside: true,
+              })),
             });
             if (shots) {
               mkdirSync(shots, { recursive: true });
               await page.screenshot({
-                path: join(shots, `fit-row-menu-${theme}-${width}.png`),
+                path: join(shots, `fit-filter-${theme}-${width}.png`),
               });
             }
           } finally {
@@ -312,67 +276,109 @@ describe.skipIf(!asked)("the new design's list menus and phone title fit their w
           }
         }, 120_000);
 
-      if (phone)
-        test(`the phone's Subthreads title, ${theme}, ${width}px`, async () => {
-          const page = await open(
-            "/?frame=phone",
-            theme,
-            width,
-            "#open-subthreads",
-          );
-          try {
-            await page.locator("#open-subthreads").click();
-            await page
-              .locator("#phoneTopics button[data-topic]")
-              .first()
-              .waitFor();
-            await style(page);
-            const fit = () =>
-              page.evaluate(() => {
-                const title = document.querySelector<HTMLElement>(
-                  "#side-panel [data-choose-scope]",
-                );
-                const name = title?.querySelector<HTMLElement>("span");
-                const chevron = title?.querySelector<SVGElement>("svg");
-                const head = document.querySelector<HTMLElement>(
-                  "#side-panel .side-panel-head",
-                );
-                if (!title || !name || !chevron || !head) return null;
-                const nameBox = name.getBoundingClientRect();
-                const chevronBox = chevron.getBoundingClientRect();
-                const headBox = head.getBoundingClientRect();
-                const middle = (box: DOMRect) => box.top + box.height / 2;
+        if (!phone)
+          test(`a row's options, ${theme}, ${width}px`, async () => {
+            const page = await open(
+              ATLAS,
+              theme,
+              width,
+              "#topicList button[data-topic]",
+            );
+            try {
+              const row = page
+                .locator('#topicList [data-bucket="recent"] [data-chat-key]')
+                .first();
+              await row.hover();
+              await row.locator("[data-row-menu]").click();
+              await page.getByRole("menuitem").first().waitFor();
+              await style(page);
+              await expectSettled(async () => {
+                const fit = await menuFit(page);
                 return {
-                  name: name.textContent,
-                  cut:
-                    title.scrollWidth > title.clientWidth + 0.5 ||
-                    name.scrollWidth > name.clientWidth + 0.5,
-                  chevronOnNameLine:
-                    Math.abs(middle(chevronBox) - middle(nameBox)) < 2 &&
-                    chevronBox.left >= nameBox.right - 0.5,
-                  inHead:
-                    nameBox.left >= headBox.left &&
-                    chevronBox.right <= headBox.right,
-                  // The design's phone list bar: 54 tall.
-                  headHeight: Math.round(headBox.height),
+                  width: fit.width,
+                  withinWindow: fit.withinWindow,
+                  oneLine: fit.items.every((item) => item.lines === 1),
+                  cut: fit.items.some((item) => item.cut),
                 };
+              }).toEqual({
+                width: POPOVER,
+                withinWindow: true,
+                oneLine: true,
+                cut: false,
               });
-            await expectSettled(fit).toEqual({
-              name: "All Bots",
-              cut: false,
-              chevronOnNameLine: true,
-              inHead: true,
-              headHeight: 54,
-            });
-            if (shots) {
-              mkdirSync(shots, { recursive: true });
-              await page.screenshot({
-                path: join(shots, `fit-phone-title-${theme}-${width}.png`),
-              });
+              if (shots) {
+                mkdirSync(shots, { recursive: true });
+                await page.screenshot({
+                  path: join(shots, `fit-row-menu-${theme}-${width}.png`),
+                });
+              }
+            } finally {
+              await page.close();
             }
-          } finally {
-            await page.close();
-          }
-        }, 120_000);
-    }
-});
+          }, 120_000);
+
+        if (phone)
+          test(`the phone's Subthreads title, ${theme}, ${width}px`, async () => {
+            const page = await open(
+              "/?frame=phone",
+              theme,
+              width,
+              "#open-subthreads",
+            );
+            try {
+              await page.locator("#open-subthreads").click();
+              await page
+                .locator("#phoneTopics button[data-topic]")
+                .first()
+                .waitFor();
+              await style(page);
+              const fit = () =>
+                page.evaluate(() => {
+                  const title = document.querySelector<HTMLElement>(
+                    "#side-panel [data-choose-scope]",
+                  );
+                  const name = title?.querySelector<HTMLElement>("span");
+                  const chevron = title?.querySelector<SVGElement>("svg");
+                  const head = document.querySelector<HTMLElement>(
+                    "#side-panel .side-panel-head",
+                  );
+                  if (!title || !name || !chevron || !head) return null;
+                  const nameBox = name.getBoundingClientRect();
+                  const chevronBox = chevron.getBoundingClientRect();
+                  const headBox = head.getBoundingClientRect();
+                  const middle = (box: DOMRect) => box.top + box.height / 2;
+                  return {
+                    name: name.textContent,
+                    cut:
+                      title.scrollWidth > title.clientWidth + 0.5 ||
+                      name.scrollWidth > name.clientWidth + 0.5,
+                    chevronOnNameLine:
+                      Math.abs(middle(chevronBox) - middle(nameBox)) < 2 &&
+                      chevronBox.left >= nameBox.right - 0.5,
+                    inHead:
+                      nameBox.left >= headBox.left &&
+                      chevronBox.right <= headBox.right,
+                    // The design's phone list bar: 54 tall.
+                    headHeight: Math.round(headBox.height),
+                  };
+                });
+              await expectSettled(fit).toEqual({
+                name: "All Bots",
+                cut: false,
+                chevronOnNameLine: true,
+                inHead: true,
+                headHeight: 54,
+              });
+              if (shots) {
+                mkdirSync(shots, { recursive: true });
+                await page.screenshot({
+                  path: join(shots, `fit-phone-title-${theme}-${width}.png`),
+                });
+              }
+            } finally {
+              await page.close();
+            }
+          }, 120_000);
+      }
+  },
+);
