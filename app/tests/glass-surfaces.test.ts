@@ -34,8 +34,9 @@ import { test } from "./renderer-crash";
  *
  * Chromium by default. With OPENBOT_APP_SHOTS=<dir> each case is saved as share-<engine>-<case>.png.
  * Playwright's WebKit reports and computes `backdrop-filter` but its screenshots don't draw the blur
- * (WebKit bug 221662), which is how the staging shot showed the page through Share. WebKit can skip
- * the blur on screen too, so there the face is solid (glass.css), and the shot reads.
+ * (a snapshot skips GPU filter effects, WebKit bug 221662), which is how the staging shot showed the
+ * page through Share. So in both engines this reads what the browser computes, never pixels: the
+ * face's blur and its alpha. A WebKit shot still shows the glass unblurred; Safari draws the blur.
  */
 const asked = process.env.OPENBOT_APP_BROWSER === "1";
 const shots = process.env.OPENBOT_APP_SHOTS;
@@ -58,8 +59,6 @@ const WINDOW = { width: 1440, height: 900 };
 const BACKDROP_ALPHA = 0x2b / 255;
 /** Below this, a face with nothing blurred behind it lets the page's words read through. */
 const READABLE = 0.9;
-/** The glass face in WebKit, which can skip the blur: solid (glass.css). */
-const WEBKIT_FACE = 1;
 
 /** Every stylesheet under app/src, as a path from there. */
 function stylesheets(dir = SRC): string[] {
@@ -282,7 +281,7 @@ function drawn(page: Page) {
       blurs:
         CSS.supports("backdrop-filter", "blur(1px)") ||
         CSS.supports("-webkit-backdrop-filter", "blur(1px)"),
-      webkit: CSS.supports("-webkit-backdrop-filter", "blur(1px)"),
+      prefixed: face.getPropertyValue("-webkit-backdrop-filter"),
     };
   });
 }
@@ -330,20 +329,20 @@ describe.skipIf(!asked)("Share over a page, in the new design", () => {
             expect(seen.blurs).toBe(true);
             expect(seen.blur).toContain("blur(");
           }
-          // The design's 79% (light) and 80% (dark) where the blur is drawn; solid where it isn't.
-          // WebKit can skip the blur, so there the face is solid: the page never reads through.
+          // The design's 79% (light) and 80% (dark) wherever the blur is drawn, Safari included;
+          // solid where it isn't.
           if (one.contrast === "no-preference" && !one.marked) {
             const expected = !seen.blurs
               ? 1
-              : seen.webkit
-                ? WEBKIT_FACE
-                : one.theme === "dark"
-                  ? 0.8
-                  : 0.79;
+              : one.theme === "dark"
+                ? 0.8
+                : 0.79;
             expect(seen.face).toBeCloseTo(expected, 2);
-            if (engine === "webkit")
-              expect(seen.face).toBeGreaterThanOrEqual(WEBKIT_FACE);
           }
+          // In WebKit the blur reaches the face through Safari's own prefixed property too, the only
+          // one Safari before 18 reads.
+          if (engine === "webkit" && seen.face < 1)
+            expect(seen.prefixed).toContain("blur(");
         } finally {
           await page.close();
         }
