@@ -48,6 +48,7 @@ type Wire = {
   lastReadAt: string | null;
   canRename: boolean;
   task: boolean;
+  state?: "approval";
   work: never[];
 };
 
@@ -103,6 +104,21 @@ for (const [index, mentions] of [
   row.lastMessageBotId = null;
   row.lastMessagePersonId = "sam";
   row.unreadMentions = mentions;
+}
+
+// A first page with no ordinary subthreads. Home on an older server filters the roster here.
+const pages = new URLSearchParams(location.search).get("pages");
+if (pages) {
+  conversations.length = 0;
+  for (let index = 0; index < (pages === "hidden" ? 101 : 51); index++) {
+    const first = index < 50;
+    const pin = first && pages !== "review" && pages !== "hidden";
+    add("bot_atlas", index, pin ? String(index + 10) : null);
+    const row = conversations[index];
+    if (!row) continue;
+    row.driver = pages === "hidden" && index < 100 ? "bot" : "person";
+    if (first && pages === "review") row.state = "approval";
+  }
 }
 
 // `empty=1`: a person with no subthreads at all, for the empty list.
@@ -337,11 +353,17 @@ async function answer(
     if (query.driver) rows = rows.filter((row) => row.driver === query.driver);
     rows = ordered(rows);
     const from = Number(query.cursor ?? 0);
-    const limit = Number(query.limit ?? 100);
+    if (pages === "error" && from > 0) return problem(400, "INVALID_CURSOR");
+    const limit = Number(query.limit ?? (pages ? 50 : 100));
     const page = rows.slice(from, from + limit);
     return Response.json({
       conversations: page,
-      nextCursor: from + limit < rows.length ? String(from + limit) : null,
+      nextCursor:
+        pages === "repeated" && from > 0
+          ? String(from)
+          : from + limit < rows.length
+            ? String(from + limit)
+            : null,
       ...(listing && from === 0 ? { driverCounts: counted } : {}),
     });
   }

@@ -9,6 +9,7 @@ import {
   type RefObject,
   useCallback,
   useEffect,
+  useEffectEvent,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -426,10 +427,17 @@ export function ScopedList({
   const focusAfter = useCallback((id: string, instead?: string) => {
     refocus.current = { id, instead, until: performance.now() + 1500 };
   }, []);
+  // The pager can disappear with its last page. Leave the keyboard at the first new row.
+  const beforePage = useRef<Set<string> | null>(null);
+  const keepPageFocus = () => {
+    if (lastPressWasKey())
+      beforePage.current = new Set(everyRow.map((row) => row.id));
+  };
   // The next press is the person's own move: focus is theirs again.
   useEffect(() => {
     const free = () => {
       refocus.current = null;
+      beforePage.current = null;
     };
     window.addEventListener("keydown", free, true);
     window.addEventListener("pointerdown", free, true);
@@ -439,6 +447,14 @@ export function ScopedList({
     };
   }, []);
   useLayoutEffect(() => {
+    const previous = beforePage.current;
+    if (previous) {
+      const next = everyRow.find((row) => !previous.has(row.id));
+      if (next) {
+        beforePage.current = null;
+        focusAfter(next.id);
+      }
+    }
     const wanted = refocus.current;
     const root = list.current;
     if (!wanted || !root) return;
@@ -446,28 +462,37 @@ export function ScopedList({
       refocus.current = null;
       return;
     }
-    const active = document.activeElement;
-    if (
-      active &&
-      active !== document.body &&
-      !root.contains(active) &&
-      active !== newTopic.current
-    )
-      return;
-    const button = (id: string | undefined) =>
-      id
-        ? root.querySelector<HTMLElement>(
-            `button[data-topic][data-ref="${CSS.escape(id)}"]`,
-          )
-        : null;
-    const target =
-      button(wanted.id) ??
-      (wanted.instead === undefined
-        ? null
-        : (button(wanted.instead) ?? newTopic.current));
-    if (!target || target === active) return;
-    target.focus({ preventScroll: true });
-    target.scrollIntoView?.({ block: "nearest" });
+    const place = () => {
+      if (refocus.current !== wanted) return;
+      const active = document.activeElement;
+      if (
+        active &&
+        active !== document.body &&
+        !root.contains(active) &&
+        active !== newTopic.current
+      )
+        return;
+      const button = (id: string | undefined) =>
+        id
+          ? root.querySelector<HTMLElement>(
+              `button[data-topic][data-ref="${CSS.escape(id)}"]`,
+            )
+          : null;
+      const target =
+        button(wanted.id) ??
+        (wanted.instead === undefined
+          ? null
+          : (button(wanted.instead) ?? newTopic.current));
+      if (!target || target === active) return;
+      target.focus({ preventScroll: true });
+      target.scrollIntoView?.({ block: "nearest" });
+    };
+    // A newly mounted virtual list measures itself in its own first layout.
+    if (previous) {
+      const frame = requestAnimationFrame(place);
+      return () => cancelAnimationFrame(frame);
+    }
+    place();
   });
 
   /** The row that takes focus when `row` leaves: the next, else the one before. */
@@ -660,7 +685,7 @@ export function ScopedList({
 
   // The filter in the section heading is the one place to choose whose subthreads to see.
   const emptyState =
-    subthreads.pending || subthreads.error
+    subthreads.pending || subthreads.error || subthreads.hasMore
       ? ({ kind: "none" } as const)
       : listEmptyState({
           shown,
@@ -801,16 +826,20 @@ export function ScopedList({
           <DraftRow finish={draftBot?.finish} seed={draftBot?.avatarSeed} />
         ) : null}
         {sections.rest.length > 0 ? (
-          <VirtualRows
-            loadingMore={subthreads.loadingMore}
-            more={subthreads.more}
-            rows={sections.rest}
-          >
+          <VirtualRows rows={sections.rest}>
             {(row, i) => rowFor(row, "rest", i)}
           </VirtualRows>
         ) : draftOpen ? null : (
           nothing
         )}
+        {subthreads.hasMore && !subthreads.pending && !subthreads.error ? (
+          <OlderSubthreads
+            key={shownFilter}
+            keepFocus={keepPageFocus}
+            loading={subthreads.loadingMore}
+            more={subthreads.more}
+          />
+        ) : null}
       </Section>
     </>
   );
@@ -1183,18 +1212,60 @@ function PinnedSection({
 }
 
 /**
- * Subthreads, the long section: only the rows in sight are drawn (and those around the one with
- * focus), and the next page is read as the end comes into sight.
+ * A page can end entirely in Pinned or For review, without any virtual rows. Observe one end for
+ * the list. Keep observing across reads: if a filter hides a whole page the end stays in view,
+ * so the observer doesn't fire again and the button leaves the next read to the person.
  */
+function OlderSubthreads({
+  keepFocus,
+  loading,
+  more,
+}: {
+  keepFocus: () => void;
+  loading: boolean;
+  more: () => void;
+}) {
+  const end = useRef<HTMLButtonElement>(null);
+  const read = useEffectEvent(() => {
+    if (!loading) more();
+  });
+  useEffect(() => {
+    if (!end.current || typeof IntersectionObserver === "undefined") return;
+    // Include the page's own viewport. A hidden rail or one that has not yet taken on its scrolling
+    // height must not read ahead. Older engines without scrollMargin load at the end itself.
+    const margin = `0px 0px ${ROW * OVERSCAN}px`;
+    const options = { rootMargin: margin, scrollMargin: margin };
+    const watch = new IntersectionObserver((entries) => {
+      if (entries.some((entry) => entry.isIntersecting)) read();
+    }, options);
+    watch.observe(end.current);
+    return () => watch.disconnect();
+  }, []);
+  return (
+    <Button
+      aria-busy={loading}
+      className="my-1 h-11 w-full text-13 text-muted-foreground"
+      disabled={loading}
+      focusableWhenDisabled
+      onFocus={keepFocus}
+      onClick={() => {
+        keepFocus();
+        more();
+      }}
+      ref={end}
+      variant="ghost"
+    >
+      {loading ? "Loading subthreads…" : "Load older subthreads"}
+    </Button>
+  );
+}
+
+/** Subthreads, the long section: only the rows in sight and around the one with focus are drawn. */
 function VirtualRows({
   rows,
-  more,
-  loadingMore,
   children,
 }: {
   rows: ListRow[];
-  more: () => void;
-  loadingMore: boolean;
   children: (row: ListRow, index: number) => ReactNode;
 }) {
   const box = useRef<HTMLDivElement>(null);
@@ -1221,11 +1292,6 @@ function VirtualRows({
     useAnimationFrameWithResizeObserver: true,
   });
   const drawn = virtualizer.getVirtualItems();
-  const lastDrawn = drawn.at(-1)?.index ?? -1;
-
-  useEffect(() => {
-    if (!loadingMore && lastDrawn >= rows.length - OVERSCAN) more();
-  }, [lastDrawn, rows.length, loadingMore, more]);
 
   return (
     <div

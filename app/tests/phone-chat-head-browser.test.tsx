@@ -240,10 +240,8 @@ async function checkBotSettings(page: Page) {
   expect(search.get("panel")).toBe("bot-settings");
   expect(search.get("panelBot")).toBe(BOT_ID);
   expect(search.has("settings")).toBe(false);
-  expect(
-    await page
-      .getByRole("button", { name: /^(Unpin|Pin) conversation$/ })
-      .count(),
+  await expectSettled(() =>
+    page.getByRole("button", { name: /^(Unpin|Pin) conversation$/ }).count(),
   ).toBe(0);
 }
 
@@ -278,8 +276,8 @@ describe.skipIf(!asked)("a chat's head on a phone", () => {
               .getByRole("menuitem", { name: row })
               .waitFor({ timeout: 20_000 });
           await shoot(main, shots, `main-options-${width}-${theme}-${engine}`);
-          expect(
-            await menu
+          await expectSettled(() =>
+            menu
               .getByRole("menuitem", { name: "This conversation's Bot" })
               .count(),
           ).toBe(0);
@@ -371,10 +369,12 @@ describe.skipIf(!asked)("a chat's head on a phone", () => {
         const gear = page
           .locator('[data-slot="conversation-header"]')
           .getByRole("button", { name: "Bot settings", exact: true });
-        expect(await gear.count()).toBe(1);
+        await expectSettled(() => gear.count()).toBe(1);
         await gear.press("Enter");
         await checkBotSettings(page);
-        expect(await gear.getAttribute("aria-expanded")).toBe("true");
+        await expectSettled(() => gear.getAttribute("aria-expanded")).toBe(
+          "true",
+        );
         await page.keyboard.press("Escape");
         await expectSettled(() => gear.getAttribute("aria-expanded")).toBe(
           "false",

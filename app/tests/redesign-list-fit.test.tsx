@@ -585,9 +585,13 @@ describe.skipIf(!asked)(
             const rows = page.locator(`${list} [data-chat-key]`);
             await empty.waitFor();
             await style(page);
-            expect(await rows.count()).toBe(0);
-            expect(await empty.getByRole("button").count()).toBe(0);
-            expect(await filter.getAttribute("data-driver-filter")).toBe("you");
+            await expectSettled(() => rows.count()).toBe(0);
+            await expectSettled(() => empty.getByRole("button").count()).toBe(
+              0,
+            );
+            await expectSettled(() =>
+              filter.getAttribute("data-driver-filter"),
+            ).toBe("you");
             expect(
               await filter.evaluate((el) => getComputedStyle(el).opacity),
             ).toBe("1");
@@ -603,8 +607,10 @@ describe.skipIf(!asked)(
               : page.getByRole("menuitemradio", { name: /Bots are driving/ })
             ).click();
             await rows.first().waitFor();
-            expect(await empty.count()).toBe(0);
-            expect(await filter.getAttribute("data-driver-filter")).toBe("bot");
+            await expectSettled(() => empty.count()).toBe(0);
+            await expectSettled(() =>
+              filter.getAttribute("data-driver-filter"),
+            ).toBe("bot");
           } finally {
             await page.close();
           }

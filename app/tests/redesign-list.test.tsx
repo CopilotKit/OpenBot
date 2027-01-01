@@ -468,6 +468,89 @@ describe.skipIf(!asked)("the new design's subthread list", () => {
           }
         }, 120_000);
 
+    for (const bucket of ["pinned", "review"] as const)
+      test(`a complete page of ${bucket} rows still reaches older subthreads, in ${engine}`, async () => {
+        const page = await open(engine, `${ATLAS}&served=1&pages=${bucket}`);
+        try {
+          expect(await rowsOf(page, bucket)).toHaveLength(50);
+          expect((await reads(page)).some((q) => q.cursor)).toBe(false);
+          await page.locator("#topicList").evaluate((list) => {
+            list.scrollTop = list.scrollHeight;
+          });
+          await expectSettled(() => rowsOf(page, "recent")).toContain(
+            "bot_atlas_c50",
+          );
+          expect(
+            (await reads(page)).filter((q) => q.cursor).map((q) => q.cursor),
+          ).toEqual(["50"]);
+        } finally {
+          await page.close();
+        }
+      }, 120_000);
+
+    test(`two hidden pages leave the person in control of loading more, in ${engine}`, async () => {
+      const page = await open(
+        engine,
+        "/?pages=hidden",
+        "light",
+        1440,
+        "#topicList [data-driver-filter]",
+      );
+      try {
+        const cursors = async () =>
+          (await reads(page)).filter((q) => q.cursor).map((q) => q.cursor);
+        await expectSettled(cursors).toEqual(["50"]);
+        await still(page);
+        expect(await cursors()).toEqual(["50"]);
+        await page
+          .getByRole("button", { name: "Load older subthreads" })
+          .press("Enter");
+        await expectSettled(() => rowsOf(page, "recent")).toContain(
+          "bot_atlas_c100",
+        );
+        await page
+          .locator('#topicList [data-ref="bot_atlas_c100"]:focus')
+          .waitFor({ timeout: 5000 });
+        expect(await cursors()).toEqual(["50", "100"]);
+        await expectSettled(() =>
+          page
+            .locator("#topicList [data-driver-filter]")
+            .getAttribute("data-driver-filter"),
+        ).toBe("you");
+      } finally {
+        await page.close();
+      }
+    }, 120_000);
+
+    for (const response of ["repeated", "error"] as const)
+      test(`the ${response} cursor response stops automatic paging, in ${engine}`, async () => {
+        const page = await open(engine, `${ATLAS}&served=1&pages=${response}`);
+        try {
+          await page.locator("#topicList").evaluate((list) => {
+            list.scrollTop = list.scrollHeight;
+          });
+          if (response === "error")
+            await page
+              .locator('#topicList [role="alert"]')
+              .waitFor({ timeout: 6000 });
+          else
+            await expectSettled(() => rowsOf(page, "recent")).toEqual([
+              "bot_atlas_c50",
+            ]);
+          await still(page);
+          expect(await rowsOf(page, "pinned")).toHaveLength(50);
+          // The app's shared QueryClient retries a failed read once.
+          expect(
+            (await reads(page)).filter((q) => q.cursor).map((q) => q.cursor),
+          ).toEqual(response === "error" ? ["50", "50"] : ["50"]);
+          await expectSettled(() =>
+            page.getByRole("button", { name: "Load older subthreads" }).count(),
+          ).toBe(0);
+        } finally {
+          await page.close();
+        }
+      }, 120_000);
+
     test(`Subthreads draws only the rows in sight and reads on as its end nears, in ${engine}`, async () => {
       const page = await open(engine, ATLAS);
       try {
