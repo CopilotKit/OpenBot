@@ -13,6 +13,11 @@ import { approvalsKey } from "@/lib/approvals";
 import { botLifecycleKeys } from "@/lib/bot-lifecycle/queries";
 import { ClientError } from "@/lib/client";
 import { inBackground } from "@/lib/in-background";
+import {
+  forgetAnsweredHere,
+  noteAnsweredHere,
+  requestNames,
+} from "@/lib/requests/answered-here";
 import { type BotRequest, ME, requestKeys } from "@/lib/requests/queries";
 
 /**
@@ -98,6 +103,9 @@ export const answerRequestMutationOptions = (queryClient: QueryClient) =>
       answer: RequestAnswer;
     }) => {
       const { key } = keyFor("answer", request);
+      // Noted before it goes, so a hint that it closed, arriving before the answer's own reply, is
+      // known for this tab's own answer (`answered-here.ts`).
+      noteAnsweredHere(...requestNames(request));
       return answerRequest(
         organizationId(),
         ME,
@@ -116,6 +124,8 @@ export const answerRequestMutationOptions = (queryClient: QueryClient) =>
       // A verdict from the server ends this write; a dropped connection keeps its key for the retry.
       if (lostOnTheWay(error)) return;
       keys.delete(keyFor("answer", request).name);
+      // Refused: whatever closed or changed it, it wasn't this tab's answer.
+      forgetAnsweredHere(...requestNames(request));
       const conflict = conflictOf(error);
       if (conflict?.request) settle(queryClient, conflict.request);
       if (conflict) readAgain(queryClient);

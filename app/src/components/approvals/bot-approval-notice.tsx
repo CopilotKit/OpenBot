@@ -9,15 +9,16 @@ import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { statusFill } from "@/components/ui/status-tint";
 import {
-  answersFor,
   asksForApproval,
   botRaisedInterrupts,
   expired,
   type HeldInterrupt,
-  type InterruptAnswer,
+  type InterruptRunInput,
   interruptedCall,
+  interruptRunInput,
 } from "@/lib/copilot/bot-raised-interrupts";
 import { type Failure, failureOf, failureSaid } from "@/lib/load-failure";
+import { noteAnsweredHere } from "@/lib/requests/answered-here";
 import { offerCard } from "@/lib/requests/live-cards";
 
 type InterruptedAgent = {
@@ -68,7 +69,8 @@ function CallArguments({ args }: { args: string }) {
  *
  * Only for a wait the Bot raised itself; OpenBot's own approvals have their cards
  * (`bot-raised-interrupts.ts` says which is which). The answer is sent as the next run's `resume`,
- * which is how AG-UI carries one.
+ * which is how AG-UI carries one, with the version of each wait as this card showed it in the run's
+ * forwarded props (`interruptRunInput`), so the server takes it for that version only.
  */
 export function BotApprovalNotice({
   agent,
@@ -79,7 +81,7 @@ export function BotApprovalNotice({
   agent: InterruptedAgent;
   botName: string;
   ready: boolean;
-  run: (resume: InterruptAnswer[]) => Promise<unknown>;
+  run: (input: InterruptRunInput) => Promise<unknown>;
 }) {
   const [, redraw] = useState(0);
   const [busy, setBusy] = useState(false);
@@ -137,6 +139,10 @@ export function BotApprovalNotice({
     };
   }, [offered]);
 
+  // What this card drew, as it drew it: the answer is to these, at these versions, and to nothing else.
+  const shownRef = useRef<readonly HeldInterrupt[]>([]);
+  shownRef.current = pending;
+
   const answer = async (approved: boolean) => {
     if (busy) return;
     const now = new Date();
@@ -145,10 +151,27 @@ export function BotApprovalNotice({
       redraw((count) => count + 1);
       return;
     }
+    // The Bot asks something the card didn't show (a new wait, or the same id asking again): draw it.
+    const input = interruptRunInput(
+      shownRef.current,
+      agent.pendingInterrupts,
+      approved,
+      now,
+    );
+    if (!input) {
+      redraw((count) => count + 1);
+      return;
+    }
     setBusy(true);
     setProblem(null);
+    noteAnsweredHere(
+      ...input.resume.map((one) => `interrupt:${one.interruptId}`),
+      ...shownRef.current.map((one) =>
+        one.toolCallId ? `call:${one.toolCallId}` : null,
+      ),
+    );
     try {
-      await run(answersFor(agent.pendingInterrupts, approved, now));
+      await run(input);
     } catch (error) {
       setProblem(failureOf(error, "Couldn't send your answer. Try again."));
     } finally {
