@@ -1026,6 +1026,14 @@ a name of its own, such as your company's, it shows beside it: **Personal · Acm
 the sign-in page and your organization's settings use for it too. An organization you're added to
 shows the next time you open this list, without signing out.
 
+### Accept an invitation
+
+When somebody invites you to an organization, **Invitations** shows in the menu under your name.
+Choose it, then press **Accept** or **Decline**. On OpenBot Cloud, Accept also works when you
+already had an account before you were invited: it checks you're signed in, adds you to the
+organization and opens it. Elsewhere you keep working where you are, and the invitation then offers
+the switch. You can also accept from the invitation's email.
+
 ## Report a bug
 
 Press your picture at the bottom of the sidebar, open **Help**, and choose **Report a bug**. Under
