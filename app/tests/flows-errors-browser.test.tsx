@@ -1,0 +1,151 @@
+import { afterAll, beforeAll, describe, expect } from "bun:test";
+import type { AGUIMock } from "@copilotkit/aimock";
+import type { Page } from "playwright-core";
+import { expectSettled } from "../../tests/support/settled-read";
+import { ownBrowsersAsked, selectedEngines } from "./browser-engines";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
+import { appOnSlowServer, refused, styled } from "./nav-errors-page";
+// A WebKit renderer crash under CI's load runs the test again (renderer-crash.ts).
+import { test } from "./renderer-crash";
+import { startStandInAgent } from "./stand-in-agent";
+import { ASKED, BUDGET_ID, BUDGET_TITLE } from "./stand-in-agent-words";
+
+/**
+ * Two whole ways through the new design, on a slow server, raise no error: no uncaught error or
+ * rejection in the page, nothing logged as an error, and no request the server refuses. The whole
+ * app, on its real route tree and in the new design's frame (nav-errors.fixture.tsx), with a stock
+ * AG-UI agent that knows nothing about OpenBot as the Bot (stand-in-agent.ts, aimock's AG-UI mock),
+ * reached as the server reaches any Bot connected over AG-UI. Each step waits for what a person
+ * sees; the record of errors is read once the way is walked.
+ *
+ * FROM A BOT'S DRAWING TO ITS ARTIFACT. Found by the end-to-end run on staging (builds 269 and 271),
+ * in WebKit: "useSidePanel is used inside the new design's frame only." on this way, though on none
+ * of its pages opened alone. The Bot draws an answer in the canvas, which opens by itself in the side
+ * panel; the person presses the canvas's "Make this an artifact"; the Bot answers with
+ * `artifact_create`, whose card is drawn; the person opens the artifact from the card, which puts
+ * `?artifact=` on the conversation's address, and the conversation's screen draws it.
+ *
+ * NEW BOT OVER A STOCK AG-UI AGENT. Found on staging, build 261: a 409 as the new Bot's first view
+ * opened (whether it was working was asked by making a join token), and "View transition update
+ * callback timed out" (its birth waited for the first view inside the transition's update). New Bot,
+ * Connect an agent, the agent's address, Use agent (the server's connection test reaches it), Create
+ * Bot, and the new Bot's first view. The same as a built-in Bot gets: nothing here is OpenBot's own.
+ *
+ *   OPENBOT_APP_BROWSER=1 OPENBOT_APP_ENGINES=chromium,webkit bun test app/tests/flows-errors-browser.test.tsx
+ */
+const asked = ownBrowsersAsked();
+/** Later than a view transition's update may wait for its new view, as a loaded server is. */
+const SLOW_MS = 700;
+/** Long enough for a slow server's several answers in a row. */
+const STEP_MS = 30_000;
+
+const app = appOnSlowServer();
+let agent: AGUIMock | undefined;
+
+beforeAll(async () => {
+  if (!asked) return;
+  [agent] = await Promise.all([startStandInAgent(), app.build()]);
+}, 120_000);
+
+afterAll(async () => {
+  await app.close();
+  await agent?.stop();
+}, BROWSER_TEARDOWN_MS);
+
+function agentAddress(): string {
+  if (!agent) throw new Error("the stand-in agent isn't running");
+  return agent.url;
+}
+
+/** The conversation's message box, as a person finds it. */
+const messageBox = (page: Page) =>
+  page.locator('[data-slot="composer-input"] [role="textbox"]').first();
+
+describe.skipIf(!asked)("whole ways through the new design on a slow server", () => {
+  for (const engine of selectedEngines(process.env.OPENBOT_APP_ENGINES)) {
+    test(`a Bot's drawing, made an artifact and opened from its card, raises no error, in ${engine}`, async () => {
+      const { page, errors } = await app.open(
+        engine,
+        `/channel/main-ledger?slow=${SLOW_MS}&agent=${encodeURIComponent(agentAddress())}`,
+      );
+      try {
+        const box = messageBox(page);
+        await box.waitFor({ timeout: STEP_MS });
+        await styled(page);
+        await box.click();
+        await box.fill(ASKED);
+        await box.press("Enter");
+
+        // The Bot draws in the canvas, and the canvas opens by itself in the side panel.
+        const canvas = page.locator('#side-panel[data-panel="canvas"]');
+        const make = canvas.getByRole("button", { name: "Make this an artifact" });
+        await make.waitFor({ timeout: STEP_MS });
+        await expectSettled(() => make.isEnabled()).toBe(true);
+        await styled(page);
+        await make.click();
+
+        // The Bot answers with artifact_create, and its card is drawn in the conversation.
+        const card = page.locator('[data-slot="artifact-card"]', {
+          hasText: BUDGET_TITLE,
+        });
+        const open = card.getByRole("button", { name: `Open ${BUDGET_TITLE}` });
+        await open.waitFor({ timeout: STEP_MS });
+        await styled(page);
+        await open.click();
+
+        // Opened from its card: the conversation's address names it, and its screen draws it.
+        await page.waitForURL(
+          (url) =>
+            url.pathname === "/channel/main-ledger" &&
+            url.searchParams.get("artifact") === BUDGET_ID,
+          { timeout: STEP_MS },
+        );
+        await page
+          .locator('[data-slot="artifact-viewer"]')
+          .getByRole("heading", { name: BUDGET_TITLE })
+          .first()
+          .waitFor({ timeout: STEP_MS });
+        // at once: the way is walked; what it raised and asked is the whole record.
+        expect(await refused(page)).toEqual({ refused: [], joinTokens: [], twice: [] });
+        expect(errors).toEqual([]);
+      } finally {
+        await page.close();
+      }
+    }, 180_000);
+
+    test(`New Bot over a stock AG-UI agent reaches the Bot's first view with no error, in ${engine}`, async () => {
+      const { page, errors } = await app.open(engine, `/bots?new=true&slow=${SLOW_MS}`);
+      try {
+        const maker = page.locator("#botBuilder");
+        const name = maker.getByRole("textbox", { name: "Name" });
+        await name.waitFor({ timeout: STEP_MS });
+        await styled(page);
+        await name.fill("Field Agent");
+
+        // Model, then Connect an agent: AG-UI, at the stand-in agent's address.
+        await maker.locator('[data-make="model"]').click();
+        await maker.locator('[data-make="connect"]').click();
+        const address = maker.getByRole("textbox", { name: "Agent address" });
+        await address.waitFor({ timeout: STEP_MS });
+        await address.fill(agentAddress());
+        // Use agent: the server's connection test reaches the agent, and About shows it chosen.
+        await maker.locator('[data-make="useAgent"]').click();
+        await name.waitFor({ timeout: STEP_MS });
+        await expectSettled(() => name.inputValue()).toBe("Field Agent");
+        await styled(page);
+
+        // Create Bot: the new Bot's first view, in its main chat.
+        await maker.getByRole("button", { name: "Create Bot" }).click();
+        await page.waitForURL((url) => url.pathname.startsWith("/channel/main-"), {
+          timeout: STEP_MS,
+        });
+        await page.locator(".first-greeting").waitFor({ timeout: STEP_MS });
+        // at once: the new Bot's first view is drawn; what it raised and asked is the whole record.
+        expect(await refused(page)).toEqual({ refused: [], joinTokens: [], twice: [] });
+        expect(errors).toEqual([]);
+      } finally {
+        await page.close();
+      }
+    }, 180_000);
+  }
+});
