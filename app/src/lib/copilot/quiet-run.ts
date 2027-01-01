@@ -1,6 +1,7 @@
 import {
   createConversationJoinToken,
   getConversationRun,
+  getConversationRunStatus,
 } from "@/lib/api/generated/conversations/conversations";
 import { idempotencyKey, organizationId } from "@/lib/api/request";
 import { ClientError } from "@/lib/client";
@@ -128,10 +129,45 @@ export type LastRun =
   | undefined;
 
 /**
- * Ask whether this conversation has a run going, by asking for a join token for it (the API's
- * createConversationJoinToken): its answer names the run in progress, or none. The token itself is
- * not used. A conversation no Bot has run in yet has no run going either.
+ * Ask whether this conversation has a run going (the API's getConversationRunStatus): its answer
+ * names the run in progress, or none, and the thread's last run. A conversation no Bot has run in
+ * yet has no run going either.
+ *
+ * A READ, NOT A WRITE THAT REFUSES. Found on staging, 1 Jan 2027: this asked by making a join token
+ * (createConversationJoinToken) and throwing it away. For a conversation nobody had run in yet, as
+ * every new chat is when its first message goes out, the token was refused with a 409, and the
+ * browser logged the refusal as an error on every first message. Nothing to join is right for a
+ * join, but "no run yet" is an ordinary answer to this question, and the read gives it as one (a
+ * 200 with no run), as a chat client asked whether a reply is streaming says "none" (the AI SDK's
+ * resume answers 204). A server that refuses anyway (a test's own `join`) still counts as no run.
  */
+/**
+ * The read, or, from a server before it that doesn't know the read's address (404 or 405), the join
+ * token asked as it was before, so an app newer than its server still tells a run going.
+ */
+async function readRunStatus(id: string, signal: AbortSignal): Promise<Joined> {
+  try {
+    return await getConversationRunStatus(organizationId(), id, undefined, {
+      signal,
+    });
+  } catch (error) {
+    if (
+      !(error instanceof ClientError) ||
+      (error.status !== 404 && error.status !== 405) ||
+      error.code === "CONVERSATION_NOT_FOUND"
+    )
+      throw error;
+    return createConversationJoinToken(
+      organizationId(),
+      id,
+      // Each ask is its own: the answer is about now.
+      { "Idempotency-Key": idempotencyKey() },
+      undefined,
+      { signal },
+    );
+  }
+}
+
 export async function askRunLiveness(
   conversationId: string,
   options: {
@@ -156,17 +192,7 @@ export async function askRunGoing(
     answerMs?: number;
   } = {},
 ): Promise<{ liveness: RunLiveness; runId: string | null; lastRun?: LastRun }> {
-  const join =
-    options.join ??
-    ((id: string, signal: AbortSignal) =>
-      createConversationJoinToken(
-        organizationId(),
-        id,
-        // Each ask is its own: the answer is about now.
-        { "Idempotency-Key": idempotencyKey() },
-        undefined,
-        { signal },
-      ));
+  const join = options.join ?? readRunStatus;
   const answerMs = options.answerMs ?? askTimes.answerMs;
   const giveUp = new AbortController();
   const timer = setTimeout(() => giveUp.abort(), answerMs);

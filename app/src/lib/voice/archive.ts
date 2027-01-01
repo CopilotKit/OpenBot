@@ -163,6 +163,7 @@ export function useVoiceArchive(channelId: string) {
   const { data: pending = [] } = useQuery(
     {
       queryKey: keys.pending(channelId),
+      // no request: the calls this browser kept, read from the page's own storage.
       queryFn: (): VoiceChatEntry[] => [],
       initialData: (): VoiceChatEntry[] =>
         recoverVoiceCalls(channelId).map((call) => ({

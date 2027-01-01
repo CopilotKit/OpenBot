@@ -157,7 +157,7 @@ export function botTaskOf({
 export const taskListQueryOptions = () =>
   queryOptions({
     queryKey: taskKeys.list,
-    queryFn: async (): Promise<BotTask[]> => {
+    queryFn: async ({ signal }): Promise<BotTask[]> => {
       const tasks: BotTask[] = [];
       const seen = new Set<string>();
       let cursor: string | undefined;
@@ -166,7 +166,7 @@ export const taskListQueryOptions = () =>
         const page = await listTasks(
           organizationId(),
           { limit: 100, ...(cursor ? { cursor } : {}) },
-          { fallback: "Couldn't load your tasks" },
+          { signal, fallback: "Couldn't load your tasks" },
         );
         tasks.push(...page.tasks.map(botTaskOf));
         if (cursor) seen.add(cursor);
@@ -233,11 +233,12 @@ export function taskNotFound(error: unknown): boolean {
 export const taskQueryOptions = (id: string) =>
   queryOptions({
     queryKey: taskKeys.one(id),
-    queryFn: async (): Promise<BotTask | null> => {
+    queryFn: async ({ signal }): Promise<BotTask | null> => {
       try {
         return botTaskOf(
           (
             await getTask(organizationId(), id, {
+              signal,
               fallback: "Couldn't load this task",
             })
           ).task,
@@ -266,7 +267,7 @@ export type { TaskTurn };
 export const taskTurnsQueryOptions = (id: string, live = false) =>
   queryOptions({
     queryKey: taskKeys.turns(id),
-    queryFn: async (): Promise<TaskTurn[]> => {
+    queryFn: async ({ signal }): Promise<TaskTurn[]> => {
       const turns: TaskTurn[] = [];
       const seen = new Set<string>();
       let cursor: string | undefined;
@@ -276,7 +277,7 @@ export const taskTurnsQueryOptions = (id: string, live = false) =>
           organizationId(),
           id,
           { limit: 100, ...(cursor ? { cursor } : {}) },
-          { fallback: "Couldn't load how long this task worked." },
+          { signal, fallback: "Couldn't load how long this task worked." },
         );
         turns.push(...page.turns);
         if (cursor) seen.add(cursor);
@@ -294,7 +295,7 @@ export const taskTurnsQueryOptions = (id: string, live = false) =>
 export const reactionsQueryOptions = (threadId: string) =>
   queryOptions({
     queryKey: taskKeys.reactions(threadId),
-    queryFn: async (): Promise<Reaction[]> => {
+    queryFn: async ({ signal }): Promise<Reaction[]> => {
       const reactions: Reaction[] = [];
       const seen = new Set<string>();
       let cursor: string | undefined;
@@ -303,7 +304,7 @@ export const reactionsQueryOptions = (threadId: string) =>
         const page = await listReactions(
           organizationId(),
           { threadId, limit: 100, ...(cursor ? { cursor } : {}) },
-          { fallback: "Couldn't load reactions." },
+          { signal, fallback: "Couldn't load reactions." },
         );
         reactions.push(...page.reactions);
         if (cursor) seen.add(cursor);

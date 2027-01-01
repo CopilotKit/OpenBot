@@ -13,6 +13,7 @@ import {
   settingsChangeOf,
 } from "@/components/settings-tools/settings-change-card";
 import { settingsApprovalBodyFor } from "@/components/settings-tools/settings-tool-card";
+import type { ApprovalRequest } from "@/lib/approvals";
 
 /** An approval's action, as much as its body reads: the classic inbox's and the requests API's alike. */
 export type ApprovalBodyAction = {
@@ -20,6 +21,8 @@ export type ApprovalBodyAction = {
   scope: string;
   args?: unknown;
   target?: unknown;
+  /** The screenshots it sends: an app's action leaves out the rows that only name them. */
+  pictures?: ApprovalRequest["action"]["pictures"];
 };
 
 /**
@@ -74,7 +77,11 @@ export function ApprovalBody({ action }: { action: ApprovalBodyAction }) {
   if (command) return <CommandPreview command={command} />;
   if (isAppToolAction(action))
     return (
-      <ActionDetails args={action.args} item={approvalItemOf(action.target)} />
+      <ActionDetails
+        args={action.args}
+        item={approvalItemOf(action.target)}
+        pictures={action.pictures}
+      />
     );
   return null;
 }
