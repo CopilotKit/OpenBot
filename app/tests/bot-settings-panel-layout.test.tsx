@@ -522,14 +522,15 @@ describe.skipIf(!asked)("Bot settings in the side panel", () => {
             await save(page, `bot-activity-${device}-${theme}-${engine}`);
 
             // Changes, from the audit log: each a row of two lines, padded and cornered as every
-            // row, under its subhead.
-            const change = page.locator("[data-changes] li.bot-settings-row");
-            await change.first().scrollIntoViewIfNeeded();
+            // row, under its subhead. Each entry is found by what carries it (`data-entry`, the
+            // entry's event), and its row inside it however the entry nests it.
+            const entries = page.locator("[data-changes] [data-entry]");
+            await entries.first().scrollIntoViewIfNeeded();
             await style(page);
-            await expectSettled(() => change.count()).toBe(2);
+            await expectSettled(() => entries.count()).toBe(2);
             const changeRow = await measure(
               page,
-              "[data-changes] li.bot-settings-row",
+              "[data-changes] [data-entry] .bot-settings-row",
             );
             near(changeRow.h, want.twoLine.h);
             near(changeRow.padTop, want.row.padTop);
@@ -570,7 +571,7 @@ describe.skipIf(!asked)("Bot settings in the side panel", () => {
             await style(page);
             const fact = await measure(
               page,
-              '.bot-settings[data-page="memory"] > a.bot-settings-row',
+              '.bot-settings[data-page="memory"] .bot-settings-row:has-text("Weekly reports compare equal periods.")',
             );
             near(fact.h, want.row.h);
             near(fact.padLeft, want.row.padLeft);
@@ -592,7 +593,7 @@ describe.skipIf(!asked)("Bot settings in the side panel", () => {
             await style(page);
             const made = await measure(
               page,
-              '.bot-settings[data-page="library"] > a.bot-settings-row',
+              '.bot-settings[data-page="library"] .bot-settings-row:has-text("Weekly funnel brief")',
             );
             near(made.h, want.twoLine.h);
             near(made.padTop, want.row.padTop);
@@ -659,7 +660,7 @@ describe.skipIf(!asked)("Bot settings in the side panel", () => {
             expect(computerTitle.weight).toBe(computerWant.title.weight);
             const openRow = await measure(
               page,
-              '.bot-settings[data-page="computer"] > .bot-settings-row',
+              '.bot-settings[data-page="computer"] .bot-settings-row:has-text("Open computer")',
             );
             near(openRow.h, computerWant.row.h);
             near(openRow.padTop, want.row.padTop);
@@ -719,7 +720,7 @@ describe.skipIf(!asked)("Bot settings in the side panel", () => {
             near(hint.padLeft, 10);
             for (const row of [
               await measure(page, '.bot-settings-row[role="switch"]'),
-              await measure(page, 'a.bot-settings-row[href^="/admin/"]'),
+              await measure(page, '.bot-settings-row[href^="/admin/"]'),
             ]) {
               near(row.padTop, want.row.padTop);
               near(row.padLeft, want.row.padLeft);
