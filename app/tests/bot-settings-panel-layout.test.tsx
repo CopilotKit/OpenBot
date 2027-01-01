@@ -296,15 +296,15 @@ describe.skipIf(!asked)("Bot settings in the side panel", () => {
             }
             await save(page, `bot-setup-end-${device}-${theme}-${engine}`);
             await reset.click();
-            await page.getByRole("button", { name: "Delete and reset" }).waitFor();
+            await page
+              .getByRole("button", { name: "Delete and reset" })
+              .waitFor();
             await page.locator(".bot-settings-list li").first().waitFor();
             await style(page);
             await save(page, `bot-reset-${device}-${theme}-${engine}`);
             await page.getByRole("button", { name: "Cancel" }).click();
             await page.getByRole("button", { name: /^Delete Bot/ }).click();
-            await page
-              .locator(".bot-settings-actions [data-danger]")
-              .waitFor();
+            await page.locator(".bot-settings-actions [data-danger]").waitFor();
             await style(page);
             // The design's danger button: 15px each side, on its red.
             near(
@@ -316,7 +316,9 @@ describe.skipIf(!asked)("Bot settings in the side panel", () => {
             await page.getByRole("button", { name: "Cancel" }).click();
 
             // Bots it can ask, and Allowed models under Default model, each a page of the panel.
-            await page.getByRole("button", { name: /^Bots it can ask/ }).click();
+            await page
+              .getByRole("button", { name: /^Bots it can ask/ })
+              .click();
             await page
               .getByRole("switch", { name: "Let this Bot ask Sales" })
               .waitFor();
@@ -326,7 +328,8 @@ describe.skipIf(!asked)("Bot settings in the side panel", () => {
             await page.getByRole("button", { name: /^Default model/ }).click();
             await page.getByRole("button", { name: /^Allowed models/ }).click();
             await page
-              .getByRole("radio", { name: /All accessible models/ })
+              .locator("[data-bot-allowed-models]")
+              .getByText("All accessible models")
               .waitFor();
             await style(page);
             await save(page, `bot-allowed-models-${device}-${theme}-${engine}`);
