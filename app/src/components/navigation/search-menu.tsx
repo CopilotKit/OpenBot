@@ -280,7 +280,7 @@ export function SearchMenuBody({
     {
       id: "inbox",
       label: "Inbox",
-      aliases: ["needs you", "approvals", "all tasks", "todo", "to-dos"],
+      aliases: ["for review", "approvals", "all tasks", "todo", "to-dos"],
       icon: IconInbox,
       count: inboxCount || undefined,
       first: true,
