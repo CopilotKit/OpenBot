@@ -227,7 +227,8 @@ export function FilePreviewPage({
           ? kind
           : `${kind} · ${fileSize(file.sizeBytes)}`}
       </p>
-      <div className="min-h-0 overflow-auto rounded-lg border border-border bg-muted/40">
+      {/* On the panel itself, as the design's `fileTable` and `sampleFile` are: no box around it. */}
+      <div className="min-h-0 overflow-auto">
         <FileGoneContext.Provider value={() => setGone(true)}>
           <FileBody address={address} file={file} />
         </FileGoneContext.Provider>
