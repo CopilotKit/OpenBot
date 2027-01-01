@@ -573,7 +573,6 @@ export function planSignedBuild(options: {
       ...(native.target === NATIVE_WINDOWS_TARGET
         ? [NATIVE_WINDOWS_OVERLAY]
         : []),
-      JSON.stringify({ identifier: NATIVE_IDENTIFIER }),
     );
   }
   return plan;
