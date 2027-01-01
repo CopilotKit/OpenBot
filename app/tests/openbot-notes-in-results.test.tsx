@@ -41,15 +41,15 @@ import {
 import { queryClient } from "@/query-client";
 import { CALLS as BOT_ADMIN_INSTRUCTIONS_CALLS } from "./bot-admin-instructions-cards.calls";
 import { BOT_FOLDERS_CALLS } from "./bot-folders-card.calls";
-import { perceivedText } from "./perceived-text";
 import { LICENCE_CALLS } from "./licence.calls";
+import { perceivedText } from "./perceived-text";
 import { CALLS as ADMIN_CALLS } from "./settings-tool-cards-admin.calls";
 import { CALLS as AGENTS_CALLS } from "./settings-tool-cards-agents.calls";
 import { CALLS as AUTHORING_CALLS } from "./settings-tool-cards-authoring.calls";
+import { CALLS as BOT_AUDIT_CALLS } from "./settings-tool-cards-bot-audit.calls";
 import { CALLS as BOT_ROUTINES_CALLS } from "./settings-tool-cards-bot-routines.calls";
 import { CALLS as BOT_SHARING_CALLS } from "./settings-tool-cards-bot-sharing.calls";
 import { CALLS as BOT_SPEND_CALLS } from "./settings-tool-cards-bot-spend.calls";
-import { CALLS as BOT_AUDIT_CALLS } from "./settings-tool-cards-bot-audit.calls";
 import { CALLS as BOT_USAGE_CALLS } from "./settings-tool-cards-bot-usage.calls";
 import { CALLS as BOTS_CALLS } from "./settings-tool-cards-bots.calls";
 import {
@@ -65,6 +65,7 @@ import { CALLS as GOVERNANCE_CALLS } from "./settings-tool-cards-governance.call
 import { HISTORY_CALLS } from "./settings-tool-cards-history-sync.calls";
 import { CALLS as LEARNED_CALLS } from "./settings-tool-cards-learned.calls";
 import { MINE_CALLS } from "./settings-tool-cards-mine.calls";
+import { CALLS as ORG_USAGE_CALLS } from "./settings-tool-cards-org-usage.calls";
 import { ORG_CALLS } from "./settings-tool-cards-organization.calls";
 import { ACTIVITY_CALLS } from "./settings-tool-cards-proactivity-activity.calls";
 import { ADDED_RESULT } from "./settings-tool-cards-shared-conversations.calls";
@@ -829,6 +830,7 @@ const CARD_ANSWERS: { name: string; result: string }[] = [
     ...BOT_ROUTINES_CALLS,
     ...BUILD_BOT_ROUTINE_CALLS,
     ...BOT_USAGE_CALLS,
+    ...ORG_USAGE_CALLS,
     ...BOT_SPEND_CALLS,
     ...BOT_AUDIT_CALLS,
     ...BUILD_BOT_ROUTINE_EVENT_CALLS,

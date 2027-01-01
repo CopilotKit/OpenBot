@@ -1729,6 +1729,12 @@ admin** while their runs wait for a card.
 adds, in US dollars before tax. Looking at it changes nothing. Where there's no price to show, Billing
 offers **See pricing** instead.
 
+You can also ask your Bot, as an owner or an admin, "What does our plan cost?" or "What would one
+more seat add?". It shows the same three numbers as Estimate your bill, with a link to open it. It
+never works a price out itself. Anybody else is told that only an owner or an admin sees the price,
+and where OpenBot has no plan to pay for, that there's no price to show. In a conversation other
+people read, it won't say; ask in one of your own.
+
 **Usage** shows how many runs were started over the last 7 or 30 days, one bar a day. A run is a new
 request or a scheduled task; approvals inside a run don't count again, and days start at midnight
 UTC. Point at a bar, or Tab to the chart and use the arrow keys, Home and End, to read that day's
@@ -1737,6 +1743,12 @@ whole organization's runs, and their own with **Just me**; everyone else sees th
 there on every OpenBot. **Tokens**, under the chart where OpenBot keeps token counts, opens how many
 tokens your Bots used over the last 7, 30 or 90 days or 12 months, by Bot or by model, with
 **Export CSV**.
+
+You can also ask your Bot, for example "How many runs did I start this week?" or, as an owner or an
+admin, "How many runs did everyone start this month?". It shows the same total, days and Runs by Bot
+as Usage, with a link to open it. Anyone who isn't an admin and asks for everybody's gets their own
+runs, and the Bot says so. In a conversation other people read, it won't say; ask in one of your
+own.
 
 In **Admin settings**, **Monthly spend** (under Controls, where Bot admin is on) lists every Bot with
 its estimated spend this month against its limit, and **At limit** on a Bot that can't start anything

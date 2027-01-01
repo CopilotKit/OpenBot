@@ -3,6 +3,7 @@ import { useMutation } from "@tanstack/react-query";
 import { useState } from "react";
 import { ApprovalBody } from "@/components/approvals/approval-body";
 import { QuestionParts } from "@/components/approvals/question-notice";
+import { RunLimitDecision } from "@/components/decisions/run-limit-decision";
 import {
   IconDots,
   IconMessage,
@@ -27,6 +28,7 @@ import {
   type RequestAnswer,
 } from "@/lib/requests/mutations";
 import { type BotRequest, requestQueryOptions } from "@/lib/requests/queries";
+import { pausedRunArgs } from "@/lib/tasks-list/paused-run";
 import { queryClient } from "@/query-client";
 
 /** The mark a request carries in the dock: what kind of thing waits. */
@@ -168,6 +170,17 @@ export function RequestCard({
   const severalParts = request.kind === "question" && (parts?.length ?? 0) > 1;
   /** What the Bot says about it: its own words, not an error's. */
   const asked = request.message;
+  /*
+   * A RUN PAUSED AT ITS LIMIT IS ANSWERED ON THE "KEEP GOING?" CARD, the one its conversation and
+   * the Tasks list draw (`RunLimitDecision`): how far it got, the progress check's verdict and
+   * summary, the two answers as a radio group saying what each does, and one button named for the
+   * one picked. Its heading takes the dock's focus, as a request's title does. An older server that
+   * sends no run (`pausedRun`) keeps the two plain answers.
+   */
+  const limitArgs =
+    answerHere && request.kind === "run_limit" && request.pausedRun
+      ? pausedRunArgs(request.pausedRun, asked)
+      : null;
 
   return (
     <article
@@ -185,10 +198,22 @@ export function RequestCard({
         className="rd-decision"
         data-kind={request.kind === "approval" ? "approval" : "question"}
       >
-        <h3 id={titleId} tabIndex={-1}>
-          {request.subject}
-        </h3>
-        {asked ? <p>{asked}</p> : null}
+        {limitArgs ? (
+          <RunLimitDecision
+            args={limitArgs}
+            disabled={busy}
+            headingId={titleId}
+            onAnswer={(choice) => send({ choice })}
+            sending={answer.isPending}
+          />
+        ) : (
+          <>
+            <h3 id={titleId} tabIndex={-1}>
+              {request.subject}
+            </h3>
+            {asked ? <p>{asked}</p> : null}
+          </>
+        )}
         {/* The tool's own body, as the conversation's card draws it: a change's before and after, a
             share, a command. One component for both, so no tool's is left out here. */}
         {request.kind === "approval" && request.approval ? (
@@ -277,7 +302,7 @@ export function RequestCard({
                 : "Open conversation"}
             </button>
           </div>
-        ) : answerHere && severalParts && parts ? (
+        ) : limitArgs ? null : answerHere && severalParts && parts ? (
           <QuestionParts
             disabled={busy}
             onAnswered={(text) =>
