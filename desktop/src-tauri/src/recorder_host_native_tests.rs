@@ -123,6 +123,8 @@ fn the_recorder_finds_native_and_never_the_earlier_openbot() {
     let root = host().root(None).unwrap();
     native_lifecycle::create_private(root.parent().unwrap(), true).unwrap();
     native_lifecycle::create_private(&root, false).unwrap();
+    // A record counts only with its database folder beside it, as setup leaves them.
+    native_lifecycle::create_private(&root.join("postgres"), false).unwrap();
     let record =
         native_lifecycle::private_record(&root.join(".openbot-native-vnext.json")).unwrap();
     serde_json::to_writer(
