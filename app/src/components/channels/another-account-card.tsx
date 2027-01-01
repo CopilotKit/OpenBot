@@ -5,6 +5,7 @@ import { useEffect } from "react";
 import { useConnectInNewTab } from "@/components/plugins/connect-in-new-tab";
 import { PluginLogo } from "@/components/plugins/plugin-logo";
 import { Button } from "@/components/ui/button";
+import { ItemMedia } from "@/components/ui/item";
 import { botAppQueryOptions } from "@/lib/app-access/queries";
 import { useDeclaredBotId } from "@/lib/copilot/active-bot";
 import { failureSaid } from "@/lib/load-failure";
@@ -93,9 +94,13 @@ export function AnotherAccountCard({
       }
     >
       <div className="flex items-start gap-3">
-        <div className="flex size-8 shrink-0 items-center justify-center rounded-md border border-border">
-          <PluginLogo logo={app.data?.logo} />
-        </div>
+        <ItemMedia variant="icon">
+          <PluginLogo
+            appId={prompt.serverId}
+            logo={app.data?.logo}
+            name={name}
+          />
+        </ItemMedia>
         <div className="flex min-w-0 flex-1 flex-col gap-1">
           <p className="font-medium text-sm">{name}</p>
           {listing.isPending ? null : listing.error ? (

@@ -61,7 +61,7 @@ export function RequestRows({
             size="sm"
           >
             <RowMark>
-              <PluginLogo name={request.appTitle} />
+              <PluginLogo appId={request.appKey} name={request.appTitle} />
             </RowMark>
             <ItemContent>
               <ItemTitle>{request.appTitle}</ItemTitle>
@@ -127,7 +127,7 @@ export function AccessRequestPage({ requestId }: { requestId: string }) {
           <PageRows>
             <Item size="sm">
               <RowMark>
-                <PluginLogo name={request.appTitle} />
+                <PluginLogo appId={request.appKey} name={request.appTitle} />
               </RowMark>
               <ItemContent>
                 <ItemTitle>{request.appTitle}</ItemTitle>
