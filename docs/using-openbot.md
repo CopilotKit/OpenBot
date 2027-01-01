@@ -2397,7 +2397,8 @@ sees it, and changing it changes nothing about a Bot, its chats or who can use i
 - Every row has its grip at the left, its orb, its name, and a round speech-bubble button at the right. A pinned Bot
   shows a pin after its name. Where you can't reorder right now (while you search, or on an older OpenBot), the grip is
   hidden but the orbs stay lined up. A thin rule under a group's last Bot sets the group apart.
-- Tap a Bot to open your chat with it. The button at the end of its row opens **Subthreads for** that Bot.
+- Tap a Bot to open your chat with it. The button at the end of its row opens the **Subthreads** tab showing only
+  that Bot's subthreads, with its name as the tab's title.
 - **Needs your input** under a Bot's name, and a small mark on its orb, mean it's waiting on you. Something you put off
   for later doesn't light it.
 - To reorder, hold the grip at the start of a row and drag; drop a Bot on a group's name to put it in that group. Or
@@ -2451,9 +2452,11 @@ at its start. On an iPad, the subthread open beside the list is filled in its Bo
 **One Bot's subthreads.** The Subthreads tab's title says whose subthreads it shows: **All Bots**, or a Bot's name.
 Tap it for **Show subthreads from**: All Bots, then your Bots in your own order (the Bots tab's), with a tick on the
 one shown. Pick one to see only its subthreads; pick **All Bots** to see everyone's again. Choosing changes nothing
-about a Bot or its subthreads. One Bot's list starts with **Chat with** the Bot, which opens your chat with it, a
-sliders button for its settings, and **New subthread**, which starts one with that Bot. If the Bot goes away (you hid
-it, or it was deleted or is no longer shared with you), the list shows All Bots again.
+about a Bot or its subthreads. The button at the end of a Bot's row in the Bots tab does the same: it opens the
+Subthreads tab showing that Bot. One Bot's list starts with **Chat with** the Bot, which opens your chat with it (a dot
+at its end means something new is waiting there), a sliders button for its settings, and **New subthread**, which
+starts one with that Bot. If the Bot goes away (you hid it, or it was deleted or is no longer shared with you), the
+list shows All Bots again.
 
 **Inbox** is where your Bots bring you work, in three tabs: **For review** (what can't wait under **Now**, the rest
 under **Today**, and what you saved under **Later**), **In progress**, and **Done today**, with **Done before today**

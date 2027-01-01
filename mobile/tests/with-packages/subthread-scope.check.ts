@@ -58,6 +58,14 @@ const SUBTHREADS = [
   subthread("s_sales", "bot_sales", "Renewal pricing for Acme"),
   subthread("s_growth", "bot_growth", "Signups after the pricing launch"),
 ];
+/** Whether Sales's main chat holds something new, as the server says it. */
+let mainUnread = true;
+/** Sales's main chat, listed among its conversations as the server lists it: marked `main`, with `unread`. */
+const mainChat = () => ({
+  ...subthread("main_bot_sales", "bot_sales", "Sales"),
+  main: true,
+  unread: mainUnread,
+});
 
 /** Whose subthreads each read asked for: a Bot's id, or "every" for none named. */
 const listedFor: string[] = [];
@@ -142,7 +150,7 @@ const server = Bun.serve({
       const botId = url.searchParams.get("botId");
       listedFor.push(botId ?? "every");
       return Response.json({
-        conversations: SUBTHREADS.filter(
+        conversations: [mainChat(), ...SUBTHREADS].filter(
           (one) => !botId || one.botIds.includes(botId),
         ),
         nextCursor: null,
@@ -160,7 +168,14 @@ const pushed: unknown[] = [];
 type Chooser = { title: string; label: string; onPress: () => void };
 let bar: { actions: { label: string }[]; chooser?: Chooser } = { actions: [] };
 /** The buttons on the screen, by their names for a screen reader. */
-const buttons = new Map<string, { onPress?: () => void; selected?: boolean }>();
+const buttons = new Map<
+  string,
+  { onPress?: () => void; selected?: boolean; hint?: string }
+>();
+/** Where the app went in place of the screen it was on: each router.replace. */
+const replaced: unknown[] = [];
+/** The address's parameters, for a screen opened at one. */
+let params: Record<string, string> = {};
 /** The titles of the subthread rows drawn. */
 const drawn = new Set<string>();
 
@@ -170,6 +185,7 @@ const children = (props: { children?: ReactNode }) =>
 /** A button: on the screen while it is drawn, under its name. */
 function Pressable(props: {
   accessibilityLabel?: string;
+  accessibilityHint?: string;
   accessibilityState?: { selected?: boolean };
   onPress?: () => void;
   children?: ReactNode;
@@ -180,6 +196,7 @@ function Pressable(props: {
     buttons.set(label, {
       onPress: props.onPress,
       selected: props.accessibilityState?.selected,
+      hint: props.accessibilityHint,
     });
     return () => {
       buttons.delete(label);
@@ -260,8 +277,18 @@ mock.module("expo-router", () => ({
     push: (to: unknown) => {
       pushed.push(to);
     },
+    replace: (to: unknown) => {
+      replaced.push(to);
+    },
     dismiss: () => {},
   },
+  Redirect: (props: { href: unknown }) => {
+    useEffect(() => {
+      replaced.push(props.href);
+    }, [props.href]);
+    return null;
+  },
+  useLocalSearchParams: () => params,
   Stack: { Screen: nothing },
   useIsFocused: () => true,
 }));
@@ -356,9 +383,14 @@ const { queryClient } = await import("../../src/query-client");
 const { default: Subthreads } = await import(
   "../../app/(tabs)/(conversations)/index"
 );
+const { default: BotSubthreads } = await import("../../app/bot-subthreads");
+const { scopeBelongsTo, showSubthreadsFrom, subthreadScope } = await import(
+  "../../src/subthreads/use-scope"
+);
 
 let close: (() => void) | undefined;
-async function open() {
+/** Sign in and open the Subthreads tab; `first` is a screen opened before it, at its own address. */
+async function open(first?: () => ReactNode) {
   expect(await signIn()).toBe(true);
   setSignedInPerson("ada");
   const root = createRoot({
@@ -373,6 +405,7 @@ async function open() {
     createElement(
       QueryClientProvider,
       { client: queryClient },
+      first ? createElement(first) : null,
       createElement(Subthreads),
     ),
   );
@@ -385,7 +418,12 @@ beforeEach(() => {
   listedFor.length = 0;
   mainOpened.length = 0;
   pushed.length = 0;
+  replaced.length = 0;
+  params = {};
+  mainUnread = true;
   bar = { actions: [] };
+  // The choice outlives the tab while the app is open; each test starts from All Bots.
+  showSubthreadsFrom(null);
 });
 afterEach(async () => {
   close?.();
@@ -446,6 +484,8 @@ test("the title chooses one Bot's subthreads from the person's own order, and Al
 });
 
 test("one Bot's list starts with Chat with {Bot}, its settings and New subthread, each opening its own place", async () => {
+  // Sales's main chat has nothing new: no dot, nothing said beyond its name.
+  mainUnread = false;
   await open();
   await waitUntil(
     async () => Boolean(bar.chooser),
@@ -461,6 +501,7 @@ test("one Bot's list starts with Chat with {Bot}, its settings and New subthread
     async () => buttons.has("Chat with Sales"),
     () => `the Bot's header: ${[...buttons.keys()]}`,
   );
+  expect(buttons.get("Chat with Sales")?.hint).toBeUndefined();
 
   press("Chat with Sales");
   await waitUntil(
@@ -484,4 +525,31 @@ test("one Bot's list starts with Chat with {Bot}, its settings and New subthread
     pathname: "/new-subthread",
     params: { botId: "bot_sales" },
   });
+});
+
+test("a Bot's subthreads, opened at the old address, are the Subthreads tab showing that Bot, its main chat marked unread", async () => {
+  // A link already sent: bot-subthreads, for Sales, opened before the Subthreads tab knows who is signed in.
+  params = { botId: "bot_sales" };
+  await open(BotSubthreads);
+  await waitUntil(
+    async () => title() === "Sales" && buttons.has("Chat with Sales"),
+    () => `Sales's subthreads: ${title()}, ${[...buttons.keys()]}`,
+  );
+  // It goes to the Subthreads tab, in place of the old screen, rather than a list of its own.
+  expect(replaced).toEqual(["/"]);
+  expect(listedFor).toContain("bot_sales");
+  // The main chat isn't a row; its news is a dot on Chat with Sales, said as "Unread".
+  expect([...drawn]).toEqual(["Renewal pricing for Acme"]);
+  expect(buttons.get("Chat with Sales")?.hint).toBe("Unread");
+});
+
+test("a Bot chosen before the tab knew who is signed in stays; another person or organization starts from All Bots", () => {
+  showSubthreadsFrom("bot_sales");
+  scopeBelongsTo("ada org_work");
+  expect(subthreadScope()).toBe("bot_sales");
+  scopeBelongsTo("ada org_other");
+  expect(subthreadScope()).toBeNull();
+  showSubthreadsFrom("bot_growth");
+  scopeBelongsTo("grace org_other");
+  expect(subthreadScope()).toBeNull();
 });

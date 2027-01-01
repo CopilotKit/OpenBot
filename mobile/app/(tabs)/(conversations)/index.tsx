@@ -62,6 +62,7 @@ import { SubthreadList } from "../../../src/subthreads/list";
 import { scopeTitle, shownScope } from "../../../src/subthreads/scope";
 import { ScopeSheet } from "../../../src/subthreads/scope-sheet";
 import {
+  scopeBelongsTo,
   showSubthreadsFrom,
   useSubthreadScope,
 } from "../../../src/subthreads/use-scope";
@@ -108,11 +109,12 @@ export default function Conversations() {
   const workingIn = organizations.data?.currentId;
   // The conversation picked beside the list is the last person's, or the last organization's. The older pages read by
   // hand go with what the phone held for them (./src/newest-pages.ts).
-  // biome-ignore lint/correctness/useExhaustiveDependencies: start over for whoever is signed in now, wherever they work now
   useEffect(() => {
     setPicked(null);
     // Whose subthreads are shown is the last person's choice, or among the last organization's Bots: All Bots again.
-    showSubthreadsFrom(null);
+    // A Bot chosen before the tab knew who and where (the Bots tab, an old link) stays.
+    if (session?.user.id && workingIn)
+      scopeBelongsTo(`${session.user.id} ${workingIn}`);
   }, [session?.user.id, workingIn]);
   const inNone =
     homeView(Boolean(session), organizations.error) === "in-no-organization";
