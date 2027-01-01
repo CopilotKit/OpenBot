@@ -759,6 +759,8 @@ is off as off, and it stays off.
 
 - To start it yourself, press **Turn on** in the Computer. It shows **Starting** while it comes up,
   then its screen.
+- Or ask your Bot to turn its computer on. It asks you first, showing the computer going from
+  **Off** to **Starting**, and its card says when it's starting, or why it couldn't start.
 - On your phone, the Bot's computer opens for you to watch. Press **Take control** to take it over,
   which starts it if it's off. Going back hands control back to the Bot.
 - On **Teach a Bot**, your browser opens when you press **Open browser**, not when you arrive.
@@ -1025,6 +1027,14 @@ working in. Choose it to see the others and switch. Your own organization is **P
 a name of its own, such as your company's, it shows beside it: **Personal · Acme**. That's the name
 the sign-in page and your organization's settings use for it too. An organization you're added to
 shows the next time you open this list, without signing out.
+
+### Accept an invitation
+
+When somebody invites you to an organization, **Invitations** shows in the menu under your name.
+Choose it, then press **Accept** or **Decline**. On OpenBot Cloud, Accept also works when you
+already had an account before you were invited: it checks you're signed in, adds you to the
+organization and opens it. Elsewhere you keep working where you are, and the invitation then offers
+the switch. You can also accept from the invitation's email.
 
 ## Report a bug
 
@@ -1326,6 +1336,11 @@ If parts of your recent conversations or recordings never reached your earlier O
 they won't move, and removing your earlier OpenBot deletes them. The screen that asks you to remove
 it says so above its button. You can keep your earlier OpenBot for now, and copy what you need from
 it. If OpenBot can't tell whether anything is missing, the move stops before anything is sent.
+
+When the move is done, the last screen lists the apps to sign in to again, each with
+**Reconnect**. Pressing it opens that app's sign-in in OpenBot Cloud straight away, once, so you
+don't press Reconnect again there. A link to the same page, opened or pasted on its own, only
+shows the page with its **Reconnect** ready.
 
 ## When your company's OpenBot license ends
 

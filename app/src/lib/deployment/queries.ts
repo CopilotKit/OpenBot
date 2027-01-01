@@ -285,6 +285,12 @@ export type DeploymentCapabilities = {
    */
   partialAppChanges?: boolean;
   /**
+   * Whether replaceApp takes who a server is for (`replaceAppVisibility`), written in the one write
+   * that adds it. False from a server that doesn't say, which refuses it: there the add is followed
+   * by updateApp's visibility, as before.
+   */
+  replaceAppVisibility?: boolean;
+  /**
    * Whether a network policy can be changed in part (`partialNetworkPolicyChanges`, updateNetworkPolicy),
    * every part a change leaves out keeping its value. False from a server that doesn't say: a change
    * there sets the whole policy, as the dialog holds it.
@@ -826,6 +832,7 @@ export function deploymentCapabilitiesQueryOptions() {
         partialBotChanges: body.partialBotChanges === true,
         partialSkillChanges: body.partialSkillChanges === true,
         partialAppChanges: body.partialAppChanges === true,
+        replaceAppVisibility: body.replaceAppVisibility === true,
         partialNetworkPolicyChanges: body.partialNetworkPolicyChanges === true,
         partialWindowsAllowlistChanges:
           body.partialWindowsAllowlistChanges === true,

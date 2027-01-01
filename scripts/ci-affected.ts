@@ -20,6 +20,10 @@
  *   `// ci-reads: <glob>, <glob>` (globs from the repository root), or `// ci-reads: none` for one
  *   that reads only files it wrote itself. `undeclaredComputedReads` finds the reads that need one,
  *   and scripts/ci-fast-path.test.ts fails on a test that has such a read and no declaration.
+ * - A test that lists a folder (`readdirSync`, a glob, `git ls-files`), itself or through a helper it
+ *   imports, and declares nothing. Which folder is known only as it runs, so it may read any change:
+ *   `folderReaders` names these, and the caller runs them whatever changed. A `ci-reads` line in the
+ *   file that does the listing, the test or the helper, narrows it to the changes its globs match.
  *
  * Read from the checkout only: no install, no network. A file that cannot be read or parsed is left
  * out, so the changes that reach only through it select nothing, and the caller then runs every job
@@ -45,10 +49,15 @@ const JOIN = /(?<![.\w$])(?:join|resolve)\(([^()]*)\)/g;
 const BESIDE = /`\$\{(?:import\.meta\.dir(?:name)?|__dirname)\}\/([^`$]+)`/g;
 
 /** A listing of a directory: what makes a named directory one the file reads whole. */
-const LISTS = /\b(?:readdirSync|readdir|opendirSync|Glob)\s*\(|\bls-files\b/;
+// ci-reads: none (this names the listings it looks for, and makes none)
+const LISTS =
+  /\b(?:readdirSync|readdir|opendirSync|opendir|globSync|Glob)\s*\(|\bls-files\b|\bls-tree\b/;
 
-/** The declaration of what a test reads that no static reading can tell. */
-const DECLARED = /^\s*\/\/\s*ci-reads:\s*(.+)$/gm;
+/** Code under test, whose own listings are not a test's: a module under a `src/` folder. */
+const PRODUCT = /(?:^|\/)src\//;
+
+/** The declaration of what a test reads that no static reading can tell, in either comment style. */
+const DECLARED = /^\s*(?:\/\/|\*)\s*ci-reads:\s*(.+)$/gm;
 
 /** A read, a listing or a spawn given a path built at run time from something other than its dir. */
 const COMPUTED_READ =
@@ -64,6 +73,11 @@ export type TestGraph = {
   testsReachingByImports: (path: string) => string[];
   /** Whether an app's own entry (a page's module script) imports `path`, directly or not. */
   reachesEntry: (path: string) => boolean;
+  /**
+   * The test files that list a folder, themselves or through a helper they import, where the file
+   * that lists declares nothing (`ci-reads`): any change may be one they read.
+   */
+  folderReaders: string[];
 };
 
 const isFile = (path: string) => {
@@ -289,6 +303,8 @@ export type Dependencies = {
   directories: string[];
   /** Declared globs, from the repository root. */
   globs: string[];
+  /** Whether it lists a folder and declares nothing of what it reads. */
+  listsUndeclared: boolean;
 };
 
 /** The file or directory a static path written in `from` names, beside it, above it or from root. */
@@ -368,10 +384,13 @@ export function dependenciesOf(
   for (const [, rest] of code.matchAll(BESIDE)) {
     if (rest) name(rest, true);
   }
+  let declared = false;
   for (const [, list] of text.matchAll(DECLARED)) {
+    declared = true;
     // `none`, with any reason after it: only files the test writes itself.
     if (!list || /^none\b/.test(list.trim())) continue;
-    for (const glob of list.split(",").map((item) => item.trim())) {
+    // Globs apart by commas or spaces, then why in parentheses.
+    for (const glob of list.replace(/\(.*$/, "").split(/[\s,]+/)) {
       if (glob) globs.push(glob);
     }
   }
@@ -390,6 +409,7 @@ export function dependenciesOf(
         )
       : [],
     globs,
+    listsUndeclared: lists && !declared,
   };
 }
 
@@ -399,7 +419,7 @@ export function dependenciesOf(
  * reading cannot tell what such a read reaches, so a test with one has to say.
  */
 export function undeclaredComputedReads(text: string): string[] {
-  if (/^\s*\/\/\s*ci-reads:/m.test(text)) return [];
+  if (text.search(DECLARED) >= 0) return [];
   return [...text.matchAll(COMPUTED_READ)].map((match) =>
     match[0].replace(/\s+/g, " "),
   );
@@ -511,6 +531,7 @@ export function buildTestGraph(
   const importedBy = new Map<string, Set<string>>();
   const directoryReaders = new Map<string, Set<string>>();
   const globReaders: [Bun.Glob, string][] = [];
+  const listers: string[] = [];
   const add = (map: Map<string, Set<string>>, key: string, value: string) => {
     let set = map.get(key);
     if (!set) {
@@ -548,6 +569,8 @@ export function buildTestGraph(
     }
     for (const glob of found.globs)
       globReaders.push([new Bun.Glob(glob), path]);
+    if (found.listsUndeclared && (testSet.has(path) || !PRODUCT.test(path)))
+      listers.push(path);
   }
   const entrySet = new Set(entries);
   /** `path`, and every file that reaches it, directly or not, by these edges. */
@@ -587,7 +610,16 @@ export function buildTestGraph(
   };
   const testsOf = (files: Set<string>) =>
     [...files].filter((file) => testSet.has(file)).sort();
+  /** The listers, and what imports one: through helpers, never through the code under test. */
+  const reading = new Set(listers);
+  for (const path of reading) {
+    for (const importer of importedBy.get(path) ?? []) {
+      if (testSet.has(importer) || !PRODUCT.test(importer))
+        reading.add(importer);
+    }
+  }
   return {
+    folderReaders: testsOf(reading),
     testsReaching: (path) => testsOf(upstream(path, false)),
     testsReachingByImports: (path) => testsOf(upstream(path, true)),
     reachesEntry: (path) =>

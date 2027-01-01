@@ -1,6 +1,6 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { Fragment, useCallback, useId } from "react";
+import { Fragment, useId } from "react";
 import { IconPlug } from "@/components/icons";
 import {
   PageEmpty,
@@ -36,7 +36,6 @@ import { agentListQueryOptions } from "@/lib/agents/queries";
 import {
   type AppChange,
   chooseChiefOfStaffBotMutationOptions,
-  firstLookMutationOptions,
   pauseChiefOfStaffMutationOptions,
   updateChiefOfStaffAppsMutationOptions,
 } from "@/lib/chief-of-staff/mutations";
@@ -47,7 +46,6 @@ import {
 } from "@/lib/chief-of-staff/queries";
 import { useReadOnly } from "@/lib/licence/read-only";
 import { failureSaid, loadFailure } from "@/lib/load-failure";
-import { useWorkOnOpen } from "@/lib/plan/work-on-open";
 import { queryClient } from "@/query-client";
 
 /**
@@ -58,36 +56,6 @@ import { queryClient } from "@/query-client";
  */
 
 type Configured = NonNullable<ChiefOfStaffAnswer["chiefOfStaff"]>;
-
-/**
- * A Chief of Staff that has never looked (a read made it, and nobody has opened it yet) runs its
- * first look as its own page opens, live in its conversation, as Set up did. Only its own page calls
- * this (`useChiefOfStaff`); its lists never do. Once per Chief of Staff per page load: leaving and
- * coming back while that look runs starts no second one. Not while proactivity is off for the person
- * or they paused it, and not while OpenBot is read-only for want of a payment. It is a run of the
- * person's plan, so it asks what Look now asks first (`useWorkOnOpen`): with no card, the dialog
- * says why and no look starts.
- */
-export function useFirstLook(
-  chiefOfStaff: Configured | null,
-  off: string | null,
-) {
-  const firstLook = useMutation(firstLookMutationOptions(queryClient));
-  const readOnly = useReadOnly();
-  const due =
-    !readOnly &&
-    chiefOfStaff !== null &&
-    chiefOfStaff.hasLooked === false &&
-    off === null &&
-    !chiefOfStaff.paused;
-  const { mutate } = firstLook;
-  const start = useCallback(() => mutate(), [mutate]);
-  useWorkOnOpen(
-    due ? `chief-of-staff:first-look:${chiefOfStaff.botId}` : null,
-    start,
-  );
-  return firstLook;
-}
 
 /** The Pause row's label: on, it doesn't look until it is switched off again. */
 export const PAUSE_LABEL = "Pause";

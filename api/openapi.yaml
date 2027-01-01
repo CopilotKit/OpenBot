@@ -23185,7 +23185,7 @@ paths:
         - Computers
       operationId: resetComputer
       summary: Reset a computer
-      description: Delete one computer's browser profile, and every sign-in with it, and record it on the audit trail. The computer is named by whose it is, person:<id> or bot:<id>; botId names one Bot's seat on a shared computer. A computer that is not one of the organization's is not found. Only an administrator of the organization may do this.
+      description: Delete one computer's browser profile, and every sign-in with it, and record it on the audit trail. Its files stay. The computer is named by whose it is, person:<id> or bot:<id>; botId names one Bot's seat on a shared computer. A computer that is not one of the organization's is not found. Only an administrator of the organization may do this.
       security:
         - webSession: []
         - appOAuth:
@@ -55887,7 +55887,7 @@ components:
           type: boolean
           deprecated: true
           x-deprecation-date: '2026-12-31'
-          x-sunset: '2027-12-31'
+          x-sunset: '2028-01-31'
           description: Deprecated, with nothing in its place. Everybody's runs are billed alike, whoever they work for, so read status and addCardUrl alone. This OpenBot never sends it. An older OpenBot sent it as true when the reading person's verified email address was on the copilotkit.ai domain, and then let their runs go ahead without a plan.
         trialEndsAt:
           type:
