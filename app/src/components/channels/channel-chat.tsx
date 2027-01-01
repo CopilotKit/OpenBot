@@ -1,4 +1,3 @@
-import { stopIfReadOnly } from "@/lib/licence/read-only";
 import { EventType, type Message } from "@ag-ui/core";
 import {
   type Attachment,
@@ -22,10 +21,6 @@ import { BotApprovalNotice } from "@/components/approvals/bot-approval-notice";
 import { ConversationAllowances } from "@/components/approvals/conversation-allowances";
 import { FiledApprovals } from "@/components/approvals/filed-approvals";
 import {
-  ConversationApprovals,
-  SkipApprovalsLine,
-} from "@/components/approvals/skip-approvals";
-import {
   ANSWER_PROMPT,
   answerMessage,
   askedSinceLastMessage,
@@ -35,6 +30,10 @@ import {
   shownAnswer,
   useConversationQuestion,
 } from "@/components/approvals/question-notice";
+import {
+  ConversationApprovals,
+  SkipApprovalsLine,
+} from "@/components/approvals/skip-approvals";
 import { BotKeyRefusedNotice } from "@/components/channels/bot-key-refused-notice";
 import { CanvasContext, CanvasHost } from "@/components/channels/canvas";
 import { ChannelWorkRows } from "@/components/channels/channel-work";
@@ -58,11 +57,12 @@ import {
   putInBox,
   sentUnderOf,
   takeBackDelivered,
+  watchForLateArrival,
 } from "@/components/channels/composer/kept-first-message";
-import { sendBoxAgain } from "@/components/channels/composer/send-again";
 import { ModelPicker } from "@/components/channels/composer/model-picker";
 import { StillWorkingError } from "@/components/channels/composer/queue";
 import { conversationDraftKey } from "@/components/channels/composer/saved-draft";
+import { sendBoxAgain } from "@/components/channels/composer/send-again";
 import { ConversationIntro } from "@/components/channels/conversation-intro";
 import {
   ConversationView,
@@ -90,9 +90,9 @@ import {
   answerPersonQuestionMutationOptions,
   approvalQueueOptions,
   approvalsWaiting,
+  callsBeingCarriedOn,
   finishedInConversation,
   type LeftCall,
-  callsBeingCarriedOn,
   leftAnswers,
   leftEndingKind,
   leftInConversation,
@@ -102,9 +102,11 @@ import {
 } from "@/lib/approvals";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
 import { useBotTakesModelChoice } from "@/lib/bot-agents/queries";
+import { askAgain, wordsOf } from "@/lib/channels/ask-again";
 import { attachmentUrl } from "@/lib/channels/attachments";
 import { useCatchUp } from "@/lib/channels/catch-up";
 import { runEndedIn } from "@/lib/channels/mark-read";
+import { serverHasMessage } from "@/lib/channels/message-held";
 import {
   carryOnInConversation,
   recordChannelActivityMutationOptions,
@@ -118,15 +120,13 @@ import {
   conversationWorkNow,
   refusedTurnsQueryOptions,
 } from "@/lib/channels/queries";
-import { withRefusedTurns } from "@/lib/channels/refused-turns";
-import { serverHasMessage } from "@/lib/channels/message-held";
-import { rosterLineMatches, runReply } from "@/lib/channels/run-reply";
-import { onBotSaidOffTheList } from "@/lib/channels/said-off-the-list";
-import { askAgain, wordsOf } from "@/lib/channels/ask-again";
 import {
   keepRefusedMessage,
   refusedMessageKept,
 } from "@/lib/channels/refused-messages";
+import { withRefusedTurns } from "@/lib/channels/refused-turns";
+import { rosterLineMatches, runReply } from "@/lib/channels/run-reply";
+import { onBotSaidOffTheList } from "@/lib/channels/said-off-the-list";
 import { turnDidWork } from "@/lib/channels/turn-did-work";
 import {
   onRunStartedAway,
@@ -178,11 +178,6 @@ import {
   useKeptAgent,
 } from "@/lib/copilot/kept-agents";
 import {
-  endRedraw,
-  overHeld,
-  useRedrawHeld,
-} from "@/lib/copilot/redrawn-thread";
-import {
   keepTranscript,
   keptTranscript,
   transcriptEra,
@@ -216,10 +211,15 @@ import {
 import { realtimeTrouble } from "@/lib/copilot/realtime-trouble";
 import { resumesAtOf } from "@/lib/copilot/reconnecting";
 import {
+  endRedraw,
+  overHeld,
+  useRedrawHeld,
+} from "@/lib/copilot/redrawn-thread";
+import {
   repairUnansweredToolCalls,
   unansweredToolCalls,
-  withStoredAnswers,
   withoutStandIns,
+  withStoredAnswers,
 } from "@/lib/copilot/repair-history";
 import { askRunFailure } from "@/lib/copilot/run-failure";
 import { holdPartOfHistory } from "@/lib/copilot/run-parts";
@@ -242,8 +242,8 @@ import {
   refusedRun,
   requestNotMade,
   runErrorCode,
-  runRefusalKind,
   runErrorDetails,
+  runRefusalKind,
   sendsAgain,
   stoppedReason,
   THREAD_BUSY,
@@ -275,6 +275,7 @@ import {
   useReconnected,
 } from "@/lib/desktop/connection-lost";
 import { useClearWhenHoldEnds } from "@/lib/held-ends";
+import { stopIfReadOnly } from "@/lib/licence/read-only";
 import { type Failure, failureSaid, loadFailure } from "@/lib/load-failure";
 import { conversationModelQueryOptions } from "@/lib/models/queries";
 import {
@@ -1330,6 +1331,9 @@ export function ChannelChat({
    * again sends them from there and takes this copy off the screen. Cleared by the next turn.
    */
   const [unsentTurn, setUnsentTurn] = useState<string | null>(null);
+  // The same, for a look at the thread that outlives a render (`watchForLateArrival`).
+  const unsentTurnRef = useRef(unsentTurn);
+  unsentTurnRef.current = unsentTurn;
   /**
    * The id the next message sent from here goes under: Try again's, the id the message that never
    * reached the server first went under. Sent again under it, a copy the server did get after all
@@ -1853,11 +1857,38 @@ export function ChannelChat({
             if (unsent === null || !still()) return;
             if (unsent.said === "put back")
               setComposerOpenings((count) => count + 1);
-            if (turnsRef.current === 0) {
+            const said = turnsRef.current === 0;
+            if (said) {
               // Try again sends it under the id it first went under (`sendUnsentAgain`).
+              unsentTurnRef.current = unsent.id;
               setUnsentTurn(unsent.id);
               setRunError((shown) => shown ?? { message: NOT_SENT });
             }
+            /*
+             * One read said it never arrived, but a request that left just before its page went can
+             * land after that read: the thread is looked at again, for a while, and a message that
+             * shows is taken back out of the box and no longer said as not sent. Never once Try
+             * again sent it, nor once the box changed (`watchForLateArrival`).
+             */
+            const { putBack } = unsent;
+            if (!putBack) return;
+            void watchForLateArrival(
+              channel.id,
+              putBack,
+              readAgain,
+              () => still() && (!said || unsentTurnRef.current === putBack.id),
+            ).then((arrived) => {
+              if (!arrived || !still()) return;
+              if (said) {
+                unsentTurnRef.current = null;
+                setUnsentTurn(null);
+                setRunError((shown) =>
+                  shown?.message === NOT_SENT ? null : shown,
+                );
+              }
+              if (arrived.tookOut) setComposerOpenings((count) => count + 1);
+              pullHistoryRef.current?.();
+            });
           });
         }
       } finally {
