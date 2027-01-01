@@ -12,5 +12,5 @@ await mockModuleForThisFile("@tauri-apps/api/core", (before) => ({
 }));
 
 test("a module replaced for this file is replaced in it", async () => {
-  expect(await invoke("anything")).toBe("stand-in");
+  expect(await invoke<string>("anything")).toBe("stand-in");
 });
