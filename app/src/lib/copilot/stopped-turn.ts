@@ -1,6 +1,7 @@
 import { type AbstractAgent, useAgent } from "@copilotkit/react-core/v2";
 import { useEffect, useState } from "react";
 import { botNoLongerUsable } from "@/lib/agents/queries";
+import { refusedForGood } from "@/lib/channels/send-refused";
 import { ClientError } from "@/lib/client";
 import { startedRunId, TURN_STOPPED } from "@/lib/copilot/quiet-run";
 import { resumesAtOf } from "@/lib/copilot/reconnecting";
@@ -516,16 +517,6 @@ function backEndRefused(reported: unknown): string | null {
 export const RUN_UNREACHED =
   "OpenBot couldn't reach its backend, so your message wasn't sent. Try again, or quit and reopen OpenBot.";
 
-/**
- * The failures of a message that never reached the Bot and that sending it again can fix: the backend
- * out of reach, or failing to start the run. Drawn with Try again. Not a refusal, a Bot no longer
- * shared or one whose setup isn't finished, which the same words sent again meet again.
- */
-export const SENDS_AGAIN: ReadonlySet<string> = new Set([
-  RUN_UNREACHED,
-  RUN_NOT_STARTED,
-]);
-
 function backEndUnreachable(reported: unknown): string | null {
   const failed = failedRequestOf(reported);
   if (!failed) return null;
@@ -593,7 +584,7 @@ export async function failedRunReason(
   reported: unknown,
   botId: string,
   noLongerUsable: (botId: string) => Promise<boolean> = botNoLongerUsable,
-): Promise<Failure> {
+): Promise<RunFailure> {
   // Too many requests for now: the server already said so, and asking it about the Bot is one more.
   const busy = tooManyRuns(reported);
   if (busy) return busy;
@@ -602,10 +593,16 @@ export async function failedRunReason(
   if (!request) return said;
   const asked = await askAboutBot(botId, noLongerUsable);
   if (asked.held) return asked.held;
+  /*
+   * Neither goes if sent again until somebody changes something, so neither offers Try again: the
+   * Bot read back as not found (the API's own code for it), or one the runtime can't build.
+   */
   if (asked.gone)
     return {
       message:
         request === "run" ? BOT_NOT_SHARED_MESSAGE_NOT_SENT : BOT_NOT_SHARED,
+      code: BOT_NOT_FOUND,
+      retryable: false,
     };
   /*
    * Still theirs, the server says, and the runtime has no such Bot to run: it can't build it from the
@@ -616,8 +613,27 @@ export async function failedRunReason(
     return {
       message:
         request === "run" ? BOT_CANNOT_RUN_MESSAGE_NOT_SENT : BOT_CANNOT_RUN,
+      retryable: false,
     };
   return said;
+}
+
+/** The API's code for a Bot the person can't use: not there, or not shared with them (getBot's 404). */
+export const BOT_NOT_FOUND = "BOT_NOT_FOUND";
+
+/**
+ * WHETHER A SEND WHOSE TURN NEVER BEGAN (no RUN_STARTED) OFFERS TRY AGAIN, whichever way it travelled:
+ * unless its failure says sending it again can't go until somebody changes something, by the server's
+ * `retryable: false` or by a code that means so (lib/channels/send-refused.ts). A failure with neither
+ * (the backend out of reach, the runtime refusing the run, a connected Bot nobody answers at) may pass
+ * if sent again, so it offers Try again. Decided by the code, never by the words, which change with
+ * the copy.
+ */
+export function sendsAgain(failure: {
+  readonly code?: string;
+  readonly retryable?: boolean;
+}): boolean {
+  return failure.retryable !== false && !refusedForGood(failure.code);
 }
 
 /** What a reported failure says, as `stoppedReason` reads it. */
@@ -704,6 +720,11 @@ export type RunFailure = Failure & {
    * AI connection's card knows the turn ended for the reason it is about.
    */
   readonly refusalKind?: string;
+  /**
+   * False where sending the same message again can't go until somebody changes something, as the
+   * server's problems say it (`retryable`): no Try again (channel-chat.tsx `sendsAgain`).
+   */
+  readonly retryable?: boolean;
 };
 
 /**

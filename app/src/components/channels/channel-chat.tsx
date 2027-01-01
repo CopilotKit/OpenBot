@@ -271,7 +271,7 @@ import {
   runErrorCode,
   runErrorDetails,
   runRefusalKind,
-  SENDS_AGAIN,
+  sendsAgain,
   stoppedReason,
   THREAD_BUSY,
   TURN_CUT_OFF,
@@ -6192,10 +6192,14 @@ export function ChannelChat({
               /*
                * A MESSAGE THAT NEVER REACHED THE SERVER is said as not sent, with Try again, and its
                * words are back in the box: Try again sends them from there, once (`sendBoxAgain`).
+               * So is any turn that never began (`unsentTurn`), whichever way its run went: the
+               * backend out of reach, the runtime refusing it, a connected Bot that couldn't be
+               * reached. Not one whose failure says sending again can't go until somebody changes
+               * something: decided by its code and `retryable`, never its words (`sendsAgain`).
                */
               {...(shownEnding !== null &&
               (shownEnding.message === NOT_SENT ||
-                (unsentTurn !== null && SENDS_AGAIN.has(shownEnding.message)))
+                (unsentTurn !== null && sendsAgain(shownEnding)))
                 ? { onSendUnsent: sendUnsentAgain }
                 : {})}
               carryOn={

@@ -2,12 +2,13 @@ import { afterAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { HttpAgent } from "@ag-ui/client";
 import {
   BOT_CANNOT_RUN_MESSAGE_NOT_SENT,
+  BOT_NOT_SHARED_MESSAGE_NOT_SENT,
   failedRunReason,
   laterRunFailure,
   RUN_NOT_STARTED,
   RUN_UNREACHED,
   refusedForPerson,
-  SENDS_AGAIN,
+  sendsAgain,
   STOPPED_UNNAMED,
   stoppedReason,
   TURN_CUT_OFF,
@@ -92,7 +93,6 @@ describe("a first run the runtime refused", () => {
       const said = stoppedReason(refused);
       expect([status, said]).toEqual([status, RUN_NOT_STARTED]);
       expect(said).toBe(stoppedReason(overIntelligence(body)));
-      expect(SENDS_AGAIN.has(said)).toBe(true);
       expect(said).not.toMatch(RAW_STATUS);
     }
   });
@@ -106,7 +106,6 @@ describe("a first run the runtime refused", () => {
       const refused = await refusedOverHttp(status, body, type);
       const said = stoppedReason(refused);
       expect([status, said]).toEqual([status, RUN_UNREACHED]);
-      expect(SENDS_AGAIN.has(said)).toBe(true);
       expect(said).not.toMatch(RAW_STATUS);
     }
   });
@@ -129,6 +128,8 @@ describe("a first run the runtime refused", () => {
       stillTheirs,
     );
     expect(reason.message).toBe(BOT_CANNOT_RUN_MESSAGE_NOT_SENT);
+    // Sent again, it meets the same refusal until its setup is finished: no Try again.
+    expect(sendsAgain(reason)).toBe(false);
     expect(
       (
         await failedRunReason(
@@ -149,6 +150,43 @@ describe("a first run the runtime refused", () => {
       const said = stoppedReason(new TypeError(words));
       expect([words, said]).toEqual([words, RUN_UNREACHED]);
     }
+  });
+});
+
+describe("a send whose turn never began offers Try again by its code, never its words", () => {
+  test("one that may pass if sent again: the backend out of reach or refusing, a Bot that couldn't be reached", async () => {
+    for (const failure of [
+      { message: RUN_UNREACHED },
+      { message: RUN_NOT_STARTED },
+      // The server's RUN_ERROR for a connected Bot nothing answered at: words, no code.
+      {
+        message:
+          "Couldn't reach Stock agent. Check that it's running and that its address on its Setup page is right, then try again.",
+      },
+      await failedRunReason(
+        await refusedOverHttp(503, PROBLEM_503),
+        "general-assistant",
+        async () => false,
+      ),
+    ])
+      expect([failure.message, sendsAgain(failure)]).toEqual([
+        failure.message,
+        true,
+      ]);
+  });
+
+  test("one that can't go until somebody changes something: the Bot not shared any more", async () => {
+    const gone = await failedRunReason(
+      await refusedOverHttp(404, '{"error":"Agent not found"}'),
+      "general-assistant",
+      async () => true,
+    );
+    expect(gone.message).toBe(BOT_NOT_SHARED_MESSAGE_NOT_SENT);
+    expect(sendsAgain(gone)).toBe(false);
+    // The same code said in other words is still the same refusal.
+    expect(sendsAgain({ message: "Other words.", code: gone.code })).toBe(
+      false,
+    );
   });
 });
 
