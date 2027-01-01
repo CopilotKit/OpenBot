@@ -6150,7 +6150,8 @@ var note = string2().max(500).optional().describe("What changed in this version,
 var artifactCreateParameters = object({
   kind: _enum(ARTIFACT_KIND_NAMES).describe("What it is. Prefer a typed kind: document for prose, slides for a deck, dashboard for figures and charts, sheet for rows and columns, diagram for a flow or a structure. Use page only for what the typed kinds can't hold or show."),
   title: string2().min(1).max(200).describe("What it is called."),
-  content: artifactContentParameter
+  content: artifactContentParameter,
+  drawing: string2().min(1).max(200).optional().describe("Only when the person asks you to make one of your drawings an artifact: that drawing's surfaceId, the id you drew it under. For an interface you wrote (generateSandboxedUi) or a component you showed (a card or chart), which have no surfaceId, the id of the tool call that drew it. OpenBot remembers which drawing it came from, so the person opens this artifact from the drawing. Leave it out otherwise.")
 });
 var artifactEditParameters = object({
   id: artifactId,
@@ -6307,7 +6308,7 @@ var ARTIFACT_TOOL_DESCRIPTIONS = {
   [ARTIFACT_PATCH_TOOL]: "Change values inside a deck, dashboard or sheet with JSON Patch, without sending the rest: retitle a slide, add a row, change a widget's chart type. Applies all or none; an operation that can't apply changes nothing and you are told which one. Answers with the new version and the link.",
   [ARTIFACT_RENAME_TOOL]: "Rename an artifact: change the name it is listed and shared under. Its content and versions stay as they are, and no new version is made, so it needs no version from you. Use it when the person asks for a new name, or when what the artifact is about has changed. Answers with the artifact under its new name and the name it had.",
   [ARTIFACT_READ_TOOL]: "Read an artifact's content and its current version, or an earlier version's content. Read before you change an artifact you did not just write, and again whenever you are told it has moved on.",
-  [ARTIFACT_LIST_TOOL]: "Find the artifacts the person can open, most recently changed first, by part of a title, by kind, or by the Bot whose conversations they were made in (that Bot's, their pins first). Each names the conversation and message it was made in, where known. Use it when they refer to something made earlier that is not in this conversation.",
+  [ARTIFACT_LIST_TOOL]: "Find the artifacts the person can open, most recently changed first, by part of a title, by kind, or by the Bot whose conversations they were made in (that Bot's, their pins first). Each names the conversation and message it was made in, and the drawing it was made from, where known. Use it when they refer to something made earlier that is not in this conversation.",
   [ARTIFACT_VERSIONS_TOOL]: "List an artifact's versions, newest first, with who made each one (the person, a Bot for them, or a connected Bot), what changed and when.",
   [ARTIFACT_RESTORE_TOOL]: "Bring back an earlier version of an artifact. It becomes a new version on top, and nothing is lost: restoring version 2 of an artifact at version 5 makes version 6, a copy of 2. Answers with the new version and the link.",
   [ARTIFACT_EXPORT_TOOL]: "Turn an artifact into a real file the person can download, such as a .pptx, .docx, .xlsx or .pdf, and put it in this conversation. Use it only when the person asks for a file; otherwise the artifact itself is the result. Answers with the file.",
@@ -7202,6 +7203,10 @@ var ROUTINES_SCREEN_TOOLS = {
   },
   run_check_in: { running: "Starting a look", done: "Started a look" },
   update_trigger: { running: "Changing a trigger", done: "Changed a trigger" },
+  run_trigger_sample: {
+    running: "Running a trigger's sample",
+    done: "Ran a trigger's sample"
+  },
   list_github_event_sources: {
     running: "Checking GitHub repositories",
     done: "Checked GitHub repositories"
@@ -7219,27 +7224,36 @@ function appToolName(server, tool) {
   if (broker) {
     const appWords = wordsOf2(broker);
     const toolWords = wordsOf2(tool);
-    const leads = appWords.every((word, index) => toolWords[index] === word);
-    const action = leads ? toolWords.slice(appWords.length) : toolWords;
-    return {
-      label: nameInWords(action.length > 0 ? humanise(action.join(" ")) : humanise(tool)),
-      detail: connectorName(server)
-    };
+    const brandWords = wordsOf2(connectorName(server));
+    let action = toolWords;
+    for (const lead of [appWords, brandWords])
+      if (action.length > lead.length && lead.every((word, index) => action[index] === word))
+        action = action.slice(lead.length);
+    return sayingItsApp(nameInWords(humanise(action.join(" "))), server);
   }
   const serverLead = wordsOf2(server);
   const toolLead = wordsOf2(tool);
   if (toolLead.length > serverLead.length && serverLead.every((word, index) => toolLead[index] === word))
-    return {
-      label: nameInWords(humanise(toolLead.slice(serverLead.length).join(" "))),
-      detail: connectorName(server)
-    };
+    return sayingItsApp(nameInWords(humanise(toolLead.slice(serverLead.length).join(" "))), server);
   const label = humanise(tool);
   const labelWords = label.toLowerCase().split(" ").map(singular);
   const wordsActedOn = labelWords.slice(1);
   const serverWords = wordsOf2(server).map(singular);
   const named = containsPhrase(wordsActedOn, serverWords);
   const said = nameInWords(label);
-  return named ? { label: said } : { label: said, detail: connectorName(server) };
+  return named ? { label: sayingItsApp(said, server).label } : { label: said, detail: connectorName(server) };
+}
+function sayingItsApp(label, server) {
+  const app = connectorName(server);
+  if (server === ROUTINES_APP)
+    return { label };
+  const forms = [wordsOf2(app), wordsOf2(brokeredApp(server) ?? server)].filter((words) => words.length > 0).map((words) => words.map(escaped).join("\\s+"));
+  const named = new RegExp(`(?<=\\s)(?:${forms.join("|")})(?=\\s|$)`, "gi");
+  const said = label.replace(named, () => app);
+  return named.test(label) ? { label: said } : { label, detail: app };
+}
+function escaped(word) {
+  return word.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 function connectorName(server) {
   return appName(server);
@@ -7600,6 +7614,8 @@ function routinesAsk(tool, target) {
       return name ? `have ${name} look now` : "have a check-in look now";
     case "update_trigger":
       return name ? `change a trigger on the goal ${name}` : "change a goal's trigger";
+    case "run_trigger_sample":
+      return name ? `start the goal ${name} with a sample event` : "start a goal with a sample event";
     case "disconnect_github_events":
       return name ? `stop ${name} sending events to your goals` : "stop a repository sending events to your goals";
     default:
@@ -7825,12 +7841,14 @@ function approvalParts(action, titleOf, whose) {
   const slash = action.toolRef.indexOf("/");
   const app = action.toolRef.slice(0, slash);
   if (slash > 0 && app === action.scope) {
-    const { label } = appToolName(app, action.toolRef.slice(slash + 1));
+    const { label, detail } = appToolName(app, action.toolRef.slice(slash + 1));
     const words = lowerFirst(label);
+    const place = namedApp(app, titleOf);
+    const said = detail === undefined && place !== app && label.includes(place);
     return {
       action: action.account ? `${words} from ${action.account}` : words,
-      place: namedApp(app, titleOf),
-      joiner: "on"
+      place,
+      joiner: said ? null : "on"
     };
   }
   const browser = browserAction(action.toolRef, action.target);

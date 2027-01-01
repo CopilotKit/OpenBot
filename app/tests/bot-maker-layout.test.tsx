@@ -2,6 +2,7 @@ import { afterAll, describe, expect } from "bun:test";
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import type { Browser, Page } from "playwright-core";
+import { expectSettled } from "../../tests/support/settled-read";
 import { browserBuild } from "./browser-bundle";
 import { styler } from "./page-style";
 import { test } from "./renderer-crash";
@@ -27,7 +28,6 @@ const engines = (process.env.OPENBOT_APP_ENGINES ?? "chromium")
   | "chromium"
   | "webkit"
 )[];
-
 const ORIGIN = "http://openbot.test";
 const THEMES = ["light", "dark"] as const;
 const WINDOWS = [
@@ -247,6 +247,23 @@ describe.skipIf(!asked)("New Bot in the new design", () => {
             if (shots) {
               mkdirSync(shots, { recursive: true });
               await page.screenshot({ path: join(shots, `${at}.png`) });
+            }
+            if (scene === "browse") {
+              // The template search is the shared search box (search-clear-guard.test.ts), drawn as
+              // the maker's own field: 44 tall, and its x empties it with the cursor left in it.
+              const search = page.getByRole("searchbox", {
+                name: "Search templates",
+              });
+              const box = await page
+                .locator(".mk-search")
+                .evaluate((one) => one.getBoundingClientRect().height);
+              expect(box).toBeGreaterThanOrEqual(44);
+              await search.fill("status");
+              await page.getByRole("button", { name: "Clear search" }).click();
+              await expectSettled(() => search.inputValue()).toBe("");
+              await expectSettled(() =>
+                search.evaluate((one) => one === document.activeElement),
+              ).toBe(true);
             }
             await page.close();
           }, 90_000);

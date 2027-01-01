@@ -20,7 +20,10 @@ import {
   HeaderCallButton,
   HeaderCallPanel,
 } from "@/components/channels/header-call";
-import { createCallSlot } from "@/components/channels/voice-call-slot";
+import {
+  createCallSlot,
+  useStartCallWhenAsked,
+} from "@/components/channels/voice-call-slot";
 import { ConversationOptions } from "@/components/main-chat/conversation-options";
 import { ShellProvider } from "@/components/redesign-shell/shell-state";
 import {
@@ -341,4 +344,51 @@ test("Call in the head starts a call, its controls stand in its place, and End e
     ).toBeNull(),
   );
   expect(view.getByRole("button", { name: "Call" })).toBeTruthy();
+});
+
+test("a subthread opened from its draft's Call starts calling once the chat publishes its call, and only once", async () => {
+  const slot = createCallSlot();
+  let connects = 0;
+  const session = new VoiceSession({
+    channelId: "sub-1",
+    connect: () => {
+      connects++;
+      return new Promise(() => {});
+    },
+    askAgent: async () => "",
+    context: () => "",
+  });
+  function Opened() {
+    useStartCallWhenAsked(slot, true);
+    return (
+      <>
+        <HeaderCallButton slot={slot} />
+        <HeaderCallPanel slot={slot} />
+      </>
+    );
+  }
+  const view = render(<Opened />);
+  // Nothing yet: the chat has not published its call.
+  await settleReactWork();
+  expect(connects).toBe(0);
+  const call = {
+    session,
+    supported: true,
+    open: () => void session.start(),
+    name: "Ledger",
+    seed: null,
+    finish: null,
+    taskRunning: false,
+  };
+  act(() => slot.publish(call));
+  await view.findByRole("region", { name: "Voice call with Ledger" });
+  await waitFor(() => expect(connects).toBe(1));
+  // Ended, and published again as the chat redraws: no second call.
+  await act(async () => {
+    fireEvent.click(view.getByRole("button", { name: "End voice call" }));
+  });
+  act(() => slot.publish({ ...call, taskRunning: true }));
+  await view.findByRole("button", { name: "Call" });
+  await settleReactWork();
+  expect(connects).toBe(1);
 });

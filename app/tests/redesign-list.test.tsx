@@ -394,6 +394,80 @@ describe.skipIf(!asked)("the new design's subthread list", () => {
       }
     }, 120_000);
 
+    /*
+     * Home's list from the server's own list of subthreads (getDeployment `subthreadList`): every
+     * Bot's, read with `subthreads`, and the filter's counts from its first page, the list not yet
+     * read to its end. Found 1 Jan 2027: Home drew its list from the conversation list, which holds no
+     * main chat's subthreads and no Bot's handed-out work, and counted only once every page was read.
+     */
+    for (const theme of ["light", "dark"] as const)
+      for (const width of [1440, 390] as const)
+        test(`Home lists every Bot's subthreads with each choice's count before the list is read to its end, in ${engine}, ${theme}, ${width}px`, async () => {
+          const page = await open(engine, "/?served=1", theme, width);
+          try {
+            if (width < 768) await openRails(page);
+            await expectSettled(async () =>
+              (await reads(page)).some(
+                (query) => query.subthreads === "true" && !query.botId,
+              ),
+            ).toBe(true);
+            // Both Bots' subthreads, the person's own by default.
+            await expectSettled(() =>
+              page.evaluate(() =>
+                [
+                  ...new Set(
+                    [
+                      ...document.querySelectorAll<HTMLElement>(
+                        "#topicList button[data-topic]",
+                      ),
+                    ].map((row) => row.dataset.ref?.split("_c")[0]),
+                  ),
+                ].sort(),
+              ),
+            ).toEqual(["bot_atlas", "bot_juno"]);
+            const filter = page.locator("#topicList [data-driver-filter]");
+            await filter.hover();
+            await filter.click();
+            await expectSettled(() =>
+              page.evaluate(() =>
+                [
+                  ...document.querySelectorAll<HTMLElement>(
+                    '[role="menuitemradio"]',
+                  ),
+                ].map((item) => [
+                  item.querySelector(".driver-label")?.textContent,
+                  item.querySelector(".driver-count")?.textContent ?? null,
+                ]),
+              ),
+            ).toEqual([
+              ["You're driving", "35"],
+              ["Bots are driving", "32"],
+              ["All subthreads", "67"],
+            ]);
+            // Said before its second page was read.
+            expect(
+              (await reads(page)).filter(
+                (query) => query.subthreads === "true" && query.cursor,
+              ),
+            ).toEqual([]);
+            await still(page);
+            if (shots && engine === "chromium") {
+              mkdirSync(shots, { recursive: true });
+              await page.screenshot({
+                path: join(shots, `home-served-filter-${theme}-${width}.png`),
+              });
+            }
+            await page.keyboard.press("Escape");
+            await still(page);
+            if (shots && engine === "chromium")
+              await page.screenshot({
+                path: join(shots, `home-served-${theme}-${width}.png`),
+              });
+          } finally {
+            await page.close();
+          }
+        }, 120_000);
+
     test(`Subthreads draws only the rows in sight and reads on as its end nears, in ${engine}`, async () => {
       const page = await open(engine, ATLAS);
       try {
@@ -869,5 +943,111 @@ describe.skipIf(!asked)("the new design's subthread list", () => {
         await page.close();
       }
     }, 120_000);
+
+    test(`a row's Delete asks, deletes the subthread once and takes its row out, desktop and phone, light and dark, in ${engine}`, async () => {
+      /*
+       * The design's row menu ends Archive, Delete (P:8534); Delete asks "Delete subthread?", and once
+       * it's gone the list says "Subthread deleted." (its `remove`). A phone holds the row for the
+       * same options.
+       */
+      const shoot = async (page: Page, name: string) => {
+        if (!shots || engine !== "chromium") return;
+        mkdirSync(shots, { recursive: true });
+        await page.screenshot({ path: join(shots, name) });
+      };
+      for (const theme of ["light", "dark"] as const)
+        for (const width of [1440, 390] as const) {
+          const phone = width < 768;
+          const page = phone
+            ? await open(
+                engine,
+                "/?frame=phone",
+                theme,
+                width,
+                "#open-phone-rows",
+              )
+            : await open(engine, ATLAS, theme, width);
+          try {
+            const root = phone ? "#phoneTopics" : "#topicList";
+            let id: string | undefined;
+            if (phone) {
+              await page.locator("#open-phone-rows").click();
+              const panel = page.locator("#side-panel");
+              await panel
+                .locator("#phoneTopics button[data-topic]")
+                .first()
+                .waitFor();
+              await style(page);
+              await still(page);
+              await panel.locator("[data-choose-scope]").click();
+              const atlas = page.locator('[data-bot-choice="bot_atlas"]');
+              await atlas.waitFor();
+              await style(page);
+              await still(page);
+              await atlas.click();
+              id = PINS[0];
+              const row = panel.locator(
+                `#phoneTopics button[data-topic][data-ref="${id}"]`,
+              );
+              await row.waitFor();
+              await row.focus();
+              await page.keyboard.press("Shift+F10");
+              const sheet = page.locator(".phone-row-preview");
+              await sheet.waitFor();
+              await style(page);
+              await still(page);
+              await shoot(page, `rowdelete-options-${theme}-${width}.png`);
+              await sheet.locator('[data-action="remove"]').click();
+            } else {
+              [id] = await rowsOf(page, "recent");
+              const row = page.locator(`#topicList [data-chat-key="${id}"]`);
+              await row.hover();
+              await row.locator("[data-row-menu]").click();
+              const menu = page.locator(".row-menu");
+              await menu.waitFor();
+              await style(page);
+              await still(page);
+              // Delete is last, after Archive, as the design's menu has it.
+              await expectSettled(() =>
+                menu
+                  .locator("[data-action]")
+                  .evaluateAll((items) =>
+                    items.map((item) => item.getAttribute("data-action")),
+                  )
+                  .then((actions) => actions.slice(-2)),
+              ).toEqual(["archive", "remove"]);
+              await shoot(page, `rowdelete-options-${theme}-${width}.png`);
+              await menu.locator('[data-action="remove"]').click();
+            }
+            const ask = page.getByRole("dialog", { name: "Delete subthread?" });
+            await ask.waitFor();
+            await style(page);
+            await still(page);
+            await shoot(page, `rowdelete-ask-${theme}-${width}.png`);
+            await ask
+              .getByRole("button", { name: "Delete", exact: true })
+              .click();
+
+            const path = `/api/v2/organizations/org_acme/conversations/${id}`;
+            const deletes = () =>
+              writes(page).then((all) =>
+                all.filter((write) => write.method === "DELETE"),
+              );
+            await expectSettled(deletes).toHaveLength(1);
+            const [gone] = await deletes();
+            expect(gone?.path).toBe(path);
+            expect((gone as { key?: string } | undefined)?.key).toBeTruthy();
+            await expectSettled(() =>
+              page.locator(`${root} [data-chat-key="${id}"]`).count(),
+            ).toBe(0);
+            await expectSettled(() => said(page)).toBe("Subthread deleted.");
+            await ask.waitFor({ state: "detached" });
+            await still(page);
+            await shoot(page, `rowdelete-after-${theme}-${width}.png`);
+          } finally {
+            await page.close();
+          }
+        }
+    }, 240_000);
   }
 });

@@ -27,7 +27,8 @@ const HELPER = "app/tests/page-style.ts";
 const GATHERS_PAGE_CLASSES = /querySelectorAll\(\s*["'`]\[class\]["'`]\s*\)/;
 /** The app's own stylesheet compiled here, with Tailwind. */
 const COMPILES_THE_APP = (source: string) =>
-  /from\s+["']tailwindcss["']/.test(source) && /["'`]styles\.css["'`]/.test(source);
+  /from\s+["']tailwindcss["']/.test(source) &&
+  /["'`]styles\.css["'`]/.test(source);
 /** Styles through the helper. */
 const STYLES_THROUGH_THE_HELPER = /from\s+["']\.\/page-style["']/;
 /** A box read as it is this moment, styled or not. */
@@ -49,7 +50,9 @@ function faults(source: string): string[] {
   if (COMPILES_THE_APP(text))
     found.push("compiles the app's stylesheet: stylesheet() from ./page-style");
   if (STYLES_THROUGH_THE_HELPER.test(text) && READS_A_BOX_AT_ONCE.test(text))
-    found.push("reads boundingBox() at once: drawnBox(locator) from ./page-style");
+    found.push(
+      "reads boundingBox() at once: drawnBox(locator) from ./page-style",
+    );
   return found;
 }
 
@@ -57,7 +60,10 @@ function faulty(): string[] {
   const found: string[] = [];
   for (const root of ROOTS) {
     const dir = join(REPO, root);
-    for (const name of readdirSync(dir, { recursive: true, encoding: "utf8" })) {
+    for (const name of readdirSync(dir, {
+      recursive: true,
+      encoding: "utf8",
+    })) {
       if (!/\.tsx?$/.test(name) || name.includes("node_modules")) continue;
       const path = join(dir, name);
       const file = relative(REPO, path);

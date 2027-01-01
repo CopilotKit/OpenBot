@@ -48,7 +48,13 @@ afterAll(async () => {
   GlobalRegistrator.unregister();
 });
 
-const place = (name: string) => ({ name, chat: null, bot: null });
+// Bot settings, and a page of it (`view`).
+const place = (screen: string | null) => ({
+  name: "bot-settings" as const,
+  view: screen ? { screen } : null,
+  chat: null,
+  bot: null,
+});
 
 function Settings() {
   const panel = useSidePanel();
@@ -77,7 +83,7 @@ function Opener() {
   return (
     <button
       onClick={() =>
-        panel.open(place("settings"), "Bot settings", <Settings />, {
+        panel.open(place(null), "Bot settings", <Settings />, {
           actions: (
             <button aria-pressed="false" type="button">
               Pin

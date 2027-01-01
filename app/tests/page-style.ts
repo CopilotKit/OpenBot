@@ -36,8 +36,9 @@ export async function addStyle(page: Page, css: string): Promise<void> {
  * So the sheet here is the one the app ships: Tailwind's own scanner reads the app's sources, as
  * the Vite build does (https://tailwindcss.com/docs/detecting-classes-in-source-files), and every
  * class the app can draw is styled before it is drawn. The classes on the page are added too, so a
- * class a fixture builds at run time is styled as before. One sheet, in one `<style>` element, put
- * on each document once and replaced only when it changes.
+ * class a fixture builds at run time is styled as before. It goes through the production build's
+ * optimiser too (`productionStylesheet`), which changes what some rules draw. One sheet, in one
+ * `<style>` element, put on each document once and replaced only when it changes.
  *
  * `style(page)` is what a test calls after it draws or changes the page: it styles it, waits for
  * the styles to be laid out, and styles again if laying out drew classes the sheet didn't cover.
@@ -143,11 +144,49 @@ function appSheet(): Promise<{ compiler: Compiler; covered: Set<string> }> {
   return app;
 }
 
-/** The app's stylesheet, with these classes styled too. */
+/** The app's stylesheet as Tailwind builds it, with these classes styled too, before the optimiser. */
 export async function stylesheet(classes: string[] = []): Promise<string> {
   const { compiler, covered } = await appSheet();
   for (const name of classes) covered.add(name);
   return compiler.build(classes);
+}
+
+type Optimise = (css: string, options: { minify: boolean }) => { code: string };
+let optimiser: Promise<Optimise> | undefined;
+
+/** The optimiser the app's production build runs (@tailwindcss/vite's, from @tailwindcss/node). */
+export function productionOptimise(): Promise<Optimise> {
+  optimiser ??= (async () => {
+    const vite = dirname(
+      Bun.resolveSync("@tailwindcss/vite/package.json", APP),
+    );
+    const { optimize } = (await import(
+      Bun.resolveSync("@tailwindcss/node", vite)
+    )) as { optimize: Optimise };
+    return optimize;
+  })();
+  return optimiser;
+}
+
+const optimised = new Map<number | bigint, string>();
+
+/**
+ * The app's stylesheet as its production build writes it: Tailwind's build, then the build's
+ * optimiser (lightningcss). The optimiser changes what a page draws: where a rule sets `transform`
+ * beside `translate`, `rotate` or `scale` it folds them and drops the separate ones, which put the
+ * search menu half off the screen on staging while every test built without it passed
+ * (css-transform-fold.test.ts). So a page is styled with this, as a person's browser is.
+ */
+export async function productionStylesheet(
+  classes: string[] = [],
+): Promise<string> {
+  const built = await stylesheet(classes);
+  const key = Bun.hash(built);
+  const known = optimised.get(key);
+  if (known !== undefined) return known;
+  const code = (await productionOptimise())(built, { minify: true }).code;
+  optimised.set(key, code);
+  return code;
 }
 
 /** How each page was last styled, for `box` and `measure` to style it the same way. */
@@ -226,7 +265,10 @@ export async function style(
   // A page that draws something new once it is styled (a row that measures itself) is styled
   // again, until it draws no class the sheet hasn't seen. Three rounds is more than any screen takes.
   for (let round = 0; round < 3; round += 1) {
-    const sheet = await stylesheet([...drawn, ...(options.classes ?? [])]);
+    const sheet = await productionStylesheet([
+      ...drawn,
+      ...(options.classes ?? []),
+    ]);
     await put(
       page,
       [options.before, sheet, options.after].filter(Boolean).join("\n"),

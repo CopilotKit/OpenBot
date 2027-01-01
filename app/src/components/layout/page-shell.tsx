@@ -119,6 +119,7 @@ export function PageShell({
         action={close ? <ClosePage close={close} action={action} /> : action}
         backButton={backButton}
         className={className}
+        closes={!!close}
         description={description}
         learnMore={learnMore}
         media={media}

@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect } from "bun:test";
-import { existsSync, mkdirSync } from "node:fs";
-import { join } from "node:path";
+import { existsSync, mkdirSync, readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import type { Browser, BrowserType, Page } from "playwright-core";
 import { expectSettled } from "../../tests/support/settled-read";
 import { browserBuild } from "./browser-bundle";
@@ -15,15 +15,24 @@ import { test } from "./renderer-crash";
  * the 58px lookup, the rows at their heights, the filters under the lookup, and on a phone the whole
  * screen.
  *
- * Drawn in a real browser (search-menu-layout.fixture.tsx).
+ * Drawn in a real browser (search-menu-layout.fixture.tsx), mounted as the app mounts it and opened
+ * as a person opens it: ⌘K or Ctrl+K, then the Search button at the end of the page's head. The
+ * stylesheet is the production build's: Tailwind's build of styles.css run through the optimiser the
+ * app's build runs. Built without that step this passed while staging drew the desk half its size up
+ * and left, its search box above the top of the screen (css-transform-fold.test.ts).
  *
  *   OPENBOT_APP_BROWSER=1 bun test app/tests/search-menu-layout.test.tsx
  *
+ * Then Back from a result it opened brings the search back as it was left, and opened from a Bot's
+ * conversation it starts narrowed to that Bot.
+ *
  * Chromium by default. OPENBOT_APP_ENGINES=webkit for WebKit. With OPENBOT_APP_SHOTS=<dir> each
- * scene is saved as <scene>-<engine>-<theme>-<width>.png.
+ * scene is saved as <scene>-<engine>-<theme>-<width>.png. OPENBOT_APP_CSS=<file> draws it with a
+ * stylesheet the app's build wrote instead (app/dist/assets/main-*.css), the one a server serves.
  */
 const asked = process.env.OPENBOT_APP_BROWSER === "1";
 const shots = process.env.OPENBOT_APP_SHOTS;
+const builtCss = process.env.OPENBOT_APP_CSS;
 const engines = (process.env.OPENBOT_APP_ENGINES ?? "chromium")
   .split(",")
   .map((engine) => engine.trim())
@@ -47,6 +56,8 @@ const PHONE_ROW = 48;
 
 const APP = join(import.meta.dir, "..");
 const ORIGIN = "http://openbot.test";
+/** The moment the page is drawn at, on its own clock (browser-clock-pinned.test.ts says why). */
+const DRAWN_AT = "2026-12-10T12:00:00Z";
 const WIDE = { width: 1440, height: 900 };
 const PHONE = { width: 390, height: 844 };
 const THEMES = ["light", "dark"] as const;
@@ -98,6 +109,7 @@ async function open(
   engine: string,
   theme: Theme,
   window: Window,
+  path = "/",
 ): Promise<Page> {
   const browser = browsers.get(engine);
   if (!browser) throw new Error(`no ${engine}`);
@@ -108,6 +120,9 @@ async function open(
     hasTouch: window === PHONE,
     isMobile: window === PHONE && engine === "chromium",
   });
+  // The fixture's results are dated off the page's clock, so the page's Date says one stated moment
+  // (a weekday's midday), never the real one; its timers run as usual.
+  await page.clock.setFixedTime(DRAWN_AT);
   page.on("pageerror", (error) => console.error(error));
   const inter = join(packageDir("@fontsource-variable/inter"), "files");
   await page.route(`${ORIGIN}/**`, async (route) => {
@@ -117,17 +132,35 @@ async function open(
     const font = join(inter, at.split("/").pop() ?? "");
     if (at.startsWith("/files/") && existsSync(font))
       return route.fulfill({ path: font });
+    // A built stylesheet's fonts and pictures, beside it in the build.
+    const asset = builtCss
+      ? join(dirname(builtCss), at.split("/").pop() ?? "")
+      : "";
+    if (at.startsWith("/assets/") && asset && existsSync(asset))
+      return route.fulfill({ path: asset });
     return route.fulfill({
       contentType: "text/html",
       body: `<!doctype html><html lang="en" class="${theme}" style="color-scheme: ${theme}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"></head><body><div id="root"></div><script type="module" src="/screens.js"></script></body></html>`,
     });
   });
-  await page.goto(`${ORIGIN}/`);
-  await page.locator("[data-search-menu] [role=option]").first().waitFor();
-  await style(page);
+  await page.goto(`${ORIGIN}${path}`);
+  await page.locator("[data-head-search]").waitFor();
+  // The production build's stylesheet (page-style.ts), or one a build already wrote.
+  if (builtCss)
+    await page.addStyleTag({ content: readFileSync(builtCss, "utf8") });
+  else await style(page);
   await page.evaluate(() => document.fonts.ready);
   await still(page);
   return page;
+}
+
+/** Open the search as a person does: ⌘K or Ctrl+K, or the head's Search button. */
+async function openSearch(page: Page, by: "keys" | "button") {
+  if (by === "keys") await page.keyboard.press("ControlOrMeta+k");
+  else await page.locator("[data-head-search]").click();
+  await page.locator("[data-search-menu] [role=option]").first().waitFor();
+  await page.evaluate(() => document.fonts.ready);
+  await still(page);
 }
 
 const box = async (page: Page, selector: string) => {
@@ -143,6 +176,36 @@ const heights = (page: Page, selector: string) =>
       all.map((one) => Math.round(one.getBoundingClientRect().height)),
     );
 
+/**
+ * The desk where the design puts it, and its search box on the screen: on a desktop 564 wide, centred
+ * and 14% down; on a phone the whole screen. Its lookup is returned.
+ */
+async function holdsTheFrame(page: Page, phone: boolean) {
+  const desk = await box(page, "[data-search-menu]");
+  if (phone) {
+    expect(desk).toEqual({ x: 0, y: 0, width: 390, height: 844 });
+  } else {
+    expect(Math.round(desk.x)).toBe(DESK.x);
+    expect(Math.round(desk.y)).toBe(DESK.y);
+    expect(Math.round(desk.width)).toBe(DESK.width);
+    expect(Math.round(desk.x + desk.width / 2)).toBe(WIDE.width / 2);
+    expect(desk.height).toBeLessThanOrEqual(DESK.maxHeight);
+  }
+  const lookup = await box(page, ".search-menu-lookup");
+  expect(Math.round(lookup.height)).toBe(LOOKUP);
+  // The box a person types in, whole and on the screen, at the desk's top.
+  const field = await box(page, "[data-search-menu] [role=combobox]");
+  const view = page.viewportSize() ?? WIDE;
+  expect(field.y).toBeGreaterThanOrEqual(0);
+  expect(field.x).toBeGreaterThanOrEqual(0);
+  expect(field.y + field.height).toBeLessThanOrEqual(view.height);
+  expect(field.x + field.width).toBeLessThanOrEqual(view.width);
+  // The lookup is the desk's first row, inside its 1px edge.
+  expect(lookup.y - desk.y).toBeGreaterThanOrEqual(0);
+  expect(lookup.y - desk.y).toBeLessThanOrEqual(1);
+  return lookup;
+}
+
 describe.skipIf(!asked)("the new design's search menu", () => {
   for (const engine of engines)
     for (const theme of THEMES)
@@ -151,7 +214,8 @@ describe.skipIf(!asked)("the new design's search menu", () => {
           const page = await open(engine, theme, size);
           const phone = size === PHONE;
           try {
-            // Scene search: the four recent conversations, then the actions.
+            // Scene search, from ⌘K or Ctrl+K: the four recent conversations, then the actions.
+            await openSearch(page, "keys");
             await expectSettled(() =>
               page.locator("[data-search-menu] [role=option]").count(),
             ).toBeGreaterThan(8);
@@ -164,17 +228,7 @@ describe.skipIf(!asked)("the new design's search menu", () => {
                 ),
               });
             }
-            const desk = await box(page, "[data-search-menu]");
-            if (phone) {
-              expect(desk).toEqual({ x: 0, y: 0, width: 390, height: 844 });
-            } else {
-              expect(Math.round(desk.x)).toBe(DESK.x);
-              expect(Math.round(desk.y)).toBe(DESK.y);
-              expect(Math.round(desk.width)).toBe(DESK.width);
-              expect(desk.height).toBeLessThanOrEqual(DESK.maxHeight);
-            }
-            const lookup = await box(page, ".search-menu-lookup");
-            expect(Math.round(lookup.height)).toBe(LOOKUP);
+            const lookup = await holdsTheFrame(page, phone);
             const rows = await heights(page, ".search-menu-row");
             const least = phone ? PHONE_ROW : ROW;
             for (const height of rows)
@@ -203,13 +257,9 @@ describe.skipIf(!asked)("the new design's search menu", () => {
             expect(Math.round(facets.y)).toBe(
               Math.round(lookup.y + lookup.height),
             );
+            // The desk stays put, its search box still on the screen above the filters.
+            await holdsTheFrame(page, phone);
             const opened = await box(page, "[data-search-menu]");
-            if (phone)
-              expect(opened).toEqual({ x: 0, y: 0, width: 390, height: 844 });
-            else {
-              expect(Math.round(opened.y)).toBe(DESK.y);
-              expect(opened.height).toBeLessThanOrEqual(DESK.maxHeight);
-            }
             // Every choice inside the desk, none cut off at its edge.
             const cut = await page
               .locator(".search-menu-facets :is(button, select, label)")
@@ -224,8 +274,113 @@ describe.skipIf(!asked)("the new design's search menu", () => {
                 opened.x + opened.width,
               );
             expect(cut).toEqual([]);
+
+            // Closed (Esc closes the filters, then the menu), and opened again from the head's Search.
+            await page.keyboard.press("Escape");
+            await page.keyboard.press("Escape");
+            await expectSettled(() =>
+              page.locator("[data-search-menu]").count(),
+            ).toBe(0);
+            await openSearch(page, "button");
+            await holdsTheFrame(page, phone);
           } finally {
             await page.close();
           }
         }, 60_000);
+});
+
+const highlighted = (page: Page) =>
+  page
+    .locator("[data-search-menu] [role=option][aria-selected=true]")
+    .textContent();
+const optionTexts = (page: Page) =>
+  page.locator("[data-search-menu] [role=option]").allTextContents();
+
+/*
+ * Back to the page a result was opened from brings its search back as it was left: the words, the
+ * filters and the highlighted row. Opened from a Bot's conversation, the search starts narrowed to
+ * that Bot, with its chip one press from every Bot. In the browser's own history, as a person's Back.
+ */
+describe.skipIf(!asked)("the search through Back", () => {
+  for (const engine of engines)
+    for (const size of [WIDE, PHONE])
+      test(`in ${engine}, ${size.width}px`, async () => {
+        const page = await open(engine, "light", size);
+        try {
+          await openSearch(page, "keys");
+          await page.keyboard.type("accounts");
+          await expectSettled(() => optionTexts(page)).toEqual(
+            expect.arrayContaining([
+              expect.stringContaining("At-risk accounts"),
+              expect.stringContaining("West Coast accounts"),
+            ]),
+          );
+          // The highlight moved off the first row, to West Coast accounts.
+          const west = (await optionTexts(page)).findIndex((one) =>
+            one.includes("West Coast accounts"),
+          );
+          for (let step = 0; step < west; step++)
+            await page.keyboard.press("ArrowDown");
+          await expectSettled(() => highlighted(page)).toContain(
+            "West Coast accounts",
+          );
+          await page.keyboard.press("Enter");
+          await page.waitForURL(`${ORIGIN}/channel/c5`);
+          await expectSettled(() =>
+            page.locator("[data-search-menu]").count(),
+          ).toBe(0);
+
+          // Back: Home, with the search as it was left.
+          await page.goBack();
+          await page.waitForURL(`${ORIGIN}/`);
+          await expectSettled(() =>
+            page.locator("[data-search-menu] [role=combobox]").inputValue(),
+          ).toBe("accounts");
+          await expectSettled(() => highlighted(page)).toContain(
+            "West Coast accounts",
+          );
+          await still(page);
+          await holdsTheFrame(page, size === PHONE);
+          if (shots)
+            await page.screenshot({
+              path: join(shots, `searchBack-${engine}-${size.width}.png`),
+            });
+        } finally {
+          await page.close();
+        }
+      }, 60_000);
+});
+
+describe.skipIf(!asked)("the search from a Bot's conversation", () => {
+  for (const engine of engines)
+    for (const size of [WIDE, PHONE])
+      test(`in ${engine}, ${size.width}px`, async () => {
+        // A Sales conversation: Sales's conversations, under its chip.
+        const page = await open(engine, "light", size, "/channel/c3");
+        try {
+          await openSearch(page, "button");
+          const chip = page.getByRole("button", {
+            name: "Remove filter, Sales",
+          });
+          await chip.waitFor();
+          await expectSettled(() => optionTexts(page)).toEqual([
+            expect.stringContaining("Quarterly pipeline review"),
+            expect.stringContaining("West Coast accounts"),
+          ]);
+          await still(page);
+          await holdsTheFrame(page, size === PHONE);
+          if (shots)
+            await page.screenshot({
+              path: join(shots, `searchFromBot-${engine}-${size.width}.png`),
+            });
+          // One press broadens it to every Bot.
+          await chip.click();
+          await expectSettled(() => chip.count()).toBe(0);
+          await expectSettled(() => optionTexts(page)).toContainEqual(
+            expect.stringContaining("Integration test results"),
+          );
+        } finally {
+          await page.close();
+        }
+      }, 60_000);
 });

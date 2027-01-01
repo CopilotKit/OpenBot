@@ -73,6 +73,12 @@ afterAll(async () => {
 
 type Theme = "light" | "dark";
 
+/**
+ * The moment the page's clock is pinned to, in the page's UTC: midday, so every time the fixture
+ * makes is today's.
+ */
+const MIDDAY = new Date("2026-12-16T12:00:00Z");
+
 async function open(
   theme: Theme,
   viewport: { width: number; height: number },
@@ -83,8 +89,12 @@ async function open(
     viewport,
     colorScheme: theme,
     reducedMotion: "reduce",
+    timezoneId: "UTC",
   });
   page.on("pageerror", (error) => console.error(error));
+  // The fixture makes its times off the page's clock, so the page draws them at a stated moment
+  // (browser-clock-pinned.test.ts), not whatever hour the test happens to run.
+  await page.clock.setFixedTime(MIDDAY);
   await page.route(`${ORIGIN}/**`, (route) => {
     const url = new URL(route.request().url());
     if (url.pathname === "/app.js")

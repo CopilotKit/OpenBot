@@ -13,6 +13,7 @@ import {
   useParams,
 } from "@tanstack/react-router";
 import { createRoot } from "react-dom/client";
+import { BotLookProvider } from "@/components/agents/bot-look";
 import { ChannelChat } from "@/components/channels/channel-chat";
 import { MainChatHeading } from "@/components/main-chat/main-chat-heading";
 import { RedesignFrame } from "@/components/redesign-shell/frame";
@@ -121,7 +122,10 @@ if (root)
     <QueryClientProvider client={queryClient}>
       <CopilotKitProvider credentials="include" runtimeUrl="/api/copilotkit">
         <TooltipProvider>
-          <RouterProvider router={router as never} />
+          {/* Bots as orbs, as the app's default skin draws them (`_authed.tsx`). */}
+          <BotLookProvider value="orb">
+            <RouterProvider router={router as never} />
+          </BotLookProvider>
         </TooltipProvider>
       </CopilotKitProvider>
     </QueryClientProvider>,

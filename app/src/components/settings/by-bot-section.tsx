@@ -9,49 +9,60 @@ import {
 } from "@/components/settings/settings-link-row";
 import { Separator } from "@/components/ui/separator";
 import { type AgentProfile, agentListQueryOptions } from "@/lib/agents/queries";
+import { useListedBots } from "@/lib/chief-of-staff/coordinator";
 
 /**
- * BY BOT, in the new design's Memory and Skills: each of the person's Bots that holds some of its
- * own, with its orb, its name and how many, opening that Bot's own page for them. A Bot with none
- * is left out; with no Bot holding any, so is the section.
+ * BY BOT, in the new design's Memory and Skills: every one of the person's Bots, with its orb, its
+ * name and how many of its own it holds ("0 facts" too, as the design lists them), opening that Bot's
+ * own page for them. A count still being read is left blank rather than drawn as none. With no Bots,
+ * no section. Which Bots is the one rule every Bot list of the new design reads (`useListedBots`), so
+ * the Chief of Staff, whose work is in the Inbox, isn't one of them.
  */
 export function ByBotSection({
   count,
   link,
   noun,
 }: {
-  /** How many of its own the Bot holds. */
-  count: (bot: AgentProfile) => number;
+  /** How many of its own the Bot holds; undefined while the read behind it is on its way. */
+  count: (bot: AgentProfile) => number | undefined;
   link: (bot: AgentProfile) => LinkOptions;
   /** "fact": the rows say "3 facts". Without one, the bare count. */
   noun?: string;
 }) {
-  const bots = useQuery(agentListQueryOptions()).data ?? [];
-  const holding = bots
-    .map((bot) => ({ bot, held: count(bot) }))
-    .filter(({ held }) => held > 0);
-  if (holding.length === 0) return null;
+  // The Bots every list of the new design shows: not the Chief of Staff, whose work is in the Inbox.
+  const bots = useListedBots(useQuery(agentListQueryOptions()).data) ?? [];
+  if (bots.length === 0) return null;
   return (
-    <PageSection title="By Bot">
+    <PageSection id="by-bot" title="By Bot">
       <PageRows>
-        {holding.map(({ bot, held }, index) => (
-          <Fragment key={bot.id}>
-            {index > 0 ? <Separator /> : null}
-            <SettingsLinkRow
-              link={link(bot)}
-              media={
-                <BotOrb
-                  finish={bot.finish}
-                  name={bot.name}
-                  seed={bot.avatarSeed}
-                  size={24}
-                />
-              }
-              title={bot.name}
-              value={noun ? counted(held, noun) : held}
-            />
-          </Fragment>
-        ))}
+        {bots.map((bot, index) => {
+          const held = count(bot);
+          return (
+            <Fragment key={bot.id}>
+              {index > 0 ? <Separator /> : null}
+              <SettingsLinkRow
+                link={link(bot)}
+                media={
+                  <BotOrb
+                    finish={bot.finish}
+                    name={bot.name}
+                    seed={bot.avatarSeed}
+                    size={22}
+                  />
+                }
+                row={`by-bot-${bot.id}`}
+                title={bot.name}
+                value={
+                  held === undefined
+                    ? undefined
+                    : noun
+                      ? counted(held, noun)
+                      : held
+                }
+              />
+            </Fragment>
+          );
+        })}
       </PageRows>
     </PageSection>
   );

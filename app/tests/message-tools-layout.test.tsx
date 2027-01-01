@@ -18,7 +18,8 @@ import { test } from "./renderer-crash";
  * - The person's own message is the design's sent bubble, in the Bot's saved finish.
  * - Every reply's tools, the newest's too, are hidden until wanted: they come out under the pointer
  *   on a laptop and after a tap on a touch screen, without moving a word: Copy reply, Quote reply,
- *   More reply options, 26px on a laptop and 44px at a phone's width, the glyph 15px. A tap on the
+ *   More reply options, on the bubble's line: beside it on a laptop, 27 by 29 with a 15px glyph;
+ *   over its top edge at a phone's width, 44px, the glyph 17px to a finger. A tap on the
  *   person's own message shows its Copy and hides the reply's.
  * - Quote reply puts the reply's first line in the box as a quote.
  * - Read further up while a reply lands, and the jump over the message box is named "New update";
@@ -43,8 +44,9 @@ const APP = join(import.meta.dir, "..");
 const ORIGIN = "http://openbot.test";
 const THEMES = ["light", "dark"] as const;
 const WINDOWS = [
-  { width: 390, height: 844, tool: 44 },
-  { width: 1440, height: 900, tool: 26 },
+  { width: 390, height: 844, tool: [44, 44] },
+  // Beside the bubble: 27 wide, the line's 29 tall (the design's `.replyContext`).
+  { width: 1440, height: 900, tool: [27, 29] },
 ];
 
 async function bundle(): Promise<string> {
@@ -298,11 +300,39 @@ describe.skipIf(!asked)("the new design's message tools", () => {
               "Quote reply",
               "More reply options",
             ]);
+            // A finger's screen: the design's larger glyph on its 44px tools.
+            const finger = await page.evaluate(
+              () => matchMedia("(pointer: coarse), (hover: none)").matches,
+            );
             for (const tool of drawn) {
-              expect(tool.size).toEqual([window.tool, window.tool]);
-              expect(tool.glyph).toBe(15);
+              expect(tool.size).toEqual(window.tool);
+              expect(tool.glyph).toBe(finger ? 17 : 15);
               expect(tool.inside).toBe(true);
             }
+            /*
+             * On the bubble's line, as the design's conversation has them: beside the bubble with a
+             * mouse, over its top edge in a narrow column or to a finger. Never under the words.
+             */
+            const line = await firstReply.evaluate((reply) => {
+              const bubble = reply
+                .querySelector("[data-reply-bubble]")
+                ?.getBoundingClientRect();
+              const row = reply
+                .querySelector("[data-reply-actions]")
+                ?.getBoundingClientRect();
+              return bubble && row
+                ? {
+                    beside: row.left >= bubble.right - 0.5,
+                    level: row.top >= bubble.top && row.top < bubble.bottom,
+                    over: row.bottom <= bubble.top + 3,
+                  }
+                : null;
+            });
+            expect(line).toEqual(
+              touch
+                ? { beside: false, level: false, over: true }
+                : { beside: true, level: true, over: false },
+            );
             await shoot(page, `message-tools-hover-${at}`);
 
             // Quote reply: the reply's first line in the box, as a quote.

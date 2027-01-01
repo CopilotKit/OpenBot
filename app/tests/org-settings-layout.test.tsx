@@ -131,11 +131,10 @@ async function open(
   });
   await page.goto(`${ORIGIN}${path}`);
   try {
-    await page
-      .locator(".redesign-page [data-slot=page-title]")
-      .waitFor({ timeout: 10_000 });
-    await page.locator(ready).first().waitFor({ timeout: 10_000 });
+    await page.locator(".redesign-page [data-slot=page-title]").waitFor();
+    await page.locator(ready).first().waitFor();
   } catch (error) {
+    // clock: a look for the error overlay's button, which is there only when the page threw.
     await page
       .getByRole("button", { name: "Show Error" })
       .click({ timeout: 1000 })

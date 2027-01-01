@@ -28,11 +28,13 @@ export type ListConversationsParams = {
    * @maxLength 200
    */
   subthreadsOf?: string;
+  /** true for the new design's list of subthreads, one Bot's with botId or every Bot's without it: every conversation listed otherwise, with each subthread of the caller's main chats (the ones they started and the work their Bots handed out, driver bot until taken over) and each other piece of work a Bot handed out to them, less the main chats themselves and the conversations whose only Bot is the caller's built-in checks across Bots (getChiefOfStaff), unless they are shared. Goes with botId, archived, driver, unread, needsInput, pinned and shared; a server that has it refuses it with q or subthreadsOf. The first page of it carries driverCounts. Absent or false, the list is as before. A client sends it only where getDeployment says subthreadList. */
+  subthreads?: boolean;
   /** false for only the conversations the caller hasn't archived, as a sidebar lists them; true for only the ones they archived, to find one again. Absent, both, as a server older than it lists them. A client sends it only where getDeployment says personalOrder. */
   archived?: boolean;
-  /** Only the conversations a person drives (person) or a Bot drives (bot), as each one's driver says. Absent, both. A client sends it only where getDeployment says personalOrder. */
+  /** Only the conversations a person drives (person) or a Bot drives (bot), as each one's driver says. Absent, both. With subthreads true, a conversation that waits on the caller (needsInput) is kept whoever drives it. A client sends it only where getDeployment says personalOrder. */
   driver?: ConversationDriverFilter;
-  /** true to list subthreads beside the caller's other conversations: the ones they started from a main chat and the work Bots handed out for them, which the list leaves out otherwise. With botId, that Bot's; without, every Bot's. archived and driver narrow them as they narrow the rest. Read only without q and subthreadsOf. Absent or false, the list is as before. A client sends it only where getDeployment says mainConversations. */
+  /** true to list subthreads beside the caller's other conversations: the ones they started from a main chat and the work Bots handed out for them, which the list leaves out otherwise. Their main chats are left out of it: it is a list of subthreads, and a main chat is never one. With botId, that Bot's; without, every Bot's. archived and driver narrow them as they narrow the rest. Read only without q and subthreadsOf. Absent or false, the list is as before. A client sends it only where getDeployment says mainConversations. */
   withSubthreads?: boolean;
   /** true for only the conversations with something new to the caller, false for only the ones without: a message from a Bot or another person since they last read it, as the server decides unread for the caller's sidebar, where a Bot saying it took work on or how far it got never counts. Absent, both. A client sends it only where getDeployment says listFilters. */
   unread?: boolean;

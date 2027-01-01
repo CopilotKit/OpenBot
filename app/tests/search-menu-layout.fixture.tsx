@@ -7,24 +7,23 @@ import {
   Outlet,
   RouterProvider,
 } from "@tanstack/react-router";
-import { useEffect } from "react";
 import { createRoot } from "react-dom/client";
-import {
-  CommandMenu,
-  openCommandMenu,
-} from "@/components/navigation/command-menu";
+import { CommandMenu } from "@/components/navigation/command-menu";
+import { HeadSearchButton } from "@/components/navigation/head-search-button";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { authKeys } from "@/lib/auth/queries";
 import { deploymentKeys } from "@/lib/deployment/queries";
 import { setCurrentOrganization } from "@/lib/organizations/current";
 import { queryClient } from "@/query-client";
 import { answerBotsList } from "./bots-api";
-import { conversationPage } from "./conversations-api";
+import { conversationOf, conversationPage } from "./conversations-api";
 
 /**
- * The new design's search menu, for search-menu-layout.test.tsx to load in a browser: opened over an
- * empty page, with the design's own recent conversations (scene `search`); the test opens its filters
- * for scene `filterSearch`.
+ * The new design's search menu, for search-menu-layout.test.tsx to load in a browser: mounted as the
+ * app mounts it, beside the page rather than in it, over a page whose head ends with Search (the
+ * design's `#homeSearch`). The test opens it with ⌘K or Ctrl+K and with that button, as a person
+ * does, over the design's own recent conversations (scene `search`), and opens its filters for scene
+ * `filterSearch`.
  */
 setCurrentOrganization("default");
 document.documentElement.dataset.redesign = "";
@@ -86,32 +85,60 @@ window.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
     location.origin,
   );
   if (!url.pathname.startsWith("/api/")) return original(input, init);
-  if (url.pathname.endsWith("/conversations"))
-    return Response.json(conversationPage(CONVERSATIONS));
+  // One conversation, for the page a conversation's address opens (its Bot scopes the search).
+  const one = /\/conversations\/([^/]+)$/.exec(url.pathname)?.[1];
+  if (one) {
+    const found = CONVERSATIONS.find((channel) => channel.id === one);
+    return found
+      ? Response.json({ conversation: conversationOf(found) })
+      : Response.json({ detail: "Not found." }, { status: 404 });
+  }
+  // The list, narrowed to one Bot as the server narrows it (`botId`).
+  if (url.pathname.endsWith("/conversations")) {
+    const botId = url.searchParams.get("botId");
+    return Response.json(
+      conversationPage(
+        botId
+          ? CONVERSATIONS.filter((channel) => channel.agentIds.includes(botId))
+          : CONVERSATIONS,
+      ),
+    );
+  }
   const bots = answerBotsList(url, init, { visible: BOTS, pageSize: 50 });
   if (bots) return bots;
   return Response.json({ detail: "Not found." }, { status: 404 });
 }) as typeof fetch;
 
+/** A page whose head ends with Search, as Home's and a conversation's do. */
 function Page() {
-  useEffect(() => openCommandMenu(), []);
   return (
     <div className="min-h-svh bg-background text-foreground">
-      <CommandMenu />
+      <div className="flex h-12 shrink-0 items-center px-3">
+        <div className="ml-auto">
+          <HeadSearchButton />
+        </div>
+      </div>
     </div>
   );
 }
 
-const rootRoute = createRootRoute({ component: () => <Outlet /> });
+// As routes/_authed.tsx mounts it: beside the page, never inside it.
+const rootRoute = createRootRoute({
+  component: () => (
+    <>
+      <Outlet />
+      <CommandMenu />
+    </>
+  ),
+});
 const router = createRouter({
   history: createBrowserHistory(),
-  routeTree: rootRoute.addChildren([
-    createRoute({
-      getParentRoute: () => rootRoute,
-      path: "/",
-      component: Page,
-    }),
-  ]),
+  // Home, and a conversation's page, which a result opens and where the search is a Bot's.
+  routeTree: rootRoute.addChildren(
+    ["/", "/channel/$channelId", "/group/$channelId"].map((path) =>
+      createRoute({ getParentRoute: () => rootRoute, path, component: Page }),
+    ),
+  ),
 });
 
 const root = document.getElementById("root");

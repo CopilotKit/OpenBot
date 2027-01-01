@@ -135,7 +135,7 @@ export function ShellGallery({
               tools={homeTools("g1")}
               draft={
                 <HomeBoxDraft
-                  scope={{ action: "new-subthread", botIds: ["g2", "g3"] }}
+                  scope={{ action: "hand-off", botIds: ["g2", "g3"] }}
                   bots={new Map(CHOICES.map((one) => [one.id, one]))}
                   tagged={CHOICES.slice(1, 3)}
                   onUntag={() => {}}

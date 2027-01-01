@@ -1,3 +1,4 @@
+import { useRouterState } from "@tanstack/react-router";
 import { useCallback, useEffect, useLayoutEffect } from "react";
 import { IconLayoutSidebar } from "@/components/icons";
 import { Button } from "@/components/ui/button";
@@ -12,7 +13,8 @@ import {
   hotkeyHint,
   matchesHotkey,
 } from "@/lib/hotkeys/hotkeys";
-import { useActiveSkin } from "@/skins/registry";
+import { useSkinId } from "@/skins/store";
+import { skinDrawsTopBar } from "@/skins/types";
 import { LIST_ID, RAILS_ID, RAILS_TOGGLE_ID, useShell } from "./shell-state";
 import { useSidePanel } from "./side-panel/side-panel";
 
@@ -52,8 +54,13 @@ function useNavigation() {
 }
 
 /** What the toggle says it will do, as the design words it. */
-function toggleLabel(shell: ReturnType<typeof useShell>): string {
-  if (shell.small) return shell.scope.kind === "home" ? "Bots" : "Subthreads";
+function toggleLabel(
+  shell: ReturnType<typeof useShell>,
+  atHome: boolean,
+): string {
+  // Bots on Home itself, as the design's toggle says there; Subthreads on a page opened from a list.
+  if (shell.small)
+    return shell.scope.kind === "home" && atHome ? "Bots" : "Subthreads";
   if (shell.focusMode) return "Exit focus mode";
   return shell.railsOpen ? "Hide subthreads" : "Show subthreads";
 }
@@ -69,9 +76,13 @@ export function RailsToggle({ inHead = false }: { inHead?: boolean }) {
   const { claimToggle } = shell;
   /*
    * A skin that draws its own bar over the page (`SkinVariant.Top`) keeps the toggle there, as the
-   * frame's, and a page's head draws none of its own.
+   * frame's, and a page's head draws none of its own. Asked of the id, not the registry: this toggle
+   * is in every page's head, Settings' too, and the registry brings every skin's screens.
    */
-  const skinBar = Boolean(useActiveSkin().variant?.Top);
+  const skinBar = skinDrawsTopBar(useSkinId());
+  const atHome = useRouterState({
+    select: (state) => state.location.pathname === "/",
+  });
   const drawn = !(inHead && skinBar);
   useLayoutEffect(
     () => (inHead && drawn ? claimToggle() : undefined),
@@ -79,7 +90,7 @@ export function RailsToggle({ inHead = false }: { inHead?: boolean }) {
   );
   if (!drawn) return null;
   const expanded = shell.railsOpen && !shell.focusMode;
-  const label = toggleLabel(shell);
+  const label = toggleLabel(shell, atHome);
   const hotkey = getHotkey(shell.focusMode ? "focus-mode" : "toggle-sidebar");
   const hint = hotkeyHint(hotkey);
   return (

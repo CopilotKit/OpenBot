@@ -134,6 +134,72 @@ paths:
           $ref: '#/components/responses/LiveChannelsUnavailable'
         default:
           $ref: './common.yaml#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/conversations/{conversationId}/run-status:
+    parameters:
+      - $ref: './common.yaml#/components/parameters/OrganizationId'
+      - $ref: './common.yaml#/components/parameters/ConversationId'
+    get:
+      tags: [Conversations]
+      operationId: getConversationRunStatus
+      x-openbot-singleton: true
+      summary: See whether a Bot is working in a conversation
+      description: >-
+        Say whether a Bot's run is going in the conversation now, and how its
+        last run ended, as createConversationJoinToken says them, without
+        making a join token. A conversation no Bot has run in yet answers
+        runId null and lastRun null. In a shared conversation, botId names the
+        Bot whose thread to look at; without it a shared conversation answers
+        CONVERSATION_NOT_JOINABLE, as a group does. Only a person in the
+        conversation may ask, about the thread they see there.
+      security:
+        - webSession: []
+        - appOAuth: [conversations:read]
+        - apiKey: []
+      parameters:
+        - name: botId
+          in: query
+          required: false
+          description: In a shared conversation, the Bot whose thread to look at.
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 200
+            pattern: \S
+      responses:
+        '200':
+          description: Whether a run is going, and the last run.
+          headers:
+            Cache-Control:
+              $ref: './common.yaml#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConversationRunStatus'
+              examples:
+                working:
+                  $ref: '#/components/examples/ConversationRunStatusExample'
+                notStarted:
+                  $ref: '#/components/examples/ConversationRunStatusNotStartedExample'
+        '400':
+          $ref: './common.yaml#/components/responses/InvalidRequest'
+        '401':
+          $ref: './common.yaml#/components/responses/Unauthenticated'
+        '403':
+          $ref: './common.yaml#/components/responses/Forbidden'
+        '404':
+          $ref: './common.yaml#/components/responses/ConversationNotFound'
+        '409':
+          $ref: '#/components/responses/ConversationThreadNotSingle'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
+        '500':
+          $ref: './common.yaml#/components/responses/ServerError'
+        '502':
+          $ref: '#/components/responses/LiveChannelsUnavailable'
+        default:
+          $ref: './common.yaml#/components/responses/UnexpectedError'
   /api/v2/organizations/{organizationId}/conversations/{conversationId}/runs/{runId}:
     parameters:
       - $ref: './common.yaml#/components/parameters/OrganizationId'
@@ -484,7 +550,15 @@ paths:
         conversation is listed as before, archived ones included. Pins keep
         this order too: pinRank says the order the caller put their pins in.
         A missing cursor starts at the first page and nextCursor null ends the
-        list."
+        list. With subthreads true the page is the new design's list of
+        subthreads: the caller's conversations as listed otherwise, with the
+        subthreads of their main chats and the work their Bots handed out
+        added, and without their main chats or the conversations of their
+        built-in checks across Bots. Its first page also says how many
+        conversations that list holds for each driver (driverCounts),
+        counted before driver narrows it. On that list driver never leaves out
+        a conversation that waits on the caller (as needsInput finds it),
+        whoever drives it, and each driver's count holds those too."
       security:
         - webSession: []
         - appOAuth:
@@ -539,6 +613,23 @@ paths:
             type: string
             minLength: 1
             maxLength: 200
+        - name: subthreads
+          in: query
+          description: >-
+            true for the new design's list of subthreads, one Bot's with botId
+            or every Bot's without it: every conversation listed otherwise,
+            with each subthread of the caller's main chats (the ones they
+            started and the work their Bots handed out, driver bot until taken
+            over) and each other piece of work a Bot handed out to them, less
+            the main chats themselves and the conversations whose only Bot is
+            the caller's built-in checks across Bots (getChiefOfStaff), unless
+            they are shared. Goes with botId, archived, driver, unread,
+            needsInput, pinned and shared; a server that has it refuses it with
+            q or subthreadsOf. The first page of it carries driverCounts.
+            Absent or false, the list is as before. A client sends it only
+            where getDeployment says subthreadList.
+          schema:
+            type: boolean
         - name: archived
           in: query
           description: >-
@@ -552,8 +643,10 @@ paths:
           in: query
           description: >-
             Only the conversations a person drives (person) or a Bot drives
-            (bot), as each one's driver says. Absent, both. A client sends it
-            only where getDeployment says personalOrder.
+            (bot), as each one's driver says. Absent, both. With subthreads
+            true, a conversation that waits on the caller (needsInput) is kept
+            whoever drives it. A client sends it only where getDeployment says
+            personalOrder.
           schema:
             $ref: '#/components/schemas/ConversationDriverFilter'
         - name: withSubthreads
@@ -561,7 +654,9 @@ paths:
           description: >-
             true to list subthreads beside the caller's other conversations:
             the ones they started from a main chat and the work Bots handed out
-            for them, which the list leaves out otherwise. With botId, that
+            for them, which the list leaves out otherwise. Their main chats
+            are left out of it: it is a list of subthreads, and a main chat is
+            never one. With botId, that
             Bot's; without, every Bot's. archived and driver narrow them as
             they narrow the rest. Read only without q and subthreadsOf. Absent
             or false, the list is as before. A client sends it only where
@@ -3802,6 +3897,79 @@ paths:
           $ref: '#/components/responses/ServiceUnavailable'
         default:
           $ref: './common.yaml#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/tasks/{taskId}/redirect:
+    parameters:
+      - $ref: './common.yaml#/components/parameters/OrganizationId'
+      - $ref: '#/components/parameters/TaskId'
+    post:
+      tags:
+        - Tasks
+      operationId: redirectTask
+      summary: Tell a working task something more
+      description: >-
+        Send the caller's own words to a task that is working, without
+        stopping it, as Cursor's follow-up reaches a running agent. The task
+        reads them as the caller's message at its next step, after the results
+        of the step under way, and carries on with them under the same
+        approvals. When its turn ends before another step, they run as a turn
+        of their own once it has ended. Several sent during one step arrive in
+        the order they were sent. Its
+        card in the conversation that asked for it says what it was told, and
+        that conversation's Bot is told of it too. Only a task that is working
+        can be redirected (409 otherwise): one waiting on the caller is
+        answered instead, and in a subthread the caller took over they write
+        there themselves. The same Idempotency-Key sends it once. The answer is
+        the task as it stands now.
+      security:
+        - webSession: []
+        - appOAuth:
+            - tasks:write
+        - apiKey: []
+      parameters:
+        - $ref: './common.yaml#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RedirectTaskRequest'
+            examples:
+              direction:
+                value:
+                  text: Check Friday's listings too, not just tonight's.
+      responses:
+        '200':
+          description: The task as it stands now.
+          headers:
+            Cache-Control:
+              $ref: './common.yaml#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TaskResponse'
+              examples:
+                example:
+                  $ref: '#/components/examples/TaskResponseExample'
+        '400':
+          $ref: './common.yaml#/components/responses/InvalidRequest'
+        '401':
+          $ref: './common.yaml#/components/responses/Unauthenticated'
+        '403':
+          $ref: './common.yaml#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/TaskNotFound'
+        '409':
+          $ref: '#/components/responses/TaskConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
+        '500':
+          $ref: './common.yaml#/components/responses/ServerError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+        default:
+          $ref: './common.yaml#/components/responses/UnexpectedError'
   /api/v2/organizations/{organizationId}/transcriptions:
     parameters:
       - $ref: './common.yaml#/components/parameters/OrganizationId'
@@ -4686,12 +4854,40 @@ components:
             carried (BOT_KEY_REFUSED). Null where the run named neither. More
             words may come: read one you don't know as null.
           example: malformed_request
+    ConversationRunStatus:
+      type: object
+      description: Whether a Bot's run is going in the conversation's thread, and its last run.
+      required: [runId]
+      properties:
+        runId:
+          type: [string, 'null']
+          description: The run in progress in the thread, or null when the Bot is not working.
+        lastRun:
+          oneOf:
+            - $ref: '#/components/schemas/ConversationRun'
+            - type: 'null'
+          description: >-
+            The Bot's most recent run in the thread, and how it ended: the run
+            in progress, while one is (its outcome null), and otherwise the last
+            one. Null when this server keeps no record of a run in the thread.
+            Absent when that record can't be read.
     ConversationRunResponse:
       type: object
       required: [run]
       properties:
         run:
           $ref: '#/components/schemas/ConversationRun'
+    RedirectTaskRequest:
+      type: object
+      required: [text]
+      additionalProperties: false
+      properties:
+        text:
+          type: string
+          description: What the task is told, in the caller's words.
+          minLength: 1
+          maxLength: 16000
+          pattern: \S
     SendMidTurnMessageRequest:
       type: object
       required: [id, text]
@@ -4982,6 +5178,35 @@ components:
         question for the caller, or a failure does. Absent from a server
         that predates it, where an app decides from lastMessageAt and
         lastReadAt as before.
+    ConversationState:
+      type: string
+      x-extensible-enum: [approval, input, working, done, idle]
+      description: >-
+        Where the conversation stands for the caller, as one word, worked out
+        from what the server already keeps: an approval of theirs waits in it
+        (approval); a question of theirs, or a run paused at its limit, waits
+        in it (input); a Bot is working in it (work is not empty) (working); a
+        Bot said the last thing in it (done); anything else, nothing said yet
+        or the caller's own words last with nothing running (idle). Checked in
+        that order, so a conversation waiting on the caller says so even while
+        something else runs. A request the caller put off with Later doesn't
+        count. Sent on each conversation a list or a search of
+        listConversations reads. Absent from a server that predates it, and
+        on anything else that carries a conversation. An app reads absence
+        and a value it doesn't know alike: as nothing known, and draws no
+        state.
+    ConversationDecision:
+      type: string
+      x-extensible-enum: [approved, declined]
+      description: >-
+        How the caller answered the newest approval asked of them in the
+        conversation: approved (any of the allow answers) or declined (deny).
+        Absent while that approval still waits (state says approval), when it
+        closed without an answer (it expired or was withdrawn), when the caller
+        handled the action themselves, and where no approval was ever asked.
+        Sent on each conversation a list or a search of listConversations
+        reads, beside state. Absent from a server that predates it. An app
+        reads absence and a value it doesn't know alike: as no decision.
     ConversationWork:
       type: object
       description: 'Something still owed an answer in a conversation: another Bot
@@ -5207,6 +5432,10 @@ components:
         busy:
           type: boolean
           description: Present and true while a Bot is working in it.
+        state:
+          $ref: '#/components/schemas/ConversationState'
+        decision:
+          $ref: '#/components/schemas/ConversationDecision'
         importedFrom:
           $ref: './imports.yaml#/components/schemas/ConversationImportedFrom'
         shared:
@@ -5382,6 +5611,36 @@ components:
           pattern: ^[A-Za-z0-9_-]+$
           description: Pass as cursor for the next page. Null ends the list. Written
             in URL-safe base64, the only form the cursor parameter accepts.
+        driverCounts:
+          $ref: '#/components/schemas/ConversationDriverCounts'
+    ConversationDriverCounts:
+      type: object
+      required:
+        - person
+        - bot
+        - all
+      description: >-
+        On the first page of listConversations with subthreads true (no
+        cursor): how many conversations that list holds for each choice of its
+        driver filter, counted with every other narrowing the request asked for
+        (botId, archived, unread, needsInput, pinned, shared) and before driver
+        and paging, so each choice can say its count before the list is read to
+        its end. Absent from every other page and from a server older than it.
+      properties:
+        person:
+          type: integer
+          minimum: 0
+          description: The conversations a person drives (driver person), and
+            those waiting on the caller whoever drives them.
+        bot:
+          type: integer
+          minimum: 0
+          description: The conversations a Bot drives (driver bot), and those
+            waiting on the caller whoever drives them.
+        all:
+          type: integer
+          minimum: 0
+          description: Every conversation the list holds, person and bot together.
     ConversationResponse:
       type: object
       required:
@@ -8271,6 +8530,29 @@ components:
                 retryable: false
                 requestId: req_example
                 traceId: trace_example
+    ConversationThreadNotSingle:
+      description: >-
+        The conversation has no single thread of the caller's to look at: it
+        is a group conversation, or a shared one asked without botId.
+      headers:
+        X-Request-Id:
+          $ref: './common.yaml#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: './common.yaml#/components/schemas/Problem'
+          examples:
+            group:
+              value:
+                type: https://open.bot/errors/conversation-not-joinable
+                title: This conversation can't be joined.
+                status: 409
+                detail: A group conversation has no single thread to join.
+                code: CONVERSATION_NOT_JOINABLE
+                category: conflict
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
     ConversationRunNotFound:
       description: >-
         The conversation does not exist, or the caller is not in it, or this
@@ -9246,6 +9528,19 @@ components:
         realtime:
           clientUrl: wss://realtime.example.com/client
           topic: thread:6f3d6b1f-6f10-8a53-9d51-5f0d6c0e2f1a
+    ConversationRunStatusExample:
+      summary: A conversation whose Bot is working
+      value:
+        runId: 0b1c6f0e-7f0e-4c1e-9d55-2f4a8c1b6e21
+        lastRun:
+          id: 0b1c6f0e-7f0e-4c1e-9d55-2f4a8c1b6e21
+          outcome: null
+          endedAt: null
+    ConversationRunStatusNotStartedExample:
+      summary: A conversation no Bot has run in yet
+      value:
+        runId: null
+        lastRun: null
     ConversationRunResponseExample:
       summary: A run that finished
       value:

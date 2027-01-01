@@ -144,7 +144,10 @@ one row of **All tasks** opens that row in Inbox.
 
 **Review or answer a row.** Press **Review** (an approval or something to look at) or **Answer** (a
 question). The row opens in place, with everything you need to decide: **Allow** and **Deny** on an
-approval, a box on a question. Opening, copying or closing it answers nothing. **Esc** closes it
+approval. A question says what the Bot asks once, with the answers it offers as buttons and a box to
+write your own with **Send**; either answers it and the row leaves **For review**, and Inbox's count
+goes down. **Dismiss from review** takes a row off the list without answering; **Later** is in the
+Bot's chat. Opening, copying or closing it answers nothing. **Esc** closes it
 again. A hand-off that ran out of tries has **Open**, to its Bot's **Activity**, where you pick it
 up. Something waiting on you always has an answer on its row, even when a Bot asked it in a run with
 no conversation of yours to open: work another Bot handed it, its own part of a group conversation,
@@ -173,6 +176,12 @@ checks your plan first, then starts a new conversation with that Bot for this on
 finding leaves **For review**. A reply you pick or write does the same, with your words in it: the
 Bot answers your reply with the item in front of it. For something your checks across Bots brought
 from one other Bot, you reply to that Bot, which does the work.
+
+The new conversation is a subthread named after the finding. It opens on the finding: **Found by a
+proactive check** (it leads to that Bot's proactive checks), what the Bot found, what it was asked to
+do, marked **sent by** the Bot (or your reply, if you wrote one), and then the Bot's answer. When the
+Bot says the work looks done, its row in the Inbox opens to the result, with **Copy**, **Mark done**
+and **Keep open**.
 
 **Now or Today.** A Bot says how soon something needs you. **Now** is a decision or a risk that
 can't wait: you get a notification within a minute, and it goes to the top of **For review**.

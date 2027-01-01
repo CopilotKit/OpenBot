@@ -10,6 +10,7 @@
 @import "./subthread-list/list.css";
 @import "./side-panel/panel.css";
 @import "../planning/planning.css";
+@import "../planning/work-panels.css";
 @import "../main-chat/conversation-head.css";
 
 :root[data-redesign] {
@@ -57,8 +58,14 @@
  * toggle: a shared conversation's title was cut off beneath it. On a small screen the 44px toggle
  * sits 8px in and `#location` starts at 52px, in a 54px band; in focus mode the gear beside the
  * toggle takes its place too.
+ *
+ * A head that draws the toggle in its own row (`data-in-head`, panel.css) keeps no room for it
+ * here: the toggle already takes its place in the row, and room kept for it as well left a blank
+ * 44px before it on a phone, squeezing the Bot's name to nothing.
  */
-.redesign-shell .shell-main [data-slot="conversation-header"] {
+.redesign-shell
+  .shell-main
+  [data-slot="conversation-header"]:not(:has([data-in-head])) {
   padding-inline-start: 54px;
 }
 
@@ -71,6 +78,11 @@
 .redesign-shell[data-small] .shell-main [data-slot="conversation-header"] {
   min-height: 54px;
   padding-block: 5px;
+}
+
+.redesign-shell[data-small]
+  .shell-main
+  [data-slot="conversation-header"]:not(:has([data-in-head])) {
   padding-inline-start: 52px;
 }
 
@@ -142,7 +154,7 @@
   border-radius: var(--radius);
   outline: 2px solid var(--ring);
   outline-offset: 2px;
-  box-shadow: 0 2px 12px #0002;
+  box-shadow: var(--elevation-skip);
   background: var(--background);
   color: var(--foreground);
 }

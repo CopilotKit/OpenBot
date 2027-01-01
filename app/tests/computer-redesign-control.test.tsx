@@ -17,13 +17,16 @@ import {
 } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { BrowserWaitCard } from "@/components/computer/help-request-card";
+import { COMPUTER_STATE_NAME } from "@/components/computer/panel-control";
 import { ComputerPanelButton } from "@/components/computer/redesign-computer";
 import { ShellProvider } from "@/components/redesign-shell/shell-state";
 import {
   SidePanelHost,
   SidePanelProvider,
 } from "@/components/redesign-shell/side-panel/side-panel";
+import { COMPUTER_STATE_WORDS } from "@/lib/computers/state-words";
 import { useComputerControl } from "@/lib/computers/use-control";
+import { INBOX_WORDS } from "@/lib/inbox/words";
 import {
   type DeploymentCapabilities,
   deploymentKeys,
@@ -413,52 +416,43 @@ test("a Bot asking for the person badges the heading's button and opens nothing 
   wheel = WAITING;
   const view = inFrame(<ComputerPanelButton botId="ops" name="Operations" />);
   const button = await view.findByRole("button", { name: "Open computer" });
-  await within(button).findByRole("img", { name: "Needs you" });
+  await within(button).findByRole("img", { name: INBOX_WORDS.input });
   await settle();
   expect(view.queryByRole("complementary")).toBeNull();
   expect(button.getAttribute("aria-expanded")).toBe("false");
   expect(asksForTheWheel()).toEqual([]);
 });
 
-test("the panel says the computer is in use only where the server says so; an older server's says who has control", async () => {
+test("the panel says the computer is in use only where the server says so; an older server's says the computer's own state", async () => {
+  const said = async () => {
+    const panel = inFrame(
+      <ComputerPanelButton botId="ops" name="Operations" />,
+    );
+    fireEvent.click(
+      await panel.findByRole("button", { name: "Open computer" }),
+    );
+    const status = await within(
+      await panel.findByRole("complementary", { name: "Computer" }),
+    ).findByRole("status", { name: COMPUTER_STATE_NAME });
+    const text = status.textContent;
+    cleanup();
+    queryClient.clear();
+    return text;
+  };
   activity = {
     state: "working",
     since: "2026-12-31T00:00:00.000Z",
     conversation: null,
   };
-  const view = inFrame(<ComputerPanelButton botId="ops" name="Operations" />);
-  fireEvent.click(await view.findByRole("button", { name: "Open computer" }));
-  const panel = await view.findByRole("complementary", { name: "Computer" });
-  await within(panel).findByText("Operations is using the computer");
-  cleanup();
-  queryClient.clear();
+  expect(await said()).toBe(COMPUTER_STATE_WORDS["in-use"]);
 
   // A state this app doesn't know reads as in use; idle is Ready.
   activity = { state: "streaming", since: null, conversation: null };
-  const later = inFrame(<ComputerPanelButton botId="ops" name="Operations" />);
-  fireEvent.click(await later.findByRole("button", { name: "Open computer" }));
-  await within(
-    await later.findByRole("complementary", { name: "Computer" }),
-  ).findByText("Operations is using the computer");
-  cleanup();
-  queryClient.clear();
-
+  expect(await said()).toBe(COMPUTER_STATE_WORDS["in-use"]);
   activity = { state: "idle", since: null, conversation: null };
-  const idle = inFrame(<ComputerPanelButton botId="ops" name="Operations" />);
-  fireEvent.click(await idle.findByRole("button", { name: "Open computer" }));
-  await within(
-    await idle.findByRole("complementary", { name: "Computer" }),
-  ).findByText("Ready");
-  cleanup();
-  queryClient.clear();
+  expect(await said()).toBe(COMPUTER_STATE_WORDS.ready);
 
-  // No activity at all: nothing is claimed about use, only who holds the wheel.
+  // No activity at all: nothing is claimed about use, only the computer's own state.
   activity = undefined;
-  const older = inFrame(<ComputerPanelButton botId="ops" name="Operations" />);
-  fireEvent.click(await older.findByRole("button", { name: "Open computer" }));
-  const olderPanel = await older.findByRole("complementary", {
-    name: "Computer",
-  });
-  await within(olderPanel).findByText("Operations has control");
-  expect(within(olderPanel).queryByText(/using the computer|Ready/)).toBeNull();
+  expect(await said()).toBe(COMPUTER_STATE_WORDS.ready);
 });

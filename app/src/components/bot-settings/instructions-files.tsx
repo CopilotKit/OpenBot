@@ -33,6 +33,7 @@ import {
 } from "@/components/icons";
 import {
   type SidePanel,
+  type SidePanelPlace,
   useSidePanel,
 } from "@/components/redesign-shell/side-panel/side-panel";
 import { Button } from "@/components/ui/button";
@@ -150,7 +151,7 @@ function useInstructionsMeta(folder: BotDeterminedFolder | undefined): string {
   return ["Applies to every conversation", edited].filter(Boolean).join(" · ");
 }
 
-function panelPlace(at: BotAt, screen: string, arg?: string) {
+function panelPlace(at: BotAt, screen: string, arg?: string): SidePanelPlace {
   return {
     name: BOT_SETTINGS_PANEL,
     view: { screen, arg: arg ?? null },
@@ -187,7 +188,7 @@ export function openSkillFile(
   );
 }
 
-function openNewSkill(panel: SidePanel, at: BotAt) {
+export function openNewSkill(panel: SidePanel, at: BotAt) {
   panel.open(
     panelPlace(at, "botNewSkill"),
     "New skill",
@@ -295,7 +296,7 @@ function FileText({ text }: { text: string }) {
     return <p className="text-muted-foreground text-sm">This file is empty.</p>;
   return (
     <pre
-      className="m-0 max-h-[60dvh] overflow-auto whitespace-pre-wrap break-words rounded-[3px] bg-[color-mix(in_srgb,var(--foreground)_3.2%,var(--background))] p-[14px] font-mono text-[13px] text-foreground leading-[1.6] dark:bg-[color-mix(in_srgb,black_25%,var(--background))]"
+      className="bot-file-text m-0 max-h-[60dvh] overflow-auto whitespace-pre-wrap break-words p-[14px] font-mono text-foreground leading-[1.6]"
       data-file-text=""
     >
       {text}

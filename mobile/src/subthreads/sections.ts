@@ -14,6 +14,10 @@ import type {
   ConversationSummary,
   PlacePinnedConversationRequest,
 } from "../api/generated/model";
+import {
+  conversationState,
+  waitsOnPerson,
+} from "../shared-copy/conversation-state";
 
 /** What a row is waiting on, most pressing first. */
 export const ATTENTION_ORDER = [
@@ -104,7 +108,7 @@ export function sortPins<T extends SubthreadRow>(rows: readonly T[]): T[] {
   });
 }
 
-/** Whether a row is one the filter shows. */
+/** Whether a row is one the filter's driver takes. */
 export function matchesDriver(
   filter: DriverFilter,
   row: SubthreadRow,
@@ -112,6 +116,19 @@ export function matchesDriver(
   if (filter === "all") return true;
   const bot = row.driver === "bot";
   return filter === "bot" ? bot : !bot;
+}
+
+/**
+ * Whether the filter shows a row: its driver's, or one waiting on the person whoever drives it. A filter never hides
+ * what a Bot asks the person, so work a Bot drives that asks is in For review under You're driving too; dismissed or
+ * put off for Later, the driver decides again. The server's list keeps the same rows. FOUND ON STAGING (1.5, 258): a
+ * task a Bot handed out asked a question, and You're driving showed it nowhere.
+ */
+export function shownByFilter(
+  filter: DriverFilter,
+  row: SubthreadRow,
+): boolean {
+  return matchesDriver(filter, row) || inReview(row);
 }
 
 /**
@@ -123,7 +140,7 @@ export function subthreadSections<T extends SubthreadRow>(
   filter: DriverFilter,
 ): SubthreadSections<T> {
   const shown = rows.filter(
-    (row) => !row.archived && matchesDriver(filter, row),
+    (row) => !row.archived && shownByFilter(filter, row),
   );
   const pinned = sortPins(shown.filter((row) => row.pinned));
   const review = shown
@@ -228,12 +245,26 @@ export type ListRow = SubthreadRow & {
   botId: string | undefined;
 };
 
-/** A conversation as a row of the list, with what waits in it, where the server says (requests). */
+/**
+ * A conversation as a row of the list, with what waits in it, where the server says: the person's
+ * requests, else the row's own state (listConversations `state`: approval, or a question or a paused
+ * run), read with the list, so a subthread a Bot asked in is in For review whatever the requests read
+ * (FOUND ON STAGING, 1.5: such a subthread listed as an ordinary row on the web).
+ */
 export function listRow(
   conversation: ConversationSummary,
   waits?: { attention: Attention; later: boolean },
 ): ListRow {
   const at = Date.parse(conversation.lastMessageAt ?? conversation.createdAt);
+  const state = conversationState(conversation.state);
+  const said =
+    waits ??
+    (waitsOnPerson(state)
+      ? {
+          attention: (state === "approval" ? "approval" : "input") as Attention,
+          later: false,
+        }
+      : undefined);
   return {
     id: conversation.id,
     updatedAt: Number.isNaN(at) ? 0 : at,
@@ -241,13 +272,16 @@ export function listRow(
     pinRank: conversation.pinRank ?? null,
     archived: Boolean(conversation.archivedAt),
     driver: conversation.driver,
-    ...(waits ? { attention: waits.attention, later: waits.later } : {}),
+    ...(said ? { attention: said.attention, later: said.later } : {}),
     conversation,
-    // The web app's title (conversationTitle): its summary, else the person's first words, else its last message.
+    /*
+     * The web app's row title (subthreadTitle): its name (the server fills `summary` with the name
+     * given, the sweep's, else its task's or finding's title), else the person's first words, else
+     * "New subthread". Never its last message: a row the Bot waited in was titled with its question.
+     */
     title:
       conversation.summary?.trim() ||
       conversation.opening?.trim() ||
-      conversation.lastMessage?.trim() ||
       "New subthread",
     botId: conversation.botIds[0],
   };

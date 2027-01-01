@@ -5,6 +5,7 @@ import {
   IconCheck,
   IconChevronRight,
   IconMail,
+  IconPlus,
   IconUserCircle,
   IconUserPlus,
   IconUsersGroup,
@@ -14,25 +15,29 @@ import {
   PageSection,
   PageShell,
 } from "@/components/layout/page-shell";
-import { organizationLabel } from "@/components/organizations/organization-menu";
+import { openNewOrganization } from "@/components/organizations/new-organization-dialog";
 import { useSwitchOrganization } from "@/components/organizations/use-switch-organization";
 import { Item, ItemContent, ItemMedia, ItemTitle } from "@/components/ui/item";
 import { isOrganizationAdmin } from "@/lib/auth/roles";
-import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
+import {
+  deploymentCapabilitiesQueryOptions,
+  useRedesignAnswer,
+} from "@/lib/deployment/queries";
 import { embedConfig } from "@/lib/embed/config";
+import { organizationLabel } from "@/lib/organizations/label";
 import {
   type OrganizationSummary,
   useCurrentOrganizationName,
   useOrganizationChoices,
 } from "@/lib/organizations/queries";
-import { useRedesignDrawn } from "@/lib/redesign-drawn";
 import { InvitationCount } from "./invitation-count";
 
 /**
- * SWITCH ORGANIZATION, in the new design (the design's `organizations` page, under General): on a
- * phone, where there is no rail and so no account menu, the person's organizations, the one they work
- * in ticked and the others a row each that works in it, with the same call the rail's menu makes
- * (`useSwitchOrganization`: the server switches, then home in the other one). Under the current
+ * SWITCH ORGANIZATION, in the new design (the design's `organizations` page, under General), opened
+ * from the rail's account menu and, on a phone, from the end of General's list: the person's
+ * organizations, the one they work in ticked and the others a row each that works in it
+ * (`useSwitchOrganization`: the server switches, then home in the other one), and New organization
+ * where they may make one. A switch that waits says why under the list. Under the current
  * organization's name, Organization settings, Invite members for an owner or an admin of a shared
  * one, and Your invitations with how many wait.
  *
@@ -40,14 +45,17 @@ import { InvitationCount } from "./invitation-count";
  * the personal edition and an embedded OpenBot (its sign-in pinned to one) go back to General.
  */
 export function SwitchOrganizationPage() {
-  const drawn = useRedesignDrawn();
+  const redesign = useRedesignAnswer();
   const edition = useQuery(deploymentCapabilitiesQueryOptions()).data?.edition;
   const choices = useOrganizationChoices();
   const organizationName = useCurrentOrganizationName();
-  const switching = useSwitchOrganization();
+  // A switch that waits says why under the list, where it was pressed.
+  const switching = useSwitchOrganization({ saysRefusal: true });
   const embedded = embedConfig() !== undefined;
 
-  if (!drawn || embedded || (edition !== undefined && edition !== "team"))
+  // Decided on the server's answer, never before it is in (`useRedesignAnswer`).
+  if (redesign === undefined && !embedded) return null;
+  if (!redesign || embedded || (edition !== undefined && edition !== "team"))
     return <Navigate replace to="/settings" />;
 
   const current = choices?.organizations.find(
@@ -70,7 +78,32 @@ export function SwitchOrganizationPage() {
                 organization={organization}
               />
             ))}
+            {/* Where the person may make one, as the account menu's organization list offered. */}
+            {choices.canCreate ? (
+              <Item
+                data-pref="new-organization"
+                onClick={openNewOrganization}
+                render={<button type="button" />}
+                size="sm"
+              >
+                <ItemMedia variant="icon">
+                  <IconPlus />
+                </ItemMedia>
+                <ItemContent>
+                  <ItemTitle>New organization</ItemTitle>
+                </ItemContent>
+              </Item>
+            ) : null}
           </PageRows>
+          {/* The design's switch warning (`railSwitchWarning`): why a switch waits, read at once. */}
+          <p
+            className="pt-2 text-13 text-muted-foreground leading-[1.55] tracking-[-0.011em]"
+            data-slot="organization-switch-refused"
+            hidden={!switching.refused}
+            role="alert"
+          >
+            {switching.refused}
+          </p>
         </PageSection>
       ) : null}
       <PageSection title={organizationName ?? "Organization"}>

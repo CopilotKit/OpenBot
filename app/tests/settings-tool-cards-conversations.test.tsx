@@ -374,10 +374,33 @@ test("archiving shows the conversation where it went, unarchiving shows it back,
 });
 
 test("a Bot taking over a subthread, and handing it back, shows who drives it now with the subthread's row", async () => {
+  // In the new design, whose rows say each conversation's state.
+  queryClient.setQueryData(
+    deploymentKeys.redesign(currentOrganizationId()),
+    true,
+  );
   const view = draw("conversations-driver");
   await view.findByText('Took over "Pricing page draft" from Ledger');
-  const [takenOver, handedBack] = cardsOf(view.container);
-  if (!takenOver || !handedBack) throw new Error("no cards");
+  const [driven, takenOver, handedBack] = cardsOf(view.container);
+  if (!driven || !takenOver || !handedBack) throw new Error("no cards");
+  // Asked which subthreads the Bots are driving: the list says so in its title, caption and chip,
+  // in the words of the list of subthreads' own filter, and its row opens the subthread.
+  expect(within(driven).getByText("Your subthreads")).toBeTruthy();
+  expect(within(driven).getByText("1 subthread")).toBeTruthy();
+  expect(
+    [
+      ...driven.querySelectorAll<HTMLElement>("[data-filters] [data-filter]"),
+    ].map((chip) => `${chip.dataset.filter}:${chip.dataset.value}`),
+  ).toEqual(["driver:bot"]);
+  expect(within(driven).getByText("Bots are driving")).toBeTruthy();
+  // Each row says where it stands, as the server said it, in the new design's rows.
+  expect(
+    driven.querySelector<HTMLElement>("[data-conversation-state]")?.dataset
+      .conversationState,
+  ).toBe("working");
+  expect(
+    driven.querySelector("[data-conversation]")?.getAttribute("href"),
+  ).toBe("/channel/conv-pricing");
   const driver = (card: HTMLElement) =>
     card.querySelector<HTMLElement>("[data-driver]")?.dataset.driver;
   expect(driver(takenOver)).toBe("person");

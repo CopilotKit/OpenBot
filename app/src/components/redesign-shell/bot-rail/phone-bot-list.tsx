@@ -391,10 +391,15 @@ export function HiddenBots({ onOpen }: { onOpen: (botId: string) => void }) {
               show.mutate(
                 { agentId: bot.id, hidden: false },
                 {
-                  onSuccess: () =>
+                  onSuccess: () => {
                     void queryClient.invalidateQueries({
                       queryKey: botOrderKeys.all,
-                    }),
+                    });
+                    toast.add({
+                      title: HIDDEN_BOTS_WORDS.shownSaid,
+                      type: "success",
+                    });
+                  },
                   onError: (error) =>
                     toast.add({ title: failureSaid(error), type: "error" }),
                 },

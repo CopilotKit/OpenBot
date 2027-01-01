@@ -78,7 +78,9 @@ it for work you would have allowed anyway.
 **For one conversation:** open the shield menu in the message box, beside the model, and choose
 **Skip approvals**. You can choose it before the first message too. The same menu goes back to your
 own approval mode. In OpenBot Mobile, tap the shield in the message box. It says what turning it on
-means, and asks you to confirm.
+means, and asks you to confirm. Where Skip approvals can't be on (your organization turned it off,
+a shared conversation, a task started from a check-in), the shield menu still shows your approval
+mode and **Change your approval mode**, and says why Skip approvals is unavailable there.
 
 **For one Bot:** open the Bot, then **Approvals**, and turn on **Skip approvals**. It holds in your
 own conversations with that Bot, and nobody else's. What you choose in a conversation wins over the
@@ -421,6 +423,11 @@ harness's own approval gate does. It isn't one of OpenBot's cards. The conversat
 
 - **Allow** lets it go on.
 - **Don't allow** tells it no.
+
+It waits on you like any other approval: it is in the requests above the message box, where **Allow**
+and **Don't allow** answer it too, in your Inbox under **For review**, in the Bot's count of what
+waits on you, and, when you have walked away, in a notification. Once you answer it, it leaves all
+of them.
 
 Your answer goes to the Bot as the run's resume, the way AG-UI carries one. It isn't saved as a rule,
 and nothing else is allowed by it. When the Bot gave the question a time limit and it has passed, the

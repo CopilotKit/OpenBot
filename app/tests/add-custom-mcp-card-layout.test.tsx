@@ -185,7 +185,8 @@ function read(page: Page): Promise<Record<string, Drawn>> {
       out[part.getAttribute("data-part") ?? ""] = {
         state: card.getAttribute("data-state") ?? "",
         title: words(card.querySelector("figcaption p")),
-        badge: words(card.querySelector("figcaption span")),
+        // The state beside the title, by its own mark: the Bot's mark is a span in the caption too.
+        badge: words(card.querySelector("figcaption [data-badge]")),
         text: words(card),
         app: card.querySelector("[data-app]")?.getAttribute("data-app") ?? "",
         address: words(address),

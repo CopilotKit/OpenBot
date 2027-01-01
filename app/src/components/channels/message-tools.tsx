@@ -1,8 +1,16 @@
-import { type ReactNode, type RefObject, useEffect, useRef } from "react";
+import {
+  type ComponentProps,
+  type ReactNode,
+  type RefObject,
+  useEffect,
+  useRef,
+} from "react";
 import { BotOrb } from "@/components/agents/bot-orb";
 import { MessageToolIcon } from "@/components/icons";
+import { Bubble, BubbleContent } from "@/components/ui/bubble";
 import { Button } from "@/components/ui/button";
 import { toast } from "@/components/ui/toast";
+import { useRedesign } from "@/lib/deployment/queries";
 import { finishAttributes } from "@/lib/finish";
 import {
   quoteInMessageBox,
@@ -24,10 +32,11 @@ import { ChatReportAction } from "./chat-report-action";
 
 /**
  * One tool: a 26px icon button in the softest text colour with a 15px glyph, 44px where a finger
- * presses it. Its name is its tooltip and what a screen reader says.
+ * presses it. Its name is its tooltip and what a screen reader says. A row may set its glyph larger
+ * (`--tool-glyph`: the reply's, 17px to a finger, reply-line.css).
  */
 export const MESSAGE_TOOL =
-  "size-[26px] min-w-[26px] rounded-md p-0 font-normal text-soft hover:bg-muted hover:text-foreground aria-expanded:text-foreground tap:size-11 tap:min-w-11 [&_svg]:size-[15px]!";
+  "size-[26px] min-w-[26px] rounded-md p-0 font-normal text-soft hover:bg-muted hover:text-foreground aria-expanded:text-foreground tap:size-11 tap:min-w-11 [&_svg]:size-[var(--tool-glyph,15px)]!";
 
 /*
  * WHEN THE TOOLS SHOW, as the design shows them. Hidden, and out of a finger's reach, until one of:
@@ -59,6 +68,81 @@ export const SENT_BUBBLE = {
   content:
     "rounded-bubble border-0 bg-bot-message px-[18px] py-[11px] text-foreground text-pretty inset-ring inset-ring-bot-edge wrap-anywhere phone:px-4 phone:text-16 phone:leading-[1.55]",
 };
+
+/**
+ * A Bot's reply, as the design's incoming bubble (`.replyBubble`): the neutral `reply-bubble` fill,
+ * 24px corners, 11px by 17px inside, as wide as its words and at most 82% of the column, in the
+ * bubble's type (15.5px on 1.58); on a phone 22px corners, 15px in, 16px type on 1.49; on a touch
+ * screen at most 88%, 10px above and below. Its paragraphs 0.58em apart (bot-markdown.css).
+ */
+export const REPLY_BUBBLE = {
+  wrap: "max-w-[82%] touch:max-w-[88%]",
+  content:
+    "w-fit max-w-full rounded-bubble border-0 bg-reply-bubble px-[17px] py-[11px] text-foreground text-bubble touch:py-[10px] phone:rounded-bubble-phone phone:px-[15px] phone:text-16 phone:leading-[1.49]",
+};
+
+/**
+ * A BOT'S WORDS, IN EVERY TRANSCRIPT (a Bot's chat, a subthread, a group, a shared conversation): in
+ * the new design, the incoming bubble on the left (`REPLY_BUBBLE`), with what belongs to the reply
+ * and not to its words (its tools, steps, cards, files) drawn outside it by the caller, as the design
+ * places them. Today's design draws the words bare across the column, as before. Words not yet
+ * arrived draw no bubble, so a reply about to stream is never an empty pill, and words framed by a
+ * card of their own (a task's report) keep that card's layout.
+ *
+ * THE REPLY'S TOOLS (`tools`, its `ReplyToolsRow`), where the design puts them in a conversation: on
+ * the bubble's line (the design's `.replyLine`), beside it with a mouse, floating over it on a touch
+ * screen (the design's `.replyContext`, reply-line.css). Under it, as before, where there is no
+ * bubble to sit beside.
+ */
+export function ReplyBubble({
+  children,
+  bare = false,
+  contentClassName,
+  tools,
+  ...props
+}: Omit<ComponentProps<typeof Bubble>, "align" | "variant" | "className"> & {
+  /** Draw the words without the bubble: nothing in them yet, or a frame of their own. */
+  bare?: boolean;
+  /** The words' own classes (size, leading), under the bubble's. */
+  contentClassName?: string;
+  /** The reply's tools: beside the bubble, or under the words where they have none. */
+  tools?: ReactNode;
+}) {
+  const surface = useRedesign() && !bare;
+  const bubble = (
+    <Bubble
+      align="start"
+      // The bubble draws its own surface; today's ghost draws none, across the column.
+      variant={surface ? null : "ghost"}
+      className={surface ? cn(REPLY_BUBBLE.wrap, "shrink") : "w-full"}
+      {...props}
+    >
+      <BubbleContent
+        className={cn(
+          contentClassName,
+          surface ? REPLY_BUBBLE.content : "w-full",
+        )}
+        data-reply-bubble={surface ? "" : undefined}
+      >
+        {children}
+      </BubbleContent>
+    </Bubble>
+  );
+  if (!tools) return bubble;
+  if (!surface)
+    return (
+      <>
+        {bubble}
+        {tools}
+      </>
+    );
+  return (
+    <div data-slot="reply-line">
+      {bubble}
+      {tools}
+    </div>
+  );
+}
 
 const OPEN = "data-tools-open";
 /** A message that has tools: the `group/message` the tools' visibility reads. */
@@ -353,7 +437,8 @@ export function SentByBot({
         {children}
       </div>
       <div
-        className="flex max-w-full items-center gap-1.5 px-2.5 font-[490] text-muted-foreground text-xs/[17px] tracking-[-0.01em]"
+        // The design's `.sentBy`: 12px, as the prototype draws it (the app's text-xs is 11.25px).
+        className="flex max-w-full items-center gap-1.5 px-2.5 font-[490] text-12 text-muted-foreground leading-[17px] tracking-[-0.01em]"
         data-slot="sent-by"
       >
         <span aria-hidden="true" className="flex shrink-0">

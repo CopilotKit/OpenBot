@@ -17,7 +17,41 @@ import { router } from "@/router";
  * server keeps it and the new order answered. Every write is kept in `window.sent`; anything else is
  * the API's plain not found, kept in `window.unanswered`.
  */
-const ACME = { id: "org_acme", slug: "acme", name: "Acme" };
+/*
+ * Opened with `?in=own`, as on OpenBot Cloud's staging: Dana works in their own organization,
+ * under the name it was given ("Dana Fresh's organization"), with Acme to switch to, and Cloud
+ * offers OpenBot for Business in the account menu.
+ */
+const OWN = new URLSearchParams(location.search).get("in") === "own";
+const ACME = OWN
+  ? {
+      id: "org_acme",
+      slug: "dana",
+      name: "Dana Fresh's organization",
+      personal: true,
+    }
+  : { id: "org_acme", slug: "acme", name: "Acme" };
+const OTHER = { id: "org_other", slug: "acme", name: "Acme" };
+let workingIn = ACME.id;
+/*
+ * Opened with `?as=out`, nobody is signed in: the server refuses everything but the deployment as
+ * a signed-out browser is refused. Otherwise Dana is signed in, with one invitation waiting, from
+ * Northwind, which accepting makes one of their organizations.
+ */
+const SIGNED_OUT = new URLSearchParams(location.search).get("as") === "out";
+const NORTHWIND = { id: "org_north", slug: "northwind", name: "Northwind" };
+let joinedNorthwind = false;
+const INVITATION = {
+  id: "inv_north",
+  organization: { id: NORTHWIND.id, name: NORTHWIND.name },
+  role: "member",
+  status: "pending",
+  invitedBy: { name: "Sam Reed", email: "sam@northwind.example" },
+  createdAt: "2026-12-30T09:00:00.000Z",
+  expiresAt: "2027-01-06T09:00:00.000Z",
+};
+// Only for an invitation's link: the rail's own tests see no invitation.
+let invitationWaits = location.pathname === "/accept-invite";
 const ORG = `/api/v2/organizations/${ACME.id}`;
 const NAMES = ["Atlas", "Juniper", "Ledger", "Scout", "Harbor", "Quill"];
 const BOTS = NAMES.map((name) => ({
@@ -66,7 +100,9 @@ let order: BotOrder = {
 type Sent = { method: string; path: string; body: unknown };
 const sent: Sent[] = [];
 const unanswered: string[] = [];
-Object.assign(window, { sent, unanswered });
+// Every request the app made, in order, for a test that has to say what a page waited on.
+const asked: string[] = [];
+Object.assign(window, { sent, unanswered, asked });
 
 function problem(status: number, code: string): Response {
   return new Response(JSON.stringify({ status, code, title: code }), {
@@ -122,6 +158,7 @@ async function answer(
     init?.body ??
     (input instanceof Request ? await input.clone().text() : null);
   const body = typeof text === "string" && text ? JSON.parse(text) : null;
+  asked.push(`${method} ${path}`);
   if (method !== "GET" && /\/(bot-order|bot-groups)(\/|$)/.test(path))
     sent.push({ method, path, body });
 
@@ -133,16 +170,71 @@ async function answer(
       edition: "team",
       redesign: true,
       personalOrder: true,
+      // The way in, as every deployment answers it (pages outside sign-in read it).
+      authProviders: ["google"],
+      ssoConfigured: false,
+      ssoRequired: false,
+      redesignBeforeSignIn: true,
+      ...(OWN ? { hostedSignIn: true } : {}),
     });
+  if (SIGNED_OUT)
+    return new Response(
+      JSON.stringify({
+        status: 401,
+        code: "UNAUTHENTICATED",
+        detail: "Sign in to OpenBot.",
+      }),
+      {
+        status: 401,
+        headers: { "content-type": "application/problem+json" },
+      },
+    );
   if (path === "/api/v2/people/me/organizations")
     return Response.json({
-      organizations: [{ ...ACME, role: "owner", active: true }],
+      organizations: [
+        { ...ACME, role: "owner", active: workingIn === ACME.id },
+        ...(OWN
+          ? [{ ...OTHER, role: "member", active: workingIn === OTHER.id }]
+          : []),
+        ...(joinedNorthwind
+          ? [
+              {
+                ...NORTHWIND,
+                role: "member",
+                active: workingIn === NORTHWIND.id,
+              },
+            ]
+          : []),
+      ],
       canCreate: true,
       nextCursor: null,
     });
+  // Answering the invitation: accepted, Northwind is one of Dana's; either way it waits no more.
+  const replied = path.match(
+    /^\/api\/v2\/people\/me\/invitations\/([^/]+)\/(accept|decline)$/,
+  );
+  if (method === "POST" && replied) {
+    sent.push({ method, path, body });
+    invitationWaits = false;
+    if (replied[2] === "decline") return new Response(null, { status: 204 });
+    joinedNorthwind = true;
+    return Response.json({
+      organization: { ...NORTHWIND, role: "member", active: false },
+    });
+  }
+  // A switch: the server works in the organization asked for from now on.
+  if (method === "POST" && path === "/api/auth/organization/set-active") {
+    sent.push({ method, path, body });
+    workingIn = (body as { organizationId: string }).organizationId;
+    return Response.json({});
+  }
   if (path === "/api/v2/people/me/invitations")
-    return Response.json({ invitations: [], nextCursor: null });
-  if (path === `${ORG}/people/me`)
+    return Response.json({
+      invitations: invitationWaits ? [INVITATION] : [],
+      nextCursor: null,
+    });
+  // Dana, in whichever organization they work in.
+  if (/^\/api\/v2\/organizations\/[^/]+\/people\/me$/.test(path))
     return Response.json({
       person: {
         id: "dana",

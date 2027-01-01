@@ -15,8 +15,11 @@ import { stopIfNeedsCard } from "@/lib/plan/queries";
 /**
  * WHAT SEND DOES WITH TAGGED BOTS IN A MAIN CHAT AND ITS SUBTHREADS, as the line above the box said.
  *
- * - In a main chat, a message that tags Bots starts a subthread with them, and goes there: the main
- *   chat stays the person's conversation with its own Bot alone.
+ * - In a main chat, a message that tags Bots goes to the main chat's own Bot, which works with them
+ *   (`hand-off`, lib/main-chat/send-scope.ts): the screen sends it as it sends any message (`false`),
+ *   so the person stays, and the Bot hands the work out and reports back there.
+ * - New Subthread, on purpose (`new-subthread`), starts a subthread with the tagged Bots, and goes
+ *   there.
  * - In a subthread, it adds the Bots not there yet, then goes to every Bot it names.
  * - Otherwise it is an ordinary message, and the screen sends it as it always has (`false`).
  *
@@ -39,7 +42,8 @@ export function useMainChatSend() {
       members: readonly string[];
       text: string;
     }): Promise<boolean> => {
-      if (!scope || scope.action === "message") return false;
+      if (!scope || scope.action === "message" || scope.action === "hand-off")
+        return false;
       // It runs Bots at once: while a plan stops that, the dialog says why and nothing is sent.
       if (stopIfNeedsCard()) return true;
       const messageId = newId();

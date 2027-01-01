@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect } from "bun:test";
 import { existsSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import type { Browser, BrowserType, Page } from "playwright-core";
+import { expectSettled } from "../../tests/support/settled-read";
 import { browserBuild } from "./browser-bundle";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { marksPlugin } from "./marks-plugin";
@@ -240,9 +241,9 @@ describe.skipIf(!asked)("A Bot's spend limit in the new design", () => {
               }
               if (scene === "monthly-spend") {
                 // Each row opens that Bot's limit page.
-                await expect(
+                await expectSettled(() =>
                   page.locator('a[href="/admin/spend/b1"]').count(),
-                ).resolves.toBe(1);
+                ).toBe(1);
                 return;
               }
               if (scene === "cards") {
@@ -251,21 +252,21 @@ describe.skipIf(!asked)("A Bot's spend limit in the new design", () => {
                 );
                 return;
               }
-              await expect(
+              await expectSettled(() =>
                 page.locator("[data-slot=page-title]").first().textContent(),
-              ).resolves.toBe("Spend this month");
-              await expect(
+              ).toBe("Spend this month");
+              await expectSettled(() =>
                 page.locator('[data-spend-state="reached"].org-pill').count(),
-              ).resolves.toBe(scene === "limit-reached" ? 1 : 0);
+              ).toBe(scene === "limit-reached" ? 1 : 0);
               if (scene === "limit-none") expect(drawn).toEqual([]);
               else expect(drawn.length).toBe(1);
               if (scene === "limit-read-only") {
-                await expect(
+                await expectSettled(() =>
                   page.getByRole("button", { name: "Save" }).count(),
-                ).resolves.toBe(0);
-                await expect(
+                ).toBe(0);
+                await expectSettled(() =>
                   page.getByRole("spinbutton").count(),
-                ).resolves.toBe(0);
+                ).toBe(0);
                 return;
               }
               // `.extraNumber`: a 1px rule, 3 round, 10px 12px inside; 16px and 44 tall on a phone.
@@ -290,16 +291,16 @@ describe.skipIf(!asked)("A Bot's spend limit in the new design", () => {
                 expect(field.size).toBe("16px");
                 expect(field.height).toBeGreaterThanOrEqual(44);
               }
-              await expect(
+              await expectSettled(() =>
                 page.getByRole("button", { name: "Save" }).count(),
-              ).resolves.toBe(1);
-              await expect(
+              ).toBe(1);
+              await expectSettled(() =>
                 page
                   .getByRole("button", {
                     name: scene === "limit-none" ? "Cancel" : "Remove limit",
                   })
                   .count(),
-              ).resolves.toBe(1);
+              ).toBe(1);
             } finally {
               await page.close();
             }

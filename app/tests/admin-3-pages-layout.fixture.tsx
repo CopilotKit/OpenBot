@@ -20,9 +20,12 @@ import { appKeys } from "@/lib/apps/queries";
 import { authKeys } from "@/lib/auth/queries";
 import { componentKeys } from "@/lib/components/queries";
 import { credentialKeys } from "@/lib/credentials/queries";
-import { deploymentKeys } from "@/lib/deployment/queries";
-import { enterpriseKeys } from "@/lib/enterprise/queries";
+import {
+  type EnterpriseOverview,
+  enterpriseKeys,
+} from "@/lib/enterprise/queries";
 import { identityProviderKeys } from "@/lib/identity-providers/queries";
+import { deploymentKeys } from "@/lib/deployment/queries";
 import { setCurrentOrganization } from "@/lib/organizations/current";
 import { organizationKeys } from "@/lib/organizations/queries";
 import { pluginKeys } from "@/lib/plugins/queries";
@@ -186,9 +189,22 @@ queryClient.setQueryData(approvalKeys.settings, {
     skipApprovalsAvailableSet: true,
   },
 });
-queryClient.setQueryData(enterpriseKeys.overview(), {
+/*
+ * Typed whole, so a field the pages read is never missing: a partial seed took Connectors' page
+ * down (its approved-connectors section reads the allowlist).
+ */
+const overview: EnterpriseOverview = {
   capabilities: [],
-  settings: { proactiveDailyRuns: 24 },
+  settings: {
+    ssoRequired: false,
+    actionRecording: false,
+    inactiveComputerDays: 30,
+    modelAllowlist: { enabled: false, models: [] },
+    mcpAllowlist: { enabled: false, servers: [] },
+    skillSharing: false,
+    proactiveDailyRuns: 24,
+    modelSelection: true,
+  },
   groups: [],
   network: [],
   defaultDestinations: [],
@@ -201,7 +217,9 @@ queryClient.setQueryData(enterpriseKeys.overview(), {
     rotating: false,
   },
   otel: { configured: false },
-});
+  actionRecordRetentionDays: 90,
+};
+queryClient.setQueryData(enterpriseKeys.overview(), overview);
 
 const original = window.fetch.bind(window);
 window.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {

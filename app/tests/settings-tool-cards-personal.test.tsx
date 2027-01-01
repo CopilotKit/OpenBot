@@ -202,7 +202,7 @@ function read(page: Page): Promise<Record<string, Drawn>> {
       out[part.getAttribute("data-part") ?? ""] = {
         state: card.getAttribute("data-state") ?? "",
         title: words(card.querySelector("figcaption p")),
-        badge: words(card.querySelector("figcaption span")),
+        badge: words(card.querySelector("figcaption [data-badge]")),
         text: words(card),
         rows: [...card.querySelectorAll("[data-setting]")].map((row) => ({
           label: row.getAttribute("data-setting") ?? "",

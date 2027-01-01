@@ -157,13 +157,15 @@ describe.skipIf(!asked)("the new design's whole-page states", () => {
           await state.locator('[data-slot="page-title"]').waitFor();
           // In the frame, at its own address: not taken home.
           expect(pathname(page)).toBe("/nothing-here");
-          expect(await page.locator(".redesign-shell").count()).toBe(1);
-          await expect(
+          await expectSettled(() =>
+            page.locator(".redesign-shell").count(),
+          ).toBe(1);
+          await expectSettled(() =>
             page.getByRole("heading", { level: 1 }).count(),
-          ).resolves.toBe(1);
+          ).toBe(1);
           // Back: opened from a link, there is no page before it, so it goes Home.
           const back = page.locator(".redesign-page .settings-back");
-          expect(await back.getAttribute("href")).toBe("/");
+          await expectSettled(() => back.getAttribute("href")).toBe("/");
           await style(page);
           await noOverflow(page);
           await backClearOfToggle(page);
@@ -187,8 +189,8 @@ describe.skipIf(!asked)("the new design's whole-page states", () => {
       await expectSettled(() => pathname(page)).toBe("/settings/approvals");
       await page.goto(`${ORIGIN}/chief-of-staff/tasks?frame=app`);
       await expectSettled(() => pathname(page)).toBe("/inbox");
-      expect(
-        await page.locator('[data-frame-state="unavailable"]').count(),
+      await expectSettled(() =>
+        page.locator('[data-frame-state="unavailable"]').count(),
       ).toBe(0);
     } finally {
       await page.close();
@@ -203,7 +205,9 @@ describe.skipIf(!asked)("the new design's whole-page states", () => {
     );
     try {
       await expectSettled(() => pathname(page)).toBe("/");
-      expect(await page.locator("[data-frame-state]").count()).toBe(0);
+      await expectSettled(() =>
+        page.locator("[data-frame-state]").count(),
+      ).toBe(0);
     } finally {
       await page.close();
     }
@@ -293,7 +297,9 @@ describe.skipIf(!asked)("the new design's whole-page states", () => {
         try {
           const state = page.locator('[data-frame-state="error"]');
           await state.locator('[data-slot="page-title"]').waitFor();
-          expect(await page.locator(".redesign-shell").count()).toBe(1);
+          await expectSettled(() =>
+            page.locator(".redesign-shell").count(),
+          ).toBe(1);
           await page.getByRole("button", { name: "Reload" }).waitFor();
           await page.getByRole("button", { name: "Copy details" }).waitFor();
           await page

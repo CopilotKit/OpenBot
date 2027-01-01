@@ -6,7 +6,7 @@ import { expectSettled } from "../../tests/support/settled-read";
 import { browserBuild } from "./browser-bundle";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { marksPlugin } from "./marks-plugin";
-import { style, packageStylesheet } from "./page-style";
+import { packageStylesheet, style } from "./page-style";
 import { test } from "./renderer-crash";
 
 /**

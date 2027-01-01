@@ -268,7 +268,7 @@ describe.skipIf(!asked)("a Bot's main chat, above the message box", () => {
           const words = await edges(page, '[data-slot="send-scope"] .truncate');
           const typing = await edges(
             page,
-            '[contenteditable="true"][aria-label="Message"]',
+            '[contenteditable="true"][aria-label^="Message"]',
           );
           // The dock, then the box; inside the box, its scope line above the words typed.
           expect(docked.bottom).toBeLessThanOrEqual(frame.top + 0.5);
@@ -277,6 +277,66 @@ describe.skipIf(!asked)("a Bot's main chat, above the message box", () => {
           // The line's words are there to read, not squeezed out.
           expect(words.width).toBeGreaterThan(80);
           await shoot(page, shots, `main-chat-dock-${size}-${theme}-${engine}`);
+          await page.close();
+        }
+      });
+});
+
+/*
+ * The design's `.pickHead`: in a main chat the list @ opens is headed "Work with another Bot", over
+ * the Bots it offers, in the app's small type a menu's section label uses, and stays in view.
+ */
+describe.skipIf(!asked)("a Bot's main chat, its @ list", () => {
+  for (const engine of engines)
+    for (const [size, window] of [
+      ["laptop", LAPTOP],
+      ["phone", PHONE],
+    ] as const)
+      test(`is headed Work with another Bot, over its Bots, on a ${size} in ${engine}`, async () => {
+        for (const theme of ["light", "dark"] as const) {
+          const page = await open(engine, window, theme);
+          await box(page).click();
+          await page.keyboard.type("@");
+          const list = page.getByRole("listbox", { name: "@ suggestions" });
+          const group = list.getByRole("group", {
+            name: "Work with another Bot",
+          });
+          await group
+            .getByRole("option", { name: SALES.name })
+            .waitFor({ timeout: 20_000 });
+          await styleConversation(page);
+          const drawn = await group.evaluate((element) => {
+            const heading = element.firstElementChild;
+            const option = element.querySelector('[role="option"]');
+            const list = element.closest('[role="listbox"]');
+            if (!heading || !option || !list) return null;
+            const top = heading.getBoundingClientRect();
+            const row = option.getBoundingClientRect();
+            const frame = list.getBoundingClientRect();
+            // The app's small type, the size a menu's section label is set in.
+            const small = document.createElement("span");
+            small.className = "text-xs";
+            document.body.append(small);
+            const labelSize = getComputedStyle(small).fontSize;
+            small.remove();
+            return {
+              words: heading.textContent,
+              above: top.bottom <= row.top + 0.5,
+              inside: top.top >= frame.top - 0.5 && top.height > 0,
+              menuType: getComputedStyle(heading).fontSize === labelSize,
+            };
+          });
+          expect(drawn).toEqual({
+            words: "Work with another Bot",
+            above: true,
+            inside: true,
+            menuType: true,
+          });
+          await shoot(
+            page,
+            shots,
+            `main-chat-at-list-${size}-${theme}-${engine}`,
+          );
           await page.close();
         }
       });

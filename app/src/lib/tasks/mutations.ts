@@ -1,5 +1,6 @@
 import { mutationOptions, type QueryClient } from "@tanstack/react-query";
 import {
+  redirectTask,
   reopenTask,
   resolveTask,
   retryTask,
@@ -86,6 +87,37 @@ export const stopTaskMutationOptions = (queryClient: QueryClient) =>
           await stopTask(organizationId(), id, once(), {
             fallback: "Couldn't stop this task. Try again.",
           })
+        ).task,
+      ),
+    onSuccess: (task) => putTask(queryClient, task),
+  });
+
+/**
+ * Redirect: the person's own words to a working task, which carries on with them without being
+ * stopped, once its turn under way ends (`redirectTask`). One key per press, so a retry of the same
+ * press sends them once. The answer is the task as it stands, with what it was told on its card.
+ */
+export const redirectTaskMutationOptions = (queryClient: QueryClient) =>
+  mutationOptions({
+    mutationFn: async ({
+      id,
+      text,
+      key,
+    }: {
+      id: string;
+      text: string;
+      /** The press's own key, made when it is pressed. */
+      key: string;
+    }): Promise<BotTask> =>
+      botTaskOf(
+        (
+          await redirectTask(
+            organizationId(),
+            id,
+            { text },
+            { "Idempotency-Key": key },
+            { fallback: "Couldn't redirect this task. Try again." },
+          )
         ).task,
       ),
     onSuccess: (task) => putTask(queryClient, task),

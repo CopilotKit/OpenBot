@@ -2,15 +2,19 @@ import { afterAll, beforeAll, describe, expect } from "bun:test";
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import type { Browser, Page } from "playwright-core";
+import { expectSettled } from "../../tests/support/settled-read";
 import { browserBuild } from "./browser-bundle";
 import { ownBrowsersAsked } from "./browser-engines";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
 import { styler } from "./page-style";
 // A WebKit renderer crash under CI's load runs the test again (renderer-crash.ts).
-import { test } from "./renderer-crash";
+import { setDefaultTimeout, test } from "./renderer-crash";
 
 const style = styler({ settle: "still" });
+
+// Each test opens three pages of a Bot in a real browser, as the panel layout test does: its time.
+setDefaultTimeout(120_000);
 
 /**
  * Activity's Changes and Usage, the Usage page and a run's Agent trace in Bot settings, in a real
@@ -159,6 +163,24 @@ describe.skipIf(!asked)("Usage, Changes and a trace in Bot settings", () => {
             await page.getByRole("button", { name: /^Usage/ }).waitFor();
             await style(page);
             expect(await overflowing(page)).toEqual([]);
+            // Changes' tabs: the pressed pill lifts off its track, as the design's settings tabs
+            // draw it in a Bot's settings (prototype line 1767, `--elevation-set-tabs`).
+            expect(
+              await changes
+                .locator("[data-slot=segmented]")
+                .evaluate((tabs) => {
+                  const lift = getComputedStyle(tabs).getPropertyValue(
+                    "--elevation-set-tabs",
+                  );
+                  return {
+                    token: lift.trim() !== "",
+                    drawn: getComputedStyle(tabs, "::before").boxShadow,
+                  };
+                }),
+            ).toEqual({
+              token: true,
+              drawn: expect.stringContaining("1px 4px"),
+            });
             await save(page, name("activity"));
             // Changes and Usage, further down the page.
             await page
@@ -172,8 +194,8 @@ describe.skipIf(!asked)("Usage, Changes and a trace in Bot settings", () => {
             await style(page);
             expect(await overflowing(page)).toEqual([]);
             // A bar for each day the period has, and one for each of the most active.
-            expect(
-              await page.locator(".org-days .org-day").count(),
+            await expectSettled(() =>
+              page.locator(".org-days .org-day").count(),
             ).toBeGreaterThan(0);
             const bar = await page
               .locator(".org-tiny-bar > span")

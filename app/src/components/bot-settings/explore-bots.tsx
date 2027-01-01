@@ -6,7 +6,12 @@ import {
 } from "@tanstack/react-query";
 import { BotOrb } from "@/components/agents/bot-orb";
 import { ROSTER_SECTIONS } from "@/components/bots/bot-roster";
-import { IconChevronRight, ListIcon } from "@/components/icons";
+import {
+  IconAiMagic,
+  IconChevronRight,
+  IconMemory,
+  ListIcon,
+} from "@/components/icons";
 import { usePhone } from "@/components/inbox/use-phone";
 import {
   HeadButton,
@@ -16,21 +21,29 @@ import {
   specialty,
 } from "@/components/redesign-shell/bot-rail/phone-bot-list";
 import { useOpenPhoneList } from "@/components/redesign-shell/side-panel/phone-list";
-import { useSidePanel } from "@/components/redesign-shell/side-panel/side-panel";
+import {
+  type SidePanel,
+  useSidePanel,
+} from "@/components/redesign-shell/side-panel/side-panel";
 import { Button } from "@/components/ui/button";
 import { SearchInput } from "@/components/ui/search-input";
 import {
   type AgentProfile,
+  agentListQueryOptions,
   type BotPage,
   botPagesQueryOptions,
 } from "@/lib/agents/queries";
 import { BOT_SEARCH_MAX, useBotSearch } from "@/lib/agents/search";
 import { openBotMaker } from "@/lib/bot-maker";
 import { useListedBot } from "@/lib/chief-of-staff/coordinator";
-import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
+import {
+  deploymentCapabilitiesQueryOptions,
+  useOffersMemory,
+} from "@/lib/deployment/queries";
 import { finishAttributes } from "@/lib/finish";
 import { loadFailure } from "@/lib/load-failure";
 import { useOpenMainChat } from "@/lib/main-chat/mutations";
+import { LinkRow, useFollow } from "./rows";
 
 /**
  * EXPLORE BOTS, a page of Bot settings (the design's `bots` panel, "offer assigned, personal and
@@ -42,6 +55,23 @@ import { useOpenMainChat } from "@/lib/main-chat/mutations";
  * On a phone the design draws the phone's own Bots list instead (`PhoneBotList`), with its grips,
  * groups and subthreads, as the Bots tab draws it.
  */
+/** The panel's name when Explore Bots is opened on its own, not from a Bot's settings. */
+export const EXPLORE_BOTS_PANEL = "explore-bots";
+
+/**
+ * Open Explore Bots as a panel of its own, beside whatever is on screen: from the search, Workspace's
+ * Explore Bots row, and every address of today's Bots page (bots-address.tsx). From a Bot's settings
+ * it opens as a page of them instead, with Back (`openBotPage`).
+ */
+export function openExploreBots(panel: SidePanel) {
+  panel.open(
+    { name: EXPLORE_BOTS_PANEL, view: null, chat: null, bot: null },
+    "Explore Bots",
+    <ExploreBots />,
+    { actions: <ExploreBotsActions /> },
+  );
+}
+
 export function ExploreBots() {
   const phone = usePhone();
   const openPhoneList = useOpenPhoneList();
@@ -155,6 +185,8 @@ function ExploreList() {
               "Couldn't load your Bots. Try again in a moment.",
             )}
           </p>
+        ) : groups.every((group) => group.bots.length === 0) ? (
+          <NoBots />
         ) : (
           groups.map((group) =>
             group.bots.length ? (
@@ -175,7 +207,57 @@ function ExploreList() {
         )}
       </div>
       {searching ? null : <HiddenBots onOpen={open} />}
+      {searching ? null : <WhatYourBotsLearn />}
     </>
+  );
+}
+
+/**
+ * Nothing on the person's list: said, with the way to make one (the head's New Bot), as the Bots page
+ * says it. The Bots they hid are still offered under it (`HiddenBots`).
+ */
+function NoBots() {
+  const listed = useListedBot();
+  const hidden = (useQuery(agentListQueryOptions(true)).data ?? []).some(
+    (bot) => listed.shows(bot.id),
+  );
+  return (
+    <p className="px-2.5 py-[11px] text-13 text-muted-foreground" role="status">
+      {hidden
+        ? "No Bots on your list. The Bots you hid are below. Create a Bot for a specific job with New Bot."
+        : "No Bots yet. Create a Bot for a specific job with New Bot."}
+    </p>
+  );
+}
+
+/**
+ * What every Bot learns, as the Bots page lists it under the Bots: Memory (where OpenBot offers it,
+ * `offersMemory`) and Skills, each opening its own page. Below 1,120px the panel lies over the page,
+ * so it closes to show it (`useFollow`).
+ */
+function WhatYourBotsLearn() {
+  const memory = useOffersMemory();
+  const follow = useFollow();
+  return (
+    <section aria-label="What your Bots learn" data-explore-learn="">
+      <ExploreHeading>What your Bots learn</ExploreHeading>
+      {memory ? (
+        <LinkRow
+          icon={IconMemory}
+          link={{ to: "/memory" }}
+          onFollow={follow}
+          sub="Your Bots remember facts about you and your work here."
+          title="Memory"
+        />
+      ) : null}
+      <LinkRow
+        icon={IconAiMagic}
+        link={{ to: "/skills" }}
+        onFollow={follow}
+        sub="Step-by-step instructions you wrote, taught or your Bots learned."
+        title="Skills"
+      />
+    </section>
   );
 }
 

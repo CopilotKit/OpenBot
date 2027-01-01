@@ -7,6 +7,8 @@
 @import "./theme.css";
 /* The new design, under data-redesign only; before a customer's theme and the skins, which win over it. */
 @import "./redesign.css";
+/* The glass face every glass surface draws with, and the dim behind a dialog or a sheet. */
+@import "./components/ui/glass.css";
 /* The new design's message box and its glass, under data-redesign only (components/message-box). */
 @import "./components/message-box/message-box.css";
 @import "./lib/generated/tenant-theme.css";
@@ -24,6 +26,11 @@
 @import "./components/redesign-shell/shell.css";
 /* The new design's decision dock above the message box, drawn only where it is offered. */
 @import "./components/channels/requests/request-dock.css";
+/* The new design's reply tools on the bubble's line: beside it with a mouse, over it to a finger. */
+@import "./components/channels/reply-line.css";
+/* A work item's Manage button, beside its title in the chat (its menu is conversation-head.css). */
+@import "./components/tasks/work-item-menu.css";
+@import "./components/tasks/hand-row.css";
 /* A name mentioned in a shared conversation's message: the chip's fill in light and dark. */
 @import "./components/shared-chat/mention-chip.css";
 /* The new design on a phone: tab bar, sheets, swipe rows, keyboard states; nothing elsewhere. */
@@ -36,6 +43,8 @@
 @import "./components/computer/computer.css";
 /* Bot settings in the new design's side panel. */
 @import "./components/bot-settings/bot-settings.css";
+/* Home's Workspace button and the Workspace panel, in the new design. */
+@import "./components/workspace/workspace.css";
 /* A configuration page in the new design, and its switch; draws nothing without data-redesign. */
 @import "./components/layout/redesign-page.css";
 /* The new design's banner strip: every top banner in the new design's frame. */
@@ -47,6 +56,8 @@
 @import "./components/org-pages/org-pages.css";
 /* A Bot's monthly spend limit, its page in Admin settings and its bar, in the new design. */
 @import "./components/org-pages/bot-spend-limit.css";
+/* Admin's What would happen in the new design: each part of the action a pick list. */
+@import "./components/what-if/what-if.css";
 /* Bot admin in the new design: its frame, tree, rows, figures and tabs (bot-admin/layout.tsx). */
 @import "./components/bot-admin/bot-admin.css";
 /* The new design's first visit: onboarding's card, drawn only where the new design is offered. */
@@ -55,6 +66,8 @@
 @import "./components/navigation/search-menu.css";
 /* Artifacts in the new design: the side panel's list and artifact, and the Artifacts page's rows. */
 @import "./components/artifacts/panel/artifacts-panel.css";
+/* The new design's Home field: two sparse rings of dots round the box, drawn only on its Home. */
+@import "./components/home/home-dots.css";
 
 /*
  * Streamdown draws a Bot's prose, and Tailwind only ships classes it can see used. Its markup lives
@@ -476,21 +489,41 @@
  * `max-width` still narrows the menu on a small screen.
  *
  * Each row centres the Bot's avatar on its name and title; the package aligns an icon to the first
- * line, sized for a glyph, not a face.
+ * line, sized for a glyph, not a face. A row sits straight in the list, or in the group its heading
+ * names, so these reach it either way.
  */
 [role="listbox"][aria-label="@ suggestions"] {
   width: 20rem;
 
-  & > [role="option"] {
+  & [role="option"] {
     align-items: center;
     gap: --spacing(3);
   }
 
   /* A flex box, not an inline one, so no line-height space sits under the face. */
-  & > [role="option"] > span:first-child {
+  & [role="option"] > span:first-child {
     display: flex;
     margin-top: 0;
   }
+}
+
+/*
+ * The new design's heading over the @ list ("Work with another Bot" in a main chat: the @'s own
+ * words, `agentTrigger` in composer/triggers.tsx). prompt-area draws it, already in the muted small
+ * type of a menu's section label; the design sets it a touch lighter and roomier, and keeps it in
+ * view while the list scrolls, over the rows on the menu's own background.
+ */
+:root:where([data-redesign])
+  [role="listbox"][aria-label="@ suggestions"]
+  [role="group"]
+  > [aria-hidden="true"]:first-child {
+  position: sticky;
+  top: calc(--spacing(1) * -1);
+  z-index: 1;
+  margin-bottom: 3px;
+  padding: 9px 10px;
+  background: var(--popover);
+  font-weight: 540;
 }
 
 /*
@@ -564,6 +597,54 @@
   inset: 0;
   border-radius: inherit;
   box-shadow: inset 0 0 0 2px var(--ring);
+}
+
+/*
+ * The new design's landing mark (its `[data-source-mark]`): what a link, a search result or Show in
+ * conversation landed on is outlined in the hero colour drawn 55% over the ink, 5px out; a message
+ * row is also tinted 5% with the design's 3px corners, and a person's own message is outlined on its
+ * bubble. It goes the moment the person moves on, as the design's does, with no fade. A waiting
+ * approval's card keeps the inset ring above, which its clip needs.
+ */
+:root:where([data-redesign])
+  [data-shown-in-chat]:not([data-approval-id] *)::after {
+  content: none;
+}
+
+:root:where([data-redesign])
+  [data-shown-in-chat=""]:not(
+    [data-approval-id] *,
+    :has([data-slot="bubble"][data-align="end"])
+  ),
+:root:where([data-redesign])
+  [data-shown-in-chat=""]
+  [data-slot="bubble"][data-align="end"]
+  [data-slot="bubble-content"] {
+  outline: 2px solid color-mix(in srgb, var(--hero) 55%, var(--foreground));
+  outline-offset: 5px;
+}
+
+:root:where([data-redesign])
+  [data-slot="message-scroller-item"][data-shown-in-chat=""]:not(
+    :has([data-slot="bubble"][data-align="end"])
+  ) {
+  border-radius: var(--radius);
+  background-color: color-mix(in srgb, var(--hero) 5%, transparent);
+}
+
+/*
+ * What a landing focuses (`landOn`: a row or card given tabindex -1 so a screen reader reads it)
+ * draws no focus ring of its own: the mark is what shows, as the design's focused headings draw none
+ * (`[tabindex="-1"]:focus{outline:none}`). Without it a person's own message showed the browser's
+ * ring round its whole row beside the mark on its bubble, and a landed row kept a ring after its mark
+ * went. A marked Bot reply's outline above is more specific, so it still draws.
+ */
+[tabindex="-1"]:is(
+  [data-message-id],
+  [data-shown-in-chat],
+  [data-slot="decision-card"]
+):focus {
+  outline: none;
 }
 
 @keyframes shown-in-chat-in {
@@ -1138,6 +1219,24 @@ html[data-from-setup] body {
   from {
     opacity: 0;
   }
+}
+
+/*
+ * THE COPILOTKIT BADGE'S ROOM. Where OpenBot runs without a CopilotKit license, CopilotKit's provider
+ * draws its badge ("Powered by CopilotKit · Get a license") fixed at the foot of the window, and
+ * while it shows it sets `--copilotkit-license-banner-offset` on <html>: the room a page keeps for
+ * it (@copilotkit/react-core, license-warning-banner). `--badge-room` is that room, 0 without the
+ * badge. Every frame one screen tall stops above it, today's (`screen-frame`) and the new design's
+ * (`redesign-shell`), so the message box, the last message and everything else in the frame sit
+ * above the badge, on every screen. What stands on the foot of the window by itself (a phone's tab
+ * bar, its sheets and notices) stands on the room instead (redesign-phone/*.css).
+ */
+:root {
+  --badge-room: var(--copilotkit-license-banner-offset, 0px);
+}
+:root :is(.screen-frame, .redesign-shell) {
+  height: calc(100svh - var(--badge-room));
+  min-height: 0;
 }
 
 /*

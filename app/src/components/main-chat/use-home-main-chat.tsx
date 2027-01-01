@@ -1,7 +1,7 @@
 import { homeRecipient } from "@openbot/shared/home-recipient";
 import { useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
-import { useMemo, useRef, useState } from "react";
+import { useMemo, useState } from "react";
 import type { ComposerDraft } from "@/components/channels/composer";
 import { heldFileOf } from "@/components/channels/composer/attachments";
 import { forgetSavedDraft } from "@/components/channels/composer/saved-draft";
@@ -9,17 +9,18 @@ import { stashFirstMessage } from "@/components/channels/transcript-messages";
 import { useRailModel } from "@/components/redesign-shell/bot-rail/rail-model";
 import type { AgentProfile } from "@/lib/agents/queries";
 import { orderBots } from "@/lib/bots/order";
+import { useListedBots } from "@/lib/chief-of-staff/coordinator";
 import { useMainChats } from "@/lib/deployment/queries";
-import { carryHomePicks, sendToMainChat } from "@/lib/main-chat/home-send";
+import { sendOnOpen } from "@/components/channels/composer/send-on-open";
+import { carryHomePicks } from "@/lib/main-chat/home-send";
 import { openMainChatNow } from "@/lib/main-chat/mutations";
+import { openWithMessage } from "@/lib/main-chat/new-subthread";
 import { type SendScope, sendScope } from "@/lib/main-chat/send-scope";
 import type { ConversationModelInput } from "@/lib/models/queries";
-import { newId } from "@/lib/new-id";
 import type { FirstTaskRun } from "@/lib/onboarding/first-task";
 import { useDevicePreference } from "@/lib/sidebar-layout/device";
 import { arranged } from "@/lib/sidebar-layout/rail-order";
 import { SendScopeLine } from "./send-scope-line";
-import { useMainChatSend } from "./use-main-chat-send";
 
 /** Where this device remembers the Bot the person last sent to from Home (per organization). */
 const REMEMBERED = "home-recipient";
@@ -30,20 +31,28 @@ const idOrNothing = (stored: unknown) =>
 /**
  * The person's Bots in their own order, as every Bot picker offers them: the rail's, or today's order
  * while it is read. Home's pill and a new subthread's draft offer them so.
+ *
+ * Only the Bots a list shows (`useListedBots`, lib/chief-of-staff/coordinator.ts): in the new design
+ * never the coordinator, and none at all until it is known which Bot that is. FOUND ON STAGING (first
+ * run, 31 Dec 2026): this read the whole roster, so before the coordinator's state was in, Home's
+ * default fell through to the first Bot in today's order, the Chief of Staff (the newest), and
+ * onboarding's first task and Home's pill went to it. Nothing that picks from these can reach it now.
  */
 export function useBotsInOwnOrder(
   agents: readonly AgentProfile[] | undefined,
 ): AgentProfile[] {
   const rail = useRailModel();
+  const listed = useListedBots(agents);
   return useMemo(() => {
-    const byId = new Map((agents ?? []).map((bot) => [bot.id, bot]));
+    const shown = listed ?? [];
+    const byId = new Map(shown.map((bot) => [bot.id, bot]));
     const inRail = arranged(rail.order).flatMap((id) => {
       const bot = byId.get(id);
       return bot ? [bot] : [];
     });
-    const rest = orderBots(agents ?? []).filter((bot) => !inRail.includes(bot));
+    const rest = orderBots(shown).filter((bot) => !inRail.includes(bot));
     return [...inRail, ...rest];
-  }, [agents, rail.order]);
+  }, [listed, rail.order]);
 }
 
 /**
@@ -55,12 +64,15 @@ export function useBotsInOwnOrder(
  *   one picked in the pill, else the one the words speak to by name ("Chief of Staff, plan my
  *   week"), else the one last sent to from Home on this device, else the default Bot
  *   (shared/home-recipient.ts, the same rule OpenBot Mobile's Home picks by).
- * - TAGS. A Bot tagged with `@` starts a subthread of the main chat with it, as a tag in the main chat
- *   itself does (`useMainChatSend`), and the line above the box says so.
- * - SEND. The main chat is opened (or started), and the message sent there (`sendToMainChat`); then
- *   the main chat opens, the same conversation every time. Onboarding's first task, in a main chat
- *   started just now, is sent by the main chat's screen as a new conversation's first message is, so
- *   its run is joined to the onboarding attempt as before.
+ * - TAGS. A Bot tagged with `@` is one the main chat's Bot works with, as a tag in the main chat itself
+ *   is (`sendScope`'s hand-off): the message goes into the main chat all the same, and the line above
+ *   the box says so.
+ * - SEND. The main chat is opened (or started), and opens with the message, the same conversation
+ *   every time; the main chat's own screen sends it, as the browser's run, so the Bot is offered every
+ *   tool this browser offers (the canvas, drawn answers, approval cards, choices and forms). Started
+ *   just now, it goes as a new conversation's first message does (`openWithMessage`); already there,
+ *   through its box (`sendOnOpen`). Onboarding's first task, in a main chat started just now, is sent
+ *   so too, with its run joined to the onboarding attempt as before.
  *
  * Off (`on` false) with the switch off or an OpenBot that keeps no main chats: Home is today's.
  */
@@ -87,7 +99,6 @@ export function useHomeMainChat({
   const on = useMainChats();
   const queryClient = useQueryClient();
   const navigate = useNavigate();
-  const sendTagged = useMainChatSend();
   const [chosen, setChosen] = useState<string | null>(null);
   const [remembered, remember] = useDevicePreference<string | null>(
     REMEMBERED,
@@ -95,20 +106,29 @@ export function useHomeMainChat({
     idOrNothing,
   );
   const [sending, setSending] = useState(false);
-  /** The message being sent, and its id, kept until it is delivered: a retry sends the same one. */
-  const unsent = useRef<{ text: string; botId: string; id: string } | null>(
-    null,
-  );
 
   const bots = useBotsInOwnOrder(agents);
 
   // Words that name a Bot pick it; a Bot's `@` chip is a tag, not the recipient.
   const byWords = addressed && !tagged.includes(addressed) ? addressed : null;
+  /*
+   * Only what the person named themselves reaches a Bot no list shows (the coordinator, in the new
+   * design): a link's `?bot=` or words that speak to it by name, as emails already sent rely on.
+   * Nothing picks it for them: not the pill's list, not this device's memory of the last recipient,
+   * not the default.
+   */
+  const named = (agents ?? []).filter(
+    (bot) =>
+      (bot.id === linked?.id || bot.id === byWords) &&
+      !bots.some((shown) => shown.id === bot.id),
+  );
   const recipient =
-    homeRecipient(bots, {
+    homeRecipient([...bots, ...named], {
       linked: linked?.id,
       chosen: chosen ?? byWords,
-      remembered,
+      remembered: named.some((bot) => bot.id === remembered)
+        ? null
+        : remembered,
       fallback: fallback?.id,
     }) ?? undefined;
 
@@ -116,7 +136,7 @@ export function useHomeMainChat({
     ? sendScope({ kind: "main", lead: recipient.id }, tagged)
     : null;
   const nameOf = new Map(
-    bots.map((bot) => [
+    [...bots, ...named].map((bot) => [
       bot.id,
       {
         id: bot.id,
@@ -146,38 +166,25 @@ export function useHomeMainChat({
       skipApprovals: boolean | null;
     },
     firstTaskRun?: FirstTaskRun,
+    /**
+     * A Bot chosen before Home was open: onboarding's first task goes to the Bot its step showed
+     * (`useFirstTaskHandOff`). Only one of the Bots offered here; otherwise the pill's.
+     */
+    botId?: string,
   ) => {
     const { pickFor, skipApprovals } = picked;
-    const to = recipient;
+    const to = (botId && bots.find((bot) => bot.id === botId)) || recipient;
     if (!to) return;
     setSending(true);
     try {
       const botId = to.id;
-      const kept = unsent.current;
-      const id =
-        kept && kept.text === draft.text && kept.botId === botId
-          ? kept.id
-          : newId();
-      unsent.current = { text: draft.text, botId, id };
       const { pick, notUsed } = await pickFor(botId);
       const { channel: main, created } = await openMainChatNow(
         queryClient,
         botId,
       );
-      const tags = sendScope(
-        { kind: "main", lead: botId },
-        draft.agentIds ?? [],
-      );
-      if (tags) {
-        // Tagged Bots: a subthread of the main chat with them, opened there.
-        await carryHomePicks(main, { pick, skipApprovals });
-        await sendTagged({
-          scope: tags,
-          conversationId: main.id,
-          members: main.agentIds,
-          text: draft.text,
-        });
-      } else if (firstTaskRun && created) {
+      // Tagged Bots change nothing here: the main chat's Bot works with them (`sendScope`'s hand-off).
+      if (firstTaskRun && created) {
         // Onboarding's first task, in a main chat started now: its screen sends it, joined as before.
         await carryHomePicks(main, { pick, skipApprovals });
         stashFirstMessage(main.id, draft.text, [], undefined, firstTaskRun);
@@ -186,22 +193,34 @@ export function useHomeMainChat({
           to: "/channel/$channelId",
         });
       } else {
-        await sendToMainChat(queryClient, main, {
-          botId,
-          text: draft.text,
-          id,
-          files: draft.attachments
-            .map(heldFileOf)
-            .filter((file) => file !== undefined),
-          pick,
-          skipApprovals,
-        });
+        /*
+         * The main chat's own screen sends it, as the browser's run with every tool it offers a Bot
+         * (lib/main-chat/new-subthread.ts says why never the server's headless send): as the first
+         * message of a main chat started now, or through the box of one already there, which queues
+         * it while the Bot is still working.
+         */
+        if (created)
+          await openWithMessage(main, {
+            text: draft.text,
+            attachments: draft.attachments,
+            pick,
+            skipApprovals,
+          });
+        else {
+          await carryHomePicks(main, { pick, skipApprovals });
+          sendOnOpen(
+            main.id,
+            draft.text,
+            draft.attachments
+              .map(heldFileOf)
+              .filter((file) => file !== undefined),
+          );
+        }
         await navigate({
           params: { channelId: main.id },
           to: "/channel/$channelId",
         });
       }
-      unsent.current = null;
       remember(botId);
       forgetSavedDraft(draftKey);
       notUsed?.();

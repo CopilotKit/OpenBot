@@ -11,7 +11,12 @@ import {
   reconcileSkin,
   SKIN_STORAGE_KEY,
 } from "../src/skins/store";
-import { SKIN_IDS, skinDrawsOwnFrame } from "../src/skins/types";
+import {
+  SKIN_IDS,
+  skinBotLook,
+  skinDrawsOwnFrame,
+  skinDrawsTopBar,
+} from "../src/skins/types";
 import { layered, skinColor } from "./skin-colors";
 
 const read = (path: string) =>
@@ -23,6 +28,13 @@ describe("skin frames", () => {
   test("skinDrawsOwnFrame agrees with which skins define a Frame", () => {
     for (const id of SKIN_IDS)
       expect(skinDrawsOwnFrame(id)).toBe(Boolean(SKINS[id].Frame));
+  });
+
+  test("skinDrawsTopBar and skinBotLook agree with the registry", () => {
+    for (const id of SKIN_IDS) {
+      expect(skinDrawsTopBar(id)).toBe(Boolean(SKINS[id].variant?.Top));
+      expect(skinBotLook(id)).toBe(SKINS[id].botLook ?? "face");
+    }
   });
 });
 

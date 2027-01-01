@@ -14,4 +14,10 @@ export const HIDDEN_BOTS_WORDS = {
   show: "Show",
   /** The same button, as a screen reader names it. */
   showBot: (name: string) => `Show ${name}`,
+  /**
+   * What the brief message says once a Bot is hidden, or put back (prototype `hideBot`, `revealBot`):
+   * hiding takes it off the list and stops nothing it does.
+   */
+  hiddenSaid: "Hidden from your list. Your work continues.",
+  shownSaid: "Back on your Bots list.",
 } as const;

@@ -1,19 +1,14 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Link, Navigate, useNavigate } from "@tanstack/react-router";
-import {
-  type FormEvent,
-  type ReactNode,
-  useEffect,
-  useRef,
-  useState,
-} from "react";
+import { type ReactNode, useEffect, useRef } from "react";
 import { BotOrb } from "@/components/agents/bot-orb";
 import { stashFirstMessage } from "@/components/channels/transcript-messages";
-import { IconArrowLeft, IconArrowUp, IconSettings } from "@/components/icons";
+import { IconArrowLeft, IconSettings } from "@/components/icons";
 import {
   FindingSource,
   useMarkOpened,
 } from "@/components/inbox/finding-source";
+import { ReplyPiece } from "@/components/inbox/reply-piece";
 import {
   ItemFeedback,
   useItemFeedback,
@@ -27,7 +22,6 @@ import {
 import { useListedBot } from "@/lib/chief-of-staff/coordinator";
 import { finishAttributes } from "@/lib/finish";
 import { useBackTo } from "@/lib/history-trail";
-import { pressedKey } from "@/lib/hotkeys/hotkeys";
 import { inBackground } from "@/lib/in-background";
 import { inboxTitle, rowWhen } from "@/lib/inbox/model";
 import { restoreFindingMutationOptions } from "@/lib/inbox/mutations";
@@ -192,27 +186,9 @@ export function FindingPage({ itemId }: { itemId: string }) {
         <FindingSource item={item} />
         {isOpen ? (
           <>
-            {item.nextSteps?.length ? (
-              // biome-ignore lint/a11y/useSemanticElements: a named row of reply buttons, not a form's fieldset.
-              <div
-                aria-label="Suggested replies"
-                className="inbox-suggestions"
-                role="group"
-              >
-                {item.nextSteps.map((step) => (
-                  <button
-                    disabled={busy}
-                    key={step}
-                    onClick={() => send(step)}
-                    type="button"
-                  >
-                    {step}
-                  </button>
-                ))}
-              </div>
-            ) : null}
-            <ReplyBox
+            <ReplyPiece
               botName={botName}
+              choices={item.nextSteps}
               disabled={busy}
               kept={reply.error ? reply.variables?.reply : undefined}
               onSend={send}
@@ -310,57 +286,6 @@ function Ended({
   );
 }
 
-function ReplyBox({
-  botName,
-  disabled,
-  kept,
-  onSend,
-}: {
-  botName: string;
-  disabled: boolean;
-  kept: string | undefined;
-  onSend: (text: string) => void;
-}) {
-  const [text, setText] = useState(kept ?? "");
-  useEffect(() => {
-    if (kept) setText(kept);
-  }, [kept]);
-  const submit = (event: FormEvent) => {
-    event.preventDefault();
-    onSend(text);
-  };
-  return (
-    <form className="inbox-reply" onSubmit={submit}>
-      <textarea
-        aria-label={`Reply to ${botName}`}
-        disabled={disabled}
-        onChange={(event) => setText(event.target.value)}
-        onKeyDown={(event) => {
-          if (
-            pressedKey(event.nativeEvent) === "Enter" &&
-            !event.shiftKey &&
-            !event.nativeEvent.isComposing
-          ) {
-            event.preventDefault();
-            onSend(text);
-          }
-        }}
-        placeholder={`Reply to ${botName}…`}
-        rows={2}
-        value={text}
-      />
-      <button
-        aria-label="Send"
-        className="inbox-send"
-        disabled={disabled || !text.trim()}
-        type="submit"
-      >
-        <IconArrowUp aria-hidden="true" />
-      </button>
-    </form>
-  );
-}
-
 /**
  * The page round a finding: Back to Inbox, the page's title, the sheet, and (once its Bot is known)
  * a way to that Bot's proactive checks, as the design's gear: where to change what it looks for.
@@ -376,8 +301,9 @@ function Frame({
   // back as it was left (its tab, its place); to Inbox otherwise.
   const backTo = useBackTo({ to: "/inbox" });
   const listed = useListedBot();
+  // A region of the frame's one main landmark (redesign-shell/frame.tsx), never a main of its own.
   return (
-    <main
+    <section
       aria-labelledby="inbox-title"
       className="inbox-page"
       data-finding=""
@@ -419,6 +345,6 @@ function Frame({
         ) : null}
       </header>
       <div className="inbox-body">{children}</div>
-    </main>
+    </section>
   );
 }

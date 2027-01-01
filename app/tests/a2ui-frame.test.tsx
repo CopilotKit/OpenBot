@@ -4,7 +4,7 @@ import { join } from "node:path";
 import type { Browser, Page } from "playwright-core";
 import { browserBuild } from "./browser-bundle";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
-import { style, packageStylesheet } from "./page-style";
+import { packageStylesheet, style } from "./page-style";
 import { test } from "./renderer-crash";
 
 /**

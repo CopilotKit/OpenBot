@@ -9,8 +9,10 @@ import { browserBuild } from "./browser-bundle";
 import { ownBrowsersAsked } from "./browser-engines";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
-import { style } from "./page-style";
+import { style, styler } from "./page-style";
 import { test } from "./renderer-crash";
+
+const restyle = styler({ settle: "still" });
 
 /**
  * The new design's Bot rail, in the whole app against a stand-in server (redesign-rail.fixture.tsx)
@@ -391,6 +393,236 @@ describe.skipIf(!asked)("the Bot rail", () => {
           "harbor",
           "quill",
         ]);
+      } finally {
+        await page.close();
+      }
+    }, 120_000);
+
+    /*
+     * The account menu is the design's account panel (`accountPanel`, its profile scene): 264px
+     * wide, nothing in it cut or wrapped, in this order. FOUND ON STAGING: it took the rail button's
+     * width, so the email and the organization were cut and Account access and OpenBot for Business
+     * wrapped; it had no Switch organization line; Account access opened Where you're signed in;
+     * and it called the person's own organization "Personal" where Settings said "Dana Fresh's
+     * organization". As there, Dana works in their own organization, on OpenBot Cloud.
+     */
+    for (const theme of ["light", "dark"] as const)
+      test(`the account menu is the design's panel, with one organization name, in ${engine}, ${theme}`, async () => {
+        const page = await open(engine, theme, 1440, "/?in=own");
+        try {
+          await ready(page);
+          const openMenu = async () => {
+            await page.locator("#railAccount").click();
+            await page.locator(".rail-account-menu").waitFor();
+            await restyle(page);
+          };
+          await openMenu();
+          await shoot(page, `account-menu-${theme}`);
+          const drawn = await page.evaluate(() => {
+            const menu = document.querySelector(".rail-account-menu");
+            return {
+              width: Math.round(menu?.getBoundingClientRect().width ?? 0),
+              rows: [...(menu?.querySelectorAll("[data-row]") ?? [])].map(
+                (row) => ({
+                  row: row.getAttribute("data-row"),
+                  height: Math.round(row.getBoundingClientRect().height),
+                  // Cut: the row, or a line in it, holds more than it shows.
+                  cut: [row, ...row.querySelectorAll("b, em")].some(
+                    (part) => part.scrollWidth > part.clientWidth + 0.5,
+                  ),
+                }),
+              ),
+              organization: menu?.querySelector("[data-row=organization] b")
+                ?.textContent,
+              under: menu?.querySelector("[data-row=organization] em")
+                ?.textContent,
+            };
+          });
+          expect(drawn.width).toBe(264);
+          expect(drawn.rows.map((row) => row.row)).toEqual([
+            "profile",
+            "organization",
+            "account-access",
+            "business",
+            "settings",
+            "sign-out",
+          ]);
+          expect(drawn.rows.filter((row) => row.cut)).toEqual([]);
+          // A one-line row is the design's 38px: none wraps.
+          expect(
+            drawn.rows
+              .filter(
+                (row) => row.row !== "profile" && row.row !== "organization",
+              )
+              .map((row) => row.height),
+          ).toEqual([38, 38, 38, 38]);
+          expect(drawn.organization).toBe("Personal");
+          expect(drawn.under).toBe("Switch organization");
+
+          // Account access opens the Account access page.
+          await page
+            .locator(".rail-account-menu [data-row=account-access]")
+            .click();
+          await page.waitForURL(`${ORIGIN}/settings/account-access`);
+          await expectSettled(() =>
+            page.getByRole("heading", { name: "Account access" }).isVisible(),
+          ).toBe(true);
+          // Settings names the organization as the menu does.
+          await expectSettled(() =>
+            page.locator(".settings-nav-label").allTextContents(),
+          ).toContain("Personal");
+          await expectSettled(() =>
+            page.getByText("Dana Fresh's organization").count(),
+          ).toBe(0);
+
+          // Switch organization opens its page, where choosing Acme switches and lands at home.
+          await openMenu();
+          await page
+            .locator(".rail-account-menu [data-row=organization]")
+            .click();
+          await page.waitForURL(`${ORIGIN}/settings/organizations`);
+          await expectSettled(() =>
+            page
+              .locator("[data-organization-id=org_acme]")
+              .getAttribute("aria-current"),
+          ).toBe("true");
+          await page.locator("[data-organization-id=org_other]").click();
+          await page.waitForURL(`${ORIGIN}/`);
+          await expectSettled(async () =>
+            (await sent(page)).filter(
+              (one) => one.path === "/api/auth/organization/set-active",
+            ),
+          ).toEqual([
+            {
+              method: "POST",
+              path: "/api/auth/organization/set-active",
+              body: { organizationId: "org_other" },
+            },
+          ]);
+          await expectSettled(() =>
+            page.locator("#railAccount").getAttribute("aria-label"),
+          ).toBe("Dana Fresh, Acme");
+        } finally {
+          await page.close();
+        }
+      }, 120_000);
+
+    /*
+     * An invitation's link, opened cold in a new tab. FOUND ON STAGING (261): signed in, the page
+     * still said "or sign in to see your invitations", as it only ever drew the signed-out answer.
+     * Signed in, it offers only what applies to the person signed in, and never a way to sign in.
+     */
+    const anySignIn = (page: Page) => page.getByText(/sign in/i).count();
+    /** The page's heading, or where the page is and what it says instead. */
+    const headed = async (page: Page, name: string) => {
+      try {
+        await page.getByRole("heading", { name }).waitFor({ timeout: 30_000 });
+      } catch (error) {
+        const said = await page.evaluate(() => ({
+          at: location.href,
+          text: document.body.innerText.slice(0, 600),
+          root: document.getElementById("root")?.innerHTML.slice(0, 600),
+          unanswered: (window as unknown as { unanswered?: unknown })
+            .unanswered,
+          asked: (window as unknown as { asked?: unknown }).asked,
+        }));
+        throw new Error(`no heading "${name}": ${JSON.stringify(said)}`, {
+          cause: error,
+        });
+      }
+    };
+
+    test(`an invitation's link, signed in with the invitation waiting: Accept or Decline, and Accept lands in it, in ${engine}`, async () => {
+      const page = await open(
+        engine,
+        "light",
+        1440,
+        "/accept-invite?ticket=T1&organization=org_north",
+      );
+      try {
+        await headed(page, "Join Northwind");
+        await restyle(page);
+        await shoot(page, "invite-signed-in");
+        await expectSettled(() =>
+          page
+            .getByRole("button", { name: "Decline invitation to Northwind" })
+            .isVisible(),
+        ).toBe(true);
+        await expectSettled(() => anySignIn(page)).toBe(0);
+        await page
+          .getByRole("button", { name: "Accept invitation to Northwind" })
+          .click();
+        await page.waitForURL(`${ORIGIN}/`);
+        await expectSettled(async () =>
+          (await sent(page)).map((one) => `${one.method} ${one.path}`),
+        ).toEqual([
+          "POST /api/v2/people/me/invitations/inv_north/accept",
+          "POST /api/auth/organization/set-active",
+        ]);
+      } finally {
+        await page.close();
+      }
+    }, 120_000);
+
+    test(`an invitation's link, signed in as another account: Switch account, no sign-in, in ${engine}`, async () => {
+      const page = await open(
+        engine,
+        "light",
+        1440,
+        "/accept-invite?ticket=T2&organization=org_elsewhere",
+      );
+      try {
+        await headed(page, "This invitation isn't for this account");
+        await expectSettled(() =>
+          page.getByRole("button", { name: "Switch account" }).isVisible(),
+        ).toBe(true);
+        await expectSettled(() =>
+          page.getByRole("link", { name: "Your invitations" }).isVisible(),
+        ).toBe(true);
+        await expectSettled(() =>
+          page.getByRole("button", { name: /^Accept/ }).count(),
+        ).toBe(0);
+        await expectSettled(() => anySignIn(page)).toBe(0);
+      } finally {
+        await page.close();
+      }
+    }, 120_000);
+
+    test(`an invitation's link missing its code, signed in: your invitations, no sign-in, in ${engine}`, async () => {
+      const page = await open(engine, "light", 1440, "/accept-invite");
+      try {
+        await headed(page, "Couldn't open the invitation");
+        await restyle(page);
+        await shoot(page, "invite-no-code-signed-in");
+        await expectSettled(() =>
+          page.getByRole("link", { name: "Your invitations" }).isVisible(),
+        ).toBe(true);
+        await expectSettled(() => anySignIn(page)).toBe(0);
+      } finally {
+        await page.close();
+      }
+    }, 120_000);
+
+    test(`an invitation's link, signed out: the way in, and nothing to answer, in ${engine}`, async () => {
+      const page = await open(
+        engine,
+        "light",
+        1440,
+        "/accept-invite?ticket=T3&organization=org_north&as=out",
+      );
+      try {
+        await headed(page, "Couldn't open the invitation");
+        await expectSettled(() =>
+          page.getByText("Sign in to see your invitations.").isVisible(),
+        ).toBe(true);
+        await expectSettled(() =>
+          page.getByRole("link", { name: /^Open / }).getAttribute("href"),
+        ).toBe("/");
+        await expectSettled(() =>
+          page
+            .getByRole("button", { name: /^(Accept|Decline|Switch)/ })
+            .count(),
+        ).toBe(0);
       } finally {
         await page.close();
       }

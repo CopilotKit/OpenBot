@@ -7,6 +7,7 @@ import { FieldLabel } from "@/components/ui/field";
 import { Textarea } from "@/components/ui/textarea";
 import { agentListQueryOptions } from "@/lib/agents/queries";
 import { fallbackBot } from "@/lib/channels/start";
+import { useListedBots } from "@/lib/chief-of-staff/coordinator";
 import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
 import { failureOf } from "@/lib/load-failure";
 import { newId } from "@/lib/new-id";
@@ -39,14 +40,19 @@ const MOST = 1400;
  * fills in and the person can change, Back in the card's header and Start task in its footer.
  *
  * Inside the card, behind the same gate as every other step: the app's rails are never drawn behind
- * it, not even as placeholders. Start task finishes onboarding, then hands the words to home in
- * router state (`useFirstTaskHandOff`), which sends them to that Bot and opens the conversation at
- * its own address. Once: a second press while the first is on its way does nothing. A completion
+ * it, not even as placeholders. Start task finishes onboarding, then hands the words and the Bot the
+ * picked row shows to home in router state (`useFirstTaskHandOff`), which sends them to exactly that
+ * Bot and opens its main chat, as the design's setup does (`enter(b, main)`). Once: a second press while the first is on its way does nothing. A completion
  * that fails says so here and leaves everything usable.
  */
 export function FirstVisitTaskStep({ back, finish }: StepProps) {
   const agents = useQuery(agentListQueryOptions());
-  const bot = fallbackBot(agents.data);
+  /*
+   * The Bot each row shows and the task goes to: the default among the Bots the new design lists
+   * (`useListedBots`), never the coordinator, and none until it is known which Bot that is, so the
+   * step never shows one Bot and sends to another. Start task waits for it.
+   */
+  const bot = fallbackBot(useListedBots(agents.data));
   const connections = useQuery(connectionsQueryOptions());
   const deployment = useQuery(deploymentCapabilitiesQueryOptions());
   const navigate = useNavigate();
@@ -81,7 +87,8 @@ export function FirstVisitTaskStep({ back, finish }: StepProps) {
       return;
     }
     // Home runs it as it opens: the press is where the card is checked, as the message box does.
-    if (going.current || stopIfNeedsCard()) return;
+    if (going.current || !bot || stopIfNeedsCard()) return;
+    const botId = bot.id;
     going.current = true;
     setBusy(true);
     setError(null);
@@ -109,6 +116,8 @@ export function FirstVisitTaskStep({ back, finish }: StepProps) {
           to: "/",
           state: {
             firstTask: words,
+            // The Bot the picked row shows: home sends to exactly it.
+            firstTaskBot: botId,
             firstTaskRun: {
               runId,
               onboardingAttemptId: attempt?.id,

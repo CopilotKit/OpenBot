@@ -46,7 +46,12 @@ import {
   rowStatus,
   stacked,
 } from "@/lib/planning/bot-tasks";
-import { setDoneOpen, usePlanTab } from "@/lib/planning/plan-tab";
+import {
+  setDoneOpen,
+  takePlanRow,
+  usePlanRowAsked,
+  usePlanTab,
+} from "@/lib/planning/plan-tab";
 import { relativeTime } from "@/lib/relative-time";
 import {
   resolveTaskMutationOptions,
@@ -131,7 +136,12 @@ export function TasksView({
             <section aria-labelledby={`${botId}-review`}>
               <PlanLine id={`${botId}-review`} label="For review" />
               {groups.review.map((entry) => (
-                <TaskRow entry={entry} key={entry.id} say={setSaid} />
+                <TaskRow
+                  botId={botId}
+                  entry={entry}
+                  key={entry.id}
+                  say={setSaid}
+                />
               ))}
             </section>
           ) : null}
@@ -139,7 +149,12 @@ export function TasksView({
             <section aria-labelledby={`${botId}-progress`}>
               <PlanLine id={`${botId}-progress`} label="In progress" />
               {groups.progress.map((entry) => (
-                <TaskRow entry={entry} key={entry.id} say={setSaid} />
+                <TaskRow
+                  botId={botId}
+                  entry={entry}
+                  key={entry.id}
+                  say={setSaid}
+                />
               ))}
             </section>
           ) : null}
@@ -159,7 +174,12 @@ export function TasksView({
                 Done · {groups.done.length}
               </summary>
               {groups.done.map((entry) => (
-                <TaskRow entry={entry} key={entry.id} say={setSaid} />
+                <TaskRow
+                  botId={botId}
+                  entry={entry}
+                  key={entry.id}
+                  say={setSaid}
+                />
               ))}
             </details>
           ) : null}
@@ -188,7 +208,7 @@ export function TasksView({
   );
 }
 
-const ICONS = {
+export const TASK_ICONS = {
   task: IconChecklist,
   approval: IconShieldCheck,
   question: IconMessage,
@@ -210,20 +230,42 @@ const opens = (answer: RowAnswer) =>
 export function TaskRow({
   entry,
   say,
+  botId,
 }: {
   entry: TaskListEntry;
   /** Say what an answer did, aloud. */
   say: (words: string) => void;
+  /** The Bot whose tab it is on: a press on it in the work panels brings it forward here. */
+  botId?: string;
 }) {
   const answer = rowAnswer(entry);
   const [open, setOpen] = useState(false);
   const byKeyboard = useRef(false);
   const area = useRef<HTMLElement>(null);
+  const row = useRef<HTMLElement>(null);
+  const asked = usePlanRowAsked(botId ?? "");
+
+  /*
+   * Asked for from the work panels: the row is scrolled to and focused, and what it waits on the
+   * person for opens under it, with focus in its first field, as a keyboard press on Answer does.
+   */
+  useEffect(() => {
+    if (!botId || asked !== entry.id || !takePlanRow(botId, entry.id)) return;
+    row.current?.scrollIntoView?.({ block: "nearest" });
+    if (opens(answer)) {
+      byKeyboard.current = true;
+      setOpen(true);
+      return;
+    }
+    row.current
+      ?.querySelector<HTMLElement>("a, button:not(:disabled)")
+      ?.focus({ preventScroll: true });
+  }, [asked, botId, entry.id, answer]);
   const areaId = useId();
   const itemPages = useItemConversations();
   const place = entryPlace(entry, { itemPages });
   const kind = rowIcon(entry);
-  const Glyph = ICONS[kind];
+  const Glyph = TASK_ICONS[kind];
   const when = relativeTime(entry.doneAt ?? entry.updatedAt);
   const status = rowStatus(entry);
   const isStacked = stacked(answer);
@@ -281,6 +323,7 @@ export function TaskRow({
       data-entry={entry.id}
       data-short={isStacked ? undefined : ""}
       data-task-state={entry.state}
+      ref={row}
     >
       {place && place.kind !== "answer" ? (
         <PlaceLink
@@ -523,7 +566,7 @@ function AnswerArea({
     if (!request) return <Answered />;
     return (
       <div className="plan-decision">
-        <ApprovalDetails action={request.action} />
+        <ApprovalDetails request={request} />
         <div className="plan-decision-answers">
           <RequestAnswers
             onAnswered={() => onDone(`Answered ${entry.title}.`)}

@@ -9,19 +9,35 @@ import {
   type ComposerDraft,
   toAgentOptions,
 } from "@/components/channels/composer";
-import { heldFileOf } from "@/components/channels/composer/attachments";
 import { ModelPicker } from "@/components/channels/composer/model-picker";
 import { forgetSavedDraft } from "@/components/channels/composer/saved-draft";
 import { useDraftPicks } from "@/components/channels/composer/use-draft-picks";
 import { ConversationView } from "@/components/channels/conversation-view";
 import { seedMessage } from "@/components/channels/transcript-messages";
-import { IconArrowLeft, IconArrowRight } from "@/components/icons";
+import { FILES_AND_LINKS } from "@/components/channels/conversation-files";
+import {
+  FILES_PANEL,
+  openDraftFilesPanel,
+} from "@/components/channels/files-side-panel";
+import { ComputerPanelButton } from "@/components/computer/redesign-computer";
+import {
+  ChatIcon,
+  IconArrowLeft,
+  IconArrowRight,
+  IconFiles,
+} from "@/components/icons";
+import { Button } from "@/components/ui/button";
 import { SidebarToggle } from "@/components/layout/sidebar-toggle";
 import { HomeRecipient } from "@/components/main-chat/home-recipient";
 import { SubthreadFirstView } from "@/components/main-chat/subthread-first-view";
 import { BACK_TYPE, HEADING_TYPE } from "@/components/main-chat/type";
 import { useBotsInOwnOrder } from "@/components/main-chat/use-home-main-chat";
+import {
+  BoxPickers,
+  useNarrowBox,
+} from "@/components/main-chat/use-narrow-home-box";
 import { useMainChatSend } from "@/components/main-chat/use-main-chat-send";
+import { keepHomeList } from "@/components/redesign-shell/shell-state";
 import { useSidePanelIfAny } from "@/components/redesign-shell/side-panel/side-panel";
 import { agentListQueryOptions } from "@/lib/agents/queries";
 import {
@@ -33,17 +49,26 @@ import {
   redesignQueryOptions,
   useAttachmentLimits,
   useMainChats,
+  useNoBotComputers,
+  useOffersConversationFiles,
 } from "@/lib/deployment/queries";
+import { mentionLabel, messagePrompt } from "@/lib/channels/message-box-words";
 import { finishAttributes } from "@/lib/finish";
 import { type Failure, failureOf, failureSaid } from "@/lib/load-failure";
+import { offersModelControl } from "@/lib/models/connections";
 import { openMainChatNow, useOpenMainChat } from "@/lib/main-chat/mutations";
-import { sendNewSubthread } from "@/lib/main-chat/new-subthread";
+import {
+  sendNewSubthread,
+  startNewSubthread,
+} from "@/lib/main-chat/new-subthread";
 import { sendScope } from "@/lib/main-chat/send-scope";
 import { useDraftModel, usePickerCatalogue } from "@/lib/models/run-model";
 import { newId } from "@/lib/new-id";
+import { useRedesignDrawn } from "@/lib/redesign-drawn";
 import { stopIfNeedsCard } from "@/lib/plan/queries";
 import { useSkillCommands } from "@/lib/plugins/skill-commands";
 import { searchTextEntry } from "@/lib/search-text";
+import { voiceSupported } from "@/lib/voice/connection";
 
 /**
  * Where a new subthread's unsent words are kept: one draft, whichever Bot it is for, so choosing
@@ -75,8 +100,9 @@ export const Route = createFileRoute("/_authed/_app/new-subthread")({
  * - Its first view is the design's: the Bot, its starter, Use a skill and Explore Bots
  *   (`SubthreadFirstView`).
  * - The box has the Bot (another can be chosen, as on Home), the model and approvals. Send makes the
- *   subthread and sends the message in it (`sendNewSubthread`), then the subthread opens in the
- *   draft's place. A Bot tagged with `@` starts it with them too, as a tag in the main chat does.
+ *   subthread (`sendNewSubthread`), then the subthread opens in the draft's place and its screen
+ *   sends the message as its first, with every tool this browser offers a Bot. A Bot tagged with `@`
+ *   starts it with them too, as a tag in the main chat does.
  *
  * Where OpenBot keeps no main chats there are no subthreads: the address opens New chat.
  */
@@ -91,14 +117,19 @@ function NewSubthread() {
   const bots = useBotsInOwnOrder(roster.data);
   const bot = roster.data?.find((one) => one.id === agent);
   const panel = useSidePanelIfAny();
+  const noComputers = useNoBotComputers() === true;
   const openMain = useOpenMainChat();
   const sendTagged = useMainChatSend();
   const kept = useDraftPicks(DRAFT_KEY);
+  // The design's narrow box, as Home's: the Home pill keeps the row, and Model and Approvals move into +.
+  const narrowBox = useNarrowBox(true);
   const skipApprovals = useDraftSkipApprovals(
     bot ? [bot.id] : [],
     kept("skipApprovals"),
+    narrowBox.opens.approvals,
   );
   const takesModel = useBotTakesModelChoice(bot);
+  const redesignDrawn = useRedesignDrawn();
   const models = usePickerCatalogue({ botId: bot?.id }, takesModel);
   const draftModel = useDraftModel(
     takesModel ? models.data : undefined,
@@ -115,6 +146,37 @@ function NewSubthread() {
    */
   const startKey = useRef(newId());
   const messageId = useRef(newId());
+  // The draft's Files and links, open in the side panel while it shows this draft's.
+  const filesOffered = useOffersConversationFiles();
+  const draftFiles = `draft:${startKey.current}`;
+  const filesOpen =
+    panel?.current?.name === FILES_PANEL && panel.current.chat === draftFiles;
+  const [calling, setCalling] = useState(false);
+  /*
+   * Call before the first send: the subthread is made under the draft's key, so a send after it, or
+   * a second press, finds the same one, and it opens calling (`?call`).
+   */
+  const callFromDraft = async (botId: string) => {
+    if (calling || stopIfNeedsCard()) return;
+    setCalling(true);
+    setError(null);
+    try {
+      const subthread = await startNewSubthread(queryClient, {
+        botId,
+        startKey: startKey.current,
+      });
+      await navigate({
+        to: "/channel/$channelId",
+        params: { channelId: subthread.id },
+        search: { call: true },
+        replace: true,
+      });
+    } catch (caught) {
+      setError(failureOf(caught, "Couldn't start the call. Try again."));
+    } finally {
+      setCalling(false);
+    }
+  };
 
   // Both answers first: main chats read as off while either is on its way, as on a fresh load here.
   const known =
@@ -143,10 +205,14 @@ function NewSubthread() {
         draft.agentIds ?? [],
       );
       if (tags) {
-        // Bots tagged with `@`: the subthread is started with them, and opens as theirs too.
+        /*
+         * Bots tagged with `@`: the subthread is started with them, and opens as theirs too. On purpose
+         * here, where the person asked for a new subthread; a tag in the main chat itself is a hand-off
+         * to its Bot instead (lib/main-chat/send-scope.ts).
+         */
         const { channel: main } = await openMainChatNow(queryClient, bot.id);
         await sendTagged({
-          scope: tags,
+          scope: { action: "new-subthread", botIds: tags.botIds },
           conversationId: main.id,
           members: main.agentIds,
           text: draft.text,
@@ -155,19 +221,18 @@ function NewSubthread() {
         const subthread = await sendNewSubthread(queryClient, {
           botId: bot.id,
           text: draft.text,
-          id: messageId.current,
           startKey: startKey.current,
-          files: draft.attachments
-            .map(heldFileOf)
-            .filter((file) => file !== undefined),
+          attachments: draft.attachments,
           pick,
           skipApprovals: skipApprovals.choice,
         });
         // In the draft's place, as ChatGPT's new chat becomes the chat: Back goes where it came from.
+        // Started from Home's list, it stays there (`keepHomeList`).
         await navigate({
           to: "/channel/$channelId",
           params: { channelId: subthread.id },
           replace: true,
+          state: keepHomeList,
         });
       }
       forgetSavedDraft(DRAFT_KEY);
@@ -251,6 +316,45 @@ function NewSubthread() {
             </h1>
           </div>
         </div>
+        {/*
+         * The head's tools, as a subthread's head has them. Call makes the subthread first, under the
+         * draft's one key, then opens it calling; Files and links is empty until the first send; the
+         * Bot's computer is there already.
+         */}
+        {bot && panel ? (
+          <div className="conversation-head-tools flex shrink-0 flex-row items-center gap-1.5">
+            {capabilities.data?.voice ? (
+              <DraftCall
+                name={bot.name}
+                onCall={() => void callFromDraft(bot.id)}
+                pending={calling}
+              />
+            ) : null}
+            {filesOffered ? (
+              <Button
+                aria-expanded={filesOpen}
+                aria-label={FILES_AND_LINKS}
+                className={filesOpen ? "bg-foreground/5" : undefined}
+                onClick={() =>
+                  filesOpen
+                    ? panel.close()
+                    : openDraftFilesPanel(panel, {
+                        draft: draftFiles,
+                        bot: bot.id,
+                      })
+                }
+                size="icon"
+                title={FILES_AND_LINKS}
+                variant="ghost"
+              >
+                <IconFiles className="size-4.5" />
+              </Button>
+            ) : null}
+            {noComputers ? null : (
+              <ComputerPanelButton botId={bot.id} name={bot.name} />
+            )}
+          </div>
+        ) : null}
       </div>
       <ConversationView
         // Another Bot tagged with `@` starts the subthread with them too.
@@ -285,6 +389,14 @@ function NewSubthread() {
             }
           : {})}
         holdsFilesUntilSent
+        composerMenuRows={narrowBox.rows({
+          // The picker's own rule (`offersModelControl`): in the new design, Auto where one model is all there is.
+          model: takesModel && offersModelControl(models.data, redesignDrawn),
+          approvals: Boolean(skipApprovals.picker),
+        })}
+        // The box as a subthread's is in the new design: Message {Bot}…, and @ is Mention a Bot.
+        mention={mentionLabel("other")}
+        {...(bot ? { composerPrompt: messagePrompt(bot.name) } : {})}
         messages={sent ? [sent] : []}
         modelPicker={
           bot ? (
@@ -295,17 +407,24 @@ function NewSubthread() {
                 disabled={sent !== null}
                 inConversation
                 onChoose={(botId) =>
-                  void navigate({ replace: true, search: { agent: botId } })
+                  void navigate({
+                    replace: true,
+                    search: { agent: botId },
+                    state: keepHomeList,
+                  })
                 }
               />
-              <ModelPicker
-                catalogue={takesModel ? models.data : undefined}
-                defaultModel={draftModel.defaultModel}
-                defaultPick={draftModel.defaultPick}
-                onChange={draftModel.choose}
-                value={draftModel.value}
-              />
-              {skipApprovals.picker}
+              <BoxPickers box={narrowBox}>
+                <ModelPicker
+                  catalogue={takesModel ? models.data : undefined}
+                  defaultModel={draftModel.defaultModel}
+                  defaultPick={draftModel.defaultPick}
+                  onChange={draftModel.choose}
+                  openRequest={narrowBox.opens.model}
+                  value={draftModel.value}
+                />
+                {skipApprovals.picker}
+              </BoxPickers>
             </>
           ) : undefined
         }
@@ -321,5 +440,35 @@ function NewSubthread() {
         severalAgents
       />
     </div>
+  );
+}
+
+/** The draft's Call, drawn as a subthread head's Call is (header-call.tsx `CallStart`). */
+function DraftCall({
+  name,
+  onCall,
+  pending,
+}: {
+  name: string;
+  onCall: () => void;
+  pending: boolean;
+}) {
+  const supported = voiceSupported();
+  return (
+    <button
+      aria-busy={pending || undefined}
+      className="head-call"
+      disabled={!supported || pending}
+      onClick={onCall}
+      title={
+        supported
+          ? `Call ${name}`
+          : "Voice calls need a microphone and a secure (HTTPS) connection"
+      }
+      type="button"
+    >
+      <ChatIcon.call aria-hidden />
+      <span>Call</span>
+    </button>
   );
 }

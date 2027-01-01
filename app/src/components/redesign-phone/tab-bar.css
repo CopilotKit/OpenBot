@@ -3,14 +3,15 @@
  * `.phoneRoutes` / `#phoneHome`: x 0, y 768, 390 x 76, padding 6px 16px 12px, gap 6px.
  */
 
-/* The Home button at the head of the Subthreads and Bots lists: 44px, as the header's buttons. */
+/* The Home button first in the Subthreads and Bots lists' head row: 44px, as the head's buttons. */
 :root[data-redesign] .phone-home {
   display: inline-flex;
+  flex: none;
   align-items: center;
   justify-content: center;
   width: 44px;
   height: 44px;
-  margin: calc(var(--phone-top-area, 0px) + 5px) 0 0 4px;
+  margin: 0;
   padding: 0;
   border: 0;
   border-radius: var(--radius);
@@ -166,12 +167,15 @@
   }
 }
 
-/* At the foot of Home and the Inbox: on the page's colour, and the page keeps room for it. */
+/*
+ * At the foot of Home and the Inbox: on the page's colour, and the page keeps room for it. Above
+ * CopilotKit's badge where it shows (`--badge-room`, styles.css), as the frame is.
+ */
 :root[data-redesign] .phone-tabs-dock {
   position: fixed;
   z-index: 30;
   inset-inline: 0;
-  bottom: 0;
+  bottom: var(--badge-room, 0px);
   display: flex;
   justify-content: center;
   background: var(--background);
@@ -179,6 +183,22 @@
 
 :root[data-redesign][data-phone-tabs-shown] .shell-main {
   padding-bottom: calc(var(--phone-safe-bottom, 12px) + 64px);
+}
+
+/*
+ * The scroller just above the tab bar, on every tab's first screen (the Subthreads and Bots lists,
+ * the Inbox, Settings): an 18px foot, and its last 14px fade into the bar (prototype 5243-5247).
+ */
+:root[data-redesign]
+  .side-panel[data-phone][data-full-screen]:has(.side-panel-phone-footer)
+  .side-panel-body,
+:root[data-redesign][data-phone-tabs-shown]
+  :is(.inbox-body, .redesign-page [data-slot="page-scroll"]) {
+  padding-bottom: 18px;
+  scroll-padding-bottom: 18px;
+  /* A mask reads only alpha: black is "fully shown", not a colour drawn. */
+  -webkit-mask-image: linear-gradient(black calc(100% - 14px), transparent);
+  mask-image: linear-gradient(black calc(100% - 14px), transparent);
 }
 
 /* Typing, or too short a window: the keyboard and the message box have the foot of the screen. */
@@ -199,7 +219,7 @@
   position: fixed;
   z-index: 55;
   left: 50%;
-  bottom: calc(var(--phone-safe-bottom, 12px) + 65px);
+  bottom: calc(var(--badge-room, 0px) + var(--phone-safe-bottom, 12px) + 65px);
   max-width: calc(100% - 32px);
   margin: 0;
   padding: 10px 16px;

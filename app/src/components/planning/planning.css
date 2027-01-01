@@ -480,6 +480,18 @@
   overflow-wrap: anywhere;
 }
 
+/* A Bot's page in the panel, headed by the Bot: its orb beside its name (the design's `pIdentity`). */
+:root[data-redesign] .plan-identity {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 10px 16px;
+}
+
+:root[data-redesign] .plan-identity > .plan-title {
+  margin: 0;
+}
+
 :root[data-redesign] .plan-intro {
   margin: 4px 10px 12px;
   font-size: 13px;
@@ -629,8 +641,61 @@
 
 /* ---------- Routines for all Bots ---------- */
 
+/*
+ * The sentence box (.pRoutineBox): 5px around the words and Send, one row 46px high, its example on
+ * one line that ends in an ellipsis (message-box.css, for every one-line box). The words' line is
+ * 34px (.pPage .pRoutineBox textarea: 6px above, 21px of 14px type), less the 2px above and below
+ * the Composer's own wrapper; PromptArea holds its line at 24px at least, so 4px below.
+ */
 :root[data-redesign] .plan-routine-box {
-  margin: 4px 0;
+  margin: 4px 10px 20px;
+}
+
+/* The empty box's examples, stacked one under another in the narrow panel, each a full-width row. */
+:root[data-redesign] .plan-routine-box [data-slot="routine-examples"] {
+  flex-direction: column;
+  align-items: stretch;
+}
+
+:root[data-redesign] .plan-routine-box [data-slot="routine-examples"] > * {
+  justify-content: flex-start;
+  max-width: none;
+  /* A long example wraps as a line of text does, from its start. */
+  text-align: start;
+}
+
+:root[data-redesign] .plan-routine-box [data-slot="composer"] {
+  border: 1px solid var(--draft-edge);
+  border-radius: var(--radius-md);
+  background: var(--composer-face);
+  box-shadow: var(--elevation-draft);
+}
+
+:root[data-redesign] .plan-routine-box [data-slot="composer"]:focus-within {
+  outline: 2px solid var(--ring);
+  outline-offset: 1px;
+}
+
+:root[data-redesign] .plan-routine-box [data-slot="composer"] > div {
+  padding: 5px;
+}
+
+:root[data-redesign] .plan-routine-box [data-slot="composer-input"] {
+  padding: 4px 2px 2px;
+}
+
+:root[data-redesign] .plan-routine-box .prompt-area-container {
+  font-size: 14px;
+  line-height: 1.5;
+  letter-spacing: -0.01em;
+}
+
+:root[data-redesign] .plan-routine-box [data-slot="composer-send"] {
+  width: 34px;
+  height: 34px;
+  border-radius: var(--radius-md);
+  background: var(--foreground);
+  color: var(--background);
 }
 
 :root[data-redesign] .plan-group {
@@ -805,6 +870,20 @@
 
   :root[data-redesign] :is(.plan-act, .plan-add) {
     min-height: 44px;
+  }
+
+  /* The sentence box, 56px high: 16px type on a 24px line, 10px above and below, Send 44px. */
+  :root[data-redesign] .plan-routine-box [data-slot="composer-input"] {
+    padding: 8px 2px;
+  }
+
+  :root[data-redesign] .plan-routine-box .prompt-area-container {
+    font-size: 16px;
+  }
+
+  :root[data-redesign] .plan-routine-box [data-slot="composer-send"] {
+    width: 44px;
+    height: 44px;
   }
 
   :root[data-redesign] .plan-reply textarea {

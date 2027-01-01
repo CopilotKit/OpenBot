@@ -1,15 +1,28 @@
 import { useInfiniteQuery } from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
 import { type ReactNode, useId, useState } from "react";
 import { ArtifactGlimpse } from "@/components/artifacts/artifact-glimpse";
 import { KindIcon } from "@/components/artifacts/kind-icon";
 import {
+  IconCanvas,
   IconChevronRight,
+  IconCopy,
   IconFiles,
   IconLink,
   IconMessage,
+  IconPlus,
+  IconStack2,
   IconWorld,
 } from "@/components/icons";
 import { LoadingRows } from "@/components/layout/loading-rows";
+import {
+  AfterList,
+  PlanEmpty,
+  PlanRowButton,
+  RowChevron,
+  RowIcon,
+  RowWords,
+} from "@/components/planning/rows";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import {
@@ -30,6 +43,7 @@ import {
   PopoverTitle,
   PopoverTrigger,
 } from "@/components/ui/popover";
+import { toast } from "@/components/ui/toast";
 import type {
   ConversationFileItem,
   ConversationFileSourcePage,
@@ -50,7 +64,14 @@ import {
 } from "@/lib/channels/conversation-files";
 import type { ChatPlace } from "@/lib/channels/show-in-chat";
 import { fileSize, kindLabel } from "@/lib/computers/sent-file";
-import { useOffersConversationFiles } from "@/lib/deployment/queries";
+import {
+  useOffersConversationFiles,
+  useRedesign,
+} from "@/lib/deployment/queries";
+import {
+  attachInMessageBox,
+  useMessageBoxTakesFiles,
+} from "@/lib/hotkeys/type-to-focus";
 import { failureSaid } from "@/lib/load-failure";
 import { relativeTimeShort } from "@/lib/relative-time";
 import { cn } from "@/lib/utils";
@@ -76,7 +97,13 @@ import { FileViewer, type ViewedFile } from "./file-viewer";
 /** What opening an item does, given by where the list is drawn. */
 export type FilesActions = {
   openArtifact: (artifactId: string) => void;
-  openFile: (file: ViewedFile) => void;
+  /** `place`: where the file is in the transcript, for its page's Show in conversation. */
+  openFile: (file: ViewedFile, place?: ChatPlace) => void;
+  /**
+   * In the new design's side panel, where the conversation has a canvas answer: "Open canvas" after
+   * the list (prototype `filesPanel`'s after-list).
+   */
+  openCanvas?: () => void;
   /** Absent where the items aren't in the transcript on screen: no Show in chat. */
   showInChat?: (place: ChatPlace) => void;
   /**
@@ -149,6 +176,10 @@ export function FilesAndLinksList({
   compact?: boolean;
 }) {
   const query = useInfiniteQuery(conversationFilesQueryOptions(conversationId));
+  const redesign = useRedesign();
+  // The new design's rows after the list, whether it has anything in it or not.
+  const after =
+    redesign && !compact ? <FilesAfterList actions={actions} /> : null;
   if (query.isPending)
     return (
       <LoadingRows
@@ -173,7 +204,15 @@ export function FilesAndLinksList({
   const sections = filesSections(
     query.data.pages.flatMap((page) => page.items),
   );
-  if (noFiles(sections) && !query.hasNextPage) return <NoFilesYet />;
+  if (noFiles(sections) && !query.hasNextPage)
+    return after ? (
+      <div className="p-3" data-slot="files-and-links">
+        <NoFilesYet />
+        {after}
+      </div>
+    ) : (
+      <NoFilesYet />
+    );
   return (
     <FilesSections
       actions={actions}
@@ -192,12 +231,73 @@ export function FilesAndLinksList({
           {query.isFetchingNextPage ? "Loading…" : "Show more"}
         </Button>
       ) : null}
+      {after}
     </FilesSections>
+  );
+}
+
+/**
+ * A new subthread's draft, before its first send has made the conversation: nothing to list yet, in
+ * the design's words, and the rows after the list (Attach a file puts it in the draft's box).
+ */
+export function DraftFilesAndLinks() {
+  return (
+    <div className="p-3" data-slot="files-and-links">
+      <NoFilesYet />
+      <FilesAfterList actions={DRAFT_ACTIONS} />
+    </div>
+  );
+}
+
+/** A draft lists nothing, so nothing in it opens or is shown. */
+const DRAFT_ACTIONS: FilesActions = {
+  openArtifact: () => {},
+  openFile: () => {},
+};
+
+/**
+ * THE ROWS AFTER THE LIST, in the new design (prototype `filesPanel`'s after-list): "Attach a file"
+ * where the conversation's box takes one now (it opens that box's own file picker), "Open canvas"
+ * where the conversation has a canvas answer, and "All artifacts", the person's Artifacts page.
+ */
+function FilesAfterList({ actions }: { actions: FilesActions }) {
+  const takesFiles = useMessageBoxTakesFiles();
+  return (
+    <AfterList>
+      {takesFiles ? (
+        <PlanRowButton onClick={() => attachInMessageBox()}>
+          <RowIcon icon={IconPlus} />
+          <RowWords title="Attach a file" />
+        </PlanRowButton>
+      ) : null}
+      {actions.openCanvas ? (
+        <PlanRowButton onClick={actions.openCanvas}>
+          <RowIcon icon={IconCanvas} />
+          <RowWords title="Open canvas" />
+          <RowChevron />
+        </PlanRowButton>
+      ) : null}
+      <Link className="plan-row" to="/artifacts">
+        <RowIcon icon={IconStack2} />
+        <RowWords title="All artifacts" />
+        <RowChevron />
+      </Link>
+    </AfterList>
   );
 }
 
 /** A conversation with nothing to list, said plainly. */
 export function NoFilesYet() {
+  const redesign = useRedesign();
+  if (redesign)
+    // The design's one quiet line (`empty(...)`), where the rows after it still offer a way on.
+    return (
+      <PlanEmpty>
+        <span data-slot="files-empty">
+          Files, links and artifacts from this conversation will appear here.
+        </span>
+      </PlanEmpty>
+    );
   return (
     <Empty className="py-10" data-slot="files-empty">
       <EmptyHeader>
@@ -234,13 +334,17 @@ export function FilesSections({
 }) {
   const [newest, ...rest] = sections.made;
   const lead = !compact && newest?.kind === "artifact" ? newest : undefined;
+  // The new design's name for the section (`filesPanel`'s sets).
+  const made = useRedesign()
+    ? "Made in this conversation"
+    : "Made in this chat";
   return (
     <div
       className={cn("flex flex-col gap-5", className)}
       data-slot="files-and-links"
     >
       {sections.made.length > 0 ? (
-        <FilesSection count={sections.made.length} title="Made in this chat">
+        <FilesSection count={sections.made.length} title={made}>
           {lead ? (
             <li>
               <LeadArtifact actions={actions} item={lead as ArtifactItem} />
@@ -321,7 +425,10 @@ function Row({
   place,
   actions,
   found,
+  copy,
 }: {
+  /** A link's address: in the new design, Copy link beside it (`filePanel`'s `linkCopy`). */
+  copy?: string;
   media: ReactNode;
   title: string;
   detail: string;
@@ -333,6 +440,7 @@ function Row({
   found?: { id: string; title: string };
 }) {
   const detail = found ? `${found.title} · ${said}` : said;
+  const redesign = useRedesign();
   const show = !place
     ? undefined
     : found
@@ -370,19 +478,47 @@ function Row({
           {body}
         </a>
       )}
+      {copy && redesign ? <CopyLink title={title} url={copy} /> : null}
       {show ? <ShowInChat show={show} title={title} /> : null}
     </div>
   );
 }
 
-function ShowInChat({ title, show }: { title: string; show: () => void }) {
+/** Copy link, as the design's copy does: "Copied", or how to copy it when the browser won't. */
+function CopyLink({ title, url }: { title: string; url: string }) {
   return (
     <Button
-      aria-label={`Show ${title} in chat`}
+      aria-label={`Copy link to ${title}`}
+      className="shrink-0 text-muted-foreground hover:text-foreground"
+      onClick={() => {
+        navigator.clipboard.writeText(url).then(
+          () => toast.add({ title: "Copied", type: "success" }),
+          () =>
+            toast.add({
+              title: "Couldn't copy. Select the link to copy it.",
+              type: "error",
+            }),
+        );
+      }}
+      size="icon-sm"
+      title="Copy link"
+      variant="ghost"
+    >
+      <IconCopy />
+    </Button>
+  );
+}
+
+function ShowInChat({ title, show }: { title: string; show: () => void }) {
+  // The new design's words (`'Show '+name+' in conversation'`).
+  const where = useRedesign() ? "conversation" : "chat";
+  return (
+    <Button
+      aria-label={`Show ${title} in ${where}`}
       className="shrink-0 text-muted-foreground hover:text-foreground"
       onClick={show}
       size="icon-sm"
-      title="Show in chat"
+      title={`Show in ${where}`}
       variant="ghost"
     >
       <IconMessage />
@@ -469,7 +605,12 @@ function FileRow({ item, actions }: { item: FileItem; actions: FilesActions }) {
       detail={`${kindLabel(file.mimeType, file.name)} · ${fileSize(file.sizeBytes)} · ${relativeTimeShort(item.createdAt)}`}
       found={foundIn(item)}
       media={<FileTypeIcon mimeType={file.mimeType} />}
-      open={() => actions.openFile(viewedFileOf(file))}
+      open={() =>
+        actions.openFile(
+          viewedFileOf(file),
+          placeOf(item, { attachmentId: file.attachmentId }),
+        )
+      }
       place={placeOf(item, { attachmentId: file.attachmentId })}
       title={file.name || item.title}
     />
@@ -485,6 +626,7 @@ function LinkRow({ item, actions }: { item: LinkItem; actions: FilesActions }) {
     <Row
       actions={actions}
       detail={`${link.host}${said} · ${relativeTimeShort(link.lastSeenAt)}`}
+      copy={link.url}
       media={<IconLink />}
       open={{ href }}
       place={placeOf(item, { url: link.url })}

@@ -1,0 +1,413 @@
+import { afterAll, beforeAll, describe } from "bun:test";
+import { mkdirSync } from "node:fs";
+import { join } from "node:path";
+import type { Browser, Page } from "playwright-core";
+import { expectSettled } from "../../tests/support/settled-read";
+import { browserBuild } from "./browser-bundle";
+import { ownBrowsersAsked } from "./browser-engines";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
+import { styler } from "./page-style";
+import { test } from "./renderer-crash";
+
+const style = styler({ settle: "still" });
+
+/**
+ * The new design's list menus and phone title keep their words on one line, in a real browser, in
+ * the whole app against the list's stand-in server (redesign-list.fixture.tsx), light and dark, at
+ * 1440 and at a phone's 390:
+ *
+ * - The Subthreads filter (You're driving, Bots are driving, All subthreads): the design's 244px
+ *   popover, each choice one line high with its count beside it. Found on the Dec 31 staging walk:
+ *   the shared menu took the width of the funnel that opened it, 128px, and every label wrapped.
+ * - A row's options, from the same shared menu: every item one line high.
+ * - The profile menu, with the walk's long person and organization names: every item one line high
+ *   and nothing cut (the walk saw "openbot-r..." and "Perso..."). * - The phone's Subthreads title ("All Bots" and its chevron): not cut, the chevron on the name's
+ *   line. Found on the same walk: the phone head sized every button in it to 44px, the title's too,
+ *   which drew "All Bc" with the chevron on a second line. Opened as the Subthreads tab opens it,
+ *   Home sits in the head's one 54px row before the title (it had a row of its own), and the list
+ *   above the tab bar ends in the design's 18px foot and 14px fade.
+ *
+ *   OPENBOT_APP_BROWSER=1 bun test app/tests/redesign-list-fit.test.tsx
+ *
+ * With OPENBOT_APP_SHOTS=<dir> each state is saved as fit-<what>-<theme>-<width>.png.
+ */
+const asked = ownBrowsersAsked();
+const shots = process.env.OPENBOT_APP_SHOTS;
+const ORIGIN = "http://openbot.test";
+const ATLAS = "/bot?agent=bot_atlas";
+/** The design's popover menu (`#desk.popDesk`): min(244px, 94vw). */
+const POPOVER = 244;
+
+async function bundle(): Promise<string> {
+  const built = await browserBuild({
+    entrypoints: [join(import.meta.dir, "redesign-list.fixture.tsx")],
+    target: "browser",
+    external: ["maplibre-gl"],
+    plugins: [
+      {
+        name: "no-marks",
+        setup(build) {
+          build.onResolve({ filter: /^@\/lib\/marks$/ }, () => ({
+            path: "marks",
+            namespace: "no-marks",
+          }));
+          build.onLoad({ filter: /.*/, namespace: "no-marks" }, () => ({
+            contents: "export const markFor = () => null;",
+            loader: "js",
+          }));
+        },
+      },
+    ],
+    define: {
+      "process.env.NODE_ENV": JSON.stringify("production"),
+      "import.meta.env.DEV": "false",
+      "import.meta.env.PROD": "true",
+      "import.meta.env.MODE": JSON.stringify("production"),
+    },
+  });
+  if (!built.success) throw new AggregateError(built.logs, "bundle failed");
+  const script = built.outputs.find((output) => output.kind === "entry-point");
+  if (!script) throw new Error("bundle has no entry point");
+  return script.text();
+}
+
+let script: string;
+let browser: Browser | undefined;
+
+beforeAll(async () => {
+  if (!asked) return;
+  script = await bundle();
+  const playwright = await import("playwright-core");
+  browser = await playwright.chromium.launch({ channel: "chromium" });
+}, 120_000);
+
+afterAll(async () => {
+  await browser?.close();
+}, BROWSER_TEARDOWN_MS);
+
+/** The page's clock: a weekday's midday, so no fixture time crosses into another day. */
+const AT = new Date("2026-12-16T12:00:00Z");
+
+async function open(
+  path: string,
+  theme: "light" | "dark",
+  width: number,
+  ready: string,
+): Promise<Page> {
+  if (!browser) throw new Error("no browser");
+  const page = await browser.newPage({
+    viewport: { width, height: width < 768 ? 844 : 900 },
+    colorScheme: theme,
+    reducedMotion: "reduce",
+  });
+  page.on("pageerror", (error) => console.error(error));
+  await page.clock.install({ time: AT });
+  await page.route(`${ORIGIN}/**`, (route) => {
+    const url = new URL(route.request().url());
+    if (url.pathname === "/app.js")
+      return route.fulfill({ contentType: "text/javascript", body: script });
+    if (url.pathname.includes("."))
+      return route.fulfill({ status: 404, body: "" });
+    return route.fulfill({
+      contentType: "text/html",
+      body: `<!doctype html><html lang="en" class="${theme}" style="color-scheme: ${theme}"><head><meta charset="utf-8"></head><body><div id="root"></div><script type="module" src="/app.js"></script></body></html>`,
+    });
+  });
+  await page.goto(`${ORIGIN}${path}`, { waitUntil: "domcontentloaded" });
+  await page.locator(ready).first().waitFor();
+  await style(page);
+  return page;
+}
+
+/**
+ * How the open menu's items lie: each item's words one line high (their box no taller than their
+ * line), not cut at their end, and a count on the same line as its label. Also the menu's width.
+ */
+const menuFit = (page: Page) =>
+  page.evaluate(() => {
+    const menu = document.querySelector<HTMLElement>(
+      '[data-slot="dropdown-menu-content"]',
+    );
+    // How many lines the words take: each text run gives a rect per line. Rects whose middles sit
+    // within 8px are one line (a smaller count beside a label still shares it); icons are no words.
+    const lines = (element: Element) => {
+      const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+      const middles: number[] = [];
+      for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+        if (!node.textContent?.trim()) continue;
+        const range = document.createRange();
+        range.selectNodeContents(node);
+        for (const rect of range.getClientRects())
+          if (rect.width > 0) middles.push(rect.top + rect.height / 2);
+      }
+      middles.sort((one, other) => one - other);
+      return middles.filter(
+        (middle, index) => index === 0 || middle - middles[index - 1] > 8,
+      ).length;
+    };
+    const items = [
+      ...(menu?.querySelectorAll<HTMLElement>(
+        '[role="menuitemradio"], [role="menuitem"]',
+      ) ?? []),
+    ];
+    return {
+      width: menu ? Math.round(menu.getBoundingClientRect().width) : 0,
+      withinWindow: menu
+        ? menu.getBoundingClientRect().right <= innerWidth + 0.5 &&
+          menu.getBoundingClientRect().left >= -0.5
+        : false,
+      items: items.map((item) => {
+        const label = item.querySelector<HTMLElement>(".driver-label") ?? item;
+        const count = item.querySelector<HTMLElement>(".driver-count");
+        const labelBox = label.getBoundingClientRect();
+        const countBox = count?.getBoundingClientRect();
+        // The account menu's person is two lines by design, the name over the email: each its own.
+        const parts = [
+          ...item.querySelectorAll<HTMLElement>(
+            '[data-slot="account-row"] .truncate',
+          ),
+        ];
+        const units = parts.length ? parts : [label];
+        return {
+          lines: Math.max(...units.map(lines)),
+          cut: units.some((unit) => unit.scrollWidth > unit.clientWidth + 0.5),
+          countBeside: countBox
+            ? Math.abs(
+                countBox.top +
+                  countBox.height / 2 -
+                  (labelBox.top + labelBox.height / 2),
+              ) < 2 && countBox.left >= labelBox.right - 0.5
+            : null,
+        };
+      }),
+    };
+  });
+
+describe.skipIf(!asked)(
+  "the new design's list menus and phone title fit their words",
+  () => {
+    for (const theme of ["light", "dark"] as const)
+      for (const width of [1440, 390] as const) {
+        const phone = width === 390;
+        test(`the Subthreads filter, ${theme}, ${width}px`, async () => {
+          const page = phone
+            ? await open("/?frame=phone", theme, width, "#open-subthreads")
+            : await open(ATLAS, theme, width, "#topicList button[data-topic]");
+          try {
+            const list = phone ? "#phoneTopics" : "#topicList";
+            if (phone) {
+              await page.locator("#open-subthreads").click();
+              await page
+                .locator(`${list} button[data-topic]`)
+                .first()
+                .waitFor();
+              await style(page);
+            }
+            const filter = page.locator(`${list} [data-driver-filter]`);
+            await filter.hover();
+            await filter.click();
+            await page.getByRole("menuitemradio").first().waitFor();
+            await style(page);
+            // A count is said once known for certain: the choice shown has one, the others may not.
+            await expectSettled(() =>
+              page.locator(".driver-choices .driver-count").count(),
+            ).toBeGreaterThan(0);
+            await expectSettled(async () => {
+              const fit = await menuFit(page);
+              return {
+                width: fit.width,
+                withinWindow: fit.withinWindow,
+                choices: fit.items.length,
+                oneLine: fit.items.every((item) => item.lines === 1),
+                cut: fit.items.some((item) => item.cut),
+                countOffLine: fit.items.some(
+                  (item) => item.countBeside === false,
+                ),
+              };
+            }).toEqual({
+              width: POPOVER,
+              withinWindow: true,
+              choices: 3,
+              oneLine: true,
+              cut: false,
+              countOffLine: false,
+            });
+            if (shots) {
+              mkdirSync(shots, { recursive: true });
+              await page.screenshot({
+                path: join(shots, `fit-filter-${theme}-${width}.png`),
+              });
+            }
+          } finally {
+            await page.close();
+          }
+        }, 120_000);
+
+        if (!phone)
+          test(`a row's options, ${theme}, ${width}px`, async () => {
+            const page = await open(
+              ATLAS,
+              theme,
+              width,
+              "#topicList button[data-topic]",
+            );
+            try {
+              const row = page
+                .locator('#topicList [data-bucket="recent"] [data-chat-key]')
+                .first();
+              await row.hover();
+              await row.locator("[data-row-menu]").click();
+              await page.getByRole("menuitem").first().waitFor();
+              await style(page);
+              await expectSettled(async () => {
+                const fit = await menuFit(page);
+                return {
+                  width: fit.width,
+                  withinWindow: fit.withinWindow,
+                  oneLine: fit.items.every((item) => item.lines === 1),
+                  cut: fit.items.some((item) => item.cut),
+                };
+              }).toEqual({
+                width: POPOVER,
+                withinWindow: true,
+                oneLine: true,
+                cut: false,
+              });
+              if (shots) {
+                mkdirSync(shots, { recursive: true });
+                await page.screenshot({
+                  path: join(shots, `fit-row-menu-${theme}-${width}.png`),
+                });
+              }
+            } finally {
+              await page.close();
+            }
+          }, 120_000);
+
+        if (!phone)
+          test(`the profile menu, ${theme}, ${width}px`, async () => {
+            // The staging walk's long names: the email and organization were cut, items wrapped.
+            const page = await open(
+              `${ATLAS}&long=1`,
+              theme,
+              width,
+              "#railAccount",
+            );
+            try {
+              await page.locator("#railAccount").click();
+              await page.getByRole("menuitem").first().waitFor();
+              await style(page);
+              await expectSettled(async () => {
+                const fit = await menuFit(page);
+                return {
+                  withinWindow: fit.withinWindow,
+                  items: fit.items.length > 3,
+                  oneLine: fit.items.every((item) => item.lines === 1),
+                  cut: fit.items.some((item) => item.cut),
+                };
+              }).toEqual({
+                withinWindow: true,
+                items: true,
+                oneLine: true,
+                cut: false,
+              });
+              if (shots) {
+                mkdirSync(shots, { recursive: true });
+                await page.screenshot({
+                  path: join(shots, `fit-profile-${theme}-${width}.png`),
+                });
+              }
+            } finally {
+              await page.close();
+            }
+          }, 120_000);
+
+        if (phone)
+          test(`the phone's Subthreads title, ${theme}, ${width}px`, async () => {
+            const page = await open(
+              "/?frame=phone",
+              theme,
+              width,
+              "#open-subthreads",
+            );
+            try {
+              // Opened as the Subthreads tab opens it: the shell's Home at its head, the tab bar at its foot.
+              await page.locator("#open-phone-tab").click();
+              await page
+                .locator("#phoneTopics button[data-topic]")
+                .first()
+                .waitFor();
+              await style(page);
+              const fit = () =>
+                page.evaluate(() => {
+                  const title = document.querySelector<HTMLElement>(
+                    "#side-panel [data-choose-scope]",
+                  );
+                  const name = title?.querySelector<HTMLElement>("span");
+                  const chevron = title?.querySelector<SVGElement>("svg");
+                  const head = document.querySelector<HTMLElement>(
+                    "#side-panel .side-panel-head",
+                  );
+                  const home = document.querySelector<HTMLElement>(
+                    "#side-panel [data-phone-home]",
+                  );
+                  const body = document.querySelector<HTMLElement>(
+                    "#side-panel .side-panel-body",
+                  );
+                  if (!title || !name || !chevron || !head || !home || !body)
+                    return null;
+                  const nameBox = name.getBoundingClientRect();
+                  const chevronBox = chevron.getBoundingClientRect();
+                  const headBox = head.getBoundingClientRect();
+                  const homeBox = home.getBoundingClientRect();
+                  const middle = (box: DOMRect) => box.top + box.height / 2;
+                  const bodyStyle = getComputedStyle(body);
+                  return {
+                    name: name.textContent,
+                    cut:
+                      title.scrollWidth > title.clientWidth + 0.5 ||
+                      name.scrollWidth > name.clientWidth + 0.5,
+                    chevronOnNameLine:
+                      Math.abs(middle(chevronBox) - middle(nameBox)) < 2 &&
+                      chevronBox.left >= nameBox.right - 0.5,
+                    inHead:
+                      nameBox.left >= headBox.left &&
+                      chevronBox.right <= headBox.right,
+                    // Home is in the head's one row, before the title, not a row of its own.
+                    homeInRow:
+                      head.contains(home) &&
+                      Math.abs(middle(homeBox) - middle(nameBox)) < 2 &&
+                      homeBox.right <= nameBox.left,
+                    // The design's phone list bar: 54 tall.
+                    headHeight: Math.round(headBox.height),
+                    // The scroller above the tab bar: an 18px foot, its last 14px fading.
+                    foot: bodyStyle.paddingBottom,
+                    fades: (
+                      bodyStyle.maskImage ||
+                      bodyStyle.getPropertyValue("-webkit-mask-image")
+                    ).includes("14px"),
+                  };
+                });
+              await expectSettled(fit).toEqual({
+                name: "All Bots",
+                cut: false,
+                chevronOnNameLine: true,
+                inHead: true,
+                homeInRow: true,
+                headHeight: 54,
+                foot: "18px",
+                fades: true,
+              });
+              if (shots) {
+                mkdirSync(shots, { recursive: true });
+                await page.screenshot({
+                  path: join(shots, `fit-phone-title-${theme}-${width}.png`),
+                });
+              }
+            } finally {
+              await page.close();
+            }
+          }, 120_000);
+      }
+  },
+);

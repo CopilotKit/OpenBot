@@ -1,0 +1,104 @@
+/*
+ * The new design's Home field (`HomeDots`, components/home/home-dots.tsx): two sparse rings of dots,
+ * centred on the message box, turning slowly. The design's `#homeField`, value for value.
+ */
+.home-dots {
+  position: absolute;
+  inset: 0;
+  overflow: clip;
+  pointer-events: none;
+  user-select: none;
+  --field-center: 42%;
+  /* A mask reads only alpha: black is "fully shown", not a colour drawn. */
+  mask-image: linear-gradient(
+    transparent 38px,
+    black 92px,
+    black calc(100% - 52px),
+    transparent calc(100% - 28px)
+  );
+}
+/* Nothing is shown or moved until the box it is centred on has a size. */
+.home-dots:not([data-placed]) {
+  display: none;
+}
+.home-dots svg {
+  display: block;
+  position: absolute;
+  left: 50%;
+  top: var(--field-center);
+  translate: -50% -50%;
+  width: min(
+    100%,
+    clamp(354px, calc(var(--field-width, 724px) * 0.84), 620px),
+    max(320px, 88dvh)
+  );
+  aspect-ratio: 1;
+  fill: color-mix(in srgb, var(--hero) 67%, var(--soft));
+}
+.dark .home-dots svg {
+  opacity: 0.8;
+}
+@media (prefers-reduced-motion: no-preference) {
+  @keyframes home-dots-turn {
+    to {
+      transform: rotate(1turn);
+    }
+  }
+  .home-dots svg {
+    transition: fill 0.62s ease-out;
+  }
+  .home-dots g {
+    transform-origin: 50% 50%;
+    transform-box: view-box;
+    animation: home-dots-turn 310s linear infinite reverse;
+  }
+  .home-dots g:nth-child(2) {
+    animation-duration: 270s;
+    animation-direction: normal;
+  }
+}
+/* Clear behind the box, and behind the lockup's words, so the rings show only round them. */
+.home-dots::after,
+[data-home-dots] .home-lockup::before {
+  content: "";
+  pointer-events: none;
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: var(--background);
+  box-shadow: 0 0 18px 5px var(--background);
+}
+.home-dots::after {
+  inset: var(--field-center) auto auto 50%;
+  translate: -50% -50%;
+  z-index: 0;
+  width: var(--field-width);
+  height: var(--field-box);
+  border-radius: 25px;
+}
+[data-home-dots] .home-lockup {
+  position: relative;
+  isolation: isolate;
+}
+/* On a phone the dots are outlined too, so they hold on a small screen. */
+@media (max-width: 640px) {
+  .home-dots circle {
+    stroke: color-mix(in srgb, var(--hero) 67%, var(--soft));
+    stroke-width: 1.6;
+  }
+}
+/* Less transparency or more contrast asked for: no field. */
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more),
+  (forced-colors: active) {
+  .home-dots {
+    visibility: hidden;
+  }
+  .home-dots g {
+    animation: none;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .home-dots svg {
+    transition: none;
+  }
+}

@@ -186,9 +186,16 @@ const HEAD_SIZES = [
 /**
  * Every page with a head of its own, and what shows once it is drawn. A head added to the app is
  * added here; another region's heads (the Settings frame's, a panel's) use `headOverlaps` with their
- * own `scope`.
+ * own `scope`. An address the design draws as a panel over another page names that panel's `scope`
+ * and its title, so the head checked is the one the address opens.
  */
-const HEADS = [
+const HEADS: {
+  name: string;
+  path: string;
+  ready: string;
+  scope?: string;
+  titles?: string;
+}[] = [
   { name: "inbox", path: "/inbox", ready: ".shell-main h1, .shell-main h2" },
   {
     name: "chat",
@@ -215,7 +222,17 @@ const HEADS = [
     path: "/",
     ready: ".shell-main [data-slot=composer], .shell-main h1",
   },
-  { name: "bots", path: "/bots", ready: "[data-slot=page-title]" },
+  /*
+   * The new design has no Bots page: /bots opens Explore Bots over Home (bots-address.tsx), so the
+   * head here is that panel's.
+   */
+  {
+    name: "explore bots",
+    path: "/bots",
+    ready: "#side-panel-title:has-text('Explore Bots')",
+    scope: "#side-panel",
+    titles: "#side-panel-title",
+  },
   { name: "skills", path: "/skills", ready: "[data-slot=page-title]" },
   { name: "routines", path: "/routines", ready: ".shell-main h1" },
   { name: "settings", path: "/settings", ready: "[data-slot=page-title]" },
@@ -478,16 +495,29 @@ describe.skipIf(!asked)("the new design's frame", () => {
               // With the subthreads shown, and hidden: the overlap was in both.
               for (const rails of ["shown", "hidden"] as const) {
                 if (rails === "hidden") {
-                  // A phone's rails open over the page; Settings draws no toggle.
-                  if (size.width < 800 || !(await toggle(page).isVisible()))
+                  /*
+                   * A phone's rails open over the page; Settings draws no toggle; a panel drawn as a
+                   * sheet over the page (Explore Bots below the widest frame) leaves the toggle
+                   * under its overlay, out of reach.
+                   */
+                  if (
+                    size.width < 800 ||
+                    !(await toggle(page).isVisible()) ||
+                    (await page
+                      .locator("[data-slot=sheet-overlay]")
+                      .isVisible())
+                  )
                     break;
                   await toggle(page).click();
                   await still(page);
                 }
                 found.push(
-                  ...(await headOverlaps(page)).map(
-                    (one) => `${head.name} (subthreads ${rails}): ${one}`,
-                  ),
+                  ...(
+                    await headOverlaps(page, {
+                      ...(head.scope ? { scope: head.scope } : {}),
+                      ...(head.titles ? { titles: head.titles } : {}),
+                    })
+                  ).map((one) => `${head.name} (subthreads ${rails}): ${one}`),
                 );
                 await save(
                   page,
@@ -500,6 +530,40 @@ describe.skipIf(!asked)("the new design's frame", () => {
           }
           expect(found).toEqual([]);
         }, 240_000);
+
+  /*
+   * One main landmark on every page, in both designs: the content column, never nested, never the
+   * rails, a panel or the phone's tab bar. The new design's frame drew none, so a screen reader's
+   * "main" jump found nothing (WCAG 1.3.1, ARIA landmarks: one main per page).
+   */
+  for (const redesign of [true, false])
+    for (const size of [HEAD_SIZES[0], PHONE])
+      test(`every page has exactly one main landmark, ${redesign ? "new design" : "today's design"}, at ${size.width}px, in chromium`, async () => {
+        const found: string[] = [];
+        for (const path of [...HEADS.map((head) => head.path), "/admin"]) {
+          const page = await open(
+            "chromium",
+            `${path}${path.includes("?") ? "&" : "?"}frame=app${redesign ? "" : "&redesign=0"}`,
+            "light",
+            size,
+          );
+          try {
+            // The app's frame, either design's, then the page in it once every read is answered:
+            // a page's own main, nested, is drawn by then.
+            await page
+              .locator(".redesign-shell, [data-slot=sidebar-wrapper]")
+              .first()
+              .waitFor();
+            await still(page);
+            // at once: the page is still, and the count is the finding, with its page named.
+            const count = await page.getByRole("main").count();
+            if (count !== 1) found.push(`${path}: ${count}`);
+          } finally {
+            await page.close();
+          }
+        }
+        expect(found).toEqual([]);
+      }, 600_000);
 
   for (const engine of ["chromium", "webkit"] as const)
     test(`the switch: without the new design the app draws today's frame and lists no focus mode; with it, the new frame, in ${engine}`, async () => {

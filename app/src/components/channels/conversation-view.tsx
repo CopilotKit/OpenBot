@@ -48,6 +48,7 @@ import { StarPrompt } from "@/components/star-prompt/star-prompt";
 import { Card } from "@/components/ui/card";
 import { deleteAttachment } from "@/lib/api/generated/conversations/conversations";
 import { idempotencyKey, organizationId } from "@/lib/api/request";
+import { useArtifactAsks } from "@/lib/channels/artifact-asks";
 import { refreshConversationFiles } from "@/lib/channels/conversation-files";
 import { readThrough, useOpenedUnread } from "@/lib/channels/mark-read";
 import {
@@ -156,10 +157,16 @@ export function ConversationView({
   composerHeader,
   inPlaceOfComposer,
   composerMenuRows,
+  mention,
   onTaggedChange,
   finish,
   transcriptLabel,
 }: {
+  /**
+   * The message box's @ beside +, named for where it is (`mentionLabel`): in a main chat or a
+   * subthread, where a tag brings in another Bot. Absent: no @ button. Redesign only.
+   */
+  mention?: string;
   /** The transcript's name: "Chat with {Bot}" or "Subthread, {title}". Redesign only. */
   transcriptLabel?: string;
   /** The finish of the conversation's Bot (`finishAttributes`), set on the whole conversation. Redesign only. */
@@ -937,6 +944,8 @@ export function ConversationView({
       })
       .finally(() => setArtifactAskSending(null));
   };
+  // The same press from the canvas in the side panel ("Make this an artifact"), while one is offered.
+  useArtifactAsks(channelId, disabled || readOnly ? null : pressMakeArtifact);
 
   /**
    * The turn ended. Whatever was waiting for it goes now, as one message.
@@ -1161,7 +1170,7 @@ export function ConversationView({
         </SendAsPersonContext.Provider>
       </div>
       {/* The composer's column, shared with a group conversation; see `ComposerColumn`. */}
-      <ComposerColumn>
+      <ComposerColumn dock={dock}>
         {notice}
         {/*
          * The ask to star OpenBot on GitHub, when the server says it is due (`StarPrompt`), and never
@@ -1197,8 +1206,10 @@ export function ConversationView({
         ) : answerPrompt || dock || firstView ? null : (
           starterSuggestions
         )}
-        {/* The design's order: the dock, then the box, whose own top line says what Send will do. */}
-        {dock}
+        {/*
+         * The design's order: the dock, then the box, whose own top line says what Send will do. The
+         * dock is drawn on the box's glass, by its stack (`ComposerColumn`'s `dock`).
+         */}
         {aboveComposer}
         {inPlaceOfComposer ?? (
           <Composer
@@ -1216,6 +1227,7 @@ export function ConversationView({
             key={`${composerOpening ?? 0}:${draftKey && isReplyDraftKey(draftKey) ? draftKey : ""}`}
             modelPicker={modelPicker}
             {...(composerMenuRows ? { menuRows: composerMenuRows } : {})}
+            {...(mention ? { mentionButton: true, mentionLabel: mention } : {})}
             {...(onTaggedChange ? { onTaggedChange } : {})}
             {...(composerPrompt ?? {})}
             {...(draftKey ? { draftKey } : {})}
