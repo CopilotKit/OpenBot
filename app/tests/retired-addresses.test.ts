@@ -16,6 +16,7 @@ import { Route as SettingsMemoryRoute } from "@/routes/_authed/settings/memory";
 import { Route as PasswordsRoute } from "@/routes/_authed/settings/passwords";
 import { Route as SettingsSkillsRoute } from "@/routes/_authed/settings/skills";
 import { Route as ThisComputerRoute } from "@/routes/_authed/settings/this-computer";
+import { redirectOf } from "./route-redirect";
 
 /**
  * Addresses that are no longer pages but still have to lead somewhere: OpenBot Desktop opens
@@ -23,30 +24,6 @@ import { Route as ThisComputerRoute } from "@/routes/_authed/settings/this-compu
  * were under Settings before they had their own place in the main menu. Every page the eight things
  * a Bot has replaced is here, with where its address leads now.
  */
-
-/**
- * What a page's `beforeLoad` redirects to, called as the router calls it: with a context, and
- * awaited (a Bot's old pages ask first whether the new design is offered). The context holds no
- * query client, so the new design is not offered and the old address's own place is what's checked.
- */
-async function redirectOf(
-  route: { options: { beforeLoad?: unknown } },
-  input = {},
-) {
-  try {
-    await (route.options.beforeLoad as (input: unknown) => unknown)({
-      context: {},
-      ...input,
-    });
-  } catch (thrown) {
-    return (
-      thrown as {
-        options?: { to?: string; search?: unknown; params?: unknown };
-      }
-    ).options;
-  }
-  return undefined;
-}
 
 test.each([
   ["/settings/this-computer", ThisComputerRoute, "this-computer"],

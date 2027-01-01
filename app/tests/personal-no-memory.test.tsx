@@ -28,6 +28,7 @@ import { Route as CapabilitiesMemoryRoute } from "@/routes/_authed/_app/capabili
 import { Route as MemoryRoute } from "@/routes/_authed/_app/memory";
 import { Route as SettingsMemoryRoute } from "@/routes/_authed/settings/memory";
 import { botPath } from "./bots-api";
+import { redirectOf } from "./route-redirect";
 import { CHECK_INS_PATH, pathOf } from "./schedules-api";
 import { settleReactWork } from "./settle-react-work";
 
@@ -203,17 +204,11 @@ describe("the Bots page", () => {
 });
 
 describe("a Bot's What it can do page", () => {
-  test("is split by kind, and an old link opens the Bot's Apps", () => {
-    let thrown: unknown;
-    try {
-      (
-        BotAccessRoute.options.beforeLoad as unknown as (input: unknown) => void
-      )({ params: { agentId: "expenses" } });
-    } catch (error) {
-      thrown = error;
-    }
+  test("is split by kind, and an old link opens the Bot's Apps", async () => {
     expect(
-      (thrown as { options?: { to?: string; params?: unknown } }).options,
+      await redirectOf(BotAccessRoute as never, {
+        params: { agentId: "expenses" },
+      }),
     ).toMatchObject({
       to: "/bots/$agentId/apps",
       params: { agentId: "expenses" },

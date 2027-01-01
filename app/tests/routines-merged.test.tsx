@@ -29,6 +29,7 @@ import { Route as BotGoalsRoute } from "@/routes/_authed/_app/bots.$agentId.resp
 import { Route as ResponsibilitiesRoute } from "@/routes/_authed/_app/responsibilities";
 import { answerBotsList } from "./bots-api";
 import { CONVERSATIONS_PATH, conversationPage } from "./conversations-api";
+import { redirectOf } from "./route-redirect";
 import {
   answerScheduleLists,
   GOALS_PATH,
@@ -436,19 +437,14 @@ test("the empty state gives one example and one way in", async () => {
   ).toBeGreaterThan(0);
 });
 
-function redirectOf(route: { options: { beforeLoad?: unknown } }, input = {}) {
-  try {
-    (route.options.beforeLoad as (input: unknown) => void)(input);
-  } catch (thrown) {
-    return (thrown as { options?: { to?: string; params?: unknown } }).options;
-  }
-  return undefined;
-}
-
-test("the old Routines and Goals addresses open the Routines lists", () => {
-  expect(redirectOf(ResponsibilitiesRoute as never)?.to).toBe("/routines");
+test("the old Routines and Goals addresses open the Routines lists", async () => {
+  expect((await redirectOf(ResponsibilitiesRoute as never))?.to).toBe(
+    "/routines",
+  );
   expect(
-    redirectOf(BotGoalsRoute as never, { params: { agentId: "expenses" } }),
+    await redirectOf(BotGoalsRoute as never, {
+      params: { agentId: "expenses" },
+    }),
   ).toMatchObject({
     to: "/bots/$agentId/routines",
     params: { agentId: "expenses" },

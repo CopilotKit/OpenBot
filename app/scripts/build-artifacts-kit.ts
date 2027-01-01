@@ -307,18 +307,32 @@ const syncExternalStoreAsEsm: Plugin = {
  * Marked `@__PURE__` in what @openbot/ui ships, a page's bundler leaves out every icon the page
  * doesn't draw, so a page that draws one icon carries that one glyph and not the whole set (a
  * primitive's own icon, Dialog's close, included).
+ *
+ * Every call is marked, wherever it stands, and each set of icons the module exports
+ * (`export const ListIcon = { add: defineIcon(...), ... };`) is made in a pure function called once,
+ * so a page that uses no icon of a set carries none of it. A set is an object, and a bundler keeps
+ * an object whose values read another one (`WorkIcon = { manage: ListIcon.choose }`): marking only
+ * `= defineIcon(` left the new design's sets in every page that drew any icon, about 36 KB of
+ * glyphs (Dialog went from 96 KB to 140 KB, 1 Jan 2027; artifacts-kit.test.ts holds the budget).
  */
 const iconsArePure: Plugin = {
   name: "icons-are-pure",
   setup(pluginBuild) {
     pluginBuild.onLoad({ filter: /components\/icons\/index\.tsx$/ }, (args) => {
       const source = readFileSync(args.path, "utf8");
+      // Each call, never the declaration (`function defineIcon(`).
       const marked = source.replace(
-        /=(\s*)defineIcon\(/g,
-        "=$1/* @__PURE__ */ defineIcon(",
+        /(?<!function\s+)\bdefineIcon\(/g,
+        "/* @__PURE__ */ defineIcon(",
       );
       if (marked === source) fail(`${args.path} defines no icon`);
-      return { contents: marked, loader: "tsx" };
+      // Each exported set: `{` ending its first line, indented entries, and `};` alone closing it.
+      const sets = marked.replace(
+        /^export const (\w+)(: [^=\n]+)? = \{\n((?:[ \t].*\n|\n)*?)\};$/gm,
+        (_whole, name: string, type: string | undefined, body: string) =>
+          `export const ${name}${type ?? ""} = /* @__PURE__ */ (() => ({\n${body}}))();`,
+      );
+      return { contents: sets, loader: "tsx" };
     });
   },
 };
