@@ -147,7 +147,12 @@ async function answer(request: Request): Promise<Response | undefined> {
     if (runtime[2] === "connect") return sse([]);
     return run(agentId, await request.json());
   }
-  if (path.startsWith(`${ORGANIZATION}/`) && request.method !== "GET")
+  // A product event says what showed and makes nothing; every other write is recorded.
+  if (
+    path.startsWith(`${ORGANIZATION}/`) &&
+    path !== `${ORGANIZATION}/product-events` &&
+    request.method !== "GET"
+  )
     scene.writes.push(`${request.method} ${path}`);
   if (path === `${ORGANIZATION}/bots`)
     return json({ bots: scene.bots, nextCursor: null });
@@ -415,7 +420,9 @@ describe.skipIf(!asked)("a Bot's page", () => {
         await page.getByRole("button", { name: "Send message" }).click();
         await page.getByText(ANSWER).waitFor({ timeout: 15_000 });
         expect(scene.runsFor).toEqual([MADE.id]);
-        expect(scene.writes).toEqual([`POST ${ORGANIZATION}/conversation-threads`]);
+        expect(scene.writes).toEqual([
+          `POST ${ORGANIZATION}/conversation-threads`,
+        ]);
         expect(scene.runsIn).toEqual(scene.minted);
         await shoot(
           page,
