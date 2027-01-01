@@ -778,7 +778,11 @@ describe.skipIf(!asked)("a conversation on a phone", () => {
         await shoot(page, shots, `phone-message-options-${theme}-${engine}`);
         await handBack.click();
         // The sheet goes, and what was chosen opens.
-        await page.getByRole("dialog", { name: /^Hand back to/ }).waitFor();
+        await page
+          .getByRole("dialog", {
+            name: /^Hand back (.+ )?to General Assistant\?$/,
+          })
+          .waitFor();
         await page.close();
       }
     });
