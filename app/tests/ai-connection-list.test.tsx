@@ -1877,4 +1877,11 @@ test("every screen that lists a person's own AI folds it one way: the whole list
       null,
     ),
   ).toEqual([]);
+  // An answer with no connection at all, as a server may send it over the wire: none, never a
+  // throw that blanks the screen reading it (onboarding's AI step lost its buttons that way).
+  const noConnection = JSON.parse(
+    JSON.stringify({ ...TWO_PLANS.personal, connection: null }),
+  );
+  expect(ownAiConnections(noConnection, null)).toEqual([]);
+  expect(ownAiConnections(noConnection, undefined)).toEqual([]);
 });
