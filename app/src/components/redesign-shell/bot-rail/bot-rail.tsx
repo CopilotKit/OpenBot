@@ -11,6 +11,7 @@ import {
   IconPlus,
   ListIcon,
 } from "@/components/icons";
+import { openBotMaker } from "@/lib/bot-maker";
 import { finishAttributes } from "@/lib/finish";
 import { useInboxCount } from "@/lib/inbox/queries";
 import { useOpenMainChat } from "@/lib/main-chat/mutations";
@@ -194,18 +195,20 @@ export function BotRail() {
             </div>
           </div>
           <RailHint label="New Bot">
-            <Link
+            {/* New Bot opens over the view the person is on; only a Bot made goes anywhere. */}
+            <button
               aria-label="New Bot"
               className="rail-add"
+              data-new-bot=""
               id="addBot"
-              search={{ new: true }}
-              to="/bots"
+              onClick={(event) => openBotMaker({ opener: event.currentTarget })}
+              type="button"
             >
               <span aria-hidden="true" className="rail-disc">
                 <IconPlus />
               </span>
               <span className="rail-label">New bot</span>
-            </Link>
+            </button>
           </RailHint>
         </div>
         <RailFooter />

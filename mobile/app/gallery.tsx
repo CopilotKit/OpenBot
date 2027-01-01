@@ -81,6 +81,7 @@ import {
   type DrawnSetting,
   GALLERY_SAMPLES,
 } from "../src/gallery";
+import { PlanChipGallery } from "../src/home/plan-chip";
 import { ShellGallery } from "../src/home/shell-gallery";
 import {
   IconAlertCircle,
@@ -106,7 +107,13 @@ import {
   BotsTabGallery,
   HiddenBotsGallery,
 } from "../src/personal-order/bots-gallery";
+import { NotificationBlockedView } from "../src/notification-blocked-view";
 import { REDESIGN_OFF, type RedesignOffer } from "../src/redesign";
+import {
+  BotColorGallery,
+  NewBotGallery,
+  NewBotResourcesGallery,
+} from "../src/new-bot-gallery";
 import { PHONE_PROVIDERS, startingForm } from "../src/setup";
 // The new design's shared conversation (M7).
 import { DriverBar } from "../src/shared-conversation/driver-bar";
@@ -132,6 +139,9 @@ import {
 import { typingLine } from "../src/shared-conversation/words";
 import type { MembershipEvent } from "../src/shared-copy/membership-words";
 import { SubthreadsGallery } from "../src/subthreads/gallery";
+import { SubthreadScopeGallery } from "../src/subthreads/scope-gallery";
+import { SubthreadMenusGallery } from "../src/subthreads/menu-gallery";
+import { SubthreadPeekGallery } from "../src/subthreads/peek-gallery";
 import { RedesignPreview } from "../src/use-redesign";
 import { Overview } from "./chief-of-staff";
 
@@ -472,6 +482,27 @@ export default function Gallery() {
           </View>
         </Part>
 
+        <Part only={params.only} title="New Bot (new design)">
+          <RedesignPreview offer={NEW_DESIGN}>
+            <NewBotGallery />
+          </RedesignPreview>
+        </Part>
+
+        <Part
+          only={params.only}
+          title="New Bot's Connectors & computer (new design)"
+        >
+          <RedesignPreview offer={NEW_DESIGN}>
+            <NewBotResourcesGallery />
+          </RedesignPreview>
+        </Part>
+
+        <Part only={params.only} title="Orb color on a Bot's page (new design)">
+          <RedesignPreview offer={NEW_DESIGN}>
+            <BotColorGallery />
+          </RedesignPreview>
+        </Part>
+
         <Part only={params.only} title="Buttons">
           <View className="gap-2">
             <Button>New Bot</Button>
@@ -659,8 +690,36 @@ export default function Gallery() {
             <HiddenBotsGallery />
           </RedesignPreview>
         </Part>
-        <Part only={params.only} title="Subthreads, in the new design" redesign>
+        <Part
+          only={params.only}
+          title="Subthreads, in the new design"
+          redesign
+        ></Part>
+        <Part only={params.only} title="Plan chip, in Home's header">
+          <RedesignPreview offer={NEW_DESIGN}>
+            <PlanChipGallery />
+          </RedesignPreview>
+        </Part>
+        <Part only={params.only} title="Subthreads, in the new design">
           <SubthreadsGallery />
+        </Part>
+        <Part only={params.only} title="Subthreads by Bot, in the new design">
+          <RedesignPreview offer={NEW_DESIGN}>
+            <SubthreadScopeGallery />
+          </RedesignPreview>
+        </Part>
+        <Part only={params.only} title="Subthread menus">
+          <SubthreadMenusGallery />
+        </Part>
+        <Part only={params.only} title="Chat menus">
+          <SubthreadMenusGallery bars />
+        </Part>
+        <Part
+          only={params.only}
+          title="Subthread preview, in the new design"
+          redesign
+        >
+          <SubthreadPeekGallery />
         </Part>
         <Part only={params.only} title="A list's rows, to the screen's edges">
           <View className="-mx-4">
@@ -1102,6 +1161,19 @@ export default function Gallery() {
 
         <Part only={params.only} title="Deleted conversation">
           <ConversationGone onBack={() => {}} />
+        </Part>
+
+        <Part only={params.only} title="Notification not opened">
+          <NotificationBlockedView
+            why="not-member"
+            onTryAgain={() => {}}
+            onHome={() => {}}
+          />
+          <NotificationBlockedView
+            why="unverified"
+            onTryAgain={() => {}}
+            onHome={() => {}}
+          />
         </Part>
 
         <Part only={params.only} title="Shared access lost">

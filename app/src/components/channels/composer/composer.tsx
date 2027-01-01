@@ -27,6 +27,7 @@ import {
   useState,
 } from "react";
 import { attachmentModality } from "@/components/channels/chat-messages";
+import type { ComposerCall } from "@/components/channels/voice-call-slot";
 import {
   IconArrowUp,
   IconAt,
@@ -305,7 +306,7 @@ export type ComposerProps = {
   /** Every @ chip is kept and sent (a shared conversation), rather than only the newest one. */
   severalAgents?: boolean;
   compact?: boolean;
-  voiceCall?: { active: boolean; supported: boolean; onStart(): void };
+  voiceCall?: ComposerCall;
   /** A single question answered in this editor. Rendered inside the composer frame. */
   answerPrompt?: {
     content: ReactNode;
@@ -2574,6 +2575,12 @@ function MessageBox({
    * disabled/busy transition, so every completed turn stole the caret back from wherever the person
    * had moved it, and a composer that had never been sent from would grab focus mid-conversation.
    */
+  // The head's Call waits while dictation is on ("Finish dictation to call"), and is free once it ends.
+  const reportDictating = voiceCall?.onDictating;
+  useEffect(() => {
+    reportDictating?.(dictation.busy);
+  }, [reportDictating, dictation.busy]);
+  useEffect(() => () => reportDictating?.(false), [reportDictating]);
   useEffect(() => {
     if (wasDictating.current && !dictation.busy) wantsFocus.current = true;
     wasDictating.current = dictation.busy;
@@ -2844,11 +2851,17 @@ function MessageBox({
     : sendingAnswer
       ? "Send answer"
       : "Send message";
+  // Where the conversation's head carries Call, Send stays Send ("Call never replaces Send").
   const callAction =
+    !voiceCall?.inHeader &&
     (!answerPrompt || voiceCall?.active) &&
     draft.isEmpty &&
     draft.attachments.length === 0
       ? voiceCall
+      : undefined;
+  const dictationOffBecause =
+    voiceCall?.active === true
+      ? "End the call to dictate a message"
       : undefined;
   const actionClassName = cn(
     "rounded-full p-0",
@@ -3076,8 +3089,27 @@ function MessageBox({
                     attachments={attachmentsEnabled}
                     disabled={disabled}
                     menuRows={menuRows}
+                    {...(noFilesReason ? { noFilesReason } : {})}
                     onAttach={() => fileInputRef.current?.click()}
                   />
+                  {/*
+                   * @ BESIDE +, as the design's box draws it (`#tagBot`): in a group, "Mention
+                   * someone", which writes `@` at the caret so the one mention list opens.
+                   */}
+                  {mentionButton ? (
+                    <Button
+                      aria-label="Mention someone"
+                      data-slot="composer-mention"
+                      disabled={disabled}
+                      onClick={writeMention}
+                      size="icon"
+                      title="Mention someone"
+                      type="button"
+                      variant="ghost"
+                    >
+                      <IconAt />
+                    </Button>
+                  ) : null}
                 </div>
                 <div data-slot="composer-input">
                   <PromptArea
@@ -3103,6 +3135,7 @@ function MessageBox({
                     <DictationButton
                       dictation={dictation}
                       disabled={disabled || voiceCall?.active === true}
+                      offBecause={dictationOffBecause}
                       onPress={markDictationPoint}
                       onStarted={focusForDictation}
                     />
@@ -3233,6 +3266,7 @@ function MessageBox({
                   <DictationButton
                     dictation={dictation}
                     disabled={disabled || voiceCall?.active === true}
+                    offBecause={dictationOffBecause}
                     onPress={markDictationPoint}
                     onStarted={focusForDictation}
                   />
@@ -3341,6 +3375,7 @@ function MessageBox({
                   <DictationButton
                     dictation={dictation}
                     disabled={disabled || voiceCall?.active === true}
+                    offBecause={dictationOffBecause}
                     onPress={markDictationPoint}
                     onStarted={focusForDictation}
                   />

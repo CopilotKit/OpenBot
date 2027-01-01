@@ -288,9 +288,6 @@ function usePingNotifications(
  * or a dot when the only news is something unread. Opening Bots lists what is behind the number
  * first, under Needs you.
  *
- * It also sends the browser notifications, since it is the one piece of the app that is always on
- * screen and always reading this.
- *
  * Renders nothing when nothing is waiting, so a quiet day costs the sidebar nothing.
  *
  * `onIcon` draws it to sit on an icon's corner rather than at the end of a row: the count in a
@@ -332,9 +329,9 @@ export function NeedsYouCount({
 }
 
 /**
- * The browser's notices about what waits on the person, with nothing drawn: OpenBot's own sidebar
- * shows one number, the Chief of Staff's (`ChiefOfStaffRow`), and no count on Bots, but its notices
- * still go out once, from here. A skin that draws `BotsNavBadge` gets them from the badge instead.
+ * The browser's notices about what waits on the person, with nothing drawn. Mounted once for the
+ * whole app, above every frame (components/layout/live-updates.tsx), so they go out once whichever
+ * frame is drawn: today's sidebar, a skin's or the new design's. Badges only draw.
  */
 export function AttentionNotices() {
   const attention = useQuery(botAttentionQueryOptions());
@@ -350,9 +347,7 @@ export function BotsNavBadge({ onIcon = false }: { onIcon?: boolean } = {}) {
    * moment the last unread conversation is opened, from any list, and comes with a new answer.
    */
   const attention = useBotAttention();
-  const lastPing = useQuery(lastPingQueryOptions());
-  useAttentionNotifications(attention);
-  usePingNotifications(lastPing.data, attention);
+  // Its notices go out from `AttentionNotices`, once for the app, not from each badge drawn.
   const bots = attention ?? [];
   const waiting = waitingAcross(bots);
   if (waiting > 0) {

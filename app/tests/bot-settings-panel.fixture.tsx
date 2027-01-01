@@ -72,6 +72,67 @@ const HIDDEN = [
   },
 ];
 
+const CONVERSATIONS = [
+  ["enterprise", "Enterprise pipeline impact", "2026-12-30T10:48:00Z"],
+  ["funnel", "Weekly funnel report", "2026-12-29T16:05:00Z"],
+  ["activation", "Activation by channel", "2026-12-28T09:12:00Z"],
+].map(([id, summary, lastMessageAt]) => ({
+  id,
+  name: BOT.name,
+  botIds: [BOT.id],
+  threadId: `thread-${id}`,
+  active: true,
+  lastMessageAt,
+  summary,
+  opening: null,
+  lastMessage: "Done.",
+  lastMessageBotId: BOT.id,
+  createdAt: "2026-12-01T09:00:00Z",
+  pinned: false,
+  lastReadAt: lastMessageAt,
+  canRename: true,
+  task: false,
+  work: [],
+}));
+
+const MEMORIES = [
+  ["weekly", "Weekly reports compare equal periods.", BOT.id],
+  ["exclude", "Test accounts are left out of signups.", BOT.id],
+  ["short", "Prefers short answers.", null],
+].map(([id, content, formedByBotId]) => ({
+  id,
+  content,
+  provenance: formedByBotId ? BOT.name : "You",
+  sourceId: null,
+  enabled: true,
+  reviewState: "reviewed",
+  formedBy: formedByBotId ? "bot" : "person",
+  formedByBotId,
+  sourceApp: null,
+  sourceLink: null,
+  observedAt: null,
+  createdAt: "2026-12-01T09:00:00Z",
+  updatedAt: "2026-12-01T09:00:00Z",
+}));
+
+const ARTIFACTS = [
+  ["activation-chart", "Activation by channel"],
+  ["funnel-brief", "Weekly funnel brief"],
+].map(([id, title]) => ({
+  id,
+  title,
+  kind: "page",
+  visibility: "private",
+  owner: { id: "dana", name: "Dana Fresh" },
+  source: { conversationId: "activation" },
+  pinned: false,
+  canEdit: true,
+  canDelete: true,
+  canShare: true,
+  createdAt: "2026-12-28T09:30:00Z",
+  updatedAt: "2026-12-28T09:30:00Z",
+}));
+
 function problem(status: number, code: string): Response {
   return new Response(JSON.stringify({ status, code, title: code }), {
     status,
@@ -109,6 +170,7 @@ async function answer(
       partialBotChanges: true,
       redesign: true,
       personalOrder: true,
+      listFilters: true,
       botComputers: true,
       botBrowserSignIns: true,
       conversationFiles: true,
@@ -232,11 +294,19 @@ async function answer(
       nextCursor: null,
     });
   // The person's Bots, for Explore Bots: three in their list, one pinned, and one they hid.
-  if (method === "GET" && path === `${org}/bots`)
+  // Asked by section, as Explore Bots asks, each Bot is in the one section the server puts it in.
+  if (method === "GET" && path === `${org}/bots`) {
+    const group = url.searchParams.get("group");
+    const search = url.searchParams.get("search")?.toLowerCase();
+    const groupOf = (bot: { pinned?: boolean; mine?: boolean }) =>
+      bot.pinned ? "pinned" : bot.mine === false ? "shared" : "mine";
     return Response.json({
-      bots: url.searchParams.get("hidden") === "true" ? HIDDEN : LISTED,
+      bots: (url.searchParams.get("hidden") === "true" ? HIDDEN : LISTED)
+        .filter((bot) => !group || groupOf(bot) === group)
+        .filter((bot) => !search || bot.name.toLowerCase().includes(search)),
       nextCursor: null,
     });
+  }
   if (method === "GET" && path === `${org}/bot-order`)
     return Response.json({
       entries: LISTED.map((bot) => ({
@@ -244,8 +314,25 @@ async function answer(
         bot: { botId: bot.id, pinned: bot.pinned, placed: true },
       })),
     });
+  // The Bot's conversations, for Activity; the frame's own list reads none.
   if (method === "GET" && path === `${org}/conversations`)
-    return Response.json({ conversations: [], nextCursor: null });
+    return Response.json({
+      conversations:
+        url.searchParams.get("botId") === BOT.id ? CONVERSATIONS : [],
+      nextCursor: null,
+    });
+  // Who it is published to, for Sharing: nobody.
+  if (method === "GET" && path === `${org}/team-bots`)
+    return Response.json({ teamBots: [], nextCursor: null });
+  // What the person's Bots remember, for Memory: two facts this Bot formed, one every Bot shares.
+  if (method === "GET" && path === `${org}/people/me/memories`)
+    return Response.json({ memories: MEMORIES, nextCursor: null });
+  // What was made with it, for Artifacts.
+  if (method === "GET" && path === `${org}/artifacts`)
+    return Response.json({
+      artifacts: url.searchParams.get("botId") === BOT.id ? ARTIFACTS : [],
+      nextCursor: null,
+    });
   return problem(404, "NOT_FOUND");
 }
 

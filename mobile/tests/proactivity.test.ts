@@ -374,7 +374,11 @@ describe("a notification opens the one thing it is about", () => {
     const layout = source("app", "_layout.tsx");
     expect(layout).toContain("getLastNotificationResponse");
     expect(layout).toContain("addNotificationResponseReceivedListener");
-    expect(layout).toContain("notificationDestination(");
+    // Both handed to the one reading (../src/notification-taps.ts).
+    expect(layout).toContain("listenForTaps(");
+    expect(source("src", "notification-taps.ts")).toContain(
+      "notificationDestination(tap.data)",
+    );
   });
 });
 

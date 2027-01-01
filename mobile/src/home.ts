@@ -3,7 +3,7 @@
  * of dots are painted. Free of the app's packages, so tests/home.test.ts holds them on their own.
  *
  * - THE RECIPIENT. The Bot the person last sent to from Home, while they can still use it; else the first of their
- *   Bots in the order New chat lists them. A Bot that is gone needs another choice before Send, so a message never
+ *   Bots in the order the Bots tab lists them (the person's own). A Bot that is gone needs another choice before Send, so a message never
  *   goes to a Bot the person didn't pick. With no Bots at all there is no recipient, and Home offers the way to make one.
  * - WHERE IT GOES. With main chats served (`mainConversations`), the picked Bot's main chat with the person, opened
  *   or started there; otherwise the conversation New chat opens with that Bot, as today.
@@ -19,7 +19,7 @@ export type HomeBot = { id: string; hidden?: boolean | null };
 
 /**
  * The Bot a message from Home goes to: the remembered one while it is still offered, else the first offered, else
- * none. `bots` are in the order New chat lists them (orderBots).
+ * none. `bots` are in the order every Bot picker offers them (./use-pickable-bots.ts).
  */
 export function homeRecipient<T extends HomeBot>(
   bots: readonly T[],

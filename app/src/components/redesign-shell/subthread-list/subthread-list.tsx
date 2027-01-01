@@ -29,17 +29,21 @@ import {
   savedDraftKey,
 } from "@/components/channels/composer/saved-draft";
 import { DeleteConversationDialog } from "@/components/channels/delete-conversation-dialog";
+import { MoveConversationDialog } from "@/components/channels/move-conversation-dialog";
 import { RenameConversationDialog } from "@/components/channels/rename-conversation-dialog";
+import { askForOptions } from "@/components/main-chat/conversation-options-request";
 import { toast } from "@/components/ui/toast";
 import { useFocusBand } from "@/hooks/use-focus-band";
 import { type AgentProfile, agentListQueryOptions } from "@/lib/agents/queries";
 import { mayDeleteConversation } from "@/lib/channels/delete";
 import { opensAsGroup } from "@/lib/channels/kind";
+import { maySubthreadMove } from "@/lib/channels/move";
 import {
   setChannelArchivedMutationOptions,
   setChannelPinnedMutationOptions,
 } from "@/lib/channels/mutations";
 import { isUnread, mentionCount } from "@/lib/channels/unread";
+import { useChangesConversationBots } from "@/lib/deployment/queries";
 import { INBOX_WORDS } from "@/lib/inbox/words";
 import {
   failureToastType,
@@ -82,7 +86,7 @@ import {
 } from "./row";
 import { type ListRow, orderOf, rowFinish } from "./rows";
 import { DriverFilterMenu, Section } from "./section";
-import { useUndoToast } from "./undo-toast";
+import { useArchive, useSharedUndo, useUndoToast } from "./undo-toast";
 import { scopeKey, useDriverFilter, useSubthreads } from "./use-subthreads";
 
 /** A row's height, and the space between rows, as the design draws them. */
@@ -215,7 +219,15 @@ export function ScopedList({
   const delegating =
     useQuery(delegatingConversationsQueryOptions()).data ?? NONE_DELEGATING;
   const list = useRef<HTMLDivElement>(null);
-  const { offer, toaster } = useUndoToast(phone ? list : undefined);
+  /*
+   * The frame's one Undo, which a subthread's own options share. A phone's full-screen list keeps
+   * its own inside it: outside that dialog the toast could not be reached.
+   */
+  const ownUndo = useUndoToast(phone ? list : undefined);
+  const sharedUndo = useSharedUndo();
+  const keepsOwnUndo = phone || sharedUndo === null;
+  const offer = keepsOwnUndo || !sharedUndo ? ownUndo.offer : sharedUndo;
+  const toaster = keepsOwnUndo ? ownUndo.toaster : null;
   const newTopic = useRef<HTMLButtonElement>(null);
   /** Away from the list to a page: the phone's panel closes, a small screen's rails close. */
   const leave = () => {
@@ -225,9 +237,13 @@ export function ScopedList({
 
   const move = useMutation(movePinMutationOptions(queryClient));
   const setPinned = useMutation(setChannelPinnedMutationOptions(queryClient));
-  const setArchived = useMutation(
-    setChannelArchivedMutationOptions(queryClient),
-  );
+  const archive = useArchive({
+    offer,
+    announce: shell.announce,
+    failed: said,
+  });
+  // Move to… is offered where the server carries a conversation's history to another Bot.
+  const movesBots = useChangesConversationBots();
 
   const sections = useMemo(
     () => subthreadSections(subthreads.rows, shownFilter),
@@ -310,28 +326,6 @@ export function ScopedList({
     return everyRow[i + 1]?.id ?? everyRow[i - 1]?.id ?? "";
   };
 
-  // What Undo puts back, only while it is still what the change set.
-  const archivedNow = useRef(new Map<string, boolean>());
-  const archive = (row: ListRow, archived: boolean, offered: boolean) => {
-    archivedNow.current.set(row.id, archived);
-    setArchived.mutate(
-      { channelId: row.id, archived },
-      {
-        onError: (error) => {
-          archivedNow.current.set(row.id, !archived);
-          said(error);
-        },
-      },
-    );
-    if (offered)
-      offer(archived ? "Subthread archived" : "Subthread unarchived", () => {
-        if (archivedNow.current.get(row.id) === archived)
-          archive(row, !archived, false);
-      });
-    else
-      shell.announce(`${row.title}${archived ? " archived." : " unarchived."}`);
-  };
-
   const shift = (row: ListRow, delta: -1 | 1) => {
     const ids = pinned.map((one) => one.id);
     const from = ids.indexOf(row.id);
@@ -348,6 +342,7 @@ export function ScopedList({
 
   const [renaming, setRenaming] = useState<ListRow | null>(null);
   const [deleting, setDeleting] = useState<ListRow | null>(null);
+  const [moving, setMoving] = useState<ListRow | null>(null);
 
   const open = (row: ListRow) => {
     void navigate({
@@ -361,8 +356,23 @@ export function ScopedList({
 
   const actions: RowActions = {
     open,
-    // "All subthread options" opens the subthread; its own menu there holds the rest.
-    options: open,
+    // "All subthread options" opens the subthread with its own menu open there, which holds the rest.
+    options: (row) => {
+      askForOptions(row.id);
+      open(row);
+    },
+    canMoveTo: (row) =>
+      maySubthreadMove({
+        offered: movesBots,
+        botCount: row.channel.agentIds.length,
+        startedByYou: row.channel.canRename,
+        task: row.channel.task,
+        main: row.channel.main,
+        shared: row.channel.shared,
+        driver: row.driver ?? row.channel.driver,
+        busy: row.channel.busy,
+      }),
+    moveTo: setMoving,
     togglePin: (row) => {
       if (lastPressWasKey()) focusAfter(row.id);
       setPinned.mutate(
@@ -613,7 +623,22 @@ export function ScopedList({
             if (!next) setRenaming(null);
           }}
           open
+          subthread
           title={renaming.channel.summary ?? ""}
+        />
+      ) : null}
+      {moving?.botId ? (
+        <MoveConversationDialog
+          botId={moving.botId}
+          busy={moving.channel.busy === true}
+          channelId={moving.id}
+          onOpenChange={(next) => {
+            if (next) return;
+            const moved = moving;
+            setMoving(null);
+            if (lastPressWasKey()) focusAfter(moved.id, neighbour(moved));
+          }}
+          open
         />
       ) : null}
       {deleting && mayDeleteConversation(deleting.channel) ? (
@@ -634,6 +659,7 @@ export function ScopedList({
             if (lastPressWasKey()) focusAfter(gone.id, neighbour(gone));
           }}
           open
+          subthread
           title={deleting.title}
         />
       ) : null}

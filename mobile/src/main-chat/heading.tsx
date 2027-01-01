@@ -5,6 +5,7 @@ import { Icon } from "../components/icon";
 import { Text } from "../components/text";
 import { BackButton, BarGlyph } from "../hiding-header";
 import { IconChevronDown, IconDots } from "../icons";
+import { menuActions, type SubthreadMenuInput } from "../subthreads/menu";
 import {
   type ChatMenuRowId,
   type ChatPlaceKind,
@@ -102,17 +103,29 @@ export function ChatMenu({
   kind,
   botName,
   addPeople,
+  files = false,
+  subthread,
   onPress,
 }: {
   kind: ChatPlaceKind;
   botName: string;
   addPeople: boolean;
+  /** The server lists a conversation's files and links. */
+  files?: boolean;
+  /** In a subthread, what its own rows need to know of it. */
+  subthread?: SubthreadMenuInput;
   onPress: (row: ChatMenuRowId) => void;
 }) {
-  const rows = chatMenuRows({ kind, botName, addPeople });
+  const rows = chatMenuRows({
+    kind,
+    botName,
+    addPeople,
+    files,
+    ...(subthread ? { subthread } : {}),
+  });
   return (
     <MenuView
-      actions={rows}
+      actions={menuActions(rows)}
       onPressAction={({ nativeEvent }) => {
         const row = rows.find((one) => one.id === nativeEvent.event);
         if (row) onPress(row.id);

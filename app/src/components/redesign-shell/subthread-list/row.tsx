@@ -28,6 +28,9 @@ export type RowActions = {
   options: (row: ListRow) => void;
   archive: (row: ListRow) => void;
   remove: (row: ListRow) => void;
+  /** Whether Move to… is offered for it (`maySubthreadMove`), and opening its dialog. */
+  canMoveTo?: (row: ListRow) => boolean;
+  moveTo?: (row: ListRow) => void;
   /** Move a pinned row up (-1) or down (1) among the pins shown. */
   shift: (row: ListRow, delta: -1 | 1) => void;
 };
@@ -39,6 +42,7 @@ export type RowOption = {
     | "open"
     | "pin"
     | "rename"
+    | "move"
     | "up"
     | "down"
     | "options"
@@ -90,6 +94,14 @@ export function rowOptions({
       label: "Rename",
       run: () => actions.rename(row),
     },
+    // Move to… another Bot: a subthread the person drives, alone with its Bot and idle (P:9558).
+    actions.moveTo !== undefined &&
+      actions.canMoveTo?.(row) === true && {
+        key: "move",
+        icon: <ListIcon.disclose />,
+        label: "Move to…",
+        run: () => actions.moveTo?.(row),
+      },
     group === "pinned" &&
       canMove &&
       index > 0 && {

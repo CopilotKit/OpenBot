@@ -2,14 +2,15 @@ import { router } from "expo-router";
 import type { SFSymbol } from "expo-symbols";
 import {
   Platform,
+  Pressable,
   useColorScheme,
   useWindowDimensions,
   View,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useCSSVariable } from "uniwind";
-import { IconButton, Text } from "./components";
-import { IconHome, type TablerIcon } from "./icons";
+import { Icon, IconButton, Text } from "./components";
+import { IconChevronDown, IconHome, type TablerIcon } from "./icons";
 import { HOME_HREF, type TabRoute, tabOf } from "./tabs-model";
 import { useRedesign } from "./use-redesign";
 import { sideRoom, WIDE } from "./wide";
@@ -114,7 +115,10 @@ export function tabRoot(
   title: string,
   actions: HeaderAction[] = [],
   home?: () => void,
+  chooser?: HeadingChooser,
 ) {
+  // The heading the bar draws: the tab's title, or what a chooser in its place shows (the Subthreads tab's Bot).
+  const heading = chooser?.title ?? title;
   if (Platform.OS === "ios")
     return {
       title,
@@ -123,10 +127,10 @@ export function tabRoot(
         home ? (
           <View className="flex-row items-center gap-1">
             <HomeButton onPress={home} />
-            <TabHeading title={title} />
+            <TabHeading title={heading} chooser={chooser} />
           </View>
         ) : (
-          <TabHeading title={title} inBar />
+          <TabHeading title={heading} chooser={chooser} inBar />
         ),
       unstable_headerLeftItems: () => [
         ...(home
@@ -143,7 +147,9 @@ export function tabRoot(
         {
           type: "custom" as const,
           // Beside Home, the title follows it; alone, it lines up with the column's rows on a big screen.
-          element: <TabHeading title={title} inBar={!home} />,
+          element: (
+            <TabHeading title={heading} chooser={chooser} inBar={!home} />
+          ),
           hidesSharedBackground: true,
         },
       ],
@@ -152,9 +158,24 @@ export function tabRoot(
   return {
     title,
     ...(home ? { headerLeft: () => <HomeButton onPress={home} /> } : {}),
+    ...(chooser
+      ? { headerTitle: () => <TabHeading title={heading} chooser={chooser} /> }
+      : {}),
     ...headerActions(actions),
   } as const;
 }
+
+/**
+ * A tab's title that is also a choice, in the title's place: what it shows now (`title`), pressed to choose another,
+ * with a small chevron after it, as the design's Subthreads title ("All Bots", or the Bot shown). `label` names the
+ * choice for a screen reader, `hint` says what is shown now.
+ */
+export type HeadingChooser = {
+  title: string;
+  label: string;
+  hint?: string;
+  onPress: () => void;
+};
 
 /** Home's name, for its button and a screen reader. */
 const HOME_LABEL = "Home";
@@ -178,9 +199,18 @@ function HomeButton({ onPress }: { onPress: () => void }) {
  *
  * Off, it is exactly `tabRoot(title, actions)`, today's header.
  */
-export function useTabRoot(route: TabRoute, actions: HeaderAction[] = []) {
+export function useTabRoot(
+  route: TabRoute,
+  actions: HeaderAction[] = [],
+  chooser?: HeadingChooser,
+) {
   const { on } = useRedesign();
-  return tabRoot(tabOf(on, route).label, actions, on ? goHome : undefined);
+  return tabRoot(
+    tabOf(on, route).label,
+    actions,
+    on ? goHome : undefined,
+    on ? chooser : undefined,
+  );
 }
 
 /**
@@ -200,9 +230,12 @@ const BAR_START = 20;
 export function TabHeading({
   title,
   inBar = false,
+  chooser,
 }: {
   title: string;
   inBar?: boolean;
+  /** The title chooses what the tab shows: pressed, it offers the choices (the Subthreads tab's Bot). */
+  chooser?: HeadingChooser;
 }) {
   const { width } = useWindowDimensions();
   const insets = useSafeAreaInsets();
@@ -212,15 +245,32 @@ export function TabHeading({
     inBar && width >= WIDE
       ? sideRoom(width - insets.left - insets.right) + 16 - BAR_START
       : 0;
+  const text = (
+    <Text
+      accessibilityRole={chooser ? undefined : "header"}
+      numberOfLines={1}
+      className="shrink font-bold text-[28px] leading-[34px]"
+    >
+      {title}
+    </Text>
+  );
   return (
     <View style={inset > 0 ? { paddingLeft: inset } : undefined}>
-      <Text
-        accessibilityRole="header"
-        numberOfLines={1}
-        className="font-bold text-[28px] leading-[34px]"
-      >
-        {title}
-      </Text>
+      {chooser ? (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={`${chooser.label}, ${title}`}
+          accessibilityHint={chooser.hint}
+          onPress={chooser.onPress}
+          hitSlop={6}
+          className="max-w-[260px] flex-row items-center gap-2 active:opacity-60"
+        >
+          {text}
+          <Icon icon={IconChevronDown} size={14} color="accent-muted" />
+        </Pressable>
+      ) : (
+        text
+      )}
     </View>
   );
 }

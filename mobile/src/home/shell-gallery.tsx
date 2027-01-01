@@ -8,17 +8,12 @@ import {
   AccountRow,
 } from "../account/account-list";
 import { EVERY_BOT_PAGE, YOUR_BOTS } from "../account/every-bot";
+import { MoreList, OrganizationList } from "../account/organization-rows";
 import { botFinish, finishPaint } from "../bot-finish";
 import { SAMPLE_CHIEF } from "../checks-gallery";
 import { coordinatorBotIds, listedBots } from "../coordinator";
 import { fieldOpacity, fieldTint } from "../home";
-import {
-  IconBell,
-  IconBug,
-  IconBuilding,
-  IconLogout,
-  IconTrash,
-} from "../icons";
+import { IconBell, IconBug, IconLogout, IconTrash } from "../icons";
 import { HomeBoxDraft, HomeBoxTools } from "./home-box-tools";
 import { type HomeChoice, HomeComposer } from "./home-composer";
 import { HomeField } from "./home-field";
@@ -40,7 +35,13 @@ const SAMPLE: (HomeChoice & { seed: string; finish: string })[] = [
 /** Home's Bots, as the screen lists them: the coordinator's left out by the one rule (../coordinator.ts). */
 const CHOICES = listedBots(SAMPLE, true, coordinatorBotIds(SAMPLE_CHIEF));
 
-type PartProps = { only?: string; title: string; children: ReactNode };
+type PartProps = {
+  only?: string;
+  title: string;
+  /** Drawn with the new design on (the gallery's `Part`). */
+  redesign?: boolean;
+  children: ReactNode;
+};
 
 /** Home's +, @ and microphone for a sample box, @ listing the Bots other than the picked one. */
 function homeTools(picked: string, disabled = false) {
@@ -206,7 +207,7 @@ export function ShellGallery({
           />
         </View>
       </Part>
-      <Part only={only} title="Account rows">
+      <Part only={only} title="Account rows" redesign>
         <View className="-mx-4">
           <AccountPerson
             name="Mike Ryan"
@@ -228,14 +229,21 @@ export function ShellGallery({
               onPress={() => {}}
             />
           ))}
-          <AccountHeading title="Northstar" />
-          <AccountRow
-            icon={IconBuilding}
-            title="Organizations"
-            value="Northstar"
-            onPress={() => {}}
+          {/* An owner on an OpenBot that bills: every organization row (src/account/organization-rows.tsx). */}
+          <OrganizationList
+            shown={{
+              name: "Northstar",
+              waiting: 1,
+              pill: "Free trial",
+              billing: true,
+              usage: true,
+              admin: true,
+            }}
+            onSwitch={() => {}}
+            onOpen={() => {}}
           />
-          <View className="pt-[22px]">
+          <MoreList onOpen={() => {}} onInbox={() => {}} />
+          <View>
             <AccountRow
               icon={IconBug}
               title="Report a problem"
@@ -257,6 +265,48 @@ export function ShellGallery({
               onPress={() => {}}
             />
           </View>
+        </View>
+      </Part>
+      {/* The organization's rows and More alone: an owner where OpenBot bills, with Billing's other standings, then a member. */}
+      <Part only={only} title="Account organization and More" redesign>
+        <View className="-mx-4">
+          <OrganizationList
+            shown={{
+              name: "Northstar",
+              waiting: 1,
+              pill: "Free trial",
+              billing: true,
+              usage: true,
+              admin: true,
+            }}
+            onSwitch={() => {}}
+            onOpen={() => {}}
+          />
+          <MoreList onOpen={() => {}} onInbox={() => {}} />
+          <OrganizationList
+            shown={{
+              name: "Acme Industries International",
+              waiting: 12,
+              pill: "Payment failed",
+              billing: true,
+              usage: false,
+              admin: false,
+            }}
+            onSwitch={() => {}}
+            onOpen={() => {}}
+          />
+          <OrganizationList
+            shown={{
+              name: "A member where OpenBot needs no plan",
+              waiting: 0,
+              pill: null,
+              billing: false,
+              usage: false,
+              admin: false,
+            }}
+            onSwitch={() => {}}
+            onOpen={() => {}}
+          />
         </View>
       </Part>
       <Part only={only} title="Every Bot (new design)">

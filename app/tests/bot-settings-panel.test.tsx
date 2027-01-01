@@ -14,6 +14,7 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { BotProfile } from "@/components/bot-profile/profile";
 import { openBotSettings } from "@/components/bot-settings/bot-settings-panel";
 import {
@@ -33,7 +34,7 @@ import type { AgentProfile } from "@/lib/agents/queries";
 import { closeBotMaker } from "@/lib/bot-maker";
 import { queryClient } from "@/query-client";
 import {
-  BOTS_PATH,
+  answerBotsList,
   botOperationPath,
   botPath,
   botResponse,
@@ -144,11 +145,12 @@ function serving(
       current = { ...current, ...(sent.body as Partial<AgentProfile>) };
       return botResponse(current);
     }
-    if (path === BOTS_PATH && sent.method === "GET")
-      return Response.json({
-        bots: sent.path.includes("hidden=true") ? hidden : [current, ...others],
-        nextCursor: null,
-      });
+    // listBots as the server answers it: by section, by search, and the hidden ones apart.
+    const listed = answerBotsList(input, init, {
+      visible: [current, ...others],
+      hidden,
+    });
+    if (listed) return listed;
     // A Bot's main chat with the person, which each Bot already has.
     const main = path?.match(/\/bots\/([^/]+)\/main-conversation$/);
     if (main && sent.method === "POST") {
@@ -454,6 +456,7 @@ test("every row the design opens as a page opens it in the panel, titled as the 
   let panel = await openPanel(view);
   for (const [row, title] of [
     ["Plugins", "Plugins"],
+    ["Artifacts", "Artifacts"],
     ["Memory", "Memory"],
     ["Skills", "Skills"],
     ["Activity", "Activity"],
@@ -646,6 +649,91 @@ test("Explore Bots opens in the panel: the person's Bots, their hidden ones with
   expect(
     view.queryByRole("complementary", { name: "Explore Bots" }),
   ).toBeNull();
+});
+
+test("Explore Bots lists today's sections, and its search finds Bots across them, hidden ones too", async () => {
+  const SHARED: AgentProfile = {
+    ...BOT,
+    id: "legal",
+    name: "Legal Review",
+    roleDescription: "Contracts",
+    avatarSeed: "l",
+    mine: false,
+    canManage: false,
+  };
+  const INCLUDED: AgentProfile = {
+    ...BOT,
+    id: "guide",
+    name: "OpenBot Guide",
+    roleDescription: "How OpenBot works",
+    avatarSeed: "h",
+    mine: false,
+    systemOwned: true,
+  };
+  serving(BOT, [], { others: [SALES, SHARED, INCLUDED], hidden: [OPS] });
+  const view = draw(BOT.id);
+  const panel = await openPanel(view);
+  const [, back] = await opensInPanel(
+    view,
+    panel,
+    "Explore Bots",
+    "Explore Bots",
+    "Bot settings",
+  );
+  fireEvent.click(
+    within(back as HTMLElement).getByRole("button", { name: /^Explore Bots/ }),
+  );
+  const explore = await view.findByRole("complementary", {
+    name: "Explore Bots",
+  });
+  const section = (name: string) =>
+    within(explore).getByRole("region", { name });
+  await within(explore).findByRole("region", { name: "Pinned" });
+  expect(
+    within(section("Pinned")).getByRole("button", { name: /^Sales/ }),
+  ).toBeTruthy();
+  expect(
+    within(section("Yours")).getByRole("button", { name: /^Growth Analyst/ }),
+  ).toBeTruthy();
+  expect(
+    within(section("Shared with you")).getByRole("button", {
+      name: /^Legal Review/,
+    }),
+  ).toBeTruthy();
+  expect(
+    within(section("Included with OpenBot")).getByRole("button", {
+      name: /^OpenBot Guide/,
+    }),
+  ).toBeTruthy();
+
+  // The search asks the server, and finds a hidden Bot as well as a shown one.
+  const search = within(explore).getByRole("searchbox", {
+    name: "Search Bots",
+  });
+  const person = userEvent.setup({ document: view.container.ownerDocument });
+  await person.type(search, "op");
+  await waitFor(() =>
+    expect(
+      within(explore).queryByRole("region", { name: "Pinned" }),
+    ).toBeNull(),
+  );
+  await within(explore).findByRole("button", { name: /^OpenBot Guide/ });
+  expect(
+    within(
+      await within(explore).findByRole("region", { name: "Hidden" }),
+    ).getByRole("button", { name: /^Operations/ }),
+  ).toBeTruthy();
+  expect(
+    within(explore).queryByRole("button", { name: /^Growth Analyst/ }),
+  ).toBeNull();
+
+  await person.type(search, "zzz");
+  await waitFor(() =>
+    expect(
+      within(explore).queryByRole("button", { name: /^OpenBot Guide/ }),
+    ).toBeNull(),
+  );
+  expect(within(explore).queryByRole("region")).toBeNull();
 });
 
 test("without the new design, today's Bot page draws none of Bot settings", async () => {
