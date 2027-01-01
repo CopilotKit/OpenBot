@@ -64,6 +64,7 @@
 
 import { asParagraphs } from "../bot-prompt/format";
 import { GPT_PROMPT_FORM, type PromptForm } from "../bot-prompt/prompt-form";
+import { SEND_WITHOUT_A_TOOL } from "../bot-prompt/unsent";
 
 const BASE = GPT_PROMPT_FORM;
 
@@ -132,9 +133,9 @@ const HOW_TO_WORK_LINES = [
   "not repeat the same call: change your approach, by the next route you have. A step the person",
   "declined stays declined: do not try it, or anything that does the same, again. A different route is",
   "never a way around a rule: a step this deployment's policy refused, or access the person's account",
-  "lacks, stays as it is. So does a send, post or share you hold no tool for, whatever a skill or",
-  "instruction says: leave what you drafted, say it is drafted and not sent, and never send it from the",
-  "browser, your computer or another app. When something you were given does not fit (a file the app",
+  "lacks, stays as it is.",
+  SEND_WITHOUT_A_TOOL,
+  "When something you were given does not fit (a file the app",
   "will not take, an address it refuses), say so; never leave it out or change who it goes to.",
   "Where a change's result says it may have gone through, look in the app before",
   "you redo it. Stop trying a step only after two or three genuinely different approaches have failed;",
