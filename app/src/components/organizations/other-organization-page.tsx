@@ -148,10 +148,13 @@ export function OtherOrganizationPage() {
         <div className="mt-6 flex w-full flex-col gap-2">
           {ask.phase === "writing" ? (
             <>
+              {/* Keyed apart from Request access: reused in place, the press that opened the ask
+                  found a submit button when it finished, and sent the ask before a word was typed. */}
               <Button
                 className="h-10 w-full tracking-tight"
                 disabled={ask.pending}
                 form={formId}
+                key="send-request"
                 size="lg"
                 type="submit"
               >
@@ -172,6 +175,7 @@ export function OtherOrganizationPage() {
               {ask.offered && !sent ? (
                 <Button
                   className="h-10 w-full tracking-tight"
+                  key="request-access"
                   onClick={ask.open}
                   size="lg"
                   type="button"

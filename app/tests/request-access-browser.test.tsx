@@ -141,6 +141,9 @@ class Server extends FakeServer {
     }
     if (path.endsWith("/join-requests") && method === "GET")
       this.asked.push(path);
+    // The owner's page reads the invitations sent too: none, so the page around the requests is whole.
+    if (path === `/api/v2/organizations/${OWN.id}/invitations`)
+      return { status: 200, json: { invitations: [], nextCursor: null } };
     const base = `/api/v2/organizations/${OWN.id}/join-requests`;
     if (path === base && method === "GET")
       return {
@@ -442,6 +445,26 @@ describe.skipIf(!asked)("asking to join an organization, and answering", () => {
           ).toBe(1);
           await shoot(page, "request-access", "seat", engine, look);
           expect(await cutOff(page)).toEqual({ sideways: false, cut: [] });
+          // at once: settled above; the sentence starts where the person's words do.
+          const lefts = await page.evaluate(() => {
+            const row = document.querySelector("[data-join-request]");
+            const title = row?.querySelector('[data-slot="item-title"]');
+            const said = document.querySelector(
+              '[data-slot="join-request-error"]',
+            );
+            if (!title || !said) return null;
+            const indent = Number.parseFloat(
+              getComputedStyle(said).paddingLeft,
+            );
+            return {
+              title: title.getBoundingClientRect().left,
+              said: said.getBoundingClientRect().left + indent,
+            };
+          });
+          expect(lefts).not.toBeNull();
+          expect(
+            Math.abs((lefts?.title ?? 0) - (lefts?.said ?? 99)),
+          ).toBeLessThan(2);
         } finally {
           await page.close();
         }
@@ -490,7 +513,8 @@ async function expectLayout(page: Page, look: Look) {
     const box = (element: Element) => element.getBoundingClientRect();
     const style = getComputedStyle(approve);
     const ink = document.createElement("span");
-    ink.className = "bg-foreground";
+    // The ink itself, not a utility class the test's own build may leave out.
+    ink.style.backgroundColor = "var(--foreground)";
     document.body.append(ink);
     const inkColor = getComputedStyle(ink).backgroundColor;
     ink.remove();
@@ -501,6 +525,7 @@ async function expectLayout(page: Page, look: Look) {
         fontWeight: style.fontWeight,
         background: style.backgroundColor,
         right: box(approve).right,
+        left: box(approve).left,
         top: box(approve).top,
       },
       decline: {
@@ -510,7 +535,11 @@ async function expectLayout(page: Page, look: Look) {
         right: box(decline).right,
         top: box(decline).top,
       },
-      title: { top: box(title).top, bottom: box(title).bottom },
+      title: {
+        top: box(title).top,
+        bottom: box(title).bottom,
+        left: box(title).left,
+      },
       row: { right: box(row).right, height: box(row).height },
       inkColor,
     };
@@ -535,5 +564,9 @@ async function expectLayout(page: Page, look: Look) {
     expect(Math.round(measured.approve.height)).toBe(44);
     // Under the person, on a line of their own.
     expect(measured.approve.top).toBeGreaterThan(measured.title.bottom);
+    // In line with the person's words.
+    expect(Math.abs(measured.approve.left - measured.title.left)).toBeLessThan(
+      2,
+    );
   }
 }

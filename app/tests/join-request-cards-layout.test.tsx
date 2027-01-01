@@ -117,9 +117,13 @@ describe.skipIf(!asked)("the cards for requests to join", () => {
             expect(await spilling(page)).toEqual([]);
             if (scene === "member") {
               // at once: the page is settled above; the member's side never names the organization.
+              // What we draw only: the person's own message, which carries the link, is theirs.
               const cards = await page
-                .locator("figure[data-settings-card], [role=region]")
+                .locator(
+                  'figure[data-settings-card], [data-slot="decision-card"]',
+                )
                 .allInnerTexts();
+              expect(cards.length).toBeGreaterThan(0);
               expect(cards.join(" ")).not.toContain(LINKED);
             } else {
               // Each person is drawn as the Requests section draws them: their picture first.

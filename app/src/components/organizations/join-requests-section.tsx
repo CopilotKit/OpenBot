@@ -182,7 +182,7 @@ function JoinRequestRow({
       {error && !requestNoLongerWaits(error) ? (
         <p
           className={cn(
-            "px-4 pb-3 text-pretty text-sm",
+            "join-request-error text-pretty text-sm",
             // What a member costs is not a failure: the way on is beside it.
             seat ? "text-foreground" : "text-destructive",
           )}

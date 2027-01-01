@@ -52,10 +52,28 @@
   color: var(--foreground);
 }
 
+/* Why an answer didn't go through, under the row: in line with the person's words. */
+.join-request-error {
+  padding: 0 16px 12px;
+}
+
+/* The avatar's 32px and the row's gap: 14px, and 11px where the page is narrow (redesign-page.css). */
+.redesign-page .join-request-error {
+  padding: 0 0 12px 46px;
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+@media (max-width: 820px), (max-width: 950px) and (max-height: 500px) {
+  .redesign-page .join-request-error {
+    padding-left: 43px;
+  }
+}
+
 /* On a phone the two answers take a line of their own under the person, the design's 44px targets. */
 @media (max-width: 640px) {
   .redesign-page [data-slot="join-request-actions"] {
-    padding-left: 46px;
+    padding-left: 43px;
   }
 
   .redesign-page [data-slot="join-request-actions"] [data-slot="button"],
