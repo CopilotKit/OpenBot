@@ -649,7 +649,7 @@ describe.skipIf(!asked)("Home and a Bot's main chat, in the new design", () => {
               ?.getBoundingClientRect().top;
             let origin: number | undefined;
             let next = 0;
-            const check = () => {
+            const sample = () => {
               const form = document.querySelector("form[data-glass]");
               for (const animation of form?.getAnimations({ subtree: true }) ??
                 []) {
@@ -680,10 +680,33 @@ describe.skipIf(!asked)("Home and a Bot's main chat, in the new design", () => {
                   }
                 }
               }
-              next = requestAnimationFrame(check);
             };
-            check();
+            // The box starts its animations during layout, after that frame's callbacks.
+            // Linux WebKit can finish the 165 ms fade before its next frame. Observe
+            // each live form after the box has registered its own resize observer so
+            // the first sample sees the actual start, including on a route change.
+            let current: Element | null = null;
+            let resize: ResizeObserver | undefined;
+            const observeForm = () => {
+              const form = document.querySelector("form[data-glass]");
+              if (!form || form === current) return;
+              current = form;
+              resize?.disconnect();
+              resize = new ResizeObserver(sample);
+              resize.observe(form);
+            };
+            const mounted = new MutationObserver(observeForm);
+            mounted.observe(document.body, { childList: true, subtree: true });
+            observeForm();
+            // Keep sampling between resizes too. A fade on each key would change no size.
+            const frame = () => {
+              sample();
+              next = requestAnimationFrame(frame);
+            };
+            frame();
             return () => {
+              mounted.disconnect();
+              resize?.disconnect();
               cancelAnimationFrame(next);
               return { times: [...moves].sort(), before, origin };
             };
