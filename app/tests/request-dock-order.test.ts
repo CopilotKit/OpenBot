@@ -51,6 +51,99 @@ describe("the dock's order", () => {
     expect(next.selectedId).toBe("b");
   });
 
+  test("in a Bot's main chat, work its Bot drives leads, then the person's own, each newest first; nothing shown moves", () => {
+    const driven = (id: string, at: number): DockItem => ({
+      ...item(id, at),
+      botDriven: true,
+    });
+    const first = run(
+      EMPTY_DOCK,
+      sync([item("mine-new", 9), driven("bot-old", 1), driven("bot-new", 5)]),
+    );
+    expect(first.order).toEqual(["bot-new", "bot-old", "mine-new"]);
+    // The first card is the Bot's work, where Take over is.
+    expect(first.selectedId).toBe("bot-new");
+    // What arrives later joins after what is shown, the Bot's work first among it.
+    const next = run(
+      first,
+      sync([
+        item("mine-new", 9),
+        driven("bot-old", 1),
+        driven("bot-new", 5),
+        item("mine-later", 12),
+        driven("bot-later", 10),
+      ]),
+    );
+    expect(next.order).toEqual([
+      "bot-new",
+      "bot-old",
+      "mine-new",
+      "bot-later",
+      "mine-later",
+    ]);
+    expect(next.selectedId).toBe("bot-new");
+  });
+
+  test("what the chat you're in asks comes first, then the Bot's work, then the rest", () => {
+    const state = run(
+      EMPTY_DOCK,
+      sync([
+        item("mine", 9),
+        { ...item("bot", 5), botDriven: true },
+        { ...item("here", 1), here: true },
+      ]),
+    );
+    expect(state.order).toEqual(["here", "bot", "mine"]);
+    expect(state.selectedId).toBe("here");
+  });
+
+  // Staging build 270: the count went up, the dock stayed on an older question, and the reply typed
+  // for the new one answered the older one.
+  test("a request the chat you're in just raised goes to the front and is shown", () => {
+    const work = [1, 2, 3].map((at) => ({
+      ...item(`work-${at}`, at),
+      botDriven: true,
+    }));
+    const first = run(EMPTY_DOCK, sync(work), { type: "page", step: 1 });
+    expect(first.selectedId).toBe("work-2");
+    const next = run(
+      first,
+      sync([...work, { ...item("city", 20), here: true }]),
+    );
+    expect(next.order).toEqual(["city", "work-3", "work-2", "work-1"]);
+    expect(next.selectedId).toBe("city");
+    // Anything else that arrives joins after, and never takes the selection.
+    const later = run(
+      next,
+      sync([
+        ...next.order.map((id) => ({ ...item(id, 1) })),
+        item("other", 30),
+      ]),
+    );
+    expect(later.selectedId).toBe("city");
+    expect(later.order.at(-1)).toBe("other");
+  });
+
+  test("while a reply is being written it stays on its request, whatever the chat asks", () => {
+    const work = [{ ...item("work", 1), botDriven: true }];
+    const state = run(
+      EMPTY_DOCK,
+      sync(work),
+      { type: "reply", id: "work" },
+      sync([...work, { ...item("units", 30), here: true }]),
+    );
+    expect(state.view).toBe("reply");
+    expect(state.replyId).toBe("work");
+    expect(state.selectedId).toBe("work");
+    // Counted, at the front, and shown once the reply is done: sent, or closed.
+    expect(state.order).toEqual(["units", "work"]);
+    expect(
+      run(state, sync([{ ...item("units", 30), here: true }])).selectedId,
+    ).toBe("units");
+    const closed = run(state, { type: "closeReply" });
+    expect([closed.view, closed.selectedId]).toEqual(["focus", "units"]);
+  });
+
   test("Later goes last, and the first request still waiting is selected", () => {
     const state = run(
       EMPTY_DOCK,

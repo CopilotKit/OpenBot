@@ -1,0 +1,344 @@
+import { afterAll, beforeAll, describe, expect } from "bun:test";
+import type { Browser, Page } from "playwright-core";
+import { getGetBotResponseMock } from "@/lib/api/generated/bots/bots.msw";
+import { expectSettled } from "../../tests/support/settled-read";
+import { atTestEnd } from "../../tests/support/wait-until";
+import { launchBrowserEngines } from "./browser-engines";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
+import {
+  BOT_ID,
+  box,
+  CONVERSATION,
+  type ConversationServer,
+  shoot,
+  startConversationServer,
+  styleConversation,
+} from "./conversation-browser-scene";
+import { setDefaultTimeout, test } from "./renderer-crash";
+
+setDefaultTimeout(120_000);
+
+/**
+ * THE DOCK SHOWS WHAT THE CHAT YOU'RE IN JUST ASKED, AND A REPLY GOES WHERE IT SAYS.
+ *
+ * Found on staging build 270: a Bot's main chat with seven older questions from its work open. The
+ * Bot asked a new one in the main chat itself ("Which city..."); the dock's count went to 8 but it
+ * stayed on an older question, so the reply typed for the new one answered the older one.
+ *
+ * One order, web and phone: what the chat you're in asks, then work a Bot drives (with Take over),
+ * then the rest, each newest first. A question the chat you're in just raised goes to the front and
+ * the dock moves to it. While a reply is being written, it stays on the question it names, whatever
+ * arrives, and its words are kept.
+ *
+ * Drawn by the real conversation (`ChannelChat`) and its dock, against a server that keeps the
+ * requests and takes each answer by the request's id.
+ *
+ *   OPENBOT_APP_BROWSER=1 bun test app/tests/dock-asked-here-browser.test.tsx
+ *
+ * OPENBOT_APP_ENGINES=chromium,webkit adds WebKit; OPENBOT_APP_SHOTS=<dir> saves the screens.
+ */
+const asked = process.env.OPENBOT_APP_BROWSER === "1";
+const shots = process.env.OPENBOT_APP_SHOTS;
+const engines = (process.env.OPENBOT_APP_ENGINES ?? "chromium")
+  .split(",")
+  .map((name) => name.trim())
+  .filter(Boolean);
+
+const ORGANIZATION = "/api/v2/organizations/default";
+const REQUESTS = `${ORGANIZATION}/people/me/requests`;
+const LEAD = {
+  ...getGetBotResponseMock().bot,
+  id: BOT_ID,
+  name: "General Assistant",
+  mine: true,
+  canManage: true,
+  systemOwned: false,
+  hidden: false,
+  packageBotId: BOT_ID as string | null,
+  runsOnOpenBotModel: true,
+  defaultModel: null,
+  visibility: "private" as const,
+};
+
+type Asked = ReturnType<typeof question>;
+
+/** A question, asked `minute` minutes past ten, in `conversationId`. */
+function question(
+  id: string,
+  conversationId: string,
+  minute: number,
+  subject: string,
+  job: string | null,
+) {
+  const at = new Date(Date.UTC(2026, 11, 31, 10, minute)).toISOString();
+  return {
+    id,
+    version: 1,
+    kind: "question",
+    state: "open",
+    botId: LEAD.id,
+    askingBotId: LEAD.id,
+    conversationId,
+    askedFor: "sam",
+    canAnswer: true,
+    answeredIn: "here",
+    subject,
+    message: null,
+    options: [] as string[],
+    raisedAt: at,
+    updatedAt: at,
+    expiresAt: null,
+    interruptId: null,
+    toolCallId: null,
+    responseSchema: null,
+    source: { kind: "question", id },
+    job: job
+      ? {
+          taskId: null,
+          runId: null,
+          title: job,
+          state: "waiting",
+          canStop: true,
+        }
+      : null,
+    later: null,
+    receipt: null,
+  };
+}
+
+/** Seven older questions from the Bot's work, each in a subthread it drives. */
+const WORK = Array.from({ length: 7 }, (_, at) =>
+  question(
+    `q-doors-${at + 1}`,
+    `sub-doors-${at + 1}`,
+    at + 1,
+    `Which day should I check the doors time for? (${at + 1})`,
+    "Check tonight's doors time",
+  ),
+);
+const CITY = question(
+  "q-city",
+  CONVERSATION,
+  20,
+  "Which city should I use for the forecast?",
+  null,
+);
+const UNITS = question(
+  "q-units",
+  CONVERSATION,
+  30,
+  "Celsius or Fahrenheit?",
+  null,
+);
+
+/** What waits now, and every answer the server took, by the request it named. */
+let open: Asked[] = [];
+let answers: { id: string; body: unknown }[] = [];
+/** The ids the dock's last read of the Bot's whole work was answered with. */
+let listed: string[] = [];
+
+const json = (body: unknown, status = 200) =>
+  Response.json(body, {
+    status,
+    headers: { "cache-control": "private, no-store" },
+  });
+
+async function dockServer(request: Request): Promise<Response | undefined> {
+  const url = new URL(request.url);
+  const path = url.pathname;
+  if (path === `${ORGANIZATION}/deployment`)
+    return json({
+      generativeUi: true,
+      selfHostBanner: false,
+      localEvaluation: false,
+      edition: "team",
+      authProviders: [],
+      ssoConfigured: false,
+      ssoRequired: false,
+      redesign: true,
+      requests: true,
+      mainConversations: true,
+    });
+  if (path === `${ORGANIZATION}/bots`)
+    return json({ bots: [LEAD], nextCursor: null });
+  if (path === REQUESTS) {
+    const only = url.searchParams.get("conversationId");
+    const requests = open.filter((one) => !only || one.conversationId === only);
+    if (!only) listed = requests.map((one) => one.id);
+    return json({
+      requests,
+      counts: { open: requests.length, later: 0 },
+      nextCursor: null,
+    });
+  }
+  const answered = path.match(/\/people\/me\/requests\/([^/]+)\/answer$/);
+  if (answered && request.method === "POST") {
+    const id = decodeURIComponent(answered[1] ?? "");
+    const found = open.find((one) => one.id === id);
+    answers.push({ id, body: await request.json() });
+    if (!found) return json({ title: "No such request.", status: 404 }, 404);
+    open = open.filter((one) => one.id !== id);
+    return json({ ...found, state: "answered" });
+  }
+  if (path === `${ORGANIZATION}/people/me/approvals`)
+    return json({ approvals: [], nextCursor: null });
+  if (path === `${ORGANIZATION}/people/me/questions`)
+    return json({ questions: [], nextCursor: null });
+  if (
+    path === `${ORGANIZATION}/conversations` &&
+    url.searchParams.has("subthreadsOf")
+  )
+    return json({ conversations: [], nextCursor: null });
+  const conversation = path.match(/\/conversations\/([^/]+)$/);
+  if (conversation && request.method === "GET") {
+    const id = decodeURIComponent(conversation[1] ?? "");
+    const main = id === CONVERSATION;
+    return json({
+      conversation: {
+        id,
+        name: main ? LEAD.name : "Check tonight's doors time",
+        botIds: [LEAD.id],
+        threadId: main ? "launch-thread" : `thread-${id}`,
+        active: true,
+        lastMessageAt: CITY.raisedAt,
+        main,
+        originConversationId: main ? null : CONVERSATION,
+        driver: main ? "person" : "bot",
+        tookOver: false,
+        run: main ? 0 : 2,
+        work: [],
+      },
+    });
+  }
+  return undefined;
+}
+
+let server: ConversationServer;
+const browsers: [string, Browser][] = [];
+
+beforeAll(async () => {
+  if (!asked) return;
+  server = await startConversationServer({
+    answer: "On it.",
+    fixture: "dock-take-over.fixture.tsx",
+    also: dockServer,
+  });
+  await launchBrowserEngines(
+    await import("playwright-core"),
+    process.env.OPENBOT_APP_ENGINES,
+    browsers,
+  );
+}, 180_000);
+
+afterAll(async () => {
+  for (const [, browser] of browsers) await browser.close();
+  await server?.stop();
+}, BROWSER_TEARDOWN_MS);
+
+const LAPTOP = { width: 1280, height: 800 };
+
+const dock = (page: Page) =>
+  page.getByRole("region", { name: "Pending requests" });
+const heading = (page: Page) => dock(page).getByRole("heading", { level: 3 });
+/** The message box while it holds a reply: named for the request it answers. */
+const replying = (page: Page) =>
+  page.locator('[contenteditable="true"][aria-label^="Reply to "]');
+
+/** The Bot asks something more: the server holds it, and says requests changed. */
+async function asks(page: Page, more: Asked) {
+  open = [...open, more];
+  await page.evaluate(() => window.readRequestsAgain?.());
+}
+
+async function openMainChat(engine: string): Promise<Page> {
+  const browser = browsers.find(([name]) => name === engine)?.[1];
+  if (!browser) throw new Error(`no ${engine}`);
+  const page = await browser.newPage({
+    viewport: LAPTOP,
+    colorScheme: "light",
+    reducedMotion: "reduce",
+  });
+  atTestEnd(() => page.close());
+  page.on("pageerror", (error) => console.error(error));
+  await page.goto(`${server.origin}/channel/${CONVERSATION}?theme=light`);
+  await page.evaluate(() =>
+    document.documentElement.setAttribute("data-redesign", ""),
+  );
+  await box(page).waitFor({ timeout: 20_000 });
+  return page;
+}
+
+describe.skipIf(!asked)("a question the chat you're in just asked", () => {
+  for (const engine of engines)
+    test(`the dock moves to it, and the reply goes to it, not an older one, in ${engine}`, async () => {
+      open = [...WORK];
+      answers = [];
+      listed = [];
+      const page = await openMainChat(engine);
+      // The newest of the Bot's work leads.
+      await dock(page).waitFor({ timeout: 20_000 });
+      await expectSettled(() => heading(page).textContent()).toBe(
+        WORK[6]?.subject,
+      );
+
+      // The Bot asks, here in the main chat: the dock shows what it asked.
+      await asks(page, CITY);
+      await expectSettled(() => heading(page).textContent()).toBe(CITY.subject);
+      await styleConversation(page);
+      await shoot(page, shots, `dock-asked-here-${engine}`);
+      await dock(page).getByRole("button", { name: "Write a reply" }).click();
+      await expectSettled(() => replying(page).getAttribute("aria-label")).toBe(
+        `Reply to ${CITY.subject}`,
+      );
+      await replying(page).click();
+      await page.keyboard.insertText("Lisbon");
+      await page.keyboard.press("Enter");
+      // Sent to the question it named, by its id.
+      await expectSettled(() => answers.map((one) => one.id)).toEqual([
+        CITY.id,
+      ]);
+
+      // A reply being written stays on its question whatever arrives, its words kept.
+      // The answered question leaves; the one in its place, the newest of the work, is shown.
+      await page.evaluate(() => window.readRequestsAgain?.());
+      const replyTo = WORK[6];
+      if (!replyTo) throw new Error("no work");
+      await expectSettled(() => heading(page).textContent()).toBe(
+        replyTo.subject,
+      );
+      await dock(page).getByRole("button", { name: "Write a reply" }).click();
+      await replying(page).click();
+      await page.keyboard.insertText("Friday");
+      await asks(page, UNITS);
+      // Once the dock has the new question, the reply still names its own, its words kept.
+      await expectSettled(() => listed.includes(UNITS.id)).toBe(true);
+      await page.evaluate(
+        () => new Promise((done) => requestAnimationFrame(() => done(null))),
+      );
+      expect(await replying(page).getAttribute("aria-label")).toBe(
+        `Reply to ${replyTo.subject}`,
+      );
+      expect(await replying(page).innerText()).toBe("Friday");
+      // The wait is never hidden: the count went up, and the new question is named, one press away.
+      await dock(page)
+        .getByRole("button", {
+          name: `New question: ${UNITS.subject}. Show it`,
+        })
+        .waitFor();
+      await dock(page)
+        .getByRole("button", { name: "7 more, show all requests" })
+        .waitFor();
+      await styleConversation(page);
+      await shoot(page, shots, `dock-reply-kept-${engine}`);
+      await replying(page).click();
+      await page.keyboard.press("Enter");
+      await expectSettled(() => answers.map((one) => one.id)).toEqual([
+        CITY.id,
+        replyTo.id,
+      ]);
+      // Then the dock is on what the chat asked meanwhile.
+      await expectSettled(() => heading(page).textContent()).toBe(
+        UNITS.subject,
+      );
+    });
+});
