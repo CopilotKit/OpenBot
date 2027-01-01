@@ -14,27 +14,27 @@ export type PreviewAppsLockDownParams = {
   /** With app: the answer is that app kept to administrators, so only an administrator gives it to a Bot (updateApp with ownerGrants admin). */
   ownerGrants?: PreviewAppsLockDownOwnerGrants;
   /**
-   * With app: the answer is these teams taken off that app (updateAppTeamGrants with removeTeams). Each team's id once.
+   * With app: the answer is these teams taken off that app (updateAppTeamGrants with removeTeams). Each team's id once. At most 50 teams, so the address stays within what a proxy carries; a larger change has no count said first.
    * @minItems 1
-   * @maxItems 100
+   * @maxItems 50
    * @items.minLength 1
-   * @items.maxLength 200
+   * @items.maxLength 64
    * @items.pattern ^[A-Za-z0-9_-]+$
    */
   removeTeams?: string[];
   /**
-   * With app and removeTeams: teams granted that app in the same change (updateAppTeamGrants with addTeams), so a Bot whose owner is in one of them keeps it. Never a team also in removeTeams.
+   * With app and removeTeams: teams granted that app in the same change (updateAppTeamGrants with addTeams), so a Bot whose owner is in one of them keeps it. Never a team also in removeTeams. At most 50 teams, as removeTeams.
    * @minItems 1
-   * @maxItems 100
+   * @maxItems 50
    * @items.minLength 1
-   * @items.maxLength 200
+   * @items.maxLength 64
    * @items.pattern ^[A-Za-z0-9_-]+$
    */
   addTeams?: string[];
   /**
    * The answer is this team deleted (deleteTeam): every app granted to it taken from it. Sent alone.
    * @minLength 1
-   * @maxLength 200
+   * @maxLength 64
    * @pattern ^[A-Za-z0-9_-]+$
    */
   deleteTeam?: string;

@@ -1129,25 +1129,25 @@ export const previewAppsLockDownQueryAppMax = 200;
 
 export const previewAppsLockDownQueryAppRegExp = new RegExp("\\S");
 export const previewAppsLockDownQueryRemoveTeamsItemMin = 1;
-export const previewAppsLockDownQueryRemoveTeamsItemMax = 200;
+export const previewAppsLockDownQueryRemoveTeamsItemMax = 64;
 
 export const previewAppsLockDownQueryRemoveTeamsItemRegExp = new RegExp(
   "^[A-Za-z0-9_-]+$",
 );
 export const previewAppsLockDownQueryRemoveTeamsMin = 1;
-export const previewAppsLockDownQueryRemoveTeamsMax = 100;
+export const previewAppsLockDownQueryRemoveTeamsMax = 50;
 
 export const previewAppsLockDownQueryAddTeamsItemMin = 1;
-export const previewAppsLockDownQueryAddTeamsItemMax = 200;
+export const previewAppsLockDownQueryAddTeamsItemMax = 64;
 
 export const previewAppsLockDownQueryAddTeamsItemRegExp = new RegExp(
   "^[A-Za-z0-9_-]+$",
 );
 export const previewAppsLockDownQueryAddTeamsMin = 1;
-export const previewAppsLockDownQueryAddTeamsMax = 100;
+export const previewAppsLockDownQueryAddTeamsMax = 50;
 
 export const previewAppsLockDownQueryDeleteTeamMin = 1;
-export const previewAppsLockDownQueryDeleteTeamMax = 200;
+export const previewAppsLockDownQueryDeleteTeamMax = 64;
 
 export const previewAppsLockDownQueryDeleteTeamRegExp = new RegExp(
   "^[A-Za-z0-9_-]+$",
@@ -1181,7 +1181,7 @@ export const PreviewAppsLockDownQueryParams = zod.object({
     .max(previewAppsLockDownQueryRemoveTeamsMax)
     .optional()
     .describe(
-      "With app: the answer is these teams taken off that app (updateAppTeamGrants with removeTeams). Each team's id once.",
+      "With app: the answer is these teams taken off that app (updateAppTeamGrants with removeTeams). Each team's id once. At most 50 teams, so the address stays within what a proxy carries; a larger change has no count said first.",
     ),
   addTeams: zod
     .array(
@@ -1195,7 +1195,7 @@ export const PreviewAppsLockDownQueryParams = zod.object({
     .max(previewAppsLockDownQueryAddTeamsMax)
     .optional()
     .describe(
-      "With app and removeTeams: teams granted that app in the same change (updateAppTeamGrants with addTeams), so a Bot whose owner is in one of them keeps it. Never a team also in removeTeams.",
+      "With app and removeTeams: teams granted that app in the same change (updateAppTeamGrants with addTeams), so a Bot whose owner is in one of them keeps it. Never a team also in removeTeams. At most 50 teams, as removeTeams.",
     ),
   deleteTeam: zod
     .string()
