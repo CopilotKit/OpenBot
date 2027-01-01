@@ -1,9 +1,11 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { IconPalette } from "@/components/icons";
 import {
   Item,
   ItemActions,
   ItemContent,
   ItemDescription,
+  ItemMedia,
   ItemTitle,
 } from "@/components/ui/item";
 import {
@@ -14,6 +16,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { appConfig } from "@/lib/generated/application-config";
+import { useRedesignDrawn } from "@/lib/redesign-drawn";
 import {
   saveSkinMutationOptions,
   useUserPreferences,
@@ -35,16 +38,29 @@ export function SkinPicker() {
     saveSkinMutationOptions(queryClient, preferences.userId),
   );
 
+  /*
+   * The new design's Preferences row, beside Appearance: its icon, its name and the choice at the
+   * end, as every row there is drawn. The description moves into the menu, under each skin's name.
+   */
+  const redesign = useRedesignDrawn();
+
   return (
     <>
-      <Item size="sm">
+      <Item data-pref={redesign ? "skin" : undefined} size="sm">
+        {redesign ? (
+          <ItemMedia variant="icon">
+            <IconPalette />
+          </ItemMedia>
+        ) : null}
         <ItemContent>
           <ItemTitle>Skin</ItemTitle>
-          <ItemDescription>
-            Change how {appConfig.brand.productName} looks for you, on every
-            device. Every skin keeps everything {appConfig.brand.productName}{" "}
-            does.
-          </ItemDescription>
+          {redesign ? null : (
+            <ItemDescription>
+              Change how {appConfig.brand.productName} looks for you, on every
+              device. Every skin keeps everything {appConfig.brand.productName}{" "}
+              does.
+            </ItemDescription>
+          )}
         </ItemContent>
         <ItemActions>
           <Select

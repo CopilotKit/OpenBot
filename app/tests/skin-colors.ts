@@ -34,11 +34,14 @@ export function declarations(css: string, selector: string) {
   return found;
 }
 
-/** Each of a skin's color roles and what it reads. */
+/**
+ * Each of a skin's color roles and what it reads, in today's design: skin.css is gated off under
+ * the new design (`:not([data-redesign])`), where the skin's variant.css sets its roles instead.
+ */
 export function skinRoles(id: string) {
   return declarations(
     skinCss(id),
-    `:root[data-skin="${id}"],\n:root[data-skin="${id}"].dark`,
+    `:root[data-skin="${id}"]:not([data-redesign]),\n:root[data-skin="${id}"]:not([data-redesign]).dark`,
   );
 }
 

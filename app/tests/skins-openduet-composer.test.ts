@@ -31,7 +31,7 @@ test("OpenBot marks a conversation's composer column with its hook", () => {
 test("the OpenDuet skin insets that column, by the hook and only inside its frame", () => {
   const css = read("../src/skins/openduet/skin.css").replace(/\s+/g, " ");
   const rule = css.match(
-    /\[data-skin="openduet"\] \[data-openduet-frame\] \[data-slot="composer-column"\] \{([^}]*)\}/,
+    /\[data-skin="openduet"\]:not\(\[data-redesign\]\) \[data-openduet-frame\] \[data-slot="composer-column"\] \{([^}]*)\}/,
   );
   expect(rule?.[1]).toContain("padding-inline: 12px");
   expect(css).not.toMatch(/\.px-0/);
