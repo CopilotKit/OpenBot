@@ -384,6 +384,12 @@ export const GetDeploymentResponse = zod
       .describe(
         "Whether previewAppsLockDown answers, and locking apps down takes each app off the Bots whose owners may no longer give it. Absent or false, as from an older OpenBot, it answers 404, locking down takes back only what takeBackWhatOpenGave names, and an app says no count before an administrator locks apps down.",
       ),
+    appsNarrowingPreview: zod
+      .boolean()
+      .optional()
+      .describe(
+        "Whether previewAppsLockDown also answers for the other narrowings of who may give an app, named by its parameters: one app kept to administrators, teams taken off an app, and a team deleted. Absent or false, as from an older OpenBot, it doesn't read those parameters, and an app says no count before those changes.",
+      ),
     api: zod
       .array(zod.string().regex(getDeploymentResponseApiItemRegExp))
       .min(getDeploymentResponseApiMin)
@@ -1103,6 +1109,8 @@ export const UpdateAppsSettingResponse = zod
 
 /**
  * Say what locking the organization's apps down would take back, without changing anything (AppsLockDownPreview): how many Bots would lose an app, and which apps, each with how many Bots. These are the apps a Bot's owner gave it that, locked down, they may no longer give; a Bot an administrator owns keeps them. Nothing comes back when apps are opened again. Already locked down, it answers none. Only an administrator may ask.
+ *
+ * Where getDeployment says appsNarrowingPreview, it also says, the same way, what each other narrowing of who may give an app would take back, named by its parameters instead: one app kept to administrators (app with ownerGrants, as updateApp sets it), teams taken off one app (app with removeTeams, as updateAppTeamGrants takes them, the last one included), or a team deleted (deleteTeam, as deleteTeam drops its grants). A Bot loses the app when its owner may no longer give it once the change is made, or, where the app stays granted to other teams, when its owner is in none of them. An app or a team that isn't there takes nothing back, so it answers none. Any other mix of these parameters is refused.
  * @summary Preview what locking the organization's apps down takes back
  */
 export const previewAppsLockDownPathOrganizationIdMin = 1;
@@ -1113,6 +1121,67 @@ export const PreviewAppsLockDownParams = zod.object({
     .min(previewAppsLockDownPathOrganizationIdMin)
     .describe(
       "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
+    ),
+});
+
+export const previewAppsLockDownQueryAppMin = 1;
+export const previewAppsLockDownQueryAppMax = 200;
+
+export const previewAppsLockDownQueryAppRegExp = new RegExp("\\S");
+export const previewAppsLockDownQueryRemoveTeamsItemMin = 1;
+export const previewAppsLockDownQueryRemoveTeamsItemMax = 200;
+
+export const previewAppsLockDownQueryRemoveTeamsItemRegExp = new RegExp(
+  "^[A-Za-z0-9_-]+$",
+);
+export const previewAppsLockDownQueryRemoveTeamsMin = 1;
+export const previewAppsLockDownQueryRemoveTeamsMax = 100;
+
+export const previewAppsLockDownQueryDeleteTeamMin = 1;
+export const previewAppsLockDownQueryDeleteTeamMax = 200;
+
+export const previewAppsLockDownQueryDeleteTeamRegExp = new RegExp(
+  "^[A-Za-z0-9_-]+$",
+);
+
+export const PreviewAppsLockDownQueryParams = zod.object({
+  app: zod
+    .string()
+    .min(previewAppsLockDownQueryAppMin)
+    .max(previewAppsLockDownQueryAppMax)
+    .regex(previewAppsLockDownQueryAppRegExp)
+    .optional()
+    .describe(
+      "The app whose audience narrows, as listApps names it. Sent with ownerGrants or with removeTeams, never alone. Left out, with deleteTeam left out too, the answer is locking the organization's apps down, as before.",
+    ),
+  ownerGrants: zod
+    .enum(["admin"])
+    .optional()
+    .describe(
+      "With app: the answer is that app kept to administrators, so only an administrator gives it to a Bot (updateApp with ownerGrants admin).",
+    ),
+  removeTeams: zod
+    .array(
+      zod
+        .string()
+        .min(previewAppsLockDownQueryRemoveTeamsItemMin)
+        .max(previewAppsLockDownQueryRemoveTeamsItemMax)
+        .regex(previewAppsLockDownQueryRemoveTeamsItemRegExp),
+    )
+    .min(previewAppsLockDownQueryRemoveTeamsMin)
+    .max(previewAppsLockDownQueryRemoveTeamsMax)
+    .optional()
+    .describe(
+      "With app: the answer is these teams taken off that app (updateAppTeamGrants with removeTeams). Each team's id once.",
+    ),
+  deleteTeam: zod
+    .string()
+    .min(previewAppsLockDownQueryDeleteTeamMin)
+    .max(previewAppsLockDownQueryDeleteTeamMax)
+    .regex(previewAppsLockDownQueryDeleteTeamRegExp)
+    .optional()
+    .describe(
+      "The answer is this team deleted (deleteTeam): every app granted to it taken from it. Sent alone.",
     ),
 });
 
@@ -1143,7 +1212,7 @@ export const PreviewAppsLockDownResponse = zod
       .describe("Each app that would be taken off at least one Bot, by name."),
   })
   .describe(
-    "What locking the organization's apps down would take back: the apps Bots' owners gave them that, locked down, the owners may no longer give. Opening the apps again gives none of it back.",
+    "What locking the organization's apps down would take back: the apps Bots' owners gave them that, locked down, the owners may no longer give. Opening the apps again gives none of it back. Asked about another narrowing (previewAppsLockDown's parameters), what that one would take back, the same way.",
   );
 
 /**

@@ -927,6 +927,8 @@ export * from "./playgroundDraftSourceSampleArguments";
 export * from "./playgroundSource";
 export * from "./playgroundSourceArgumentSchema";
 export * from "./preferences";
+export * from "./previewAppsLockDownOwnerGrants";
+export * from "./previewAppsLockDownParams";
 export * from "./privateAnswer";
 export * from "./privateAnswerConnect";
 export * from "./privateAnswerNotFinishedResponse";

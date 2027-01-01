@@ -18,6 +18,7 @@ import type {
   OpenBotUpdate,
   OrganizationInstructions,
   OrganizationSettings,
+  PreviewAppsLockDownParams,
   SetupChecklist,
   SharedConversationsSetting,
   UpdateAppsSettingRequest,
@@ -258,20 +259,47 @@ export const updateAppsSetting = async (
   });
 };
 
-export const getPreviewAppsLockDownUrl = (organizationId: string) => {
-  return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/settings/apps/lock-down-preview`;
+export const getPreviewAppsLockDownUrl = (
+  organizationId: string,
+  params?: PreviewAppsLockDownParams,
+) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    const explodeParameters = ["removeTeams"];
+
+    if (Array.isArray(value) && explodeParameters.includes(key)) {
+      value.forEach((v) => {
+        normalizedParams.append(key, v === null ? "null" : String(v));
+      });
+      return;
+    }
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? "null" : String(value));
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0
+    ? `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/settings/apps/lock-down-preview?${stringifiedParams}`
+    : `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/settings/apps/lock-down-preview`;
 };
 
 /**
  * Say what locking the organization's apps down would take back, without changing anything (AppsLockDownPreview): how many Bots would lose an app, and which apps, each with how many Bots. These are the apps a Bot's owner gave it that, locked down, they may no longer give; a Bot an administrator owns keeps them. Nothing comes back when apps are opened again. Already locked down, it answers none. Only an administrator may ask.
+ *
+ * Where getDeployment says appsNarrowingPreview, it also says, the same way, what each other narrowing of who may give an app would take back, named by its parameters instead: one app kept to administrators (app with ownerGrants, as updateApp sets it), teams taken off one app (app with removeTeams, as updateAppTeamGrants takes them, the last one included), or a team deleted (deleteTeam, as deleteTeam drops its grants). A Bot loses the app when its owner may no longer give it once the change is made, or, where the app stays granted to other teams, when its owner is in none of them. An app or a team that isn't there takes nothing back, so it answers none. Any other mix of these parameters is refused.
  * @summary Preview what locking the organization's apps down takes back
  */
 export const previewAppsLockDown = async (
   organizationId: string,
+  params?: PreviewAppsLockDownParams,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<AppsLockDownPreview> => {
   return apiRequest<AppsLockDownPreview>(
-    getPreviewAppsLockDownUrl(organizationId),
+    getPreviewAppsLockDownUrl(organizationId, params),
     {
       ...options,
       method: "GET",

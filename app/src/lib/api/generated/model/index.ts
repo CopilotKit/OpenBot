@@ -2068,6 +2068,8 @@ export * from "./playgroundSource";
 export * from "./playgroundSourceArgumentSchema";
 export * from "./preferences";
 export * from "./pressComputerKeyHeaders";
+export * from "./previewAppsLockDownOwnerGrants";
+export * from "./previewAppsLockDownParams";
 export * from "./previewCapabilityChangesHeaders";
 export * from "./privateAnswer";
 export * from "./privateAnswerConnect";

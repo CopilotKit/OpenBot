@@ -41,6 +41,7 @@ import type {
   OrganizationInstructions,
   OrganizationNotFoundResponse,
   OrganizationSettings,
+  PreviewAppsLockDownParams,
   ServerErrorResponse,
   SettingsConflictResponse,
   SetupChecklist,
@@ -1294,20 +1295,47 @@ export const useUpdateAppsSetting = <
 > => {
   return useMutation(getUpdateAppsSettingMutationOptions(options), queryClient);
 };
-export const getPreviewAppsLockDownUrl = (organizationId: string) => {
-  return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/settings/apps/lock-down-preview`;
+export const getPreviewAppsLockDownUrl = (
+  organizationId: string,
+  params?: PreviewAppsLockDownParams,
+) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    const explodeParameters = ["removeTeams"];
+
+    if (Array.isArray(value) && explodeParameters.includes(key)) {
+      value.forEach((v) => {
+        normalizedParams.append(key, v === null ? "null" : String(v));
+      });
+      return;
+    }
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? "null" : String(value));
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0
+    ? `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/settings/apps/lock-down-preview?${stringifiedParams}`
+    : `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/settings/apps/lock-down-preview`;
 };
 
 /**
  * Say what locking the organization's apps down would take back, without changing anything (AppsLockDownPreview): how many Bots would lose an app, and which apps, each with how many Bots. These are the apps a Bot's owner gave it that, locked down, they may no longer give; a Bot an administrator owns keeps them. Nothing comes back when apps are opened again. Already locked down, it answers none. Only an administrator may ask.
+ *
+ * Where getDeployment says appsNarrowingPreview, it also says, the same way, what each other narrowing of who may give an app would take back, named by its parameters instead: one app kept to administrators (app with ownerGrants, as updateApp sets it), teams taken off one app (app with removeTeams, as updateAppTeamGrants takes them, the last one included), or a team deleted (deleteTeam, as deleteTeam drops its grants). A Bot loses the app when its owner may no longer give it once the change is made, or, where the app stays granted to other teams, when its owner is in none of them. An app or a team that isn't there takes nothing back, so it answers none. Any other mix of these parameters is refused.
  * @summary Preview what locking the organization's apps down takes back
  */
 export const previewAppsLockDown = async (
   organizationId: string,
+  params?: PreviewAppsLockDownParams,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<AppsLockDownPreview> => {
   return apiRequest<AppsLockDownPreview>(
-    getPreviewAppsLockDownUrl(organizationId),
+    getPreviewAppsLockDownUrl(organizationId, params),
     {
       ...options,
       method: "GET",
@@ -1315,13 +1343,18 @@ export const previewAppsLockDown = async (
   );
 };
 
-export const getPreviewAppsLockDownQueryKey = (organizationId: string) => {
+export const getPreviewAppsLockDownQueryKey = (
+  organizationId: string,
+  params?: PreviewAppsLockDownParams,
+) => {
   const queryKey = [
     `/api/v2/organizations/${organizationId}/settings/apps/lock-down-preview`,
+    ...(params ? [params] : []),
   ] as const;
   return queryKey as DataTag<
     typeof queryKey,
     Awaited<ReturnType<typeof previewAppsLockDown>>,
+    | InvalidRequestResponse
     | UnauthenticatedResponse
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
@@ -1334,6 +1367,7 @@ export const getPreviewAppsLockDownQueryKey = (organizationId: string) => {
 export const getPreviewAppsLockDownQueryOptions = <
   TData = Awaited<ReturnType<typeof previewAppsLockDown>>,
   TError =
+    | InvalidRequestResponse
     | UnauthenticatedResponse
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
@@ -1342,6 +1376,7 @@ export const getPreviewAppsLockDownQueryOptions = <
     | UnexpectedErrorResponse,
 >(
   organizationId: string,
+  params?: PreviewAppsLockDownParams,
   options?: {
     query?: Partial<
       UseQueryOptions<
@@ -1356,12 +1391,13 @@ export const getPreviewAppsLockDownQueryOptions = <
   const { query: queryOptions, request: requestOptions } = options ?? {};
 
   const queryKey =
-    queryOptions?.queryKey ?? getPreviewAppsLockDownQueryKey(organizationId);
+    queryOptions?.queryKey ??
+    getPreviewAppsLockDownQueryKey(organizationId, params);
 
   const queryFn: QueryFunction<
     Awaited<ReturnType<typeof previewAppsLockDown>>
   > = ({ signal }) =>
-    previewAppsLockDown(organizationId, { signal, ...requestOptions });
+    previewAppsLockDown(organizationId, params, { signal, ...requestOptions });
 
   return {
     queryKey,
@@ -1385,6 +1421,7 @@ export type PreviewAppsLockDownQueryResult = NonNullable<
   Awaited<ReturnType<typeof previewAppsLockDown>>
 >;
 export type PreviewAppsLockDownQueryError =
+  | InvalidRequestResponse
   | UnauthenticatedResponse
   | AdminOnlyResponse
   | OrganizationNotFoundResponse
@@ -1394,11 +1431,14 @@ export type PreviewAppsLockDownQueryError =
 
 /**
  * Say what locking the organization's apps down would take back, without changing anything (AppsLockDownPreview): how many Bots would lose an app, and which apps, each with how many Bots. These are the apps a Bot's owner gave it that, locked down, they may no longer give; a Bot an administrator owns keeps them. Nothing comes back when apps are opened again. Already locked down, it answers none. Only an administrator may ask.
+ *
+ * Where getDeployment says appsNarrowingPreview, it also says, the same way, what each other narrowing of who may give an app would take back, named by its parameters instead: one app kept to administrators (app with ownerGrants, as updateApp sets it), teams taken off one app (app with removeTeams, as updateAppTeamGrants takes them, the last one included), or a team deleted (deleteTeam, as deleteTeam drops its grants). A Bot loses the app when its owner may no longer give it once the change is made, or, where the app stays granted to other teams, when its owner is in none of them. An app or a team that isn't there takes nothing back, so it answers none. Any other mix of these parameters is refused.
  * @summary Preview what locking the organization's apps down takes back
  */
 export function usePreviewAppsLockDown<
   TData = Awaited<ReturnType<typeof previewAppsLockDown>>,
   TError =
+    | InvalidRequestResponse
     | UnauthenticatedResponse
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
@@ -1407,6 +1447,7 @@ export function usePreviewAppsLockDown<
     | UnexpectedErrorResponse,
 >(
   organizationId: string,
+  params: undefined | PreviewAppsLockDownParams,
   options: {
     query: Partial<
       UseQueryOptions<
@@ -1435,11 +1476,14 @@ export function usePreviewAppsLockDown<
 };
 /**
  * Say what locking the organization's apps down would take back, without changing anything (AppsLockDownPreview): how many Bots would lose an app, and which apps, each with how many Bots. These are the apps a Bot's owner gave it that, locked down, they may no longer give; a Bot an administrator owns keeps them. Nothing comes back when apps are opened again. Already locked down, it answers none. Only an administrator may ask.
+ *
+ * Where getDeployment says appsNarrowingPreview, it also says, the same way, what each other narrowing of who may give an app would take back, named by its parameters instead: one app kept to administrators (app with ownerGrants, as updateApp sets it), teams taken off one app (app with removeTeams, as updateAppTeamGrants takes them, the last one included), or a team deleted (deleteTeam, as deleteTeam drops its grants). A Bot loses the app when its owner may no longer give it once the change is made, or, where the app stays granted to other teams, when its owner is in none of them. An app or a team that isn't there takes nothing back, so it answers none. Any other mix of these parameters is refused.
  * @summary Preview what locking the organization's apps down takes back
  */
 export function usePreviewAppsLockDown<
   TData = Awaited<ReturnType<typeof previewAppsLockDown>>,
   TError =
+    | InvalidRequestResponse
     | UnauthenticatedResponse
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
@@ -1448,6 +1492,7 @@ export function usePreviewAppsLockDown<
     | UnexpectedErrorResponse,
 >(
   organizationId: string,
+  params?: PreviewAppsLockDownParams,
   options?: {
     query?: Partial<
       UseQueryOptions<
@@ -1476,11 +1521,14 @@ export function usePreviewAppsLockDown<
 };
 /**
  * Say what locking the organization's apps down would take back, without changing anything (AppsLockDownPreview): how many Bots would lose an app, and which apps, each with how many Bots. These are the apps a Bot's owner gave it that, locked down, they may no longer give; a Bot an administrator owns keeps them. Nothing comes back when apps are opened again. Already locked down, it answers none. Only an administrator may ask.
+ *
+ * Where getDeployment says appsNarrowingPreview, it also says, the same way, what each other narrowing of who may give an app would take back, named by its parameters instead: one app kept to administrators (app with ownerGrants, as updateApp sets it), teams taken off one app (app with removeTeams, as updateAppTeamGrants takes them, the last one included), or a team deleted (deleteTeam, as deleteTeam drops its grants). A Bot loses the app when its owner may no longer give it once the change is made, or, where the app stays granted to other teams, when its owner is in none of them. An app or a team that isn't there takes nothing back, so it answers none. Any other mix of these parameters is refused.
  * @summary Preview what locking the organization's apps down takes back
  */
 export function usePreviewAppsLockDown<
   TData = Awaited<ReturnType<typeof previewAppsLockDown>>,
   TError =
+    | InvalidRequestResponse
     | UnauthenticatedResponse
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
@@ -1489,6 +1537,7 @@ export function usePreviewAppsLockDown<
     | UnexpectedErrorResponse,
 >(
   organizationId: string,
+  params?: PreviewAppsLockDownParams,
   options?: {
     query?: Partial<
       UseQueryOptions<
@@ -1509,11 +1558,14 @@ export function usePreviewAppsLockDown<
 };
 /**
  * Say what locking the organization's apps down would take back, without changing anything (AppsLockDownPreview): how many Bots would lose an app, and which apps, each with how many Bots. These are the apps a Bot's owner gave it that, locked down, they may no longer give; a Bot an administrator owns keeps them. Nothing comes back when apps are opened again. Already locked down, it answers none. Only an administrator may ask.
+ *
+ * Where getDeployment says appsNarrowingPreview, it also says, the same way, what each other narrowing of who may give an app would take back, named by its parameters instead: one app kept to administrators (app with ownerGrants, as updateApp sets it), teams taken off one app (app with removeTeams, as updateAppTeamGrants takes them, the last one included), or a team deleted (deleteTeam, as deleteTeam drops its grants). A Bot loses the app when its owner may no longer give it once the change is made, or, where the app stays granted to other teams, when its owner is in none of them. An app or a team that isn't there takes nothing back, so it answers none. Any other mix of these parameters is refused.
  * @summary Preview what locking the organization's apps down takes back
  */
 export function usePreviewAppsLockDown<
   TData = Awaited<ReturnType<typeof previewAppsLockDown>>,
   TError =
+    | InvalidRequestResponse
     | UnauthenticatedResponse
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
@@ -1522,6 +1574,7 @@ export function usePreviewAppsLockDown<
     | UnexpectedErrorResponse,
 >(
   organizationId: string,
+  params?: PreviewAppsLockDownParams,
   options?: {
     query?: Partial<
       UseQueryOptions<
@@ -1542,6 +1595,7 @@ export function usePreviewAppsLockDown<
 } {
   const queryOptions = getPreviewAppsLockDownQueryOptions(
     organizationId,
+    params,
     options,
   );
 

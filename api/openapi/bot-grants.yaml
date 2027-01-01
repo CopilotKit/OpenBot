@@ -936,7 +936,9 @@ paths:
         from that wasn't, changes nothing. A team added that is not one of
         this organization is not found. Only an admin of the organization may
         do this. Recorded on the audit trail. getDeployment says
-        listEntryChanges where this is served.
+        listEntryChanges where this is served. Where getDeployment says
+        appsNarrowingPreview, previewAppsLockDown with app and removeTeams
+        says first how many Bots lose the app.
       security:
         - webSession: []
         - appOAuth: [bot-grants:write]
