@@ -543,6 +543,8 @@ function RouteComponent() {
           draft,
           { pickFor, skipApprovals: skipApprovals.choice },
           firstTaskRun,
+          // Onboarding's first task names its Bot; the box's own sends go where the pill says.
+          firstTaskRun ? (draft.agentId ?? undefined) : undefined,
         );
         if (starter) spendDraftPicks(draftKey);
       } catch (caught) {
@@ -575,25 +577,35 @@ function RouteComponent() {
 
   /*
    * The words onboarding's last step handed over in router state (`useFirstTaskHandOff`): sent once,
-   * to the Bot the starter tasks are offered for, as words typed in the box are. So a start that
-   * fails puts them back in the box with the reason, as the spec has it, where a starter task's
-   * failure puts back only its reason.
+   * to the Bot the step showed for them, as words typed in the box are. So a start that fails puts
+   * them back in the box with the reason, as the spec has it, where a starter task's failure puts
+   * back only its reason.
+   *
+   * Only to a Bot home offers (`offered`: in the new design never the coordinator), and only once it
+   * is known which those are: a Bot the person can no longer use, or none handed over (a step from
+   * before this was carried), goes to the Bot the starter tasks are offered for instead.
    */
   const starterBot = main.on ? main.recipient : (lockedBot ?? fallback);
-  useFirstTaskHandOff((text, run) => {
-    if (!starterBot) return;
-    void send(
-      {
-        text,
-        commandIds: [],
-        attachments: [],
-        agentId: starterBot.id,
-        isEmpty: false,
-      },
-      false,
-      run,
-    );
-  }, starterBot !== undefined);
+  useFirstTaskHandOff(
+    (text, run, picked) => {
+      const to =
+        (picked ? offered?.find((agent) => agent.id === picked) : undefined) ??
+        starterBot;
+      if (!to) return;
+      void send(
+        {
+          text,
+          commandIds: [],
+          attachments: [],
+          agentId: to.id,
+          isEmpty: false,
+        },
+        false,
+        run,
+      );
+    },
+    starterBot !== undefined && offered !== undefined,
+  );
 
   return (
     // All of Home takes a dropped file, as the box does (`dropArea`).

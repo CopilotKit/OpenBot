@@ -20,6 +20,7 @@ import {
 } from "@/components/icons";
 import { agentListQueryOptions } from "@/lib/agents/queries";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
+import { useListedBots } from "@/lib/chief-of-staff/coordinator";
 import {
   deploymentCapabilitiesQueryOptions,
   redesignQueryOptions,
@@ -151,9 +152,13 @@ export function FirstVisitFrame({
 }
 
 /** The person's Bots in their own order, as the server lists them; none while it hasn't. */
+/**
+ * The Bots the card shows: those the new design lists (`useListedBots`), never the coordinator, and
+ * none until it is known which Bot that is.
+ */
 function useBots() {
   const listed = useQuery(agentListQueryOptions());
-  return listed.data ?? [];
+  return useListedBots(listed.data) ?? [];
 }
 
 /**
