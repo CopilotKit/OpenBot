@@ -283,9 +283,18 @@ test("a Bot's Plugins page lists its connectors under its name, and the rest wit
   const { view } = drawAt("/here", () => (
     <BotPluginsSections agent={BOTS[0] as AgentProfile} />
   ));
-  const notion = await view.findByRole("link", { name: /Notion/ });
-  expect(notion.textContent).toContain("avery@northstar.example");
-  expect(notion.getAttribute("href")).toBe("/connections/notion");
+  // Avery's own Notion: her switch, on, with its account and the way to its page beside it.
+  const notion = await view.findByRole("switch", {
+    name: "Let Research use Notion",
+  });
+  expect(notion.getAttribute("aria-checked")).toBe("true");
+  const row = notion.closest("[data-app]") as HTMLElement;
+  expect(row.textContent).toContain("avery@northstar.example");
+  expect(
+    within(row)
+      .getByRole("button", { name: "Open Notion" })
+      .getAttribute("href"),
+  ).toBe("/connections/notion");
   expect(view.getByText("Research")).toBeTruthy();
   expect(await view.findByText("Add connector")).toBeTruthy();
 

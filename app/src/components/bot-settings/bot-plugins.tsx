@@ -168,8 +168,13 @@ export function BotPluginsSections({ agent }: { agent: AgentProfile }) {
   // The connectors whose switch was pressed here: their rows stay where they are, on or off.
   const [kept, setKept] = useState<ReadonlySet<string>>(() => new Set());
   const follow = useFollow();
-  // Drawn once every row is known, with its switch, so no row arrives late and moves the page.
-  if (apps.isPending || switches === undefined) return null;
+  /*
+   * Drawn once the Bot's connectors, and your connectors where they have switches, are read, so no
+   * row arrives late and moves the page. Never held on the edition alone: its read can start again
+   * (a new organization, a refetch), and the page once drawn went blank while it did. Until it is
+   * known, rows are drawn as links and gain their switch in place.
+   */
+  if (apps.isPending) return null;
   if (switches && giveable.isPending) return null;
   if (apps.error)
     return (

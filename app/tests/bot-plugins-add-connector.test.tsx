@@ -233,7 +233,7 @@ test("the organization allows Notion and Avery has an account: Allow access give
   // Its mark sits in the one connector tile, so its name starts where every other row's does.
   expect(notionRow()?.querySelector("[data-connector-tile]")).toBeTruthy();
   // Nothing under the Bot's name yet.
-  expect(view.queryByRole("link", { name: /Notion/ })).toBeNull();
+  expect(view.queryByRole("switch", { name: "Let Drafts use Notion" })).toBeNull();
 
   const person = userEvent.setup({ document });
   await person.click(
@@ -244,9 +244,15 @@ test("the organization allows Notion and Avery has an account: Allow access give
   await waitFor(() =>
     expect(writes).toContain(`POST ${botAppPath("b2", "notion")}/give`),
   );
-  // Notion is now the Bot's: under its name, with the connector's page behind it, and not offered.
-  const used = await view.findByRole("link", { name: /Notion/ });
-  expect(used.getAttribute("href")).toBe("/connections/notion");
+  // Notion is now the Bot's: under its name with Avery's switch on, the connector's page beside it,
+  // and not offered.
+  const used = await view.findByRole("switch", {
+    name: "Let Drafts use Notion",
+  });
+  await waitFor(() => expect(used.getAttribute("aria-checked")).toBe("true"));
+  expect(
+    view.getByRole("button", { name: "Open Notion" }).getAttribute("href"),
+  ).toBe("/connections/notion");
   await waitFor(() => expect(notionRow()).toBeNull());
 });
 
@@ -304,7 +310,7 @@ test("Avery's own Notion on Drafts has her switch: off takes it back and stays p
   expect(notion.getAttribute("aria-checked")).toBe("true");
   // Its page is still a press away.
   expect(
-    view.getByRole("link", { name: "Open Notion" }).getAttribute("href"),
+    view.getByRole("button", { name: "Open Notion" }).getAttribute("href"),
   ).toBe("/connections/notion");
 
   const person = userEvent.setup({ document });
