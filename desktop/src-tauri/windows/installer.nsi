@@ -773,7 +773,16 @@ Section Install
   SetDetailsPrint listonly
   ; <<< OpenBot
   ; Copy main executable
+  ; >>> OpenBot
+  ; Written beside the old program, not over it, and put in place after the other files
+  ; (windows/hooks.nsh). Tauri's own line is left out of the installer.
+  !insertmacro OPENBOT_WRITE_NEW_PROGRAM
+  !if 0
+  ; <<< OpenBot
   File "${MAINBINARYSRCPATH}"
+  ; >>> OpenBot
+  !endif
+  ; <<< OpenBot
 
   ; Copy resources
   {{#each resources_dirs}}
@@ -787,6 +796,9 @@ Section Install
   {{#each binaries}}
     File /a "/oname={{this}}" "{{no-escape @key}}"
   {{/each}}
+  ; >>> OpenBot
+  !insertmacro OPENBOT_PLACE_NEW_PROGRAM
+  ; <<< OpenBot
 
   ; Create file associations
   {{#each file_associations as |association| ~}}
