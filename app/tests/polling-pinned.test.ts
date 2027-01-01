@@ -94,6 +94,9 @@ const POLLS: Record<string, number> = {
   "lib/plugins/confirm-returned.ts": 1,
   "lib/plugins/connect-return.ts": 1,
   "lib/recorder/queries.ts": 3,
+  // An unanswered task choice follows request and approval hints. The fallback runs only when
+  // the server cannot send those hints, and ends as soon as the question is closed.
+  "lib/requests/which-job.ts": 1,
   "lib/subagents/queries.ts": 1,
   // Support access, both only while something runs on a clock no server event marks: an admin's page
   // while access is on (its grant runs out, a session can start under it), never while it is off; and
