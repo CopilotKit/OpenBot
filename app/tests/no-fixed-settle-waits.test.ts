@@ -114,6 +114,10 @@ const ALLOWED: Record<string, { most: number; why: string }> = {
     most: 1,
     why: "photographs a picture card's paint-in at set times as it goes from outline to drawn",
   },
+  "home-send-reload-browser.test.tsx": {
+    most: 1,
+    why: "reloads at a set moment after Send, as the staging run does: the moment is what is tested",
+  },
   "moved-apps-reconnect.test.tsx": {
     most: 12,
     why: "proves nothing is said or asked after a move, and nothing added or started by a link to reconnect one or to an app's own page; its one settle wait, after styling, is still to move to still()",
