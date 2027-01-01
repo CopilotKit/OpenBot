@@ -198,7 +198,8 @@ export function PhoneBotListActions() {
   );
 }
 
-function HeadButton({
+/** A control in a panel's head, named by its tooltip. */
+export function HeadButton({
   label,
   children,
 }: {
@@ -216,7 +217,7 @@ function HeadButton({
 const phoneRowId = (botId: string) => `phone-bot-${botId}`;
 
 /** What a Bot does, in its owner's words, when it has any. */
-function specialty(profile: AgentProfile | undefined): string {
+export function specialty(profile: AgentProfile | undefined): string {
   return profile?.roleDescription.trim() ?? "";
 }
 
@@ -332,8 +333,11 @@ function PhoneBotRow({
   );
 }
 
-/** Bots the person hid from their list, folded away under it, each with Show. */
-function HiddenBots({ onOpen }: { onOpen: (botId: string) => void }) {
+/**
+ * Bots the person hid from their list, folded away under it, each with Show: under the phone's Bots
+ * list, and under Explore Bots in Bot settings (rows at the panel's 13.5px there, 15px on a phone).
+ */
+export function HiddenBots({ onOpen }: { onOpen: (botId: string) => void }) {
   const hidden = useQuery(agentListQueryOptions(true)).data ?? [];
   const show = useMutation(setAgentHiddenMutationOptions(queryClient));
   if (!hidden.length) return null;
@@ -349,7 +353,7 @@ function HiddenBots({ onOpen }: { onOpen: (botId: string) => void }) {
       {hidden.map((bot) => (
         <div className="flex items-center gap-1.5" key={bot.id}>
           <button
-            className="flex min-h-12 min-w-0 flex-1 items-center justify-start gap-3 rounded-md px-2.5 py-[11px] text-left text-15 text-foreground"
+            className="flex min-h-[42px] min-w-0 flex-1 items-center justify-start gap-3 rounded-md px-2.5 py-[11px] text-left text-13.5 text-foreground phone:min-h-12 phone:text-15"
             onClick={() => onOpen(bot.id)}
             type="button"
             {...finishAttributes(bot.avatarSeed, bot.finish)}

@@ -240,16 +240,20 @@ top are the Bot's orb, its name and what it does. Under them:
   **Activity** each say what the Bot has, and open it.
 - **Setup**, **Computer**, **Approvals**, **Sharing** and **Notifications** say how the Bot is set
   up, and open the page that changes each.
-- **Plugins**, **Memory**, **Skills**, **Activity**, **Setup**, **Approvals**, **Sharing** and
-  **Notifications** open their page in the panel itself. **Back**, at the top of the panel, returns
-  to Bot settings. Routines, Proactivity, Artifacts, Computer and Explore Bots open their own page.
+- **Plugins**, **Memory**, **Skills**, **Activity**, **Setup**, **Approvals**, **Sharing**,
+  **Notifications** and **Explore Bots** open their page in the panel itself. **Back**, at the top
+  of the panel, returns to Bot settings. Routines, Proactivity, Artifacts and Computer open their
+  own page.
 - **Notifications** sets how much of the Bot's work reaches you: everything, only when it needs
   you, or nothing but badges. Under it are where updates go for every Bot, and the places outside
   OpenBot where you can continue a conversation with the Bot.
 - **Approvals** has your rules for this Bot, **Approval mode** for every Bot, and **Connector
   actions**, which opens Plugins.
 - **Hide from my list** takes the Bot off your list of Bots, and **Show in my list** brings it back.
-  **Explore Bots** opens every Bot you can use.
+- **Explore Bots** lists your Bots in your own order, each with what it does, and a pin on the ones
+  you pinned. Press a Bot to open your chat with it. Bots you hid wait under the list, in
+  **Hidden**, each with **Show** to put it back. **New Bot**, at the top of the panel, makes a Bot.
+  On a phone it is the same list as the Bots tab.
 
 **Pin Bot**, beside **Close panel**, keeps the Bot at the top of your Bots. Only your list changes.
 
