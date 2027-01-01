@@ -3574,9 +3574,18 @@ components:
             conversation: the conversation made for this item alone
             (workOnCheckInItem's `conversation.id`), which opening the item
             again goes back to. Null while it is open, where it became a task
-            (that task is on the Tasks list), for an item started before each
-            item had a conversation of its own, and once that conversation is
-            deleted. A server from before leaves it out."
+            (`task` names it), for an item started before each item had a
+            conversation of its own, and once that conversation is deleted. A
+            server from before leaves it out."
+        task:
+          oneOf:
+            - $ref: "#/components/schemas/CheckInItemTask"
+            - type: "null"
+          description: "Where Work on it made the item a task (a server that runs tasks
+            in conversations of their own): the task, whose state getTask reads,
+            and its conversation, where the work goes on. Null while it is open,
+            where it became no task, and once that conversation is deleted. A
+            server from before leaves it out."
         nextSteps:
           type: array
           maxItems: 3
@@ -3615,6 +3624,19 @@ components:
           format: date-time
           description: "When the caller first opened the item (markCheckInItemOpened),
             or null until they do. Absent from a server from before."
+    CheckInItemTask:
+      type: object
+      description: The task Work on it made of an item.
+      required:
+        - id
+        - conversationId
+      properties:
+        id:
+          type: string
+          description: The task's id.
+        conversationId:
+          type: string
+          description: The task's own conversation.
     CheckInItemOriginBot:
       type: object
       description: A Bot an item came from.

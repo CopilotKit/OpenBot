@@ -145,12 +145,16 @@ afterAll(async () => {
 
 /**
  * The subthread as the conversation draws it (channel-chat.tsx): its transcript, headed, where its
- * turn never named the finding, by the finding from its task's link (`useFindingHead`).
+ * turn never named the finding, by the finding from its task's link (`useFindingHead`), and a turn
+ * that couldn't finish said over the box.
  */
 function Subthread({ messages }: { messages: Message[] }) {
-  const head = useFindingHead(SUBTHREAD, messages, true, false);
+  const { head, failure } = useFindingHead(SUBTHREAD, messages, true, false);
   return (
-    <ChatTranscript messages={messages} {...(head ? { intro: head } : {})} />
+    <>
+      <ChatTranscript messages={messages} {...(head ? { intro: head } : {})} />
+      {failure}
+    </>
   );
 }
 
@@ -267,6 +271,27 @@ test("a subthread whose turn named the finding is headed once, by that line, not
     view.getAllByRole("link", { name: "Found by a proactive check" }),
   ).toHaveLength(1);
   expect(view.container.querySelector('[data-slot="finding-head"]')).toBeNull();
+});
+
+/*
+ * FOUND ON STAGING (1.5, E2E 297): the turn named the finding, then the AI provider refused it, and the
+ * subthread said nothing: the worker ran it, so the browser never heard it fail. Said once, from the
+ * task, with Try again, the finding still heading it once.
+ */
+test("a subthread whose named turn couldn't finish says so once, with Try again", async () => {
+  task = workOnIt("failed", "your AI provider refused the request");
+  retried.length = 0;
+  const view = transcript({});
+  await view.findByText("30-day trial");
+  const failed = await view.findByText("Your AI provider refused the request.");
+  expect(failed.closest('[data-slot="finding-turn-failed"]')).toBeTruthy();
+  expect(
+    view.container.querySelectorAll('[data-slot="finding-turn-failed"]'),
+  ).toHaveLength(1);
+  expect(view.container.querySelector('[data-slot="finding-head"]')).toBeNull();
+  (await view.findByRole("button", { name: "Try again" })).click();
+  await waitFor(() => expect(retried).toEqual(["task_trial"]));
+  task = workOnIt("working", null);
 });
 
 test("a reply the person wrote on the finding's page is their own message under the finding, never the Bot's ask", async () => {

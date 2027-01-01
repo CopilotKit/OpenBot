@@ -12,6 +12,7 @@ import {
 import { useState } from "react";
 import { createRoot } from "react-dom/client";
 import { ChannelChat } from "@/components/channels/channel-chat";
+import { GroupChat } from "@/components/channels/group-chat";
 import { takeFirstMessage } from "@/components/channels/transcript-messages";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { type AuthenticatedUser, authKeys } from "@/lib/auth/queries";
@@ -79,6 +80,24 @@ function Conversation() {
   );
 }
 
+/** A group of two Bots, drawn by the real group screen: its sends go to the group's messages. */
+const GROUP = "launch-group";
+
+/**
+ * The group screen: the real one (`GroupChat`) for the group, and a marked page for the subthread a
+ * send turned into a group, so a send that went is seen leaving.
+ */
+function GroupScreen() {
+  const { channelId } = useParams({ strict: false }) as { channelId?: string };
+  if (channelId === GROUP)
+    return (
+      <div className="flex h-svh min-h-0 flex-col">
+        <GroupChat channelId={GROUP} />
+      </div>
+    );
+  return <main data-slot="group-screen">A group</main>;
+}
+
 queryClient.setQueryDefaults(channelKeys.list(), { staleTime: Infinity });
 queryClient.setQueryData<InfiniteData<ChannelPage>>(channelKeys.list(), {
   pages: [{ channels: [], nextCursor: null }],
@@ -97,7 +116,7 @@ const router = createRouter({
     createRoute({
       getParentRoute: () => rootRoute,
       path: "group/$channelId",
-      component: () => <main data-slot="group-screen">A group</main>,
+      component: GroupScreen,
     }),
     createRoute({
       getParentRoute: () => rootRoute,

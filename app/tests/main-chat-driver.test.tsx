@@ -38,7 +38,12 @@ import {
   setCurrentOrganization,
 } from "@/lib/organizations/current";
 import { queryClient } from "@/query-client";
-import { conversationPath, problem } from "./conversations-api";
+import {
+  conversationPath,
+  problem,
+  TASKS_PATH,
+  taskPath,
+} from "./conversations-api";
 import { settleReactWork } from "./settle-react-work";
 
 /**
@@ -61,6 +66,28 @@ const LEDGER = { id: "ledger", name: "Ledger", seed: "ledger", finish: null };
 
 type Driven = { driver: string; tookOver: boolean; run: number };
 let server: Driven;
+/** The person's jobs as the task list answers them: the subthread's own, while one is there. */
+let jobs: {
+  id: string;
+  title: string;
+  status: string;
+  stoppedAt: string | null;
+  botId: string;
+  conversationId: string;
+  originConversationId: string;
+}[] = [];
+/** Each read of the job list, as the statuses it answered. */
+let listReads: string[][] = [];
+/** The Bot's job in the subthread, at work. */
+const subthreadJob = () => ({
+  id: "task-pricing",
+  title: "Pricing page draft",
+  status: "working",
+  stoppedAt: null,
+  botId: "ledger",
+  conversationId: SUBTHREAD,
+  originConversationId: "main-ledger",
+});
 let asked: { path: string; body: unknown }[] = [];
 /** Uploads in the air, each waiting to be let land. */
 const uploads: (() => void)[] = [];
@@ -97,6 +124,20 @@ beforeAll(() => {
         });
       if (url.pathname === conversationPath(SUBTHREAD, "/messages"))
         return NativeResponse.json({ messages: [], nextCursor: null });
+      // The person's jobs, and Stop on one: it reads stopped by them from then on.
+      if (url.pathname === TASKS_PATH && method === "GET") {
+        listReads.push(jobs.map((job) => job.status));
+        return NativeResponse.json({ tasks: jobs, nextCursor: null });
+      }
+      const stopping = jobs.find(
+        (job) => url.pathname === taskPath(job.id, "/stop"),
+      );
+      if (stopping && method === "POST") {
+        asked.push({ path: url.pathname, body: null });
+        stopping.status = "failed";
+        stopping.stoppedAt = "2027-01-01T12:00:00.000Z";
+        return NativeResponse.json({ task: stopping });
+      }
       const change = (to: string, tookOver: boolean) => {
         const body = JSON.parse(String(init?.body ?? "{}")) as {
           expectedRun: number;
@@ -111,8 +152,14 @@ beforeAll(() => {
         server = { driver: to, tookOver, run: server.run + 1 };
         return NativeResponse.json({ conversationId: SUBTHREAD, ...server });
       };
-      if (url.pathname === conversationPath(SUBTHREAD, "/take-over"))
+      if (url.pathname === conversationPath(SUBTHREAD, "/take-over")) {
+        // As the server does: the Bot's turn there stops, and its job reads stopped by the person.
+        for (const job of jobs) {
+          job.status = "failed";
+          job.stoppedAt = "2027-01-01T12:00:00.000Z";
+        }
         return change("person", true);
+      }
       if (url.pathname === conversationPath(SUBTHREAD, "/hand-back"))
         return change("bot", false);
       // A file put on the box: held in the air until the test lets it land.
@@ -141,6 +188,8 @@ beforeAll(() => {
 afterEach(() => {
   cleanup();
   asked = [];
+  jobs = [];
+  listReads = [];
   for (const land of uploads.splice(0)) land();
   forgetQueuedMessages();
   forgetOutgoing();
@@ -181,12 +230,19 @@ const NO_EVENTS: MainChatViewInput["agent"] = {
 const BOTS = new Map([[LEDGER.id, LEDGER]]);
 
 /** What the conversation screen draws from the view: the stack, then the bar or the box with its +. */
-function Screen({ channel }: { channel: AgentChannel }) {
+function Screen({
+  channel,
+  more,
+}: {
+  channel: AgentChannel;
+  more?: Partial<MainChatViewInput>;
+}) {
   const view = useMainChatView({
     channel,
     agent: NO_EVENTS,
     messages: [],
     bots: BOTS,
+    ...more,
   });
   return (
     <div>
@@ -206,16 +262,18 @@ function Screen({ channel }: { channel: AgentChannel }) {
   );
 }
 
-function Subthread() {
+function Subthread({ more }: { more?: Partial<MainChatViewInput> }) {
   const channel = useQuery(channelQueryOptions(SUBTHREAD)).data;
-  return channel ? <Screen channel={channel} /> : null;
+  return channel ? (
+    <Screen channel={channel} {...(more ? { more } : {})} />
+  ) : null;
 }
 
-function draw() {
+function draw(more?: Partial<MainChatViewInput>) {
   offerMainChats();
   return render(
     <QueryClientProvider client={queryClient}>
-      <Subthread />
+      <Subthread {...(more ? { more } : {})} />
     </QueryClientProvider>,
   );
 }
@@ -256,6 +314,64 @@ test("a subthread its Bot drives shows who is driving in place of the box; Take 
   expect(view.getByRole("status").textContent).toBe(
     "You took over Pricing page draft. You can send a message.",
   );
+});
+
+/*
+ * FOUND ON STAGING (1 Jan 2027): a subthread its Bot drove had Take over and nothing else, so the job
+ * working there could not be stopped from where it ran. As Claude Code stops a background subagent
+ * from its own row, the bar has the job's Stop, named for it, and it is the job's server stop.
+ */
+test("a subthread whose Bot is at work has the job's own Stop beside Take over: one stop, and it goes", async () => {
+  server = { driver: "bot", tookOver: false, run: 3 };
+  jobs = [subthreadJob()];
+  const view = draw();
+  const stop = await view.findByRole("button", {
+    name: "Stop Pricing page draft",
+  });
+  expect(view.getByRole("button", { name: "Take over" })).toBeTruthy();
+
+  await userEvent.setup({ document }).click(stop);
+  await waitFor(() =>
+    expect(
+      view.queryByRole("button", { name: "Stop Pricing page draft" }),
+    ).toBeNull(),
+  );
+  expect(asked).toEqual([
+    { path: taskPath("task-pricing", "/stop"), body: null },
+  ]);
+  expect(view.getByRole("status").textContent).toBe(
+    "You stopped Pricing page draft.",
+  );
+  // The Bot still drives what is left there: Take over stays.
+  expect(view.getByRole("button", { name: "Take over" })).toBeTruthy();
+});
+
+/*
+ * FOUND ON STAGING (1 Jan 2027): after Take over the subthread's work still read "Working". The server
+ * had stopped the Bot's turn, but the tab kept the job as it last read it. Take over reads the jobs
+ * again, so the work reads stopped by the person at once.
+ */
+test("Take over reads the job again: it no longer reads as working", async () => {
+  server = { driver: "bot", tookOver: false, run: 3 };
+  jobs = [subthreadJob()];
+  const view = draw();
+  await view.findByRole("button", { name: "Stop Pricing page draft" });
+  expect(listReads).toEqual([["working"]]);
+
+  await userEvent
+    .setup({ document })
+    .click(view.getByRole("button", { name: "Take over" }));
+  await view.findByRole("group", { name: "Message box" });
+  await waitFor(() => expect(listReads.at(-1)).toEqual(["failed"]));
+});
+
+test("a subthread with no open job there has no Stop", async () => {
+  server = { driver: "bot", tookOver: false, run: 3 };
+  jobs = [{ ...subthreadJob(), status: "ready_for_review" }];
+  const view = draw();
+  await view.findByRole("button", { name: "Take over" });
+  await settleReactWork();
+  expect(view.queryByRole("button", { name: /^Stop / })).toBeNull();
 });
 
 test("a take over another tab beat is refused in the server's words, and the subthread is read again", async () => {
@@ -307,8 +423,8 @@ test("Hand back waits while a message is queued, says the draft stays, then hand
     await view.findByRole("menuitem", { name: /Hand back to Ledger/ }),
   );
   const dialog = await view.findByRole("dialog", {
-    // The name sits in its own <bdi>, so the words may be spaced apart.
-    name: /^Hand back to\s*Ledger\s*\?$/,
+    // The Bot and the work first (R60).
+    name: "Hand back Pricing page draft to Ledger?",
   });
   expect(within(dialog).getByRole("alert")).toBeTruthy();
   expect(
@@ -396,7 +512,9 @@ async function openHandBack(
   await user.click(
     await view.findByRole("menuitem", { name: /Hand back to Ledger/ }),
   );
-  return view.findByRole("dialog", { name: /^Hand back to\s*Ledger\s*\?$/ });
+  return view.findByRole("dialog", {
+    name: "Hand back Pricing page draft to Ledger?",
+  });
 }
 
 /*
@@ -463,7 +581,7 @@ test("Hand back waits for a file still uploading and a message still sending in 
   await waitFor(() => expect(within(dialog).queryByRole("alert")).toBeNull());
   await user.click(handBackButton());
   await waitFor(() =>
-    expect(view.queryByRole("dialog", { name: /^Hand back to/ })).toBeNull(),
+    expect(view.queryByRole("dialog", { name: /^Hand back / })).toBeNull(),
   );
   expect(asked.map((one) => one.path)).toEqual([
     conversationPath(SUBTHREAD, "/hand-back"),
@@ -481,13 +599,63 @@ test("with nothing queued and nothing typed, Hand back can go at once and says n
     await view.findByRole("menuitem", { name: /Hand back to Ledger/ }),
   );
   const dialog = await view.findByRole("dialog", {
-    name: /^Hand back to\s*Ledger\s*\?$/,
+    name: "Hand back Pricing page draft to Ledger?",
   });
   expect(within(dialog).queryByRole("alert")).toBeNull();
-  expect(dialog.textContent).not.toContain("draft");
+  expect(dialog.textContent).not.toContain("Your draft stays here.");
   expect(
     within(dialog)
       .getByRole("button", { name: "Hand back" })
       .hasAttribute("disabled"),
   ).toBe(false);
+});
+
+/*
+ * R58: while the Bot drives, the bar stands in place of the box, so nothing gets round the lock; but a
+ * written answer to one of its requests must still be possible. With a reply to a request open (the
+ * dock's Write a reply), the box is that reply's, and the bar comes back when the reply closes. The
+ * subthread stays the Bot's: nothing was taken over.
+ */
+test("a Bot-driven subthread gives the box to a written reply to its request, and locks it again after", async () => {
+  server = { driver: "bot", tookOver: false, run: 3 };
+  const view = draw({ replying: true });
+  await view.findByRole("group", { name: "Message box" });
+  expect(view.queryByRole("button", { name: "Take over" })).toBeNull();
+  // The reply closed: the lock is back, and nobody took anything over.
+  view.rerender(
+    <QueryClientProvider client={queryClient}>
+      <Subthread more={{ replying: false }} />
+    </QueryClientProvider>,
+  );
+  await view.findByRole("button", { name: "Take over" });
+  expect(view.queryByRole("group", { name: "Message box" })).toBeNull();
+  expect(asked).toEqual([]);
+});
+
+/*
+ * R60: Hand back names the Bot and the work first, and where the work waits at the Bot's computer it
+ * says handing back leaves that alone. It decides nothing: only the hand-back goes to the server.
+ */
+test("Hand back names the work and the Bot, and leaves the computer as it is", async () => {
+  server = { driver: "person", tookOver: true, run: 4 };
+  const view = draw({ computerStep: true, waiting: { kind: "approval" } });
+  const user = userEvent.setup({ document });
+  await user.click(
+    await view.findByRole("button", { name: "Message options" }),
+  );
+  await user.click(
+    await view.findByRole("menuitem", { name: /Hand back to Ledger/ }),
+  );
+  const dialog = await view.findByRole("dialog", {
+    name: "Hand back Pricing page draft to Ledger?",
+  });
+  expect(dialog.textContent).toContain(
+    "This hands back the subthread only. Computer control stays the same.",
+  );
+  await user.click(within(dialog).getByRole("button", { name: "Hand back" }));
+  // The Bot drives again; with its approval still waiting, the bar's button names the subthread.
+  await view.findByRole("button", { name: /^Take over/ });
+  expect(asked.map((one) => one.path)).toEqual([
+    conversationPath(SUBTHREAD, "/hand-back"),
+  ]);
 });

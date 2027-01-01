@@ -363,19 +363,21 @@ describe.skipIf(!asked)("Bot settings in the side panel", () => {
             await page.getByRole("button", { name: "Back" }).click();
             await page.getByRole("button", { name: /^Notifications/ }).click();
             await page
-              .locator('.bot-settings[data-page="reach"] select')
+              .locator('.bot-settings[data-page="reach"] [role="combobox"]')
               .waitFor();
             await style(page);
-            // #wsNotify: the label over a menu the page's width.
+            // #wsNotify: the label over a menu the page's width, the design's 44px tall (the app's
+            // Select: a native one is about 22px in Safari).
             const notify = await measure(
               page,
               '.bot-settings[data-page="reach"] .bot-settings-select',
             );
             const menu = await measure(
               page,
-              '.bot-settings[data-page="reach"] .bot-settings-select select',
+              '.bot-settings[data-page="reach"] .bot-settings-select [role="combobox"]',
             );
             near(menu.w, notify.w);
+            near(menu.h, 44);
             near(notify.gap, 8);
             near(notify.padTop, 5);
             await save(page, `bot-notifications-${device}-${theme}-${engine}`);
@@ -437,9 +439,10 @@ describe.skipIf(!asked)("Bot settings in the side panel", () => {
             );
             const whoMenu = await measure(
               page,
-              '.bot-settings[data-page="sharing"] .bot-settings-select select',
+              '.bot-settings[data-page="sharing"] .bot-settings-select [role="combobox"]',
             );
             near(whoMenu.w, who.w);
+            near(whoMenu.h, 44);
             // The menu starts where the switch's words do, as Notifications' menu does.
             near(who.x, shareRow.x + shareRow.padLeft);
             near(who.gap, 8);

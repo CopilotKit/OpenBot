@@ -1,6 +1,3 @@
-import { ORGANIZATION_PATH } from "./conversations-api";
-import "./home-fallback-routing.fixture";
-
 import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
 import { CopilotKitProvider } from "@copilotkit/react-core/v2";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
@@ -43,6 +40,10 @@ import {
 import { currentOrganizationId } from "@/lib/organizations/current";
 import { Route as HomeRoute } from "@/routes/_authed/_app/index";
 import { Route as NewSubthreadRoute } from "@/routes/_authed/_app/new-subthread";
+import { ORGANIZATION_PATH } from "./conversations-api";
+import { drawHomeWithoutSidebarToggle } from "./home-fallback-routing.fixture";
+
+await drawHomeWithoutSidebarToggle();
 
 /**
  * HOME SENDS INTO THE BOT'S MAIN CHAT, AND NEW SUBTHREAD MAKES A REAL SUBTHREAD OF IT ON ITS FIRST

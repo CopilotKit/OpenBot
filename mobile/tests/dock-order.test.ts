@@ -130,7 +130,7 @@ const SCENARIOS: Record<string, DockAction[]> = {
       ],
     },
   ],
-  "what the chat you're in just asked goes to the front and is shown; a reply keeps its own":
+  "what the chat you're in just asked joins after what is shown; a reply keeps its own":
     [
       {
         type: "sync",
@@ -158,7 +158,7 @@ const SCENARIOS: Record<string, DockAction[]> = {
           { ...slackPost, here: true },
         ],
       },
-      // The reply is sent: its request leaves, and what the chat asked meanwhile is shown.
+      // The reply is sent: its request leaves, and the next takes its place.
       {
         type: "sync",
         items: [
@@ -179,6 +179,19 @@ const SCENARIOS: Record<string, DockAction[]> = {
           { ...invoice, here: true },
         ],
         remembered: "req_budget_limit",
+      },
+    ],
+  "opening a chat again shows what it showed, when what the chat asked was counted then":
+    [
+      {
+        type: "sync",
+        items: [
+          { ...renewals, botDriven: true },
+          { ...budget, botDriven: true },
+          { ...invoice, here: true },
+        ],
+        remembered: "req_budget_limit",
+        rememberedSeen: Math.max(renewals.at, budget.at, invoice.at),
       },
     ],
   "everything answered empties the dock": [
@@ -238,25 +251,31 @@ describe("the dock's order", () => {
     ]);
   });
 
-  test("what the chat you're in just asked is shown at once; a reply being written keeps its own", () => {
+  // The orchestrator design's R46: a new request never takes what the person is on.
+  test("what the chat you're in just asked is counted, not shown; a reply being written keeps its own", () => {
     const [, paged, arrived, replying, whileReplying, sent] = run(
       dockReducer,
       SCENARIOS[
-        "what the chat you're in just asked goes to the front and is shown; a reply keeps its own"
+        "what the chat you're in just asked joins after what is shown; a reply keeps its own"
       ] ?? [],
     );
     expect(paged?.selectedId).toBe("req_budget_limit");
     expect(arrived?.order).toEqual([
-      "req_invoice",
       "req_renewals",
       "req_budget_limit",
+      "req_invoice",
     ]);
-    expect(arrived?.selectedId).toBe("req_invoice");
+    expect(arrived?.selectedId).toBe("req_budget_limit");
+    expect(arrived && dockPaging(arrived)).toMatchObject({
+      position: 2,
+      total: 3,
+    });
     expect(replying?.replyId).toBe("req_budget_limit");
     expect(whileReplying?.selectedId).toBe("req_budget_limit");
     expect(whileReplying?.view).toBe("reply");
-    expect(whileReplying?.order[0]).toBe("req_slack_post");
-    expect([sent?.view, sent?.selectedId]).toEqual(["focus", "req_slack_post"]);
+    expect(whileReplying?.heldHere).toBe("req_slack_post");
+    expect(whileReplying?.order.at(-1)).toBe("req_slack_post");
+    expect([sent?.view, sent?.selectedId]).toEqual(["focus", "req_invoice"]);
   });
 
   // Staging build 282: the dock opened on the request remembered from last time, 3 of 9, and the
@@ -273,6 +292,17 @@ describe("the dock's order", () => {
       position: 1,
       total: 4,
     });
+  });
+
+  // Staging build 294: the dock opened, after a reload, on something other than what it showed.
+  test("opening a chat again shows what it showed, when what the chat asked was counted then", () => {
+    const [opened] = run(
+      dockReducer,
+      SCENARIOS[
+        "opening a chat again shows what it showed, when what the chat asked was counted then"
+      ] ?? [],
+    );
+    expect(opened?.selectedId).toBe("req_budget_limit");
   });
 
   test("what is shown keeps its place; a new request joins after, never taking the selection", () => {

@@ -38,6 +38,7 @@ import {
   LINK_TOOL,
   REACT_TOOL,
   STOP_TOOL,
+  WHICH_JOB_TOOL,
 } from "./orchestration";
 import { UPDATE_PLAN_TOOL } from "./plan";
 import { READ_ATTACHMENT_TOOL } from "./read-attachment";
@@ -236,9 +237,24 @@ const ROUTINES_SCREEN_TOOLS: Readonly<
 
 /**
  * One app's tool, from its server key and the tool's own name: what `readToolName` reads out of an
- * `mcp__server__tool` name, and what an approval is asked about as `server/tool`.
+ * `mcp__server__tool` name, and what an approval is asked about as `server/tool`. The one source
+ * that names an app's tool, so the step line, the approval card, the dock and the Inbox say the same.
+ *
+ * `title`: the tool's own name for people, where its app listed one (`toolTitleOf`, kept by the
+ * server on an approval as `toolTitle`). Said as the app wrote it, beside the app unless it names it.
  */
-export function appToolName(server: string, tool: string): ToolName {
+export function appToolName(
+  server: string,
+  tool: string,
+  title?: string,
+): ToolName {
+  const given = shownToolTitle(title, tool);
+  if (given) {
+    const app = connectorName(server);
+    return namesApp(given, app)
+      ? { label: given }
+      : { label: given, detail: app };
+  }
   const broker = brokeredApp(server);
   /*
    * Research is named for what it did, not for who did it. `web_search_exa` would read "Web search
@@ -387,6 +403,10 @@ export function approvalWords(
     account?: string;
     /** What it would send, which names who a share goes to. */
     args?: unknown;
+    /** The tool's own title, as the server kept it from the app's listing (`toolTitleOf`). */
+    toolTitle?: string;
+    /** The app's name as the Apps page shows it, as the server kept it. */
+    appTitle?: string;
   },
   titleOf?: AppTitleOf,
 ): {
@@ -411,6 +431,10 @@ export function approvalPhrase(
     account?: string;
     /** What it would send, which names who a share goes to. */
     args?: unknown;
+    /** The tool's own title, as the server kept it from the app's listing (`toolTitleOf`). */
+    toolTitle?: string;
+    /** The app's name as the Apps page shows it, as the server kept it. */
+    appTitle?: string;
   },
   /**
    * The Bot by name, for a phrase with no subject (a card's heading), so a command on its computer
@@ -1045,7 +1069,7 @@ function determinedFileAsk(
 /**
  * What `manage_agents` asks to do, naming the agent by its preview's name (`change.before.name`)
  * and the Bot whose agents change by `change.bot`: "remove the agent Researcher", "change which
- * agents Scout works with".
+ * agents Scout works with", "put Scout back to how it works by default".
  */
 function manageAgentsAsk(
   asked: unknown,
@@ -1059,10 +1083,10 @@ function manageAgentsAsk(
   const name =
     typeof change?.before?.name === "string" ? change.before.name.trim() : "";
   const agent = name ? `the agent ${name}` : "an agent";
-  const visibility =
+  const { visibility, mode } =
     args && typeof args === "object"
-      ? (args as { visibility?: unknown }).visibility
-      : undefined;
+      ? (args as { visibility?: unknown; mode?: unknown })
+      : { visibility: undefined, mode: undefined };
   switch (asked) {
     case "change":
       return visibility === "public"
@@ -1071,8 +1095,10 @@ function manageAgentsAsk(
     case "delete":
       return `remove ${agent}`;
     case "set_delegation": {
-      const bot = botNamed(target);
-      return `change which agents ${bot || "a Bot"} works with`;
+      const bot = botNamed(target) || "a Bot";
+      return mode === "default"
+        ? `put ${bot} back to how it works by default`
+        : `change which agents ${bot} works with`;
     }
     default:
       return "change your agents";
@@ -1275,6 +1301,84 @@ function modelGatewayAsk(action: unknown, name: string): string {
   }
 }
 
+/**
+ * A TOOL'S OWN NAME FOR PEOPLE, where its listing gives one, or undefined where it gives none and the
+ * caller says its name in words instead (`appToolName`).
+ *
+ * MCP gives a tool a `name` for programs and an optional `title` for people, and an older
+ * `annotations.title`; a client shows `title`, then `annotations.title`, then the name (the
+ * specification's Tool type, and `getDisplayName` in the official TypeScript and Python SDKs). A
+ * broker's listing gives its display name the same way. What a server sends is its own words, so it
+ * is kept to one line, cut at a word past {@link TOOL_TITLE_MAX} characters, and not taken where it
+ * is only the name again (`post_message`, `GMAIL_SEND_EMAIL`): that reads no better than the name.
+ */
+export function toolTitleOf(tool: {
+  name?: string;
+  title?: unknown;
+  annotations?: unknown;
+}): string | undefined {
+  const annotated =
+    tool.annotations && typeof tool.annotations === "object"
+      ? (tool.annotations as { title?: unknown }).title
+      : undefined;
+  return (
+    shownToolTitle(tool.title, tool.name) ??
+    shownToolTitle(annotated, tool.name)
+  );
+}
+
+/** The longest tool title a card says; a longer one is cut at a word. */
+export const TOOL_TITLE_MAX = 80;
+
+/** Whether a tool's title names its app as a word of its own: "Create Linear issue" on Linear. */
+function namesApp(title: string, app: string): boolean {
+  const words = app
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean)
+    .map(escaped)
+    .join("\\s+");
+  return (
+    words !== "" && new RegExp(`(?:^|\\s)${words}(?=\\s|$)`, "i").test(title)
+  );
+}
+
+function shownToolTitle(
+  value: unknown,
+  name: string | undefined,
+): string | undefined {
+  if (typeof value !== "string") return undefined;
+  let said = value.replace(/\s+/g, " ").trim();
+  if (!said) return undefined;
+  // Only the name again, or a name's spelling (no space, words joined by _ . or -): not for people.
+  if (name && said.toLowerCase() === name.toLowerCase()) return undefined;
+  if (!/\s/.test(said) && /[_.]|[a-z]-[a-z]/i.test(said)) return undefined;
+  if (said.length > TOOL_TITLE_MAX) {
+    const cut = said.slice(0, TOOL_TITLE_MAX);
+    const space = cut.lastIndexOf(" ");
+    said = `${(space > TOOL_TITLE_MAX / 2 ? cut.slice(0, space) : cut).trim()}…`;
+  }
+  return said;
+}
+
+/**
+ * What an approval's card, its place in the decision dock and its Inbox row are headed by: its phrase
+ * (`approvalPhrase`), capitalised, so an action has one name everywhere. An app's tool is named by
+ * `appToolName`, the one source the conversation's step line reads too, with the app by the name it
+ * was added under: "Post message on E2E Chat", as the step line reads.
+ *
+ * FOUND IN THE END-TO-END RUN (1 Jan 2027): the dock's heading read "post message on e2e chat", the
+ * tool's name and the app's key, because the server named it without the app's title and the card
+ * capitalised it on its own, while the step line above it read "Post message on E2E Chat".
+ */
+export function approvalTitle(
+  action: Parameters<typeof approvalPhrase>[0],
+  whose?: string,
+  titleOf?: AppTitleOf,
+): string {
+  return upperFirst(approvalPhrase(action, whose, titleOf));
+}
+
 function approvalParts(
   action: {
     toolRef: string;
@@ -1282,6 +1386,10 @@ function approvalParts(
     target?: unknown;
     account?: string;
     args?: unknown;
+    /** The tool's own title, as the server kept it from the app's listing (`toolTitleOf`). */
+    toolTitle?: string;
+    /** The app's name as the Apps page shows it, as the server kept it: where no lookup is given. */
+    appTitle?: string;
   },
   titleOf?: AppTitleOf,
   /** Whose computer a Bot's own computer is, by name, for words with no subject: "Scout". */
@@ -1382,9 +1490,16 @@ function approvalParts(
   const slash = action.toolRef.indexOf("/");
   const app = action.toolRef.slice(0, slash);
   if (slash > 0 && app === action.scope) {
-    const { label, detail } = appToolName(app, action.toolRef.slice(slash + 1));
+    // Named as the conversation's step line names it (`readToolName`), with its own title where its
+    // app gave one.
+    const { label, detail } = appToolName(
+      app,
+      action.toolRef.slice(slash + 1),
+      action.toolTitle,
+    );
     const words = lowerFirst(label);
-    const place = namedApp(app, titleOf);
+    // The app by the name it was given: the caller's lookup, else the one the server kept.
+    const place = appName(app, titleOf?.(app) ?? action.appTitle);
     // Said already, by the name it goes by: "create Linear issue". An app somebody named with a plain
     // word is still named ("get request on requests"), and so is one given a name of its own.
     const said = detail === undefined && place !== app && label.includes(place);
@@ -2428,6 +2543,10 @@ const OWN_TOOLS: Record<string, OwnTool> = {
     done: "Told a task more",
   },
   [STOP_TOOL]: { running: "Stopping a task", done: "Stopped a task" },
+  [WHICH_JOB_TOOL]: {
+    running: "Asking which task you mean",
+    done: "Asked which task you mean",
+  },
   [REACT_TOOL]: { running: "Reacting", done: "Reacted" },
   [LINK_TOOL]: {
     running: "Finding the task thread",

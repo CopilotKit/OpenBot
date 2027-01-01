@@ -118,14 +118,36 @@ export function framesLog(page: Page) {
   );
 }
 
+/**
+ * Every piece of today's design drawn since the page opened, at any moment, however briefly: its
+ * frame (`.app-frame`, the frame and its placeholder both), its strip and its section panel (the
+ * "Conversations" panel staging showed for 5 s). Recorded by `FRAMES_SEEN` from before the app's
+ * script, so nothing drawn and taken away between two looks is missed.
+ */
+export function oldDesignSeen(page: Page) {
+  return page.evaluate(
+    () => (window as unknown as { oldDesignSeen: string[] }).oldDesignSeen,
+  );
+}
+
 const FRAMES_SEEN = () => {
   const drawn = { today: 0, newDesign: 0 };
+  const old: string[] = [];
   (window as unknown as { framesDrawn: typeof drawn }).framesDrawn = drawn;
   (window as unknown as { framesLog: string[] }).framesLog = [];
+  (window as unknown as { oldDesignSeen: string[] }).oldDesignSeen = old;
+  const OLD = ".app-frame, [data-slot=strip], [data-slot=section-panel]";
   const count = (node: Node) => {
     if (!(node instanceof Element)) return;
-    const all = [node, ...node.querySelectorAll(".app-frame, .redesign-shell")];
+    const all = [
+      node,
+      ...node.querySelectorAll(`.app-frame, .redesign-shell, ${OLD}`),
+    ];
     for (const one of all) {
+      const when = `${Math.round(performance.now())}ms ${location.pathname}`;
+      if (one.matches(OLD)) old.push(`${when} ${one.outerHTML.slice(0, 120)}`);
+      // The new design's placeholder while the sign-in checks run is not its frame.
+      if (one.hasAttribute("data-frame-placeholder")) continue;
       if (one.classList.contains("app-frame")) drawn.today += 1;
       if (one.classList.contains("redesign-shell")) drawn.newDesign += 1;
       if (
@@ -133,7 +155,7 @@ const FRAMES_SEEN = () => {
         one.classList.contains("redesign-shell")
       )
         (window as unknown as { framesLog: string[] }).framesLog.push(
-          `${Math.round(performance.now())}ms ${location.pathname} ${one.outerHTML.slice(0, 160)}`,
+          `${when} ${one.outerHTML.slice(0, 160)}`,
         );
     }
   };

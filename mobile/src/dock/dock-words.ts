@@ -35,6 +35,15 @@ export function countNews(
   return `${countWords(now)} pending.${selected ? ` ${selected}` : ""}`;
 }
 
+/**
+ * What the dock says when the list couldn't be read, as the web app's dock says it: with requests already known, that
+ * some may be missing; with none, only that it couldn't load. Never "no requests": a failed read is no all-clear.
+ */
+export const loadFailedWords = (known: boolean) =>
+  known
+    ? "Couldn't load all requests. Some may be missing."
+    : "Couldn't load all requests.";
+
 /** A row's title in the list: its subject, with its work's title when another row has the same subject. */
 export function rowTitle(
   request: Pick<BotRequest, "subject" | "job">,

@@ -1,6 +1,7 @@
 import type { Message } from "@ag-ui/core";
 import type { Attachment } from "@copilotkit/react-core/v2";
 import type { FirstTaskRun } from "@/lib/onboarding/first-task";
+import { keptByThePage } from "@/lib/page-memory";
 import { keepFirstMessage } from "./composer/kept-first-message";
 
 /**
@@ -60,6 +61,8 @@ export type FirstMessage = {
 };
 
 const firstMessages = new Map<string, FirstMessage>();
+// The person's words, forgotten with the rest of the page when they sign out.
+keptByThePage(() => firstMessages.clear());
 
 export function stashFirstMessage(
   channelId: string,

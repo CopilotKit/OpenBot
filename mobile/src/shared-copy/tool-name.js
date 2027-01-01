@@ -6686,6 +6686,7 @@ var REACT_TOOL = "react";
 var LINK_TOOL = "link_to_thread";
 var FOLLOW_UP_TOOL = "follow_up";
 var STOP_TOOL = "stop";
+var WHICH_JOB_TOOL = "ask_which_job";
 var DELEGATING_GUIDANCE = [
   "You are the person's point of contact, and the work they ask for runs in task threads of your own, so this conversation stays short. Each turn, answer the person in words, in exactly one of these two ways, never both:",
   "- Answer directly only a short ask: a question you can answer in a few sentences from what you know or from this conversation, without a tool of an app, a computer or a search. A greeting, a thank-you or an 'ok' is a short ask too: answer it in a few words of your own, never with only an emoji. A question about whether you can do something is a short ask: answer yes or no from the tools you hold and offer to do it, and until the person says to, start no task and read none of their data. What the person asks for about this conversation itself is yours to do in this reply too, never a task's: a routine, a follow-up or a reminder, or a goal is set up here with the tool for it, so it belongs to this conversation and what it produces arrives here. Draw a component when that answer has a shape, as you always do, and say in a sentence or two what it shows and what stands out: a component goes with the answer's words, never in place of them, and the words never repeat what it shows.",
@@ -7216,7 +7217,12 @@ var ROUTINES_SCREEN_TOOLS = {
     done: "Disconnected a repository"
   }
 };
-function appToolName(server, tool) {
+function appToolName(server, tool, title) {
+  const given = shownToolTitle(title, tool);
+  if (given) {
+    const app = connectorName(server);
+    return namesApp(given, app) ? { label: given } : { label: given, detail: app };
+  }
   const broker = brokeredApp(server);
   const role = researchRoleOfTool(server, tool);
   if (role)
@@ -7666,15 +7672,15 @@ function manageAgentsAsk(asked, args, target) {
   const change = target && typeof target === "object" ? target.change : undefined;
   const name = typeof change?.before?.name === "string" ? change.before.name.trim() : "";
   const agent = name ? `the agent ${name}` : "an agent";
-  const visibility = args && typeof args === "object" ? args.visibility : undefined;
+  const { visibility, mode } = args && typeof args === "object" ? args : { visibility: undefined, mode: undefined };
   switch (asked) {
     case "change":
       return visibility === "public" ? `share ${agent} with everyone's Bots` : `change ${agent}`;
     case "delete":
       return `remove ${agent}`;
     case "set_delegation": {
-      const bot = botNamed(target);
-      return `change which agents ${bot || "a Bot"} works with`;
+      const bot = botNamed(target) || "a Bot";
+      return mode === "default" ? `put ${bot} back to how it works by default` : `change which agents ${bot} works with`;
     }
     default:
       return "change your agents";
@@ -7782,6 +7788,28 @@ function modelGatewayAsk(action, name) {
       return `change whether ${bot} uses this OpenBot's models`;
   }
 }
+var TOOL_TITLE_MAX = 80;
+function namesApp(title, app) {
+  const words = app.trim().split(/\s+/).filter(Boolean).map(escaped).join("\\s+");
+  return words !== "" && new RegExp(`(?:^|\\s)${words}(?=\\s|$)`, "i").test(title);
+}
+function shownToolTitle(value, name) {
+  if (typeof value !== "string")
+    return;
+  let said = value.replace(/\s+/g, " ").trim();
+  if (!said)
+    return;
+  if (name && said.toLowerCase() === name.toLowerCase())
+    return;
+  if (!/\s/.test(said) && /[_.]|[a-z]-[a-z]/i.test(said))
+    return;
+  if (said.length > TOOL_TITLE_MAX) {
+    const cut = said.slice(0, TOOL_TITLE_MAX);
+    const space = cut.lastIndexOf(" ");
+    said = `${(space > TOOL_TITLE_MAX / 2 ? cut.slice(0, space) : cut).trim()}…`;
+  }
+  return said;
+}
 function approvalParts(action, titleOf, whose) {
   if (action.toolRef.startsWith(`${SETTINGS_APP}/`)) {
     const ask = settingsAsk(action.toolRef.slice(SETTINGS_APP.length + 1), action.args, action.target);
@@ -7841,9 +7869,9 @@ function approvalParts(action, titleOf, whose) {
   const slash = action.toolRef.indexOf("/");
   const app = action.toolRef.slice(0, slash);
   if (slash > 0 && app === action.scope) {
-    const { label, detail } = appToolName(app, action.toolRef.slice(slash + 1));
+    const { label, detail } = appToolName(app, action.toolRef.slice(slash + 1), action.toolTitle);
     const words = lowerFirst(label);
-    const place = namedApp(app, titleOf);
+    const place = appName(app, titleOf?.(app) ?? action.appTitle);
     const said = detail === undefined && place !== app && label.includes(place);
     return {
       action: action.account ? `${words} from ${action.account}` : words,
@@ -8152,6 +8180,10 @@ var OWN_TOOLS = {
     done: "Told a task more"
   },
   [STOP_TOOL]: { running: "Stopping a task", done: "Stopped a task" },
+  [WHICH_JOB_TOOL]: {
+    running: "Asking which task you mean",
+    done: "Asked which task you mean"
+  },
   [REACT_TOOL]: { running: "Reacting", done: "Reacted" },
   [LINK_TOOL]: {
     running: "Finding the task thread",

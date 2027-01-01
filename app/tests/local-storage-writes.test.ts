@@ -48,12 +48,12 @@ const WRITERS: Record<string, { calls: number; when: string }> = {
     when: "a person queues or sends a message (sessionStorage)",
   },
   "app/src/components/channels/composer/kept-first-message.ts": {
-    calls: 2,
-    when: "a person sends a message: its id, kept in the tab until the server has it, and what a failed send with no box of its own put in the box (sessionStorage)",
+    calls: 1,
+    when: "a person's send fails and its words go back in the box: what went back, under the message's id, until the next page decides on it (localStorage, or the tab's sessionStorage in a browser without Web Locks)",
   },
   "app/src/components/channels/composer/saved-draft.ts": {
     calls: 4,
-    when: "as the person types, picks a model or a Bot, or sends: their own draft, and a sent message kept in the tab until the server has it (sessionStorage)",
+    when: "as the person types, picks a model or a Bot, or sends: their own draft, and a sent message kept until the server has it (localStorage, or the tab's sessionStorage in a browser without Web Locks)",
   },
   "app/src/components/chief-of-staff/time-zone-notice.tsx": {
     calls: 1,
@@ -165,6 +165,10 @@ const WRITERS: Record<string, { calls: number; when: string }> = {
     calls: 1,
     when: "a person dismisses a notice",
   },
+  "app/src/lib/deployment/remembered-design.ts": {
+    calls: 1,
+    when: "the server's answer on the new design differs from the one kept for the person in the organization, or they work in another organization than last time: a few bytes",
+  },
   "app/src/lib/hidden-allowances.ts": {
     calls: 1,
     when: "a person hides an allowance",
@@ -207,6 +211,10 @@ const WRITERS: Record<string, { calls: number; when: string }> = {
     when: "once per announcement",
   },
   "app/src/lib/plan/heads-up.ts": { calls: 1, when: "once per heads-up" },
+  "app/src/lib/planning/work-panels.ts": {
+    calls: 1,
+    when: "once per press that shows or hides the work panels",
+  },
   "app/src/lib/plugins/connect-return.ts": {
     calls: 1,
     when: "once, before connecting an app (sessionStorage)",
