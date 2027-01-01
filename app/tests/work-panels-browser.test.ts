@@ -166,6 +166,9 @@ async function open(
     colorScheme: theme,
     reducedMotion: "reduce",
   });
+  // A stated moment: the fixture dates its tasks and routines from Date.now(), and the cards print
+  // relative times, so every run draws the same words (browser-clock-pinned.test.ts).
+  await page.clock.setFixedTime(new Date("2027-01-01T12:00:00"));
   page.on("pageerror", (error) => console.error(error));
   if (shown)
     await page.addInitScript(() =>
