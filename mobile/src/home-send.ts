@@ -12,8 +12,8 @@ import { sendScope } from "./main-chat/send-scope";
  * Deliver a message written on Home to the picked Bot, and say which conversation it went to.
  *
  * Where the server serves main chats, it is the same message in the Bot's main chat with the person (opened, or started
- * on first use): sent there, or, with Bots tagged, the main chat's tagged send, which starts a subthread with them and
- * goes there (main-chat/api.ts `sendTagged`). Otherwise it goes to the conversation New chat opens with that Bot, and
+ * on first use): sent there, with Bots tagged too, through the main chat's tagged send, which gives it to the main
+ * chat's Bot to work with them (main-chat/api.ts `sendTagged`, a hand-off). Otherwise it goes to the conversation New chat opens with that Bot, and
  * tags aren't offered. The files picked on Home are held in the conversation it goes to, and go with it
  * (hold-files.ts).
  *

@@ -261,60 +261,63 @@ describe.skipIf(!asked)("Today's addresses opened fresh", () => {
       });
 });
 
-describe.skipIf(!asked || !engines.has("chromium"))("Today's Routines address in the side panel", () => {
-  for (const theme of ["light", "dark"] as const)
-    for (const [device, viewport] of [
-      ["desktop", DESKTOP],
-      ["phone", PHONE],
-    ] as const)
-      test(`${device}, ${theme}: /routines opens Routines for all Bots over Home, its examples stacked`, async () => {
-        const page = await open(theme, viewport, "/routines");
-        try {
-          const panel = page.locator("#side-panel");
-          const view = panel.locator('[data-plan-view="all-routines"]');
-          await view
-            .getByRole("button", { name: /^Keep an eye on my inbox/ })
-            .waitFor();
-          await style(page);
-          // Over Home.
-          await expectSettled(() => new URL(page.url()).pathname).toBe("/");
-          const drawn = await boxes(page);
-          expect(drawn.composer).not.toBeNull();
-          expect(drawn.examples).toHaveLength(3);
-          // One under another, each the box's full width and starting at its edge.
-          for (const [at, example] of drawn.examples.entries()) {
-            if (!example || !drawn.composer) throw new Error("not drawn");
-            near(example.x, drawn.composer.x);
-            near(example.w, drawn.composer.w);
-            const above = at === 0 ? drawn.composer : drawn.examples[at - 1];
-            if (!above) throw new Error("not drawn");
-            expect(example.y).toBeGreaterThanOrEqual(above.y + above.h);
+describe.skipIf(!asked || !engines.has("chromium"))(
+  "Today's Routines address in the side panel",
+  () => {
+    for (const theme of ["light", "dark"] as const)
+      for (const [device, viewport] of [
+        ["desktop", DESKTOP],
+        ["phone", PHONE],
+      ] as const)
+        test(`${device}, ${theme}: /routines opens Routines for all Bots over Home, its examples stacked`, async () => {
+          const page = await open(theme, viewport, "/routines");
+          try {
+            const panel = page.locator("#side-panel");
+            const view = panel.locator('[data-plan-view="all-routines"]');
+            await view
+              .getByRole("button", { name: /^Keep an eye on my inbox/ })
+              .waitFor();
+            await style(page);
+            // Over Home.
+            await expectSettled(() => new URL(page.url()).pathname).toBe("/");
+            const drawn = await boxes(page);
+            expect(drawn.composer).not.toBeNull();
+            expect(drawn.examples).toHaveLength(3);
+            // One under another, each the box's full width and starting at its edge.
+            for (const [at, example] of drawn.examples.entries()) {
+              if (!example || !drawn.composer) throw new Error("not drawn");
+              near(example.x, drawn.composer.x);
+              near(example.w, drawn.composer.w);
+              const above = at === 0 ? drawn.composer : drawn.examples[at - 1];
+              if (!above) throw new Error("not drawn");
+              expect(example.y).toBeGreaterThanOrEqual(above.y + above.h);
+            }
+            await save(page, `routines-address-${device}-${theme}`);
+          } catch (error) {
+            // What was drawn when it failed, for whoever reads the failure.
+            await style(page).catch(() => undefined);
+            await save(page, `failed-routines-address-${device}-${theme}`);
+            throw error;
+          } finally {
+            await page.close();
           }
-          await save(page, `routines-address-${device}-${theme}`);
-        } catch (error) {
-          // What was drawn when it failed, for whoever reads the failure.
-          await style(page).catch(() => undefined);
-          await save(page, `failed-routines-address-${device}-${theme}`);
-          throw error;
-        } finally {
-          await page.close();
-        }
-      });
+        });
 
-  test("Workspace's Routines row opens the same panel", async () => {
-    const page = await open("light", DESKTOP, "/");
-    try {
-      await page.getByRole("button", { name: "Workspace" }).click();
-      await page.getByRole("link", { name: /Routines/ }).click();
-      await page
-        .locator('#side-panel [data-plan-view="all-routines"]')
-        .getByRole("button", { name: /^Keep an eye on my inbox/ })
-        .waitFor();
-      await style(page);
-      await expectSettled(() => new URL(page.url()).pathname).toBe("/");
-      await save(page, "routines-from-workspace-desktop-light");
-    } finally {
-      await page.close();
-    }
-  });
-});
+    test("Workspace's Routines row opens the same panel", async () => {
+      const page = await open("light", DESKTOP, "/");
+      try {
+        await page.getByRole("button", { name: "Workspace" }).click();
+        await page.getByRole("link", { name: /Routines/ }).click();
+        await page
+          .locator('#side-panel [data-plan-view="all-routines"]')
+          .getByRole("button", { name: /^Keep an eye on my inbox/ })
+          .waitFor();
+        await style(page);
+        await expectSettled(() => new URL(page.url()).pathname).toBe("/");
+        await save(page, "routines-from-workspace-desktop-light");
+      } finally {
+        await page.close();
+      }
+    });
+  },
+);

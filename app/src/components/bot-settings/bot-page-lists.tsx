@@ -12,7 +12,9 @@ import {
   PERSON_LEVELS,
   SHARE_CONVERSATIONS,
 } from "@/components/bot-admin/sharing/words";
+import { ConversationStateLine } from "@/components/channels/conversation-state";
 import {
+  IconArchive,
   IconBuilding,
   IconCheck,
   IconClock,
@@ -53,11 +55,9 @@ import {
   levelOf,
 } from "@/lib/bot-sharing/queries";
 import { conversationTitle } from "@/lib/channels/label";
-import {
-  botConversationsInfiniteQueryOptions,
-  type ChannelSummary,
-} from "@/lib/channels/queries";
+import { botConversationsInfiniteQueryOptions } from "@/lib/channels/queries";
 import { hasUnseenActivity } from "@/lib/channels/unread";
+import { finishAttributes } from "@/lib/finish";
 import { failureSaid } from "@/lib/load-failure";
 import {
   botOwnFacts,
@@ -696,17 +696,18 @@ function when(at: string): string {
   );
 }
 
-/** What a conversation is doing, where the list knows: a Bot at work in it, or something unread. */
-function stateOf(channel: ChannelSummary): string {
-  if (channel.busy || (channel.work?.length ?? 0) > 0) return "Working";
-  if (channel.archivedAt) return "Archived";
-  if (hasUnseenActivity(channel)) return "Unread";
-  return "";
-}
-
 /**
  * The Bot's conversations, the most recently used first, each opening the conversation: the
  * design's Conversations section of Activity, read from the server (`botId`), a page at a time.
+ * Each row's line is where it stands, then when ("Needs input · 10:42 AM"), as the design draws it:
+ * the server's state (listConversations `state`), or how the person answered its newest approval
+ * (`decision`, "Approved · 10:18 AM"), in the words every app shares (ConversationStateLine), never
+ * worked out here.
+ *
+ * An archived conversation keeps its mark as the design marks one among others (its search): the
+ * archive glyph for the clock, and "Archived · " leading its line. One with something the person
+ * hasn't seen keeps its mark as the design's lists do: the unread dot at the row's end, in the Bot's
+ * colour.
  */
 export function BotConversations({ bot }: { bot: AgentProfile }) {
   const follow = useFollow();
@@ -732,28 +733,51 @@ export function BotConversations({ bot }: { bot: AgentProfile }) {
       </p>
     );
   return (
-    <section aria-labelledby={`${bot.id}-conversations`} data-conversations="">
+    <section
+      aria-labelledby={`${bot.id}-conversations`}
+      data-conversations=""
+      {...finishAttributes(bot.avatarSeed, bot.finish)}
+    >
       <h3 className="bot-settings-subhead" id={`${bot.id}-conversations`}>
         Conversations
       </h3>
-      {recent.map((channel) => (
-        <LinkRow
-          icon={IconClock}
-          key={channel.id}
-          link={{
-            to: "/channel/$channelId",
-            params: { channelId: channel.id },
-          }}
-          onFollow={follow}
-          sub={[
-            stateOf(channel),
-            when(channel.lastMessageAt ?? channel.createdAt),
-          ]
-            .filter(Boolean)
-            .join(" · ")}
-          title={conversationTitle(channel) || "New conversation"}
-        />
-      ))}
+      {recent.map((channel) => {
+        const archived = Boolean(channel.archivedAt);
+        return (
+          <LinkRow
+            icon={archived ? IconArchive : IconClock}
+            key={channel.id}
+            link={{
+              to: "/channel/$channelId",
+              params: { channelId: channel.id },
+            }}
+            mark={
+              hasUnseenActivity(channel) ? (
+                <span
+                  aria-label="Unread"
+                  className="bot-settings-unread bg-bot"
+                  data-unread=""
+                  role="img"
+                />
+              ) : null
+            }
+            onFollow={follow}
+            sub={
+              <>
+                {archived ? <span data-archived="">Archived · </span> : null}
+                <ConversationStateLine
+                  decision={channel.decision}
+                  state={channel.state}
+                  when={
+                    when(channel.lastMessageAt ?? channel.createdAt) || null
+                  }
+                />
+              </>
+            }
+            title={conversationTitle(channel) || "New conversation"}
+          />
+        );
+      })}
       {read.hasNextPage ? (
         <ButtonRow
           chevron={false}

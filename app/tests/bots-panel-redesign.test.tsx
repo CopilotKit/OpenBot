@@ -264,7 +264,9 @@ test("a link inside the app to the Bots page opens Explore Bots over the screen 
   expect(view.getByRole("heading", { name: "Inbox" })).toBeTruthy();
   expect(router.state.location.pathname).toBe("/inbox");
   await waitFor(() =>
-    expect(router.state.location.search).toEqual({ panel: "explore-bots" }),
+    expect(router.state.location.search as Record<string, unknown>).toEqual({
+      panel: "explore-bots",
+    }),
   );
 
   // Back closes it and leaves the person on the Inbox.
@@ -304,6 +306,8 @@ test("the Bots page's address opened from outside opens Home with Explore Bots o
   });
   await within(explore).findByText("Growth Analyst");
   await waitFor(() => expect(router.state.location.pathname).toBe("/"));
-  expect(router.state.location.search).toEqual({ panel: "explore-bots" });
+  expect(router.state.location.search as Record<string, unknown>).toEqual({
+    panel: "explore-bots",
+  });
   expect(view.getByRole("heading", { name: "Home" })).toBeTruthy();
 });
