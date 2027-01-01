@@ -17,11 +17,7 @@ export const Route = createFileRoute(
   "/_authed/_app/bots/$agentId/connectors_/new",
 )({
   beforeLoad: ({ context, params }) =>
-    botAdminTabToBotSettings(
-      context.queryClient,
-      params.agentId,
-      "connectors",
-    ),
+    botAdminTabToBotSettings(context.queryClient, params.agentId, "connectors"),
   component: AddConnectorPage,
 });
 

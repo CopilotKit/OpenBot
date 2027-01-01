@@ -110,6 +110,8 @@ let unanswered: string[];
 let holdMainChat: boolean;
 /** Whether the deployment offers Bot Admin. Off but in the test of its own pages. */
 let botAdminOn: boolean;
+/** Each reset asked of the server: whether it was only to count (`validateOnly`). */
+let resetsAsked: boolean[] = [];
 const held: ((answer: Response) => void)[] = [];
 
 /** Answers every held opening of the main chat, as a server that has gone away. */
@@ -134,6 +136,12 @@ async function answer(
   if (url.pathname === botPath(BOT) && method === "GET") {
     asked.push({ method, path: url.pathname, search: url.search });
     return botResponse(GROWTH);
+  }
+  // Reset Bot's page counts what a reset would delete: the reset, asked only to count.
+  if (url.pathname === `${botPath(BOT)}/reset` && method === "POST") {
+    const body =
+      input instanceof Request ? await input.clone().text() : init?.body;
+    resetsAsked.push(JSON.parse(String(body ?? "{}")).validateOnly === true);
   }
   if (
     url.pathname === `${botPath(BOT)}/main-conversation` &&
@@ -173,6 +181,7 @@ beforeEach(() => {
   unanswered = [];
   holdMainChat = false;
   botAdminOn = false;
+  resetsAsked = [];
   queryClient.clear();
   setCurrentOrganization("default");
   globalThis.fetch = Object.assign(answer, {
@@ -244,10 +253,18 @@ test("a page's address opens the Bot's chat with Bot settings on that page, Back
     }
     await settleReactWork();
     // The one write to the Bot is opening its main chat, which each Bot already has (the chat then
-    // marks itself read, as any chat opened does).
+    // marks itself read, as any chat opened does). Reset Bot's page asks the reset only to count
+    // what it would delete, which deletes nothing.
     expect(
-      writesIn(asked).filter((write) => write.includes(botPath(BOT))),
+      writesIn(asked).filter(
+        (write) =>
+          write.includes(botPath(BOT)) &&
+          write !== `POST ${botPath(BOT)}/reset`,
+      ),
     ).toEqual([`POST ${botPath(BOT)}/main-conversation`]);
+    expect(resetsAsked.filter((countOnly) => !countOnly)).toEqual([]);
+    if (page === "reset") expect(resetsAsked.length).toBeGreaterThan(0);
+    resetsAsked = [];
     cleanup();
     queryClient.clear();
   }
