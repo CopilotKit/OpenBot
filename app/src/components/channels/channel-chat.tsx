@@ -2619,13 +2619,9 @@ export function ChannelChat({
    * The model this conversation's Bot answers on. Only a Bot that runs inside OpenBot uses OpenBot's
    * model, so only it gets a picker; a Bot on its own framework picks its own model.
    */
-  /*
-   * Not a Bot that hands work out either (while that is offered at all): it answers on its own
-   * model.
-   */
   // This conversation's list: only what its Bot allows, where Bot Admin narrows it. The box's control
-  // is the one rule every box shares (`useBoxModelControl`): in the new design a Bot that hands work
-  // out says Auto, held on.
+  // is the one rule every box shares (`useBoxModelControl`): a Bot that hands work out takes the pick
+  // for its own turn, as any Bot inside OpenBot does.
   const modelControl = useBoxModelControl(botProfile, {
     conversationId: channel.id,
   });
