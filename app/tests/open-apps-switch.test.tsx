@@ -17,7 +17,10 @@ import {
 import { cleanup, render, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { OpenAppsSection } from "@/components/admin/controls/open-apps-section";
-import type { AppsLockDownPreview } from "@/lib/api/generated/model";
+import type {
+  AppsLockDownPreview,
+  AppsTakenBack,
+} from "@/lib/api/generated/model";
 import { deploymentKeys } from "@/lib/deployment/queries";
 import { queryClient } from "@/query-client";
 import { overviewResponse, SETTINGS_PATH } from "./admin-settings-api";
@@ -49,6 +52,8 @@ const previewAsks: string[] = [];
 let preview: AppsLockDownPreview | number;
 let held: Promise<void> | null = null;
 let release: () => void = () => {};
+/** What locking down took back, as a newer server counts it; absent from an older one. */
+let takenBack: AppsTakenBack | undefined;
 
 const APPS_SETTING_PATH = `${SETTINGS_PATH}/apps`;
 const PREVIEW_PATH = `${SETTINGS_PATH}/apps/lock-down-preview`;
@@ -85,7 +90,11 @@ function serving() {
       if (method === "PATCH") {
         const body = JSON.parse(String(init?.body)) as { lockedDown: boolean };
         writes.push(body);
+        const lockedOpenApps = body.lockedDown && !lockedDown;
         lockedDown = body.lockedDown;
+        // Only the change that locked down apps that were open says what it took back.
+        if (lockedOpenApps && takenBack)
+          return Response.json({ lockedDown, takenBack });
       }
       return Response.json({ lockedDown });
     }
@@ -109,6 +118,7 @@ function deployment(appsLockDownPreview?: boolean) {
 beforeEach(() => {
   lockedDown = false;
   preview = { bots: 0, apps: [] };
+  takenBack = undefined;
   held = null;
   queryClient.clear();
   deployment();
@@ -336,4 +346,73 @@ test("a server that doesn't say appsLockDownPreview is never asked for a count, 
   await settleReactWork();
   expect(previewAsks).toEqual([]);
   expect(said(dialog)).not.toContain(NOTHING_BACK);
+});
+
+/*
+ * Once locked, the row says what the lock really took back: the server counts `takenBack` from what it
+ * removed, so it is right even when a Bot was given a connector after the preview. The words under
+ * test are the count and the connectors.
+ */
+
+async function lockDown(view: Awaited<ReturnType<typeof draw>>["view"]) {
+  const person = userEvent.setup({ document });
+  await person.click(
+    await view.findByRole("switch", { name: "Give Bots access automatically" }),
+  );
+  await view.findByRole("dialog", {
+    name: "Require approval for connector access?",
+  });
+  await waitFor(() => expect(confirmButton(view).disabled).toBe(false));
+  await person.click(confirmButton(view));
+  await waitFor(() => expect(writes).toHaveLength(1));
+  await waitFor(() => expect(view.getByText(LOCKED)).toBeTruthy());
+  return person;
+}
+
+test("after locking down, the row says how many Bots lost which connectors, from what the server took back", async () => {
+  deployment(true);
+  // The preview said one Bot; a second was given GitHub before the admin confirmed.
+  preview = { bots: 1, apps: [{ id: "github", name: "GitHub", bots: 1 }] };
+  takenBack = {
+    bots: 3,
+    apps: [
+      { id: "github", name: "GitHub", bots: 2 },
+      { id: "notion", name: "Notion", bots: 1 },
+    ],
+  };
+  const { view } = await draw();
+  const person = await lockDown(view);
+  const status = await view.findByRole("status");
+  expect(said(status)).toBe(
+    "3 Bots lost access to connectors their owners can no longer give: GitHub (2), Notion (1).",
+  );
+
+  // Opened again: the result is of the lock, not of the setting, and goes with it.
+  await person.click(
+    view.getByRole("switch", { name: "Give Bots access automatically" }),
+  );
+  await waitFor(() => expect(writes).toHaveLength(2));
+  await waitFor(() => expect(view.getByText(OPEN)).toBeTruthy());
+  expect(view.queryByRole("status")).toBeNull();
+});
+
+test("a lock that took nothing back, or an older server that doesn't say, adds nothing to the row", async () => {
+  deployment(true);
+  takenBack = { bots: 0, apps: [] };
+  const first = await draw();
+  await lockDown(first.view);
+  await settleReactWork();
+  expect(first.view.queryByRole("status")).toBeNull();
+  first.view.unmount();
+
+  // An older server: no takenBack at all.
+  lockedDown = false;
+  writes.length = 0;
+  takenBack = undefined;
+  queryClient.clear();
+  deployment(false);
+  const second = await draw();
+  await lockDown(second.view);
+  await settleReactWork();
+  expect(second.view.queryByRole("status")).toBeNull();
 });

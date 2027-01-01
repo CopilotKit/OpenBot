@@ -52,6 +52,13 @@ function botsLose(count: number): string {
   return count === 1 ? "1 Bot loses" : `${count} Bots lose`;
 }
 
+/** "GitHub (2), Notion (1)": each connector with how many Bots, a count never wrapped from its name. */
+export function connectorsWithCounts(
+  apps: readonly { name: string; bots: number }[],
+): string {
+  return apps.map((app) => `${app.name} (${app.bots})`).join(", ");
+}
+
 /**
  * The count, in the dialog's body: how many Bots lose which connectors, or, when it couldn't be
  * loaded, that they still lose them. `notBack` says what won't give it back, where this change has an
@@ -78,12 +85,7 @@ export function BotsLoseAccess({
       ) : offers === true && preview.data && preview.data.bots > 0 ? (
         <p className="text-sm">
           {botsLose(preview.data.bots)} access to connectors their owners can no
-          longer give:{" "}
-          {preview.data.apps
-            // A connector's count never wraps away from its name.
-            .map((app) => `${app.name} (${app.bots})`)
-            .join(", ")}
-          .
+          longer give: {connectorsWithCounts(preview.data.apps)}.
         </p>
       ) : null}
       {takesAway && notBack ? (

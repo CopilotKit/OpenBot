@@ -31,7 +31,10 @@ give: GitHub (2), Notion (1)." Require approval waits until that count is loaded
 loses those connectors the moment you confirm: a Bot keeps a connector only if its owner could still
 give it once connectors are locked down. A Bot an administrator owns keeps its connectors. Turning
 automatic access back on gives nothing back; each owner asks again, or an administrator gives the
-connector again. If the count can't be loaded, the dialog says so and still lets you confirm. When
+connector again. If the count can't be loaded, the dialog says so and still lets you confirm. Once
+connectors are locked down, the row says how many Bots did lose which connectors, counted from what
+was actually taken back, which can be more than the dialog said if a Bot was given a connector in
+between. When
 no Bot loses a connector, the dialog shows no count. Everything else a Bot has stays, unless you
 also tick **Also take back access OpenBot gave automatically**.
 
