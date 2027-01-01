@@ -8170,12 +8170,75 @@ fn stop_for_update<R: tauri::Runtime>(
         .into_result()
 }
 
-/// The upgrade's stop of the Regular installation at `root` (`DesktopSteps`).
+/**
+The upgrade's stop of the Regular installation at `root` (`DesktopSteps`).
+
+In a Regular build that is the OpenBot this app runs, stopped as an app update stops it. In a native
+build it is the earlier OpenBot a move reads (`desktop_scv1_move`), beside the native one that runs:
+only the processes and containers of the one at `root` stop, once it is known to be that one
+(`earlier_openbot_known`). The shell's folder access, its counts of starts and its chosen folder are
+the native OpenBot's, so nothing here touches them.
+*/
 fn stop_for_upgrade(shell: &Shell, root: &Path) -> Result<(), Problem> {
-    shell
-        .stop_local(local_openbot::StopKind::Update, root)
-        .into_result()
-        .map_err(|error| Problem::with("OpenBot could not stop to update.", error))
+    let not_stopped = |error| Problem::with("OpenBot could not stop to update.", error);
+    if legacy_engine_profile(shell) {
+        return shell
+            .stop_local(local_openbot::StopKind::Update, root)
+            .into_result()
+            .map_err(not_stopped);
+    }
+    let _startup = shell.startup.lock().unwrap();
+    earlier_openbot_known(shell, root).map_err(|detail| {
+        log::warn!("[update] stopping nothing: {detail}");
+        Problem::with(
+            "OpenBot couldn't tell which OpenBot to stop for the update, so it stopped nothing and \
+             moved nothing. Your earlier OpenBot is still there.",
+            detail,
+        )
+    })?;
+    log::info!(
+        "[update] stopping the earlier OpenBot in {}, and only that one",
+        root.display()
+    );
+    let mut openbot = Vec::new();
+    if let Err(problem) = stack::stop_processes_under(root) {
+        openbot.push(problem_detail(problem));
+    }
+    if let Err(error) = down_containers_with(shell, root, |root| down_owned_containers(shell, root))
+    {
+        openbot.push(format!("Compose down failed: {error}"));
+    }
+    Stopped {
+        openbot,
+        intelligence: None,
+    }
+    .into_result()
+    .map_err(not_stopped)
+}
+
+/// Native build: whether `root` is a Regular installation, by its own record (beside it, or set
+/// aside by an upgrade cut part way), is not the native OpenBot's folder, and is the one whose
+/// containers are held for its upgrade. Err says why that can't be told. Under the startup lock.
+fn earlier_openbot_known(shell: &Shell, root: &Path) -> Result<(), String> {
+    let Some(Ok(Some(host))) = shell.native_host.get() else {
+        return Err("this build's own OpenBot can't be told".into());
+    };
+    let native = host.root(None).map_err(problem_detail)?;
+    let earlier =
+        std::fs::canonicalize(root).map_err(|error| format!("{}: {error}", root.display()))?;
+    // Not there yet, it can't be the earlier one's folder.
+    if earlier == std::fs::canonicalize(&native).unwrap_or(native) {
+        return Err(format!("{} is this OpenBot's own folder", root.display()));
+    }
+    if deployment::installed(root).is_none()
+        && deployment::installed(&root.join(upgrade::PREVIOUS)).is_none()
+    {
+        return Err(format!("{} has no record of an OpenBot", root.display()));
+    }
+    match shell.containers.lock().unwrap().as_ref() {
+        Some(held) if held.root == root => Ok(()),
+        _ => Err(format!("the containers held aren't {}'s", root.display())),
+    }
 }
 
 /// Regular's update stop: OpenBot's own processes and containers. The local Intelligence stack
