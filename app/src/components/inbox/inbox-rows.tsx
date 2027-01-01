@@ -1,4 +1,8 @@
-import { type Range, useVirtualizer } from "@tanstack/react-virtual";
+import {
+  type Range,
+  useVirtualizer,
+  type VirtualItem,
+} from "@tanstack/react-virtual";
 import {
   type ReactNode,
   useCallback,
@@ -19,36 +23,37 @@ type Rows = {
   children: (entry: TaskListEntry) => ReactNode;
 };
 
-// Don't add a scroll listener for an ordinary Inbox. A long section shares the Inbox's
-// scroller with the headings, sticky tabs and the sections before and after it.
-export function InboxRows(props: Rows) {
-  if (props.entries.length <= 40) return props.entries.map(props.children);
-  return <LongRows {...props} />;
-}
-
 const OVERSCAN = 5;
 
-function LongRows({ entries, expanded, descriptions, children }: Rows) {
+// Keep each reply box under the same keyed row across live updates. Switching
+// components at the threshold would unmount an answer someone is still typing.
+export function InboxRows({ entries, expanded, descriptions, children }: Rows) {
+  const long = entries.length > 40;
   const box = useRef<HTMLOListElement>(null);
   const scroller = useScrollParent(box);
   // Don't measure the unstyled document as the viewport. A 300-row section could otherwise
   // render every row on the first frame, then keep the unstyled heights for rows off screen.
   const [ready, setReady] = useState(false);
   useLayoutEffect(() => {
-    if (!scroller) return;
+    if (!long || !scroller || ready) return;
     const check = () => {
       if (getComputedStyle(scroller).overflowY !== "visible") {
         setReady(true);
         resize?.disconnect();
       }
     };
-    const resize = new ResizeObserver(check);
-    resize.observe(scroller);
+    const resize =
+      typeof ResizeObserver === "undefined" ? null : new ResizeObserver(check);
+    resize?.observe(scroller);
     check();
-    return () => resize.disconnect();
-  }, [scroller]);
-  const scrollMargin = useOffsetIn(box, scroller);
-  const { rangeExtractor: aroundFocus, focusProps } = useFocusBand(OVERSCAN);
+    return () => resize?.disconnect();
+  }, [long, ready, scroller]);
+  const scrollMargin = useOffsetIn(box, long ? scroller : null);
+  const {
+    focused,
+    rangeExtractor: aroundFocus,
+    focusProps,
+  } = useFocusBand(OVERSCAN, entries);
   const selected = useMemo(
     () => (expanded ? entries.findIndex((entry) => entry.id === expanded) : -1),
     [entries, expanded],
@@ -70,7 +75,7 @@ function LongRows({ entries, expanded, descriptions, children }: Rows) {
     [entries],
   );
   const list = useVirtualizer({
-    enabled: ready,
+    enabled: long && ready,
     count: entries.length,
     getScrollElement: () => scroller,
     getItemKey,
@@ -80,30 +85,47 @@ function LongRows({ entries, expanded, descriptions, children }: Rows) {
     rangeExtractor,
     useAnimationFrameWithResizeObserver: true,
   });
+  const slots = long ? list.getVirtualItems() : [];
+  const row = (index: number, slot?: VirtualItem) => {
+    const entry = entries[index];
+    if (!entry) return null;
+    return (
+      <li
+        aria-description={descriptions?.get(entry.id)}
+        aria-posinset={index + 1}
+        aria-setsize={entries.length}
+        data-index={index}
+        key={entry.id}
+        ref={slot ? list.measureElement : undefined}
+        style={
+          slot
+            ? { transform: `translateY(${slot.start - scrollMargin}px)` }
+            : undefined
+        }
+      >
+        {children(entry)}
+      </li>
+    );
+  };
+  // On the first measure after a short section grows, preserve both the
+  // keyboard target and any open editor until the virtualizer has a viewport.
+  const content = !long
+    ? entries.map((_, index) => row(index))
+    : slots.length
+      ? slots.map((slot) => row(slot.index, slot))
+      : [
+          row(selected),
+          focused !== null && focused !== selected ? row(focused) : null,
+        ];
   return (
     <ol
-      className="inbox-window"
+      aria-busy={long && !slots.length ? true : undefined}
+      className={slots.length ? "inbox-window" : undefined}
       ref={box}
-      style={{ height: list.getTotalSize() }}
+      style={slots.length ? { height: list.getTotalSize() } : undefined}
       {...focusProps}
     >
-      {list.getVirtualItems().map((item) => {
-        const entry = entries[item.index];
-        if (!entry) return null;
-        return (
-          <li
-            aria-description={descriptions?.get(entry.id)}
-            aria-posinset={item.index + 1}
-            aria-setsize={entries.length}
-            data-index={item.index}
-            key={item.key}
-            ref={list.measureElement}
-            style={{ transform: `translateY(${item.start - scrollMargin}px)` }}
-          >
-            {children(entry)}
-          </li>
-        );
-      })}
+      {content}
     </ol>
   );
 }

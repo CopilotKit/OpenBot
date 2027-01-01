@@ -529,6 +529,23 @@ async function shoot(page: Page, name: string) {
 const WORLD: World = { scene: "inbox", usedUp: false, redesign: true };
 
 /** The For review tab, drawn with its rows. */
+async function refreshInbox(
+  page: Page,
+  additionalTasks: number,
+  answered: string[],
+) {
+  await page.evaluate(
+    (next) =>
+      (
+        window as unknown as {
+          refreshInbox: (next: Partial<World>) => Promise<void>;
+        }
+      ).refreshInbox(next),
+    { additionalTasks, answered },
+  );
+  await still(page);
+}
+
 const rowsDrawn = (page: Page) =>
   page.locator(`${REGION} article.inbox-row`).first().waitFor();
 
@@ -574,6 +591,66 @@ describe.skipIf(!asked)("the Inbox", () => {
       await expectSettled(() =>
         history.getByRole("heading", { level: 3 }).count(),
       ).toBeGreaterThan(0);
+    }, 120_000);
+
+    test(`focus on a closed review survives a live change from 40 to 41 rows in ${engine}`, async () => {
+      const { page } = await open(engine, "/inbox", {
+        view: "phone",
+        theme: "dark",
+        world: { ...WORLD, additionalTasks: 34, answered: [FINDING_ENTRY] },
+      });
+      const toggle = page.locator(
+        '[data-entry-key="task:targets"] .inbox-review-toggle',
+      );
+      await toggle.focus();
+      await refreshInbox(page, 35, [FINDING_ENTRY]);
+      await expectSettled(() =>
+        toggle.evaluate((el) => el.closest("li")?.getAttribute("aria-setsize")),
+      ).toBe("41");
+      await expectSettled(() =>
+        toggle.evaluate((el) => el === document.activeElement),
+      ).toBe(true);
+      await refreshInbox(page, 60, [FINDING_ENTRY]);
+      await expectSettled(() =>
+        toggle.evaluate((el) => el.closest("li")?.getAttribute("aria-setsize")),
+      ).toBe("66");
+      await expectSettled(() =>
+        toggle.evaluate((el) => el === document.activeElement),
+      ).toBe(true);
+    }, 120_000);
+
+    test(`an unfinished Inbox answer survives the first Now item and a live change from 40 to 41 rows and back in ${engine}`, async () => {
+      const { page } = await open(engine, "/inbox", {
+        view: "phone",
+        theme: "dark",
+        world: { ...WORLD, additionalTasks: 34, answered: [FINDING_ENTRY] },
+      });
+      const row = page.locator(`[data-entry-key="${QUESTION_ENTRY}"]`);
+      await row.locator(".inbox-review-toggle").click();
+      const reply = row.getByRole("textbox", { name: /^Reply to / });
+      await reply.fill("Ask Taylor.");
+      await page.keyboard.press("ArrowLeft");
+      const refresh = async (additionalTasks: number, answered: string[]) => {
+        await refreshInbox(page, additionalTasks, answered);
+        await expectSettled(() =>
+          reply.evaluate((el: HTMLTextAreaElement) => ({
+            focus: el === document.activeElement,
+            value: el.value,
+            cursor: el.selectionStart,
+          })),
+        ).toEqual({ focus: true, value: "Ask Taylor.", cursor: 10 });
+      };
+      await refresh(34, []);
+      await page.locator("#inbox-now-title").waitFor();
+      await refresh(35, []);
+      await expectSettled(() =>
+        row.evaluate((el) => el.closest("li")?.getAttribute("aria-setsize")),
+      ).toBe("41");
+      await refresh(34, []);
+      await refresh(34, [FINDING_ENTRY]);
+      await page.locator("#inbox-now-title").waitFor({ state: "detached" });
+      await page.keyboard.type(" today");
+      await expectSettled(() => reply.inputValue()).toBe("Ask Taylor today.");
     }, 120_000);
 
     for (const view of ["desktop", "phone"] as const) {
@@ -635,6 +712,10 @@ describe.skipIf(!asked)("the Inbox", () => {
             () => document.activeElement?.closest("article")?.dataset.entryKey,
           ),
         ).toBe("task:targets");
+        // WebKit scrolls the newly focused link into view on the following frame.
+        // Let the keyboard move finish before scrolling away from that row again.
+        await expectSettled(inView).toBe(true);
+        await still(page);
         await body.evaluate((el) => {
           el.scrollTop = el.scrollHeight / 2;
         });

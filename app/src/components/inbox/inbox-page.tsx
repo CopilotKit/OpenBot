@@ -138,7 +138,13 @@ export function InboxPage({
     if (!body) return;
     const reveal = () => {
       const row = rowElement(body, openedEntry);
-      if (!row || getComputedStyle(body).overflowY === "visible") return;
+      // A retained reply can be mounted before the virtualizer places its row.
+      if (
+        !row ||
+        row.closest('ol[aria-busy="true"]') ||
+        getComputedStyle(body).overflowY === "visible"
+      )
+        return;
       scrolled.current = openedEntry;
       resized?.disconnect();
       added?.disconnect();
@@ -151,7 +157,11 @@ export function InboxPage({
         ? null
         : new MutationObserver(reveal);
     resized?.observe(body);
-    added?.observe(body, { childList: true, subtree: true });
+    added?.observe(body, {
+      childList: true,
+      subtree: true,
+      attributeFilter: ["aria-busy"],
+    });
     reveal();
     return () => {
       resized?.disconnect();
@@ -448,20 +458,22 @@ export function InboxPage({
                 </InboxRows>
               </section>
             ) : null}
-            {today.length > 0 && now.length > 0 ? (
-              <section aria-labelledby="inbox-today-title">
-                <h2 className="inbox-subhead" id="inbox-today-title">
-                  Today
-                </h2>
+            {today.length > 0 ? (
+              <section
+                aria-labelledby={
+                  now.length > 0 ? "inbox-today-title" : undefined
+                }
+              >
+                {now.length > 0 ? (
+                  <h2 className="inbox-subhead" id="inbox-today-title">
+                    Today
+                  </h2>
+                ) : null}
                 <InboxRows entries={today} expanded={expanded}>
                   {(one) => drawRow(one, true)}
                 </InboxRows>
               </section>
-            ) : (
-              <InboxRows entries={today} expanded={expanded}>
-                {(one) => drawRow(one, true)}
-              </InboxRows>
-            )}
+            ) : null}
             {laterRows.length > 0 ? (
               <section
                 aria-labelledby="inbox-later-title"
