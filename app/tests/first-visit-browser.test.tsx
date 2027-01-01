@@ -2,6 +2,10 @@ import { afterAll, beforeAll, beforeEach, describe, expect } from "bun:test";
 import type { Browser, Page } from "playwright-core";
 import { expectSettled } from "../../tests/support/settled-read";
 import { atTestEnd } from "../../tests/support/wait-until";
+import {
+  ONBOARDING_ADVANCE_PATH,
+  ONBOARDING_COMPLETE_PATH,
+} from "./accounts-api";
 import { DEPLOYMENT_PATH } from "./admin-settings-api";
 import { launchBrowserEngines } from "./browser-engines";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
@@ -11,10 +15,6 @@ import {
   startConversationServer,
   styleConversation,
 } from "./conversation-browser-scene";
-import {
-  ONBOARDING_ADVANCE_PATH,
-  ONBOARDING_COMPLETE_PATH,
-} from "./accounts-api";
 import {
   GENERAL_ASSISTANT,
   ONBOARDING_EVENTS_PATH,

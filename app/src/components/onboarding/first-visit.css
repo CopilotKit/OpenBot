@@ -452,7 +452,7 @@
  * On a phone there is no OpenBot side: Sign out is at the footer's left, on the line of the step's
  * buttons, under the fine print when a step has some.
  */
-.fv-footer {
+.fv-card .fv-footer {
   @variant phone {
     display: grid;
     grid-template-columns: minmax(0, 1fr) auto;
