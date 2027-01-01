@@ -2516,9 +2516,55 @@ pub(crate) async fn scv1_export_session(
     app: &tauri::AppHandle,
     root: &Path,
 ) -> Result<Scv1Session, Problem> {
-    let address = scv1_ready(app, root).await?;
+    let address = scv1_engine(app, root).await?;
+    let app = app.clone();
+    let root = root.to_path_buf();
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut steps = crate::DesktopSteps {
+            app: app.clone(),
+            root: root.clone(),
+            address: address.clone(),
+            harness: None,
+            start: None,
+            rows: true,
+            start_failed_containers: None,
+        };
+        // At this app's release, so the export is one this app's importer reads.
+        scv1_at_release(&root, &upgrade::own(), &mut steps, || {
+            scv1_started(&app, &root, &address)
+        })
+    })
+    .await
+    .map_err(|error| Problem::from(error.to_string()))?
+}
 
-    // Its containers, from what its last Start left (`export_host_token`).
+/// What is laid out in `root` started for the export, and its server answering: its local Platform
+/// cluster ready, then its containers, from what its last Start left.
+fn scv1_started(
+    app: &tauri::AppHandle,
+    root: &Path,
+    address: &openbot_desktop_lib::engine::Address,
+) -> Result<Scv1Session, Problem> {
+    let stack_id = local_eval_state::read(root, None)
+        .map(|state| state.stack_id())
+        .ok_or_else(|| {
+            Problem::refusal("The earlier OpenBot has no local Platform to move from.")
+        })?;
+    const WITHIN: std::time::Duration = std::time::Duration::from_secs(10 * 60);
+    const EVERY: std::time::Duration = std::time::Duration::from_secs(2);
+    platform_ready_for_export(
+        root,
+        &mut platform_writers::K3d {
+            engine: address,
+            stack: stack_id.as_str(),
+        },
+        platform_writers::looks_within(WITHIN, EVERY),
+        &mut || std::thread::sleep(EVERY),
+        |action| crate::local_eval_answer(root, "scv1-move", action, &stack_id),
+        &mut |wait| std::thread::sleep(wait),
+        WITHIN,
+    )?;
+
     let host_token = export_host_token(root).map_err(|error| {
         Problem::with(
             "OpenBot couldn't prepare your earlier OpenBot for the move.",
@@ -2527,54 +2573,45 @@ pub(crate) async fn scv1_export_session(
     })?;
     let mut secrets = crate::start_environment_with(app, root, &host_token)?;
     let ports = scv1_session_ports(root, &mut secrets)?;
-    let up_root = root.to_path_buf();
-    let up_on = address.clone();
-    tauri::async_runtime::spawn_blocking(move || {
-        let mut secrets = secrets;
-        raise_scv1(&up_on, &up_root, &mut secrets, |engine, root, secrets| {
-            // Nothing on its clock while the export reads (`paused_settings`): only the file's
-            // name goes to Compose, and the file is gone once Compose is done, made, failed or
-            // panicked.
-            let mut secrets = secrets.clone();
-            up_paused(root, |paused| {
-                secrets.insert(
-                    SERVER_SETTINGS_FILE.to_owned(),
-                    paused.to_string_lossy().into_owned(),
-                );
-                stack::up(engine, root, false, &secrets)
-            })
-            .map_err(|error| {
-                Problem::with(
-                    "OpenBot couldn't get your earlier OpenBot ready to move.",
-                    error.to_string(),
-                )
-            })??;
-            Ok(())
-        })?;
-        stack::wait_until_healthy(
-            &stack::Ready {
-                api: ports.server,
-                app: ports.app,
-            },
-            std::time::Duration::from_secs(180),
-            || true,
-            || stack::server_refusal(&up_on, &up_root),
-        )
-        .map_err(|not_ready| gave_up(format!("{not_ready:?}")))?;
-        let install_token = stack::server_install_token(&up_on, &up_root).map_err(|detail| {
-            Problem::with("OpenBot couldn't reach its earlier server.", detail)
-        })?;
-        let listing =
-            stack::server_publishing_within(&up_on, &up_root, stack::SERVER_PUBLISHES_WITHIN)?;
-        let server = scv1_server_at(&listing, ports.server, install_token.as_deref())?;
-        Ok::<_, Problem>(Scv1Session {
-            server,
-            install_token,
-            engine: up_on,
+    raise_scv1(address, root, &mut secrets, |engine, root, secrets| {
+        // Nothing on its clock while the export reads (`paused_settings`): only the file's
+        // name goes to Compose, and the file is gone once Compose is done, made, failed or
+        // panicked.
+        let mut secrets = secrets.clone();
+        up_paused(root, |paused| {
+            secrets.insert(
+                SERVER_SETTINGS_FILE.to_owned(),
+                paused.to_string_lossy().into_owned(),
+            );
+            stack::up(engine, root, false, &secrets)
         })
+        .map_err(|error| {
+            Problem::with(
+                "OpenBot couldn't get your earlier OpenBot ready to move.",
+                error.to_string(),
+            )
+        })??;
+        Ok(())
+    })?;
+    stack::wait_until_healthy(
+        &stack::Ready {
+            api: ports.server,
+            app: ports.app,
+        },
+        std::time::Duration::from_secs(180),
+        || true,
+        || stack::server_refusal(address, root),
+    )
+    .map_err(|not_ready| gave_up(format!("{not_ready:?}")))?;
+    let install_token = stack::server_install_token(address, root)
+        .map_err(|detail| Problem::with("OpenBot couldn't reach its earlier server.", detail))?;
+    let listing = stack::server_publishing_within(address, root, stack::SERVER_PUBLISHES_WITHIN)?;
+    let server = scv1_server_at(&listing, ports.server, install_token.as_deref())?;
+    Ok(Scv1Session {
+        server,
+        install_token,
+        engine: address.clone(),
     })
-    .await
-    .map_err(|error| Problem::from(error.to_string()))?
 }
 
 /// scv1's containers raised by `up` from `secrets`, as its own Start raises them: its database first
@@ -2614,12 +2651,8 @@ async fn woken_or_set_up<T>(
     set_up().await
 }
 
-/**
-What every start of scv1 needs before its containers, for the export (`scv1_export_session`): its
-engine awake, scv1 at this app's release (backed up and put back on failure), and its local
-Platform cluster ready. Its engine's address.
-*/
-async fn scv1_ready(
+/// scv1's engine, awake and ready for the export (`scv1_export_session`). Its address.
+async fn scv1_engine(
     app: &tauri::AppHandle,
     root: &Path,
 ) -> Result<openbot_desktop_lib::engine::Address, Problem> {
@@ -2631,76 +2664,30 @@ async fn scv1_ready(
             problem.detail.unwrap_or(problem.said),
         )
     };
-    let address = woken_or_set_up(
+    woken_or_set_up(
         async || crate::wake_installation_engine(app, saved).await,
         async || crate::engine_ready(app, saved).await,
     )
     .await
     .map_err(engine_problem)?
     .pin()
-    .map_err(|detail| engine_problem(Problem::plain(detail)))?;
-
-    // At this app's release, so the export is one this app's importer reads.
-    let handle = app.clone();
-    let target = root.to_path_buf();
-    let on = address.clone();
-    tauri::async_runtime::spawn_blocking(move || {
-        let mut steps = crate::DesktopSteps {
-            app: handle,
-            root: target.clone(),
-            address: on,
-            harness: None,
-            start: None,
-            rows: true,
-            start_failed_containers: None,
-        };
-        scv1_at_release(&target, &upgrade::own(), &mut steps)
-    })
-    .await
-    .map_err(|error| Problem::from(error.to_string()))??;
-
-    // Its local Platform cluster, ready.
-    let stack_id = local_eval_state::read(root, None)
-        .map(|state| state.stack_id())
-        .ok_or_else(|| {
-            Problem::refusal("The earlier OpenBot has no local Platform to move from.")
-        })?;
-    let cluster_root = root.to_path_buf();
-    let on = address.clone();
-    tauri::async_runtime::spawn_blocking(move || {
-        const WITHIN: std::time::Duration = std::time::Duration::from_secs(10 * 60);
-        const EVERY: std::time::Duration = std::time::Duration::from_secs(2);
-        platform_ready_for_export(
-            &cluster_root,
-            &mut platform_writers::K3d {
-                engine: &on,
-                stack: stack_id.as_str(),
-            },
-            platform_writers::looks_within(WITHIN, EVERY),
-            &mut || std::thread::sleep(EVERY),
-            |action| crate::local_eval_answer(&cluster_root, "scv1-move", action, &stack_id),
-            &mut |wait| std::thread::sleep(wait),
-            WITHIN,
-        )
-    })
-    .await
-    .map_err(|error| Problem::from(error.to_string()))??;
-    Ok(address)
+    .map_err(|detail| engine_problem(Problem::plain(detail)))
 }
 
-/// scv1 in `root` at this app's release, `own`: an update cut part way put back first, then
-/// updated when it is due (`scv1_ready`).
-pub(crate) fn scv1_at_release(
+/// scv1 in `root` at this app's release, `own`, and running for the export as `raise` starts it: an
+/// update cut part way put back first, then updated when it is due. What `raise` gave.
+pub(crate) fn scv1_at_release<S>(
     root: &Path,
     own: &upgrade::Own,
     steps: &mut dyn upgrade::Steps,
-) -> Result<(), Problem> {
+    mut raise: impl FnMut() -> Result<S, Problem>,
+) -> Result<S, Problem> {
     upgrade::recover(root, steps)?;
     if upgrade::due(root, own).is_none() {
-        return Ok(());
+        return raise();
     }
     match upgrade::run(root, steps) {
-        upgrade::Ran::Moved => Ok(()),
+        upgrade::Ran::Moved => raise(),
         upgrade::Ran::Short(problem) | upgrade::Ran::Unhealthy { problem, .. } => Err(problem),
         upgrade::Ran::Kept { failed, .. }
         | upgrade::Ran::Back { failed, .. }
@@ -2710,7 +2697,7 @@ pub(crate) fn scv1_at_release(
 
 /**
 scv1's local Platform cluster in `root` started, then waited for until it is Ready with a valid
-licence (`back_end_started_again`), for the export (`scv1_ready`).
+licence (`back_end_started_again`), for the export (`scv1_started`).
 
 FOUND ON A MAC (Dec 28, 2026, K1 and K2): a try killed after it held the Platform's writers still
 (`platform_writers::RECORD`) leaves them held, and the move run again at the next launch waited for
@@ -2765,7 +2752,7 @@ The move gave up before anything moved: what the window says, in one sentence, a
 It is true when said: `move_from_session` takes down what the session raised, and scv1's `.env`
 was never written (`scv1_session_ports`).
 */
-/// What `gave_up` says. scv1 was updated to this release before the move (`scv1_ready`).
+/// What `gave_up` says. scv1 was updated to this release before the move (`scv1_at_release`).
 const GAVE_UP_SAID: &str = "Your earlier OpenBot didn't start, so OpenBot moved nothing; its data \
                             is still there, updated for this version of OpenBot.";
 
@@ -9315,10 +9302,10 @@ mod tests {
                 );
                 let left = platform_writers::writers_stopped(&scv1);
                 let journal = Journal::read(&folder);
-                // Awake from here on (`scv1_ready`).
+                // Awake from here on (`scv1_engine`).
                 computer.asleep(false);
                 if asked.is_ok() {
-                    // An earlier try's hold is put back before it is held again (`scv1_ready`).
+                    // An earlier try's hold is put back before it is held again (`scv1_started`).
                     let _ = std::fs::remove_file(scv1.join(platform_writers::RECORD));
                     let engine = computer.engine();
                     let held = openbot_desktop_lib::move_look::platform_held(

@@ -710,7 +710,7 @@ mod stop_ipc {
                 to: &own,
                 ran: Vec::new(),
             };
-            let updated = desktop_scv1_move::scv1_at_release(&root, &own, &mut steps);
+            let updated = desktop_scv1_move::scv1_at_release(&root, &own, &mut steps, || Ok(()));
             let ran = steps.ran;
             let into = handle.clone();
             let moved = tauri::async_runtime::block_on(desktop_scv1_move::move_from_session(
