@@ -39,6 +39,7 @@ import {
 } from "@/lib/notifications/reply-notice";
 import { currentOrganizationId } from "@/lib/organizations/current";
 import { apiSocketPath, socketUrl as buildSocketUrl } from "@/lib/socket-url";
+import { watchTaskEnds } from "@/lib/tasks/finished";
 import { type BotTask, taskKeys } from "@/lib/tasks/queries";
 import { forgetHeardBusy, noteBusyHeard, withOwnTurnHeld } from "./held-busy";
 import { watchConversationView } from "./on-screen";
@@ -975,6 +976,13 @@ export function useChannelEvents() {
   useEffect(() => {
     if (sentKey !== undefined) retimeReads(queryClient);
   }, [sentKey, queryClient]);
+
+  /*
+   * A task's end, however it was heard (its row's read, the socket's word that work moved, a hint),
+   * reads again everything the end brings: the result in the conversation that asked and what the
+   * task made (lib/tasks/finished.ts).
+   */
+  useEffect(() => watchTaskEnds(queryClient), [queryClient]);
 
   useEffect(() => {
     let socket: WebSocket | undefined;
