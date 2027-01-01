@@ -558,6 +558,127 @@ describe.skipIf(!asked)("the Bot rail", () => {
           await page.close();
         }
       }, 120_000);
+
+    /*
+     * An invitation's link, opened cold in a new tab. FOUND ON STAGING (261): signed in, the page
+     * still said "or sign in to see your invitations", as it only ever drew the signed-out answer.
+     * Signed in, it offers only what applies to the person signed in, and never a way to sign in.
+     */
+    const anySignIn = (page: Page) => page.getByText(/sign in/i).count();
+    /** The page's heading, or where the page is and what it says instead. */
+    const headed = async (page: Page, name: string) => {
+      try {
+        await page.getByRole("heading", { name }).waitFor({ timeout: 30_000 });
+      } catch (error) {
+        const said = await page.evaluate(() => ({
+          at: location.href,
+          text: document.body.innerText.slice(0, 600),
+          root: document.getElementById("root")?.innerHTML.slice(0, 600),
+          unanswered: (window as unknown as { unanswered?: unknown })
+            .unanswered,
+          asked: (window as unknown as { asked?: unknown }).asked,
+        }));
+        throw new Error(`no heading "${name}": ${JSON.stringify(said)}`, {
+          cause: error,
+        });
+      }
+    };
+
+    test(`an invitation's link, signed in with the invitation waiting: Accept or Decline, and Accept lands in it, in ${engine}`, async () => {
+      const page = await open(
+        engine,
+        "light",
+        1440,
+        "/accept-invite?ticket=T1&organization=org_north",
+      );
+      try {
+        await headed(page, "Join Northwind");
+        await restyle(page);
+        await shoot(page, "invite-signed-in");
+        await expectSettled(() =>
+          page
+            .getByRole("button", { name: "Decline invitation to Northwind" })
+            .isVisible(),
+        ).toBe(true);
+        await expectSettled(() => anySignIn(page)).toBe(0);
+        await page
+          .getByRole("button", { name: "Accept invitation to Northwind" })
+          .click();
+        await page.waitForURL(`${ORIGIN}/`);
+        await expectSettled(async () =>
+          (await sent(page)).map((one) => `${one.method} ${one.path}`),
+        ).toEqual([
+          "POST /api/v2/people/me/invitations/inv_north/accept",
+          "POST /api/auth/organization/set-active",
+        ]);
+      } finally {
+        await page.close();
+      }
+    }, 120_000);
+
+    test(`an invitation's link, signed in as another account: Switch account, no sign-in, in ${engine}`, async () => {
+      const page = await open(
+        engine,
+        "light",
+        1440,
+        "/accept-invite?ticket=T2&organization=org_elsewhere",
+      );
+      try {
+        await headed(page, "This invitation isn't for this account");
+        await expectSettled(() =>
+          page.getByRole("button", { name: "Switch account" }).isVisible(),
+        ).toBe(true);
+        await expectSettled(() =>
+          page.getByRole("link", { name: "Your invitations" }).isVisible(),
+        ).toBe(true);
+        await expectSettled(() =>
+          page.getByRole("button", { name: /^Accept/ }).count(),
+        ).toBe(0);
+        await expectSettled(() => anySignIn(page)).toBe(0);
+      } finally {
+        await page.close();
+      }
+    }, 120_000);
+
+    test(`an invitation's link missing its code, signed in: your invitations, no sign-in, in ${engine}`, async () => {
+      const page = await open(engine, "light", 1440, "/accept-invite");
+      try {
+        await headed(page, "Couldn't open the invitation");
+        await restyle(page);
+        await shoot(page, "invite-no-code-signed-in");
+        await expectSettled(() =>
+          page.getByRole("link", { name: "Your invitations" }).isVisible(),
+        ).toBe(true);
+        await expectSettled(() => anySignIn(page)).toBe(0);
+      } finally {
+        await page.close();
+      }
+    }, 120_000);
+
+    test(`an invitation's link, signed out: the way in, and nothing to answer, in ${engine}`, async () => {
+      const page = await open(
+        engine,
+        "light",
+        1440,
+        "/accept-invite?ticket=T3&organization=org_north&as=out",
+      );
+      try {
+        await headed(page, "Couldn't open the invitation");
+        await expectSettled(() =>
+          page.getByText("Sign in to see your invitations.").isVisible(),
+        ).toBe(true);
+        await expectSettled(() =>
+          page.getByRole("link", { name: /^Open / }).getAttribute("href"),
+        ).toBe("/");
+        await expectSettled(() =>
+          page
+            .getByRole("button", { name: /^(Accept|Decline|Switch)/ })
+            .count(),
+        ).toBe(0);
+      } finally {
+        await page.close();
+      }
+    }, 120_000);
   }
 
   test.skipIf(!shots)(
