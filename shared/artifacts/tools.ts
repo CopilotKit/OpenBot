@@ -177,7 +177,10 @@ export const artifactCreateParameters = z.object({
    * THE DRAWING IT IS MADE FROM, so the canvas showing that drawing opens this artifact rather than
    * offering to make another (the API's `ArtifactSource.surfaceId`). An argument every Bot is offered,
    * built-in or connected over AG-UI alike: the Bot drew the surface under an id of its own choosing,
-   * so only the Bot can name it.
+   * so only the Bot can name it. An interface the Bot wrote (`generateSandboxedUi`) and a component it
+   * showed (a gallery card or chart) have no surface id: each is named by the id of the call that drew
+   * it, which the conversation keeps and the Bot holds in its own history, so the row under that
+   * drawing finds it again after a reload (app drawn-answers.ts `drawingIdOf`).
    */
   drawing: z
     .string()
@@ -185,7 +188,7 @@ export const artifactCreateParameters = z.object({
     .max(200)
     .optional()
     .describe(
-      "Only when the person asks you to make one of your drawings an artifact: that drawing's surfaceId, the id you drew it under. OpenBot remembers which drawing it came from, so the person opens this artifact from the drawing. Leave it out otherwise.",
+      "Only when the person asks you to make one of your drawings an artifact: that drawing's surfaceId, the id you drew it under. For an interface you wrote (generateSandboxedUi) or a component you showed (a card or chart), which have no surfaceId, the id of the tool call that drew it. OpenBot remembers which drawing it came from, so the person opens this artifact from the drawing. Leave it out otherwise.",
     ),
 });
 

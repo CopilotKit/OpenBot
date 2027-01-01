@@ -80,6 +80,18 @@
 }
 
 /*
+ * With the switch off, the parts drawn in the new design's look either way keep the design's own
+ * value of the tokens they keep (redesign.ts, BOTH_DESIGNS), as they were drawn before those were
+ * tokens.
+ */
+:root:not([data-redesign]) [data-org-card] {
+  --day-column: #9B97FC;
+  --day-column-end: #686DD2;
+  --day-column-picked: #8D84FF;
+  --day-column-picked-end: #5158D3;
+}
+
+/*
  * The new design's surfaces, glass and shadows, under `data-redesign`, in every skin
  * (tokens/src/redesign-css.ts says why the selectors are written this way).
  */

@@ -4267,6 +4267,67 @@ paths:
           $ref: '#/components/responses/LiveChannelsUnavailable'
         default:
           $ref: '#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/conversations/{conversationId}/run-status:
+    parameters:
+      - $ref: '#/components/parameters/OrganizationId'
+      - $ref: '#/components/parameters/ConversationId'
+    get:
+      tags:
+        - Conversations
+      operationId: getConversationRunStatus
+      x-openbot-singleton: true
+      summary: See whether a Bot is working in a conversation
+      description: Say whether a Bot's run is going in the conversation now, and how its last run ended, as createConversationJoinToken says them, without making a join token. A conversation no Bot has run in yet answers runId null and lastRun null. In a shared conversation, botId names the Bot whose thread to look at; without it a shared conversation answers CONVERSATION_NOT_JOINABLE, as a group does. Only a person in the conversation may ask, about the thread they see there.
+      security:
+        - webSession: []
+        - appOAuth:
+            - conversations:read
+        - apiKey: []
+      parameters:
+        - name: botId
+          in: query
+          required: false
+          description: In a shared conversation, the Bot whose thread to look at.
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 200
+            pattern: \S
+      responses:
+        '200':
+          description: Whether a run is going, and the last run.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConversationRunStatus'
+              examples:
+                working:
+                  $ref: '#/components/examples/ConversationRunStatusExample'
+                notStarted:
+                  $ref: '#/components/examples/ConversationRunStatusNotStartedExample'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/ConversationNotFound'
+        '409':
+          $ref: '#/components/responses/ConversationThreadNotSingle'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        '502':
+          $ref: '#/components/responses/LiveChannelsUnavailable'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
   /api/v2/organizations/{organizationId}/conversations:
     parameters:
       - $ref: '#/components/parameters/OrganizationId'
@@ -15061,7 +15122,7 @@ paths:
         '403':
           $ref: '#/components/responses/Forbidden'
         '404':
-          $ref: '#/components/responses/OrganizationNotFound'
+          $ref: '#/components/responses/CheckInBotNotFound'
         '429':
           $ref: '#/components/responses/TooManyRequests'
         '500':
@@ -48610,6 +48671,22 @@ components:
           description: When the run ended, or null while outcome is null.
         failure:
           $ref: '#/components/schemas/ConversationRunFailure'
+    ConversationRunStatus:
+      type: object
+      description: Whether a Bot's run is going in the conversation's thread, and its last run.
+      required:
+        - runId
+      properties:
+        runId:
+          type:
+            - string
+            - 'null'
+          description: The run in progress in the thread, or null when the Bot is not working.
+        lastRun:
+          oneOf:
+            - $ref: '#/components/schemas/ConversationRun'
+            - type: 'null'
+          description: 'The Bot''s most recent run in the thread, and how it ended: the run in progress, while one is (its outcome null), and otherwise the last one. Null when this server keeps no record of a run in the thread. Absent when that record can''t be read.'
     ConversationDriverFilter:
       type: string
       enum:
@@ -79158,6 +79235,27 @@ components:
                 retryable: false
                 requestId: req_example
                 traceId: trace_example
+    ConversationThreadNotSingle:
+      description: 'The conversation has no single thread of the caller''s to look at: it is a group conversation, or a shared one asked without botId.'
+      headers:
+        X-Request-Id:
+          $ref: '#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          examples:
+            group:
+              value:
+                type: https://open.bot/errors/conversation-not-joinable
+                title: This conversation can't be joined.
+                status: 409
+                detail: A group conversation has no single thread to join.
+                code: CONVERSATION_NOT_JOINABLE
+                category: conflict
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
     NoBotToAnswer:
       description: 'No Bot can answer the message: the caller has none, none offers every skill asked for, or more than one has the name the message used. Or the Idempotency-Key was already used for a different request.'
       headers:
@@ -90354,6 +90452,19 @@ components:
         security: false
         releaseNotesUrl: https://open.bot/changelog
         checkedAt: '2026-12-11T09:00:00Z'
+    ConversationRunStatusExample:
+      summary: A conversation whose Bot is working
+      value:
+        runId: 0b1c6f0e-7f0e-4c1e-9d55-2f4a8c1b6e21
+        lastRun:
+          id: 0b1c6f0e-7f0e-4c1e-9d55-2f4a8c1b6e21
+          outcome: null
+          endedAt: null
+    ConversationRunStatusNotStartedExample:
+      summary: A conversation no Bot has run in yet
+      value:
+        runId: null
+        lastRun: null
     ConversationPageExample:
       summary: One page of conversations, and the last.
       value:

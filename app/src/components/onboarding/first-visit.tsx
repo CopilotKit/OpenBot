@@ -17,9 +17,11 @@ import {
   IconPlug,
   IconShieldCheck,
   IconUserCircle,
+  IconX,
 } from "@/components/icons";
 import { agentListQueryOptions } from "@/lib/agents/queries";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
+import { useListedBots } from "@/lib/chief-of-staff/coordinator";
 import {
   deploymentCapabilitiesQueryOptions,
   redesignQueryOptions,
@@ -28,8 +30,10 @@ import { markRedesign } from "@/lib/deployment/redesign-root";
 import { finishAttributes } from "@/lib/finish";
 import { appConfig } from "@/lib/generated/application-config";
 import type { ActivityRow } from "@/lib/onboarding/activity";
-import type { StepId } from "@/lib/onboarding/steps";
+import { useOnboardingFacts } from "@/lib/onboarding/facts";
+import { type StepId, termsProgress } from "@/lib/onboarding/steps";
 import { useCurrentOrganizationName } from "@/lib/organizations/queries";
+import { SignOutButton } from "./page-sign-out";
 import { type SetupIdentity, useSetup } from "./setup-context";
 
 const PRODUCT = appConfig.brand.productName;
@@ -69,16 +73,28 @@ export function useInFirstVisit(): boolean {
  * card is the whole screen and the left side gives way to the orb above the first step's heading.
  *
  * Only the look: every step is the real one, behind the same gates (`routes/_authed/onboarding.tsx`
- * and the terms page), and no signed-in sidebar is drawn behind it. Sign out keeps its place as the
- * page's own (`PageSignOut`), drawn where the card's close would be.
+ * and the terms page), and no signed-in sidebar is drawn behind it.
+ *
+ * The design's close, "Close setup", is the X at the header's right wherever onboarding offers one
+ * (`Setup.close`: it finishes setup and goes on); the terms have none, since they must be agreed to.
+ * Sign out is at the card's foot, on the line of the step's buttons: under the OpenBot side, where
+ * the person's own facts are and where the app keeps the account menu that has it, or at the left
+ * of the footer on a phone. The design draws no Sign out in setup, as Claude's and ChatGPT's keep
+ * theirs in the account menu at the foot of the sidebar.
  */
 export function FirstVisitFrame({
   children,
   identity,
+  termsFirst = false,
 }: {
   children: ReactNode;
   /** What the step is typing in now, over what is saved (About you's name and organization). */
   identity?: SetupIdentity;
+  /**
+   * The terms page, before a new person's setup (OpenBot Cloud): the first of setup's dashes, of
+   * the steps onboarding will have after it (`TermsSteps`).
+   */
+  termsFirst?: boolean;
 }) {
   const setup = useSetup();
   const [back, setBack] = useState<HTMLElement | null>(null);
@@ -90,6 +106,7 @@ export function FirstVisitFrame({
   const progress = setup?.progress;
   return (
     <FirstVisitSlots.Provider value={{ back, fine, actions }}>
+      <Behind bots={bots} />
       <div aria-hidden className="fv-backdrop" data-first-visit-backdrop="" />
       <section
         aria-labelledby="first-visit-heading"
@@ -112,37 +129,41 @@ export function FirstVisitFrame({
           <header className="fv-header">
             <span className="fv-back" ref={setBack} />
             {progress ? (
-              <div
-                aria-label="Setup progress"
-                aria-valuemax={progress.total}
-                aria-valuemin={1}
-                aria-valuenow={progress.position}
-                className="fv-steps"
-                role="progressbar"
-              >
-                {Array.from({ length: progress.total }, (_, i) => i + 1).map(
-                  (position) => (
-                    <i
-                      data-reached={
-                        position <= progress.position ? "" : undefined
-                      }
-                      key={position}
-                    />
-                  ),
-                )}
-              </div>
+              <Steps progress={progress} />
+            ) : termsFirst ? (
+              <TermsSteps />
             ) : (
               <span className="fv-steps" />
             )}
-            {/* Where the card's close is drawn: the page's Sign out lies over it (`PageSignOut`). */}
-            <span aria-hidden className="fv-close-place" />
+            {setup?.close ? (
+              <button
+                aria-label="Close setup"
+                className="fv-header-button"
+                data-first-visit-close=""
+                disabled={setup.closing}
+                onClick={setup.close}
+                type="button"
+              >
+                <IconX aria-hidden className="fv-icon" />
+              </button>
+            ) : (
+              // The close's place, kept where there is none (the terms), so the header never moves.
+              <span aria-hidden className="fv-close-place" />
+            )}
           </header>
           <div className="fv-body" data-first-visit-body="">
             {children}
+            {setup?.closeError ? (
+              <p className="fv-error" role="alert">
+                {setup.closeError}
+              </p>
+            ) : null}
           </div>
           <footer className="fv-footer">
             <span className="fv-fine-place" ref={setFine} />
             <span className="fv-actions" ref={setActions} />
+            {/* After the step's buttons, so the keyboard reaches them first. */}
+            <SignOutButton className="fv-sign-out" />
           </footer>
         </div>
       </section>
@@ -150,10 +171,87 @@ export function FirstVisitFrame({
   );
 }
 
+/**
+ * SETUP'S DASHES, AS THE DESIGN DRAWS THEM (its `obSteps`): one 3px dash per step, 5 apart across
+ * 114, in the rule's colour, each reached step (the one on screen and those before it) in ink.
+ * Read as one progress bar, at the step on screen of how many.
+ */
+function Steps({
+  progress,
+}: {
+  progress: { position: number; total: number };
+}) {
+  return (
+    <div
+      aria-label="Setup progress"
+      aria-valuemax={progress.total}
+      aria-valuemin={1}
+      aria-valuenow={progress.position}
+      aria-valuetext={`Step ${progress.position} of ${progress.total}`}
+      className="fv-steps"
+      data-first-visit-steps=""
+      role="progressbar"
+    >
+      {Array.from({ length: progress.total }, (_, i) => i + 1).map(
+        (position) => (
+          <i
+            data-current={position === progress.position ? "" : undefined}
+            data-reached={position <= progress.position ? "" : undefined}
+            key={position}
+          />
+        ),
+      )}
+    </div>
+  );
+}
+
+/**
+ * The terms page's dashes: the first, of the steps this person's onboarding will have after it
+ * (`termsProgress`), so the count never changes when setup goes on. Decided from every answer, as
+ * onboarding decides them (`useOnboardingFacts`); until then the dashes' place is kept, empty.
+ */
+function TermsSteps() {
+  const { facts } = useOnboardingFacts();
+  if (!facts) return <span className="fv-steps" />;
+  return <Steps progress={termsProgress(facts)} />;
+}
+
+/**
+ * WHAT THE CARD SITS OVER: a still picture of the app's frame, as the design shows the card over the
+ * app blurred under its tint (`#firstVisit::backdrop`). Never the app itself: a gate draws no
+ * signed-in rails, no links and nothing of the person's work (HANDOFF, "Sign-in, first run & deep
+ * links"). Only the frame's shape in its own colours, the rail, the list and the page, with the
+ * person's Bots as the orbs on the rail: the same Bots the card already shows, with no names. The
+ * tint's blur over it leaves colour and shape, never words. No Bots, no orbs.
+ */
+function Behind({ bots }: { bots: ReturnType<typeof useBots> }) {
+  return (
+    <div aria-hidden className="fv-behind" data-first-visit-behind="" inert>
+      <div className="fv-behind-rail">
+        {bots.slice(0, 8).map((bot) => (
+          <BotOrb
+            finish={bot.finish}
+            key={bot.id}
+            name=""
+            seed={bot.avatarSeed}
+            size={28}
+          />
+        ))}
+      </div>
+      <div className="fv-behind-list" />
+      <div className="fv-behind-page" />
+    </div>
+  );
+}
+
 /** The person's Bots in their own order, as the server lists them; none while it hasn't. */
+/**
+ * The Bots the card shows: those the new design lists (`useListedBots`), never the coordinator, and
+ * none until it is known which Bot that is.
+ */
 function useBots() {
   const listed = useQuery(agentListQueryOptions());
-  return listed.data ?? [];
+  return useListedBots(listed.data) ?? [];
 }
 
 /**

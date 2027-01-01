@@ -5,7 +5,7 @@ import {
   readToolName,
 } from "@openbot/shared/tool-name";
 import { lowerFirst } from "@openbot/shared/tool-name-words";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { statusFill } from "@/components/ui/status-tint";
 import {
@@ -18,6 +18,7 @@ import {
   interruptedCall,
 } from "@/lib/copilot/bot-raised-interrupts";
 import { type Failure, failureOf, failureSaid } from "@/lib/load-failure";
+import { offerCard } from "@/lib/requests/live-cards";
 
 type InterruptedAgent = {
   pendingInterrupts: HeldInterrupt[];
@@ -94,8 +95,10 @@ export function BotApprovalNotice({
     return () => watching.unsubscribe();
   }, [agent]);
 
-  const pending = ready ? botRaisedInterrupts(agent.pendingInterrupts) : [];
-  if (pending.length === 0 || agent.isRunning) return null;
+  const pending =
+    ready && !agent.isRunning
+      ? botRaisedInterrupts(agent.pendingInterrupts)
+      : [];
   const approvals = pending.filter(asksForApproval);
   const renderedAt = new Date();
   const open = approvals.filter((asked) => !expired(asked, renderedAt));
@@ -104,6 +107,35 @@ export function BotApprovalNotice({
     open.length === 0
       ? pending
       : pending.filter((interrupt) => !expired(interrupt, renderedAt));
+
+  /*
+   * THE DOCK ANSWERS IT TOO, the card's own way (`lib/requests/live-cards.ts`): the server lists the
+   * Bot's interrupt as a request, and the dock shows Allow and Don't allow for it, sent as this card
+   * sends them, in the next run's `resume`. Offered under the call it is about, or its own id when it
+   * names none, as the request names it.
+   */
+  const answerRef = useRef<(approved: boolean) => Promise<void>>(
+    async () => undefined,
+  );
+  const offered = open.map((asked) => asked.toolCallId ?? asked.id).join(" ");
+  useEffect(() => {
+    if (!offered) return;
+    const card = {
+      options: [
+        { value: "allow", label: "Allow" },
+        { value: "deny", label: "Don't allow" },
+      ],
+      takesWords: false,
+      submit: (given: { value: string } | { words: string }) => {
+        if ("value" in given)
+          void answerRef.current(given.value === "allow").catch(() => {});
+      },
+    };
+    const withdraw = offered.split(" ").map((key) => offerCard(key, card));
+    return () => {
+      for (const one of withdraw) one();
+    };
+  }, [offered]);
 
   const answer = async (approved: boolean) => {
     if (busy) return;
@@ -123,6 +155,9 @@ export function BotApprovalNotice({
       setBusy(false);
     }
   };
+  answerRef.current = answer;
+
+  if (pending.length === 0) return null;
 
   return (
     <div

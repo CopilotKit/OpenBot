@@ -720,3 +720,67 @@
   border-radius: var(--radius);
   background: var(--page-pale);
 }
+
+/*
+ * A TAB STRIP (ui/tabs.tsx) too wide for its place, a phone's above all: it never widens the page.
+ * It is no wider than its place, and when its tabs don't fit (`data-overflows`, lib/tab-strip.ts)
+ * it scrolls sideways with no bar, from its first tab, the picked tab kept in view, and fades out at
+ * each edge with more tabs behind it, as the design fades an edge that has more (its `--edge-mask`,
+ * prototype line 82, turned sideways). A strip that fits is drawn as before.
+ */
+:root[data-redesign] [data-slot="tabs"] {
+  min-width: 0;
+  max-width: 100%;
+}
+
+:root[data-redesign] [data-slot="tabs-list"] {
+  --fade-start: 0px;
+  --fade-end: 0px;
+  max-width: 100%;
+}
+
+:root[data-redesign] [data-slot="tabs-list"][data-overflows] {
+  overflow-x: auto;
+  overflow-y: hidden;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
+  justify-content: flex-start;
+}
+
+:root[data-redesign]
+  [data-slot="tabs-list"][data-overflows]::-webkit-scrollbar {
+  display: none;
+}
+
+:root[data-redesign] [data-slot="tabs-list"][data-overflows] > * {
+  flex-shrink: 0;
+}
+
+/* A line strip that scrolls keeps its underline inside the strip, where the scroll doesn't clip it. */
+:root[data-redesign]
+  [data-slot="tabs-list"][data-overflows][data-variant="line"]
+  [data-slot="tabs-trigger"]::after {
+  bottom: -3px;
+}
+
+:root[data-redesign] [data-slot="tabs-list"][data-more-start] {
+  --fade-start: 28px;
+}
+
+:root[data-redesign] [data-slot="tabs-list"][data-more-end] {
+  --fade-end: 28px;
+}
+
+:root[data-redesign]
+  [data-slot="tabs-list"]:is([data-more-start], [data-more-end]) {
+  /* A mask reads only alpha: black is "fully shown", not a colour drawn. */
+  --tab-fade: linear-gradient(
+    to right,
+    transparent,
+    black var(--fade-start),
+    black calc(100% - var(--fade-end)),
+    transparent
+  );
+  -webkit-mask-image: var(--tab-fade);
+  mask-image: var(--tab-fade);
+}

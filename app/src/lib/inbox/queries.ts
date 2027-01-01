@@ -88,11 +88,13 @@ export const openRequestsQueryOptions = (enabled: boolean) =>
 
 /**
  * The Tasks-list entry a request stands for, as one key on both sides: an approval or a question by
- * its own id, a run paused at its limit by the paused run's id. A card or an interrupt is answered in
- * its conversation and has no key here.
+ * its own id, a run paused at its limit by the paused run's id, a card by its wait. A connected Bot's
+ * own interrupt is listed as a card too, by its wait (the server's tasks/task-list.ts), so it is
+ * keyed as one.
  */
 export function requestKey(request: Pick<BotRequest, "source">): string | null {
   const { kind, id } = request.source;
+  if (kind === "interrupt") return `card:${id}`;
   return kind === "approval" ||
     kind === "question" ||
     kind === "paused_run" ||
