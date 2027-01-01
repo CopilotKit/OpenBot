@@ -293,10 +293,9 @@ export function InboxPage({
       data-undo={undo.shown ? "" : undefined}
       ref={page}
     >
+      {/* The design's `.inboxBar`: Back at its start, Search OpenBot at its end (`panelSearch`). */}
       <div className="inbox-bar">
         <InboxOrigin />
-        {/* Search at the bar's end, as the design's Inbox has it (`HeadSearchButton`). */}
-        <span className="inbox-heading-space" />
         <HeadSearchButton />
       </div>
       <header className="inbox-heading">

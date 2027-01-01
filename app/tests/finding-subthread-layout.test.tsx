@@ -96,7 +96,7 @@ async function open(
   engine: string,
   theme: (typeof THEMES)[number],
   window: { width: number; height: number },
-  scene: "answered" | "failed" | "refused" = "answered",
+  scene: "answered" | "failed" | "refused" | "helper" = "answered",
 ): Promise<Page> {
   const browser = browsers.get(engine);
   if (!browser) throw new Error(`no ${engine}`);
@@ -124,6 +124,13 @@ async function open(
     });
   });
   await page.goto(`${ORIGIN}/${scene === "answered" ? "" : `?scene=${scene}`}`);
+  if (scene === "helper") {
+    await page.getByText("Doors open at 7:30 pm").waitFor();
+    await style(page);
+    await page.evaluate(() => document.fonts.ready);
+    await still(page);
+    return page;
+  }
   await page.getByRole("group", { name: "Sent by Ledger" }).waitFor();
   await page
     .getByRole("link", { name: "Found by a proactive check" })
@@ -221,6 +228,60 @@ describe.skipIf(!asked)("a worked finding's subthread", () => {
             expect(drawn.byFont).toBe("12px");
             expect(drawn.answerAfter).toBe(true);
             expect(drawn.inside).toBe(true);
+          } finally {
+            await page.close();
+          }
+        }, 90_000);
+});
+
+/*
+ * FOUND ON STAGING (1.5, candidate 290, 2 Jan 2027): a helper's thread opened with "sent by General
+ * Assistant to OpenBot" under "General Assistant is driving". "OpenBot" was the agent General Assistant
+ * runs the work on, named as if another Bot had been sent it. The request is sent by the Bot that
+ * handed the work out and does it, in its finish, leading back to the conversation that asked, and
+ * names nobody else (lib/tasks/opened-by.ts).
+ */
+describe.skipIf(!asked)("a helper's thread", () => {
+  for (const engine of engines)
+    for (const theme of THEMES)
+      for (const window of WINDOWS)
+        test(`opens with the request sent by the Bot that handed it out and does it, never its agent, in ${engine}, ${theme}, ${window.width}px`, async () => {
+          const page = await open(engine, theme, window, "helper");
+          try {
+            await shoot(
+              page,
+              `helper-thread-${engine}-${theme}-${window.width}`,
+            );
+            const group = page.getByRole("group", {
+              name: "Sent by General Assistant",
+            });
+            await group.waitFor();
+            const drawn = await page.evaluate(() => {
+              const box = (element: Element | null) =>
+                element?.getBoundingClientRect() ?? new DOMRect();
+              const all = document.querySelectorAll(
+                '[data-slot="sent-by-bot"]',
+              );
+              const sent = all[0] ?? null;
+              const by = sent?.querySelector('[data-slot="sent-by"]') ?? null;
+              const back = by?.querySelector("a") ?? null;
+              return {
+                requests: all.length,
+                line: by?.textContent?.trim(),
+                href: back?.getAttribute("href"),
+                finish: sent?.getAttribute("data-finish"),
+                agentNamed: document.querySelector('[data-slot="task-agent"]'),
+                inside: box(by).left >= 0 && box(by).right <= innerWidth,
+                oneLine: box(by).height <= 20,
+              };
+            });
+            expect(drawn.requests).toBe(1);
+            expect(drawn.line).toBe("sent by General Assistant");
+            expect(drawn.href).toBe("/channel/main_general");
+            expect(drawn.finish).toBe("sky");
+            expect(drawn.agentNamed).toBeNull();
+            expect(drawn.inside).toBe(true);
+            expect(drawn.oneLine).toBe(true);
           } finally {
             await page.close();
           }

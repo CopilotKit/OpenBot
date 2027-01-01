@@ -817,6 +817,64 @@ describe.skipIf(!asked)("the Inbox", () => {
         expect(sameColour(destructive, alert)).toBe(false);
       }, 120_000);
 
+    /*
+     * The design's phone Inbox bar ends with Search OpenBot (`.inboxBar`'s `panelSearch`), the same
+     * search as ⌘K or Ctrl+K: pressed, it opens, and a row's title finds the conversation it is
+     * answered in. The phone's Inbox had no search at all. And Home's message box keeps its name,
+     * "Message", whatever its empty box shows.
+     */
+    for (const theme of ["light", "dark"] as const)
+      test(`on a phone, the Inbox's bar ends with Search OpenBot, which finds a row, and Home's box is still named Message, ${theme}, in ${engine}`, async () => {
+        const { page } = await open(engine, "/inbox", {
+          view: "phone",
+          theme,
+          world: { ...WORLD, conversations: true },
+        });
+        await rowsDrawn(page);
+        const search = page
+          .locator(`${REGION} .inbox-bar`)
+          .getByRole("button", { name: "Search OpenBot" });
+        await search.waitFor();
+        await restyle(page);
+        await shoot(page, `inbox-search-phone-${theme}${suffix}`);
+        // At the bar's end, whole inside the window, a 44px target on the title's line.
+        const at = await drawnBox(search);
+        const heading = await drawnBox(
+          page.locator(`${REGION} h1#inbox-title`),
+        );
+        expect(at.x + at.width).toBeLessThanOrEqual(WINDOWS.phone.width);
+        expect(at.x).toBeGreaterThan(heading.x + heading.width);
+        expect(Math.round(at.width)).toBe(44);
+        expect(Math.round(at.height)).toBe(44);
+        expect(
+          Math.abs(at.y + at.height / 2 - (heading.y + heading.height / 2)),
+        ).toBeLessThanOrEqual(2);
+
+        // Pressed, the search opens, and a row's title finds its conversation.
+        await search.click();
+        const lookup = page.locator("[data-search-menu] [role=combobox]");
+        await lookup.waitFor();
+        await lookup.fill("pricing launch");
+        await expectSettled(() =>
+          page.locator("[data-search-menu] [role=option]").allTextContents(),
+        ).toContainEqual(
+          expect.stringContaining("Signups after the pricing launch"),
+        );
+        await restyle(page);
+        await shoot(page, `inbox-search-found-phone-${theme}${suffix}`);
+
+        // Home's box, named for what it is, whatever its empty box shows.
+        const home = await open(engine, "/", {
+          view: "phone",
+          theme,
+          world: WORLD,
+          ready: "[data-phone-tabs-dock]",
+        });
+        await home.page.getByRole("textbox", { name: "Message" }).waitFor();
+        await restyle(home.page);
+        await shoot(home.page, `home-box-phone-${theme}${suffix}`);
+      }, 120_000);
+
     test(`on a phone, each tab's first screen ends where the tab bar begins, and a page opened from one has the whole screen, in ${engine}`, async () => {
       const { width, height } = WINDOWS.phone;
       // The design's tab bar (`.phoneRoutes`, prototype 3915): the screen's width, 76px at its foot.

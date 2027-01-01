@@ -66,11 +66,7 @@ import {
   IconTool,
   IconWorld,
 } from "@/components/icons";
-import {
-  appVendorLogo,
-  appVendorMark,
-  PluginLogo,
-} from "@/components/plugins/plugin-logo";
+import { PluginLogo } from "@/components/plugins/plugin-logo";
 import { hasSettingsToolCard } from "@/components/settings-tools/carded-names";
 import { Button } from "@/components/ui/button";
 import {
@@ -1547,18 +1543,16 @@ export function StepIcon({
   const Icon = KIND_ICONS[kind];
   if (appId) {
     const app = apps?.find((entry) => entry.id === appId);
-    const logo = app?.logo || appVendorLogo(appId);
-    const Brand = appVendorMark(appId);
     return (
       <span
         aria-hidden
-        className={`flex ${size} shrink-0 items-center justify-center [&_img]:size-full`}
+        className={`flex ${size} shrink-0 items-center justify-center [&_img]:size-full [&_svg]:size-full`}
       >
-        {logo || !Brand ? (
-          <PluginLogo logo={logo} name={app?.title ?? connectorName(appId)} />
-        ) : (
-          <Brand className="size-full" />
-        )}
+        <PluginLogo
+          appId={appId}
+          logo={app?.logo}
+          name={app?.title ?? connectorName(appId)}
+        />
       </span>
     );
   }

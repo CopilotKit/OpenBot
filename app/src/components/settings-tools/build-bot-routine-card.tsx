@@ -193,7 +193,7 @@ function EventCatalogue({
           {index > 0 ? <Separator /> : null}
           <Item data-app-id={app.appId} data-row="routine-event-app" size="sm">
             <ItemMedia className="size-8 rounded-md border border-border bg-background">
-              <PluginLogo logo={app.logo} name={app.title} />
+              <PluginLogo appId={app.appId} logo={app.logo} name={app.title} />
             </ItemMedia>
             <ItemContent className="min-w-0">
               <ItemTitle className="w-auto">{app.title}</ItemTitle>

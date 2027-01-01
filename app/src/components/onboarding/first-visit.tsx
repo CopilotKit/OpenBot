@@ -32,7 +32,7 @@ import { appConfig } from "@/lib/generated/application-config";
 import type { ActivityRow } from "@/lib/onboarding/activity";
 import { useOnboardingFacts } from "@/lib/onboarding/facts";
 import { type StepId, termsProgress } from "@/lib/onboarding/steps";
-import { useCurrentOrganizationName } from "@/lib/organizations/queries";
+import { useCurrentOrganizationInWords } from "@/lib/organizations/queries";
 import { SignOutButton } from "./page-sign-out";
 import { type SetupIdentity, useSetup } from "./setup-context";
 
@@ -471,7 +471,7 @@ export function FirstVisitWelcome({
   const bots = useBots();
   const me = useQuery(currentUserQueryOptions());
   const capabilities = useQuery(deploymentCapabilitiesQueryOptions());
-  const organization = useCurrentOrganizationName();
+  const organization = useCurrentOrganizationInWords();
   // Joining is for somebody who came into an organization; whoever runs it is already there.
   const joining =
     capabilities.data?.edition === "team" &&

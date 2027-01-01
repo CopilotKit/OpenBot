@@ -428,8 +428,7 @@ function Frame({
         >
           <IconArrowLeft aria-hidden="true" />
         </Link>
-        {/* Search at the bar's end, as the design's finding page has it (`HeadSearchButton`). */}
-        <span className="inbox-heading-space" />
+        {/* Search at the bar's end, as the design's finding page has it (inbox.css). */}
         <HeadSearchButton />
       </div>
       <header className="inbox-heading">

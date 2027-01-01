@@ -261,6 +261,10 @@ it says what it found, **One new finding from** the Bot that found it, or **No n
 the arrows' label keeps it until the next check. **Raise anyway** on something your checks held back
 says **Added to Inbox** and opens Inbox, where it is in **For review**.
 
+**Search.** The search button at the top right of Inbox, on a computer and on a phone, opens
+**Search**, the same as ⌘K or Ctrl+K (see **Search everything, and filter your conversations** in
+[Using OpenBot](using-openbot.md)). Type a row's title to find the conversation it's answered in.
+
 **Only you mark a task done.** A Bot can say a task looks finished; it stays on your list, marked,
 until you mark it done or say it isn't finished.
 
