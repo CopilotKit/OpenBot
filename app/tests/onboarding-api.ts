@@ -73,6 +73,8 @@ export type OnboardingState = {
     completedAt: string | null;
   };
   organizationName: string;
+  /** Whether the organization is the person's own (`personal`), as OpenBot Cloud gives everybody. */
+  organizationPersonal?: boolean;
   /** Null: this OpenBot has no terms. */
   terms: { version: string; accepted: string | null } | null;
   deployment: {
@@ -489,7 +491,7 @@ export function serveOnboarding(
         return NativeResponse.json(aiConnectionBody(state.organizationAi));
       }
       const organization = () => ({
-        personal: false,
+        personal: state.organizationPersonal ?? false,
         id: "default",
         slug: "default",
         name: state.organizationName,

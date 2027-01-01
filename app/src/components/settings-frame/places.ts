@@ -91,7 +91,12 @@ export const SETTINGS_SECTIONS: readonly SettingsSection[] = [
   {
     id: "admin",
     title: "Admin settings",
-    to: ["/admin"],
+    /*
+     * Bot admin is opened from its Bots row, so its pages are Admin settings' in the navigation. It
+     * isn't a parent for Bot admin's Back: somebody who looks after Bots without being an admin opens
+     * it too, and a Bot's page closes with its X.
+     */
+    to: ["/admin", "/bot-admin"],
     organization: true,
     admin: true,
   },
@@ -142,11 +147,6 @@ export function sectionOf(
 const PARENTS: readonly { under: string; back: Back }[] = [
   {
     under: "/admin/",
-    back: { label: "Admin settings", linkProps: { to: "/admin" } },
-  },
-  // Bot admin, opened from Admin settings' Bots row: the navigation marks Admin settings.
-  {
-    under: "/bot-admin",
     back: { label: "Admin settings", linkProps: { to: "/admin" } },
   },
   {
@@ -209,18 +209,28 @@ const PARENTS: readonly { under: string; back: Back }[] = [
     label: "Usage",
     linkProps: { to: "/settings/usage" },
   }),
-  // The organization's pages: Invite a member, a member's page, and Teams.
-  ...each(["/settings/organization/", "/settings/teams"], {
+  // The organization's pages: Invite a member, a member's page, Teams, and Your invitations.
+  ...each(["/settings/organization/", "/settings/teams", "/invitations"], {
     label: "Organization",
     linkProps: { to: "/settings/organization" },
   }),
-  // Every Bot's pages.
+  // A connector's pages, and adding one, opened from Connectors.
+  ...each(["/connections/"], {
+    label: "Connectors",
+    linkProps: { to: "/connections" },
+  }),
+  // Memory's and Skills' own pages (Import facts, a skill, New skill), before the two themselves.
+  ...each(["/memory/"], { label: "Memory", linkProps: { to: "/memory" } }),
+  ...each(["/skills/"], { label: "Skills", linkProps: { to: "/skills" } }),
+  // Every Bot's pages. Memory and Skills live outside /settings but are Every Bot's in Settings.
   ...each(
     [
       "/settings/providers",
       "/settings/computer",
       "/settings/approvals",
       "/settings/activity",
+      "/memory",
+      "/skills",
     ],
     { label: "Every Bot", linkProps: { to: "/settings/every-bot" } },
   ),
@@ -241,9 +251,28 @@ export function settingsParent(pathname: string): Back | undefined {
   )?.back;
 }
 
-/** Settings and Admin: the pages the new design draws in Settings' frame. */
+/**
+ * Every place Settings claims: each section's addresses and each page this file gives a parent.
+ * One list, so a page outside /settings that Settings lists (the connector pages at /connections,
+ * Bot admin under Admin settings) is in Settings by the same entry that puts it in the navigation
+ * or gives it its Back, and is never added to a second list by hand.
+ */
+const SETTINGS_PLACES: readonly string[] = [
+  ...SETTINGS_SECTIONS.flatMap((section) => section.to),
+  ...PARENTS.map(({ under }) => under),
+];
+
+/**
+ * The pages the new design draws in Settings' frame: every place Settings claims, and the pages
+ * under it. However such a page is opened (Settings' row, a Bot's page, a card in a conversation,
+ * the screen guide, a link typed in), it opens in Settings with its navigation and a Back, the
+ * phone's Account tab lit.
+ */
 export function inSettings(pathname: string): boolean {
-  return /^\/(?:settings|admin)(?:\/|$)/.test(pathname);
+  return SETTINGS_PLACES.some((place) => {
+    const base = place.endsWith("/") ? place.slice(0, -1) : place;
+    return pathname === base || pathname.startsWith(`${base}/`);
+  });
 }
 
 /**

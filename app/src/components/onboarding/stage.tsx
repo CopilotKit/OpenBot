@@ -33,6 +33,7 @@ export function Stage({
   bookingPanel,
   previewBackdrop,
   identity,
+  termsFirst,
 }: {
   children: ReactNode;
   panel?: ReactNode;
@@ -40,13 +41,15 @@ export function Stage({
   previewBackdrop?: ReactNode;
   /** In the new design's frame, what the step is typing over what is saved (About you). */
   identity?: SetupIdentity;
+  /** In the new design's frame, the terms before a new person's setup: setup's first dash. */
+  termsFirst?: boolean;
 }) {
   const redesign = useRedesign();
   if (redesign)
     return (
       <>
         <DesktopDragStrip />
-        <FirstVisitFrame identity={identity}>
+        <FirstVisitFrame identity={identity} termsFirst={termsFirst}>
           {children}
           {bookingPanel ? (
             <div className="fv-booking" data-booking-panel="">

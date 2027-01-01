@@ -150,6 +150,7 @@ export function holdsOf(root: string): Holds {
       ...Object.keys(file.limits?.["release legs"]?.matrices ?? {}),
     ].map((where) => where.split("/")[0] as string),
   );
+  // ci-reads: .github/workflows/**
   const directory = join(root, ".github/workflows");
   const calls = new Map(
     (existsSync(directory) ? readdirSync(directory) : [])

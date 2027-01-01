@@ -23,8 +23,8 @@ const SRC = join(import.meta.dir, "..", "src");
 const ONLY_IN_ITS_FILE: Record<string, string> = {
   openInDesktopAddress:
     "the artifact host page's own Open in OpenBot Desktop link; exported for its test",
-  openMainChatMutationOptions:
-    "the mutation factory behind useOpenMainChat in the same file, which is what screens call",
+  openFilesPanel:
+    "the opener behind useOpenFilesPanel and the Files button in the same file, which are what screens call; exported for its test",
 };
 
 function sources(): Map<string, string> {

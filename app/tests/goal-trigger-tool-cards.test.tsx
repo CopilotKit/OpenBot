@@ -193,11 +193,8 @@ function read(page: Page): Promise<Record<string, Drawn>> {
       out[part.getAttribute("data-part") ?? ""] = {
         state: card.getAttribute("data-state") ?? "",
         title: words(card.querySelector("figcaption p")),
-        // The state beside the title: the card's mark, a span too, sits before it.
-        badge: words(
-          card.querySelector("figcaption p")?.nextElementSibling ??
-            card.querySelector("figcaption span"),
-        ),
+        // The state beside the title, by its own mark: the card's mark is a span in the caption too.
+        badge: words(card.querySelector("figcaption [data-badge]")),
         text: words(card),
         lead: words(card.querySelector("[data-trigger-lead]")),
         settings: Object.fromEntries(

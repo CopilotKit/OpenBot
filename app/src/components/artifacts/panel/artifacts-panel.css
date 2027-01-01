@@ -333,7 +333,12 @@
   padding: 0 21px 20px;
   border: 0;
   border-radius: var(--radius);
-  background: color-mix(in srgb, var(--glass-base) 79%, transparent);
+  /*
+   * The design's glass face: see-through only where the blur is drawn, solid where it isn't or a
+   * person asks for less transparency (components/ui/glass.css). A 79% mix written here had no such
+   * fallback, and the page's words read through Share.
+   */
+  background: var(--glass-face);
   -webkit-backdrop-filter: blur(27px) saturate(var(--saturation));
   backdrop-filter: blur(27px) saturate(var(--saturation));
   box-shadow: var(--shadow-desk);

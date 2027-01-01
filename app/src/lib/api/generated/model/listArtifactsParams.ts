@@ -27,6 +27,18 @@ export type ListArtifactsParams = {
    */
   botId?: string;
   /**
+   * Only the artifacts made in this conversation (their source's conversationId), among those the caller can open. A client sends it only where getDeployment says artifactsFromDrawings: a server older than it doesn't read it and lists every artifact.
+   * @minLength 1
+   * @maxLength 200
+   */
+  conversationId?: string;
+  /**
+   * With conversationId, only the artifacts made from this drawing in that conversation: the surface a Bot drew, by the id it drew it under (their source's surfaceId). Refused with 400 without conversationId. A client sends it only where getDeployment says artifactsFromDrawings.
+   * @minLength 1
+   * @maxLength 200
+   */
+  surfaceId?: string;
+  /**
    * Most items in one page.
    * @minimum 1
    * @maximum 100

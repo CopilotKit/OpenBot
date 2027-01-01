@@ -1,4 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
+import { OpensInNewDesign } from "@/components/bot-settings/bots-address";
 import { RoutinesHome } from "@/components/routines/routines-home";
 import { agentListQueryOptions } from "@/lib/agents/queries";
 import { proactiveSettingsQueryOptions } from "@/lib/proactive";
@@ -15,6 +16,10 @@ import { routinesQueryOptions } from "@/lib/routines/queries";
  *
  * Not Admin: a routine is something anybody has, scoped to the signed-in person on every read and
  * write.
+ *
+ * In the new design this is an address only: Routines for all Bots, opened in the side panel over
+ * Home (components/bot-settings/bots-address.tsx). A link inside the app opens it over the screen it
+ * is on and never reaches here. So do the routine pages' addresses below it.
  */
 export const Route = createFileRoute("/_authed/_app/routines")({
   loader: ({ context }) =>
@@ -25,5 +30,13 @@ export const Route = createFileRoute("/_authed/_app/routines")({
       agentListQueryOptions(),
       agentListQueryOptions(true),
     ]),
-  component: RoutinesHome,
+  component: RoutinesPage,
 });
+
+function RoutinesPage() {
+  return (
+    <OpensInNewDesign>
+      <RoutinesHome />
+    </OpensInNewDesign>
+  );
+}

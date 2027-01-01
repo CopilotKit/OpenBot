@@ -21,6 +21,7 @@ export function SettingsLinkRow({
   link,
   media,
   opensSetting,
+  row,
   title,
   value,
 }: {
@@ -34,12 +35,15 @@ export function SettingsLinkRow({
    * (`proactivity-settings-one-screen.test.ts`).
    */
   opensSetting?: string;
+  /** What the row is, for whatever finds it (`data-row`), not its words. */
+  row?: string;
   title: ReactNode;
   value?: ReactNode;
 }) {
   return (
     <Item
       data-opens-setting={opensSetting}
+      data-row={row}
       render={<Link {...link} />}
       size="sm"
     >

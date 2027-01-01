@@ -1,4 +1,6 @@
+import { type AnyRouter, useRouter } from "@tanstack/react-router";
 import {
+  type ComponentType,
   createContext,
   type KeyboardEvent as ReactKeyboardEvent,
   type ReactNode,
@@ -25,6 +27,15 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip";
 import {
+  addressKey,
+  addressOf,
+  chatOfPath,
+  type PanelAddress,
+  type PanelName,
+  readAddress,
+  searchWith,
+} from "@/lib/sidebar-layout/panel-address";
+import {
   type PanelFrame,
   PanelPath,
   type PanelPlace,
@@ -41,7 +52,15 @@ import { RAILS_TOGGLE_ID, useMedia, useShell } from "../shell-state";
  *
  * Below 1,120px it is the design system's Sheet, so the dialog role, aria-modal, the focus trap and
  * the inert page all come from the primitive.
+ *
+ * The panel shown lives in the address (lib/sidebar-layout/panel-address.ts): opening one where none
+ * was open adds a step to the browser's history, so Back closes it; moving inside it replaces that
+ * step; closing takes it off. An address that names a panel (a reload, a copied link, Back or
+ * Forward) opens it again through its entry in `addresses` (panel-addresses.tsx).
  */
+
+/** A panel opened in the frame: its name is one the address knows (`PANEL_NAMES`). */
+export type SidePanelPlace = Omit<PanelPlace, "name"> & { name: PanelName };
 
 /** Below this the panel opens over the page. */
 export const COMPACT_PANEL = "(max-width: 1119px)";
@@ -57,7 +76,7 @@ export type SidePanel = {
    * the way back.
    */
   open: (
-    place: PanelPlace,
+    place: SidePanelPlace,
     label: string,
     content: ReactNode,
     options?: PanelOptions,
@@ -66,9 +85,28 @@ export type SidePanel = {
   back: () => void;
   /** Close the panel. `focus: false` leaves focus where it is (a shortcut that moves on anyway). */
   close: (options?: { focus?: boolean }) => void;
+  /** The tab the panel shown is on, where it has tabs (a Bot's plan), kept in its address. */
+  setTab: (tab: string | null) => void;
   /** The panel shown, or null. */
   current: PanelPlace | null;
 };
+
+/**
+ * Opens again the panel an address names (panel-addresses.tsx): drawn inside the panel's provider,
+ * so it opens through `useSidePanel` as a press would. It calls `reopen` with the opens to make, at
+ * once or once what they need is read (a Bot's name), or `drop` where the address names nothing it
+ * can open.
+ */
+export type PanelRestorer = ComponentType<{
+  address: PanelAddress;
+  /** The conversation the page is, where it is one. */
+  chat: string | null;
+  reopen: (opens: () => void) => void;
+  drop: () => void;
+}>;
+
+/** How each panel opens from its address. */
+export type PanelAddresses = Record<PanelName, PanelRestorer>;
 
 const SidePanelContext = createContext<SidePanel | null>(null);
 
@@ -121,13 +159,14 @@ export type PanelOptions = {
   actions?: ReactNode;
   /** Fill the screen (the phone's Subthreads and Bots tabs). */
   fullScreen?: boolean;
-  /** Drawn above the panel's head (the phone's Home button). */
+  /** Drawn first in the panel's head, where Back would be (the phone's Home button). */
   phoneHeader?: ReactNode;
   /** Drawn below the panel's body (the phone's tab bar). */
   phoneFooter?: ReactNode;
 };
 
-type Drawn = PanelOptions & { content: ReactNode };
+/** What a panel draws, and the tab it is on: kept with it on the way back. */
+type Drawn = PanelOptions & { content: ReactNode; tab?: string | null };
 
 type Shown = Drawn & { place: PanelPlace; label: string };
 
@@ -176,7 +215,17 @@ const visible = (
 ): element is HTMLElement =>
   !!element?.isConnected && element.getClientRects().length > 0;
 
-export function SidePanelProvider({ children }: { children: ReactNode }) {
+export function SidePanelProvider({
+  children,
+  addresses,
+}: {
+  children: ReactNode;
+  /**
+   * How each panel opens from its address (panel-addresses.tsx). Given, the panel lives in the
+   * address; left out (a test of the panel alone), it lives only on screen.
+   */
+  addresses?: PanelAddresses;
+}) {
   const shell = useShell();
   const path = useRef(new PanelPath()).current;
   // The content and actions of each panel on the way back, so Back can draw it again.
@@ -242,18 +291,34 @@ export function SidePanelProvider({ children }: { children: ReactNode }) {
     [clicked, path, setRailsOpen, small],
   );
 
+  const { write, writeShown, restoring, reopen, drop } = usePanelAddress(
+    addresses,
+    shownRef,
+    () => dismissRef.current(false),
+    () => {
+      // Opened from its address: a fresh way back, not one behind whatever was shown.
+      path.clear();
+      shownRef.current = null;
+      setShown(null);
+      setBackLabel(null);
+    },
+  );
+
   const open = useCallback(
     (
-      place: PanelPlace,
+      place: SidePanelPlace,
       label: string,
       content: ReactNode,
       options?: PanelOptions,
     ) => {
+      // Where no panel was open, a step of its own in the browser's history: Back closes it.
+      const first = shownRef.current === null;
       const source = capture();
       const frame = path.visit(place, source);
       show({ ...options, place, label, content }, frame);
+      write(addressOf(place), first ? "push" : "replace");
     },
-    [capture, path, show],
+    [capture, path, show, write],
   );
 
   const back = useCallback(() => {
@@ -271,28 +336,49 @@ export function SidePanelProvider({ children }: { children: ReactNode }) {
       { place, label, ...(contents.get(frame) ?? { content: null }) },
       frame,
     );
-  }, [contents, path, show]);
+    writeShown();
+  }, [contents, path, show, writeShown]);
+
+  const setTab = useCallback(
+    (tab: string | null) => {
+      const now = shownRef.current;
+      if (!now || (now.tab ?? null) === tab) return;
+      const next = { ...now, tab };
+      shownRef.current = next;
+      setShown(next);
+      writeShown();
+    },
+    [writeShown],
+  );
+
+  /** Take the panel away; `address`: the address says so too (not when the address closed it). */
+  const dismiss = (address: boolean, focus = true) => {
+    if (!shownRef.current) return;
+    path.clear();
+    setBackLabel(null);
+    shownRef.current = null;
+    setShown(null);
+    if (address) write(null, "replace");
+    const target = opener.current;
+    opener.current = null;
+    if (!focus) return;
+    // After the panel is gone: the opener may sit under it, or be inert while it is open.
+    requestAnimationFrame(() => {
+      (visible(target)
+        ? target
+        : document.getElementById(RAILS_TOGGLE_ID)
+      )?.focus({
+        preventScroll: true,
+      });
+    });
+  };
+  const dismissRef = useRef(dismiss);
+  dismissRef.current = dismiss;
 
   const close = useCallback(
-    ({ focus = true }: { focus?: boolean } = {}) => {
-      if (!shownRef.current) return;
-      path.clear();
-      setBackLabel(null);
-      setShown(null);
-      const target = opener.current;
-      opener.current = null;
-      if (!focus) return;
-      // After the panel is gone: the opener may sit under it, or be inert while it is open.
-      requestAnimationFrame(() => {
-        (visible(target)
-          ? target
-          : document.getElementById(RAILS_TOGGLE_ID)
-        )?.focus({
-          preventScroll: true,
-        });
-      });
-    },
-    [path],
+    ({ focus = true }: { focus?: boolean } = {}) =>
+      dismissRef.current(true, focus),
+    [],
   );
 
   // Once the panel is drawn: its title takes focus, then a panel returned to gets its place back.
@@ -311,9 +397,10 @@ export function SidePanelProvider({ children }: { children: ReactNode }) {
   }, [shown]);
 
   const api = useMemo<SidePanel>(
-    () => ({ open, back, close, current: shown?.place ?? null }),
-    [open, back, close, shown],
+    () => ({ open, back, close, setTab, current: shown?.place ?? null }),
+    [open, back, close, setTab, shown],
   );
+  const Restorer = restoring && addresses ? addresses[restoring.name] : null;
   const host = useMemo<HostState>(
     () => ({
       compact,
@@ -331,9 +418,136 @@ export function SidePanelProvider({ children }: { children: ReactNode }) {
   );
   return (
     <SidePanelContext.Provider value={api}>
-      <HostContext.Provider value={host}>{children}</HostContext.Provider>
+      <HostContext.Provider value={host}>
+        {children}
+        {Restorer && restoring ? (
+          <Restorer
+            address={restoring}
+            chat={restoring.chat}
+            drop={drop}
+            key={addressKey(restoring)}
+            reopen={reopen}
+          />
+        ) : null}
+      </HostContext.Provider>
     </SidePanelContext.Provider>
   );
+}
+
+type Restoring = PanelAddress & { chat: string | null };
+
+/**
+ * THE PANEL AND THE ADDRESS KEPT TOGETHER. `write` puts the panel shown in the address (or takes it
+ * off); every change of the address the panel didn't make itself is read back: Back or Forward to an
+ * address without a panel closes it, an address naming another panel opens that one (`restoring`,
+ * drawn by the provider until its restorer calls `reopen` or `drop`), and a move to another page that
+ * left the open panel out of its address puts it back, since the panel stays open across pages.
+ */
+function usePanelAddress(
+  addresses: PanelAddresses | undefined,
+  shownRef: React.RefObject<Shown | null>,
+  closeQuietly: () => void,
+  startFresh: () => void,
+) {
+  // Null outside a router (a test of the panel alone).
+  const router = useRouter({ warn: false }) as AnyRouter | undefined;
+  const on = addresses !== undefined && router !== undefined;
+  // The keys of addresses written and not yet seen back from the history.
+  const pending = useRef<string[]>([]);
+  // While a restorer opens its panels: they are what the address already says.
+  const quiet = useRef(false);
+  const [restoring, setRestoring] = useState<Restoring | null>(null);
+  const restoringRef = useRef(restoring);
+  restoringRef.current = restoring;
+  const closeRef = useRef(closeQuietly);
+  closeRef.current = closeQuietly;
+  const freshRef = useRef(startFresh);
+  freshRef.current = startFresh;
+
+  const write = useCallback(
+    (address: PanelAddress | null, how: "push" | "replace") => {
+      if (!on || !router || quiet.current) return;
+      const now = readAddress(
+        router.options.parseSearch(router.history.location.search),
+      );
+      const key = addressKey(address);
+      if (addressKey(now) === key) return;
+      pending.current.push(key);
+      void router.navigate({
+        to: ".",
+        search: (previous: Record<string, unknown>) =>
+          searchWith(previous, address),
+        hash: true,
+        replace: how === "replace",
+        resetScroll: false,
+        // Only the panel changes, never the page: nothing that guards leaving a page asks.
+        ignoreBlocker: true,
+      } as never);
+    },
+    [on, router],
+  );
+
+  const shownAddress = useCallback((): PanelAddress | null => {
+    const now = shownRef.current;
+    return now ? addressOf(now.place, now.tab ?? null) : null;
+  }, [shownRef]);
+
+  const writeShown = useCallback(
+    () => write(shownAddress(), "replace"),
+    [write, shownAddress],
+  );
+
+  useEffect(() => {
+    if (!on || !router) return;
+    const read = (pop: boolean) => {
+      const location = router.history.location;
+      const address = readAddress(router.options.parseSearch(location.search));
+      const key = addressKey(address);
+      const ours = pending.current.indexOf(key);
+      if (ours >= 0) {
+        pending.current.splice(0, ours + 1);
+        return;
+      }
+      if (key === addressKey(shownAddress()) && !restoringRef.current) return;
+      if (!address) {
+        setRestoring(null);
+        if (pop) closeRef.current();
+        // Another page, and the open panel stays: its address goes with it.
+        else if (shownRef.current) write(shownAddress(), "replace");
+        return;
+      }
+      setRestoring({ ...address, chat: chatOfPath(location.pathname) });
+    };
+    // The address the page opened on: a reload, a link, a bookmark.
+    read(true);
+    return router.history.subscribe(
+      ({ action }: { action: { type: string } }) =>
+        read(action.type !== "PUSH" && action.type !== "REPLACE"),
+    );
+  }, [on, router, shownAddress, shownRef, write]);
+
+  const reopen = useCallback(
+    (opens: () => void) => {
+      freshRef.current();
+      quiet.current = true;
+      try {
+        opens();
+      } finally {
+        quiet.current = false;
+      }
+      setRestoring(null);
+      // What opened may say it more exactly than the address did (a page's parent, a tab).
+      write(shownAddress(), "replace");
+    },
+    [write, shownAddress],
+  );
+
+  const drop = useCallback(() => {
+    setRestoring(null);
+    write(shownAddress(), "replace");
+  }, [write, shownAddress]);
+
+  return { write, writeShown, restoring, reopen, drop };
 }
 
 /** The panel itself: the last column of the frame on a wide window, a sheet over the page below. */
@@ -370,7 +584,6 @@ export function SidePanelHost() {
           showCloseButton={false}
           side="right"
         >
-          {host.shown.phoneHeader}
           <PanelHead compact />
           <PanelBody />
           <PhoneFooter />
@@ -392,6 +605,16 @@ function WidePanel() {
       id={PANEL_ID}
       onKeyDown={(event) => {
         if (event.key !== "Escape" || event.defaultPrevented) return;
+        // A dialog, menu or list opened from the panel is drawn elsewhere, but React still passes its
+        // keys up through here; and just after it opens, focus can still be in the panel. Either way
+        // its Escape closes it, never the panel under it (as the Inbox's Escape does, inbox-origin.tsx).
+        if (!event.currentTarget.contains(event.target as Node)) return;
+        if (
+          document.querySelector(
+            "[role=dialog], [role=alertdialog], [role=menu], [role=listbox]",
+          )
+        )
+          return;
         event.preventDefault();
         host.close();
       }}
@@ -401,7 +624,6 @@ function WidePanel() {
       style={host.width === null ? undefined : { width: host.width }}
     >
       <ResizeGrip />
-      {host.shown?.phoneHeader}
       <PanelHead />
       <PanelBody />
       <PhoneFooter />
@@ -421,6 +643,11 @@ function PanelHead({ compact = false }: { compact?: boolean }) {
   };
   return (
     <div className="side-panel-head">
+      {/*
+       * The phone's head control (Home, on the Subthreads and Bots lists) starts the head's own row,
+       * where Back would be: the design puts Home in the head only when there is no Back.
+       */}
+      {host.backLabel ? null : host.shown.phoneHeader}
       {host.backLabel ? (
         <Tooltip>
           <TooltipTrigger

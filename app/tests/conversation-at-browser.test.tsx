@@ -1,0 +1,341 @@
+import { afterAll, beforeAll, describe } from "bun:test";
+import { existsSync, mkdirSync, readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import type { Browser, Page } from "playwright-core";
+import { compile } from "tailwindcss";
+import { expectSettled } from "../../tests/support/settled-read";
+import { PLACE_GONE } from "../src/lib/channels/show-in-chat";
+import { browserBuild } from "./browser-bundle";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
+import { still } from "./page-still";
+import { test } from "./renderer-crash";
+
+/**
+ * A conversation opened at one of its messages (`conversationAt`, `#message-<id>`), in a real
+ * browser, through the real transcript: the message is far back, so older pages are read until it is
+ * drawn; then it is in view, marked as the new design marks it and focused, and a reply arriving at
+ * the end doesn't move the view off it. A message that isn't in the conversation is said to be gone,
+ * and the conversation stays at its end. At a phone's width and a desktop's, light and dark.
+ *
+ *   OPENBOT_APP_BROWSER=1 bun test app/tests/conversation-at-browser.test.tsx
+ *
+ * With OPENBOT_APP_SHOTS=<dir> each landing is saved there.
+ */
+const asked = process.env.OPENBOT_APP_BROWSER === "1";
+const shots = process.env.OPENBOT_APP_SHOTS;
+
+const APP = join(import.meta.dir, "..");
+const ORIGIN = "http://openbot.test";
+const VIEWPORT = "[data-slot=message-scroller-viewport]";
+const WIDTHS = [390, 1440] as const;
+const THEMES = ["light", "dark"] as const;
+
+async function bundle(): Promise<string> {
+  const built = await browserBuild({
+    entrypoints: [join(import.meta.dir, "conversation-at-browser.fixture.tsx")],
+    target: "browser",
+    define: { "process.env.NODE_ENV": JSON.stringify("production") },
+    plugins: [
+      {
+        name: "no-marks",
+        setup(build) {
+          build.onResolve({ filter: /^@\/lib\/marks$/ }, () => ({
+            path: "marks",
+            namespace: "no-marks",
+          }));
+          build.onLoad({ filter: /.*/, namespace: "no-marks" }, () => ({
+            contents: "export const markFor = () => null;",
+            loader: "js",
+          }));
+        },
+      },
+    ],
+  });
+  if (!built.success) throw new AggregateError(built.logs, "bundle failed");
+  const script = built.outputs.find((output) => output.kind === "entry-point");
+  if (!script) throw new Error("bundle has no entry point");
+  return script.text();
+}
+
+function packageDir(name: string): string {
+  const dir = [
+    join(APP, "node_modules", name),
+    join(APP, "..", "node_modules", name),
+  ].find(existsSync);
+  if (!dir) throw new Error(`no package ${name}`);
+  return dir;
+}
+
+function packageStylesheet(id: string): string {
+  const parts = id.split("/");
+  const name = id.startsWith("@") ? parts.slice(0, 2).join("/") : parts[0];
+  const dir = packageDir(name);
+  const pkg = JSON.parse(readFileSync(join(dir, "package.json"), "utf8"));
+  const subpath = `.${id.slice(name.length)}`;
+  const entry = pkg.exports?.[subpath];
+  const file =
+    typeof entry === "string"
+      ? entry
+      : (entry?.style ?? entry?.default ?? pkg.main ?? "index.css");
+  return join(dir, file);
+}
+
+async function stylesheet(classes: string[]): Promise<string> {
+  const tailwind = dirname(Bun.resolveSync("tailwindcss/package.json", APP));
+  const entry = join(APP, "src", "styles.css");
+  const compiler = await compile(readFileSync(entry, "utf8"), {
+    base: dirname(entry),
+    loadStylesheet: async (id, base) => {
+      const path =
+        id === "tailwindcss"
+          ? join(tailwind, "index.css")
+          : id.startsWith(".")
+            ? join(base, id)
+            : packageStylesheet(id);
+      return { path, base: dirname(path), content: readFileSync(path, "utf8") };
+    },
+  });
+  return compiler.build(classes);
+}
+
+let browser: Browser | undefined;
+let script: string;
+
+beforeAll(async () => {
+  if (!asked) return;
+  script = await bundle();
+  const playwright = await import("playwright-core");
+  browser = await playwright.chromium.launch({ channel: "chromium" });
+}, 120_000);
+
+afterAll(async () => {
+  await browser?.close();
+}, BROWSER_TEARDOWN_MS);
+
+/**
+ * The transcript, styled from the classes its own files name before it is drawn, as the app is:
+ * where the rows fall decides how many older pages are read and where the landing puts the row.
+ */
+async function open(
+  theme: (typeof THEMES)[number],
+  width: number,
+  at: string,
+  query = "",
+): Promise<Page> {
+  if (!browser) throw new Error("no browser");
+  const early = await stylesheet(
+    [
+      "src/components/channels/chat-transcript.tsx",
+      "src/components/channels/conversation-columns.tsx",
+      "src/components/channels/message-tools.tsx",
+      "src/components/ui/message-scroller.tsx",
+      "src/components/ui/bubble.tsx",
+      "src/components/ui/toast.tsx",
+      "tests/conversation-at-browser.fixture.tsx",
+    ].flatMap((file) =>
+      readFileSync(join(APP, file), "utf8").split(/[\s"'`{}]+/),
+    ),
+  );
+  const page = await browser.newPage({
+    viewport: { width, height: 844 },
+    colorScheme: theme,
+    reducedMotion: "reduce",
+  });
+  page.on("pageerror", (error) => console.error(error));
+  const inter = join(packageDir("@fontsource-variable/inter"), "files");
+  await page.route(`${ORIGIN}/**`, async (route) => {
+    const path = new URL(route.request().url()).pathname;
+    if (path === "/transcript.js")
+      return route.fulfill({ contentType: "text/javascript", body: script });
+    const font = join(inter, path.split("/").pop() ?? "");
+    if (path.startsWith("/files/") && existsSync(font))
+      return route.fulfill({ path: font });
+    if (path.startsWith("/api/"))
+      return route.fulfill({ status: 404, json: { detail: "Not found." } });
+    return route.fulfill({
+      contentType: "text/html",
+      body: `<!doctype html><html lang="en" class="${theme}" data-redesign="" style="color-scheme: ${theme}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><style>${early}</style></head><body class="bg-background text-foreground"><div id="root"></div><script type="module" src="/transcript.js"></script></body></html>`,
+    });
+  });
+  // A stated moment: the rows' day labels and times never depend on when the test runs.
+  await page.clock.setFixedTime(new Date("2026-12-15T12:00:00Z"));
+  await page.goto(`${ORIGIN}/?at=${encodeURIComponent(at)}${query}`);
+  await page
+    .locator(query.includes("from=artifact") ? "a" : "[data-message-id]")
+    .first()
+    .waitFor({ timeout: 15_000 });
+  return page;
+}
+
+/** The marked row's id, or null while none is marked. */
+function markedId(page: Page) {
+  return page.evaluate(
+    () =>
+      document
+        .querySelector<HTMLElement>('[data-shown-in-chat=""]')
+        ?.closest<HTMLElement>("[data-message-id]")?.dataset.messageId ?? null,
+  );
+}
+
+/** Where a row sits in the view: its top below the view's, its bottom above the view's. */
+function placeOf(page: Page, id: string) {
+  return page.evaluate(
+    ([selector, wanted]) => {
+      const view = document.querySelector(selector) as HTMLElement;
+      const row = view.querySelector(
+        `[data-message-id="${CSS.escape(wanted)}"]`,
+      );
+      if (!row) return null;
+      const outer = view.getBoundingClientRect();
+      const box = row.getBoundingClientRect();
+      return {
+        top: Math.round(box.top - outer.top),
+        inView: box.top >= outer.top && box.bottom <= outer.bottom,
+        fromEnd: Math.round(
+          view.scrollHeight - view.scrollTop - view.clientHeight,
+        ),
+      };
+    },
+    [VIEWPORT, id] as const,
+  );
+}
+
+async function shoot(page: Page, name: string) {
+  if (!shots) return;
+  mkdirSync(shots, { recursive: true });
+  await still(page);
+  await page.screenshot({ path: join(shots, `${name}.png`) });
+}
+
+describe.skipIf(!asked)("a conversation opened at a message", () => {
+  for (const width of WIDTHS)
+    for (const theme of THEMES)
+      test(`lands on it, marks it and stays there (${width}px, ${theme})`, async () => {
+        // A Bot's answer four older pages back: 100 are held as it opens.
+        const page = await open(theme, width, "m121");
+        try {
+          await expectSettled(() => markedId(page)).toBe("m121");
+          await expectSettled(
+            async () => (await placeOf(page, "m121"))?.inView,
+          ).toBe(true);
+          // Focused, so a screen reader reads the message it landed on.
+          await expectSettled(() =>
+            page.evaluate(
+              () =>
+                document.activeElement?.closest<HTMLElement>(
+                  "[data-message-id]",
+                )?.dataset.messageId ?? null,
+            ),
+          ).toBe("m121");
+          // The new design's mark: an outline, not the old ring drawn after it.
+          await expectSettled(() =>
+            page.evaluate(() => {
+              const marked = document.querySelector('[data-shown-in-chat=""]');
+              return marked ? getComputedStyle(marked).outlineStyle : null;
+            }),
+          ).toBe("solid");
+          await shoot(page, `landed-${width}-${theme}`);
+          await expectSettled(
+            async () => (await placeOf(page, "m121"))?.top,
+          ).not.toBeNull();
+          const before = await placeOf(page, "m121");
+          if (!before) throw new Error("no landed row");
+          // A reply arrives at the end while the person reads: the view stays on the message.
+          await page.evaluate(() => window.addReply());
+          await page
+            .locator('[data-message-id="new0"]')
+            .waitFor({ state: "attached" });
+          await expectSettled(async () => {
+            const now = await placeOf(page, "m121");
+            return now !== null && Math.abs(now.top - before.top) <= 2;
+          }).toBe(true);
+          await expectSettled(
+            async () => ((await placeOf(page, "m121"))?.fromEnd ?? 0) > 100,
+          ).toBe(true);
+        } finally {
+          await page.close();
+        }
+      }, 90_000);
+
+  test("a person's own message is marked on its bubble", async () => {
+    const page = await open("light", 1440, "m120");
+    try {
+      await expectSettled(() => markedId(page)).toBe("m120");
+      await expectSettled(() =>
+        page.evaluate(() => {
+          const bubble = document.querySelector(
+            '[data-shown-in-chat=""] [data-slot="bubble"][data-align="end"] [data-slot="bubble-content"]',
+          );
+          return bubble ? getComputedStyle(bubble).outlineStyle : null;
+        }),
+      ).toBe("solid");
+      // Its focused row draws no ring of its own round the whole width: the bubble's mark is it.
+      await expectSettled(() =>
+        page.evaluate(() => {
+          const row = document.querySelector('[data-shown-in-chat=""]');
+          return row && row === document.activeElement
+            ? getComputedStyle(row).outlineStyle
+            : null;
+        }),
+      ).toBe("none");
+      await shoot(page, "landed-own-1440-light");
+    } finally {
+      await page.close();
+    }
+  }, 90_000);
+
+  /*
+   * REGRESSION (staging, 1 Jan 2027). A task's artifact, Show in conversation: the subthread opened
+   * at `#message-<id>`, said "This message is no longer in the conversation" with the artifact's card
+   * on screen, and marked nothing. The artifact's source is the Bot's message that called the tool;
+   * a message that only calls tools has no row named by its id (each call is a row of its own), so
+   * it was looked for by an id nothing was drawn with. And a conversation opened again on its kept
+   * copy decided "gone" from that copy, before its history was in.
+   */
+  for (const kept of [false, true])
+    test(`a task's artifact, Show in conversation, lands on the call that made it and marks it${kept ? " (opened on its kept copy)" : ""}`, async () => {
+      const page = await open(
+        "light",
+        1440,
+        "",
+        `&from=artifact${kept ? "&kept=1" : ""}`,
+      );
+      try {
+        await page.getByRole("link", { name: "Show in conversation" }).click();
+        await expectSettled(async () =>
+          /call_artifact/.test((await markedId(page)) ?? ""),
+        ).toBe(true);
+        const marked = (await markedId(page)) ?? "";
+        await expectSettled(
+          async () => (await placeOf(page, marked))?.inView,
+        ).toBe(true);
+        // The reply under it has arrived, and still nothing says the message is gone.
+        await page
+          .locator('[data-message-id="msg_reply"]')
+          .waitFor({ state: "attached" });
+        await expectSettled(() => page.getByText(PLACE_GONE).count()).toBe(0);
+        await shoot(page, `artifact-landed${kept ? "-kept" : ""}-1440-light`);
+      } finally {
+        await page.close();
+      }
+    }, 90_000);
+
+  for (const width of WIDTHS)
+    test(`a message that isn't there is said to be gone, and it stays at the end (${width}px)`, async () => {
+      const page = await open("light", width, "never-said");
+      try {
+        // Every older page is read looking for it, and then it is said.
+        await expectSettled(() => page.getByText(PLACE_GONE).count()).toBe(1);
+        await expectSettled(() => page.evaluate(() => window.olderReads)).toBe(
+          5,
+        );
+        await expectSettled(() => markedId(page)).toBeNull();
+        await expectSettled(
+          async () => ((await placeOf(page, "m599"))?.fromEnd ?? 999) <= 2,
+        ).toBe(true);
+        await shoot(page, `gone-${width}-light`);
+      } finally {
+        await page.close();
+      }
+    }, 90_000);
+});

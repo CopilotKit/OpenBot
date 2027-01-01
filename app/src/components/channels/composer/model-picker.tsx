@@ -35,6 +35,7 @@ import { useConnectProviderAddress } from "@/lib/ai-connection/can-connect";
 import { connectionName } from "@/lib/ai-connection/describe";
 import { providerRetired } from "@/lib/ai-connection/providers";
 import {
+  autoAlone,
   canChoose,
   connectionOf,
   pickerGroups,
@@ -56,6 +57,7 @@ import type {
   ModelCatalogue,
   ModelOption,
 } from "@/lib/models/queries";
+import { useRedesignDrawn } from "@/lib/redesign-drawn";
 import { cn } from "@/lib/utils";
 import { CONTROL_CHEVRON, NAMED_CONTROL } from "./frame";
 import {
@@ -147,7 +149,9 @@ function DefaultTag() {
  * change what the list shows, and keep the focus in the search.
  *
  * Renders nothing when there is nothing to pick: a plan, a provider that could not be read, or an
- * allowlist that leaves one model.
+ * allowlist that leaves one model. In the new design a message box's picker is drawn even then
+ * (`offersModelControl`): it says Auto, and its popup is the Auto switch, on and held there, since
+ * there is nothing else to run.
  */
 export function ModelPicker({
   catalogue,
@@ -214,7 +218,14 @@ export function ModelPicker({
     setReopen(true);
     setOpened(openRequest);
   }, [openRequest]);
-  if (!catalogue || (!canChoose(catalogue) && !allowSingle)) return null;
+  const redesign = useRedesignDrawn();
+  /*
+   * A message box in the new design with nothing to pick: Auto, alone. Not a settings field
+   * (`showValue`) or a picker that offers no Auto, where a fixed model is what is being chosen.
+   */
+  const alone = redesign && offerAuto && !showValue && autoAlone(catalogue);
+  if (!catalogue || (!canChoose(catalogue) && !allowSingle && !alone))
+    return null;
   const groups = pickerGroups(catalogue);
   const fallback = connectionOf(catalogue, null);
   const grouped = groups.length > 0;
@@ -263,8 +274,16 @@ export function ModelPicker({
    * What shows: Auto while it is on and the pick is the default it follows. A conversation already on
    * another model shows that, in the way last used, with Auto off.
    */
-  const shown: "auto" | ManualMode =
-    mode === "auto" ? (isAuto ? "auto" : lastManualMode()) : mode;
+  const shown: "auto" | ManualMode = alone
+    ? "auto"
+    : mode === "auto"
+      ? isAuto
+        ? "auto"
+        : lastManualMode()
+      : mode;
+  // With Auto alone the switch stays on: turning it off would offer nothing, and change the mode
+  // every other picker of the person's shows.
+  const autoOffered = !alone && autoPick !== undefined;
   const onModeChange = (next: ManualMode) => {
     setReopen(true);
     setMode(next);
@@ -318,14 +337,14 @@ export function ModelPicker({
         selectedConnection={selectedConnection}
         showValue={showValue}
         stopped={stopped}
-        autoOffered={autoPick !== undefined}
+        autoOffered={autoOffered}
         withAuto={offerAuto}
       />
     ) : (
       <SimplePicker
         {...opening}
         key={opened}
-        autoOffered={autoPick !== undefined}
+        autoOffered={autoOffered}
         withAuto={offerAuto}
         catalogue={catalogue}
         className={className}
@@ -762,6 +781,7 @@ function Picker({
                 <IconCpu aria-hidden className="size-4 shrink-0" />
               )}
               <span
+                data-slot="composer-model-name"
                 className={cn(
                   "min-w-0 truncate text-left",
                   // In the composer the row also holds send and dictation: a name past 12rem is cut,

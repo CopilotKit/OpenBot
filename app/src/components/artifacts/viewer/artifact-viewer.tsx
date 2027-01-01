@@ -72,6 +72,7 @@ import {
 import { sourceFiles } from "@/lib/artifacts/source";
 import { kindName, sourceTabName, visibilityName } from "@/lib/artifacts/words";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
+import { conversationAt } from "@/lib/channels/conversation-at";
 import { subthreadTitle } from "@/lib/channels/label";
 import { channelQueryOptions } from "@/lib/channels/queries";
 import { ClientError } from "@/lib/client";
@@ -452,18 +453,22 @@ function Opened({
               {artifact.source && inApp ? (
                 <>
                   <DropdownMenuSeparator />
+                  {/*
+                   * At the message that made it, where the server knows it (`conversationAt`), as
+                   * the design's Show in conversation lands on the source and marks it.
+                   */}
                   <DropdownMenuItem
                     render={
                       <Link
-                        params={{
-                          channelId: artifact.source.conversationId,
-                        }}
-                        to="/channel/$channelId"
+                        {...conversationAt(
+                          artifact.source.conversationId,
+                          artifact.source.messageId,
+                        )}
                       />
                     }
                   >
                     <IconMessage />
-                    Go to conversation
+                    {redesign ? "Show in conversation" : "Go to conversation"}
                   </DropdownMenuItem>
                 </>
               ) : null}
@@ -806,8 +811,11 @@ function Opened({
                 {artifact.source && inApp ? (
                   <Link
                     className="artifact-row"
-                    params={{ channelId: artifact.source.conversationId }}
-                    to="/channel/$channelId"
+                    // At the message that made it, landed on and marked (`conversationAt`).
+                    {...conversationAt(
+                      artifact.source.conversationId,
+                      artifact.source.messageId,
+                    )}
                   >
                     <IconMessage aria-hidden className="artifact-row-icon" />
                     <span className="artifact-row-text">

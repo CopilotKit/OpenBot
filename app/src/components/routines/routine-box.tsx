@@ -12,6 +12,7 @@ import { BoxLineView } from "@/components/routines/box-line";
 import { Unfold } from "@/components/routines/unfold";
 import type { AgentProfile } from "@/lib/agents/queries";
 import { fallbackBot, pickBotFor } from "@/lib/channels/start";
+import { useListedBots } from "@/lib/chief-of-staff/coordinator";
 import { useCoordinatorWords } from "@/lib/inbox/design-words";
 import {
   proactiveAllowedQueryOptions,
@@ -75,13 +76,16 @@ function withoutMention(text: string, name: string): string {
  * only fills the box in.
  */
 export function RoutineBox({
-  bots,
+  bots: given,
   examples,
 }: {
   /** The Bots the person can use, in their order; undefined until they are read. */
   bots: readonly AgentProfile[] | undefined;
   examples?: readonly string[];
 }) {
+  // Its `@` menu and its example name Bots from a list of Bots: the one rule, so never the
+  // coordinator's in the new design.
+  const bots = useListedBots(given);
   const read = useMutation(readRoutineSentenceMutationOptions());
   const words = useCoordinatorWords();
   const createFromPlan = useMutation(
@@ -243,7 +247,7 @@ export function RoutineBox({
       </AnimatePresence>
 
       {examples?.length ? (
-        <div className="mt-3 flex flex-wrap gap-2">
+        <div className="mt-3 flex flex-wrap gap-2" data-slot="routine-examples">
           {examples.map((example) => (
             <WorkButton
               className="h-auto max-w-full whitespace-normal py-1 text-left"

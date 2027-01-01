@@ -3,9 +3,10 @@
  * driver filter works across all three, pins keep the person's own order across every Bot, and the phone puts every
  * subthread in the same section and place as the web app does.
  */
+
+import { expect, test } from "bun:test";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
-import { expect, test } from "bun:test";
 import type { ConversationSummary } from "../src/api/generated/model";
 import {
   DRIVER_FILTERS,
@@ -77,12 +78,42 @@ test("the driver filter applies to all three sections, and asks the server for t
   // A driver the app doesn't know yet is the person's, as absent is.
   expect(mine.rest.map((r) => r.id)).toContain("unknown-driver");
   const bots = subthreadSections(rows, "bot");
-  expect(
-    [...bots.pinned, ...bots.review, ...bots.rest].map((r) => r.id),
-  ).toEqual(["bot-led"]);
+  // The Bot's own, and what waits on the person whoever drives it; never what was dismissed or put off for Later.
+  expect({
+    pinned: bots.pinned.map((r) => r.id),
+    review: bots.review.map((r) => r.id),
+    rest: bots.rest.map((r) => r.id),
+  }).toEqual({
+    pinned: ["p2"],
+    review: ["r-approval", "r-input"],
+    rest: ["bot-led"],
+  });
   expect(driverParam("you")).toBe("person");
   expect(driverParam("bot")).toBe("bot");
   expect(driverParam("all")).toBeUndefined();
+});
+
+/*
+ * FOUND ON STAGING (1.5, 258): a task a Bot handed out asked the person which day; Inbox counted it, and You're
+ * driving, the list's default, showed it nowhere, For review included. A filter never hides what a Bot asks.
+ */
+test("work a Bot drives that waits on the person is in For review under every filter, until it is dismissed or put off", () => {
+  const asks = listRow(
+    summary("doors", { driver: "bot", state: "input", task: true }),
+  );
+  const quiet = listRow(summary("venues", { driver: "bot", task: true }));
+  for (const filter of DRIVER_FILTERS) {
+    const s = subthreadSections([asks, quiet], filter);
+    expect({ filter, review: s.review.map((r) => r.id) }).toEqual({
+      filter,
+      review: ["doors"],
+    });
+  }
+  expect(subthreadSections([asks, quiet], "you").rest).toHaveLength(0);
+  for (const done of [{ dismissed: true }, { later: true }]) {
+    const s = subthreadSections([{ ...asks, ...done }], "you");
+    expect([...s.pinned, ...s.review, ...s.rest]).toHaveLength(0);
+  }
 });
 
 test("moving a pin names its shown neighbour, so other Bots' pins keep their places", () => {
@@ -190,6 +221,40 @@ test("open requests put their conversation in For review by the most pressing, u
     "all",
   ).review.map((r) => r.id);
   expect(review).toEqual(["c1", "c3", "c2"]);
+});
+
+/*
+ * FOUND ON STAGING (1.5, 244): a subthread a Bot asked in listed as an ordinary row. The row's own state
+ * (listConversations `state`) puts it in For review where no request of the person's was read for it; a request read
+ * for it still says more (paused, put off); and a state that waits on nobody leaves it in Subthreads. A Bot's main
+ * chat is never one of the rows.
+ */
+test("the server's state on a row puts it in For review: approval first, then input; working, done and idle stay in Subthreads", () => {
+  const rows = [
+    listRow(summary("s-input", { state: "input" })),
+    listRow(summary("s-approval", { state: "approval" })),
+    listRow(summary("s-working", { state: "working" })),
+    listRow(summary("s-done", { state: "done" })),
+    listRow(summary("s-idle", { state: "idle" })),
+    listRow(summary("s-unknown", { state: "thinking" })),
+    listRow(summary("s-later", { state: "input" }), {
+      attention: "input",
+      later: true,
+    }),
+  ];
+  const sections = subthreadSections(rows, "all");
+  expect(sections.review.map((one) => one.id)).toEqual([
+    "s-approval",
+    "s-input",
+  ]);
+  expect(sections.rest.map((one) => one.id).sort()).toEqual(
+    ["s-done", "s-idle", "s-later", "s-unknown", "s-working"].sort(),
+  );
+  expect(
+    subthreadsOf([summary("main", { main: true }), summary("sub")]).map(
+      (one) => one.id,
+    ),
+  ).toEqual(["sub"]);
 });
 
 /*

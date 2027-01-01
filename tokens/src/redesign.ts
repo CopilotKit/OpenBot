@@ -64,6 +64,14 @@ export const ADDED: Record<string, Pair> = {
   alert: { light: "oklch(0.477 0.143 44)", dark: "oklch(0.783 0.156 60.7)" },
   /** A settings page's filled Delete button, and a settings field's error. */
   "page-danger": { light: "#B22636", dark: "#FF98A4" },
+  /**
+   * A Bot's reply: the neutral bubble its words sit in, on the left (the design's `--inBubble`), the
+   * text colour at 5.9% over the canvas in light and 6.7% in dark.
+   */
+  "reply-bubble": {
+    light: "color-mix(in srgb, #101116 5.9%, #FFFFFF)",
+    dark: "color-mix(in srgb, #F2F2F4 6.7%, #171719)",
+  },
   /** The message box's solid face, and what it shows where glass isn't drawn. */
   "composer-face": { light: "#FFFFFF", dark: "#262626" },
   /** The request dock above the message box: its fill, the canvas with a little text colour in it. */
@@ -173,6 +181,34 @@ export const ADDED: Record<string, Pair> = {
   backdrop: { light: "#0B0C132B", dark: "#0B0C132B" },
   /** How much raised glass saturates what is behind it. */
   saturation: { light: "130%", dark: "128%" },
+};
+
+/**
+ * The parts drawn in the new design's look with the switch off too (their rules are
+ * `:is(:root[data-redesign], <part>)`), and, for each token above that they read, which value it
+ * takes there. With the switch off an added token is the scheme's stand-in (redesign-css.ts's
+ * `:root`), so a colour written out that became a token would quietly change such a part.
+ * - `keeps`: the design's own value, light and dark, as before it was a token (written on the part).
+ * - `scheme`: the stand-in, on purpose, like the rest of today's screen around it.
+ * Every added token such a part reads is in one list or the other
+ * (app/tests/both-designs-tokens.test.ts).
+ */
+export const BOTH_DESIGNS: Record<
+  string,
+  { keeps: readonly string[]; scheme: readonly string[] }
+> = {
+  /** get_run_usage's and get_plan_price's chat cards (settings-tools/org-usage-cards.tsx). */
+  "[data-org-card]": {
+    // The day bars are the design's violet in either design, as the card was drawn before.
+    keeps: [
+      "day-column",
+      "day-column-end",
+      "day-column-picked",
+      "day-column-picked-end",
+    ],
+    // The price's fill and the chart's rules are today's muted fill and border with the switch off.
+    scheme: ["page-pale", "page-line"],
+  },
 };
 
 /** Shadows, which the scheme keeps to Tailwind's scale. Only where something truly overlaps. */
