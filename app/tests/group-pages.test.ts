@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
-import { isCancelledError } from "@tanstack/react-query";
+import { isCancelledError, MutationObserver } from "@tanstack/react-query";
 import {
   type GroupConversation,
   groupKeys,
@@ -10,7 +10,7 @@ import {
 import { deferred } from "@/lib/older-browsers";
 import { setCurrentOrganization } from "@/lib/organizations/current";
 import { queryClient } from "@/query-client";
-import { conversationPath } from "./conversations-api";
+import { conversationPath, delayedBody } from "./conversations-api";
 
 /**
  * A LONG GROUP OPENS AT ITS NEWEST LINES, EVERY OLDER LINE IS REACHABLE, AND A STREAMING REPLY IS
@@ -207,6 +207,45 @@ test.each([
     }
   },
 );
+
+test("returning to the same group and cursor ignores an older page already arriving", async () => {
+  const first = await read();
+  const pending = delayedBody();
+  const serve = globalThis.fetch;
+  globalThis.fetch = (async (input, init) => {
+    const url = new URL(String(input), "http://localhost");
+    if (!url.searchParams.has("cursor")) return serve(input, init);
+    return pending.hold(listed(url), init?.signal);
+  }) as typeof fetch;
+  const older = () =>
+    new MutationObserver(
+      queryClient,
+      loadOlderGroupLinesMutationOptions(queryClient, CHANNEL),
+    ).mutate();
+  try {
+    const left = older().catch((error) => {
+      if (!isCancelledError(error)) throw error;
+    });
+    const signal = await pending.reading;
+    setCurrentOrganization("another");
+    setCurrentOrganization("default");
+    lines[349] = { ...line(349), text: "The updated line" };
+    const fresh = await read();
+    expect(fresh.olderCursor).toBe(first.olderCursor);
+    pending.finish();
+    await left;
+    expect(held()?.messages[0]?.id).toBe("line-0350");
+    expect(held()?.olderCursor).toBe(first.olderCursor);
+    expect(signal?.aborted).toBeTrue();
+  } finally {
+    pending.finish();
+    globalThis.fetch = serve;
+    setCurrentOrganization("default");
+  }
+  await older();
+  expect(held()?.messages).toHaveLength(200);
+  expect(held()?.messages[99]?.text).toBe("The updated line");
+});
 
 test("it opens at the newest 100 lines, and every older line is reached a page at a time", async () => {
   const first = await read();

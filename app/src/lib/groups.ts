@@ -47,6 +47,7 @@ import { drawnCardsHeaders } from "@/lib/copilot/drawn-cards";
 import { deploymentKeys } from "@/lib/deployment/queries";
 import { inBackground } from "@/lib/in-background";
 import { failureSaid } from "@/lib/load-failure";
+import { organizationSignal } from "@/lib/organizations/current";
 import {
   type MembershipEvent,
   membershipEventOf,
@@ -614,13 +615,22 @@ export function loadOlderGroupLinesMutationOptions(
   channelId: string,
 ) {
   const key = groupKeys.detail(channelId);
+  // These pages are read by a mutation. Cancelling the transcript query leaves them in flight,
+  // and returning to the same group can give a new window exactly the same older cursor.
+  const signal = organizationSignal();
   return mutationOptions({
     mutationKey: groupKeys.older(channelId),
     mutationFn: async () => {
+      signal.throwIfAborted();
       const cursor =
         queryClient.getQueryData<GroupConversation>(key)?.olderCursor;
       if (!cursor) return;
-      const older = await readLines(channelId, { limit: GROUP_PAGE, cursor });
+      const older = await readLines(
+        channelId,
+        { limit: GROUP_PAGE, cursor },
+        signal,
+      );
+      signal.throwIfAborted();
       queryClient.setQueryData<GroupConversation>(key, (now) => {
         // The window was read again from its newest page meanwhile: this page no longer meets it.
         if (!now || now.olderCursor !== cursor) return now;
