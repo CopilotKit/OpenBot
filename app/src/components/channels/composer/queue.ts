@@ -635,3 +635,23 @@ export class StillWorkingError extends Error {
     this.name = "StillWorkingError";
   }
 }
+
+/**
+ * Sends that failed, or were refused, while their page was going, with their message kept in this
+ * browser for the next page to decide on (`keepUnsent`, kept-first-message.ts). See
+ * `restoreFailedRun` (conversation-view.tsx): the kept copy is the message's one owner.
+ */
+const keptForTheNextPage = new WeakSet<object>();
+
+/** Note that the send that failed with `error` left its message kept for the next page. */
+export function noteKeptForTheNextPage(error: unknown): void {
+  if (typeof error === "object" && error !== null)
+    keptForTheNextPage.add(error);
+}
+
+/** Whether the send that failed with `error` left its message kept for the next page. */
+export function isKeptForTheNextPage(error: unknown): boolean {
+  return (
+    typeof error === "object" && error !== null && keptForTheNextPage.has(error)
+  );
+}

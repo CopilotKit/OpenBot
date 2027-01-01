@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect } from "bun:test";
 import { existsSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import type { Browser, Locator, Page } from "playwright-core";
+import { steadyBox } from "../../tests/support/steady-box";
 import { browserBuild } from "./browser-bundle";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { apiTask, DONE, JOBS, PARTIAL, STOPPED } from "./job-reports.data";
@@ -153,7 +154,7 @@ async function opacityIs(tray: Locator, value: "0" | "1") {
 async function shootAround(page: Page, target: Locator, name: string) {
   if (!shots) return;
   mkdirSync(shots, { recursive: true });
-  const box = await target.boundingBox();
+  const box = await steadyBox(target);
   if (!box) throw new Error(`no box for ${name}`);
   const viewport = page.viewportSize() ?? { width: 0, height: 0 };
   const top = Math.max(0, box.y - 70);
@@ -216,7 +217,7 @@ describe.skipIf(!asked)("a job's report in the new design", () => {
               label: label ? getComputedStyle(label).display !== "none" : false,
             };
           });
-          expect(drawn.name).toBe(`Inspect work: ${DONE.title}`);
+          expect(drawn.name).toBe(`Subthread: Inspect work: ${DONE.title}`);
           expect(drawn.first).toBe(true);
           expect(drawn.glyph).toBe(16);
           if (touch) {

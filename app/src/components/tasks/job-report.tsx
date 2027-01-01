@@ -18,10 +18,17 @@ import { taskQueryOptions } from "@/lib/tasks/queries";
  * The words here are OpenBot's own and app-local until OpenBot Mobile shows them too.
  */
 
-/** The name Inspect work is read by: what it does, and which job. */
-export const inspectWorkLabel = (title: string) => `Inspect work: ${title}`;
 /** The action's visible name where a finger presses it (the design's `threadShort`). */
 export const SUBTHREAD_LABEL = "Subthread";
+/** What Inspect work's tooltip says beside the bubble: what it does, and which job. */
+export const inspectWorkHint = (title: string) => `Inspect work: ${title}`;
+/**
+ * The name Inspect work is read by. It starts with the words a finger sees on it, and holds the
+ * tooltip's, so a person who says what they see, or hears it read, finds the same control (WCAG
+ * 2.5.3, label in name: https://www.w3.org/WAI/WCAG22/Understanding/label-in-name.html).
+ */
+export const inspectWorkLabel = (title: string) =>
+  `${SUBTHREAD_LABEL}: ${inspectWorkHint(title)}`;
 
 /**
  * A finished job's Inspect work, among its report's tools: the design's quiet Subthread action, a
@@ -44,7 +51,7 @@ export function InspectWork({ taskId }: { taskId: string }) {
       className="inline-flex size-[26px] min-w-[26px] shrink-0 items-center justify-center gap-px rounded-md p-0 text-soft leading-none outline-none transition-colors hover:bg-accent hover:text-foreground focus-visible:bg-accent focus-visible:text-foreground focus-visible:ring-3 focus-visible:ring-ring tap:size-11 tap:min-w-11 [&_svg]:size-4 [&_svg]:shrink-0"
       data-slot="quiet-thread"
       params={{ channelId: to }}
-      title={label}
+      title={inspectWorkHint(task.data.title)}
       to="/channel/$channelId"
     >
       <MessageToolIcon.subthread aria-hidden />
