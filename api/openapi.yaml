@@ -32543,7 +32543,7 @@ paths:
       operationId: getBotDelegation
       x-openbot-singleton: true
       summary: Read a Bot's delegation
-      description: 'Return how a Bot the caller can see works: on its own agent (mode self, every Bot made before agents were a list), or handing work to the agents it may use (mode orchestrate). The first agent is its default: a Bot in mode self runs on it, and a Bot in mode orchestrate hands it work the Bot names no agent for and every run nobody is waiting on (a routine, a check-in, a goal, another Bot''s hand-off, a group conversation). Whoever uses a Bot uses its agents: an agent that is private to the Bot''s owner still does the work for everybody the Bot is shared with, and to anybody else it is named Private agent, with its description withheld. An agent that was deleted, or that the Bot''s owner can no longer use, is listed with available false, and the Bot hands it nothing.'
+      description: 'Return how a Bot the caller can see works: on its own agent (mode self, every Bot made before agents were a list), or handing work to the agents it may use (mode orchestrate). The first agent is its default: a Bot in mode self runs on it, and a Bot in mode orchestrate hands it work the Bot names no agent for and every run nobody is waiting on (a routine, a check-in, a goal, another Bot''s hand-off, a group conversation). Whoever uses a Bot uses its agents: an agent that is private to the Bot''s owner still does the work for everybody the Bot is shared with, and to anybody else it is named Private agent, with its description withheld. An agent that was deleted, or that the Bot''s owner can no longer use, is listed with available false, and the Bot hands it nothing. A read answers modeChosen false until a person chooses the mode, and again once it is put back to the default.'
       security:
         - webSession: []
         - appOAuth:
@@ -32585,7 +32585,7 @@ paths:
         - Agents
       operationId: replaceBotDelegation
       summary: Set a Bot's delegation
-      description: 'Replace how a Bot works. Mode self takes exactly one agent, which the Bot runs on with its apps, as every Bot did before agents were a list. Mode orchestrate takes one to twenty agents, in order, the first being the default: the Bot then answers on its own model with only the tools for replying, reacting, finding a task''s thread and handing work to an agent, plus reading the person''s memory, and each agent works with the Bot''s apps as the person who asked. model and effort are the Bot''s own when it orchestrates, one the model catalogue offers, or null for the organization''s default; they are ignored in mode self. instructions steer how it hands work out and answers, and are read only in mode orchestrate. Every agent named must be one the caller can see, or one the Bot already has. Only whoever may manage the Bot may change it, and a Bot that comes with OpenBot cannot be changed.'
+      description: 'Replace how a Bot works. Mode self takes exactly one agent, which the Bot runs on with its apps, as every Bot did before agents were a list. Mode orchestrate takes one to twenty agents, in order, the first being the default: the Bot then answers on its own model with only the tools for replying, reacting, finding a task''s thread and handing work to an agent, plus reading the person''s memory, and each agent works with the Bot''s apps as the person who asked. model and effort are the Bot''s own when it orchestrates, one the model catalogue offers, or null for the organization''s default; they are ignored in mode self. instructions steer how it hands work out and answers, and are read only in mode orchestrate. Every agent named must be one the caller can see, or one the Bot already has. Only whoever may manage the Bot may change it, and a Bot that comes with OpenBot cannot be changed. Mode null puts how the Bot works back to the default, as though nobody had chosen: it then works as a Bot nobody set works on this server, the mode a read answers with modeChosen false, and it takes agents as that mode does.'
       security:
         - webSession: []
         - appOAuth:
@@ -32609,6 +32609,14 @@ paths:
                   agentIds:
                     - bag_4f7c1e2a9d0b4c63
                     - bag_9a2d7e1c3b5f4086
+              default:
+                value:
+                  mode: null
+                  model: null
+                  effort: null
+                  instructions: ''
+                  agentIds:
+                    - bag_4f7c1e2a9d0b4c63
       responses:
         '200':
           description: The Bot's delegation after the change.
@@ -50704,7 +50712,7 @@ components:
         files:
           type: array
           maxItems: 20
-          description: In a group conversation, the files a Bot sent from its computer with this reply, in the order it sent them. In a shared conversation, on a person's message, the files they sent with it. Each is an attachment of the conversation, read at its attachment address by anyone in it, and by nobody once they are no longer in it.
+          description: In a group conversation, the files a Bot sent from its computer with this reply, in the order it sent them. In a shared conversation, on a person's message, the files they sent with it. In any other conversation, on a person's message, the files it carries, in the order it carries them, a file given in answer to a Bot's question included. Each is an attachment of the conversation, read at its attachment address by anyone in it, and by nobody once they are no longer in it.
           items:
             $ref: '#/components/schemas/Attachment'
         origin:
@@ -59777,7 +59785,7 @@ components:
           $ref: '#/components/schemas/BotRequestJobState'
         canStop:
           type: boolean
-          description: 'Whether a client offers Stop for this work beside the request. False while the work waits on an approval: an approval is decided (Deny), never stopped. False once it is stopping or ended. Stopping the work withdraws its open questions and paused runs: each closes as withdrawn, with receipt.reason stopped, once the server confirms the stop.'
+          description: 'Whether a client offers Stop for this work beside the request. True while the work is open (working or waiting), an approval waiting included: stopping the work is not deciding the approval, which closes unrun. False once it is stopping or ended. Stopping the work withdraws its open questions, approvals and paused runs: each closes as withdrawn, with receipt.reason stopped, once the server confirms the stop.'
     BotRequestLater:
       type: object
       description: The person put this request off until later (deferRequest), at its current version.
@@ -59828,13 +59836,14 @@ components:
           $ref: '#/components/schemas/BotRequestGivenFile'
     BotRequestClosedReason:
       type: string
-      description: 'Why a withdrawn request stopped waiting. stopped: its work was stopped. moved_on: the conversation went on without it. deleted: its conversation or its work was deleted. dismissed: the person put a question down unanswered after its work ended (dismissQuestion). access_lost: the person can no longer answer it, as when they left a shared conversation. A client reads a reason it doesn''t know as withdrawn.'
+      description: 'Why a withdrawn request stopped waiting. stopped: its work was stopped. moved_on: the conversation went on without it. deleted: its conversation or its work was deleted. dismissed: the person put a question down unanswered after its work ended (dismissQuestion). access_lost: the person can no longer answer it, as when they left a shared conversation. changed: the person changed the work it was for, so what it asked about is no longer what the work will do. A client reads a reason it doesn''t know as withdrawn.'
       x-extensible-enum:
         - stopped
         - moved_on
         - deleted
         - dismissed
         - access_lost
+        - changed
     BotRequestOutcome:
       type: string
       description: 'What came of the answer, as far as the server knows. pending: the work carries on with it and hasn''t said yet (an allowed action may still be running). done: it was acted on (an allowed action ran; a question''s answer reached the Bot; a paused run carried on or wrapped up). not_done: it was answered, but the action failed or was not run (message says why). declined: it was denied, so nothing was done. unknown: the server can''t tell whether it was acted on, and never claims it was. A client reads an outcome it doesn''t know as unknown, and never says an allowed action happened unless the outcome is done.'
@@ -69537,6 +69546,9 @@ components:
         canManage:
           type: boolean
           description: Whether the caller may change it.
+        modeChosen:
+          type: boolean
+          description: 'Whether a person chose the mode. False for a Bot nobody set, or one put back to the default: mode is then how such a Bot works on this server. Absent from a server that predates it.'
     ReplaceBotDelegationRequest:
       type: object
       additionalProperties: false
@@ -69548,7 +69560,10 @@ components:
         - agentIds
       properties:
         mode:
-          $ref: '#/components/schemas/BotDelegationMode'
+          description: self or orchestrate, which is then the mode a person chose. null puts it back to the default, as though nobody had chosen, as model and effort take null for theirs.
+          oneOf:
+            - $ref: '#/components/schemas/BotDelegationMode'
+            - type: 'null'
         model:
           type:
             - string
@@ -69574,7 +69589,7 @@ components:
           minItems: 1
           maxItems: 20
           uniqueItems: true
-          description: The agents it may use, in order, the first being its default. Exactly one in mode self.
+          description: The agents it may use, in order, the first being its default. Exactly one in mode self. With mode null, as many as the mode the Bot then works in takes.
           items:
             type: string
             minLength: 1
@@ -94436,7 +94451,7 @@ components:
           runId: run_3
           title: Weekly summary
           state: waiting
-          canStop: false
+          canStop: true
         later: null
         receipt: null
     BotRequestAnsweredExample:
@@ -94539,7 +94554,7 @@ components:
           runId: run_3
           title: Weekly summary
           state: waiting
-          canStop: false
+          canStop: true
         later:
           at: '2026-12-31T09:20:00Z'
         receipt: null
@@ -96812,6 +96827,7 @@ components:
             framework: OpenBot
             available: true
         canManage: true
+        modeChosen: false
     OrchestratingBotDelegation:
       summary: A Bot that hands work to two agents.
       value:
@@ -96834,6 +96850,7 @@ components:
             framework: LangChain
             available: true
         canManage: true
+        modeChosen: true
     ManagementNotConnectedExample:
       value:
         state: not-connected

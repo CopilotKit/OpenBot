@@ -530,6 +530,8 @@ export const TASK_REFUSAL_WORDS: Readonly<Record<string, string>> = {
   already_over: "The task had already ended.",
   tag_unclear:
     "More than one of the person's Bots has the name they tagged, so the Bot asked which one.",
+  reply_target:
+    "The person was replying to a different task, so the Bot asked which they meant.",
 };
 
 /** A refused task action's reason in words, or nothing for a code this has no words for. */

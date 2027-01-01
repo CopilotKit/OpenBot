@@ -43,6 +43,7 @@ import {
   noteAnsweredHere,
   requestNames,
 } from "@/lib/requests/answered-here";
+import { askerWords, handedOn, useRosterNames } from "@/lib/requests/asker";
 import { failureSaid } from "@/lib/load-failure";
 import { offersTakeOver } from "@/lib/main-chat/driver";
 import {
@@ -71,6 +72,7 @@ import {
   useRequestsServed,
 } from "@/lib/requests/queries";
 import { receiptWords } from "@/lib/requests/receipt";
+import { withdrawnSaid } from "@/lib/requests/which-job";
 import { queryClient } from "@/query-client";
 import { RequestCard, RequestMark } from "./request-card";
 import { RequestReceipt } from "./request-receipt";
@@ -287,6 +289,18 @@ export function useRequestDock(options: RequestDockOptions): RequestDock {
    */
   const loadFailed = on && open.isError;
   const requests = useMemo(() => open.data ?? [], [open.data]);
+  /*
+   * A BOT ANOTHER HANDED WORK TO ASKS IN THIS DOCK TOO, through this conversation's Bot. Where the
+   * conversation doesn't name its Bots itself (`nameOf`, a conversation with one Bot), each is named
+   * from the person's roster, read only while such a request waits.
+   */
+  const rosterName = useRosterNames(
+    on && !options.nameOf && requests.some(handedOn),
+  );
+  const nameFor = (id: string) =>
+    options.nameOf?.(id) ??
+    (id === options.botId ? options.botName : undefined) ??
+    rosterName(id);
   const byId = useMemo(
     () => new Map(requests.map((request) => [request.id, request])),
     [requests],
@@ -360,6 +374,19 @@ export function useRequestDock(options: RequestDockOptions): RequestDock {
   const orphanSource = useRef<BotRequest | null>(null);
   if (state.replyId)
     orphanSource.current = byId.get(state.replyId) ?? orphanSource.current;
+  /*
+   * WHY THE REQUEST BEING REPLIED TO CLOSED, when it went from the list: read from its record. An
+   * approval the person's correction replaced closes withdrawn with reason `changed`, and the band says
+   * so, not only that it closed.
+   */
+  const orphanRead = useQuery({
+    ...requestQueryOptions(orphan?.request.id ?? ""),
+    enabled: on && orphan?.why === "closed",
+  });
+  const orphanWithdrawn =
+    orphan?.why === "closed" && orphanRead.data?.state === "withdrawn"
+      ? (orphanRead.data.receipt?.reason ?? null)
+      : undefined;
 
   /*
    * In a Bot's main chat, where the dock can take work over: who drives each conversation a request
@@ -846,10 +873,18 @@ export function useRequestDock(options: RequestDockOptions): RequestDock {
     state.view === "list" && !onlyLater
       ? countWords(activeCount)
       : countWords(paging?.total ?? state.order.length);
-  const sourceOf = (request: BotRequest) =>
-    request.job?.title ??
-    options.nameOf?.(request.askingBotId ?? request.botId) ??
-    options.botName;
+  /*
+   * Where it comes from: its work's title, else the Bot asking. A Bot another handed work to is
+   * named with the Bot it came through ("Designer via General Assistant"), beside the title too.
+   */
+  const sourceOf = (request: BotRequest) => {
+    const asker = askerWords(request, nameFor);
+    const title = request.job?.title;
+    if (!handedOn(request)) return title ?? asker ?? options.botName;
+    const who =
+      asker ?? `A Bot via ${nameFor(request.botId) ?? options.botName}`;
+    return title ? `${title} · ${who}` : who;
+  };
   const subjects = state.order.map((id) => byId.get(id)?.subject);
   const rowTitle = (request: BotRequest) =>
     subjects.filter((one) => one === request.subject).length > 1 &&
@@ -1092,7 +1127,9 @@ export function useRequestDock(options: RequestDockOptions): RequestDock {
             {orphan
               ? orphan.why === "changed"
                 ? "Changed ·"
-                : "Closed ·"
+                : orphanWithdrawn !== undefined
+                  ? "Withdrawn ·"
+                  : "Closed ·"
               : replyTarget.job?.state === "working"
                 ? "Redirecting"
                 : "Replying to"}{" "}
@@ -1145,7 +1182,9 @@ export function useRequestDock(options: RequestDockOptions): RequestDock {
           <p className="rd-context-prompt">
             {orphan.why === "changed"
               ? "The Bot changed this request. Your reply wasn't sent."
-              : "This request was answered or closed. Your reply wasn't sent."}
+              : orphanWithdrawn === "changed"
+                ? `${withdrawnSaid(orphanWithdrawn)}. Your reply wasn't sent.`
+                : "This request was answered or closed. Your reply wasn't sent."}
           </p>
           {orphanClosed ? (
             <RequestReceipt className="rd-receipt" request={orphanClosed} />
