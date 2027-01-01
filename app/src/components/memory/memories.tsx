@@ -9,18 +9,23 @@ import {
   useCallback,
   useEffect,
   useId,
-  useLayoutEffect,
   useMemo,
   useRef,
   useState,
 } from "react";
-import { IconBrain, IconPlus, IconSearch } from "@/components/icons";
+import {
+  IconBrain,
+  IconPlus,
+  IconSearch,
+  IconStickyNote,
+} from "@/components/icons";
 import {
   PageAddButton,
   PageEmpty,
   PageRows,
   PageSection,
 } from "@/components/layout/page-shell";
+import { CommandRow } from "@/components/settings/command-row";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -39,6 +44,7 @@ import {
   ItemContent,
   ItemDescription,
   ItemFooter,
+  ItemMedia,
   ItemTitle,
 } from "@/components/ui/item";
 import { SearchInput } from "@/components/ui/search-input";
@@ -46,6 +52,7 @@ import { Separator } from "@/components/ui/separator";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { useFocusBand } from "@/hooks/use-focus-band";
+import { useOffsetIn, useScrollParent } from "@/hooks/use-scroll-parent";
 import { agentListQueryOptions } from "@/lib/agents/queries";
 import { failureSaid, loadFailure } from "@/lib/load-failure";
 import {
@@ -59,6 +66,7 @@ import {
   memorySourcesQueryOptions,
   updateMemoryMutationOptions,
 } from "@/lib/memory";
+import { useRedesignDrawn } from "@/lib/redesign-drawn";
 import { queryClient } from "@/query-client";
 
 /**
@@ -70,8 +78,11 @@ import { queryClient } from "@/query-client";
 export function RememberFact({
   variant = "page",
 }: {
-  /** `page` for `PageShell`'s `action`; a skin that draws its own header passes `ghost`. */
-  variant?: "page" | "ghost";
+  /**
+   * `page` for `PageShell`'s `action`; a skin that draws its own header passes `ghost`; the new
+   * design's Memory draws it as a row under the facts (`row`), as its other command, Import facts.
+   */
+  variant?: "page" | "ghost" | "row";
 } = {}) {
   const [open, setOpen] = useState(false);
   const [content, setContent] = useState("");
@@ -87,6 +98,10 @@ export function RememberFact({
     <>
       {variant === "page" ? (
         <PageAddButton onClick={start}>Add fact</PageAddButton>
+      ) : variant === "row" ? (
+        <CommandRow icon={IconPlus} onClick={start} row="add-fact">
+          Add fact
+        </CommandRow>
       ) : (
         <Button onClick={start} size="sm" variant="ghost">
           <IconPlus />
@@ -167,9 +182,15 @@ export function RememberFact({
  */
 export function MemoryList({
   action,
+  after,
   description,
 }: {
   action?: ReactNode;
+  /**
+   * Rows right under the facts, read as the same list (the new design's Add fact and Import facts),
+   * there whether or not there are facts.
+   */
+  after?: ReactNode;
   description?: ReactNode;
 } = {}) {
   const [typed, setTyped] = useState("");
@@ -265,6 +286,8 @@ export function MemoryList({
           manually.
         </PageEmpty>
       )}
+      {/* Straight after the facts, so the two lists read as one card; reading on comes after both. */}
+      {after}
       {memories.length > 0 ? (
         <MoreMemories
           error={list.error}
@@ -409,55 +432,6 @@ function NearScreenRows({
   );
 }
 
-/** The nearest element above `ref` that scrolls up and down, or null when nothing does. */
-function useScrollParent(
-  ref: RefObject<HTMLElement | null>,
-): HTMLElement | null {
-  const [scroller, setScroller] = useState<HTMLElement | null>(null);
-  useLayoutEffect(() => {
-    let node = ref.current?.parentElement ?? null;
-    while (node) {
-      const { overflowY } = getComputedStyle(node);
-      if (overflowY === "auto" || overflowY === "scroll") break;
-      node = node.parentElement;
-    }
-    setScroller(node);
-  }, [ref]);
-  return scroller;
-}
-
-/**
- * How far below the top of what `scroller` scrolls `ref` starts, kept as the content above it
- * changes height (Learn more opened, a notice, the window narrowed).
- */
-function useOffsetIn(
-  ref: RefObject<HTMLElement | null>,
-  scroller: HTMLElement,
-): number {
-  const [offset, setOffset] = useState(0);
-  useLayoutEffect(() => {
-    const measure = () => {
-      const element = ref.current;
-      if (!element) return;
-      setOffset(
-        Math.round(
-          element.getBoundingClientRect().top -
-            scroller.getBoundingClientRect().top +
-            scroller.scrollTop,
-        ),
-      );
-    };
-    measure();
-    if (typeof ResizeObserver === "undefined") return;
-    const observer = new ResizeObserver(measure);
-    const content = scroller.firstElementChild;
-    if (content) observer.observe(content);
-    observer.observe(scroller);
-    return () => observer.disconnect();
-  }, [ref, scroller]);
-  return offset;
-}
-
 /**
  * Under the list: the next page, read as the person nears the end (an observer on this, within the
  * page's own scroller), or with the button where there is no observer. What failed and a way to try
@@ -562,6 +536,7 @@ export function MemoryRow({
   source?: MemorySource;
 }) {
   const [editing, setEditing] = useState(false);
+  const drawn = useRedesignDrawn();
   const save = useMutation(updateMemoryMutationOptions(queryClient));
   const forget = useMutation(deleteMemoryMutationOptions(queryClient));
   const update = (input: {
@@ -615,7 +590,13 @@ export function MemoryRow({
     !!memory.sourceApp &&
     memory.provenance.includes(memory.sourceApp);
   return (
-    <Item size="sm">
+    <Item data-row="fact" size="sm">
+      {/* The new design marks each fact with its note glyph. */}
+      {drawn ? (
+        <ItemMedia variant="icon">
+          <IconStickyNote />
+        </ItemMedia>
+      ) : null}
       <ItemContent>
         <ItemTitle className="line-clamp-none whitespace-pre-wrap">
           {memory.content}

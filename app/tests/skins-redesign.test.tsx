@@ -1,8 +1,7 @@
 import { afterAll, beforeAll, describe, expect } from "bun:test";
-import { existsSync, mkdirSync, readFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { mkdirSync } from "node:fs";
+import { join } from "node:path";
 import type { Browser, Page } from "playwright-core";
-import { compile } from "tailwindcss";
 import { expectSettled } from "../../tests/support/settled-read";
 import { SKINS } from "../src/skins/registry";
 import { SKIN_IDS, type SkinId } from "../src/skins/types";
@@ -10,8 +9,11 @@ import { browserBuild } from "./browser-bundle";
 import { ownBrowsersAsked } from "./browser-engines";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
+import { drawnBox, styler } from "./page-style";
 // A WebKit renderer crash under CI's load runs the test again (renderer-crash.ts).
 import { test } from "./renderer-crash";
+
+const style = styler({ settle: "still" });
 
 /**
  * Each skin in the new design, in the whole app in a real browser, light and dark, desktop and
@@ -39,7 +41,6 @@ const engines = (process.env.OPENBOT_APP_ENGINES ?? "chromium")
   | "webkit"
 )[];
 
-const APP = join(import.meta.dir, "..");
 const ORIGIN = "http://openbot.test";
 
 async function bundle(): Promise<string> {
@@ -73,41 +74,6 @@ async function bundle(): Promise<string> {
   const script = built.outputs.find((output) => output.kind === "entry-point");
   if (!script) throw new Error("bundle has no entry point");
   return script.text();
-}
-
-function packageStylesheet(id: string): string {
-  const parts = id.split("/");
-  const name = id.startsWith("@") ? parts.slice(0, 2).join("/") : parts[0];
-  const dir = [
-    join(APP, "node_modules", name as string),
-    join(APP, "..", "node_modules", name as string),
-  ].find(existsSync);
-  if (!dir) throw new Error(`no package ${name}`);
-  const pkg = JSON.parse(readFileSync(join(dir, "package.json"), "utf8"));
-  const entry = pkg.exports?.[`.${id.slice((name as string).length)}`];
-  const file =
-    typeof entry === "string"
-      ? entry
-      : (entry?.style ?? entry?.default ?? pkg.main ?? "index.css");
-  return join(dir, file);
-}
-
-async function stylesheet(classes: string[]): Promise<string> {
-  const tailwind = dirname(Bun.resolveSync("tailwindcss/package.json", APP));
-  const entry = join(APP, "src", "styles.css");
-  const compiler = await compile(readFileSync(entry, "utf8"), {
-    base: dirname(entry),
-    loadStylesheet: async (id, base) => {
-      const path =
-        id === "tailwindcss"
-          ? join(tailwind, "index.css")
-          : id.startsWith(".")
-            ? join(base, id)
-            : packageStylesheet(id);
-      return { path, base: dirname(path), content: readFileSync(path, "utf8") };
-    },
-  });
-  return compiler.build(classes);
 }
 
 let script: string;
@@ -172,17 +138,6 @@ async function open(
   return page;
 }
 
-/** Style the page for every class it has drawn so far. */
-async function style(page: Page) {
-  const classes = await page.evaluate(() =>
-    [...document.querySelectorAll("[class]")].flatMap((element) => [
-      ...element.classList,
-    ]),
-  );
-  await page.addStyleTag({ content: await stylesheet([...new Set(classes)]) });
-  await still(page);
-}
-
 async function save(page: Page, name: string) {
   if (!shots) return;
   mkdirSync(shots, { recursive: true });
@@ -243,10 +198,9 @@ describe.skipIf(!asked)("skins in the new design", () => {
                 // A skin with its own bar keeps the toggle in that bar's row, never in a page's
                 // head below it (OpenDots' bar is 64px).
                 if (variant?.Top && variant.rails !== "hidden") {
-                  const box = await page
-                    .locator(".shell-rails-toggle:visible")
-                    .first()
-                    .boundingBox();
+                  const box = await drawnBox(
+                    page.locator(".shell-rails-toggle:visible").first(),
+                  );
                   expect(
                     (box?.y ?? 999) + (box?.height ?? 0),
                   ).toBeLessThanOrEqual(64);
@@ -368,6 +322,10 @@ describe.skipIf(!asked)("skins in the new design", () => {
                         child.getBoundingClientRect().bottom,
                       );
                   }
+                  // A head whose name and tools are all in the skin's bar is kept for screen
+                  // readers only (head-slot.tsx): the bar is then the screen's one head.
+                  const hidden = box.height <= 1;
+                  const over = Math.max(box.bottom, chrome);
                   // Every place the screen's heading is written, over the transcript.
                   const named = [...main.querySelectorAll("*")].filter(
                     (element) =>
@@ -378,7 +336,7 @@ describe.skipIf(!asked)("skins in the new design", () => {
                           node.textContent?.trim() === heading,
                       ) &&
                       shown(element) &&
-                      element.getBoundingClientRect().top < box.bottom,
+                      element.getBoundingClientRect().top < over,
                   ).length;
                   // Where the head's own heading starts, when it shows one.
                   const starts = [
@@ -387,6 +345,7 @@ describe.skipIf(!asked)("skins in the new design", () => {
                     .filter(shown)
                     .map((element) => element.getBoundingClientRect().left);
                   return {
+                    hidden,
                     top: box.top,
                     height: box.height,
                     inset: starts.length
@@ -413,9 +372,12 @@ describe.skipIf(!asked)("skins in the new design", () => {
                 ).toBe(true);
                 // The screen is named once: by the skin's bar where it names it, or by the head.
                 expect(layout.named).toBe(1);
-                // The head is one row, under the skin's bar and the notices, never drawn over them.
-                expect(layout.height).toBeLessThanOrEqual(64);
-                expect(layout.top).toBeGreaterThanOrEqual(layout.chrome - 1);
+                // The head is one row, under the skin's bar and the notices, never drawn over them,
+                // or, with its name and tools in the skin's bar, takes no room at all.
+                if (!layout.hidden) {
+                  expect(layout.height).toBeLessThanOrEqual(64);
+                  expect(layout.top).toBeGreaterThanOrEqual(layout.chrome - 1);
+                }
                 // Under a skin's bar the head keeps no room for a rails toggle it never draws.
                 if (variant?.Top && layout.inset !== null)
                   expect(layout.inset).toBeLessThanOrEqual(32);
@@ -456,6 +418,326 @@ describe.skipIf(!asked)("skins in the new design", () => {
               }
             }
         }, 240_000);
+      }
+
+  /*
+   * Every skin on Home, a Bot's main chat and Settings: one bar over the page, nothing under the
+   * skin's own bars, and the Bot drawn as its one orb everywhere on the screen.
+   */
+  const screens = [
+    { name: "home", path: "/", ready: '[data-slot="composer"]' },
+    {
+      name: "chat",
+      path: "/channel/bot_atlas_c0",
+      ready: '[data-slot="conversation-header"]',
+    },
+    { name: "settings", path: "/settings", ready: '[data-pref="skin"]' },
+  ] as const;
+  for (const engine of engines)
+    for (const theme of ["light", "dark"] as const)
+      for (const size of ["desktop", "phone"] as const) {
+        test(`${engine}, ${theme}, ${size}: every skin on Home, chat and Settings has one bar, covers nothing and draws one orb`, async () => {
+          for (const id of SKIN_IDS)
+            for (const screen of screens) {
+              const variant = SKINS[id].variant;
+              const page = await open(
+                engine,
+                `${screen.path}${screen.path.includes("?") ? "&" : "?"}skin=${id}`,
+                theme,
+                size,
+              );
+              try {
+                await page.locator(screen.ready).first().waitFor();
+                if (screen.name === "chat")
+                  await page.getByText("Three things:").first().waitFor();
+                await style(page);
+                // The settings list scrolled to its end, where the last row has to clear a bar.
+                await page.evaluate(() => {
+                  const scroller = document.querySelector(
+                    '[data-slot="page-scroll"]',
+                  );
+                  if (scroller) scroller.scrollTop = scroller.scrollHeight;
+                });
+                await still(page);
+                const found = await page.evaluate(
+                  ({ botNames, skinTop }) => {
+                    const main = document.querySelector(".shell-main");
+                    if (!main) return null;
+                    const shown = (element: Element) => {
+                      if (
+                        !element.checkVisibility({ visibilityProperty: true })
+                      )
+                        return false;
+                      for (
+                        let at: Element | null = element;
+                        at && at !== document.body;
+                        at = at.parentElement
+                      ) {
+                        if (getComputedStyle(at).display === "contents")
+                          continue;
+                        const rect = at.getBoundingClientRect();
+                        if (rect.width <= 1 || rect.height <= 1) return false;
+                      }
+                      return true;
+                    };
+                    const lane = main.querySelector(":scope > .shell-lane");
+                    const children = [...main.children];
+                    const laneAt = lane ? children.indexOf(lane) : -1;
+                    // The skin's bar over the page: what the frame draws before the banners.
+                    const bars = skinTop
+                      ? children
+                          .slice(0, Math.max(laneAt, 0))
+                          .filter(
+                            (child) =>
+                              !child.matches('[data-slot="banner-strip"]'),
+                          )
+                      : [];
+                    const top = bars.length
+                      ? {
+                          contains: (element: Element) =>
+                            bars.some((bar) => bar.contains(element)),
+                        }
+                      : null;
+                    // The skin's bars at the foot: what the frame draws after the page.
+                    const foot = children
+                      .slice(laneAt + 1)
+                      .flatMap((child) => [
+                        child,
+                        ...child.querySelectorAll("*"),
+                      ])
+                      .filter(shown)
+                      .map((element) => element.getBoundingClientRect())
+                      .filter((rect) => rect.height > 8);
+                    const footTop = foot.length
+                      ? Math.min(...foot.map((rect) => rect.top))
+                      : window.innerHeight;
+                    // The page's own head tools, and where each is drawn.
+                    const tools = [
+                      ...main.querySelectorAll(
+                        '.shell-workspace, [data-head-search], [data-slot="settings-search"], .conversation-head-tools',
+                      ),
+                    ]
+                      .filter(shown)
+                      .map((element) => ({
+                        // A conversation's search is one of its head's tools.
+                        kind: element.closest(".conversation-head-tools")
+                          ? "conversation"
+                          : (element.getAttribute("aria-label") ?? ""),
+                        inBar: top ? top.contains(element) : false,
+                      }));
+                    // Controls in the skin's bar drawn over one another (the page's tools over
+                    // the Bot at the centre, say).
+                    const controls = bars
+                      .flatMap((bar) => [
+                        ...bar.querySelectorAll("button, a[href]"),
+                      ])
+                      .filter(shown);
+                    const overlaps: string[] = [];
+                    controls.forEach((one, at) => {
+                      for (const other of controls.slice(at + 1)) {
+                        if (one.contains(other) || other.contains(one))
+                          continue;
+                        const a = one.getBoundingClientRect();
+                        const b = other.getBoundingClientRect();
+                        const x =
+                          Math.min(a.right, b.right) - Math.max(a.left, b.left);
+                        const y =
+                          Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top);
+                        if (x > 1 && y > 1)
+                          overlaps.push(
+                            `${one.getAttribute("aria-label") ?? one.textContent?.trim()} / ${other.getAttribute("aria-label") ?? other.textContent?.trim()}`,
+                          );
+                      }
+                    });
+                    // A conversation's head, when it shows: does it name the conversation?
+                    const head = main.querySelector(
+                      '[data-slot="conversation-header"]',
+                    );
+                    const headShown = head ? shown(head) : false;
+                    const headNames = head
+                      ? [
+                          ...head.querySelectorAll(
+                            '[data-slot="main-chat-heading"], [data-slot="subthread-heading"], [data-slot="conversation-title"]',
+                          ),
+                        ].some(shown)
+                      : false;
+                    const searches = [
+                      ...main.querySelectorAll(
+                        '[aria-label="Search OpenBot"], [aria-label="Command palette"]',
+                      ),
+                    ].filter(shown).length;
+                    // What must clear the bars at the foot: the message box, and the last words on
+                    // a settings page, scrolled to its end.
+                    const composer = [
+                      ...main.querySelectorAll('[data-slot="composer"]'),
+                    ].find(shown);
+                    const body = main.querySelector('[data-slot="page-body"]');
+                    const words = body
+                      ? [...body.querySelectorAll("*")].filter(
+                          (element) =>
+                            shown(element) &&
+                            [...element.childNodes].some(
+                              (node) =>
+                                node.nodeType === Node.TEXT_NODE &&
+                                Boolean(node.textContent?.trim()),
+                            ),
+                        )
+                      : [];
+                    const last = words
+                      .map((element) => ({
+                        element,
+                        rect: element.getBoundingClientRect(),
+                      }))
+                      .sort((a, b) => b.rect.bottom - a.rect.bottom)[0];
+                    const lastClear = last
+                      ? (() => {
+                          const x = last.rect.left + last.rect.width / 2;
+                          const y = last.rect.top + last.rect.height / 2;
+                          const hit = document.elementFromPoint(x, y);
+                          return {
+                            text: last.element.textContent?.trim() ?? "",
+                            bottom: last.rect.bottom,
+                            onTop: Boolean(
+                              hit &&
+                                (last.element.contains(hit) ||
+                                  hit.contains(last.element)),
+                            ),
+                          };
+                        })()
+                      : null;
+                    // Every picture of a Bot on the screen, by its name.
+                    const pictures = [
+                      ...document.querySelectorAll('[role="img"][aria-label]'),
+                    ]
+                      .filter(
+                        (element) =>
+                          botNames.includes(
+                            element.getAttribute("aria-label") ?? "",
+                          ) && shown(element),
+                      )
+                      .map((element) => ({
+                        name: element.getAttribute("aria-label") ?? "",
+                        orb: element.classList.contains("bot-orb"),
+                        palette: element.getAttribute("data-palette"),
+                        inBar: top ? top.contains(element) : false,
+                      }));
+                    // What OpenDots' breadcrumb reads, as shown (a phone's leaves out the first crumb).
+                    const crumb = document
+                      .querySelector<HTMLElement>(
+                        '[data-opendots-topbar] nav[aria-label="Breadcrumb"]',
+                      )
+                      ?.innerText.replace(/\s+/g, "");
+                    return {
+                      hasTop: top !== null,
+                      footTop,
+                      tools,
+                      overlaps,
+                      headShown,
+                      headNames,
+                      searches,
+                      composerBottom: composer
+                        ? composer.getBoundingClientRect().bottom
+                        : null,
+                      lastClear,
+                      pictures,
+                      crumb,
+                    };
+                  },
+                  {
+                    botNames: ["Atlas", "Juno"],
+                    skinTop: Boolean(variant?.Top),
+                  },
+                );
+                expect(found).not.toBeNull();
+                if (!found) return;
+                const where = `${id} ${screen.name}`;
+
+                // ONE BAR. Under a skin's bar the page's own head tools are in the bar, never a
+                // second row of them under it. A conversation's head that names the conversation
+                // is a head of its own and keeps its tools (OpenDuet); a phone's bar has room
+                // for a few buttons, so there a conversation's head keeps its row of tools.
+                if (found.hasTop)
+                  for (const tool of found.tools) {
+                    if (tool.kind === "conversation" && found.headNames)
+                      continue;
+                    if (tool.kind === "conversation" && size === "phone")
+                      continue;
+                    expect(
+                      `${where}: ${tool.kind} in the bar ${tool.inBar}`,
+                    ).toBe(`${where}: ${tool.kind} in the bar true`);
+                  }
+                // A conversation's head never stands under the bar holding only buttons.
+                if (found.hasTop && found.headShown && size === "desktop")
+                  expect(`${where}: head names ${found.headNames}`).toBe(
+                    `${where}: head names true`,
+                  );
+                // The bar lays itself out round the page's tools: nothing in it drawn over another.
+                expect(`${where}: ${found.overlaps.join(", ")}`).toBe(
+                  `${where}: `,
+                );
+                // One search on the screen, never the bar's and the page's side by side.
+                expect(found.searches).toBeLessThanOrEqual(1);
+
+                // NOTHING COVERED. The message box and a settings page's last words, scrolled to
+                // its end, clear whatever the skin draws at the foot.
+                if (found.composerBottom !== null)
+                  expect(found.composerBottom).toBeLessThanOrEqual(
+                    found.footTop + 1,
+                  );
+                if (screen.name === "settings" && found.lastClear) {
+                  expect(found.lastClear.bottom).toBeLessThanOrEqual(
+                    found.footTop + 1,
+                  );
+                  expect(
+                    `${where}: "${found.lastClear.text}" on top ${found.lastClear.onTop}`,
+                  ).toBe(`${where}: "${found.lastClear.text}" on top true`);
+                }
+
+                // ONE ORB. Every picture of a Bot is its orb, and every one of the same Bot is in
+                // the same finish: Atlas's is the one somebody chose for it.
+                for (const picture of found.pictures)
+                  expect(`${where}: ${picture.name} orb ${picture.orb}`).toBe(
+                    `${where}: ${picture.name} orb true`,
+                  );
+                const atlas = new Set(
+                  found.pictures
+                    .filter((picture) => picture.name === "Atlas")
+                    .map((picture) => picture.palette),
+                );
+                if (atlas.size) expect([...atlas]).toEqual(["cobalt"]);
+                // OpenFuse's bar is headed by a Bot's orb.
+                if (id === "openfuse")
+                  expect(found.pictures.some((picture) => picture.inBar)).toBe(
+                    true,
+                  );
+
+                // OpenDots' breadcrumb names the page it is on: Home, or Settings' page.
+                if (id === "opendots" && screen.name !== "chat")
+                  expect(found.crumb).toBe(
+                    screen.name === "home"
+                      ? "Home"
+                      : size === "phone"
+                        ? "General"
+                        : "Settings/General",
+                  );
+
+                // Nothing spills off the side.
+                expect(
+                  await page.evaluate(
+                    () =>
+                      document.documentElement.scrollWidth <=
+                      document.documentElement.clientWidth,
+                  ),
+                ).toBe(true);
+                await save(
+                  page,
+                  `screens-${id}-${screen.name}-${theme}-${size}`,
+                );
+              } finally {
+                await page.close();
+              }
+            }
+        }, 300_000);
       }
 
   for (const engine of engines)

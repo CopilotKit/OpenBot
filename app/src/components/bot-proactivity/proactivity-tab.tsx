@@ -6,6 +6,10 @@ import { BotFindings } from "@/components/bot-profile/bot-findings";
 import { useBotPlugins } from "@/components/bot-profile/use-bot-reads";
 import { HeldWhy } from "@/components/chief-of-staff/held-why";
 import {
+  RaiseAnywayAction,
+  useRaiseAnyway,
+} from "@/components/chief-of-staff/raise-anyway";
+import {
   IconBulb,
   IconChevronRight,
   IconInfoCircle,
@@ -55,6 +59,7 @@ import {
   scheduleLine,
 } from "@/lib/bot-proactivity/queries";
 import {
+  type ClosedItem,
   chiefOfStaffClosedQueryOptions,
   chiefOfStaffCoverageQueryOptions,
   chiefOfStaffQueryOptions,
@@ -582,23 +587,45 @@ function RaisedSection({
                   </ItemActions>
                 </Item>
               ) : (
-                <Item data-row="held-back" size="sm">
-                  <ItemContent>
-                    <ItemTitle className="text-muted-foreground">
-                      {one.item.title}
-                    </ItemTitle>
-                    <ItemDescription>
-                      {words.heldBy} · {relativeTime(one.closedAt)}
-                    </ItemDescription>
-                    <HeldWhy why={one.why} />
-                  </ItemContent>
-                </Item>
+                <HeldRow entry={one} heldBy={words.heldBy} />
               )}
             </Fragment>
           ))}
         </PageRows>
       )}
     </PageSection>
+  );
+}
+
+/**
+ * Something it raised that the checks across Bots held back: the finding's own title, who held it and
+ * when, why beneath, and Raise anyway, as Activity lists it (`HeldBackRow`). Raised once the person
+ * raised it anyway.
+ */
+function HeldRow({ entry, heldBy }: { entry: ClosedItem; heldBy: string }) {
+  const raise = useRaiseAnyway();
+  return (
+    <Item data-row="held-back" size="sm">
+      <ItemContent>
+        <ItemTitle>{entry.item.title}</ItemTitle>
+        <ItemDescription>
+          {heldBy} · {relativeTime(entry.closedAt)}
+          {raise.error ? (
+            <span className="block text-destructive" role="alert">
+              {failureSaid(raise.error)}
+            </span>
+          ) : null}
+        </ItemDescription>
+        <HeldWhy why={entry.why} />
+      </ItemContent>
+      <ItemActions>
+        <RaiseAnywayAction
+          itemId={entry.item.id}
+          raise={raise}
+          raised={entry.raisedAsItemId !== null}
+        />
+      </ItemActions>
+    </Item>
   );
 }
 

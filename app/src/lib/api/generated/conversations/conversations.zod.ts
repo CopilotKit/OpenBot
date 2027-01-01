@@ -674,7 +674,7 @@ export const ListConversationsResponse = zod.object({
           .string()
           .optional()
           .describe(
-            "For a subthread: the main chat it was started from, or that its Bot handed the work out from. Absent for a conversation that is no subthread.",
+            "For a subthread: the main chat it was started from, or that its Bot handed the work out from. For the work on a finding (Work on it, a check-in's task), and for a routine's own conversation (the one made with the routine, or one it begins as it runs), the caller's main chat with that Bot, once they have one. Absent for a conversation that is no subthread.",
           ),
         tookOver: zod
           .boolean()
@@ -1041,7 +1041,7 @@ export const CreateConversationResponse = zod.object({
         .string()
         .optional()
         .describe(
-          "For a subthread: the main chat it was started from, or that its Bot handed the work out from. Absent for a conversation that is no subthread.",
+          "For a subthread: the main chat it was started from, or that its Bot handed the work out from. For the work on a finding (Work on it, a check-in's task), and for a routine's own conversation (the one made with the routine, or one it begins as it runs), the caller's main chat with that Bot, once they have one. Absent for a conversation that is no subthread.",
         ),
       driver: zod
         .string()
@@ -1382,7 +1382,7 @@ export const GetConversationResponse = zod.object({
         .string()
         .optional()
         .describe(
-          "For a subthread: the main chat it was started from, or that its Bot handed the work out from. Absent for a conversation that is no subthread.",
+          "For a subthread: the main chat it was started from, or that its Bot handed the work out from. For the work on a finding (Work on it, a check-in's task), and for a routine's own conversation (the one made with the routine, or one it begins as it runs), the caller's main chat with that Bot, once they have one. Absent for a conversation that is no subthread.",
         ),
       driver: zod
         .string()
@@ -1874,7 +1874,7 @@ export const OpenMainConversationResponse = zod.object({
         .string()
         .optional()
         .describe(
-          "For a subthread: the main chat it was started from, or that its Bot handed the work out from. Absent for a conversation that is no subthread.",
+          "For a subthread: the main chat it was started from, or that its Bot handed the work out from. For the work on a finding (Work on it, a check-in's task), and for a routine's own conversation (the one made with the routine, or one it begins as it runs), the caller's main chat with that Bot, once they have one. Absent for a conversation that is no subthread.",
         ),
       driver: zod
         .string()
@@ -2164,7 +2164,7 @@ export const CreateSubthreadResponse = zod.object({
         .string()
         .optional()
         .describe(
-          "For a subthread: the main chat it was started from, or that its Bot handed the work out from. Absent for a conversation that is no subthread.",
+          "For a subthread: the main chat it was started from, or that its Bot handed the work out from. For the work on a finding (Work on it, a check-in's task), and for a routine's own conversation (the one made with the routine, or one it begins as it runs), the caller's main chat with that Bot, once they have one. Absent for a conversation that is no subthread.",
         ),
       driver: zod
         .string()
@@ -2847,6 +2847,20 @@ export const DecideConversationApprovalBody = zod.object({
 
 export const decideConversationApprovalResponseIdMin = 1;
 
+export const decideConversationApprovalResponseActionPicturesItemIdMin = 1;
+
+export const decideConversationApprovalResponseActionPicturesItemNameMin = 1;
+
+export const decideConversationApprovalResponseActionPicturesItemMimeTypeMin = 1;
+
+export const decideConversationApprovalResponseActionPicturesItemSizeBytesMin = 1;
+
+export const decideConversationApprovalResponseActionPicturesItemWidthMin = 1;
+
+export const decideConversationApprovalResponseActionPicturesItemHeightMin = 1;
+
+export const decideConversationApprovalResponseActionPicturesMax = 10;
+
 export const decideConversationApprovalResponseActionPolicySourceMin = 1;
 
 export const decideConversationApprovalResponseActionPolicySiteMin = 1;
@@ -2947,6 +2961,54 @@ export const DecideConversationApprovalResponse = zod
           .optional()
           .describe(
             "Which of the person's accounts at the app, where they hold several.",
+          ),
+        pictures: zod
+          .array(
+            zod
+              .object({
+                id: zod
+                  .string()
+                  .min(
+                    decideConversationApprovalResponseActionPicturesItemIdMin,
+                  ),
+                name: zod
+                  .string()
+                  .min(
+                    decideConversationApprovalResponseActionPicturesItemNameMin,
+                  )
+                  .describe("The file name it is sent under."),
+                mimeType: zod
+                  .string()
+                  .min(
+                    decideConversationApprovalResponseActionPicturesItemMimeTypeMin,
+                  )
+                  .describe("image/jpeg or image/png."),
+                sizeBytes: zod
+                  .int()
+                  .min(
+                    decideConversationApprovalResponseActionPicturesItemSizeBytesMin,
+                  ),
+                width: zod
+                  .int()
+                  .min(
+                    decideConversationApprovalResponseActionPicturesItemWidthMin,
+                  )
+                  .describe("In pixels."),
+                height: zod
+                  .int()
+                  .min(
+                    decideConversationApprovalResponseActionPicturesItemHeightMin,
+                  )
+                  .describe("In pixels."),
+              })
+              .describe(
+                "A screenshot a Bot took that an action would send. Read with getApprovalPicture while the approval waits.",
+              ),
+          )
+          .max(decideConversationApprovalResponseActionPicturesMax)
+          .optional()
+          .describe(
+            "The screenshots the action would send, in the order it names them. Still listed once the approval is over, when the pictures themselves are gone. Absent when it sends none.",
           ),
         policy: zod
           .object({
@@ -3394,6 +3456,20 @@ export const listConversationWaitsResponseWaitsItemQuestionIdMin = 1;
 
 export const listConversationWaitsResponseWaitsItemApprovalIdMin = 1;
 
+export const listConversationWaitsResponseWaitsItemApprovalActionPicturesItemIdMin = 1;
+
+export const listConversationWaitsResponseWaitsItemApprovalActionPicturesItemNameMin = 1;
+
+export const listConversationWaitsResponseWaitsItemApprovalActionPicturesItemMimeTypeMin = 1;
+
+export const listConversationWaitsResponseWaitsItemApprovalActionPicturesItemSizeBytesMin = 1;
+
+export const listConversationWaitsResponseWaitsItemApprovalActionPicturesItemWidthMin = 1;
+
+export const listConversationWaitsResponseWaitsItemApprovalActionPicturesItemHeightMin = 1;
+
+export const listConversationWaitsResponseWaitsItemApprovalActionPicturesMax = 10;
+
 export const listConversationWaitsResponseWaitsItemApprovalActionPolicySourceMin = 1;
 
 export const listConversationWaitsResponseWaitsItemApprovalActionPolicySiteMin = 1;
@@ -3469,6 +3545,12 @@ export const ListConversationWaitsResponse = zod.object({
                     ),
                 )
                 .optional(),
+              wants: zod
+                .string()
+                .optional()
+                .describe(
+                  "What the answer must carry besides words. file: the Bot asked for a file only the person has, so a client offers a file picker, and the question is answered through answerRequest with the file. Absent for a question answered in words. A client reads a value it doesn't know as a question answered in words.",
+                ),
               createdAt: zod.iso.datetime({ offset: true }),
             })
             .optional()
@@ -3578,6 +3660,56 @@ export const ListConversationWaitsResponse = zod.object({
                     .optional()
                     .describe(
                       "Which of the person's accounts at the app, where they hold several.",
+                    ),
+                  pictures: zod
+                    .array(
+                      zod
+                        .object({
+                          id: zod
+                            .string()
+                            .min(
+                              listConversationWaitsResponseWaitsItemApprovalActionPicturesItemIdMin,
+                            ),
+                          name: zod
+                            .string()
+                            .min(
+                              listConversationWaitsResponseWaitsItemApprovalActionPicturesItemNameMin,
+                            )
+                            .describe("The file name it is sent under."),
+                          mimeType: zod
+                            .string()
+                            .min(
+                              listConversationWaitsResponseWaitsItemApprovalActionPicturesItemMimeTypeMin,
+                            )
+                            .describe("image/jpeg or image/png."),
+                          sizeBytes: zod
+                            .int()
+                            .min(
+                              listConversationWaitsResponseWaitsItemApprovalActionPicturesItemSizeBytesMin,
+                            ),
+                          width: zod
+                            .int()
+                            .min(
+                              listConversationWaitsResponseWaitsItemApprovalActionPicturesItemWidthMin,
+                            )
+                            .describe("In pixels."),
+                          height: zod
+                            .int()
+                            .min(
+                              listConversationWaitsResponseWaitsItemApprovalActionPicturesItemHeightMin,
+                            )
+                            .describe("In pixels."),
+                        })
+                        .describe(
+                          "A screenshot a Bot took that an action would send. Read with getApprovalPicture while the approval waits.",
+                        ),
+                    )
+                    .max(
+                      listConversationWaitsResponseWaitsItemApprovalActionPicturesMax,
+                    )
+                    .optional()
+                    .describe(
+                      "The screenshots the action would send, in the order it names them. Still listed once the approval is over, when the pictures themselves are gone. Absent when it sends none.",
                     ),
                   policy: zod
                     .object({
@@ -3714,8 +3846,8 @@ export const RemoveConversationBotHeader = zod.object({
 export const RemoveConversationBotResponse = zod.void();
 
 /**
- * Add a Bot the caller may use to a shared conversation or a group conversation they are in. In a shared conversation, everyone in it can ask the Bot there from then on, including people who could not otherwise see it. A group conversation stays a group, and each person in it asks the Bots they may use, as with the Bots it started with. Adding a Bot already in it changes nothing. A shared conversation answers only a request that names the shared-conversations capability. A conversation with one Bot, or one the caller is not in, is not found. A caller shared conversations aren't offered to is refused with 403 SHARED_CONVERSATIONS_OFF, in a group conversation too.
- * @summary Add a Bot to a shared or group conversation
+ * Add a Bot the caller may use to a shared conversation or a group conversation they are in, or to one of their own subthreads (one with an `originConversationId`: started from their main chat, a task's, a check-in's or a routine's). In a shared conversation, everyone in it can ask the Bot there from then on, including people who could not otherwise see it. A group conversation stays a group, and each person in it asks the Bots they may use, as with the Bots it started with. A subthread that takes a second Bot becomes the caller's group conversation, as one started with two does (createSubthread). Adding a Bot already in it changes nothing. A shared conversation answers only a request that names the shared-conversations capability. A main chat, any other conversation with one Bot, and one the caller is not in, are not found (404 CONVERSATION_NOT_FOUND, "Couldn't find that conversation."), and a Bot tagged in a main chat is handed the work by that chat's own Bot instead. A caller shared conversations aren't offered to is refused with 403 SHARED_CONVERSATIONS_OFF, in a group conversation too, but not in their own subthread.
+ * @summary Add a Bot to a shared conversation, a group or a subthread
  */
 export const addConversationBotPathOrganizationIdMin = 1;
 

@@ -1,17 +1,19 @@
 import { afterAll, beforeAll, describe, expect } from "bun:test";
-import { existsSync, mkdirSync, readFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { mkdirSync } from "node:fs";
+import { join } from "node:path";
 import type { Browser, Page } from "playwright-core";
-import { compile } from "tailwindcss";
 import { expectSettled } from "../../tests/support/settled-read";
 import { browserBuild } from "./browser-bundle";
 import { ownBrowsersAsked } from "./browser-engines";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { headOverlaps } from "./head-overlaps";
 import { still } from "./page-still";
+import { styler } from "./page-style";
 import geometry from "./redesign-shell-geometry.json";
 // A WebKit renderer crash under CI's load runs the test again (renderer-crash.ts).
 import { test } from "./renderer-crash";
+
+const style = styler({ settle: "still" });
 
 /**
  * The new design's frame in a real Chromium and WebKit, light and dark: the rails toggle, Mod+B and
@@ -27,7 +29,6 @@ import { test } from "./renderer-crash";
 const asked = ownBrowsersAsked();
 const shots = process.env.OPENBOT_APP_SHOTS;
 
-const APP = join(import.meta.dir, "..");
 const ORIGIN = "http://openbot.test";
 
 async function bundle(): Promise<string> {
@@ -63,47 +64,6 @@ async function bundle(): Promise<string> {
   return script.text();
 }
 
-function packageDir(name: string): string {
-  const dir = [
-    join(APP, "node_modules", name),
-    join(APP, "..", "node_modules", name),
-  ].find(existsSync);
-  if (!dir) throw new Error(`no package ${name}`);
-  return dir;
-}
-
-function packageStylesheet(id: string): string {
-  const parts = id.split("/");
-  const name = id.startsWith("@") ? parts.slice(0, 2).join("/") : parts[0];
-  const dir = packageDir(name);
-  const pkg = JSON.parse(readFileSync(join(dir, "package.json"), "utf8"));
-  const subpath = `.${id.slice(name.length)}`;
-  const entry = pkg.exports?.[subpath];
-  const file =
-    typeof entry === "string"
-      ? entry
-      : (entry?.style ?? entry?.default ?? pkg.main ?? "index.css");
-  return join(dir, file);
-}
-
-async function stylesheet(classes: string[]): Promise<string> {
-  const tailwind = dirname(Bun.resolveSync("tailwindcss/package.json", APP));
-  const entry = join(APP, "src", "styles.css");
-  const compiler = await compile(readFileSync(entry, "utf8"), {
-    base: dirname(entry),
-    loadStylesheet: async (id, base) => {
-      const path =
-        id === "tailwindcss"
-          ? join(tailwind, "index.css")
-          : id.startsWith(".")
-            ? join(base, id)
-            : packageStylesheet(id);
-      return { path, base: dirname(path), content: readFileSync(path, "utf8") };
-    },
-  });
-  return compiler.build(classes);
-}
-
 let script: string;
 const browsers: Browser[] = [];
 const launched = new Map<string, Promise<Browser>>();
@@ -116,17 +76,6 @@ beforeAll(async () => {
 afterAll(async () => {
   await Promise.all(browsers.map((browser) => browser.close()));
 }, BROWSER_TEARDOWN_MS);
-
-/** Style the page for every class it has drawn so far, sheets and tooltips included. */
-async function style(page: Page) {
-  const classes = await page.evaluate(() =>
-    [...document.querySelectorAll("[class]")].flatMap((element) => [
-      ...element.classList,
-    ]),
-  );
-  await page.addStyleTag({ content: await stylesheet([...new Set(classes)]) });
-  await still(page);
-}
 
 type Engine = "chromium" | "webkit";
 type Theme = "light" | "dark";
@@ -218,6 +167,36 @@ async function save(page: Page, name: string) {
   if (!shots) return;
   mkdirSync(shots, { recursive: true });
   await page.screenshot({ path: join(shots, `${name}.png`) });
+}
+
+/**
+ * The page's main landmarks as drawn, read in the page: how many, whether one is inside another,
+ * whether it is exposed to a screen reader, and, when it isn't, whether a named modal dialog is what
+ * hides it.
+ */
+function landmarks() {
+  const mains = [...document.querySelectorAll("main, [role=main]")];
+  const main = mains[0];
+  const hidden = !!main?.closest("[inert], [aria-hidden=true]");
+  const modal = document.querySelector<HTMLElement>(
+    "[role=dialog][aria-modal=true], [role=alertdialog][aria-modal=true]",
+  );
+  const named = !!(
+    modal?.getAttribute("aria-label")?.trim() ||
+    modal
+      ?.getAttribute("aria-labelledby")
+      ?.split(/\s+/)
+      .some((id) => document.getElementById(id)?.textContent?.trim())
+  );
+  return {
+    mains: mains.length,
+    nested: mains.some((one) =>
+      mains.some((other) => other !== one && one.contains(other)),
+    ),
+    exposed: !!main && !hidden,
+    underModal: !!main && hidden && !!modal && !modal.contains(main),
+    modalNamed: named,
+  };
 }
 
 const toggle = (page: Page) => page.locator("#shell-rails-toggle");
@@ -581,6 +560,49 @@ describe.skipIf(!asked)("the new design's frame", () => {
           }
           expect(found).toEqual([]);
         }, 240_000);
+
+  /*
+   * One main landmark on every page, in both designs: the content column, never nested, never the
+   * rails, a panel or the phone's tab bar. The new design's frame drew none, so a screen reader's
+   * "main" jump found nothing (WCAG 1.3.1, ARIA landmarks: one main per page). A page whose
+   * address opens a panel (Bots, Routines) keeps Home's main under it; on a phone the panel is a
+   * modal sheet, so the main is there, hidden behind a named modal dialog, as the APG's modal
+   * dialog pattern has it.
+   */
+  for (const redesign of [true, false])
+    for (const size of [HEAD_SIZES[0], PHONE])
+      test(`every page has exactly one main landmark, ${redesign ? "new design" : "today's design"}, at ${size.width}px, in chromium`, async () => {
+        const found: string[] = [];
+        for (const path of [...HEADS.map((head) => head.path), "/admin"]) {
+          const page = await open(
+            "chromium",
+            `${path}${path.includes("?") ? "&" : "?"}frame=app${redesign ? "" : "&redesign=0"}`,
+            "light",
+            size,
+          );
+          try {
+            // The app's frame, either design's, then the page in it once every read is answered:
+            // a page's own main, nested, is drawn by then.
+            await page
+              .locator(".redesign-shell, [data-slot=sidebar-wrapper]")
+              .first()
+              .waitFor();
+            await still(page);
+            // at once: the page is still, and what it drew is the finding, with its page named.
+            const drawn = await page.evaluate(landmarks);
+            const fine =
+              drawn.mains === 1 &&
+              !drawn.nested &&
+              // Under a modal sheet (a phone's panel over Home), the page's main stays, hidden
+              // from a screen reader behind a named modal dialog.
+              (drawn.exposed || (drawn.underModal && drawn.modalNamed));
+            if (!fine) found.push(`${path}: ${JSON.stringify(drawn)}`);
+          } finally {
+            await page.close();
+          }
+        }
+        expect(found).toEqual([]);
+      }, 600_000);
 
   for (const engine of ["chromium", "webkit"] as const)
     test(`the switch: without the new design the app draws today's frame and lists no focus mode; with it, the new frame, in ${engine}`, async () => {

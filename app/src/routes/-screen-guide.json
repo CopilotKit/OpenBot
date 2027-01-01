@@ -32,11 +32,11 @@
     },
     "_authed/_app/bot-admin.$botId.connectors.tsx": {
       "partOf": "bot_admin_bot",
-      "why": "The Connectors tab of a Bot in Bot admin: its connectors and when it asks first."
+      "why": "The Connectors tab of a Bot in Bot admin: its connectors and when it asks first. In the new design it opens the Bot's Plugins in Bot settings, which lists the same connectors."
     },
     "_authed/_app/bot-admin.$botId.connectors_.new.tsx": {
       "partOf": "bot_admin_bot",
-      "why": "Add connector, opened from a Bot's Connectors tab in Bot admin: one connector put on the Bot."
+      "why": "Add connector, opened from a Bot's Connectors tab in Bot admin: one connector put on the Bot. In the new design it opens the Bot's Plugins in Bot settings, whose Add connector lists the same connectors."
     },
     "_authed/_app/bot-admin.$botId.index.tsx": {
       "screen": "bot_admin_bot"
@@ -89,7 +89,7 @@
     },
     "_authed/_app/bots.$agentId.connectors_.new.tsx": {
       "partOf": "bot_connectors",
-      "why": "Add connector, opened from a Bot's Connectors: one connector put on the Bot."
+      "why": "Add connector, opened from a Bot's Connectors: one connector put on the Bot. In the new design it opens the Bot's Plugins in Bot settings, whose Add connector lists the same connectors."
     },
     "_authed/_app/bots.$agentId.index.tsx": {
       "screen": "bot_page"
@@ -554,11 +554,11 @@
     },
     "_authed/settings/billing.tsx": {
       "partOf": "organization",
-      "why": "Billing in the new design: the organization's plan, its card, billing address and invoices, on a page of its own in Settings. The plan jobs on the Organization page walk through it."
+      "why": "Billing in the new design: the organization's plan, its card, Billing details (the billing address and the email invoices go to, on the payment company's page) and invoices, on a page of its own in Settings. The plan jobs on the Organization page walk through it."
     },
     "_authed/settings/billing_.estimate.tsx": {
       "partOf": "organization",
-      "why": "Estimate your bill in the new design: what the plan costs a month as the server prices it, its seats and what one more adds, opened from Billing."
+      "why": "Estimate your bill in the new design: what the plan costs a month as the server prices it, opened from Billing. Type a number of seats to price it by the server's seat rates, open All seat rates for the list, and, before the plan starts, Set up billing or Back to billing."
     },
     "_authed/settings/browsers.tsx": {
       "oldAddress": true
@@ -744,7 +744,7 @@
       "notAScreen": "Agreeing to OpenBot Cloud's terms, where sign-in sends a person until they do."
     },
     "accept-invite.tsx": {
-      "notAScreen": "Where an invitation email's button lands, before sign-in."
+      "notAScreen": "Where an invitation email's button lands: signed out it goes on to sign-in; signed in it answers that one invitation, which the Invitations screen also does."
     },
     "connecting.tsx": {
       "notAScreen": "The step a connector's sign-in passes through, in the tab it opened."

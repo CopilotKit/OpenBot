@@ -3,6 +3,7 @@
 import { Popover as PopoverPrimitive } from "@base-ui/react/popover";
 import type * as React from "react";
 
+import { usePopupBoundary } from "@/components/ui/popup-boundary";
 import { cn } from "@/lib/utils";
 
 /*
@@ -27,17 +28,26 @@ function PopoverContent({
   side = "bottom",
   sideOffset = 4,
   collisionPadding,
+  collisionBoundary,
   ...props
 }: PopoverPrimitive.Popup.Props &
   Pick<
     PopoverPrimitive.Positioner.Props,
-    "align" | "alignOffset" | "side" | "sideOffset" | "collisionPadding"
+    | "align"
+    | "alignOffset"
+    | "side"
+    | "sideOffset"
+    | "collisionPadding"
+    | "collisionBoundary"
   >) {
+  // Inside a part that keeps its popups to its sides (popup-boundary.tsx), its sides.
+  const within = usePopupBoundary();
   return (
     <PopoverPrimitive.Portal>
       <PopoverPrimitive.Positioner
         align={align}
         alignOffset={alignOffset}
+        collisionBoundary={collisionBoundary ?? within}
         collisionPadding={collisionPadding}
         side={side}
         sideOffset={sideOffset}

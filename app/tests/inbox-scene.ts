@@ -11,6 +11,7 @@ import { getGetTaskResponseMock } from "@/lib/api/generated/tasks/tasks.msw";
 import { appAccess } from "./app-access-fixture";
 import { botAppBody, botAppPath } from "./bot-grants-api";
 import { answerBotAttention, answerBotsList } from "./bots-api";
+import { conversationOf } from "./conversations-api";
 
 /**
  * THE INBOX'S WORLD, as the server answers it, shared by the Inbox's browser test
@@ -701,6 +702,13 @@ export type World = {
   usedUp: boolean;
   /** Redesign offered to this person (getDeployment's `redesign`). */
   redesign: boolean;
+  /**
+   * getDeployment as an older server answers it (`older`: no `redesign` field at all), or failing
+   * (`fails`: a 500 every time). Answered in full by default.
+   */
+  deployment?: "older" | "fails";
+  /** More the deployment offers, by getDeployment's own field (`botAdmin`, `tokenUsage`...). */
+  offers?: Record<string, boolean>;
   /** The checks across Bots: on (the default), proactivity off for the person, or paused. */
   checks?: "on" | "off" | "paused" | "admin-off";
   /** Bots the person can no longer use, as the first page names them (`unavailable`). None by default. */
@@ -720,7 +728,57 @@ export type World = {
   answered?: string[];
   /** What each answer sent, by request id, as the server took it. */
   answers?: Record<string, unknown>;
+  /**
+   * The conversations the rows are answered in are listed (listConversations), and found by their
+   * words (`q`), as the server finds them. None are listed by default.
+   */
+  conversations?: boolean;
 };
+
+/**
+ * The conversation each row with one is answered in, as listConversations lists it: named after its
+ * Bot, its summary the row's title.
+ */
+function rowConversations(scene: Scene) {
+  return needsYou(scene).flatMap((one) => {
+    const bot = one.bots[0];
+    if (!one.conversationId || !bot) return [];
+    return [
+      conversationOf({
+        id: one.conversationId,
+        name: bot.name,
+        agentIds: [bot.id],
+        threadId: `t-${one.conversationId}`,
+        active: true,
+        lastMessageAt: one.updatedAt,
+        summary: one.title,
+        lastMessage: null,
+        lastMessageAgentId: null,
+        createdAt: one.raisedAt,
+        pinned: false,
+        lastReadAt: one.updatedAt,
+      }),
+    ];
+  });
+}
+
+/**
+ * listConversations: the rows' conversations where the world lists them, narrowed by `q` as the
+ * server narrows it (every word in the conversation's name or summary, in any case).
+ */
+function conversationsPage(world: World, url: URL) {
+  const all = world.conversations ? rowConversations(world.scene) : [];
+  const words = (url.searchParams.get("q") ?? "")
+    .toLowerCase()
+    .split(/\s+/)
+    .filter(Boolean);
+  const found = all.filter((one) =>
+    words.every((word) =>
+      `${one.name} ${one.summary}`.toLowerCase().includes(word),
+    ),
+  );
+  return { conversations: found, nextCursor: null };
+}
 
 /** The question Growth Analyst asks in the design's scene, served as its request with two answers. */
 export const QUESTION_ENTRY = "question:signups";
@@ -933,6 +991,24 @@ export function answerFrame(
     return Response.json({ added: [] });
   // No chat runtime here: the frame's chat says so and goes on.
   if (path.startsWith("/api/copilotkit")) return problem(404, "NOT_FOUND");
+  // A read of what OpenBot offers that fails outright (not a hold: a 503 is "Back in a moment").
+  if (path === `${ORGANIZATION}/deployment` && world.deployment === "fails")
+    return problem(500, "INTERNAL_ERROR");
+  if (path === `${ORGANIZATION}/deployment` && world.deployment === "older") {
+    const { redesign: _none, ...older } = {
+      ...getGetDeploymentResponseMock(),
+      edition: "team" as const,
+      authProviders: ["google" as const],
+      hostedSignIn: false,
+      licenceStatus: false,
+      ssoConfigured: false,
+      ssoRequired: false,
+      selfHostBanner: false,
+      localEvaluation: false,
+      redesign: false,
+    };
+    return Response.json(older);
+  }
   if (path === `${ORGANIZATION}/deployment`)
     return Response.json({
       ...getGetDeploymentResponseMock(),
@@ -945,6 +1021,7 @@ export function answerFrame(
       selfHostBanner: false,
       localEvaluation: false,
       redesign: world.redesign,
+      ...world.offers,
       // The server serves the Inbox, requests (Later) and a personal order: all of the page.
       inbox: true,
       requests: true,
@@ -989,7 +1066,7 @@ export function answerFrame(
   if (path === `${ORGANIZATION}/shortened-tool-names`)
     return Response.json({ names: {} });
   if (path === `${ORGANIZATION}/conversations` && method === "GET")
-    return Response.json({ conversations: [], nextCursor: null });
+    return Response.json(conversationsPage(world, url));
   return (
     answerBotsList(url.href, init, { visible: BOTS }) ??
     answerBotAttention(url.href, init, { bots: [] })

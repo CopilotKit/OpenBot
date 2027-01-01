@@ -16,6 +16,7 @@ import type {
   BotLifecycle as BotLifecycleModel,
   BotNotify as BotNotifyModel,
   BotResetCounts,
+  BotSpeaksFirst,
   NotificationSettings,
 } from "@/lib/api/generated/model";
 import { getNotificationSettings } from "@/lib/api/generated/notification-settings/notification-settings";
@@ -39,7 +40,15 @@ export type BotAttention = BotAttentionModel;
  * ping, across all their Bots: one ping folds every Bot's items, so the app sends one browser
  * notification each time it changes, never one per item.
  */
-export type AttentionBody = { bots: BotAttention[]; lastPingId: string | null };
+export type AttentionBody = {
+  bots: BotAttention[];
+  lastPingId: string | null;
+  /**
+   * The one Bot that speaks first when several want the person at once, as the server orders them
+   * (`BotAttentionPage.speaksFirst`). Undefined from a server that doesn't say; null when none does.
+   */
+  speaksFirst?: BotSpeaksFirst | null;
+};
 
 export type ActivityKind = BotActivityItemKind;
 export type ActivityItem = BotActivityItem;
@@ -72,9 +81,10 @@ export const botLifecycleKeys = {
  * newest ping; the last page's is the newest read. A server that hands back the cursor it was given
  * would never end the list, so a repeated cursor ends it too.
  */
-async function everyAttention(): Promise<AttentionBody> {
+async function everyAttention(signal: AbortSignal): Promise<AttentionBody> {
   const bots: BotAttention[] = [];
   let lastPingId: string | null = null;
+  let speaksFirst: BotSpeaksFirst | null | undefined;
   const seen = new Set<string>();
   let cursor: string | undefined;
   do {
@@ -82,14 +92,21 @@ async function everyAttention(): Promise<AttentionBody> {
       organizationId(),
       "me",
       { limit: 100, ...(cursor ? { cursor } : {}) },
-      { fallback: "Could not load what your Bots need" },
+      { signal, fallback: "Could not load what your Bots need" },
     );
     bots.push(...page.attention);
     lastPingId = page.lastPingId ?? lastPingId;
+    // Chosen across every page, so the first page's says it.
+    if (speaksFirst === undefined && page.speaksFirst !== undefined)
+      speaksFirst = page.speaksFirst;
     if (cursor) seen.add(cursor);
     cursor = page.nextCursor ?? undefined;
   } while (cursor && !seen.has(cursor));
-  return { bots, lastPingId };
+  return {
+    bots,
+    lastPingId,
+    ...(speaksFirst === undefined ? {} : { speaksFirst }),
+  };
 }
 
 /*
@@ -99,7 +116,8 @@ async function everyAttention(): Promise<AttentionBody> {
  */
 const attentionQuery = {
   queryKey: botLifecycleKeys.attention,
-  queryFn: (): Promise<AttentionBody> => everyAttention(),
+  queryFn: ({ signal }: { signal: AbortSignal }): Promise<AttentionBody> =>
+    everyAttention(signal),
   /*
    * Questions, approvals and pings arrive from headless work nobody is watching. The server says so
    * (`approvals`, `needsYou`, `bots`), and this is read again then, not every fifteen seconds.
@@ -133,8 +151,9 @@ export function lastPingQueryOptions() {
 export function botLifecycleQueryOptions(agentId: string) {
   return queryOptions({
     queryKey: botLifecycleKeys.lifecycle(agentId),
-    queryFn: (): Promise<BotLifecycle> =>
+    queryFn: ({ signal }): Promise<BotLifecycle> =>
       getBotLifecycle(organizationId(), agentId, {
+        signal,
         fallback: "Could not load this Bot's state",
       }),
   });
@@ -143,8 +162,9 @@ export function botLifecycleQueryOptions(agentId: string) {
 export function botActivityQueryOptions(agentId: string) {
   return queryOptions({
     queryKey: botLifecycleKeys.activity(agentId),
-    queryFn: (): Promise<BotActivity> =>
+    queryFn: ({ signal }): Promise<BotActivity> =>
       getBotActivity(organizationId(), agentId, {
+        signal,
         fallback: "Could not load this Bot's activity",
       }),
     // Read again when the server says what the Bot is doing for the person changed (`activity`).
@@ -196,14 +216,14 @@ export function botCompletedActivityPagesQueryOptions(
 export function botResetPlanQueryOptions(agentId: string) {
   return queryOptions({
     queryKey: botLifecycleKeys.resetPlan(agentId),
-    queryFn: async (): Promise<ResetPlan> =>
+    queryFn: async ({ signal }): Promise<ResetPlan> =>
       (
         await resetBot(
           organizationId(),
           agentId,
           { validateOnly: true },
           { "Idempotency-Key": idempotencyKey() },
-          { fallback: "Could not count what a reset would delete" },
+          { signal, fallback: "Could not count what a reset would delete" },
         )
       ).deleted,
     // A notice about what will be deleted must be current, not cached.

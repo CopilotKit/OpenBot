@@ -508,8 +508,8 @@ export function channelListQueryOptions() {
     queryKey: channelKeys.list(),
     staleTime: CONVERSATION_LIST_FRESH_MS,
     initialPageParam: FIRST_ROSTER_PAGE as unknown,
-    queryFn: async ({ pageParam }): Promise<ChannelPage> =>
-      readRosterPage(rosterPageParam(pageParam).cursors.at(-1)),
+    queryFn: async ({ pageParam, signal }): Promise<ChannelPage> =>
+      readRosterPage(rosterPageParam(pageParam).cursors.at(-1), signal),
     getNextPageParam: (
       page: ChannelPage,
       _pages: ChannelPage[],
@@ -539,9 +539,13 @@ export function channelListQueryOptions() {
 }
 
 /** One page of the roster, from the top or after `cursor`. */
-export async function readRosterPage(cursor?: string): Promise<ChannelPage> {
+export async function readRosterPage(
+  cursor?: string,
+  signal?: AbortSignal,
+): Promise<ChannelPage> {
   return channelPageOf(
     await listConversations(organizationId(), cursor ? { cursor } : undefined, {
+      signal,
       fallback: "Couldn't load your conversations.",
     }),
   );
@@ -570,7 +574,7 @@ export function botConversationsInfiniteQueryOptions(
     // Patched by the socket as the roster is, and read again with it on a reconnect.
     staleTime: CONVERSATION_LIST_FRESH_MS,
     initialPageParam: "",
-    queryFn: async ({ pageParam }): Promise<ChannelPage> =>
+    queryFn: async ({ pageParam, signal }): Promise<ChannelPage> =>
       channelPageOf(
         await listConversations(
           organizationId(),
@@ -580,7 +584,7 @@ export function botConversationsInfiniteQueryOptions(
             limit,
             ...(pageParam ? { cursor: pageParam as string } : {}),
           },
-          { fallback: "Couldn't load this Bot's conversations." },
+          { signal, fallback: "Couldn't load this Bot's conversations." },
         ),
       ),
     getNextPageParam: (page: ChannelPage) => page.nextCursor ?? undefined,
@@ -759,10 +763,11 @@ export function channelSearchInfiniteQueryOptions(
 export function channelQueryOptions(channelId: string) {
   return queryOptions({
     queryKey: channelKeys.detail(channelId),
-    queryFn: async (): Promise<AgentChannel> =>
+    queryFn: async ({ signal }): Promise<AgentChannel> =>
       channelOf(
         (
           await getConversation(organizationId(), channelId, {
+            signal,
             fallback: "Couldn't load this conversation.",
           })
         ).conversation,

@@ -36,7 +36,7 @@ import {
   useCurrentOrganizationId,
 } from "./current";
 import { InNoOrganization } from "./in-no-organization";
-import { organizationLabel } from "./label";
+import { organizationInWords, organizationLabel } from "./label";
 import { noteLeftOrganization } from "./left";
 
 /** One of the person's organizations, with the server's verdicts: their role in it, and `active`. */
@@ -368,6 +368,17 @@ export function useCurrentOrganizationName(): string | undefined {
 }
 
 /**
+ * The organization the person is working in, as a sentence says it (`organizationInWords`): "Everyone
+ * in Acme", "Everyone in your Personal organization", never "Everyone in Personal". Every sentence
+ * that says who something reaches reads this; a heading or a list reads
+ * `useCurrentOrganizationName`. Undefined as that is.
+ */
+export function useCurrentOrganizationInWords(): string | undefined {
+  const current = useCurrentOrganization();
+  return current ? organizationInWords(current) : undefined;
+}
+
+/**
  * The organization the person is working in, for a box that renames it (onboarding's About you),
  * which starts from what they chose for it (`chosenName`), never for a label: a label reads
  * `useCurrentOrganizationName`.
@@ -584,7 +595,8 @@ export type OrganizationAudience = {
 export function useOrganizationAudience(): OrganizationAudience {
   const team =
     useQuery(deploymentCapabilitiesQueryOptions()).data?.edition === "team";
-  const organizationName = useCurrentOrganizationName();
+  // Said in a sentence ("Everyone in …", "the only member of …"), so never the label "Personal".
+  const organizationName = useCurrentOrganizationInWords();
   const current = useCurrentOrganizationId();
   const others = useQuery({
     ...organizationHasOthersQueryOptions(current ?? ""),

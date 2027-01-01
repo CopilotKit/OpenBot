@@ -58,7 +58,6 @@ import {
 import { InlineApproval } from "@/components/approvals/inline-approval";
 import { useOpenArtifact } from "@/components/artifacts/artifact-tool-cards";
 import { AddModelKeyLink } from "@/components/channels/add-model-key-link";
-import { useArtifactFromDrawing } from "@/lib/artifacts/from-drawing";
 import {
   BrowserWaitContext,
   BrowserWaitFor,
@@ -93,10 +92,8 @@ import { ItemMessage } from "@/components/items/item-page";
 import { UnreadDivider } from "@/components/main-chat/unread-divider";
 import { AddCardButton } from "@/components/plan/add-card-button";
 import { useSkipTarget } from "@/components/redesign-shell/skip-links";
-import {
-  SettingsToolCall,
-  settingsToolCardFor,
-} from "@/components/settings-tools/settings-tool-card";
+import { hasSettingsToolCard } from "@/components/settings-tools/carded-names";
+import { LazySettingsToolCall } from "@/components/settings-tools/lazy-cards";
 import { HandOffReport } from "@/components/tasks/hand-row";
 import { reportsUnderTheirCards } from "@/components/tasks/report-under-card";
 import { SteerLanded } from "@/components/tasks/task-steer";
@@ -148,7 +145,12 @@ import {
   useMessageScrollerScrollable,
 } from "@/components/ui/message-scroller";
 import { Skeleton } from "@/components/ui/skeleton";
+import {
+  MentionableContext,
+  MentionText,
+} from "@/components/shared-chat/mention-text";
 import { agentListQueryOptions } from "@/lib/agents/queries";
+import { useArtifactFromDrawing } from "@/lib/artifacts/from-drawing";
 import {
   attachmentAddress,
   attachmentUrl,
@@ -278,6 +280,7 @@ import { transcriptColumn } from "./conversation-columns";
 import { drawnSurfaceIds, makeArtifactAsks } from "./drawn-answers";
 import { FileTypeIcon } from "./file-icon";
 import { FileViewer } from "./file-viewer";
+import { FindingOrigin } from "./finding-origin";
 import { FollowScroll, RESUME_PX, useFollowIntent } from "./follow-intent";
 import { useLandingMessage } from "./landing-message";
 import { LateRenderersContext, LateRenderersWatch } from "./late-renderers";
@@ -474,6 +477,16 @@ type ChatTranscriptProps = {
    * a turn that ended for a reason carrying on would not fix (a refusal, a Bot no longer shared).
    */
   onCarryOn?: () => void;
+  /**
+   * Send again a message that never reached the server, drawn as Try again beside `stopped`. Its
+   * words are back in the message box, and this sends them from there.
+   */
+  onSendUnsent?: () => void;
+  /**
+   * The way on beside `stopped` for a message the server refused for good, where Try again could
+   * only fail the same way: a new conversation with its Bot, say. Drawn in Try again's place.
+   */
+  stoppedWay?: React.ReactNode;
   /**
    * Stop a turn that goes on by itself at a usage limit's reset (`TurnEnding.resumesAt` on
    * `stopped`), before it does: drawn as Stop beside the time it goes on.
@@ -822,12 +835,18 @@ function Stopped({
   messageId,
   reason,
   onCarryOn,
+  onSendUnsent,
+  way,
   onStopResume,
   onDismiss,
   notice,
   history = false,
 }: {
   reason: Failure;
+  /** A message that never reached the server can be sent again from here. See the transcript's. */
+  onSendUnsent?: () => void;
+  /** The way on for a message refused for good. See `stoppedWay` on the transcript. */
+  way?: React.ReactNode;
   threadId?: string;
   messageId?: string;
   /** Stops a turn that goes on by itself at a usage limit's reset. See the transcript's. */
@@ -912,6 +931,10 @@ function Stopped({
           Stop
         </Button>
       ) : null
+    ) : onSendUnsent ? (
+      <Button onClick={onSendUnsent} size="sm" variant="outline">
+        Try again
+      </Button>
     ) : onCarryOn ? (
       <>
         <Button onClick={onCarryOn} size="sm" variant="outline">
@@ -924,7 +947,9 @@ function Stopped({
           reason={reason.message}
         />
       </>
-    ) : null;
+    ) : (
+      (way ?? null)
+    );
   const slot: StoppedRowSlot = {
     said: reason.message,
     kind: (reason as TurnEnding).refusalKind,
@@ -1744,6 +1769,9 @@ function TurnOriginLine({ origin }: { origin: TurnOrigin }) {
    * under it, so it reads as the Bot's and never as the person's. Only where the task names its Bot.
    */
   const redesign = useRedesign();
+  // Something a Bot found, worked on: the design's finding subthread (`FindingOrigin`).
+  if (redesign && origin.kind === "item")
+    return <FindingOrigin origin={origin} />;
   if (
     redesign &&
     (origin.kind === "task" || origin.kind === "passed-on") &&
@@ -2141,6 +2169,9 @@ const TranscriptMessage = memo(function TranscriptMessage({
 }) {
   const isUser = role === "user";
   const redesign = useRedesign();
+  // The Bots a person's message can tag, each drawn as the design's chip (shared-chat/mention-text.tsx).
+  // Whom the person's words can tag (`BotMentionable`, around the conversation's transcript).
+  const mentionable = useContext(MentionableContext);
   const live = useArrivedLive();
   const [mode] = useState(() => messageMode(live, streaming));
   const writtenAt = useWrittenAt(createdAt, live);
@@ -2272,8 +2303,18 @@ const TranscriptMessage = memo(function TranscriptMessage({
                           <IconBox className="size-3 shrink-0" />
                           {invoked.chip}
                         </span>
-                        {invoked.rest}
+                        {redesign ? (
+                          <MentionText
+                            mentionable={mentionable}
+                            text={invoked.rest}
+                          />
+                        ) : (
+                          invoked.rest
+                        )}
                       </>
+                    ) : redesign ? (
+                      // A tag drawn as the chip it was in the box, as a group draws it.
+                      <MentionText mentionable={mentionable} text={said} />
                     ) : (
                       said
                     )}
@@ -2286,6 +2327,32 @@ const TranscriptMessage = memo(function TranscriptMessage({
               // A task's report keeps its own card's frame; a reply not yet begun, no empty pill.
               bare={report !== null || revealed.trim() === ""}
               contentClassName="text-(length:--text-conversation)/(--text-conversation--line-height)"
+              /*
+               * The Bot chat page's own toolbar, under a finished reply: Copy, as it has there, and
+               * as far below the last line as it sits there (a paragraph's space). In the new
+               * design, on the bubble's line instead: beside it, or floating over it to a finger.
+               *
+               * Its room is kept while the reply is still being written, unseen and out of reach,
+               * so the reply does not move when its turn ends and the toolbar shows: the
+               * transcript holds a reply still at that moment (transcript-room.test.tsx).
+               *
+               * ONLY WHILE IT IS THE NEWEST ROW. A line the Bot says on the way, with a step drawn
+               * after it, is the last words of the reply so far too, and kept the room: the step
+               * under way sat about 80 pixels under it, three times the gap between any other two
+               * rows, until the Bot said its next line (step-rows-layout.test.tsx).
+               */
+              tools={
+                copy !== undefined && (settled || streaming) ? (
+                  <ReplyActions
+                    copy={copy}
+                    messageId={messageId}
+                    newestReply={newestReply}
+                    settled={settled}
+                    threadId={threadId}
+                    writtenAt={writtenAt}
+                  />
+                ) : undefined
+              }
             >
               {
                 /*
@@ -2361,29 +2428,6 @@ const TranscriptMessage = memo(function TranscriptMessage({
                 <ReplyToolbar messageId={messageId} text={said} />
               </div>
             )
-          ) : null}
-          {/*
-           * The Bot chat page's own toolbar, under a finished reply: Copy, as it has there, and as
-           * far below the last line as it sits there (a paragraph's space).
-           *
-           * Its room is kept while the reply is still being written, unseen and out of reach, so the
-           * reply does not move when its turn ends and the toolbar shows: the transcript holds a
-           * reply still at that moment (transcript-room.test.tsx).
-           *
-           * ONLY WHILE IT IS THE NEWEST ROW. A line the Bot says on the way, with a step drawn after
-           * it, is the last words of the reply so far too, and kept the room: the step under way sat
-           * about 80 pixels under it, three times the gap between any other two rows, until the
-           * Bot said its next line (step-rows-layout.test.tsx).
-           */}
-          {!isUser && copy !== undefined && (settled || streaming) ? (
-            <ReplyActions
-              copy={copy}
-              messageId={messageId}
-              newestReply={newestReply}
-              settled={settled}
-              threadId={threadId}
-              writtenAt={writtenAt}
-            />
           ) : null}
           {isUser && threadId ? (
             <MessageReactions messageId={messageId} threadId={threadId} />
@@ -3128,10 +3172,19 @@ const ToolCallBody = memo(function ToolCallBody({
           <InlineApproval
             toolCallId={toolCallId}
             fallback={
-              // OpenBot settings' tools draw their own cards (components/settings-tools).
-              settingsToolCardFor(name) ? (
-                <SettingsToolCall
+              // OpenBot settings' tools draw their own cards (components/settings-tools), loaded
+              // where one is drawn; the call's plain line holds its place until it is in.
+              hasSettingsToolCard(name) ? (
+                <LazySettingsToolCall
                   args={args}
+                  fallback={
+                    <ServerToolLine
+                      args={args}
+                      name={name}
+                      place={{ toolCallId, latest }}
+                      result={result}
+                    />
+                  }
                   name={name}
                   place={{ toolCallId, latest }}
                   result={result}
@@ -4005,6 +4058,8 @@ export function ChatTranscript({
   refusals = NO_REFUSALS,
   stoppedNotice,
   onCarryOn,
+  onSendUnsent,
+  stoppedWay,
   onStopResume,
   onContinueStopped,
   onMakeArtifact,
@@ -5360,6 +5415,8 @@ export function ChatTranscript({
                                   : undefined
                               }
                               onCarryOn={onCarryOn}
+                              onSendUnsent={onSendUnsent}
+                              way={stoppedWay}
                               onStopResume={onStopResume}
                               onDismiss={onDismissStopped}
                               reason={stopped}

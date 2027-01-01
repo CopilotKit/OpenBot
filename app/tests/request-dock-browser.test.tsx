@@ -202,9 +202,90 @@ const SETTINGS_APPROVALS = [
   },
 ];
 
+/** The screenshots a Bot would send with a file it posts: each a page drawn in the engine itself. */
+const SHOTS = [
+  { id: "screenshot-1f0c", name: "status-page.png", heading: "Acme status" },
+  { id: "screenshot-2a7d", name: "checkout.png", heading: "Checkout" },
+];
+
+/** An app's action that sends screenshots, asked of the person, as listApprovals gives it. */
+function picturedApproval(id: string, subject: string, bytes: number): Request {
+  const action = {
+    botId: BOT_ID,
+    toolRef: "composio-slack/SLACK_UPLOAD_OR_CREATE_A_FILE_IN_SLACK",
+    effect: "write",
+    scope: "composio-slack",
+    threadId: `thread-${id}`,
+    toolCallId: `call-${id}`,
+    args: {
+      channels: "#ops",
+      initial_comment: "Checkout is slower than usual",
+    },
+    target: {},
+    pictures: SHOTS.map((shot) => ({
+      id: shot.id,
+      name: shot.name,
+      mimeType: "image/png",
+      sizeBytes: bytes,
+      width: 1280,
+      height: 800,
+    })),
+    policy: {
+      behaviour: "ask",
+      source: "safety",
+      reason: "Sending something to other people asks you first.",
+      kind: "sending",
+    },
+  };
+  return request({
+    id,
+    kind: "approval",
+    subject,
+    message: "Sending something to other people asks you first.",
+    allowedDecisions: ["allow_once", "deny"],
+    source: { kind: "approval", id },
+    approval: {
+      id,
+      status: "pending",
+      decision: null,
+      result: null,
+      createdAt: "2026-12-31T10:00:00.000Z",
+      decidedAt: null,
+      consumedAt: null,
+      completedAt: null,
+      action,
+      allowedDecisions: ["allow_once", "deny"],
+    },
+  });
+}
+
+/** A page as a Bot's browser shows it, taken for real in the engine, so a thumbnail has something to show. */
+async function screenshotOf(
+  browser: Browser,
+  heading: string,
+): Promise<Buffer> {
+  const page = await browser.newPage({
+    viewport: { width: 1280, height: 800 },
+  });
+  try {
+    await page.setContent(`<body style="margin:0;font:20px sans-serif;color:#1c2430;background:#f6f7f9">
+      <header style="background:#fff;border-bottom:1px solid #dde1e7;padding:28px 64px;font-size:28px;font-weight:700">${heading}</header>
+      <main style="padding:48px 64px">
+        <p style="background:#fdf0d5;border-radius:12px;padding:28px;font-size:28px;font-weight:600">Checkout is slower than usual</p>
+        ${["API", "Checkout", "Search"].map((name) => `<p style="background:#fff;border:1px solid #dde1e7;border-radius:12px;padding:24px 28px"><b>${name}</b></p>`).join("")}
+      </main></body>`);
+    return await page.screenshot();
+  } finally {
+    await page.close();
+  }
+}
+
 /** What the requests API holds, and every write it was sent. */
 const api = {
   requests: [] as Request[],
+  /** The screenshots it holds for a waiting approval, by picture id, and how often each was read. */
+  pictures: new Map<string, Buffer>(),
+  pictureReads: 0,
   answers: [] as { id: string; key: string | null; body: unknown }[],
   /** The next answer to this request is refused as closed: it was answered in another tab. */
   closedElsewhere: null as string | null,
@@ -243,6 +324,22 @@ async function requestsAt(
     return json({ bot });
   if (path === "/api/v2/organizations/default/people/me/approvals")
     return json({ approvals: [], nextCursor: null });
+  // A screenshot, held while its approval waits (getApprovalPicture).
+  const picture =
+    /^\/api\/v2\/organizations\/default\/people\/me\/approvals\/([^/]+)\/pictures\/([^/]+)$/.exec(
+      path,
+    );
+  if (picture) {
+    const waits = api.requests.some(
+      (one) => one.id === picture[1] && one.state === "open",
+    );
+    const bytes = api.pictures.get(decodeURIComponent(picture[2] ?? ""));
+    if (!waits || !bytes) return new Response(null, { status: 404 });
+    api.pictureReads += 1;
+    return new Response(new Uint8Array(bytes), {
+      headers: { "content-type": "image/png", "cache-control": "private" },
+    });
+  }
   if (path === "/api/v2/organizations/default/people/me/questions")
     return json({ questions: [], nextCursor: null });
   if (path === REQUESTS) {
@@ -318,6 +415,8 @@ afterAll(async () => {
 beforeEach(() => {
   server?.reset();
   api.requests = [];
+  api.pictures = new Map();
+  api.pictureReads = 0;
   api.answers = [];
   api.closedElsewhere = null;
   api.finish = null;
@@ -665,23 +764,198 @@ describe.skipIf(!asked)("the decision dock", () => {
       expect(api.answers).toEqual([]);
     }, 120_000);
 
+    /*
+     * AN APPROVAL THAT SENDS SCREENSHOTS SHOWS THEM IN THE DOCK, as the conversation's card and the
+     * Inbox do. The dock drew the approval's body without them, and where the dock is drawn the card
+     * isn't, so a person allowed screenshots to be sent that nothing on the page had shown them. In the
+     * dock they are a row of thumbnails, named as the card names them, each opening full size, and
+     * the dock keeps to its open and folded heights, a short window's too.
+     */
+    const pictured = async () => {
+      const browser = browsers.find(([name]) => name === engine)?.[1];
+      if (!browser) throw new Error(`no ${engine}`);
+      for (const shot of SHOTS)
+        api.pictures.set(shot.id, await screenshotOf(browser, shot.heading));
+      const size = api.pictures.get(SHOTS[0]?.id ?? "")?.byteLength ?? 0;
+      api.requests = [
+        picturedApproval("upload", "Post the status page to #ops", size),
+      ];
+    };
+
+    const screenshotsIn = (page: Page) =>
+      dock(page).getByRole("list", { name: "Screenshots it would send" });
+
+    /** Where the row stands in the dock: one line, inside the dock, and the dock within its open height. */
+    const rowFit = (page: Page) =>
+      dock(page).evaluate((docked) => {
+        const contents = docked.querySelector(".rd-contents");
+        const list = docked.querySelector('[data-slot="approval-pictures"]');
+        if (!contents || !list) return null;
+        const around = docked.getBoundingClientRect();
+        const row = list.getBoundingClientRect();
+        const tops = new Set(
+          [...list.querySelectorAll("li")].map((item) =>
+            Math.round(item.getBoundingClientRect().top),
+          ),
+        );
+        const page = document.scrollingElement ?? document.documentElement;
+        return {
+          oneRow: tops.size === 1,
+          inside:
+            row.left >= around.left - 0.5 && row.right <= around.right + 0.5,
+          thumbnail: row.height <= 72,
+          withinOpenHeight:
+            contents.getBoundingClientRect().height <=
+            Number.parseFloat(getComputedStyle(contents).maxHeight) + 0.5,
+          pageScrollsSideways: page.scrollWidth > page.clientWidth + 0.5,
+        };
+      });
+
+    /** Pressing a thumbnail opens that screenshot full size over the page; Escape puts it away. */
+    async function opensFullSize(page: Page, shotName: string) {
+      await screenshotsIn(page)
+        .getByRole("button", { name: `Open ${shotName}` })
+        .click();
+      const full = page.getByRole("dialog", { name: shotName });
+      await full.waitFor({ timeout: 15_000 });
+      const image = full.getByRole("img", { name: shotName });
+      await expectSettled(() =>
+        image.evaluate((drawn) => (drawn as HTMLImageElement).naturalWidth),
+      ).toBe(1280);
+      const drawnWidth = await image.evaluate(
+        (drawn) => drawn.getBoundingClientRect().width,
+      );
+      return {
+        full,
+        // Larger than its thumbnail: the screenshot itself, not the thumbnail again.
+        larger: drawnWidth > 96,
+        close: async () => {
+          await page.keyboard.press("Escape");
+          await full.waitFor({ state: "detached", timeout: 15_000 });
+        },
+      };
+    }
+
+    for (const theme of ["light", "dark"] as const)
+      for (const window of [LAPTOP, PHONE])
+        test(`an approval's screenshots show as thumbnails named as the card names them, opening full size, ${theme}, ${window.width}px, in ${engine}`, async () => {
+          await pictured();
+          const page = await open(engine, window, theme, window === PHONE);
+          await docked(page);
+          const row = screenshotsIn(page);
+          await row.waitFor({ timeout: 20_000 });
+          await styleConversation(page);
+          // The card's names (approval-pictures.tsx): each picture by its file's name, and Open it.
+          for (const shot of SHOTS) {
+            const thumbnail = row.getByRole("img", { name: shot.name });
+            await expectSettled(() =>
+              thumbnail.evaluate(
+                (drawn) => (drawn as HTMLImageElement).naturalWidth,
+              ),
+            ).toBe(1280);
+            await row
+              .getByRole("button", { name: `Open ${shot.name}` })
+              .waitFor();
+          }
+          await expectSettled(() => rowFit(page)).toEqual({
+            oneRow: true,
+            inside: true,
+            thumbnail: true,
+            withinOpenHeight: true,
+            pageScrollsSideways: false,
+          });
+          await shoot(
+            page,
+            shots,
+            `dock-shots-${engine}-${theme}-${window.width}`,
+          );
+          const opened = await opensFullSize(page, SHOTS[0]?.name ?? "");
+          expect(opened.larger).toBe(true);
+          await shoot(
+            page,
+            shots,
+            `dock-shots-full-${engine}-${theme}-${window.width}`,
+          );
+          await opened.close();
+          // Looking at them answers nothing.
+          await screenshotsIn(page).waitFor();
+          expect(api.answers).toEqual([]);
+        }, 120_000);
+
+    test(`in a short window the screenshots fold away with the dock, and fit it opened, in ${engine}`, async () => {
+      // Folded, the dock is the same one line it is for an approval with no screenshots.
+      api.requests = [approval("invite", "Send the invite to Sam")];
+      const plain = await open(engine, SHORT_LANDSCAPE, "light", true);
+      await docked(plain);
+      const foldedOf = (page: Page) =>
+        dock(page).evaluate((element) => ({
+          folded: element.hasAttribute("data-folded"),
+          height: Math.round(element.getBoundingClientRect().height),
+        }));
+      await expectSettled(async () => (await foldedOf(plain)).folded).toBe(
+        true,
+      );
+      const plainFolded = await foldedOf(plain);
+      await plain.close();
+
+      await pictured();
+      const page = await open(engine, SHORT_LANDSCAPE, "light", true);
+      await docked(page);
+      await expectSettled(() => foldedOf(page)).toEqual(plainFolded);
+      await expectSettled(() => screenshotsIn(page).isVisible()).toBe(false);
+      await shoot(
+        page,
+        shots,
+        `dock-shots-folded-${engine}-light-${SHORT_LANDSCAPE.width}`,
+      );
+
+      // Opened by the person: the row is there, inside the dock's short box, and opens full size.
+      await dock(page).getByRole("button", { expanded: false }).click();
+      const row = screenshotsIn(page);
+      await row.waitFor({ timeout: 15_000 });
+      await styleConversation(page);
+      await expectSettled(() => rowFit(page)).toEqual({
+        oneRow: true,
+        inside: true,
+        thumbnail: true,
+        withinOpenHeight: true,
+        pageScrollsSideways: false,
+      });
+      await row
+        .getByRole("button", { name: `Open ${SHOTS[1]?.name}` })
+        .scrollIntoViewIfNeeded();
+      await shoot(
+        page,
+        shots,
+        `dock-shots-short-${engine}-light-${SHORT_LANDSCAPE.width}`,
+      );
+      const opened = await opensFullSize(page, SHOTS[1]?.name ?? "");
+      expect(opened.larger).toBe(true);
+      await opened.close();
+      expect(api.answers).toEqual([]);
+    }, 120_000);
+
     test(`folds itself in a short landscape window, in ${engine}`, async () => {
       api.requests = [approval("invite", "Send the invite to Sam")];
+      /*
+       * A phone on its side, 390px tall: under the dock's 500px by the window's own height, with no
+       * mark set by hand. It was read from the phone shell's `data-short` (under 360px), so it never
+       * folded here; a mark set by hand hid that, and WebKit's shell put the real one back.
+       */
       const page = await open(engine, SHORT_LANDSCAPE, "light", true);
-      // What the phone shell marks on the page in a window this short.
-      await page.evaluate(() =>
-        document.documentElement.setAttribute("data-short", ""),
-      );
       await docked(page);
-      await expectSettled(() =>
-        dock(page).evaluate((element) => element.hasAttribute("data-folded")),
-      ).toBe(true);
+      const folded = () =>
+        dock(page).evaluate((element) => element.hasAttribute("data-folded"));
+      await expectSettled(folded).toBe(true);
       await dock(page).getByRole("button", { expanded: false }).waitFor();
       await shoot(
         page,
         shots,
         `dock-short-${engine}-light-${SHORT_LANDSCAPE.width}`,
       );
+      // Taller again: the fold it made itself opens by itself.
+      await page.setViewportSize({ width: SHORT_LANDSCAPE.width, height: 700 });
+      await expectSettled(folded).toBe(false);
     }, 90_000);
 
     test(`folds for the phone's keyboard, never over a reply, and opens again after it, in ${engine}`, async () => {
@@ -912,23 +1186,31 @@ describe.skipIf(!asked)("the decision dock", () => {
         expect(small).toEqual([]);
         // The message box's placeholder: one line inside its row, never wrapped under it and cut off;
         // the design's short "Message…" in a row too narrow for its own words, and back again.
-        expect(await placeholderOf(phone)).toEqual({
-          text: "Ask anything",
+        // Its own words are the box's name, said as a placeholder: found by the name, not by the words.
+        const own = await placeholderOf(phone);
+        const name = await box(phone).getAttribute("aria-label");
+        expect(name).toStartWith("Message");
+        expect(own).toEqual({
+          text: `${name}…`,
           oneLine: true,
           inside: true,
           cut: false,
         });
-        // A box whose row is just too narrow for "Ask anything" on one line.
-        await phone.locator('form[data-slot="composer"]').evaluate((form) => {
-          const editor = form.querySelector<HTMLElement>(".prompt-area-editor");
-          const pen = document.createElement("canvas").getContext("2d");
-          if (!editor || !pen) return;
-          const style = getComputedStyle(editor);
-          pen.font = `${style.fontStyle} ${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
-          const words = pen.measureText("Ask anything").width;
-          const box = form as HTMLElement;
-          box.style.width = `${box.offsetWidth - (editor.clientWidth - words) - 4}px`;
-        });
+        // A box whose row is just too narrow for its own words on one line.
+        await phone
+          .locator('form[data-slot="composer"]')
+          .evaluate((form, text) => {
+            const editor = form.querySelector<HTMLElement>(
+              ".prompt-area-editor",
+            );
+            const pen = document.createElement("canvas").getContext("2d");
+            if (!editor || !pen) return;
+            const style = getComputedStyle(editor);
+            pen.font = `${style.fontStyle} ${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
+            const words = pen.measureText(text).width;
+            const sized = form as HTMLElement;
+            sized.style.width = `${sized.offsetWidth - (editor.clientWidth - words) - 4}px`;
+          }, own.text ?? "");
         await expectSettled(async () => (await placeholderOf(phone)).text).toBe(
           "Message…",
         );
@@ -941,7 +1223,7 @@ describe.skipIf(!asked)("the decision dock", () => {
           (form as HTMLElement).style.width = "";
         });
         await expectSettled(async () => (await placeholderOf(phone)).text).toBe(
-          "Ask anything",
+          own.text,
         );
         // reply: 9/16/11 on a phone.
         await dock(phone).getByRole("button", { name: "Next request" }).click();

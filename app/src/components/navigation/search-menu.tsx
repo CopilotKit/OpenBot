@@ -64,6 +64,7 @@ import {
   serverSearch,
   TRAIT_LABEL,
 } from "@/lib/search/queries";
+import { searchMenuEscape } from "./search-menu-escape";
 import { usePlanOpeners } from "./search-menu-openers";
 import { type SavedSearch, useSaveSearchForBack } from "./search-return";
 
@@ -167,11 +168,6 @@ function tagsOf(
     });
   return tags;
 }
-
-/** Set while the menu is open: Escape closes the filters before the menu. */
-export const searchMenuEscape: { current: (() => boolean) | null } = {
-  current: null,
-};
 
 export function SearchMenuBody({
   onClose,

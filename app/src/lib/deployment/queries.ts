@@ -386,6 +386,25 @@ export type DeploymentCapabilities = {
    */
   appsLockDownPreview?: boolean;
   /**
+   * Whether this OpenBot says, before every other narrowing of who may give an app, how many Bots
+   * would lose which apps (`appsNarrowingPreview`, previewAppsNarrowing): an app kept to admins,
+   * teams taken off an app, and a team deleted. False from a server that doesn't say: there those
+   * changes ask for no count.
+   */
+  appsNarrowingPreview?: boolean;
+  /**
+   * Whether it also says so for the rest of the narrowings an app's settings make
+   * (`appsNarrowingPreviewAllChanges`): an app set back to the default, Every Bot turned off, and a
+   * server made just the caller's. False from a server that doesn't say: there those ask nothing new.
+   */
+  appsNarrowingPreviewAllChanges?: boolean;
+  /**
+   * Whether taking teams off a skill, and deleting a team, say first how many Bots lose which skills
+   * (`skillsNarrowingPreview`). False from a server that doesn't say: there taking teams off a skill
+   * asks for no count.
+   */
+  skillsNarrowingPreview?: boolean;
+  /**
    * The event sources whose events this OpenBot matches to a goal's subscriptions
    * (`goalEventSources`): all New routine offers under "When something happens", and the ones a
    * goal's Events say start it. A server that doesn't say matches GitHub's alone, as every server
@@ -601,6 +620,7 @@ export const SERVED_PAGE_CHECK_MS = 5 * 60_000;
 export function servedPageQueryOptions() {
   return queryOptions({
     queryKey: deploymentKeys.servedPage(),
+    // signal not taken: one small page that never fails (`askServedBuild` answers null instead).
     queryFn: async () => (await askServedBuild())?.build ?? null,
     enabled: typeof document !== "undefined" && thisBuild() !== null,
     staleTime: 60_000,
@@ -718,6 +738,8 @@ export function redesignQueryOptions() {
   return queryOptions({
     queryKey: deploymentKeys.redesign(organization),
     staleTime: 60_000,
+    // The signed-in gate waits on it, so it is kept while the page is open (route-data.ts).
+    gcTime: KEPT_WHILE_OPEN,
     refetchOnWindowFocus: true,
     enabled: organization !== undefined,
     queryFn: async ({ signal }): Promise<boolean> =>
@@ -738,16 +760,43 @@ export function redesignQueryOptions() {
  * Drawn with no query client around it (a component's test, an embed's part), it asks nothing and
  * says no, as a server that never answered would: the switch is off by default, so every component
  * that branches on it can be drawn on its own, as `usePublicAppAddress` can.
+ *
+ * The frame itself never draws on "on its way" (`useRedesignAnswer`), and the signed-in gate waits
+ * for the answer (routes/_authed.tsx), so a page is never drawn in one design and then the other.
  */
 export function useRedesign(): boolean {
+  return useRedesignAnswer() === true;
+}
+
+/**
+ * THE SERVER'S ANSWER ON THE NEW DESIGN, OR UNDEFINED WHILE IT ISN'T IN YET. For a page that goes
+ * somewhere else in one design (a page only the new design has, sent to its place in today's): it
+ * decides where to go on this, never on `useRedesign` or `useRedesignDrawn`, which both say "no"
+ * while the answer is on its way, so a page opened from a link or a reload sent itself away before
+ * the answer came. Undefined until the server answers, so the page waits (draws nothing) rather than
+ * leave; a read that failed, or none to make (no organization, no query client), is no, as
+ * `useRedesign` has it, so the page never waits for ever. The signed-in gate reads it before the
+ * first page draws (routes/_authed.tsx), so a page under it has the answer from its first draw.
+ *
+ * THE FRAME WAITS FOR IT TOO (routes/_authed/_app.tsx), for an answer asked after the gate (another
+ * organization's). Drawn in today's frame while it was on its way and then in the new design's,
+ * a page was built twice: found by the whole-flows browser test (flows-errors-browser.test.tsx),
+ * New Bot's typed name was gone, a press landed on the leaving frame's layer, and parts drawn in
+ * both designs asked for the new frame's side panel outside it ("useSidePanel is used inside the
+ * new design's frame only." in WebKit on staging). Feature switches are read the way LaunchDarkly
+ * (`useInitializationStatus`) and Statsig (`loadingComponent`) read theirs: nothing that depends
+ * on the answer is drawn before it.
+ */
+export function useRedesignAnswer(): boolean | undefined {
   const client = useContext(QueryClientContext);
   const options = redesignQueryOptions();
-  return (
-    useQuery(
-      { ...options, enabled: client !== undefined && options.enabled },
-      client ?? NO_CLIENT,
-    ).data === true
+  const query = useQuery(
+    { ...options, enabled: client !== undefined && options.enabled },
+    client ?? NO_CLIENT,
   );
+  if (query.data !== undefined) return query.data;
+  // Asked and not answered yet (its retries after a failure, or waiting for the network): not decided.
+  return query.fetchStatus === "idle" ? false : undefined;
 }
 
 /** For a component drawn with no query client around it: it asks nothing. */
@@ -1076,6 +1125,10 @@ export function deploymentCapabilitiesQueryOptions() {
         subthreadSearch: body.subthreadSearch === true,
         conversationFiles: body.conversationFiles === true,
         appsLockDownPreview: body.appsLockDownPreview === true,
+        appsNarrowingPreview: body.appsNarrowingPreview === true,
+        appsNarrowingPreviewAllChanges:
+          body.appsNarrowingPreviewAllChanges === true,
+        skillsNarrowingPreview: body.skillsNarrowingPreview === true,
         goalEventSources: Array.isArray(body.goalEventSources)
           ? body.goalEventSources.filter(
               (source): source is string => typeof source === "string",
@@ -1262,6 +1315,41 @@ export function useOffersAppsLockDownPreview(): boolean | undefined {
   const capabilities = useQuery(deploymentCapabilitiesQueryOptions());
   if (capabilities.isPending) return undefined;
   return capabilities.data?.appsLockDownPreview === true;
+}
+
+/**
+ * Whether keeping an app to admins, taking teams off an app, or deleting a team says first how many
+ * Bots lose which apps (`appsNarrowingPreview`): true once the server has said so, false from a
+ * server that doesn't, and `undefined` while the answer is on its way. Whether a change asks is
+ * `asksFirst` (components/plugins/bots-lose-access.tsx), never `=== true`: loading isn't "no".
+ */
+export function useOffersAppsNarrowingPreview(): boolean | undefined {
+  const capabilities = useQuery(deploymentCapabilitiesQueryOptions());
+  if (capabilities.isPending) return undefined;
+  return capabilities.data?.appsNarrowingPreview === true;
+}
+
+/**
+ * Whether turning Every Bot off, or making a server just yours, says first how many Bots lose it
+ * (`appsNarrowingPreviewAllChanges`): true once the server has said so, false from a server that
+ * doesn't, and `undefined` while the answer is on its way. Whether a change asks is `asksFirst`
+ * (components/plugins/bots-lose-access.tsx), never `=== true`: loading isn't "no".
+ */
+export function useOffersAppsNarrowingPreviewAllChanges(): boolean | undefined {
+  const capabilities = useQuery(deploymentCapabilitiesQueryOptions());
+  if (capabilities.isPending) return undefined;
+  return capabilities.data?.appsNarrowingPreviewAllChanges === true;
+}
+
+/**
+ * Whether taking teams off a skill says first how many Bots lose it (`skillsNarrowingPreview`): true
+ * once the server has said so, false from a server that doesn't, and `undefined` while the answer is
+ * on its way.
+ */
+export function useOffersSkillsNarrowingPreview(): boolean | undefined {
+  const capabilities = useQuery(deploymentCapabilitiesQueryOptions());
+  if (capabilities.isPending) return undefined;
+  return capabilities.data?.skillsNarrowingPreview === true;
 }
 
 export function useConversationSearchWords(): boolean {

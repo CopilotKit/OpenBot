@@ -2777,7 +2777,7 @@ paths:
         - Organization settings
       operationId: previewAppsNarrowing
       summary: Preview which Bots lose an app when who may give it narrows
-      description: 'Say what one narrowing of who may give an app, named in the body (AppsNarrowing), would take back, without changing anything, the same way previewAppsLockDown says it for locking down (AppsLockDownPreview): one app kept to administrators (app with ownerGrants, as updateApp sets it), teams taken off one app (app with removeTeams, as updateAppTeamGrants takes them, the last one included, and with addTeams where the same change grants it to others), or a team deleted (deleteTeam, as deleteTeam drops its grants). A Bot loses the app when its owner may no longer give it once the change is made, or, where the app stays granted to teams, when its owner is in a team that has it now and in none that will; a Bot an administrator owns keeps it. An app or a team that isn''t there takes nothing back, so it answers none. Any other mix is refused. The narrowing travels in the body, so a change of any size is asked about whole. It is safe: it writes nothing and keeps no answer, and sending it again, with the same Idempotency-Key or another, reads it afresh. Only an administrator may ask. Where appsNarrowingPreview in getDeployment is absent or false, as from an older OpenBot, this is not served.'
+      description: 'Say what one narrowing of who may give an app, named in the body (AppsNarrowing), would take back, without changing anything, the same way previewAppsLockDown says it for locking down (AppsLockDownPreview): one app kept to administrators (app with ownerGrants, as updateApp sets it), teams taken off one app (app with removeTeams, as updateAppTeamGrants takes them, the last one included, and with addTeams where the same change grants it to others), or a team deleted (deleteTeam, as deleteTeam drops its grants). A Bot loses the app when its owner may no longer give it once the change is made, or, where the app stays granted to teams, when its owner is in a team that has it now and in none that will; a Bot an administrator owns keeps it. Where getDeployment says appsNarrowingPreviewAllChanges, it also says it for the other narrowings updateApp makes: an app put back to the default for who may give it (app with ownerGrants null, which takes it only where the default keeps it to administrators), an app no longer given to every Bot (app with everyBot false), and a server added by its address made just the caller''s (app with visibility private). Those last two take back what no owner gave, so every Bot that loses it counts, an administrator''s included: what giving it to every Bot gave, and the server from every Bot the caller doesn''t own. Where getDeployment says skillsNarrowingPreview, it also says it for teams taken off a skill (skill with removeTeams, and any addTeams, as updateSkillTeamGrants takes them), and a team deleted also counts the skills granted to it, each in skills: a Bot loses a skill when its owner put it there under a team they are in now and in none that will have it; a Bot an administrator owns keeps it. An app, a skill or a team that isn''t there takes nothing back, so it answers none, and so does a change updateApp would refuse or that changes nothing. Any other mix is refused. The narrowing travels in the body, so a change of any size is asked about whole. It is safe: it writes nothing and keeps no answer, and sending it again, with the same Idempotency-Key or another, reads it afresh. Only an administrator may ask, apart from app with visibility private, which whoever updateApp lets make that server just theirs may ask too. Where appsNarrowingPreview in getDeployment is absent or false, as from an older OpenBot, this is not served.'
       x-openbot-singleton: true
       security:
         - webSession: []
@@ -2810,6 +2810,27 @@ paths:
                 summary: A team deleted.
                 value:
                   deleteTeam: k3J9mQ2xR7vT1nB5cW8zYp4d
+              backToDefault:
+                summary: GitHub put back to the default for who may give it.
+                value:
+                  app: github
+                  ownerGrants: null
+              everyBotOff:
+                summary: GitHub no longer given to every Bot.
+                value:
+                  app: github
+                  everyBot: false
+              justMe:
+                summary: A server added by its address made just the caller's.
+                value:
+                  app: build-status
+                  visibility: private
+              skillTeamTakenOff:
+                summary: One team taken off the standup skill.
+                value:
+                  skill: standup
+                  removeTeams:
+                    - k3J9mQ2xR7vT1nB5cW8zYp4d
       responses:
         '200':
           description: What the narrowing would take back.
@@ -2831,6 +2852,15 @@ paths:
                       - id: github
                         name: GitHub
                         bots: 2
+                oneSkill:
+                  summary: One team taken off the standup skill.
+                  value:
+                    bots: 1
+                    apps: []
+                    skills:
+                      - id: standup
+                        name: Standup
+                        bots: 1
         '400':
           $ref: '#/components/responses/InvalidRequest'
         '401':
@@ -5721,8 +5751,8 @@ paths:
       tags:
         - Conversations
       operationId: addConversationBot
-      summary: Add a Bot to a shared or group conversation
-      description: Add a Bot the caller may use to a shared conversation or a group conversation they are in. In a shared conversation, everyone in it can ask the Bot there from then on, including people who could not otherwise see it. A group conversation stays a group, and each person in it asks the Bots they may use, as with the Bots it started with. Adding a Bot already in it changes nothing. A shared conversation answers only a request that names the shared-conversations capability. A conversation with one Bot, or one the caller is not in, is not found. A caller shared conversations aren't offered to is refused with 403 SHARED_CONVERSATIONS_OFF, in a group conversation too.
+      summary: Add a Bot to a shared conversation, a group or a subthread
+      description: 'Add a Bot the caller may use to a shared conversation or a group conversation they are in, or to one of their own subthreads (one with an `originConversationId`: started from their main chat, a task''s, a check-in''s or a routine''s). In a shared conversation, everyone in it can ask the Bot there from then on, including people who could not otherwise see it. A group conversation stays a group, and each person in it asks the Bots they may use, as with the Bots it started with. A subthread that takes a second Bot becomes the caller''s group conversation, as one started with two does (createSubthread). Adding a Bot already in it changes nothing. A shared conversation answers only a request that names the shared-conversations capability. A main chat, any other conversation with one Bot, and one the caller is not in, are not found (404 CONVERSATION_NOT_FOUND, "Couldn''t find that conversation."), and a Bot tagged in a main chat is handed the work by that chat''s own Bot instead. A caller shared conversations aren''t offered to is refused with 403 SHARED_CONVERSATIONS_OFF, in a group conversation too, but not in their own subthread.'
       security:
         - webSession: []
         - appOAuth:
@@ -6970,7 +7000,7 @@ paths:
         - Tasks
       operationId: redirectTask
       summary: Tell a working task something more
-      description: 'Send the caller''s own words to a task that is working, without stopping it, as Cursor''s follow-up reaches a running agent. The task reads them as the caller''s message in its conversation once any turn under way ends, and carries on with them under the same approvals. Its card in the conversation that asked for it says what it was told, and that conversation''s Bot is told of it too. Only a task that is working can be redirected (409 otherwise): one waiting on the caller is answered instead, and in a subthread the caller took over they write there themselves. The same Idempotency-Key sends it once. The answer is the task as it stands now.'
+      description: 'Send the caller''s own words to a task that is working, without stopping it, as Cursor''s follow-up reaches a running agent. The task reads them as the caller''s message at its next step, after the results of the step under way, and carries on with them under the same approvals. When its turn ends before another step, they run as a turn of their own once it has ended. Several sent during one step arrive in the order they were sent. Its card in the conversation that asked for it says what it was told, and that conversation''s Bot is told of it too. Only a task that is working can be redirected (409 otherwise): one waiting on the caller is answered instead, and in a subthread the caller took over they write there themselves. The same Idempotency-Key sends it once. The answer is the task as it stands now.'
       security:
         - webSession: []
         - appOAuth:
@@ -8905,7 +8935,7 @@ paths:
         - Apps
       operationId: updateApp
       summary: Change who may give an app to a Bot, give it to every Bot, or change who it's for
-      description: 'visibility changes who a server added by its address is for. private makes it just the caller''s: every other person''s connection to it is ended, and it is taken from every Bot the caller doesn''t own. The person who added it may, and an administrator may for a server added for everyone; while the organization''s apps are locked down, only an administrator. public adds it for everyone in the organization, and only an administrator may. Changing who it''s for never removes it. Refused for any other app. Recorded on the audit trail. Change who may give the app to a Bot: any Bot''s owner, for their own Bot (any), only an administrator (admin), or null for the default (AppOwnerGrants). Recorded on the audit trail. When owners stop deciding, the approvals to use the app''s shared account that their gifts made are withdrawn. What they gave stays, for an administrator to keep or take back. everyBot gives the app to every Bot in the organization, Bots made later included, or takes back what giving it to every Bot gave, with one row on the audit trail for the change. Only an administrator may change ownerGrants or everyBot.'
+      description: 'visibility changes who a server added by its address is for. private makes it just the caller''s: every other person''s connection to it is ended, and it is taken from every Bot the caller doesn''t own. The person who added it may, and an administrator may for a server added for everyone; while the organization''s apps are locked down, only an administrator. public adds it for everyone in the organization, and only an administrator may. Changing who it''s for never removes it. Refused for any other app. Recorded on the audit trail. Change who may give the app to a Bot: any Bot''s owner, for their own Bot (any), only an administrator (admin), or null for the default (AppOwnerGrants). Recorded on the audit trail. When owners stop deciding, the approvals to use the app''s shared account that their gifts made are withdrawn, and the app comes off each Bot whose owner may no longer give it; a Bot an administrator owns keeps both. everyBot gives the app to every Bot in the organization, Bots made later included, or takes back what giving it to every Bot gave, with one row on the audit trail for the change. Only an administrator may change ownerGrants or everyBot. Where getDeployment says appsNarrowingPreviewAllChanges, previewAppsNarrowing says first how many Bots lose the app when ownerGrants becomes admin or null, everyBot false or visibility private.'
       security:
         - webSession: []
         - appOAuth:
@@ -13196,7 +13226,7 @@ paths:
         - Skills
       operationId: replaceSkillTeamGrants
       summary: Grant a skill to teams
-      description: Grant the skill to exactly these teams of the organization, taking it from any team left out. An empty list takes it from every team. A person in one of those teams, or in a team beneath one, may put the skill on a Bot they own, and the Bot is offered it only while they stay in such a team. A team of another organization is not found. Only an admin of the organization may do this. Recorded on the audit trail.
+      description: Grant the skill to exactly these teams of the organization, taking it from any team left out. An empty list takes it from every team. A person in one of those teams, or in a team beneath one, may put the skill on a Bot they own, and the Bot is offered it only while they stay in such a team. A team of another organization is not found. Only an admin of the organization may do this. Recorded on the audit trail. Where getDeployment says skillsNarrowingPreview, a team left out takes the skill off Bots as updateSkillTeamGrants does, and previewAppsNarrowing says first how many.
       security:
         - webSession: []
         - appOAuth:
@@ -13251,7 +13281,7 @@ paths:
         - Skills
       operationId: updateSkillTeamGrants
       summary: Grant a skill to some teams, or take it from some
-      description: Grant the skill to the teams named in addTeams and take it from the ones named in removeTeams, and leave every other team as it is, so a team another admin granted or took it from since the caller read the list stays as they left it. A team already granted it, or one taken from that wasn't, changes nothing. A team added that is not one of this organization is not found. Only an admin of the organization may do this. Recorded on the audit trail. getDeployment says listEntryChanges where this is served.
+      description: Grant the skill to the teams named in addTeams and take it from the ones named in removeTeams, and leave every other team as it is, so a team another admin granted or took it from since the caller read the list stays as they left it. A team already granted it, or one taken from that wasn't, changes nothing. A team added that is not one of this organization is not found. Only an admin of the organization may do this. Recorded on the audit trail. getDeployment says listEntryChanges where this is served. Where getDeployment says skillsNarrowingPreview, taking teams off takes the skill at once off each Bot whose owner put it there under a team they are in and in none left with it, apart from a Bot an admin owns, and granting it again gives none of it back; previewAppsNarrowing with skill and removeTeams says first how many Bots lose it.
       security:
         - webSession: []
         - appOAuth:
@@ -18180,7 +18210,7 @@ paths:
         - Teams
       operationId: deleteTeam
       summary: Delete a team
-      description: Delete a team. Its members stay in the organization and lose what was granted to the team, at once. Teams under it move up to its own parent. Only an owner or an admin of the organization can. A team that comes from the company's directory is removed there, not here. Deleting a team that is not there changes nothing. Where getDeployment says appsNarrowingPreview, previewAppsNarrowing with deleteTeam says first how many Bots lose which apps.
+      description: Delete a team. Its members stay in the organization and lose what was granted to the team, at once. Teams under it move up to its own parent. Only an owner or an admin of the organization can. A team that comes from the company's directory is removed there, not here. Deleting a team that is not there changes nothing. Where getDeployment says appsNarrowingPreview, previewAppsNarrowing with deleteTeam says first how many Bots lose which apps, and, where it says skillsNarrowingPreview, which skills.
       security:
         - webSession: []
         - appOAuth:
@@ -18658,6 +18688,54 @@ paths:
           $ref: '#/components/responses/ServerError'
         default:
           $ref: '#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/people/{personId}/approvals/{approvalId}/pictures/{pictureId}:
+    parameters:
+      - $ref: '#/components/parameters/OrganizationId'
+      - $ref: '#/components/parameters/PersonId'
+      - $ref: '#/components/parameters/ApprovalId'
+      - $ref: '#/components/parameters/ApprovalPictureId'
+    get:
+      tags:
+        - Approvals
+      operationId: getApprovalPicture
+      summary: See a picture an approval would send
+      description: 'Return one picture the action would send, as the picture''s own bytes: exactly what goes out if the person allows it. An approval lists its pictures in action.pictures. A picture is kept only until the approval is over (sent, denied or closed), and is not found after that. Only the person the approval waits on may see it: an administrator can''t, nor can another member of a shared conversation.'
+      security:
+        - webSession: []
+        - appOAuth:
+            - approvals:read
+        - apiKey: []
+      responses:
+        '200':
+          description: The picture.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            image/jpeg:
+              schema:
+                type: string
+                format: binary
+            image/png:
+              schema:
+                type: string
+                format: binary
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/ApprovalsOwnOnly'
+        '404':
+          $ref: '#/components/responses/ApprovalNotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
   /api/v2/organizations/{organizationId}/people/{personId}/questions:
     parameters:
       - $ref: '#/components/parameters/OrganizationId'
@@ -18928,7 +19006,7 @@ paths:
         - Requests
       operationId: answerRequest
       summary: Answer a request
-      description: 'Answer one request at the version the person saw: a question with the person''s words (response), an approval with one of its allowedDecisions (decision), a run paused at its limit with keep_going or stop (choice). It is the same answer, under the same rules, as the operation of its kind (respondToQuestion, decideApproval, respondToConversationQuestion, decideConversationApproval, answerPausedRun): what an approval may be allowed for, and who may answer, are those rules. The answer goes to that version only. A request that changed since (a new version: what it asks, its answers or whom it waits on) is refused with 409 REQUEST_CHANGED, carrying the request as it stands now and the answer that was not sent (unsent), so the person reviews the new version; nothing is applied to it. A request no longer waiting (answered here or elsewhere, from Slack, Teams or another tab; out of time; withdrawn because its work stopped or the conversation moved on) is refused with 409 REQUEST_CLOSED, carrying the request and its receipt, and unsent. The first answer wins. Nothing a person types in a conversation ever answers an approval: only this operation and the operations of its kind do. Sending again with the same Idempotency-Key answers once. Every answer is recorded on the audit trail. Only the person themselves may answer it.'
+      description: 'Answer one request at the version the person saw: a question with the person''s words (response), an approval with one of its allowedDecisions (decision), a run paused at its limit with keep_going or stop (choice). A question that asks for a file (question.wants file) takes one the person uploaded to its conversation and hasn''t sent (file), with or without words. A file that isn''t the person''s, isn''t in that conversation or was already sent is refused with 400, as is a file given to a request that doesn''t ask for one. It is the same answer, under the same rules, as the operation of its kind (respondToQuestion, decideApproval, respondToConversationQuestion, decideConversationApproval, answerPausedRun): what an approval may be allowed for, and who may answer, are those rules. The answer goes to that version only. A request that changed since (a new version: what it asks, its answers or whom it waits on) is refused with 409 REQUEST_CHANGED, carrying the request as it stands now and the answer that was not sent (unsent), so the person reviews the new version; nothing is applied to it. A request no longer waiting (answered here or elsewhere, from Slack, Teams or another tab; out of time; withdrawn because its work stopped or the conversation moved on) is refused with 409 REQUEST_CLOSED, carrying the request and its receipt, and unsent. The first answer wins. Nothing a person types in a conversation ever answers an approval: only this operation and the operations of its kind do. Sending again with the same Idempotency-Key answers once. Every answer is recorded on the audit trail. Only the person themselves may answer it.'
       security:
         - webSession: []
         - appOAuth:
@@ -18955,6 +19033,11 @@ paths:
                 value:
                   version: 1
                   choice: keep_going
+              file:
+                value:
+                  version: 1
+                  file:
+                    attachmentId: 9f1c2a4e-6b1d-4c1e-9a8f-2d3b4c5d6e7f
       responses:
         '200':
           description: 'The request, answered, with its receipt. The receipt''s outcome says what came of it so far: an approval''s action may still be running (pending).'
@@ -38679,7 +38762,7 @@ paths:
         - Proactivity activity
       operationId: listProactivityActivity
       summary: List the looks Bots took for a person
-      description: 'Return one page of the person''s proactive looks, newest first: each look one of their Bots or their Chief of Staff took, and each app event a Bot checked and did not wake for. Each says when, what woke it, what it read, how it ended and what it cost in looks. A Chief of Staff''s look lists what it held back, each with whether the person raised it anyway. With botId, only that Bot''s looks, which is what a Bot''s Proactivity tab shows. With wake, only the looks one kind of wake-up started. The last 30 days. A missing cursor starts at the newest, and nextCursor null ends the list.'
+      description: 'Return one page of the person''s proactive looks, newest first: each look one of their Bots or their Chief of Staff took, and each app event a Bot checked and did not wake for. Each says when, what woke it, what it read, how it ended and what it cost in looks. A Chief of Staff''s look lists what it held back, each with whether the person raised it anyway. With botId, only that Bot''s looks and each Chief of Staff look that weighed what it raised, which is what a Bot''s Proactivity tab shows. With wake, only the looks one kind of wake-up started. The last 30 days. A missing cursor starts at the newest, and nextCursor null ends the list.'
       security:
         - webSession: []
         - appOAuth:
@@ -38688,7 +38771,7 @@ paths:
       parameters:
         - name: botId
           in: query
-          description: Only this Bot's looks.
+          description: Only this Bot's looks, and the Chief of Staff's looks that weighed what it raised.
           schema:
             type: string
             minLength: 1
@@ -43551,6 +43634,17 @@ components:
         maxLength: 200
         pattern: ^[A-Za-z0-9_-]+$
       example: 2fn8w1c6y4tq7h0mbe3s
+    ApprovalPictureId:
+      name: pictureId
+      in: path
+      required: true
+      description: The picture's id, from the approval's action.pictures.
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 200
+        pattern: \S
+      example: screenshot-3fa94c1e07b2
     BotRequestId:
       name: requestId
       in: path
@@ -46329,6 +46423,12 @@ components:
         appsNarrowingPreview:
           type: boolean
           description: 'Whether previewAppsNarrowing answers: what each other narrowing of who may give an app would take back, one app kept to administrators, teams taken off an app, and a team deleted. Absent or false, as from an older OpenBot, it isn''t served, and an app says no count before those changes.'
+        appsNarrowingPreviewAllChanges:
+          type: boolean
+          description: 'Whether previewAppsNarrowing also takes the other narrowings updateApp makes: an app put back to the default for who may give it (ownerGrants null), an app no longer given to every Bot (everyBot false), and a server added by its address made just the caller''s (visibility private). Absent or false, as from an older OpenBot, it refuses those, and an app says no count before them.'
+        skillsNarrowingPreview:
+          type: boolean
+          description: 'Whether previewAppsNarrowing also says which Bots lose a skill: for teams taken off a skill (skill with removeTeams), and, for a team deleted, for each skill granted to it, in its answer''s skills. Taking teams off a skill, or deleting a team it is granted to, then takes it off those Bots at once, and granting it again gives none of it back. Absent or false, as from an older OpenBot, it refuses skill, its answer has no skills, and an app says no count before taking teams off a skill.'
         api:
           type: array
           description: 'The API versions this OpenBot serves, by major, such as v2. An app that speaks none of them can''t use it: when they are all newer than the app''s, the app needs an update; when they are all older, this OpenBot does. Absent from a release before it was published, which serves v2.'
@@ -48598,6 +48698,24 @@ components:
           type: integer
           minimum: 1
           description: How many Bots would lose this app.
+    NarrowingPreviewSkill:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - name
+        - bots
+      properties:
+        id:
+          type: string
+          description: The skill's slug, as listSkills names it.
+        name:
+          type: string
+          description: The skill's title, as its page shows it.
+        bots:
+          type: integer
+          minimum: 1
+          description: How many Bots would lose this skill.
     AppsLockDownPreview:
       type: object
       description: 'What locking the organization''s apps down would take back: the apps Bots'' owners gave them that, locked down, the owners may no longer give. Opening the apps again gives none of it back. previewAppsNarrowing answers the same way for another narrowing.'
@@ -48609,16 +48727,22 @@ components:
         bots:
           type: integer
           minimum: 0
-          description: How many Bots would lose at least one app.
+          description: 'How many Bots would lose at least one app, or, where skills is answered, at least one app or skill: each Bot once.'
         apps:
           type: array
           maxItems: 1000
           description: Each app that would be taken off at least one Bot, by name.
           items:
             $ref: '#/components/schemas/AppsLockDownPreviewApp'
+        skills:
+          type: array
+          maxItems: 1000
+          description: 'From previewAppsNarrowing, where getDeployment says skillsNarrowingPreview and the narrowing takes a skill off at least one Bot (skill with removeTeams, or deleteTeam): each such skill, by name. Absent where it takes none.'
+          items:
+            $ref: '#/components/schemas/NarrowingPreviewSkill'
     AppsNarrowing:
       type: object
-      description: 'One narrowing of who may give an app, as previewAppsNarrowing reads it: app with ownerGrants, app with removeTeams (and any addTeams), or deleteTeam alone. Any other mix is refused.'
+      description: 'One narrowing of who may give an app, as previewAppsNarrowing reads it: app with ownerGrants, app with removeTeams (and any addTeams), deleteTeam alone, or, where getDeployment says appsNarrowingPreviewAllChanges, app with everyBot or app with visibility, or, where getDeployment says skillsNarrowingPreview, skill with removeTeams (and any addTeams). Any other mix is refused.'
       additionalProperties: false
       properties:
         app:
@@ -48626,18 +48750,36 @@ components:
           minLength: 1
           maxLength: 200
           pattern: \S
-          description: The app whose audience narrows, as listApps names it. Sent with ownerGrants or with removeTeams.
+          description: The app whose audience narrows, as listApps names it. Sent with ownerGrants, removeTeams, everyBot or visibility.
         ownerGrants:
+          oneOf:
+            - type: string
+              enum:
+                - admin
+            - type: 'null'
+          description: 'With app: that app kept to administrators, so only an administrator gives it to a Bot (updateApp with ownerGrants admin), or, where getDeployment says appsNarrowingPreviewAllChanges, null for that app put back to the default for who may give it (updateApp with ownerGrants null).'
+        everyBot:
+          type: boolean
+          enum:
+            - false
+          description: 'With app, where getDeployment says appsNarrowingPreviewAllChanges: that app no longer given to every Bot (updateApp with everyBot false), which takes back what giving it to every Bot gave.'
+        visibility:
           type: string
           enum:
-            - admin
-          description: 'With app: that app kept to administrators, so only an administrator gives it to a Bot (updateApp with ownerGrants admin).'
+            - private
+          description: 'With app, where getDeployment says appsNarrowingPreviewAllChanges: that server, added by its address, made just the caller''s (updateApp with visibility private), which takes it from every Bot the caller doesn''t own.'
+        skill:
+          type: string
+          minLength: 1
+          maxLength: 200
+          pattern: \S
+          description: 'Where getDeployment says skillsNarrowingPreview: the skill whose teams narrow, by its slug, as listSkills names it. Sent with removeTeams, and any addTeams, never with app.'
         removeTeams:
           type: array
           minItems: 1
           maxItems: 100
           uniqueItems: true
-          description: 'With app: these teams taken off that app (updateAppTeamGrants with removeTeams), each team''s id once, as many as that change takes.'
+          description: 'With app: these teams taken off that app (updateAppTeamGrants with removeTeams), each team''s id once, as many as that change takes. With skill: these teams taken off that skill (updateSkillTeamGrants with removeTeams).'
           items:
             type: string
             minLength: 1
@@ -48648,7 +48790,7 @@ components:
           minItems: 1
           maxItems: 100
           uniqueItems: true
-          description: 'With app and removeTeams: teams granted that app in the same change (updateAppTeamGrants with addTeams), so a Bot whose owner is in one of them keeps it. Never a team also in removeTeams.'
+          description: 'With app and removeTeams: teams granted that app in the same change (updateAppTeamGrants with addTeams), so a Bot whose owner is in one of them keeps it; with skill and removeTeams, the same for that skill (updateSkillTeamGrants with addTeams). Never a team also in removeTeams.'
           items:
             type: string
             minLength: 1
@@ -48659,7 +48801,7 @@ components:
           minLength: 1
           maxLength: 200
           pattern: ^[A-Za-z0-9_-]+$
-          description: 'This team deleted (deleteTeam): every app granted to it taken from it. Sent alone.'
+          description: 'This team deleted (deleteTeam): every app granted to it taken from it, and, where getDeployment says skillsNarrowingPreview, every skill too. Sent alone.'
     OrganizationInstructions:
       type: object
       description: What the organization's administrators tell every Bot in the organization, in every conversation, in their own words. They come before a Bot's role and a person's own instructions, and win where those conflict. Empty means they wrote none.
@@ -49054,7 +49196,7 @@ components:
       description: Present and true for the caller's main chat with its Bot (openMainConversation). Absent otherwise, and from a server that predates main chats.
     ConversationOrigin:
       type: string
-      description: 'For a subthread: the main chat it was started from, or that its Bot handed the work out from. Absent for a conversation that is no subthread.'
+      description: 'For a subthread: the main chat it was started from, or that its Bot handed the work out from. For the work on a finding (Work on it, a check-in''s task), and for a routine''s own conversation (the one made with the routine, or one it begins as it runs), the caller''s main chat with that Bot, once they have one. Absent for a conversation that is no subthread.'
     ConversationTookOver:
       type: boolean
       description: 'For a subthread: true while the caller has taken it over from its Bot (takeOverConversation), so it can be handed back (handBackConversation). A subthread the caller started themselves is driven by them without being taken over.'
@@ -49855,6 +49997,39 @@ components:
           type: string
         kind:
           $ref: '#/components/schemas/ApprovalLeftKind'
+    ApprovalPicture:
+      type: object
+      description: A screenshot a Bot took that an action would send. Read with getApprovalPicture while the approval waits.
+      required:
+        - id
+        - name
+        - mimeType
+        - sizeBytes
+        - width
+        - height
+      properties:
+        id:
+          type: string
+          minLength: 1
+        name:
+          type: string
+          minLength: 1
+          description: The file name it is sent under.
+        mimeType:
+          type: string
+          minLength: 1
+          description: image/jpeg or image/png.
+        sizeBytes:
+          type: integer
+          minimum: 1
+        width:
+          type: integer
+          minimum: 1
+          description: In pixels.
+        height:
+          type: integer
+          minimum: 1
+          description: In pixels.
     ApprovalActionKind:
       type: string
       description: A kind of action OpenBot recognises by name and asks about whatever a person's own switch says.
@@ -49931,6 +50106,12 @@ components:
         account:
           type: string
           description: Which of the person's accounts at the app, where they hold several.
+        pictures:
+          type: array
+          maxItems: 10
+          items:
+            $ref: '#/components/schemas/ApprovalPicture'
+          description: The screenshots the action would send, in the order it names them. Still listed once the approval is over, when the pictures themselves are gone. Absent when it sends none.
         policy:
           $ref: '#/components/schemas/ApprovalPolicyOutcome'
     ApprovalDecisionAnswer:
@@ -50111,6 +50292,11 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/QuestionPart'
+        wants:
+          type: string
+          description: 'What the answer must carry besides words. file: the Bot asked for a file only the person has, so a client offers a file picker, and the question is answered through answerRequest with the file. Absent for a question answered in words. A client reads a value it doesn''t know as a question answered in words.'
+          x-extensible-enum:
+            - file
         createdAt:
           type: string
           format: date-time
@@ -51265,6 +51451,46 @@ components:
         - repeating
         - no_progress
       description: 'Why OpenBot stopped a run before its Bot finished. step_limit: a run nobody watches (a routine, a goal, a task, a check-in) reached the most steps one run takes; the limit is fixed, and a reply in its conversation carries the work on. repeating: the Bot kept making the same call and getting the same answer. no_progress: the Bot''s last steps kept turning up nothing new. An app reads a value it doesn''t know as stopped for a reason it can''t name.'
+    TaskJobState:
+      type: string
+      x-extensible-enum:
+        - accepted
+        - at_work
+        - waiting_for_you
+        - succeeded
+        - failed
+        - stopped
+      description: 'Where a task stands as a job: handed out and not yet started, at work, waiting for the person, finished with its result, failed (a reply or trying again carries it on), or stopped, by the person when `stoppedAt` is set and by OpenBot when `stopReason` is. Unlike `status`, a task the person stopped reads stopped here. Absent from a server that does not say. An app reads a value it doesn''t know as nothing to say.'
+    TaskSuccessLimit:
+      type: string
+      x-extensible-enum:
+        - none
+        - read_only
+        - draft_only
+      description: 'What a task may do on its way to its result: anything its Bot may, only read, or read and draft without sending, sharing, publishing or paying. OpenBot refuses a step past the limit. An app reads a value it doesn''t know as nothing to say.'
+    TaskSuccessRecord:
+      type: object
+      description: What counts as success for a task, written when it was handed out.
+      required:
+        - recordedAt
+        - result
+        - source
+        - limit
+      properties:
+        recordedAt:
+          type: string
+          format: date-time
+          description: When it was written.
+        result:
+          type: string
+          description: The result the task must reach, in one line.
+        source:
+          type:
+            - string
+            - 'null'
+          description: The account or source the task works from, such as an inbox or a spreadsheet. Null when none was named.
+        limit:
+          $ref: '#/components/schemas/TaskSuccessLimit'
     TaskSteer:
       type: object
       description: What the person told a task directly in its conversation, as its card says it in the conversation that started the task.
@@ -51403,6 +51629,17 @@ components:
             - 'null'
           format: date-time
           description: When the person stopped its run. Its status is failed while this is set. Null or absent otherwise, and once it carries on.
+        jobState:
+          $ref: '#/components/schemas/TaskJobState'
+        runNumber:
+          type: integer
+          minimum: 1
+          description: Which run of the task this is, counting from 1. Every run keeps the task's id; a reply that carries it on, or trying it again, starts the next run. Absent from a server that does not count them.
+        successRecord:
+          oneOf:
+            - $ref: '#/components/schemas/TaskSuccessRecord'
+            - type: 'null'
+          description: What the task was handed out to achieve, written when it was handed out. Null for a task handed out without one, and absent from a server that does not keep it.
         canTryAgain:
           type: boolean
           description: Whether trying a failed task again could change how it ends. False when it couldn't finish for a reason asking again gets the same answer to, such as a Bot it asked that isn't shared with the person, or this Bot no longer being shared with them. Absent from a server that does not say, which reads as true.
@@ -58577,9 +58814,47 @@ components:
           maxLength: 4096
           pattern: ^[A-Za-z0-9_-]+$
           description: Pass as cursor for the next page. Null ends the list. Written in URL-safe base64, the only form the cursor parameter accepts.
+    OrganizationSeatBand:
+      type: object
+      description: One band of the price list, in US cents before sales tax.
+      required:
+        - fromSeat
+        - toSeat
+        - centsPerSeat
+      properties:
+        fromSeat:
+          type: integer
+          minimum: 1
+          description: The band's first seat.
+        toSeat:
+          type: integer
+          minimum: 1
+          description: The band's last seat.
+        centsPerSeat:
+          type: integer
+          minimum: 0
+          description: What each seat in the band costs a month.
+    OrganizationSeatRates:
+      type: object
+      description: 'The price list the seats are charged by, so a person can see what another number of seats would cost. Each seat costs the price of the band it falls in: the first band''s seats at its price, the next band''s at its own, and so on. Past lastListedSeat, the organization pays for lastListedSeat seats until a price is agreed with sales. Absent where the server has no price list to give, and from a server that predates it: then show seats, monthlyCents and nextSeatCents alone.'
+      required:
+        - bands
+        - lastListedSeat
+      properties:
+        bands:
+          type: array
+          minItems: 1
+          maxItems: 20
+          description: The bands in order, the first from seat 1, each starting on the seat after the one before ends.
+          items:
+            $ref: '#/components/schemas/OrganizationSeatBand'
+        lastListedSeat:
+          type: integer
+          minimum: 1
+          description: 'The last seat with a list price: the last band''s toSeat. More seats than this are charged as this many.'
     OrganizationSeatPrice:
       type: object
-      description: The price of an organization's seats, in US cents, before sales tax. Show these amounts as they are. Don't work out one from another.
+      description: The price of an organization's seats, in US cents, before sales tax. Show these amounts as they are. Don't work out one from another. To price another number of seats, use rates where it is given.
       required:
         - seats
         - monthlyCents
@@ -58597,6 +58872,8 @@ components:
           type: integer
           minimum: 0
           description: What one more seat adds to that each month.
+        rates:
+          $ref: '#/components/schemas/OrganizationSeatRates'
     OrganizationPlanPrice:
       type: object
       description: What an organization's plan costs now.
@@ -59469,6 +59746,24 @@ components:
         - slack
         - teams
         - rule
+    BotRequestGivenFile:
+      type: object
+      required:
+        - attachmentId
+        - name
+        - mimeType
+      description: 'The file a person gave in answer to a question that asked for one (Question.wants file): the attachment as getAttachment serves it. The Bot is handed the file with the answer, never its bytes in a tool call.'
+      properties:
+        attachmentId:
+          type: string
+          minLength: 1
+          description: The attachment's id, as uploadConversationAttachment gave it.
+        name:
+          type: string
+          description: The file's name.
+        mimeType:
+          type: string
+          description: The file's type, as the server stored it.
     BotRequestAnswer:
       type: object
       description: 'What the request was answered with: the field of its kind. Absent from the receipt for anyone but the person who answered, and for an answer typed in words when it may hold something private.'
@@ -59479,6 +59774,8 @@ components:
           $ref: '#/components/schemas/PausedRunChoiceAnswer'
         response:
           description: 'A question''s answer: the person''s words, or what they filled in, as sent. Any JSON value.'
+        file:
+          $ref: '#/components/schemas/BotRequestGivenFile'
     BotRequestClosedReason:
       type: string
       description: 'Why a withdrawn request stopped waiting. stopped: its work was stopped. moved_on: the conversation went on without it. deleted: its conversation or its work was deleted. dismissed: the person put a question down unanswered after its work ended (dismissQuestion). access_lost: the person can no longer answer it, as when they left a shared conversation. A client reads a reason it doesn''t know as withdrawn.'
@@ -59809,6 +60106,17 @@ components:
           $ref: '#/components/schemas/ApprovalDecision'
         response:
           description: 'A question''s answer: the person''s words, one of its options, or, where it has a responseSchema, what fits that schema. Words are trimmed and hold at most 6000 characters. Any JSON value.'
+        file:
+          type: object
+          additionalProperties: false
+          required:
+            - attachmentId
+          description: 'On a question that asks for a file (question.wants file), the file the person gives: one they uploaded to the request''s conversation with uploadConversationAttachment and haven''t sent yet. Words in response may go with it.'
+          properties:
+            attachmentId:
+              type: string
+              minLength: 1
+              maxLength: 200
         choice:
           $ref: '#/components/schemas/PausedRunChoice'
     BotRequestConflictProblem:
@@ -63524,6 +63832,39 @@ components:
           minLength: 1
           maxLength: 500
           description: The handoff's id, as the Bot's activity lists it.
+    BotSpeaksFirst:
+      type: object
+      description: The one Bot that speaks first when several want the person at once.
+      required:
+        - botId
+        - mark
+        - since
+        - conversationId
+      properties:
+        botId:
+          type: string
+        mark:
+          type: string
+          enum:
+            - needs_input
+            - unread
+          description: Why it speaks, as its mark says.
+        since:
+          type: string
+          format: date-time
+          description: When that began, as the Bot's markSince.
+        conversationId:
+          type:
+            - string
+            - 'null'
+          description: 'Where its notice opens: the conversation it waits in, or the unread one. Null when there is none to open.'
+    BotMark:
+      type: string
+      enum:
+        - needs_input
+        - unread
+        - none
+      description: 'What earns a mark on a Bot, by one fixed order. needs_input while a request the person hasn''t put off for Later, or a stalled handoff, waits on them. Otherwise unread while a Bot message they haven''t read waits in a conversation they direct: their chat with the Bot, a conversation they started, or a subthread they drive. Otherwise none. A request put off for Later, a routine''s own conversation and work in a subthread the Bot drives add no mark.'
     BotAttention:
       type: object
       description: What one Bot has waiting on the person.
@@ -63594,6 +63935,24 @@ components:
             - string
             - 'null'
           description: The conversation of the newest thing it waits on the person for, where a notice about it opens. Null when it waits on nothing in a conversation.
+        mark:
+          $ref: '#/components/schemas/BotMark'
+        needsInput:
+          type: integer
+          minimum: 0
+          description: How many of its requests and stalled handoffs wait on the person, leaving out a request they put off for Later. Each request is counted once, whether or not a task waits on it. The count every app shows for what this Bot needs from the person.
+        markSince:
+          type:
+            - string
+            - 'null'
+          format: date-time
+          description: 'When the cause of its mark began: the oldest request behind needs_input, or the oldest unread message behind unread. Null with no mark.'
+        unreadIn:
+          type: array
+          maxItems: 50
+          items:
+            type: string
+          description: 'The conversations the person directs with a message from it they haven''t read, oldest first, at most 50: what an unread mark stands for, so an app drops the mark once it has them all on screen or read. Empty with none.'
     BotAttentionPage:
       type: object
       required:
@@ -63601,6 +63960,11 @@ components:
         - lastPingId
         - nextCursor
       properties:
+        speaksFirst:
+          oneOf:
+            - $ref: '#/components/schemas/BotSpeaksFirst'
+            - type: 'null'
+          description: 'Across every page, the Bot that speaks first: needs_input before unread, then whichever began first, then the Bot''s id. A client announces only this one; the others wait as marks until it is dealt with. Null when no Bot has a mark.'
         attention:
           type: array
           items:
@@ -93633,12 +93997,24 @@ components:
             url: https://invoice.stripe.com/i/example-october
         nextCursor: null
     OrganizationPlanPriceThreeSeats:
-      summary: Three seats, and what a fourth adds.
+      summary: Three seats, what a fourth adds, and the price list.
       value:
         price:
           seats: 3
-          monthlyCents: 3000
-          nextSeatCents: 1000
+          monthlyCents: 1500
+          nextSeatCents: 500
+          rates:
+            bands:
+              - fromSeat: 1
+                toSeat: 5
+                centsPerSeat: 500
+              - fromSeat: 6
+                toSeat: 25
+                centsPerSeat: 2900
+              - fromSeat: 26
+                toSeat: 100
+                centsPerSeat: 1800
+            lastListedSeat: 100
     OrganizationPlanPriceNone:
       summary: An organization with no price to show.
       value:

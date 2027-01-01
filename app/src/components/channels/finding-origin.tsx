@@ -1,0 +1,262 @@
+import {
+  readTurnOrigin,
+  TURN_ORIGIN_ACTIVITY,
+  type TurnOrigin,
+} from "@openbot/shared/turn-origin";
+import { useMutation, useQuery } from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
+import type { ReactNode } from "react";
+import { IconActivity, IconAlertTriangle } from "@/components/icons";
+import {
+  CONTEXT_BUTTON,
+  CONTEXT_LINE,
+} from "@/components/shared-conversation/people-look";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { Button } from "@/components/ui/button";
+import { agentListQueryOptions } from "@/lib/agents/queries";
+import { checkInItemQueryOptions } from "@/lib/check-in-items/queries";
+import { useListedBot } from "@/lib/chief-of-staff/coordinator";
+import {
+  BotMarkdown,
+  REPLY_TYPESET_CLASS,
+  replyMarkdownComponents,
+} from "@/lib/markdown";
+import { stopIfNeedsCard } from "@/lib/plan/queries";
+import { tryTaskAgainMutationOptions } from "@/lib/tasks/mutations";
+import { senderBotId } from "@/lib/tasks/opened-by";
+import {
+  type BotTask,
+  canTryAgain,
+  failureSentence,
+  stoppedByYou,
+  TASK_FAILED_LABEL,
+  taskListQueryOptions,
+} from "@/lib/tasks/queries";
+import { cn } from "@/lib/utils";
+import { queryClient } from "@/query-client";
+import { SENT_BUBBLE, SentByBot } from "./message-tools";
+
+/**
+ * A FINDING'S WORK, AS THE NEW DESIGN OPENS IT (its `fix` scene): the subthread Work on it made for
+ * something a Bot found, or the one the person's reply on the finding's page started. What the server
+ * keeps at the top of that subthread is the app's own line naming the item (`shared/turn-origin.ts`,
+ * kind `item`); this draws it the way the design draws a finding's subthread:
+ *
+ * - "Found by a proactive check", the design's context line, leading to the Bot's proactive checks;
+ * - the finding's words, as its Bot's message;
+ * - what the Bot was asked: Work on it is the Bot's own ask, the design's message "sent by {Bot}"
+ *   (`SentByBot`), in the item's words (its title, as the server sends the Bot the item); a reply the
+ *   person wrote on the finding's page is their own message, in the person's sent bubble.
+ *
+ * The Bot's answer follows as the transcript's next row, its own message in the thread. The finding is
+ * read again by its id; until it arrives, its title stands in, and nothing is guessed.
+ */
+export function FindingOrigin({
+  origin,
+}: {
+  origin: Extract<TurnOrigin, { kind: "item" }>;
+}) {
+  const item = useQuery(checkInItemQueryOptions(origin.itemId)).data;
+  const roster = useQuery(agentListQueryOptions()).data;
+  const listed = useListedBot();
+  // The Bot that works on it sends its ask (`openedBy`); until the finding is read, nobody is named.
+  const botId = item ? senderBotId({ origin, item }) : null;
+  const bot = botId ? roster?.find((one) => one.id === botId) : undefined;
+  const ownName =
+    bot?.name ??
+    (botId ? item?.originBots?.find((one) => one.id === botId)?.name : null) ??
+    "your Bot";
+  // The coordinator's Bot is drawn as the checks across Bots, never as a Bot (the rule every list reads).
+  const name = botId ? listed.from(botId, ownName) : ownName;
+  const reply = origin.reply?.trim() ? origin.reply : undefined;
+  return (
+    <div
+      className="flex w-full min-w-0 flex-col"
+      data-kind="item"
+      data-slot="turn-origin"
+    >
+      <div className={CONTEXT_LINE} data-slot="finding-context-line">
+        {item ? (
+          <FoundBy botId={item.botId} shows={listed.shows(item.botId)} />
+        ) : (
+          <span className={CONTEXT_BUTTON}>
+            <IconActivity aria-hidden />
+            Found by a proactive check
+          </span>
+        )}
+      </div>
+      {item?.detail ? (
+        <div
+          className="text-(length:--text-conversation)/(--text-conversation--line-height) w-full"
+          data-slot="finding-words"
+        >
+          <BotMarkdown
+            className={REPLY_TYPESET_CLASS}
+            components={replyMarkdownComponents}
+          >
+            {item.detail}
+          </BotMarkdown>
+        </div>
+      ) : null}
+      <div className="mt-9 flex w-full justify-end phone:mt-[27px]">
+        {reply ? (
+          <p
+            className={cn(
+              SENT_BUBBLE.wrap,
+              SENT_BUBBLE.content,
+              "text-(length:--text-conversation)/(--text-conversation--line-height) whitespace-pre-wrap",
+            )}
+            data-slot="turn-origin-reply"
+          >
+            {reply}
+          </p>
+        ) : (
+          <SentByBot
+            bot={{
+              name,
+              seed: bot?.avatarSeed ?? null,
+              finish: bot?.finish ?? null,
+            }}
+          >
+            {item?.title ?? origin.title}
+          </SentByBot>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/** Whether a transcript holds the app's line naming a finding (`shared/turn-origin.ts`, kind `item`). */
+export function holdsFindingLine(
+  messages: readonly { activityType?: string; content?: unknown }[],
+): boolean {
+  return messages.some(
+    (message) =>
+      message.activityType === TURN_ORIGIN_ACTIVITY &&
+      readTurnOrigin(message.content)?.kind === "item",
+  );
+}
+
+/**
+ * The Work on it task whose conversation this is, from the person's task list (the server's own
+ * link from the task to its finding, `suggestionId`), or null: not one, not read yet, or off the list.
+ */
+export function useFindingTask(
+  channelId: string,
+  enabled: boolean,
+): BotTask | null {
+  return (
+    useQuery({
+      ...taskListQueryOptions(),
+      enabled,
+      select: (tasks) =>
+        tasks.find(
+          (task) =>
+            task.channelId === channelId &&
+            task.origin === "check_in" &&
+            task.suggestionId !== null,
+        ) ?? null,
+    }).data ?? null
+  );
+}
+
+/**
+ * What heads a subthread's transcript when it is a finding's whose turn never named the finding
+ * (`FindingHead`), or null: not a finding's, its history still read, or the line is there already.
+ * `subthread`: the conversation is a subthread in the new design.
+ */
+export function useFindingHead(
+  channelId: string,
+  messages: readonly { activityType?: string; content?: unknown }[],
+  subthread: boolean,
+  historyLoading: boolean,
+): ReactNode {
+  const named = holdsFindingLine(messages);
+  const task = useFindingTask(
+    channelId,
+    subthread && !historyLoading && !named,
+  );
+  return task && subthread && !historyLoading && !named ? (
+    <FindingHead task={task} />
+  ) : null;
+}
+
+/**
+ * A FINDING'S SUBTHREAD WHOSE TURN NEVER SAID WHAT IT IS ABOUT. The line naming the finding is written
+ * when its turn starts; a turn that never started (the worker never ran it, it failed before it began,
+ * or a staging seed from before 1 Jan 2027 marked it finished unrun) leaves none, and the subthread
+ * opened as an empty new subthread with the Bot's starter (staging, E2E 277). Drawn from the task's own
+ * link to its finding instead, as the design opens the subthread: Found by, the finding's words, what
+ * the Bot was asked. A turn that couldn't finish says so, with Try again (retryTask) where asking again
+ * can change how it ends.
+ */
+export function FindingHead({ task }: { task: BotTask }) {
+  const retry = useMutation(tryTaskAgainMutationOptions(queryClient));
+  if (!task.suggestionId) return null;
+  const failed = task.status === "failed" && !stoppedByYou(task);
+  return (
+    <div className="flex w-full min-w-0 flex-col" data-slot="finding-head">
+      <FindingOrigin
+        origin={{ kind: "item", itemId: task.suggestionId, title: task.title }}
+      />
+      {failed ? (
+        <Alert
+          className="mt-6 w-full"
+          data-slot="finding-turn-failed"
+          variant="warning"
+        >
+          <IconAlertTriangle />
+          <AlertTitle>{TASK_FAILED_LABEL}</AlertTitle>
+          {task.failure ? (
+            <AlertDescription className="[overflow-wrap:anywhere]">
+              {failureSentence(task.failure)}
+            </AlertDescription>
+          ) : null}
+          {retry.error ? (
+            <p className="col-start-2 text-sm" role="alert">
+              {retry.error.message}
+            </p>
+          ) : null}
+          {canTryAgain(task) ? (
+            <div className="col-start-2 mt-2">
+              <Button
+                disabled={retry.isPending}
+                onClick={() => {
+                  // A run the person pays for: while Bots can't run, the dialog says why instead.
+                  if (stopIfNeedsCard()) return;
+                  retry.mutate(task.id);
+                }}
+                size="sm"
+              >
+                {retry.isPending ? "Starting…" : "Try again"}
+              </Button>
+            </div>
+          ) : null}
+        </Alert>
+      ) : null}
+    </div>
+  );
+}
+
+/** The context line's one control: to the Bot's proactive checks, or the checks across Bots. */
+function FoundBy({ botId, shows }: { botId: string; shows: boolean }) {
+  const words = (
+    <>
+      <IconActivity aria-hidden />
+      Found by a proactive check
+    </>
+  );
+  return shows ? (
+    <Link
+      className={CONTEXT_BUTTON}
+      params={{ agentId: botId }}
+      to="/bots/$agentId/proactivity"
+    >
+      {words}
+    </Link>
+  ) : (
+    <Link className={CONTEXT_BUTTON} to="/settings/notifications/checks">
+      {words}
+    </Link>
+  );
+}

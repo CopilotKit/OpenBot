@@ -12,7 +12,7 @@
  * window (landscape, 500 points or less) starts it folded. A change in how many wait is said to a screen reader once.
  */
 
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import * as Clipboard from "expo-clipboard";
 import { router } from "expo-router";
 import {
@@ -39,7 +39,7 @@ import {
   getConversation,
   stopConversationRun,
 } from "../api/generated/conversations/conversations";
-import type { BotRequest } from "../api/generated/model";
+import type { BotRequest, ConversationResponse } from "../api/generated/model";
 import { stopTask } from "../api/generated/tasks/tasks";
 import { finishOf, finishPaint } from "../bot-finish";
 import { cn } from "../components/cn";
@@ -88,6 +88,33 @@ import {
   requestMark,
 } from "./request-card";
 import { answer, bringBack, later } from "./request-writes";
+
+/** `botDrivenOf`'s answer while a conversation the dock orders by is still being read. */
+const READING = "\u0000reading";
+
+/**
+ * The conversations their Bot drives, one id a line, from the reads of the conversations requests were raised in;
+ * `READING` while one is still on its way. A string, so the dock redraws only when the answer changes. The rule is the
+ * one Take over is offered by (`offersTakeOver`).
+ */
+function botDrivenOf(
+  reads: readonly {
+    data?: ConversationResponse;
+    isPending: boolean;
+    fetchStatus: string;
+  }[],
+): string {
+  if (reads.some((read) => read.isPending && read.fetchStatus !== "idle"))
+    return READING;
+  return reads
+    .flatMap((read) => {
+      const conversation = read.data?.conversation;
+      return conversation && offersTakeOver(conversation.id, conversation, [])
+        ? [conversation.id]
+        : [];
+    })
+    .join("\n");
+}
 
 /** How long after the phone's keyboard goes down the dock opens again, so it doesn't jump mid-gesture. */
 export const KEYBOARD_SETTLE_MS = 140;
@@ -166,30 +193,7 @@ export function RequestDockShown({
     queries.openRequests(botId, isMain ? null : conversationId),
   );
   const bots = useLoad(queries.bots()).data;
-  // Who drives this conversation and, in a main chat, each of its subthreads: Take over is offered only beside a
-  // request raised in a subthread its Bot drives (offersTakeOver, the web app's rule). The conversation is the screen's
-  // own read of it, shared through the cache.
-  const here = useQuery(queries.conversation(conversationId)).data
-    ?.conversation;
-  const subthreads = useQuery({
-    ...queries.mainChatSubthreads(conversationId),
-    enabled: isMain,
-  });
   const requests = useMemo(() => open.data ?? [], [open.data]);
-  // A request from a subthread the list doesn't have yet (work handed out since it was read): read it again.
-  const unknownSubthread =
-    isMain &&
-    subthreads.isSuccess &&
-    requests.some(
-      (request) =>
-        request.conversationId &&
-        request.conversationId !== conversationId &&
-        !subthreads.data.some((row) => row.id === request.conversationId),
-    );
-  const refetchSubthreads = subthreads.refetch;
-  useEffect(() => {
-    if (unknownSubthread) void refetchSubthreads();
-  }, [unknownSubthread, refetchSubthreads]);
   const byId = useMemo(
     () => new Map(requests.map((request) => [request.id, request])),
     [requests],
@@ -207,21 +211,45 @@ export function RequestDockShown({
   if (state.replyId)
     orphanSource.current = byId.get(state.replyId) ?? orphanSource.current;
 
-  const items = useMemo<DockItem[]>(
-    () =>
-      requests.map((request) => ({
-        id: request.id,
-        version: String(request.version),
-        at: Date.parse(request.raisedAt),
-        later: request.later !== null,
-      })),
+  // In a Bot's main chat, who drives each conversation a request was raised in, read by its id, so work its Bot drives
+  // leads the dock, with Take over on the first card as the design has it. What arrived is ordered once they are read,
+  // since an order once shown never jumps.
+  const raisedIns = useMemo(
+    () => [
+      ...new Set(
+        requests.flatMap((request) =>
+          request.conversationId ? [request.conversationId] : [],
+        ),
+      ),
+    ],
     [requests],
   );
+  const botDriven = useQueries({
+    queries: raisedIns.map((id) => ({
+      ...queries.conversation(id),
+      enabled: isMain,
+    })),
+    combine: botDrivenOf,
+  });
+  const reading = botDriven === READING;
+  const items = useMemo<DockItem[]>(() => {
+    const driven = new Set(botDriven.split("\n"));
+    return requests.map((request) => ({
+      id: request.id,
+      version: String(request.version),
+      at: Date.parse(request.raisedAt),
+      later: request.later !== null,
+      here: request.conversationId === conversationId,
+      botDriven:
+        request.conversationId !== null && driven.has(request.conversationId),
+    }));
+  }, [requests, botDriven, conversationId]);
 
   // The requests the server says wait now, every time it says so; before paint, so nothing jumps.
   const shortNow = useRef(short);
   shortNow.current = short;
   useLayoutEffect(() => {
+    if (reading) return;
     const reply = replyRef.current;
     if (reply) {
       const now = byId.get(reply.id);
@@ -244,7 +272,7 @@ export function RequestDockShown({
       remembered: dockMemory.rememberedSelection(conversationId),
       short: shortNow.current,
     });
-  }, [items, byId, botId, conversationId]);
+  }, [reading, items, byId, botId, conversationId]);
 
   // A window grown tall enough opens a dock it folded for being short; one made short folds it.
   const firstShort = useRef(true);
@@ -316,6 +344,17 @@ export function RequestDockShown({
 
   const selected = state.selectedId ? byId.get(state.selectedId) : undefined;
   const replying = state.replyId ? byId.get(state.replyId) : undefined;
+  /*
+   * Who drives the conversation the shown request was raised in, read by its id (the read its own screen and its driver
+   * bar share through the cache): Take over is offered only beside a request raised in a subthread its Bot drives
+   * (offersTakeOver, the web app's rule). Never a page of a main chat's subthreads, which left it out for work older
+   * than the page or handed out since the page was read.
+   */
+  const raisedIn = selected?.conversationId ?? null;
+  const raisedInRead = useQuery({
+    ...queries.conversation(raisedIn ?? ""),
+    enabled: raisedIn !== null,
+  }).data?.conversation;
 
   const openReply = (request: BotRequest) => {
     setOrphan(null);
@@ -551,6 +590,7 @@ export function RequestDockShown({
   };
 
   const replyTarget = orphan?.request ?? replying;
+  const heldHere = state.heldHere ? byId.get(state.heldHere) : undefined;
   const writing = Boolean(orphan || state.view === "reply");
   const contentsHeight = low
     ? Math.max(92, Math.min(window.height - 205, 228))
@@ -592,6 +632,22 @@ export function RequestDockShown({
               </Pressable>
             )}
           </View>
+          {!orphan && heldHere ? (
+            // What the chat asked while this reply was being written: never hidden, one press away; the draft stays.
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={`New ${heldHere.kind === "question" ? "question" : "request"}: ${heldHere.subject}. Show it`}
+              onPress={closeReply}
+              className={cn(HIT, "px-1.5 active:opacity-70")}
+            >
+              <Text
+                className="font-medium text-[12.5px]"
+                style={{ color: paint.accent }}
+              >
+                New {heldHere.kind === "question" ? "question" : "request"}
+              </Text>
+            </Pressable>
+          ) : null}
           {!orphan && several ? (
             <Pressable
               accessibilityRole="button"
@@ -701,12 +757,8 @@ export function RequestDockShown({
     const inLater = laterIds.has(selected.id);
     const isStopping =
       selected.job?.state === "stopping" || stopping === selected.id;
-    const canTakeOver = here
-      ? offersTakeOver(
-          selected.conversationId,
-          here,
-          isMain ? (subthreads.data ?? []) : [],
-        )
+    const canTakeOver = raisedInRead
+      ? offersTakeOver(selected.conversationId, raisedInRead, [])
       : false;
     const fraction = paging
       ? paging.total > 1

@@ -38,6 +38,13 @@ export function AllRoutinesView({
 }) {
   const plan = usePlanPanel();
   const bots = useQuery(agentListQueryOptions());
+  // The Bots the person hid are still theirs, and so are their routines: named as Explore Bots'
+  // hidden section names them. "A Bot" only for one they can't see at all.
+  const hiddenBots = useQuery(agentListQueryOptions(true));
+  const botOf = (botId: string) =>
+    bots.data?.find((bot) => bot.id === botId) ??
+    hiddenBots.data?.find((bot) => bot.id === botId);
+  const nameOf = (botId: string) => botOf(botId)?.name ?? "A Bot";
   const { records, pending, error } = usePlanRecords();
   // New routine over the panel: from the address that opened it, or the box's Finish.
   const [creating, setCreating] = useState<NewRoutineRequest | null>(
@@ -49,12 +56,7 @@ export function AllRoutinesView({
     setCreatingOpen(true);
   }, []);
   const creatingFor = creating?.agentId
-    ? {
-        id: creating.agentId,
-        name:
-          bots.data?.find((bot) => bot.id === creating.agentId)?.name ??
-          "A Bot",
-      }
+    ? { id: creating.agentId, name: nameOf(creating.agentId) }
     : undefined;
   // A list of Bots, so the one rule: the coordinator's Bot heads no group here.
   const listedBot = useListedBot();
@@ -103,7 +105,7 @@ export function AllRoutinesView({
         </PlanEmpty>
       ) : (
         order.map((botId) => {
-          const bot = listed.find((one) => one.id === botId);
+          const bot = botOf(botId);
           const name = bot?.name ?? "A Bot";
           const rows = byBot.get(botId) ?? [];
           return (

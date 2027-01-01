@@ -57,6 +57,7 @@ export const agentSyncKeys = {
 export function agentSyncQueryOptions() {
   return queryOptions({
     queryKey: agentSyncKeys.all,
+    // no request: OpenBot Desktop's own state, asked of the app, not of a server.
     queryFn: (): Promise<AgentSync> => invokeDesktop("agent_sync"),
     enabled: desktopShell() !== null,
     retry: false,

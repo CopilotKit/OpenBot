@@ -87,11 +87,15 @@ import {
   WorkLane,
   WorkPanelsToggle,
 } from "@/components/planning/work-panels";
+import { InSkinHead, useSkinHead } from "@/components/redesign-shell/head-slot";
 import {
   SMALL_SCREEN,
   useMedia,
 } from "@/components/redesign-shell/shell-state";
-import { useSidePanelIfAny } from "@/components/redesign-shell/side-panel/side-panel";
+import {
+  useInNewFrame,
+  useSidePanelIfAny,
+} from "@/components/redesign-shell/side-panel/side-panel";
 import { StartGroupDialog } from "@/components/shared-conversation/start-group-dialog";
 import { TaskDetails } from "@/components/tasks/task-details";
 import { Button } from "@/components/ui/button";
@@ -263,6 +267,8 @@ function RouteComponent() {
    * conversation's options. On a phone, Files, Canvas and Computer move from the head into them.
    */
   const redesign = useRedesignDrawn();
+  // The conversation's options read the frame's side panel and shell: drawn only inside the frame.
+  const inNewFrame = useInNewFrame();
   const callSlot = useNewCallSlot();
   const phone = useMedia(SMALL_SCREEN);
   const toolsInOptions = mainHeading !== null && phone;
@@ -303,6 +309,24 @@ function RouteComponent() {
   }, [lostAccess, channelId]);
   // The Chief of Staff's own conversation is its page: it adds what it has to this one.
   const chief = useIsChiefOfStaffConversation(channelId);
+  /*
+   * Under a skin's bar that names this conversation (`SkinVariant.names`), the head's tools are in
+   * the bar (head-slot.tsx), and a head left with nothing to show is kept for screen readers only:
+   * one bar, never the skin's with a row of this head's buttons under it.
+   */
+  const skinHead = useSkinHead();
+  const namedByBar =
+    skinHead.element !== null &&
+    !skinHead.few &&
+    (skinHead.names === "page" ||
+      (skinHead.names === "bot" &&
+        mainHeading !== null &&
+        channel.data?.main === true));
+  const headHasMore =
+    !!channel.data?.importedFrom ||
+    chief ||
+    (botAdmin && !!channel.data?.audience?.private);
+  const headInBar = namedByBar && !headHasMore;
   const navigate = Route.useNavigate();
   useEffect(() => {
     if (ask === undefined) return;
@@ -618,6 +642,7 @@ function RouteComponent() {
                     // A container, so what sits beside the name can give way to it when the header is narrow.
                     className="@container/conversation-header sticky top-0 flex flex-row justify-between gap-2 min-h-12 items-center px-3 py-2 md:min-h-14 md:px-5"
                     data-slot="conversation-header"
+                    data-in-skin-bar={headInBar ? "" : undefined}
                     data-work-panels={workPanelsDrawn ? "shown" : undefined}
                     {...(reading.on ? reading.headerProps : {})}
                   >
@@ -694,167 +719,189 @@ function RouteComponent() {
                         />
                       ) : null}
                     </div>
-                    <div className="conversation-head-tools flex shrink-0 flex-row items-center gap-1.5">
-                      {mainHeading && leadBot ? (
-                        <PlanHeadingButtons
-                          bot={{ id: leadBot.id, name: leadBot.name }}
-                          chat={channelId}
-                        />
-                      ) : null}
-                      {redesign ? (
-                        <>
-                          <HeaderCallButton slot={callSlot} />
-                          <HeaderCallPanel slot={callSlot} />
-                        </>
-                      ) : null}
-                      {chief ? <ChiefOfStaffActions /> : null}
-                      {task ? (
-                        <Button
-                          aria-label="Task details"
-                          aria-pressed={isShowingDetails}
-                          className={
-                            isShowingDetails ? "bg-foreground/5" : undefined
-                          }
-                          onClick={() =>
-                            show(isShowingDetails ? null : "details")
-                          }
-                          variant="ghost"
-                          size="icon"
-                        >
-                          <IconListDetails className="size-4.5" />
-                        </Button>
-                      ) : null}
-                      {/*
-                       * Add people starts a new shared conversation with this Bot and the people picked,
-                       * as ChatGPT and Microsoft Teams start a group chat from a one-to-one chat. This one
-                       * stays private. Only for a person the server offers shared conversations to.
-                       */}
-                      {sharedOffered && channel.data && !task ? (
-                        <Button
-                          aria-label="Add people"
-                          render={
-                            // The new design starts the group in place (Start a group); today's goes to New chat.
-                            redesign ? (
-                              <Link
-                                from={Route.fullPath}
-                                search={(prev) => ({
-                                  ...prev,
-                                  startGroup: true,
-                                })}
-                                to="."
-                              />
-                            ) : (
-                              <Link
-                                search={{ from: channelId }}
-                                to="/channel/new"
-                              />
-                            )
-                          }
-                          size="icon"
-                          variant="ghost"
-                        >
-                          <IconUserPlus className="size-4.5" />
-                        </Button>
-                      ) : null}
-                      {toolsInOptions ? null : (
-                        <>
-                          <FilesAndLinksButton
-                            actions={filesActions}
-                            conversationId={
-                              channel.data ? channelId : undefined
+                    <InSkinHead into={namedByBar}>
+                      <div className="conversation-head-tools flex shrink-0 flex-row items-center gap-1.5">
+                        {mainHeading && leadBot ? (
+                          <PlanHeadingButtons
+                            bot={{ id: leadBot.id, name: leadBot.name }}
+                            chat={channelId}
+                          />
+                        ) : null}
+                        {redesign ? (
+                          <>
+                            <HeaderCallButton slot={callSlot} />
+                            <HeaderCallPanel slot={callSlot} />
+                          </>
+                        ) : null}
+                        {chief ? <ChiefOfStaffActions /> : null}
+                        {task ? (
+                          <Button
+                            aria-label="Task details"
+                            aria-pressed={isShowingDetails}
+                            className={
+                              isShowingDetails ? "bg-foreground/5" : undefined
                             }
-                            onOpenChange={(open) =>
-                              filesPanel
-                                ? filesPanel.setOpen(open)
-                                : show(open ? "files" : null)
+                            onClick={() =>
+                              show(isShowingDetails ? null : "details")
                             }
-                            open={filesPanel ? filesPanel.open : isShowingFiles}
-                            overPanel={
-                              !filesPanel &&
-                              (isShowingArtifact || isShowingCanvas)
+                            variant="ghost"
+                            size="icon"
+                          >
+                            <IconListDetails className="size-4.5" />
+                          </Button>
+                        ) : null}
+                        {/*
+                         * Add people starts a new shared conversation with this Bot and the people picked,
+                         * as ChatGPT and Microsoft Teams start a group chat from a one-to-one chat. This one
+                         * stays private. Only for a person the server offers shared conversations to.
+                         * On a phone it is Chat options' Start a group, which opens the same dialog.
+                         */}
+                        {sharedOffered &&
+                        channel.data &&
+                        !task &&
+                        !toolsInOptions ? (
+                          <Button
+                            aria-label="Add people"
+                            render={
+                              // The new design starts the group in place (Start a group); today's goes to New chat.
+                              redesign ? (
+                                <Link
+                                  from={Route.fullPath}
+                                  search={(prev) => ({
+                                    ...prev,
+                                    startGroup: true,
+                                  })}
+                                  to="."
+                                />
+                              ) : (
+                                <Link
+                                  search={{ from: channelId }}
+                                  to="/channel/new"
+                                />
+                              )
+                            }
+                            size="icon"
+                            variant="ghost"
+                          >
+                            <IconUserPlus className="size-4.5" />
+                          </Button>
+                        ) : null}
+                        {toolsInOptions ? null : (
+                          <>
+                            <FilesAndLinksButton
+                              actions={filesActions}
+                              conversationId={
+                                channel.data ? channelId : undefined
+                              }
+                              onOpenChange={(open) =>
+                                filesPanel
+                                  ? filesPanel.setOpen(open)
+                                  : show(open ? "files" : null)
+                              }
+                              open={
+                                filesPanel ? filesPanel.open : isShowingFiles
+                              }
+                              overPanel={
+                                !filesPanel &&
+                                (isShowingArtifact || isShowingCanvas)
+                              }
+                            />
+                            <CanvasButton
+                              threadId={threadId}
+                              open={
+                                canvasPanel ? canvasPanel.open : isShowingCanvas
+                              }
+                              onOpenChange={(open) =>
+                                canvasPanel
+                                  ? canvasPanel.setOpen(open)
+                                  : show(open ? "canvas" : null)
+                              }
+                            />
+                          </>
+                        )}
+                        {toolsInOptions ? null : openComputerPanel &&
+                          agentId &&
+                          !noComputers ? (
+                          <ComputerPanelButton
+                            botId={agentId}
+                            chat={channelId}
+                            name={channel?.data?.name}
+                          />
+                        ) : (
+                          <ComputerChatControls
+                            computerId={agentId}
+                            noComputers={noComputers}
+                            fitsBeside={computerFits}
+                            open={isWatching}
+                            onOpenChange={(open) => show(open ? "watch" : null)}
+                          />
+                        )}
+                        {/* On a phone, a row in Chat options (`tools.conversationBot`). */}
+                        {toolsInOptions ? null : (
+                          <Button
+                            aria-label="This conversation's Bot"
+                            aria-pressed={isSettingsOpen}
+                            className={
+                              isSettingsOpen ? "bg-foreground/5" : undefined
+                            }
+                            disabled={agentId === undefined}
+                            onClick={() =>
+                              show(isSettingsOpen ? null : "settings")
+                            }
+                            variant="ghost"
+                            size="icon"
+                          >
+                            <IconSettings className="size-4.5" />
+                          </Button>
+                        )}
+                        {/* Show work panels: a Bot's main chat, where it is wide enough (planning.css). */}
+                        {workPanels ? <WorkPanelsToggle /> : null}
+                        {/* Chat options on a main chat, Subthread options on a subthread. */}
+                        {inNewFrame &&
+                        mainHeading &&
+                        leadBot &&
+                        channel.data ? (
+                          <ConversationOptions
+                            bot={{ id: leadBot.id, name: leadBot.name }}
+                            callSlot={callSlot}
+                            channel={channel.data}
+                            tools={
+                              toolsInOptions
+                                ? {
+                                    files: () =>
+                                      filesPanel
+                                        ? filesPanel.setOpen(true)
+                                        : void show("files"),
+                                    canvas: () =>
+                                      canvasPanel
+                                        ? canvasPanel.setOpen(true)
+                                        : void show("canvas"),
+                                    ...(agentId === undefined
+                                      ? {}
+                                      : {
+                                          conversationBot: () =>
+                                            void show("settings"),
+                                        }),
+                                    ...(openComputerPanel &&
+                                    agentId &&
+                                    !noComputers
+                                      ? {
+                                          computer: () =>
+                                            openComputerPanel({
+                                              botId: agentId,
+                                              name: channel?.data?.name,
+                                              chat: channelId,
+                                            }),
+                                        }
+                                      : {}),
+                                  }
+                                : undefined
                             }
                           />
-                          <CanvasButton
-                            threadId={threadId}
-                            open={
-                              canvasPanel ? canvasPanel.open : isShowingCanvas
-                            }
-                            onOpenChange={(open) =>
-                              canvasPanel
-                                ? canvasPanel.setOpen(open)
-                                : show(open ? "canvas" : null)
-                            }
-                          />
-                        </>
-                      )}
-                      {toolsInOptions ? null : openComputerPanel &&
-                        agentId &&
-                        !noComputers ? (
-                        <ComputerPanelButton
-                          botId={agentId}
-                          chat={channelId}
-                          name={channel?.data?.name}
-                        />
-                      ) : (
-                        <ComputerChatControls
-                          computerId={agentId}
-                          noComputers={noComputers}
-                          fitsBeside={computerFits}
-                          open={isWatching}
-                          onOpenChange={(open) => show(open ? "watch" : null)}
-                        />
-                      )}
-                      <Button
-                        aria-label="This conversation's Bot"
-                        aria-pressed={isSettingsOpen}
-                        className={
-                          isSettingsOpen ? "bg-foreground/5" : undefined
-                        }
-                        disabled={agentId === undefined}
-                        onClick={() => show(isSettingsOpen ? null : "settings")}
-                        variant="ghost"
-                        size="icon"
-                      >
-                        <IconSettings className="size-4.5" />
-                      </Button>
-                      {/* Show work panels: a Bot's main chat, where it is wide enough (planning.css). */}
-                      {workPanels ? <WorkPanelsToggle /> : null}
-                      {/* Chat options on a main chat, Subthread options on a subthread. */}
-                      {mainHeading && leadBot && channel.data ? (
-                        <ConversationOptions
-                          bot={{ id: leadBot.id, name: leadBot.name }}
-                          callSlot={callSlot}
-                          channel={channel.data}
-                          tools={
-                            toolsInOptions
-                              ? {
-                                  files: () =>
-                                    filesPanel
-                                      ? filesPanel.setOpen(true)
-                                      : void show("files"),
-                                  canvas: () =>
-                                    canvasPanel
-                                      ? canvasPanel.setOpen(true)
-                                      : void show("canvas"),
-                                  ...(openComputerPanel &&
-                                  agentId &&
-                                  !noComputers
-                                    ? {
-                                        computer: () =>
-                                          openComputerPanel({
-                                            botId: agentId,
-                                            name: channel?.data?.name,
-                                            chat: channelId,
-                                          }),
-                                      }
-                                    : {}),
-                                }
-                              : undefined
-                          }
-                        />
-                      ) : null}
-                      <HeadSearchButton />
-                    </div>
+                        ) : null}
+                        <HeadSearchButton />
+                      </div>
+                    </InSkinHead>
                   </div>
                 </div>
                 {/* The new design says it in the message box's notice zone instead (channel-chat). */}

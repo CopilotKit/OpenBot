@@ -6,7 +6,7 @@ import {
   useState,
   useSyncExternalStore,
 } from "react";
-import { openBotSettings } from "@/components/bot-settings/bot-settings-panel";
+import { openBotSettings } from "@/components/bot-settings/open-bot-settings";
 import { useHasCanvas } from "@/components/channels/canvas";
 import { DeleteConversationDialog } from "@/components/channels/delete-conversation-dialog";
 import { MoveConversationDialog } from "@/components/channels/move-conversation-dialog";
@@ -62,8 +62,8 @@ import { useStartSubthread } from "./use-start-subthread";
  *   person drives, alone with its Bot, idle, with no call on.
  * - Archive offers Undo through the frame's one Undo, the list's own (`useSharedUndo`). Pin has none,
  *   as in the design.
- * - On a phone the head's Files, Canvas and Computer give way to rows here (`tools`), and on the
- *   narrowest phones Call does too.
+ * - On a phone the head's Files, Canvas, Computer and its gear (This conversation's Bot) give way to
+ *   rows here (`tools`), its Add people to Start a group, and on the narrowest phones Call does too.
  */
 
 /** What the head hands over on a phone, where its own buttons for them are hidden. */
@@ -71,6 +71,8 @@ export type HeadTools = {
   files?: () => void;
   canvas?: () => void;
   computer?: () => void;
+  /** The head's gear: this conversation's Bot, with its Pin, Move to… and Delete. */
+  conversationBot?: () => void;
 };
 
 type Row = {
@@ -266,6 +268,12 @@ export function ConversationOptions({
         icon: <ChatIcon.files />,
         run: tools.files,
       },
+    tools.conversationBot && {
+      key: "conversation-bot",
+      label: "This conversation's Bot",
+      icon: <ChatIcon.conversationBot />,
+      run: tools.conversationBot,
+    },
   ];
   const toolRows = maybeTools.filter((row): row is Row => Boolean(row));
   const more: Row[] = [

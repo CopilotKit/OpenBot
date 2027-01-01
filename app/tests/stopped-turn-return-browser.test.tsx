@@ -1,8 +1,7 @@
 import { afterAll, beforeAll, describe, expect } from "bun:test";
-import { existsSync, mkdirSync, readFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { existsSync, mkdirSync } from "node:fs";
+import { join } from "node:path";
 import type { Browser, BrowserType, Page } from "playwright-core";
-import { compile } from "tailwindcss";
 import { getGetBotDelegationResponseMock } from "@/lib/api/generated/agents/agents.msw";
 import { getGetBotResponseMock } from "@/lib/api/generated/bots/bots.msw";
 import { RUN_ENDED_UNHEARD } from "@/lib/copilot/quiet-run";
@@ -12,7 +11,7 @@ import { botGrantsBody } from "./bot-grants-api";
 import { browserBuild } from "./browser-bundle";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
-import { addStyle } from "./page-style";
+import { style } from "./page-style";
 import { test } from "./renderer-crash";
 
 /**
@@ -32,8 +31,8 @@ import { test } from "./renderer-crash";
  * the conversation heard it, but a failure was said again only from a join that finished, and the
  * join that resumed the thread took longer than its deadline (1.5 s, on a phone), so the
  * conversation came back with nothing said. A reload on a slow link was the same, with no agent
- * kept to have heard anything: the server now names the thread's last run and how it ended on the
- * join token (`lastRun`), so a last run that failed is said there too.
+ * kept to have heard anything: the server now names the thread's last run and how it ended in the
+ * conversation's run status (`lastRun`), so a last run that failed is said there too.
  *
  * Most of each test is waiting: for a run to break while the person is elsewhere, and for a notice
  * that may still come (`settled`). So each test has a thread and a server of its own (`stage`), and
@@ -101,7 +100,7 @@ type Scene = {
   ending: string | null;
   replayAfterMs: number;
   breaksAfterMs: number;
-  /** Whether the server names the thread's last run on a join token (`lastRun`), as one from 1.2.12 does. */
+  /** Whether the server names the thread's last run in its run status (`lastRun`), as one from 1.2.12 does. */
   saysLastRun: boolean;
   /** Whether it says why a run failed (getConversationRun's `failure`), as one from 1.3.3 does. */
   saysWhy: boolean;
@@ -406,25 +405,21 @@ async function answer(
     return json({ refusedTurns: [], nextCursor: null });
   if (/\/conversations\/[^/]+\/work$/.test(path)) return json({ work: [] });
   // No run going in the conversation, but for one it was opened during.
-  if (path === `${ORGANIZATION}/conversations/${CONVERSATION}/join-tokens`)
-    return json(
-      {
-        joinToken: "jt",
-        expiresAt: new Date(Date.now() + 30_000).toISOString(),
-        threadId: "launch-thread",
-        runId: scene.opening?.going ? scene.opening.runId : null,
-        // The thread's last run and how it ended, from a server that says it.
-        ...(scene.saysLastRun
-          ? {
-              lastRun: scene.last
-                ? { ...scene.last, endedAt: new Date().toISOString() }
-                : null,
-            }
-          : {}),
-        realtime: { clientUrl: "ws://127.0.0.1/client", topic: "thread" },
-      },
-      201,
-    );
+  if (
+    request.method === "GET" &&
+    path === `${ORGANIZATION}/conversations/${CONVERSATION}/run-status`
+  )
+    return json({
+      runId: scene.opening?.going ? scene.opening.runId : null,
+      // The thread's last run and how it ended, from a server that says it.
+      ...(scene.saysLastRun
+        ? {
+            lastRun: scene.last
+              ? { ...scene.last, endedAt: new Date().toISOString() }
+              : null,
+          }
+        : {}),
+    });
   // How each run ended, as the server keeps it.
   const ran = path.match(
     new RegExp(`^${ORGANIZATION}/conversations/${CONVERSATION}/runs/([^/]+)$`),
@@ -482,39 +477,6 @@ function packageDir(name: string): string {
   ].find(existsSync);
   if (!dir) throw new Error(`no package ${name}`);
   return dir;
-}
-
-function packageStylesheet(id: string): string {
-  const parts = id.split("/");
-  const name = id.startsWith("@") ? parts.slice(0, 2).join("/") : parts[0];
-  const dir = packageDir(name);
-  const pkg = JSON.parse(readFileSync(join(dir, "package.json"), "utf8"));
-  const subpath = `.${id.slice(name.length)}`;
-  const entry = pkg.exports?.[subpath];
-  const file =
-    typeof entry === "string"
-      ? entry
-      : (entry?.style ?? entry?.default ?? pkg.main ?? "index.css");
-  return join(dir, file);
-}
-
-/** The app's stylesheet, built by Tailwind for these classes, as the app's build does. */
-async function stylesheet(classes: string[]): Promise<string> {
-  const tailwind = dirname(Bun.resolveSync("tailwindcss/package.json", APP));
-  const entry = join(APP, "src", "styles.css");
-  const compiler = await compile(readFileSync(entry, "utf8"), {
-    base: dirname(entry),
-    loadStylesheet: async (id, base) => {
-      const path =
-        id === "tailwindcss"
-          ? join(tailwind, "index.css")
-          : id.startsWith(".")
-            ? join(base, id)
-            : packageStylesheet(id);
-      return { path, base: dirname(path), content: readFileSync(path, "utf8") };
-    },
-  });
-  return compiler.build(classes);
 }
 
 const browsers = new Map<string, Browser>();
@@ -578,12 +540,7 @@ afterAll(async () => {
 }, BROWSER_TEARDOWN_MS);
 
 async function shoot(page: Page, name: string) {
-  const classes = await page.evaluate(() =>
-    [...document.querySelectorAll("[class]")].flatMap((element) => [
-      ...element.classList,
-    ]),
-  );
-  await addStyle(page, await stylesheet([...new Set(classes)]));
+  await style(page);
   await still(page);
   if (!shots) return;
   mkdirSync(shots, { recursive: true });

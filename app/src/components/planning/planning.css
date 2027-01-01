@@ -660,6 +660,8 @@
 :root[data-redesign] .plan-routine-box [data-slot="routine-examples"] > * {
   justify-content: flex-start;
   max-width: none;
+  /* A long example wraps as a line of text does, from its start. */
+  text-align: start;
 }
 
 :root[data-redesign] .plan-routine-box [data-slot="composer"] {

@@ -161,6 +161,11 @@ const PARENTS: readonly { under: string; back: Back }[] = [
     under: "/settings/import",
     back: { label: "General", linkProps: { to: "/settings" } },
   },
+  // One import made, and its projects: listed on Import.
+  {
+    under: "/settings/imports",
+    back: { label: "Import", linkProps: { to: "/settings/import" } },
+  },
   {
     under: "/settings/account-access",
     back: { label: "General", linkProps: { to: "/settings" } },

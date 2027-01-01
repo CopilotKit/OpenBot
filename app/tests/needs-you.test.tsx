@@ -737,7 +737,9 @@ test("with task threads on, Work on it takes the item off and shows its task, Wo
     .getByText("Send Dana the Q3 numbers")
     .closest("[data-slot=item]") as HTMLElement;
   expect(
-    within(row).getByRole("button", { name: "Open" }).getAttribute("href"),
+    within(row)
+      .getByRole("button", { name: /^Open / })
+      .getAttribute("href"),
   ).toBe("/channel/c-task-s1");
   // The Bot's own page lists it too.
   expect(region("Bot page").getByText("Working")).toBeTruthy();
@@ -787,7 +789,7 @@ test("tasks list what to read, answer and retry first, and each acts from its ro
   expect(bots.getByText("I drafted a reply. Want me to send it?")).toBeTruthy();
   expect(bots.getByText("Gmail stopped answering.")).toBeTruthy();
 
-  fireEvent.click(bots.getByRole("button", { name: "Try again" }));
+  fireEvent.click(bots.getByRole("button", { name: /^Try again / }));
   await waitFor(() =>
     expect(sent).toContainEqual({
       method: "POST",
@@ -801,7 +803,7 @@ test("tasks list what to read, answer and retry first, and each acts from its ro
   const ready = bots
     .getByText("Reply to the landlord")
     .closest("[data-slot=item]") as HTMLElement;
-  fireEvent.click(within(ready).getByRole("button", { name: "Mark done" }));
+  fireEvent.click(within(ready).getByRole("button", { name: /^Mark done / }));
   // Marked done, it leaves Needs you for the Bots page's folded Done list, where it can be reopened.
   const done = await region("Bots page").findByRole("heading", {
     name: "Done",
@@ -809,7 +811,7 @@ test("tasks list what to read, answer and retry first, and each acts from its ro
   const section = within(done.closest("section") as HTMLElement);
   expect(section.getByText("1 task you marked done this week.")).toBeTruthy();
   fireEvent.click(section.getByRole("button", { name: "Show done tasks" }));
-  fireEvent.click(section.getByRole("button", { name: "Reopen" }));
+  fireEvent.click(section.getByRole("button", { name: /^Reopen / }));
   await waitFor(() =>
     expect(sent).toContainEqual({
       method: "POST",
@@ -869,7 +871,7 @@ test("a task the person stopped reads Stopped on the board, in its card's words,
     ).toBeTruthy();
     expect(stopped.queryByText("Failed")).toBeNull();
     expect(stopped.queryByText(/Couldn't finish/)).toBeNull();
-    expect(stopped.getByRole("button", { name: "Try again" })).toBeTruthy();
+    expect(stopped.getByRole("button", { name: /^Try again / })).toBeTruthy();
     // Its own choice, so it is not drawn as a failure: the card's stop icon, and no tint.
     const row = (title: string) =>
       surface.getByText(title).closest("[data-slot=item]") as HTMLElement;
@@ -895,7 +897,7 @@ test("a task the person stopped reads Stopped on the board, in its card's words,
     expect(failed.getByText("Couldn't finish")).toBeTruthy();
     expect(failed.getByText("Gmail stopped answering.")).toBeTruthy();
     expect(failed.queryByText("Stopped")).toBeNull();
-    expect(failed.getByRole("button", { name: "Try again" })).toBeTruthy();
+    expect(failed.getByRole("button", { name: /^Try again / })).toBeTruthy();
   }
 });
 
@@ -930,11 +932,11 @@ test("a task refused for good reads Couldn't finish, as its card does, and is of
     expect(row.getByText("Pipeline Bot isn't shared with you.")).toBeTruthy();
     expect(row.queryByText("Failed")).toBeNull();
     // What can still be done with it: read it, or put it away.
-    expect(row.queryByRole("button", { name: "Try again" })).toBeNull();
-    expect(row.getByRole("button", { name: "Mark done" })).toBeTruthy();
-    expect(row.getByRole("button", { name: "Open" }).getAttribute("href")).toBe(
-      "/channel/c-h",
-    );
+    expect(row.queryByRole("button", { name: /^Try again / })).toBeNull();
+    expect(row.getByRole("button", { name: /^Mark done / })).toBeTruthy();
+    expect(
+      row.getByRole("button", { name: /^Open / }).getAttribute("href"),
+    ).toBe("/channel/c-h");
   }
 });
 
@@ -970,10 +972,10 @@ test("the board says a task's line as plain text, and a working task is not offe
     );
     const working = within(await row("Draft the board update"));
     expect(working.getByText("Open")).toBeTruthy();
-    expect(working.queryByRole("button", { name: "Mark done" })).toBeNull();
+    expect(working.queryByRole("button", { name: /^Mark done / })).toBeNull();
     expect(
       within(await row("Check the river facts")).getByRole("button", {
-        name: "Mark done",
+        name: /^Mark done /,
       }),
     ).toBeTruthy();
   }
@@ -1109,7 +1111,7 @@ test("a working task and a task waiting on the person each offer Stop on the boa
     ["Draft a regional refund-policy note", "q"],
   ] as const) {
     fireEvent.click(
-      within(await row(title)).getByRole("button", { name: "Stop" }),
+      within(await row(title)).getByRole("button", { name: /^Stop / }),
     );
     await waitFor(() =>
       expect(sent).toContainEqual({
@@ -1122,7 +1124,7 @@ test("a working task and a task waiting on the person each offer Stop on the boa
     );
     // Stopped, it is not offered Stop again.
     expect(
-      within(await row(title)).queryByRole("button", { name: "Stop" }),
+      within(await row(title)).queryByRole("button", { name: /^Stop / }),
     ).toBeNull();
   }
 });
@@ -1171,7 +1173,9 @@ test("the board says the badge's count: a task under a Bot no longer shared is l
     .getByText("History of freight forwarding")
     .closest("[data-needs-you-bot]") as HTMLElement;
   expect(within(lost).queryByText(/waiting/)).toBeNull();
-  expect(within(lost).getByRole("button", { name: "Mark done" })).toBeTruthy();
+  expect(
+    within(lost).getByRole("button", { name: /^Mark done / }),
+  ).toBeTruthy();
 });
 
 /*

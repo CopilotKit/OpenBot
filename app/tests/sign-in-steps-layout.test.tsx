@@ -2,17 +2,14 @@ import { afterAll, beforeAll, describe, expect } from "bun:test";
 import { existsSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import type { Browser, BrowserType, Locator, Page } from "playwright-core";
-import {
-  bundle,
-  ORIGIN,
-  packageDir,
-  stylesheet,
-} from "./artifacts-screens.harness";
-import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
-import { test } from "./renderer-crash";
-import { addStyle } from "./page-style";
-import { endWaitsAfterAll } from "../../tests/support/wait-until";
 import { expectSettled } from "../../tests/support/settled-read";
+import { endWaitsAfterAll } from "../../tests/support/wait-until";
+import { bundle, ORIGIN, packageDir } from "./artifacts-screens.harness";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
+import { styler } from "./page-style";
+import { test } from "./renderer-crash";
+
+const style = styler({ settle: "finish" });
 
 /**
  * The step a site asks for after the password, in a real browser and the app's stylesheet: in the
@@ -73,25 +70,6 @@ beforeAll(async () => {
 afterAll(async () => {
   for (const browser of browsers.values()) await browser.close();
 }, BROWSER_TEARDOWN_MS);
-
-async function style(page: Page) {
-  const classes = await page.evaluate(() =>
-    [...document.querySelectorAll("[class]")].flatMap((element) => [
-      ...element.classList,
-    ]),
-  );
-  await addStyle(page, await stylesheet([...new Set(classes)]));
-  await page.evaluate(() => document.fonts.ready);
-  await page.evaluate(() => {
-    // Every motion to its end at once, as Playwright's `animations: "disabled"` does: one that
-    // ends is finished, an endless one (a spinner, a scroll-driven fade) cancelled to its start.
-    for (const motion of document.getAnimations()) {
-      if (Number.isFinite(Number(motion.effect?.getComputedTiming().endTime)))
-        motion.finish();
-      else motion.cancel();
-    }
-  });
-}
 
 async function open(
   engine: string,

@@ -1,8 +1,7 @@
 import { afterAll, beforeAll, describe, expect } from "bun:test";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import type { Browser, Page } from "playwright-core";
-import { compile } from "tailwindcss";
 import { expectSettled } from "../../tests/support/settled-read";
 import { atTestEnd } from "../../tests/support/wait-until";
 import { browserBuild } from "./browser-bundle";
@@ -27,7 +26,10 @@ import {
   writesIn,
 } from "./inbox-scene";
 import { still } from "./page-still";
+import { drawnBox, styler } from "./page-style";
 import { test } from "./renderer-crash";
+
+const restyle = styler({ settle: "still" });
 
 /**
  * THE INBOX, AS THE NEW DESIGN MEASURES IT, AND OPENING IT STARTS NOTHING.
@@ -74,7 +76,7 @@ const WINDOWS: Record<View, { width: number; height: number }> = {
 };
 
 /** The page region: the design's `#work`. Every box is measured from its top-left. */
-const REGION = "main[data-inbox-page]";
+const REGION = "[data-inbox-page]";
 
 /** The design's selector, and the page's own element it stands for, in each scene. */
 function ours(handoff: string, scene: Scene | "finding"): string {
@@ -162,52 +164,6 @@ function packageDir(name: string): string {
   ].find(existsSync);
   if (!dir) throw new Error(`no package ${name}`);
   return dir;
-}
-
-/** Where `@import "<package>[/<file>]"` lands, by the package's `style` export as Vite reads it. */
-function packageStylesheet(id: string): string {
-  const parts = id.split("/");
-  const name = (
-    id.startsWith("@") ? parts.slice(0, 2).join("/") : parts[0]
-  ) as string;
-  const dir = packageDir(name);
-  const pkg = JSON.parse(readFileSync(join(dir, "package.json"), "utf8"));
-  const entry = pkg.exports?.[`.${id.slice(name.length)}`];
-  const file =
-    typeof entry === "string"
-      ? entry
-      : (entry?.style ?? entry?.default ?? pkg.main ?? "index.css");
-  return join(dir, file);
-}
-
-/** The app's stylesheet, built by Tailwind for these classes, as the app's build does. */
-async function stylesheet(classes: string[]): Promise<string> {
-  const tailwind = dirname(Bun.resolveSync("tailwindcss/package.json", APP));
-  const entry = join(APP, "src", "styles.css");
-  const compiler = await compile(readFileSync(entry, "utf8"), {
-    base: dirname(entry),
-    loadStylesheet: async (id, base) => {
-      const path =
-        id === "tailwindcss"
-          ? join(tailwind, "index.css")
-          : id.startsWith(".")
-            ? join(base, id)
-            : packageStylesheet(id);
-      return { path, base: dirname(path), content: readFileSync(path, "utf8") };
-    },
-  });
-  return compiler.build(classes);
-}
-
-/** Styles what the page draws now (a press draws what the last stylesheet wasn't built for). */
-async function restyle(page: Page) {
-  const classes = await page.evaluate(() =>
-    [...document.querySelectorAll("[class]")].flatMap((element) => [
-      ...element.classList,
-    ]),
-  );
-  await page.addStyleTag({ content: await stylesheet([...new Set(classes)]) });
-  await still(page);
 }
 
 beforeAll(async () => {
@@ -688,7 +644,7 @@ describe.skipIf(!asked)("the Inbox", () => {
             chips.getByRole("button").allTextContents(),
           ).toEqual(QUESTION_CHOICES);
           // The badge is drawn, on the icon's corner, not hidden or clipped.
-          const mark = await badge.first().boundingBox();
+          const mark = await drawnBox(badge.first());
           expect(mark).not.toBeNull();
           expect((mark?.width ?? 0) > 0 && (mark?.height ?? 0) > 0).toBe(true);
           // Every chip, the reply box and Send sit inside the window, on a phone too.
@@ -698,7 +654,7 @@ describe.skipIf(!asked)("the Inbox", () => {
             reply,
             row.getByRole("button", { name: "Send reply" }),
           ]) {
-            const box = await one.boundingBox();
+            const box = await drawnBox(one);
             expect(box).not.toBeNull();
             expect((box?.x ?? -1) >= 0).toBe(true);
             expect((box?.x ?? 0) + (box?.width ?? 0) <= frame.width + 0.5).toBe(
@@ -752,7 +708,7 @@ describe.skipIf(!asked)("the Inbox", () => {
             .waitFor();
           await restyle(page);
           // The whole preview is inside the window, on a phone too.
-          const box = await preview.boundingBox();
+          const box = await drawnBox(preview);
           const frame = WINDOWS[view];
           await shoot(page, `finding-preview-${key}${suffix}`);
           expect(box).not.toBeNull();
@@ -858,6 +814,64 @@ describe.skipIf(!asked)("the Inbox", () => {
         expect(sameColour(alert, dot)).toBe(true);
         // The design's own alert, not the app's destructive red.
         expect(sameColour(destructive, alert)).toBe(false);
+      }, 120_000);
+
+    /*
+     * The design's phone Inbox bar ends with Search OpenBot (`.inboxBar`'s `panelSearch`), the same
+     * search as ⌘K or Ctrl+K: pressed, it opens, and a row's title finds the conversation it is
+     * answered in. The phone's Inbox had no search at all. And Home's message box keeps its name,
+     * "Message", whatever its empty box shows.
+     */
+    for (const theme of ["light", "dark"] as const)
+      test(`on a phone, the Inbox's bar ends with Search OpenBot, which finds a row, and Home's box is still named Message, ${theme}, in ${engine}`, async () => {
+        const { page } = await open(engine, "/inbox", {
+          view: "phone",
+          theme,
+          world: { ...WORLD, conversations: true },
+        });
+        await rowsDrawn(page);
+        const search = page
+          .locator(`${REGION} .inbox-bar`)
+          .getByRole("button", { name: "Search OpenBot" });
+        await search.waitFor();
+        await restyle(page);
+        await shoot(page, `inbox-search-phone-${theme}${suffix}`);
+        // At the bar's end, whole inside the window, a 44px target on the title's line.
+        const at = await drawnBox(search);
+        const heading = await drawnBox(
+          page.locator(`${REGION} h1#inbox-title`),
+        );
+        expect(at.x + at.width).toBeLessThanOrEqual(WINDOWS.phone.width);
+        expect(at.x).toBeGreaterThan(heading.x + heading.width);
+        expect(Math.round(at.width)).toBe(44);
+        expect(Math.round(at.height)).toBe(44);
+        expect(
+          Math.abs(at.y + at.height / 2 - (heading.y + heading.height / 2)),
+        ).toBeLessThanOrEqual(2);
+
+        // Pressed, the search opens, and a row's title finds its conversation.
+        await search.click();
+        const lookup = page.locator("[data-search-menu] [role=combobox]");
+        await lookup.waitFor();
+        await lookup.fill("pricing launch");
+        await expectSettled(() =>
+          page.locator("[data-search-menu] [role=option]").allTextContents(),
+        ).toContainEqual(
+          expect.stringContaining("Signups after the pricing launch"),
+        );
+        await restyle(page);
+        await shoot(page, `inbox-search-found-phone-${theme}${suffix}`);
+
+        // Home's box, named for what it is, whatever its empty box shows.
+        const home = await open(engine, "/", {
+          view: "phone",
+          theme,
+          world: WORLD,
+          ready: "[data-phone-tabs-dock]",
+        });
+        await home.page.getByRole("textbox", { name: "Message" }).waitFor();
+        await restyle(home.page);
+        await shoot(home.page, `home-box-phone-${theme}${suffix}`);
       }, 120_000);
 
     test(`on a phone, each tab's first screen ends where the tab bar begins, and a page opened from one has the whole screen, in ${engine}`, async () => {

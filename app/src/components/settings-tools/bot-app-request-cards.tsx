@@ -198,7 +198,11 @@ export function RequestLead({
       data-request={group ? groupKey(group) : undefined}
     >
       <div className="flex size-8 shrink-0 items-center justify-center rounded-md border border-border bg-background">
-        <PluginLogo logo={group?.logo ?? null} name={title} />
+        <PluginLogo
+          appId={group?.appId}
+          logo={group?.logo ?? null}
+          name={title}
+        />
       </div>
       <div className="flex min-w-0 flex-col gap-1">
         <span className="flex flex-wrap items-center gap-1.5 font-medium text-sm [overflow-wrap:anywhere]">

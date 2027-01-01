@@ -8,12 +8,14 @@ import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import {
   createContext,
   type ReactNode,
+  Suspense,
   useContext,
   useEffect,
   useRef,
   useState,
 } from "react";
 import { ApprovalBody } from "@/components/approvals/approval-body";
+import { ApprovalPictures } from "@/components/approvals/approval-pictures";
 import { shareOf } from "@/components/approvals/share-details";
 import { ToolLine } from "@/components/channels/tool-line";
 import { DecisionCard } from "@/components/decisions/decision-card";
@@ -91,7 +93,23 @@ function useRequestsHere(): ApprovalRequest[] {
   ];
 }
 
-export function InlineApproval({
+/**
+ * The approval card for a call. A settings tool's own body loads with the settings cards
+ * (settings-tools/lazy-cards.tsx): until it is in, the call's own line stands in its place, and the
+ * card is drawn whole, never without its body.
+ */
+export function InlineApproval(props: {
+  toolCallId?: string;
+  fallback: ReactNode;
+}) {
+  return (
+    <Suspense fallback={props.fallback}>
+      <InlineApprovalDrawn {...props} />
+    </Suspense>
+  );
+}
+
+function InlineApprovalDrawn({
   toolCallId,
   fallback,
 }: {
@@ -191,6 +209,10 @@ export function InlineApproval({
     request && !pending && request.decision
       ? doneWords(request.decision)
       : undefined;
+  // Once answered, the screenshots it sent stay under the answer's card: each says it wasn't kept.
+  const pictures = request?.action.pictures?.length ? (
+    <ApprovalPictures request={request} />
+  ) : null;
   return (
     <>
       {/* The card leaves by folding away; what is left behind is the answer's line and the tool's own. */}
@@ -229,8 +251,9 @@ export function InlineApproval({
               submitting={decision.isPending}
               title={heading}
             >
-              {/* The same body the decision dock draws (approval-body.tsx), so neither drops a tool's own. */}
-              <ApprovalBody action={request.action} />
+              {/* The same body the decision dock draws (approval-body.tsx), its screenshots included,
+                  so neither drops a tool's own or a picture it would send. */}
+              <ApprovalBody approval={request} />
             </DecisionCard>
           </motion.section>
         ) : null}
@@ -250,6 +273,7 @@ export function InlineApproval({
             options={[]}
             title={heading}
           />
+          {pictures}
         </ToolLine>
       ) : null}
       {pending ? null : fallback}

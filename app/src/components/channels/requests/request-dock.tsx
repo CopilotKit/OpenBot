@@ -1,4 +1,4 @@
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useMutation, useQueries, useQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { segmentsToPlainText } from "prompt-area/helpers";
 import {
@@ -19,7 +19,6 @@ import {
 import {
   IconArrowLeft,
   IconArrowRight,
-  IconArrowsExchange,
   IconChevronDown,
   IconChevronLeft,
   IconChevronRight,
@@ -31,12 +30,15 @@ import {
   IconPlayerStop,
   IconStack2,
   IconX,
+  WorkIcon,
 } from "@/components/icons";
 import { useSkipTarget } from "@/components/redesign-shell/skip-links";
+import { type AgentChannel, channelQueryOptions } from "@/lib/channels/queries";
 import { showInChat } from "@/lib/channels/show-in-chat";
 import { useRedesign } from "@/lib/deployment/queries";
 import { finishAttributes } from "@/lib/finish";
 import { failureSaid } from "@/lib/load-failure";
+import { offersTakeOver } from "@/lib/main-chat/driver";
 import {
   rememberedSelection,
   rememberSelection,
@@ -69,15 +71,23 @@ export const KEYBOARD_SETTLE_MS = 140;
 /** What a Bot says about a request: its own words, never an error's. */
 const questionAsked = (request: BotRequest) => request.message ?? "";
 /**
- * What the phone shell marks on <html>: `data-typing` while the phone's keyboard is up, `data-short`
- * while the window is too short for the dock open. `data-keyboard-open` is the keyboard's mark the
- * app set before the phone shell (lib/visible-screen.ts), read as typing too.
+ * What the phone shell marks on <html>: `data-typing` while the phone's keyboard is up.
+ * `data-keyboard-open` is the keyboard's mark the app set before the phone shell
+ * (lib/visible-screen.ts), read as typing too.
  */
-const PAGE_MARKS = ["data-typing", "data-short", "data-keyboard-open"];
+const PAGE_MARKS = ["data-typing", "data-keyboard-open"];
 const typingNow = () =>
   document.documentElement.hasAttribute("data-typing") ||
   document.documentElement.hasAttribute("data-keyboard-open");
-const shortNow = () => document.documentElement.hasAttribute("data-short");
+/*
+ * A window too short for the dock open: under 500px tall, the design's own query for the dock (its
+ * `shortView`). Not the phone shell's `data-short`, which marks a far shorter window (under 360px)
+ * for the rest of the page: read from that, a phone on its side (390px tall) never folded the dock.
+ */
+const SHORT_WINDOW = "(max-height: 500px)";
+const shortNow = () =>
+  typeof window.matchMedia === "function" &&
+  window.matchMedia(SHORT_WINDOW).matches;
 
 const countWords = (n: number) => (n === 1 ? "1 request" : `${n} requests`);
 
@@ -120,8 +130,15 @@ export type RequestDockOptions = {
   onStop?: (request: BotRequest) => void;
   /** Take the work over from the Bot (the main chat's `useTakeOver` for the request's conversation). */
   onTakeOver?: (request: BotRequest) => void;
-  /** Whether Take over is offered beside this request: only work a Bot drives in a subthread. */
-  canTakeOver?: (request: BotRequest) => boolean;
+  /**
+   * Whether Take over is offered beside this request, given the conversation it was raised in as the
+   * server says it now (its own read, kept live by the socket; undefined until it is read): only work a
+   * Bot drives in a subthread (`offersTakeOver`).
+   */
+  canTakeOver?: (
+    request: BotRequest,
+    raisedIn: AgentChannel | undefined,
+  ) => boolean;
   /** Go to a request answered in the conversation itself (`answeredIn: conversation`). */
   onShowInConversation?: (request: BotRequest) => void;
 };
@@ -161,6 +178,32 @@ export type RequestDock = {
   /** Save one request for Later, as its Later does (a work item's menu). */
   later: (requestId: string) => void;
 };
+
+/** `botDrivenOf`'s answer while a conversation the dock orders by is still being read. */
+const READING = "\u0000reading";
+
+/**
+ * The conversations its Bot drives, one id a line, from the reads of the conversations requests were
+ * raised in; `READING` while one is still on its way. A string, so the dock redraws only when the
+ * answer changes. The rule is the one Take over is offered by (`offersTakeOver`).
+ */
+function botDrivenOf(
+  reads: readonly {
+    data?: AgentChannel;
+    isPending: boolean;
+    fetchStatus: string;
+  }[],
+): string {
+  if (reads.some((read) => read.isPending && read.fetchStatus !== "idle"))
+    return READING;
+  return reads
+    .flatMap((read) =>
+      read.data && offersTakeOver(read.data.id, read.data, [])
+        ? [read.data.id]
+        : [],
+    )
+    .join("\n");
+}
 
 type Orphan = {
   request: BotRequest;
@@ -207,21 +250,48 @@ export function useRequestDock(options: RequestDockOptions): RequestDock {
   if (state.replyId)
     orphanSource.current = byId.get(state.replyId) ?? orphanSource.current;
 
-  const items = useMemo<DockItem[]>(
-    () =>
-      requests.map((request) => ({
-        id: request.id,
-        version: String(request.version),
-        at: Date.parse(request.raisedAt),
-        later: request.later !== null,
-      })),
+  /*
+   * In a Bot's main chat, where the dock can take work over: who drives each conversation a request
+   * was raised in, read by its id (kept live by the socket), so work its Bot drives leads the dock,
+   * with Take over on the first card as the design has it. The dock waits for those reads before it
+   * orders what arrived, since an order once shown never jumps.
+   */
+  const ranks = Boolean(options.allWork && options.canTakeOver);
+  const raisedIns = useMemo(
+    () => [
+      ...new Set(
+        requests.flatMap((request) =>
+          request.conversationId ? [request.conversationId] : [],
+        ),
+      ),
+    ],
     [requests],
   );
+  const botDriven = useQueries({
+    queries: raisedIns.map((id) => ({
+      ...channelQueryOptions(id),
+      enabled: on && ranks,
+    })),
+    combine: botDrivenOf,
+  });
+  const reading = botDriven === READING;
+  const items = useMemo<DockItem[]>(() => {
+    const driven = new Set(botDriven.split("\n"));
+    return requests.map((request) => ({
+      id: request.id,
+      version: String(request.version),
+      at: Date.parse(request.raisedAt),
+      later: request.later !== null,
+      here: request.conversationId === conversationId,
+      botDriven:
+        request.conversationId !== null && driven.has(request.conversationId),
+    }));
+  }, [requests, botDriven, conversationId]);
 
   // The requests the server says wait now, every time it says so; before paint, so nothing jumps.
   const shownCount = useRef(0);
   useLayoutEffect(() => {
-    if (!on) return;
+    if (!on || reading) return;
     const reply = replyRef.current;
     if (reply) {
       const now = byId.get(reply.id);
@@ -245,7 +315,7 @@ export function useRequestDock(options: RequestDockOptions): RequestDock {
       remembered: rememberedSelection(conversationId),
       short: shortNow(),
     });
-  }, [on, items, byId, botId, conversationId]);
+  }, [on, reading, items, byId, botId, conversationId]);
 
   // Said once to a screen reader whenever the count changes.
   useEffect(() => {
@@ -325,8 +395,9 @@ export function useRequestDock(options: RequestDockOptions): RequestDock {
 
   /*
    * The phone's keyboard folds the list, never a reply; it opens again a moment after it goes down.
-   * A window under 500px tall folds the dock by itself, and opens it again when it grows. Both are
-   * read from the page, as the phone shell marks it on <html> (`data-typing`, `data-short`).
+   * A window under 500px tall folds the dock by itself, and opens it again when it grows: read from
+   * the window's height (`SHORT_WINDOW`). The keyboard is read from the page, as the phone shell
+   * marks it on <html> (`data-typing`).
    */
   useEffect(() => {
     if (!on) return;
@@ -334,18 +405,22 @@ export function useRequestDock(options: RequestDockOptions): RequestDock {
     let timer: ReturnType<typeof setTimeout> | undefined;
     let up = typingNow();
     let short = shortNow();
-    const observer = new MutationObserver(() => {
+    const onHeight = () => {
       const shortened = shortNow();
-      if (shortened !== short) {
-        short = shortened;
-        dispatch({
-          type: "short",
-          short,
-          dockFocused: Boolean(
-            dockRef.current?.contains(document.activeElement),
-          ),
-        });
-      }
+      if (shortened === short) return;
+      short = shortened;
+      dispatch({
+        type: "short",
+        short,
+        dockFocused: Boolean(dockRef.current?.contains(document.activeElement)),
+      });
+    };
+    const height =
+      typeof window.matchMedia === "function"
+        ? window.matchMedia(SHORT_WINDOW)
+        : null;
+    height?.addEventListener("change", onHeight);
+    const observer = new MutationObserver(() => {
       const now = typingNow();
       if (now === up) return;
       up = now;
@@ -361,6 +436,7 @@ export function useRequestDock(options: RequestDockOptions): RequestDock {
     });
     observer.observe(root, { attributes: true, attributeFilter: PAGE_MARKS });
     return () => {
+      height?.removeEventListener("change", onHeight);
       observer.disconnect();
       clearTimeout(timer);
     };
@@ -371,6 +447,17 @@ export function useRequestDock(options: RequestDockOptions): RequestDock {
   const back = useMutation(bringBackRequestMutationOptions(queryClient));
 
   const selected = state.selectedId ? byId.get(state.selectedId) : undefined;
+  /*
+   * WHO DRIVES THE CONVERSATION THE SHOWN REQUEST WAS RAISED IN, read by its id: the one read the
+   * driver bar and a work item's menu read too, which the socket keeps live (a take over in any tab
+   * moves it at once). Never a page of a list, which left Take over out for work older than its page
+   * or handed out since it was read.
+   */
+  const raisedIn = selected?.conversationId ?? null;
+  const raisedInRead = useQuery({
+    ...channelQueryOptions(raisedIn ?? ""),
+    enabled: on && Boolean(options.onTakeOver) && raisedIn !== null,
+  }).data;
   const replying = state.replyId ? byId.get(state.replyId) : undefined;
   // A card drawn on this screen that the reply answers, in the person's own words (`live-cards.ts`).
   const replyCard = useLiveCard(
@@ -643,7 +730,8 @@ export function useRequestDock(options: RequestDockOptions): RequestDock {
             )}
             <span>{inLater ? "Bring back" : "Later"}</span>
           </button>
-          {options.onTakeOver && (options.canTakeOver?.(selected) ?? true) ? (
+          {options.onTakeOver &&
+          (options.canTakeOver?.(selected, raisedInRead) ?? true) ? (
             <button
               aria-label="Take over"
               className="rd-take-over"
@@ -651,7 +739,7 @@ export function useRequestDock(options: RequestDockOptions): RequestDock {
               title="Take over"
               type="button"
             >
-              <IconArrowsExchange aria-hidden />
+              <WorkIcon.takeOver aria-hidden />
               <span>Take over</span>
             </button>
           ) : null}
@@ -741,6 +829,7 @@ export function useRequestDock(options: RequestDockOptions): RequestDock {
   };
 
   const replyTarget = orphan?.request ?? replying;
+  const heldHere = state.heldHere ? byId.get(state.heldHere) : undefined;
   const replyBand = replyTarget ? (
     <div className="rd-reply" id="request-reply-context">
       <div className="rd-reply-address">
@@ -773,6 +862,21 @@ export function useRequestDock(options: RequestDockOptions): RequestDock {
             </button>
           )}
         </div>
+        {!orphan && heldHere ? (
+          // What the chat asked while this reply was being written: never hidden, and one press away.
+          // Opening it keeps this reply's draft, as closing it does.
+          <button
+            aria-label={`New ${heldHere.kind === "question" ? "question" : "request"}: ${heldHere.subject}. Show it`}
+            className="rd-others rd-held"
+            onClick={closeReply}
+            title={heldHere.subject}
+            type="button"
+          >
+            <span>
+              New {heldHere.kind === "question" ? "question" : "request"}
+            </span>
+          </button>
+        ) : null}
         {!orphan && state.order.length > 1 ? (
           <button
             aria-label={`${state.order.length - 1} more, show all requests`}

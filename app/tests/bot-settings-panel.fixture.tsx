@@ -4,12 +4,15 @@ import {
   createRoute,
   createRouter,
   RouterProvider,
+  useLocation,
 } from "@tanstack/react-router";
 import { createRoot } from "react-dom/client";
 import { openBotSettings } from "@/components/bot-settings/bot-settings-panel";
 import { RedesignFrame } from "@/components/redesign-shell/frame";
 import { useSidePanel } from "@/components/redesign-shell/side-panel/side-panel";
+import { chatOfPath } from "@/lib/sidebar-layout/panel-address";
 import { queryClient } from "@/query-client";
+import { taskOf } from "./conversations-api";
 
 /**
  * Bot settings in the new design's frame, for bot-settings-panel-layout.test.tsx to bundle and load
@@ -206,6 +209,51 @@ const SIDEBAR_ONLY = (
     },
   ] satisfies Row[]
 ).map(conversationOf);
+
+/*
+ * The Bot's tasks, for Activity: one waiting on the person (Open, Stop and Mark done, under a line of
+ * what it waits for and the conversation that asked for it, the row FOUND ON STAGING squeezed to
+ * 140px by its actions), one working (Open and Stop), and one done (Open alone). The layout test
+ * holds each row's words to a readable width (TASK_ROWS there).
+ */
+const TASKS = (
+  [
+    [
+      "doors",
+      "Check tonight's doors time",
+      "needs_input",
+      "Waiting for your answer: which venue's doors?",
+    ],
+    ["pricing", "Draft the pricing page copy", "working", null],
+    [
+      "renewal",
+      "Draft a reply to Dana about the renewal",
+      "ready_for_review",
+      null,
+    ],
+  ] as const
+).map(([id, title, status, next]) =>
+  taskOf({
+    id,
+    agentId: BOT.id,
+    channelId: `task-${id}`,
+    threadId: `thread-task-${id}`,
+    title,
+    why: null,
+    origin: "delegated",
+    suggestionId: null,
+    sourceApp: null,
+    sourceLink: null,
+    originChannelId: "enterprise",
+    status,
+    failure: null,
+    failedAt: null,
+    next,
+    resolvedAt: null,
+    createdAt: "2026-12-31T06:00:00Z",
+    updatedAt: "2026-12-31T06:00:00Z",
+  }),
+);
 
 const MEMORIES = [
   ["weekly", "Weekly reports compare equal periods.", BOT.id],
@@ -592,7 +640,7 @@ async function answer(
       completedNextCursor: null,
     });
   if (method === "GET" && path === `${org}/tasks`)
-    return Response.json({ tasks: [], nextCursor: null });
+    return Response.json({ tasks: TASKS, nextCursor: null });
   if (method === "GET" && path === `${org}/routines`)
     return Response.json({ routines: [], nextCursor: null });
   if (method === "GET" && path === `${org}/check-ins`)
@@ -660,8 +708,42 @@ async function answer(
       totalIsAtLeast: false,
       retention: { auditDays: 365, conversationDays: 90 },
     });
+  /*
+   * The person's own settings the Approvals, Memory and Notifications pages read with the Bot's, as
+   * the server answers them for someone who set nothing: approvals on, no rules of their own or the
+   * organization's, no memory sources, nowhere else to reach them, apps not locked down.
+   */
+  const settings = SETTINGS[path];
+  if (method === "GET" && settings) return Response.json(settings);
   return problem(404, "NOT_FOUND");
 }
+
+const ORG_PATH = `/api/v2/organizations/${ORG.id}`;
+const SETTINGS: Record<string, unknown> = {
+  [`${ORG_PATH}/people/me/approval-preferences`]: {
+    enabled: true,
+    autoReview: false,
+    hostCommands: "ask",
+    effectiveHostCommands: "ask",
+  },
+  [`${ORG_PATH}/people/me/approval-rules`]: {
+    approvalRules: [],
+    nextCursor: null,
+  },
+  [`${ORG_PATH}/approval-settings`]: {
+    enforceAutoReview: false,
+    customRulesEnabled: true,
+    hostCommandsCap: "allow",
+    actionKinds: {},
+  },
+  [`${ORG_PATH}/approval-rules`]: { approvalRules: [], nextCursor: null },
+  [`${ORG_PATH}/people/me/memory-sources`]: { sources: [], nextCursor: null },
+  [`${ORG_PATH}/people/me/destinations`]: {
+    destinations: [],
+    nextCursor: null,
+  },
+  [`${ORG_PATH}/settings/apps`]: { lockedDown: false },
+};
 
 /** One of the organization's teams, as a member who manages none of them sees it (Team). */
 function team(
@@ -727,8 +809,25 @@ globalThis.WebSocket = OfflineWebSocket as unknown as typeof WebSocket;
 
 function Page() {
   const panel = useSidePanel();
+  // The conversation this page is, where it is one (`/channel/<id>`).
+  const chat = chatOfPath(useLocation().pathname);
   return (
     <main className="p-16">
+      {chat ? (
+        <button
+          id="open-canvas"
+          onClick={() =>
+            panel.open(
+              { name: "canvas", view: null, chat, bot: null },
+              "Canvas",
+              <p id="canvas-of">{`The canvas of ${chat}`}</p>,
+            )
+          }
+          type="button"
+        >
+          Canvas
+        </button>
+      ) : null}
       <button
         id="open-bot-settings"
         onClick={() => openBotSettings(panel, { botId: BOT.id, chatId: null })}
@@ -757,8 +856,22 @@ const frameRouter = createRouter({
       path: "/",
       component: Page,
     }),
+    // Two conversations and the Inbox, to move between as the person does, in the app.
+    createRoute({
+      getParentRoute: () => frameRoot,
+      path: "/channel/$channelId",
+      component: Page,
+    }),
+    createRoute({
+      getParentRoute: () => frameRoot,
+      path: "/inbox",
+      component: Page,
+    }),
   ]),
 });
+// A move inside the app, as a link or the sidebar makes one: `window.__goTo("/inbox")`.
+(window as unknown as { __goTo: (to: string) => void }).__goTo = (to) =>
+  void frameRouter.navigate({ to } as never);
 
 const root = document.getElementById("root");
 if (root)
