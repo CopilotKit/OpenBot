@@ -14,13 +14,28 @@ import { forgetSavedDraft } from "@/components/channels/composer/saved-draft";
 import { useDraftPicks } from "@/components/channels/composer/use-draft-picks";
 import { ConversationView } from "@/components/channels/conversation-view";
 import { seedMessage } from "@/components/channels/transcript-messages";
+import { FILES_AND_LINKS } from "@/components/channels/conversation-files";
+import {
+  FILES_PANEL,
+  openDraftFilesPanel,
+} from "@/components/channels/files-side-panel";
 import { ComputerPanelButton } from "@/components/computer/redesign-computer";
-import { IconArrowLeft, IconArrowRight } from "@/components/icons";
+import {
+  ChatIcon,
+  IconArrowLeft,
+  IconArrowRight,
+  IconFiles,
+} from "@/components/icons";
+import { Button } from "@/components/ui/button";
 import { SidebarToggle } from "@/components/layout/sidebar-toggle";
 import { HomeRecipient } from "@/components/main-chat/home-recipient";
 import { SubthreadFirstView } from "@/components/main-chat/subthread-first-view";
 import { BACK_TYPE, HEADING_TYPE } from "@/components/main-chat/type";
 import { useBotsInOwnOrder } from "@/components/main-chat/use-home-main-chat";
+import {
+  BoxPickers,
+  useNarrowBox,
+} from "@/components/main-chat/use-narrow-home-box";
 import { useMainChatSend } from "@/components/main-chat/use-main-chat-send";
 import { keepHomeList } from "@/components/redesign-shell/shell-state";
 import { useSidePanelIfAny } from "@/components/redesign-shell/side-panel/side-panel";
@@ -35,18 +50,25 @@ import {
   useAttachmentLimits,
   useMainChats,
   useNoBotComputers,
+  useOffersConversationFiles,
 } from "@/lib/deployment/queries";
 import { mentionLabel, messagePrompt } from "@/lib/channels/message-box-words";
 import { finishAttributes } from "@/lib/finish";
 import { type Failure, failureOf, failureSaid } from "@/lib/load-failure";
+import { offersModelControl } from "@/lib/models/connections";
 import { openMainChatNow, useOpenMainChat } from "@/lib/main-chat/mutations";
-import { sendNewSubthread } from "@/lib/main-chat/new-subthread";
+import {
+  sendNewSubthread,
+  startNewSubthread,
+} from "@/lib/main-chat/new-subthread";
 import { sendScope } from "@/lib/main-chat/send-scope";
 import { useDraftModel, usePickerCatalogue } from "@/lib/models/run-model";
 import { newId } from "@/lib/new-id";
+import { useRedesignDrawn } from "@/lib/redesign-drawn";
 import { stopIfNeedsCard } from "@/lib/plan/queries";
 import { useSkillCommands } from "@/lib/plugins/skill-commands";
 import { searchTextEntry } from "@/lib/search-text";
+import { voiceSupported } from "@/lib/voice/connection";
 
 /**
  * Where a new subthread's unsent words are kept: one draft, whichever Bot it is for, so choosing
@@ -99,11 +121,15 @@ function NewSubthread() {
   const openMain = useOpenMainChat();
   const sendTagged = useMainChatSend();
   const kept = useDraftPicks(DRAFT_KEY);
+  // The design's narrow box, as Home's: the Home pill keeps the row, and Model and Approvals move into +.
+  const narrowBox = useNarrowBox(true);
   const skipApprovals = useDraftSkipApprovals(
     bot ? [bot.id] : [],
     kept("skipApprovals"),
+    narrowBox.opens.approvals,
   );
   const takesModel = useBotTakesModelChoice(bot);
+  const redesignDrawn = useRedesignDrawn();
   const models = usePickerCatalogue({ botId: bot?.id }, takesModel);
   const draftModel = useDraftModel(
     takesModel ? models.data : undefined,
@@ -120,6 +146,37 @@ function NewSubthread() {
    */
   const startKey = useRef(newId());
   const messageId = useRef(newId());
+  // The draft's Files and links, open in the side panel while it shows this draft's.
+  const filesOffered = useOffersConversationFiles();
+  const draftFiles = `draft:${startKey.current}`;
+  const filesOpen =
+    panel?.current?.name === FILES_PANEL && panel.current.chat === draftFiles;
+  const [calling, setCalling] = useState(false);
+  /*
+   * Call before the first send: the subthread is made under the draft's key, so a send after it, or
+   * a second press, finds the same one, and it opens calling (`?call`).
+   */
+  const callFromDraft = async (botId: string) => {
+    if (calling || stopIfNeedsCard()) return;
+    setCalling(true);
+    setError(null);
+    try {
+      const subthread = await startNewSubthread(queryClient, {
+        botId,
+        startKey: startKey.current,
+      });
+      await navigate({
+        to: "/channel/$channelId",
+        params: { channelId: subthread.id },
+        search: { call: true },
+        replace: true,
+      });
+    } catch (caught) {
+      setError(failureOf(caught, "Couldn't start the call. Try again."));
+    } finally {
+      setCalling(false);
+    }
+  };
 
   // Both answers first: main chats read as off while either is on its way, as on a fresh load here.
   const known =
@@ -256,12 +313,42 @@ function NewSubthread() {
           </div>
         </div>
         {/*
-         * The head's Computer, as a subthread's head has it: the Bot's computer is there before the
-         * first send. Call and Files and links need the subthread, which the first send makes.
+         * The head's tools, as a subthread's head has them. Call makes the subthread first, under the
+         * draft's one key, then opens it calling; Files and links is empty until the first send; the
+         * Bot's computer is there already.
          */}
-        {bot && panel && !noComputers ? (
+        {bot && panel ? (
           <div className="conversation-head-tools flex shrink-0 flex-row items-center gap-1.5">
-            <ComputerPanelButton botId={bot.id} name={bot.name} />
+            {capabilities.data?.voice ? (
+              <DraftCall
+                name={bot.name}
+                onCall={() => void callFromDraft(bot.id)}
+                pending={calling}
+              />
+            ) : null}
+            {filesOffered ? (
+              <Button
+                aria-expanded={filesOpen}
+                aria-label={FILES_AND_LINKS}
+                className={filesOpen ? "bg-foreground/5" : undefined}
+                onClick={() =>
+                  filesOpen
+                    ? panel.close()
+                    : openDraftFilesPanel(panel, {
+                        draft: draftFiles,
+                        bot: bot.id,
+                      })
+                }
+                size="icon"
+                title={FILES_AND_LINKS}
+                variant="ghost"
+              >
+                <IconFiles className="size-4.5" />
+              </Button>
+            ) : null}
+            {noComputers ? null : (
+              <ComputerPanelButton botId={bot.id} name={bot.name} />
+            )}
           </div>
         ) : null}
       </div>
@@ -298,6 +385,11 @@ function NewSubthread() {
             }
           : {})}
         holdsFilesUntilSent
+        composerMenuRows={narrowBox.rows({
+          // The picker's own rule (`offersModelControl`): in the new design, Auto where one model is all there is.
+          model: takesModel && offersModelControl(models.data, redesignDrawn),
+          approvals: Boolean(skipApprovals.picker),
+        })}
         // The box as a subthread's is in the new design: Message {Bot}…, and @ is Mention a Bot.
         mention={mentionLabel("other")}
         {...(bot ? { composerPrompt: messagePrompt(bot.name) } : {})}
@@ -318,14 +410,17 @@ function NewSubthread() {
                   })
                 }
               />
-              <ModelPicker
-                catalogue={takesModel ? models.data : undefined}
-                defaultModel={draftModel.defaultModel}
-                defaultPick={draftModel.defaultPick}
-                onChange={draftModel.choose}
-                value={draftModel.value}
-              />
-              {skipApprovals.picker}
+              <BoxPickers box={narrowBox}>
+                <ModelPicker
+                  catalogue={takesModel ? models.data : undefined}
+                  defaultModel={draftModel.defaultModel}
+                  defaultPick={draftModel.defaultPick}
+                  onChange={draftModel.choose}
+                  openRequest={narrowBox.opens.model}
+                  value={draftModel.value}
+                />
+                {skipApprovals.picker}
+              </BoxPickers>
             </>
           ) : undefined
         }
@@ -341,5 +436,35 @@ function NewSubthread() {
         severalAgents
       />
     </div>
+  );
+}
+
+/** The draft's Call, drawn as a subthread head's Call is (header-call.tsx `CallStart`). */
+function DraftCall({
+  name,
+  onCall,
+  pending,
+}: {
+  name: string;
+  onCall: () => void;
+  pending: boolean;
+}) {
+  const supported = voiceSupported();
+  return (
+    <button
+      aria-busy={pending || undefined}
+      className="head-call"
+      disabled={!supported || pending}
+      onClick={onCall}
+      title={
+        supported
+          ? `Call ${name}`
+          : "Voice calls need a microphone and a secure (HTTPS) connection"
+      }
+      type="button"
+    >
+      <ChatIcon.call aria-hidden />
+      <span>Call</span>
+    </button>
   );
 }

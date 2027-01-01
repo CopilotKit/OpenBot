@@ -171,7 +171,13 @@ class OfflineWebSocket extends EventTarget {
 }
 globalThis.WebSocket = OfflineWebSocket as unknown as typeof WebSocket;
 
-const place = (name: string) => ({ name, chat: null, bot: null });
+// Bot settings, and a page of it (`view`).
+const place = (screen: string | null) => ({
+  name: "bot-settings" as const,
+  view: screen ? { screen } : null,
+  chat: null,
+  bot: null,
+});
 
 /** A panel's rows, as a panel lists things. */
 function Rows({ names }: { names: string[] }) {
@@ -222,9 +228,7 @@ function Page() {
     <main className="p-16">
       <button
         id="open-panel"
-        onClick={() =>
-          panel.open(place("settings"), "Bot settings", <Settings />)
-        }
+        onClick={() => panel.open(place(null), "Bot settings", <Settings />)}
         type="button"
       >
         Open settings

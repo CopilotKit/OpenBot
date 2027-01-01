@@ -65,6 +65,11 @@ import { currentUserQueryOptions } from "@/lib/auth/queries";
 import { isOrganizationAdmin, type KnownRole } from "@/lib/auth/roles";
 import { failureSaid } from "@/lib/load-failure";
 import {
+  chosenName,
+  nameToStore,
+  organizationLabel,
+} from "@/lib/organizations/label";
+import {
   changeMemberRoleMutationKey,
   changeMemberRoleMutationOptions,
   deleteOrganizationMutationOptions,
@@ -264,7 +269,7 @@ function OrganizationRow({
       </ItemMedia>
       <ItemContent className="min-w-0">
         <ItemTitle className="[overflow-wrap:anywhere]">
-          {organization.name}
+          {organizationLabel(organization)}
         </ItemTitle>
         {count === undefined ? null : (
           <ItemDescription>
@@ -309,7 +314,7 @@ function NameRow({
         </ItemContent>
         <ItemActions className="min-w-0 max-w-[60%]">
           <span className="text-end text-muted-foreground text-sm [overflow-wrap:anywhere]">
-            {organization.name}
+            {organizationLabel(organization)}
           </span>
         </ItemActions>
       </Item>
@@ -323,7 +328,7 @@ function NameRow({
       >
         <ItemContent>
           <ItemTitle>Name</ItemTitle>
-          <ItemDescription>{organization.name}</ItemDescription>
+          <ItemDescription>{organizationLabel(organization)}</ItemDescription>
         </ItemContent>
         <ItemActions>
           <IconChevronRight className="size-4 text-muted-foreground" />
@@ -465,21 +470,32 @@ function RenameOrganizationDialog({
   const formId = useId();
   const rename = useMutation(renameOrganizationMutationOptions(queryClient));
   const { reset } = rename;
-  const [name, setName] = useState(organization.name);
+  // What the person chose for it: empty for their own one while it has the name it was given, which
+  // every screen calls "Personal" (lib/organizations/label.ts `chosenName`).
+  const chosen = chosenName(organization);
+  const own = organization.personal;
+  const [name, setName] = useState(chosen);
 
   // Each opening starts from the name it has, and a refusal from the last one is not news about this one.
   useEffect(() => {
     if (open) {
-      setName(organization.name);
+      setName(chosen);
       reset();
     }
-  }, [open, organization.name, reset]);
+  }, [open, chosen, reset]);
 
+  // Their own organization may be left unnamed again: "Personal".
+  const canSave = own || name.trim() !== "";
   const save = async () => {
+    const stored = nameToStore(organization, name);
+    if (stored === undefined) {
+      onOpenChange(false);
+      return;
+    }
     try {
       await rename.mutateAsync({
         organizationId: organization.id,
-        name: name.trim(),
+        name: stored,
       });
     } catch {
       // The error is on the mutation and drawn below; staying open says "not done".
@@ -502,7 +518,7 @@ function RenameOrganizationDialog({
             id={formId}
             onSubmit={(event) => {
               event.preventDefault();
-              if (!rename.isPending && name.trim()) void save();
+              if (!rename.isPending && canSave) void save();
             }}
           >
             <Field>
@@ -517,6 +533,7 @@ function RenameOrganizationDialog({
                   setName(event.target.value);
                   reset();
                 }}
+                {...(own ? { placeholder: "Personal" } : {})}
                 value={name}
               />
             </Field>
@@ -532,7 +549,7 @@ function RenameOrganizationDialog({
             Cancel
           </Button>
           <Button
-            disabled={rename.isPending || !name.trim()}
+            disabled={rename.isPending || !canSave}
             form={formId}
             size="sm"
             type="submit"

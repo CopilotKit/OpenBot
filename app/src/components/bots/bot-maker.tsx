@@ -38,6 +38,7 @@ import {
   FinishPickerTrigger,
   firstFreeFinish,
 } from "@/components/bots/finish-picker";
+import { ConnectorsPageLink } from "@/components/connections/connectors-page-link";
 import {
   IconAiMagic,
   IconCheck,
@@ -54,7 +55,7 @@ import {
   IconX,
 } from "@/components/icons";
 import { ReadOnlyNotice } from "@/components/licence/read-only";
-import { PluginLogo } from "@/components/plugins/plugin-logo";
+import { ConnectorTile } from "@/components/plugins/connector-tile";
 import { RoutinesAppHint } from "@/components/routines/routines-app-hint";
 import { RadioGroup } from "@/components/ui/radio-group";
 import { SearchInput } from "@/components/ui/search-input";
@@ -1340,9 +1341,22 @@ function MakerFlow({
     content = (
       <>
         <p className="mk-explanation">
-          {personal
-            ? "Every connector you turn on is available to every Bot. Manage them in Connectors in the sidebar."
-            : "Choose which accounts this Bot can use. Add accounts in Connectors in the sidebar."}
+          {/* The Connectors page linked, closing New Bot so it shows: never where it sits. */}
+          {personal ? (
+            <>
+              Every connector you turn on is available to every Bot. Manage them
+              on <ConnectorsPageLink onFollow={onClose} />.
+            </>
+          ) : (
+            <>
+              Choose which accounts this Bot can use. Add accounts in Settings
+              under{" "}
+              <ConnectorsPageLink onFollow={onClose}>
+                Connectors
+              </ConnectorsPageLink>
+              .
+            </>
+          )}
           {personal ? null : (
             // Today's line, kept: a connector never carries the account of whoever set it up.
             <span className="block" data-note="asker-account">
@@ -1354,7 +1368,12 @@ function MakerFlow({
           <ul aria-label="Connectors it can use" className="mk-every">
             {(turnedOn.data ?? []).map((server) => (
               <li className="mk-switch" key={server.id}>
-                <PluginLogo logo={server.logo} />
+                <ConnectorTile
+                  appId={server.id}
+                  logo={server.logo}
+                  look="glyph"
+                  name={server.title}
+                />
                 <span>
                   <b>{server.title}</b>
                   {server.id === ALWAYS_ON_APP ? (
@@ -1373,7 +1392,14 @@ function MakerFlow({
               detail={
                 app.key === ALWAYS_ON_APP ? <RoutinesAppHint /> : undefined
               }
-              icon={<PluginLogo logo={app.logo} />}
+              icon={
+                <ConnectorTile
+                  appId={app.key}
+                  logo={app.logo}
+                  look="glyph"
+                  name={app.displayName}
+                />
+              }
               id={`mkApp-${app.key}`}
               key={app.key}
               label={app.displayName}

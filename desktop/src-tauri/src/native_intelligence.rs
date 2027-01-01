@@ -2008,19 +2008,9 @@ mod renewal_tests {
     use sha2::{Digest, Sha256};
     use std::{
         fs,
-        path::{Path, PathBuf},
+        path::Path,
         time::{Duration, Instant},
     };
-
-    /// Bun, for the verifier helper: `OPENBOT_OPERATOR_BUN`, or the first `bun` on PATH.
-    fn bun() -> Option<PathBuf> {
-        if let Some(bun) = std::env::var_os("OPENBOT_OPERATOR_BUN") {
-            return Some(PathBuf::from(bun));
-        }
-        std::env::split_paths(&std::env::var_os("PATH")?)
-            .map(|dir| dir.join("bun"))
-            .find(|bun| bun.is_file())
-    }
 
     /// A licence as the stand-in helper reads it: the verdict the real helper would give.
     fn licence(status: &str, expires_at: time::OffsetDateTime) -> String {
@@ -2065,7 +2055,7 @@ mod renewal_tests {
         ) {
             return;
         }
-        let Some(bun) = bun() else {
+        let Some(bun) = crate::test_support::real_bun() else {
             eprintln!("skipped: no bun on PATH and no OPENBOT_OPERATOR_BUN");
             return;
         };
@@ -2181,7 +2171,7 @@ mod renewal_tests {
         ) {
             return;
         }
-        let Some(bun) = bun() else {
+        let Some(bun) = crate::test_support::real_bun() else {
             eprintln!("skipped: no bun on PATH and no OPENBOT_OPERATOR_BUN");
             return;
         };
@@ -2347,7 +2337,7 @@ printf '%s\n' '{{"version":1,"command":"local native-license","status":"complete
         ) {
             return;
         }
-        let Some(bun) = bun() else {
+        let Some(bun) = crate::test_support::real_bun() else {
             eprintln!("skipped: no bun on PATH and no OPENBOT_OPERATOR_BUN");
             return;
         };
@@ -2459,7 +2449,7 @@ esac"#,
         ) {
             return;
         }
-        let Some(bun) = bun() else {
+        let Some(bun) = crate::test_support::real_bun() else {
             eprintln!("skipped: no bun on PATH and no OPENBOT_OPERATOR_BUN");
             return;
         };

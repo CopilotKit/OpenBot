@@ -287,6 +287,7 @@ test("unpacks node from a real darwin tarball with the real tar", async () => {
   expect(result).toEqual({ version: "26.13.0", sha256: sha(bytes) });
   expect(readFileSync(dest, "utf8")).toBe("#!/bin/sh\necho fake node\n");
   expect(statSync(dest).mode & 0o777).toBe(0o755);
+  // ci-reads: none (the folder it bundled into)
   expect(readdirSync(join(dest, ".."))).toEqual(["node"]);
 });
 

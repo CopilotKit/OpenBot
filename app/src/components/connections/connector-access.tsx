@@ -1,6 +1,6 @@
 import { IconPlugOff } from "@/components/icons";
 import { PageRows, PageSection } from "@/components/layout/page-shell";
-import { PluginLogo } from "@/components/plugins/plugin-logo";
+import { ConnectorTile } from "@/components/plugins/connector-tile";
 import {
   counted,
   SettingsLinkRow,
@@ -25,13 +25,15 @@ import { Separator } from "@/components/ui/separator";
 /**
  * The connected account: the app's mark, and who the account is at the app where it said. The mark
  * sits in the design's app tile (`.brandTile`: 37px, the page's pale fill, the scheme's own corner),
- * the same tile the Connectors list draws.
+ * the one tile every connector's mark is drawn in (`ConnectorTile`).
  */
 export function ConnectorAccountRow({
+  appId,
   logo,
   name,
   accountName,
 }: {
+  appId: string;
   logo: string | null | undefined;
   name: string;
   /** Who the account is at the app (an email, a workspace), or nothing where the app didn't say. */
@@ -41,11 +43,8 @@ export function ConnectorAccountRow({
     <PageSection>
       <PageRows className="mt-0">
         <Item data-connector-account="" size="sm">
-          <ItemMedia
-            className="size-9.25 shrink-0 items-center justify-center rounded-lg bg-page-pale"
-            data-connector-tile=""
-          >
-            <PluginLogo logo={logo} name={name} />
+          <ItemMedia className="shrink-0">
+            <ConnectorTile appId={appId} logo={logo} name={name} />
           </ItemMedia>
           <ItemContent>
             <ItemTitle>Your account</ItemTitle>
