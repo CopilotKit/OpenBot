@@ -276,6 +276,7 @@ export type GroupConversation = {
 
 export const groupKeys = {
   detail: (channelId: string) => ["groups", channelId] as const,
+  older: (channelId: string) => ["groups", channelId, "older"] as const,
   waits: (channelId: string) => ["groups", channelId, "waits"] as const,
 };
 
@@ -602,6 +603,7 @@ export function loadOlderGroupLinesMutationOptions(
 ) {
   const key = groupKeys.detail(channelId);
   return mutationOptions({
+    mutationKey: groupKeys.older(channelId),
     mutationFn: async () => {
       const cursor =
         queryClient.getQueryData<GroupConversation>(key)?.olderCursor;

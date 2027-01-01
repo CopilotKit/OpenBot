@@ -727,6 +727,12 @@ function GroupChatHere({
   const olderLines = useMutation(
     loadOlderGroupLinesMutationOptions(queryClient, channelId),
   );
+  const readOlder = () => {
+    // Two scrolls can reach the margin before React draws isPending. The cache
+    // knows about the first read immediately, including one from Show in chat.
+    if (!queryClient.isMutating({ mutationKey: groupKeys.older(channelId) }))
+      olderLines.mutate();
+  };
   const olderCursor = group.data?.olderCursor ?? null;
   const readOlderNearTop = () => {
     const element = viewportRef.current;
@@ -738,7 +744,7 @@ function GroupChatHere({
       element.scrollTop >= OLDER_LINES_MARGIN_PX
     )
       return;
-    olderLines.mutate();
+    readOlder();
   };
   const readOlderRef = useRef(readOlderNearTop);
   readOlderRef.current = readOlderNearTop;
@@ -836,7 +842,7 @@ function GroupChatHere({
     // An older page that failed says so with its Try again; the line is looked for after it.
     if (olderLines.isError) return;
     if (olderCursor !== null) {
-      if (!olderLines.isPending) olderLines.mutate();
+      if (!olderLines.isPending) readOlder();
       return;
     }
     // Not in this conversation any more: said, and the view stays where it is.
@@ -944,7 +950,7 @@ function GroupChatHere({
                   <OlderLinesRow
                     onTryAgain={() => {
                       olderLines.reset();
-                      olderLines.mutate();
+                      readOlder();
                     }}
                     state={
                       olderLines.isError

@@ -396,6 +396,38 @@ async function toTheTop(page: Page, { exact = false } = {}) {
 
 describe.skipIf(!asked)("a long conversation", () => {
   for (const engine of engines)
+    test(`a busy group reads an older page once across consecutive scrolls in ${engine}`, async () => {
+      groupReads.length = 0;
+      const older = Promise.withResolvers<void>();
+      const page = await open(engine, "dark", 1440, "screen=group&redesign", {
+        busy: true,
+        holdOlder: older.promise,
+      });
+      try {
+        const view = page.locator(VIEWPORT);
+        // A scrollbar drag crosses the prefetch margin and reaches the top on
+        // consecutive frames, before the query cache's notification is drawn.
+        await view.evaluate((element) => {
+          element.scrollTop = 550;
+          requestAnimationFrame(() => {
+            element.scrollTop = 0;
+          });
+        });
+        await page.locator('[data-older-messages="reading"]').waitFor();
+        await settled(page, VIEWPORT);
+        older.resolve();
+        await page.locator('[data-message-id="line-899"]').waitFor();
+        await still(page);
+        expect(
+          groupReads.filter((read) => read.includes("cursor")),
+        ).toHaveLength(1);
+      } finally {
+        older.resolve();
+        await page.close();
+      }
+    }, 60_000);
+
+  for (const engine of engines)
     for (const width of WIDTHS)
       test(`repeated prepends in the redesign keep the first visible message in place in ${engine}, ${width}px`, async () => {
         const older = Promise.withResolvers<void>();
