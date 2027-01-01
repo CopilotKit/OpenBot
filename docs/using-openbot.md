@@ -1650,7 +1650,8 @@ Where your organization has the new design, Settings opens beside the Bot rail w
 organization's name, **Organization**, **Billing**, **Usage** and, for an admin, **Admin settings**.
 A section you can't open isn't listed: in the personal edition there's no Organization or Billing.
 **Usage** is always there, as every OpenBot counts runs; its **Tokens** row shows only where
-OpenBot keeps token counts. On a phone, General is the whole list.
+OpenBot keeps token counts. On a phone, General is the whole list, and it ends with **Switch organization** (tap it, then the
+organization to work in; the one you're in is checked) and **Sign out**.
 **Admin settings** has a search at the top that finds a page by its name or by what it's about:
 "sso" finds Identity providers, "mcp" finds Connectors. **Bots** there shows how many Bots there
 are, **Connectors** how many requests are waiting, and **Setup**, under Controls, how many things
