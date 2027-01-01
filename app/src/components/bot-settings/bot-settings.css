@@ -433,23 +433,11 @@
   font-weight: 515;
   line-height: 1.4;
 }
-:root[data-redesign] .bot-settings-select select {
-  width: auto;
+/* The menu is the app's Select at its `row` size (rows.tsx, SelectRow), which draws it: here only its
+   width, and the design's weight for its value rather than the label's it would inherit. */
+:root[data-redesign] .bot-settings-select .bot-settings-menu {
   max-width: 58%;
-  min-height: 44px;
-  padding: 10px 5px 10px 11px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md);
-  background: var(--background);
-  font-family: inherit;
-  font-size: 14px;
   font-weight: 435;
-  line-height: 1.5;
-  color: var(--foreground);
-}
-:root[data-redesign] .bot-settings-select select:focus-visible {
-  outline: 2px solid var(--ring);
-  outline-offset: 2px;
 }
 
 /*
@@ -486,7 +474,7 @@
     [data-page="grants"]
   )
   .bot-settings-select
-  select {
+  .bot-settings-menu {
   width: 100%;
   max-width: 100%;
 }

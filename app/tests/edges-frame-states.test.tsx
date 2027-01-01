@@ -7,7 +7,10 @@ import { browserBuild } from "./browser-bundle";
 import { ownBrowsersAsked } from "./browser-engines";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { styler } from "./page-style";
-import { test } from "./renderer-crash";
+import { setDefaultTimeout, test } from "./renderer-crash";
+
+// It starts a browser: 5x its slowest test, never under 30 s, not bun's default 5 s (scripts/test-timeouts.ts).
+setDefaultTimeout(30_000);
 
 const style = styler({ settle: "still" });
 
