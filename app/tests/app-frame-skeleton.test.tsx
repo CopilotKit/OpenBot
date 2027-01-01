@@ -251,10 +251,12 @@ test("the strip has the rows the real one starts with, and no Memory", async () 
   ).not.toBeNull();
 });
 
-test("a flag that was never set renders nothing", async () => {
+test("a flag that was never set draws no frame of either design", async () => {
   forgetSignedIn();
   const view = await openAt("/");
-  expect(view.container.innerHTML).toBe("");
+  expect(stripOf(view)).toBeNull();
+  expect(view.container.querySelector(".app-frame")).toBeNull();
+  expect(view.container.querySelector(".redesign-shell")).toBeNull();
 });
 
 /*

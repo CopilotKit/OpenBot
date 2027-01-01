@@ -569,7 +569,10 @@ export function deploymentReadQueryOptions() {
   return queryOptions({
     queryKey: deploymentKeys.read(currentOrganizationId()),
     queryFn: ({ signal }) =>
-      readDeployment({ signal, fallback: "Couldn't load what OpenBot can do." }),
+      readDeployment({
+        signal,
+        fallback: "Couldn't load what OpenBot can do.",
+      }),
   });
 }
 

@@ -20,7 +20,7 @@ import {
   test,
 } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
-import { QueryClientProvider, useQuery } from "@tanstack/react-query";
+import { QueryClientProvider, useQueries } from "@tanstack/react-query";
 import { cleanup, render, waitFor } from "@testing-library/react";
 import { authProvidersQueryOptions } from "@/lib/auth/queries";
 import {
@@ -66,7 +66,6 @@ beforeAll(() => {
   });
   GlobalRegistrator.register({ url: `http://127.0.0.1:${openbot.port}/` });
   globalThis.fetch = pageFetch();
-  setCurrentOrganization("org_acme");
 });
 afterEach(async () => {
   cleanup();
@@ -100,7 +99,7 @@ const ANSWERS = () => [
 
 /** A screen reading every one of them, as the frame, the composer, Inbox and the gates do together. */
 function EveryAnswer() {
-  for (const options of ANSWERS()) useQuery(options as never);
+  useQueries({ queries: ANSWERS() as never });
   return null;
 }
 
@@ -119,6 +118,8 @@ async function allFailed() {
 }
 
 test("while the deployment can't be read, each step of asking again is one request, whatever waits on it", async () => {
+  // The test preload starts every test in `default`; the person here works in Acme.
+  setCurrentOrganization("org_acme");
   asked = 0;
   render(
     <QueryClientProvider client={queryClient}>
