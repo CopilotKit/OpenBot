@@ -4,7 +4,6 @@ import {
   beforeAll,
   beforeEach,
   expect,
-  mock,
   setDefaultTimeout,
   test,
 } from "bun:test";
@@ -28,6 +27,7 @@ import {
   SETTINGS_PATH,
 } from "./admin-settings-api";
 import { MODEL_CATALOGUE_PATH } from "./models-api";
+import { mockModuleForThisFile } from "./module-mock";
 import { settleReactWork } from "./settle-react-work";
 import { vendoredMarkFor } from "./vendored-marks";
 
@@ -40,7 +40,9 @@ setDefaultTimeout(15_000);
  * usage, and the model catalogue's view of every model listed; the writes are the API's own. Marks resolve as the app
  * resolves them, from the files vendored in `shared/marks`.
  */
-mock.module("@/lib/marks", () => ({ markFor: vendoredMarkFor }));
+await mockModuleForThisFile("@/lib/marks", () => ({
+  markFor: vendoredMarkFor,
+}));
 
 // After the stub: a static import is hoisted and would load the real marks module first.
 const { allowedSummary } = await import(

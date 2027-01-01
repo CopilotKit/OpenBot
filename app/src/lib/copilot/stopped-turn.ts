@@ -459,12 +459,26 @@ function backEndRefused(said: string): string | null {
   return match[1] === "run" ? RUN_NOT_STARTED : CONNECT_NOT_OPENED;
 }
 
+/** Said when a run's request never reached OpenBot's backend. */
+export const RUN_UNREACHED =
+  "OpenBot couldn't reach its backend, so your message wasn't sent. Try again, or quit and reopen OpenBot.";
+
+/**
+ * The failures of a message that never reached the Bot and that sending it again can fix: the backend
+ * out of reach, or failing to start the run. Drawn with Try again. Not a refusal, a Bot no longer
+ * shared or one whose setup isn't finished, which the same words sent again meet again.
+ */
+export const SENDS_AGAIN: ReadonlySet<string> = new Set([
+  RUN_UNREACHED,
+  RUN_NOT_STARTED,
+]);
+
 function backEndUnreachable(said: string): string | null {
   const match = REST_REQUEST_FAILED.exec(said.trim());
   if (!match) return null;
   console.warn("OpenBot couldn't reach its backend.", said);
   return match[1] === "run"
-    ? "OpenBot couldn't reach its backend, so your message wasn't sent. Try again, or quit and reopen OpenBot."
+    ? RUN_UNREACHED
     : "OpenBot couldn't reach its backend. Try again, or quit and reopen OpenBot.";
 }
 
