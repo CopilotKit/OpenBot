@@ -323,13 +323,13 @@ export function personalConnections(
 export function connectionsQueryOptions() {
   return queryOptions({
     queryKey: pluginKeys.connections(),
-    queryFn: async (): Promise<PluginConnections> => {
+    queryFn: async ({ signal }): Promise<PluginConnections> => {
       const connections = await everyPage(async (cursor) => {
         const page = await listConnections(
           organizationId(),
           "me",
           { limit: 100, ...(cursor ? { cursor } : {}) },
-          { fallback: "Couldn't load your connections." },
+          { signal, fallback: "Couldn't load your connections." },
         );
         return { items: page.connections, nextCursor: page.nextCursor };
       });
@@ -346,8 +346,9 @@ export function connectionsQueryOptions() {
 export function sharedConnectionQueryOptions(serverId: string) {
   return queryOptions({
     queryKey: pluginKeys.sharedConnection(serverId),
-    queryFn: async (): Promise<PluginConnection> => {
+    queryFn: async ({ signal }): Promise<PluginConnection> => {
       const shared = await getSharedConnection(organizationId(), serverId, {
+        signal,
         fallback: "Couldn't load the shared account.",
       });
       return {
@@ -379,12 +380,13 @@ export type ConnectionSiblings = { siblings: string[]; unanswered: number };
 export function connectionSiblingsQueryOptions(serverId: string) {
   return queryOptions({
     queryKey: pluginKeys.siblings(serverId),
-    queryFn: async (): Promise<ConnectionSiblings> => {
+    queryFn: async ({ signal }): Promise<ConnectionSiblings> => {
       const preview = await getConnectionDisconnectPreview(
         organizationId(),
         "me",
         serverId,
         {
+          signal,
           fallback:
             "Couldn't read which other connectors share this connection.",
         },
@@ -621,7 +623,7 @@ export type BrokeredAccounts = {
 export function brokeredAccountsQueryOptions(serverId: string) {
   return queryOptions({
     queryKey: pluginKeys.accounts(serverId),
-    queryFn: async (): Promise<BrokeredAccounts> => {
+    queryFn: async ({ signal }): Promise<BrokeredAccounts> => {
       const fallback = "Couldn't list your accounts. Try again in a moment.";
       // Whether another account can be added is the connection's, read beside its accounts.
       const [accounts, connection] = await Promise.all([
@@ -631,11 +633,11 @@ export function brokeredAccountsQueryOptions(serverId: string) {
             "me",
             serverId,
             { limit: 100, ...(cursor ? { cursor } : {}) },
-            { fallback },
+            { signal, fallback },
           );
           return { items: page.accounts, nextCursor: page.nextCursor };
         }),
-        getConnection(organizationId(), "me", serverId, { fallback }),
+        getConnection(organizationId(), "me", serverId, { signal, fallback }),
       ]);
       return { accounts, canAddAnother: connection.canAddAccount };
     },

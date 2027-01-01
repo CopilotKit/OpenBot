@@ -172,9 +172,10 @@ export type BotBrowserSite = BotBrowserSignIn;
 export function botBrowserSignInsQueryOptions(botId: string) {
   return queryOptions({
     queryKey: botBrowserKeys.signIns(botId),
-    queryFn: async (): Promise<BotBrowserSite[]> =>
+    queryFn: async ({ signal }): Promise<BotBrowserSite[]> =>
       (
         await listBotBrowserSignIns(organizationId(), botId, {
+          signal,
           fallback: "Couldn't load the sites this Bot is signed in to.",
         })
       ).signIns,
@@ -193,8 +194,9 @@ export function botBrowserSignInsQueryOptions(botId: string) {
 export function botBrowserStateQueryOptions(botId: string) {
   return queryOptions({
     queryKey: botBrowserKeys.state(botId),
-    queryFn: (): Promise<BotBrowserApiState> =>
+    queryFn: ({ signal }): Promise<BotBrowserApiState> =>
       getBotBrowser(organizationId(), botId, {
+        signal,
         fallback: "Couldn't load the Bot's browser.",
       }),
     refetchInterval: BROWSER_POLL_MS,

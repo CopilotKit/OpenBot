@@ -62,9 +62,10 @@ export function signInSite(origin: string): string {
 export function signInRequestQueryOptions(id: string) {
   return queryOptions({
     queryKey: passwordKeys.signIn(id),
-    queryFn: async (): Promise<SignInRequest> =>
+    queryFn: async ({ signal }): Promise<SignInRequest> =>
       (
         await getSignInRequest(organizationId(), ME, id, {
+          signal,
           fallback: "Could not load this sign-in request",
         })
       ).signInRequest,
@@ -94,14 +95,14 @@ async function everyPage<Page extends { nextCursor: string | null }>(
 export function pendingSignInRequestsQueryOptions() {
   return queryOptions({
     queryKey: passwordKeys.pending(),
-    queryFn: async (): Promise<SignInRequest[]> =>
+    queryFn: async ({ signal }): Promise<SignInRequest[]> =>
       (
         await everyPage((cursor) =>
           listSignInRequests(
             organizationId(),
             ME,
             { limit: 100, ...(cursor ? { cursor } : {}) },
-            { fallback: "Could not load your sign-in requests" },
+            { signal, fallback: "Could not load your sign-in requests" },
           ),
         )
       ).flatMap((page) => page.signInRequests),
@@ -112,7 +113,10 @@ export function pendingSignInRequestsQueryOptions() {
 export type SavedLoginList = { passwordManager: boolean; logins: SavedLogin[] };
 
 /** Every page of the person's saved logins, or only those for the sites one Bot signed in to. */
-async function readSavedLogins(botId?: string): Promise<SavedLoginList> {
+async function readSavedLogins(
+  signal: AbortSignal,
+  botId?: string,
+): Promise<SavedLoginList> {
   const pages = await everyPage((cursor) =>
     listSavedLogins(
       organizationId(),
@@ -122,7 +126,7 @@ async function readSavedLogins(botId?: string): Promise<SavedLoginList> {
         ...(botId ? { botId } : {}),
         ...(cursor ? { cursor } : {}),
       },
-      { fallback: "Could not load your passwords" },
+      { signal, fallback: "Could not load your passwords" },
     ),
   );
   return {
@@ -135,7 +139,7 @@ async function readSavedLogins(botId?: string): Promise<SavedLoginList> {
 export function savedLoginsQueryOptions() {
   return queryOptions({
     queryKey: passwordKeys.logins(),
-    queryFn: () => readSavedLogins(),
+    queryFn: ({ signal }) => readSavedLogins(signal),
   });
 }
 
@@ -146,7 +150,7 @@ export function savedLoginsQueryOptions() {
 export function botSavedLoginsQueryOptions(botId: string) {
   return queryOptions({
     queryKey: passwordKeys.botLogins(botId),
-    queryFn: () => readSavedLogins(botId),
+    queryFn: ({ signal }) => readSavedLogins(signal, botId),
   });
 }
 
