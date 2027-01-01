@@ -7,12 +7,9 @@ import {
   Outlet,
   RouterProvider,
 } from "@tanstack/react-router";
-import { useEffect } from "react";
 import { createRoot } from "react-dom/client";
-import {
-  CommandMenu,
-  openCommandMenu,
-} from "@/components/navigation/command-menu";
+import { CommandMenu } from "@/components/navigation/command-menu";
+import { HeadSearchButton } from "@/components/navigation/head-search-button";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { authKeys } from "@/lib/auth/queries";
 import { deploymentKeys } from "@/lib/deployment/queries";
@@ -22,9 +19,11 @@ import { answerBotsList } from "./bots-api";
 import { conversationPage } from "./conversations-api";
 
 /**
- * The new design's search menu, for search-menu-layout.test.tsx to load in a browser: opened over an
- * empty page, with the design's own recent conversations (scene `search`); the test opens its filters
- * for scene `filterSearch`.
+ * The new design's search menu, for search-menu-layout.test.tsx to load in a browser: mounted as the
+ * app mounts it, beside the page rather than in it, over a page whose head ends with Search (the
+ * design's `#homeSearch`). The test opens it with ⌘K or Ctrl+K and with that button, as a person
+ * does, over the design's own recent conversations (scene `search`), and opens its filters for scene
+ * `filterSearch`.
  */
 setCurrentOrganization("default");
 document.documentElement.dataset.redesign = "";
@@ -93,16 +92,28 @@ window.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
   return Response.json({ detail: "Not found." }, { status: 404 });
 }) as typeof fetch;
 
+/** A page whose head ends with Search, as Home's and a conversation's do. */
 function Page() {
-  useEffect(() => openCommandMenu(), []);
   return (
     <div className="min-h-svh bg-background text-foreground">
-      <CommandMenu />
+      <div className="flex h-12 shrink-0 items-center px-3">
+        <div className="ml-auto">
+          <HeadSearchButton />
+        </div>
+      </div>
     </div>
   );
 }
 
-const rootRoute = createRootRoute({ component: () => <Outlet /> });
+// As routes/_authed.tsx mounts it: beside the page, never inside it.
+const rootRoute = createRootRoute({
+  component: () => (
+    <>
+      <Outlet />
+      <CommandMenu />
+    </>
+  ),
+});
 const router = createRouter({
   history: createBrowserHistory(),
   routeTree: rootRoute.addChildren([

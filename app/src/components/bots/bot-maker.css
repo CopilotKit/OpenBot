@@ -375,13 +375,14 @@
   .mk-switch
   .mk-switch-control[data-checked]
   > [data-slot="switch-thumb"] {
-  transform: translateX(13px);
+  /* `translate`, as the primitive and the page's switch move it, so the moves never add up. */
+  translate: 13px 0;
 }
 .bot-maker
   .mk-switch
   .mk-switch-control[data-unchecked]
   > [data-slot="switch-thumb"] {
-  transform: none;
+  translate: 0;
 }
 .bot-maker .mk-switch > [data-slot="plugin-logo"],
 .bot-maker .mk-switch > img {
@@ -770,7 +771,7 @@
     .bot-maker
     .mk-switch-control
     > [data-slot="switch-thumb"] {
-    transition: transform 180ms cubic-bezier(0.23, 1, 0.32, 1);
+    transition: translate 180ms cubic-bezier(0.23, 1, 0.32, 1);
   }
 }
 
