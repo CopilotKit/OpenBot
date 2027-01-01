@@ -357,7 +357,6 @@ function Profile({
   const model = useDefaultModelEditor(bot, async () => undefined);
 
   const paused = lifecycle.data?.paused === true;
-  const at = { agentId: id };
 
   // Its routines and goals at work, counted as the Routines list draws them.
   const activeRoutines =

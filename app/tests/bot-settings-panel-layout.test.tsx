@@ -338,7 +338,8 @@ describe.skipIf(!asked)("Bot settings in the side panel", () => {
             await page.locator("#open-bot-settings-in-chat").waitFor();
             await style(page);
             await page.locator("#open-bot-settings-in-chat").click();
-            await page.getByRole("link", { name: "Explore Bots" }).waitFor();
+            // Bot settings is drawn: its last row, which opens in the panel too.
+            await page.getByRole("button", { name: /^Explore Bots/ }).waitFor();
             await style(page);
             await page.getByRole("button", { name: /^Computer/ }).click();
             await page
