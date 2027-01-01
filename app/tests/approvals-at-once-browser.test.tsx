@@ -3,6 +3,7 @@ import { existsSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import type { Browser, Page } from "playwright-core";
 import { getGetBotResponseMock } from "@/lib/api/generated/bots/bots.msw";
+import { expectSettled } from "../../tests/support/settled-read";
 import { atTestEnd, waitUntil } from "../../tests/support/wait-until";
 import { ME_PATH, meResponse } from "./accounts-api";
 import {
@@ -17,7 +18,7 @@ import {
   problemResponse,
   type TestInbox,
 } from "./approvals-api";
-import { bundle, packageDir, stylesheet } from "./artifacts-screens.harness";
+import { bundle, packageDir } from "./artifacts-screens.harness";
 import {
   APP_ACCESS_REQUESTS_PATH,
   appAccessRequestsResponse,
@@ -27,9 +28,9 @@ import { launchBrowserEngines } from "./browser-engines";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { CONVERSATIONS_PATH, conversationPage } from "./conversations-api";
 import { still } from "./page-still";
+import { style } from "./page-style";
 import { test } from "./renderer-crash";
 import { answerScheduleLists } from "./schedules-api";
-import { expectSettled } from "../../tests/support/settled-read";
 
 /**
  * A press on an approval answers in the frame it was made in, as Claude's and ChatGPT's do, and the
@@ -284,31 +285,6 @@ beforeAll(async () => {
 afterAll(async () => {
   for (const [, browser] of browsers) await browser.close();
 }, BROWSER_TEARDOWN_MS);
-
-/** Each stylesheet built so far, by the classes it was built for. */
-const css = new Map<string, string>();
-
-/** Styles the page for the classes on it now, as the app's build styles it. */
-async function style(page: Page) {
-  const classes = await page.evaluate(() =>
-    [...document.querySelectorAll("[class]")].flatMap((element) => [
-      ...element.classList,
-    ]),
-  );
-  const key = [...new Set(classes)].sort().join(" ");
-  let sheet = css.get(key);
-  if (!sheet) {
-    sheet = await stylesheet(key.split(" "));
-    css.set(key, sheet);
-  }
-  await page.evaluate((content) => {
-    const tag =
-      document.getElementById("app-styles") ??
-      document.head.appendChild(document.createElement("style"));
-    tag.id = "app-styles";
-    tag.textContent = content;
-  }, sheet);
-}
 
 /** One of the screens, in `engine`, answered by `server`, once its first `ready` text is drawn. */
 async function open(

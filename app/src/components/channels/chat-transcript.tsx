@@ -92,10 +92,8 @@ import { ItemMessage } from "@/components/items/item-page";
 import { UnreadDivider } from "@/components/main-chat/unread-divider";
 import { AddCardButton } from "@/components/plan/add-card-button";
 import { useSkipTarget } from "@/components/redesign-shell/skip-links";
-import {
-  SettingsToolCall,
-  settingsToolCardFor,
-} from "@/components/settings-tools/settings-tool-card";
+import { hasSettingsToolCard } from "@/components/settings-tools/carded-names";
+import { LazySettingsToolCall } from "@/components/settings-tools/lazy-cards";
 import { HandOffReport } from "@/components/tasks/hand-row";
 import { reportsUnderTheirCards } from "@/components/tasks/report-under-card";
 import { SteerLanded } from "@/components/tasks/task-steer";
@@ -3147,10 +3145,19 @@ const ToolCallBody = memo(function ToolCallBody({
           <InlineApproval
             toolCallId={toolCallId}
             fallback={
-              // OpenBot settings' tools draw their own cards (components/settings-tools).
-              settingsToolCardFor(name) ? (
-                <SettingsToolCall
+              // OpenBot settings' tools draw their own cards (components/settings-tools), loaded
+              // where one is drawn; the call's plain line holds its place until it is in.
+              hasSettingsToolCard(name) ? (
+                <LazySettingsToolCall
                   args={args}
+                  fallback={
+                    <ServerToolLine
+                      args={args}
+                      name={name}
+                      place={{ toolCallId, latest }}
+                      result={result}
+                    />
+                  }
                   name={name}
                   place={{ toolCallId, latest }}
                   result={result}

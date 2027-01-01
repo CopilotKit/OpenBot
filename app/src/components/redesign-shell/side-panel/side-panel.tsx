@@ -5,6 +5,7 @@ import {
   type KeyboardEvent as ReactKeyboardEvent,
   type ReactNode,
   type PointerEvent as ReactPointerEvent,
+  Suspense,
   useCallback,
   useContext,
   useEffect,
@@ -41,6 +42,7 @@ import {
   type PanelPlace,
 } from "@/lib/sidebar-layout/panel-path";
 import { RAILS_TOGGLE_ID, useMedia, useShell } from "../shell-state";
+import { preloadPanelViews } from "./lazy-view";
 
 /**
  * THE SIDE PANEL: beside the page on a wide window, over it below 1,120px, with its own Back.
@@ -110,16 +112,44 @@ export type PanelAddresses = Record<PanelName, PanelRestorer>;
 
 const SidePanelContext = createContext<SidePanel | null>(null);
 
+/**
+ * The side panel. Outside the new design's frame there is none: the handle then opens nothing, and
+ * says no panel is shown.
+ *
+ * NEVER A THROW. Found on staging, in WebKit: parts drawn in both designs (a main chat's options,
+ * the artifacts pages) asked for the panel while the page was drawn outside the frame, and the throw
+ * ("useSidePanel is used inside the new design's frame only.") took the page down. A part that only
+ * makes sense in the frame checks `useInNewFrame` and isn't drawn outside it; no part can bring the
+ * page down by asking.
+ */
 export function useSidePanel(): SidePanel {
-  const panel = useContext(SidePanelContext);
-  if (!panel)
-    throw new Error("useSidePanel is used inside the new design's frame only.");
-  return panel;
+  return useContext(SidePanelContext) ?? NO_SIDE_PANEL;
 }
+
+const NO_SIDE_PANEL: SidePanel = {
+  open: () => {},
+  back: () => {},
+  close: () => {},
+  setTab: () => {},
+  current: null,
+};
 
 /** The side panel where there is one (the new design's frame), else null: for parts drawn in both designs. */
 export function useSidePanelIfAny(): SidePanel | null {
   return useContext(SidePanelContext);
+}
+
+/**
+ * Whether this is drawn inside the new design's frame, for a page drawn in both designs to decide
+ * whether to draw a part that works only there (one that reads the side panel or the shell).
+ *
+ * FOUND ON STAGING, in WebKit: a main chat drew its options, which need the frame, from a flag that
+ * said main chats are on, while the page was drawn outside the frame; the options threw "useSidePanel
+ * is used inside the new design's frame only." The flag and the `data-redesign` mark can each disagree
+ * with the tree for a moment; the frame's own context cannot.
+ */
+export function useInNewFrame(): boolean {
+  return useContext(SidePanelContext) !== null;
 }
 
 export type PanelOptions = {
@@ -220,6 +250,10 @@ export function SidePanelProvider({
   useEffect(() => {
     if (compact) setWidth(null);
   }, [compact]);
+  // Every panel's view loads once the page under it has drawn, so one opened later draws at once.
+  useEffect(() => {
+    void preloadPanelViews();
+  }, []);
 
   /** The panel shown now, as a frame on the way back. */
   const capture = useCallback((): PanelFrame | null => {
@@ -336,7 +370,9 @@ export function SidePanelProvider({
     opener.current = null;
     if (!focus) return;
     // After the panel is gone: the opener may sit under it, or be inert while it is open.
+    // Opened again before then, the new panel's title keeps the focus it took.
     requestAnimationFrame(() => {
+      if (shownRef.current) return;
       (visible(target)
         ? target
         : document.getElementById(RAILS_TOGGLE_ID)
@@ -394,13 +430,16 @@ export function SidePanelProvider({
       <HostContext.Provider value={host}>
         {children}
         {Restorer && restoring ? (
-          <Restorer
-            address={restoring}
-            chat={restoring.chat}
-            drop={drop}
-            key={addressKey(restoring)}
-            reopen={reopen}
-          />
+          // A restorer whose script is on its way (lazy-view.ts) suspends here, never the page.
+          <Suspense fallback={null}>
+            <Restorer
+              address={restoring}
+              chat={restoring.chat}
+              drop={drop}
+              key={addressKey(restoring)}
+              reopen={reopen}
+            />
+          </Suspense>
         ) : null}
       </HostContext.Provider>
     </SidePanelContext.Provider>
@@ -641,7 +680,7 @@ function PanelHead({ compact = false }: { compact?: boolean }) {
         </Tooltip>
       ) : null}
       {compact ? <SheetTitle {...titleProps} /> : <h2 {...titleProps} />}
-      {host.shown.actions}
+      <Suspense fallback={null}>{host.shown.actions}</Suspense>
       <Tooltip>
         <TooltipTrigger
           render={
@@ -687,7 +726,8 @@ function PanelBody() {
   if (!host?.shown) return null;
   return (
     <div className="side-panel-body" id={BODY_ID} ref={host.bodyRef}>
-      {host.shown.content}
+      {/* A view whose script is still on its way (lazy-view.ts) suspends here, not the page. */}
+      <Suspense fallback={null}>{host.shown.content}</Suspense>
     </div>
   );
 }

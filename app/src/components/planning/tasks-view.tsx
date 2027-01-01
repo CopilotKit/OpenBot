@@ -566,7 +566,7 @@ function AnswerArea({
     if (!request) return <Answered />;
     return (
       <div className="plan-decision">
-        <ApprovalDetails action={request.action} />
+        <ApprovalDetails request={request} />
         <div className="plan-decision-answers">
           <RequestAnswers
             onAnswered={() => onDone(`Answered ${entry.title}.`)}

@@ -2,8 +2,7 @@ import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { type ComponentProps, useEffect, useRef } from "react";
 import { useArtifactsPanel } from "@/components/artifacts/panel/artifacts-panel";
 import { useBot } from "@/components/bot-profile/use-bot-reads";
-import { openExploreBots } from "@/components/bot-settings/explore-bots";
-import { BotSettingsFromAddress } from "@/components/bot-settings/from-address";
+import { openExploreBots } from "@/components/bot-settings/open-bot-settings";
 import { openCanvasPanel } from "@/components/channels/canvas-side-panel";
 import {
   openFilePage,
@@ -16,7 +15,6 @@ import {
 } from "@/components/plan-admin/admin-routines";
 import { usePlanPanel } from "@/components/planning/openers";
 import { PEOPLE_PANEL } from "@/components/shared-conversation/people-line-opener";
-import { SharedPeoplePanel } from "@/components/shared-conversation/people-panel";
 import { openWorkspace } from "@/components/workspace/workspace";
 import {
   conversationFilesQueryOptions,
@@ -28,12 +26,24 @@ import { PLAN_TABS, setPlanTab } from "@/lib/planning/plan-tab";
 import { proactiveSettingsQueryOptions } from "@/lib/proactive";
 import { openDotsComputer } from "@/skins/opendots/variant-computer";
 import { useActiveSkin } from "@/skins/registry";
+import { lazyPanelView } from "./lazy-view";
 import { openPhoneListAsTab } from "./phone-list";
 import {
   type PanelAddresses,
   type PanelRestorer,
   useSidePanel,
 } from "./side-panel";
+
+// Loaded when an address names them, or once the frame has drawn (lazy-view.ts): Bot settings'
+// addresses reach every page of it, its run traces and their charts among them.
+const BotSettingsFromAddress = lazyPanelView(
+  () => import("@/components/bot-settings/from-address"),
+  "BotSettingsFromAddress",
+);
+const SharedPeoplePanel = lazyPanelView(
+  () => import("@/components/shared-conversation/people-panel"),
+  "SharedPeoplePanel",
+);
 
 /*
  * HOW EACH PANEL OPENS FROM ITS ADDRESS (lib/sidebar-layout/panel-address.ts). One entry per panel the

@@ -1,4 +1,5 @@
 import type { CardPlace } from "@/lib/copilot/carry-on";
+import { ROUTINES_REF_PREFIX, SETTINGS_REF_PREFIX } from "./carded-names";
 import {
   ROUTINES_TOOL_PREFIX,
   routinesToolOf,
@@ -197,10 +198,7 @@ const APPROVAL_BODIES: Readonly<Record<string, SettingsApprovalBody>> = {
   ...supportSettingsApprovalBodies,
 };
 
-/** The settings app's half of a tool's ref (`openbot-settings/<tool>`). */
-export const SETTINGS_REF_PREFIX = "openbot-settings/";
-/** The Routines app's half of a tool's ref (`routines/<tool>`). */
-const ROUTINES_REF_PREFIX = "routines/";
+export { SETTINGS_REF_PREFIX };
 
 /** One of a registry's entries by its tool's name, never an inherited key. */
 function own<Value>(
@@ -228,8 +226,8 @@ export function cardedToolNames(): string[] {
 
 /**
  * Every settings and Routines tool drawn as a card here, by ref (`openbot-settings/add_custom_mcp`),
- * for the run to declare (`lib/copilot/drawn-cards.ts`). A settings tool with no card is drawn as a
- * plain line, and its result is never said to have one.
+ * read from the cards. The run declares the same list from carded-names.ts, which loads without the
+ * cards; tests/drawn-cards.test.ts holds the two to each other.
  */
 export function drawnSettingsToolRefs(): string[] {
   return [
@@ -267,6 +265,24 @@ export function settingsApprovalBodyFor(
   const tool = toolRef.slice(prefix.length);
   const Body = own(bodies, tool);
   return Body ? { tool, Body } : null;
+}
+
+/**
+ * A settings or Routines tool's own approval body, by the ref the approval names it by, or nothing.
+ * For the approval card, which loads the cards only when it draws one (lazy-cards.tsx).
+ */
+export function OwnApprovalBody({
+  toolRef,
+  args,
+  change,
+}: {
+  toolRef: string;
+  args: Record<string, unknown>;
+  change: Parameters<SettingsApprovalBody>[0]["change"];
+}) {
+  const own = settingsApprovalBodyFor(toolRef);
+  if (!own) return null;
+  return <own.Body args={args} change={change} tool={own.tool} />;
 }
 
 /**

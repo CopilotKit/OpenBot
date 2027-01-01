@@ -509,6 +509,11 @@
   height: 14px;
 }
 
+/* What the chat asked while a reply was being written: in the Bot's colour, so it is seen. */
+.request-dock .rd-held {
+  color: var(--rd-hero-text);
+}
+
 .request-dock .rd-reply-to {
   display: inline-flex;
   align-items: center;

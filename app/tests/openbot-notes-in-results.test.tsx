@@ -1211,8 +1211,11 @@ test("a repeated how_do_i call draws its card done, with its steps, live and aft
     ...view.container.querySelectorAll<HTMLElement>("[data-settings-card]"),
   ];
   // The same question with the same answer, three times, is one card in view. The two before it fold
-  // with the turn's steps, opened here, so all three answers are still held to being read.
-  expect(drawn().map((card) => card.dataset.state)).toEqual(["done"]);
+  // with the turn's steps, opened here, so all three answers are still held to being read. The cards
+  // load a moment after the conversation (settings-tools/lazy-cards.tsx).
+  await waitFor(() =>
+    expect(drawn().map((card) => card.dataset.state)).toEqual(["done"]),
+  );
   const line = view.container.querySelector<HTMLElement>(
     '[data-slot="worked-for"] details:not([open]) > summary',
   );

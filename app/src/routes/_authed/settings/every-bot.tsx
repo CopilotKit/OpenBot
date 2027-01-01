@@ -28,9 +28,9 @@ import { approvalSettingsOptions } from "@/lib/approvals";
 import {
   deploymentCapabilitiesQueryOptions,
   useOffersMemory,
+  useRedesignAnswer,
 } from "@/lib/deployment/queries";
 import { memoriesQueryOptions } from "@/lib/memory";
-import { useRedesignDrawn } from "@/lib/redesign-drawn";
 import { skillListQueryOptions } from "@/lib/skills/queries";
 
 export const Route = createFileRoute("/_authed/settings/every-bot")({
@@ -43,21 +43,24 @@ export const Route = createFileRoute("/_authed/settings/every-bot")({
  * Only the new design has this page; today's Settings lists the same pages in its sidebar.
  */
 function EveryBotPage() {
-  const drawn = useRedesignDrawn();
+  const redesign = useRedesignAnswer();
+  const here = redesign === true;
   const edition = useQuery(deploymentCapabilitiesQueryOptions()).data?.edition;
   const offersMemory = useOffersMemory();
   const memories = useQuery({
     ...memoriesQueryOptions(),
-    enabled: drawn && offersMemory,
+    enabled: here && offersMemory,
   }).data;
-  const skills = useQuery({ ...skillListQueryOptions(), enabled: drawn }).data;
+  const skills = useQuery({ ...skillListQueryOptions(), enabled: here }).data;
   const approvals = useQuery({
     ...approvalSettingsOptions(),
-    enabled: drawn,
+    enabled: here,
   }).data;
-  const bots = useQuery({ ...agentListQueryOptions(), enabled: drawn }).data;
+  const bots = useQuery({ ...agentListQueryOptions(), enabled: here }).data;
 
-  if (!drawn) return <Navigate replace to="/settings" />;
+  // Decided on the server's answer, never before it is in (`useRedesignAnswer`).
+  if (redesign === undefined) return null;
+  if (!redesign) return <Navigate replace to="/settings" />;
 
   // Facts with no Bot of their own are the ones every Bot recalls.
   const everyBotFacts = memories?.filter(

@@ -22,11 +22,12 @@ import {
 } from "@openbot/shared/orchestration";
 import { SEND_FILE_CONTENTS_TOOL } from "@openbot/shared/send-file";
 import type { QueryClient } from "@tanstack/react-query";
+// The cards' names only: the cards themselves load where one is drawn (carded-names.ts).
 import {
-  drawnSettingsToolRefs,
+  cardedToolRefs,
+  LICENCE_CARDED_TOOLS,
   SETTINGS_REF_PREFIX,
-} from "@/components/settings-tools/settings-tool-card";
-import { licenceSettingsToolCards } from "@/components/settings-tools/settings-tool-cards-licence";
+} from "@/components/settings-tools/carded-names";
 import {
   botAdminQueryOptions,
   deploymentCapabilitiesQueryOptions,
@@ -123,10 +124,7 @@ const ONLY_WHERE_OFFERED: {
   licence: {
     holds: (ref) =>
       ref.startsWith(SETTINGS_REF_PREFIX) &&
-      Object.hasOwn(
-        licenceSettingsToolCards,
-        ref.slice(SETTINGS_REF_PREFIX.length),
-      ),
+      LICENCE_CARDED_TOOLS.includes(ref.slice(SETTINGS_REF_PREFIX.length)),
     // Read before any signed-in screen is drawn (routes/_authed.tsx), so a first message knows it.
     offered: (queryClient) =>
       queryClient.getQueryData(deploymentCapabilitiesQueryOptions().queryKey)
@@ -159,7 +157,7 @@ export function drawnCards(offered: OfferedHere): {
   tools: string[];
   appAccess: true;
 } {
-  const settings = drawnSettingsToolRefs().filter((ref) =>
+  const settings = cardedToolRefs().filter((ref) =>
     GROUPS.every(
       (group) => offered[group] || !ONLY_WHERE_OFFERED[group].holds(ref),
     ),

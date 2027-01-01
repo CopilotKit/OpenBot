@@ -9,10 +9,11 @@ import type {
 } from "playwright-core";
 import { getGetBotResponseMock } from "@/lib/api/generated/bots/bots.msw";
 import { personBody } from "./accounts-api";
-import { bundle, packageDir, stylesheet } from "./artifacts-screens.harness";
+import { bundle, packageDir } from "./artifacts-screens.harness";
 import { botGrantsBody } from "./bot-grants-api";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
+import { style } from "./page-style";
 import { isPhoenixFrame } from "./phoenix-frame";
 import { test } from "./renderer-crash";
 
@@ -194,10 +195,6 @@ const BOTS = [PLAN_BOT, NOTES_BOT, OLD_BOT];
 let port = 0;
 let server: ReturnType<typeof Bun.serve> | undefined;
 
-/** The thread a conversation holds, by its id. */
-function threadOfConversation(conversationId: string): string {
-  return conversationId.replace("-conversation", "-thread");
-}
 function threadOfBot(botId: string): string {
   return botId.replace("-bot", "-thread");
 }
@@ -237,23 +234,8 @@ function answer(
       },
     };
   }
-  const joinToken = path.match(/\/conversations\/([^/]+)\/join-tokens$/);
-  if (joinToken) {
-    const threadId = threadOfConversation(joinToken[1] ?? "");
-    return {
-      status: 201,
-      json: {
-        joinToken: "join-token",
-        expiresAt: new Date(Date.now() + 30_000).toISOString(),
-        threadId,
-        runId: null,
-        realtime: {
-          clientUrl: `ws://127.0.0.1:${port}/client`,
-          topic: `thread:${threadId}`,
-        },
-      },
-    };
-  }
+  if (method === "GET" && /\/conversations\/[^/]+\/run-status$/.test(path))
+    return { json: { runId: null } };
   const bot = path.match(/\/bots\/([^/]+)$/);
   if (bot)
     return { json: { bot: BOTS.find((one) => one.id === bot[1]) ?? BOT } };
@@ -473,12 +455,7 @@ afterAll(async () => {
 async function shoot(page: Page, step: string, engine: string) {
   if (!shots) return;
   mkdirSync(shots, { recursive: true });
-  const classes = await page.evaluate(() =>
-    [...document.querySelectorAll("[class]")].flatMap((element) => [
-      ...element.classList,
-    ]),
-  );
-  await page.addStyleTag({ content: await stylesheet([...new Set(classes)]) });
+  await style(page);
   // Past the colours' transition a stylesheet added late starts; a read may be held on purpose.
   await still(page, { heldReads: true });
   await page.screenshot({

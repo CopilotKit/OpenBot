@@ -1,6 +1,10 @@
 import { afterAll, beforeAll, beforeEach, describe, expect } from "bun:test";
 import type { Browser, Page } from "playwright-core";
 import { getGetBotResponseMock } from "@/lib/api/generated/bots/bots.msw";
+import {
+  PICKER_MODE_STORAGE_KEY,
+  type PickerMode,
+} from "@/lib/models/picker-mode";
 import { expectSettled } from "../../tests/support/settled-read";
 import { atTestEnd } from "../../tests/support/wait-until";
 import { approvalInboxResponse, SkipApprovalsServer } from "./approvals-api";
@@ -21,6 +25,7 @@ import {
   catalogueView,
   modelChoiceConversation,
 } from "./models-api";
+import { answerNewDesignReads } from "./new-design-api";
 import { test } from "./renderer-crash";
 
 /**
@@ -91,10 +96,24 @@ const LISTED = {
 /** An iPhone upright, and the narrowest phone (under the design's 359px step). */
 const PHONE = { width: 390, height: 844 };
 const NARROW = { width: 320, height: 640 };
+/** A laptop, for the one-model Auto state beside the phone's. */
+const DESKTOP = { width: 1280, height: 800 };
 
 let server: ConversationServer;
 const browsers: [string, Browser][] = [];
 let skip = new SkipApprovalsServer(() => BOT.id);
+/**
+ * Whether the one model is answered as the server answers it, with nothing to pick: the box then
+ * says Auto. Off, it is listed as choosable, so the pill carries a model's name to measure.
+ */
+let oneModelAsServed = false;
+/** Two models to choose from, as the server answers them (`choosable`). */
+let severalModels = false;
+/** How the Bot works: `orchestrate` hands the work out, as the General Assistant nobody set does. */
+let botMode: "self" | "orchestrate" = "self";
+/** Which conversation the one conversation is: a plain one, the Bot's main chat, or a subthread. */
+let kind: "plain" | "main" | "subthread" = "plain";
+const OPUS = { ...MODEL, id: "claude-opus-5-5", label: "Claude Opus 5.5" };
 
 async function also(request: Request): Promise<Response | undefined> {
   const { method } = request;
@@ -124,9 +143,13 @@ async function also(request: Request): Promise<Response | undefined> {
         source: "anthropic",
         exposure: "all",
         default: MODEL.id,
-        models: [MODEL],
+        models: severalModels ? [MODEL, OPUS] : [MODEL],
+        // As the server answers one model (`choosable` only with two or more), where a test asks.
+        ...(oneModelAsServed && !severalModels ? { choosable: false } : {}),
       }),
     );
+  const newDesign = answerNewDesignReads(url, false);
+  if (newDesign) return newDesign;
   if (path === `${ORGANIZATION_PATH}/deployment`)
     return Response.json({
       generativeUi: true,
@@ -147,7 +170,7 @@ async function also(request: Request): Promise<Response | undefined> {
   if (path === `${ORGANIZATION_PATH}/bots/${BOT.id}/delegation`)
     return Response.json({
       botId: BOT.id,
-      mode: "self",
+      mode: botMode,
       model: null,
       effort: null,
       instructions: "",
@@ -166,6 +189,10 @@ async function also(request: Request): Promise<Response | undefined> {
         active: true,
         lastMessageAt: AT,
         work: [],
+        ...(kind === "main" ? { main: true } : {}),
+        ...(kind === "subthread"
+          ? { originConversationId: "main-chat", driver: "person" }
+          : {}),
       },
     });
   return approvalInboxResponse(request.url, {
@@ -198,14 +225,24 @@ afterAll(async () => {
 beforeEach(() => {
   server?.reset();
   skip = new SkipApprovalsServer(() => BOT.id);
+  oneModelAsServed = false;
+  severalModels = false;
+  botMode = "self";
+  kind = "plain";
 });
 
 type Theme = "light" | "dark";
 
-async function conversation(
+/**
+ * A page of the app at `size`. The person chose Simplified, so the pill carries a name to cut, unless
+ * `chose` is null: nobody chose, and the new design starts on Auto (lib/models/picker-mode.ts).
+ */
+async function open(
   engine: string,
   size: { width: number; height: number },
-  theme: Theme = "light",
+  theme: Theme,
+  path: string,
+  chose: PickerMode | null,
 ): Promise<Page> {
   const browser = browsers.find(([name]) => name === engine)?.[1];
   if (!browser) throw new Error(`no ${engine}`);
@@ -213,12 +250,33 @@ async function conversation(
     viewport: size,
     colorScheme: theme,
     reducedMotion: "reduce",
-    hasTouch: true,
-    isMobile: engine === "chromium",
+    hasTouch: size.width < 768,
+    isMobile: engine === "chromium" && size.width < 768,
   });
   atTestEnd(() => page.close());
   page.on("pageerror", (error) => console.error(error));
-  await page.goto(`${server.origin}/channel/${CONVERSATION}?theme=${theme}`);
+  if (chose)
+    await page.addInitScript(
+      ([key, mode]) => window.localStorage.setItem(key, mode),
+      [PICKER_MODE_STORAGE_KEY, chose] as const,
+    );
+  await page.goto(`${server.origin}${path}?theme=${theme}`);
+  return page;
+}
+
+async function conversation(
+  engine: string,
+  size: { width: number; height: number },
+  theme: Theme = "light",
+  chose: PickerMode | null = "simplified",
+): Promise<Page> {
+  const page = await open(
+    engine,
+    size,
+    theme,
+    `/channel/${CONVERSATION}`,
+    chose,
+  );
   await box(page).waitFor();
   await page.locator("[data-slot=composer][data-glass]").waitFor();
   await page.locator("[data-slot=composer-model]").waitFor();
@@ -348,6 +406,148 @@ describe.skipIf(!asked)("the message box's pickers on a phone", () => {
       expect(await crowded(page)).toEqual([]);
     }, 60_000);
   }
+
+  /*
+   * NOBODY CHOSE, ONE MODEL, AS THE SERVER ANSWERS IT: the control says Auto, the design's `#models`
+   * reading "Auto" (its `preferences()` opens on Auto), in a conversation and on Home, on a phone and
+   * on a desktop.
+   */
+  for (const engine of engines)
+    test(`with one model and nothing chosen, the control says Auto in a conversation and on Home, in ${engine}`, async () => {
+      oneModelAsServed = true;
+      for (const size of [PHONE, DESKTOP]) {
+        const page = await conversation(engine, size, "light", null);
+        const model = page.locator(
+          "[data-slot=composer][data-glass] [data-slot=composer-model]",
+        );
+        await expectSettled(() => model.getAttribute("aria-label")).toBe(
+          "Model: Auto",
+        );
+        expect(await crowded(page)).toEqual([]);
+        if (shots && engine === "chromium")
+          await shoot(page, shots, `auto-conversation-${size.width}-light`);
+        await page.close();
+
+        const home = await open(engine, size, "light", "/", null);
+        const homeModel = home.locator(
+          "[data-slot=composer][data-glass] [data-slot=composer-model]",
+        );
+        await homeModel.waitFor({ state: "attached" });
+        await expectSettled(() => homeModel.getAttribute("aria-label")).toBe(
+          "Model: Auto",
+        );
+        if (shots && engine === "chromium")
+          await shoot(home, shots, `auto-home-${size.width}-light`);
+        await home.close();
+      }
+    }, 120_000);
+
+  /*
+   * ONE RULE FOR EVERY BOX (lib/models/model-control.ts). Found in the end-to-end run: a Bot's main
+   * chat and its subthreads had no model control while Home showed one. And the Auto switch held on
+   * had no name a screen reader could read. Held on, it is a switch named for what it does, marked
+   * unavailable but still reachable, and nothing turns it off; with a model to choose it is the picker.
+   */
+  const HELD = "Auto · OpenBot picks the model";
+
+  /** The box's model control at `path`, opened: its Auto switch. */
+  async function autoSwitch(page: Page) {
+    const model = page.locator(
+      "[data-slot=composer][data-glass] [data-slot=composer-model]",
+    );
+    await model.waitFor();
+    await expectSettled(() => model.getAttribute("aria-label")).toBe(
+      "Model: Auto",
+    );
+    await model.click();
+    await page.getByRole("dialog").waitFor();
+    return page.getByRole("dialog").getByRole("switch");
+  }
+
+  /** What the switch says to a screen reader, and whether it can take the focus. */
+  function said(control: ReturnType<Page["getByRole"]>) {
+    return control.evaluate((el) => {
+      (el as HTMLElement).focus();
+      return {
+        name: el.getAttribute("aria-label"),
+        checked: el.getAttribute("aria-checked"),
+        unavailable: el.getAttribute("aria-disabled"),
+        // Not natively disabled: it keeps its focus, so a screen reader reaches it.
+        focusable:
+          !el.hasAttribute("disabled") && document.activeElement === el,
+      };
+    });
+  }
+  const HELD_SAYS = {
+    name: HELD,
+    checked: "true",
+    unavailable: "true",
+    focusable: true,
+  };
+
+  for (const engine of engines)
+    test(`the main chat, a subthread and Home each draw the model control, Auto held on and named with one model, in ${engine}`, async () => {
+      oneModelAsServed = true;
+      for (const [place, path] of [
+        ["main", `/channel/${CONVERSATION}`],
+        ["subthread", `/channel/${CONVERSATION}`],
+        ["home", "/"],
+      ] as const) {
+        kind = place === "home" ? "plain" : place;
+        const page = await open(engine, DESKTOP, "light", path, null);
+        const held = await autoSwitch(page);
+        await expectSettled(() => said(held)).toEqual(HELD_SAYS);
+        // The role and name a screen reader finds it by.
+        await expectSettled(() =>
+          page.getByRole("switch", { name: HELD, exact: true }).count(),
+        ).toBe(1);
+        // Nothing turns it off: a press, or Space (a switch's key) with it focused.
+        await held.dispatchEvent("click");
+        await held.focus();
+        await page.keyboard.press("Space");
+        await expectSettled(() => said(held)).toEqual(HELD_SAYS);
+        if (shots && engine === "chromium" && place !== "home")
+          await shoot(page, shots, `auto-held-${place}-1280-light`);
+        await page.close();
+      }
+    }, 120_000);
+
+  for (const engine of engines)
+    test(`with two models the main chat and a subthread draw the picker, and a Bot that hands work out holds Auto, in ${engine}`, async () => {
+      severalModels = true;
+      for (const place of ["main", "subthread"] as const) {
+        kind = place;
+        const page = await open(
+          engine,
+          DESKTOP,
+          "light",
+          `/channel/${CONVERSATION}`,
+          null,
+        );
+        // The picker: Auto on, and free to turn off for a model of the person's own.
+        const auto = await autoSwitch(page);
+        await expectSettled(() => said(auto)).toEqual({
+          name: null,
+          checked: "true",
+          unavailable: null,
+          focusable: true,
+        });
+        await page.close();
+      }
+      // The General Assistant nobody set hands work out: no pick is used, so Auto is held.
+      botMode = "orchestrate";
+      kind = "main";
+      const page = await open(
+        engine,
+        DESKTOP,
+        "light",
+        `/channel/${CONVERSATION}`,
+        null,
+      );
+      const held = await autoSwitch(page);
+      await expectSettled(() => said(held)).toEqual(HELD_SAYS);
+      await page.close();
+    }, 120_000);
 
   test.if(!!shots && engines.includes("chromium"))(
     "screenshots: the box at 390 and 320 wide, light and dark",

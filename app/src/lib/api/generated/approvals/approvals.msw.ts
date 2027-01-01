@@ -89,6 +89,8 @@ export const getDecideApprovalResponseMock = (): Approval => ({
   },
 });
 
+export const getGetApprovalPictureResponseMock = () => ({});
+
 export const getListQuestionsResponseMock = (): QuestionPage => ({
   questions: [
     {
@@ -353,6 +355,53 @@ export const getDecideApprovalMockHandler = (
           : getDecideApprovalResponseMock(),
         { status: 200 },
       );
+    },
+    options,
+  );
+};
+
+export const getGetApprovalPictureMockHandler = (
+  overrideResponse?:
+    | Blob
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{
+            organizationId: string;
+            personId: string;
+            approvalId: string;
+            pictureId: string;
+          }>
+        >[0],
+      ) => Promise<Blob> | Blob),
+  options?: RequestHandlerOptions,
+) => {
+  return http.get<{
+    organizationId: string;
+    personId: string;
+    approvalId: string;
+    pictureId: string;
+  }>(
+    "*/api/v2/organizations/:organizationId/people/:personId/approvals/:approvalId/pictures/:pictureId",
+    async (
+      info: Parameters<
+        HttpResponseResolver<{
+          organizationId: string;
+          personId: string;
+          approvalId: string;
+          pictureId: string;
+        }>
+      >[0],
+    ) => {
+      const binaryBody =
+        overrideResponse !== undefined
+          ? typeof overrideResponse === "function"
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getGetApprovalPictureResponseMock();
+      return new HttpResponse(binaryBody, {
+        status: 200,
+        headers: { "Content-Type": "image/jpeg" },
+      });
     },
     options,
   );
@@ -1084,6 +1133,7 @@ export const getListConversationApprovalsMockHandler = (
 export const getApprovalsMock = () => [
   getListApprovalsMockHandler(),
   getDecideApprovalMockHandler(),
+  getGetApprovalPictureMockHandler(),
   getListQuestionsMockHandler(),
   getRespondToQuestionMockHandler(),
   getDismissQuestionMockHandler(),

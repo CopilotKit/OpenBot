@@ -1,14 +1,14 @@
 import { afterAll, beforeAll, describe, expect } from "bun:test";
-import { existsSync, mkdirSync, readFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { existsSync, mkdirSync } from "node:fs";
+import { join } from "node:path";
 import type { Browser, BrowserType, Page } from "playwright-core";
-import { compile } from "tailwindcss";
-import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
-import { still } from "./page-still";
-import { test } from "./renderer-crash";
 import { expectSettled } from "../../tests/support/settled-read";
 import { steadyBox } from "../../tests/support/steady-box";
 import { browserBuild } from "./browser-bundle";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
+import { still } from "./page-still";
+import { stylesheet as appStylesheet, style } from "./page-style";
+import { test } from "./renderer-crash";
 
 /**
  * A long conversation in a real browser: it opens at its newest messages, the older ones are read a
@@ -80,38 +80,6 @@ function packageDir(name: string): string {
   return dir;
 }
 
-function packageStylesheet(id: string): string {
-  const parts = id.split("/");
-  const name = id.startsWith("@") ? parts.slice(0, 2).join("/") : parts[0];
-  const dir = packageDir(name);
-  const pkg = JSON.parse(readFileSync(join(dir, "package.json"), "utf8"));
-  const subpath = `.${id.slice(name.length)}`;
-  const entry = pkg.exports?.[subpath];
-  const file =
-    typeof entry === "string"
-      ? entry
-      : (entry?.style ?? entry?.default ?? pkg.main ?? "index.css");
-  return join(dir, file);
-}
-
-async function stylesheet(classes: string[]): Promise<string> {
-  const tailwind = dirname(Bun.resolveSync("tailwindcss/package.json", APP));
-  const entry = join(APP, "src", "styles.css");
-  const compiler = await compile(readFileSync(entry, "utf8"), {
-    base: dirname(entry),
-    loadStylesheet: async (id, base) => {
-      const path =
-        id === "tailwindcss"
-          ? join(tailwind, "index.css")
-          : id.startsWith(".")
-            ? join(base, id)
-            : packageStylesheet(id);
-      return { path, base: dirname(path), content: readFileSync(path, "utf8") };
-    },
-  });
-  return compiler.build(classes);
-}
-
 /** A group of this many lines, as `listConversationMessages` answers it: newest first, paged. */
 const GROUP_LINES = 1_000;
 /** Each read of the group's lines, as asked. */
@@ -179,18 +147,6 @@ afterAll(async () => {
   for (const browser of browsers.values()) await browser.close();
 }, BROWSER_TEARDOWN_MS);
 
-async function style(page: Page) {
-  const classes = await page.evaluate(() => [
-    ...new Set(
-      [...document.querySelectorAll("[class]")].flatMap((element) => [
-        ...element.classList,
-      ]),
-    ),
-  ]);
-  await page.addStyleTag({ content: await stylesheet(classes) });
-  await page.evaluate(() => document.fonts.ready);
-}
-
 async function open(
   engine: string,
   theme: (typeof THEMES)[number],
@@ -201,8 +157,8 @@ async function open(
     styledFromStart,
   }: {
     busy?: boolean;
-    /** The whole stylesheet in the page from its first frame, built for these classes. */
-    styledFromStart?: string[];
+    /** The app's whole stylesheet in the page from its first frame. */
+    styledFromStart?: boolean;
   } = {},
 ): Promise<Page> {
   const browser = browsers.get(engine);
@@ -216,21 +172,12 @@ async function open(
   if (busy) await page.addInitScript(busyPage);
   /*
    * A group reads older lines when its lines don't fill its view, so it is styled before it is drawn,
-   * as the app is: from the classes its own files name. Drawn unstyled, its view filled nothing and
-   * it read page after page. The rest is styled once drawn, as before.
+   * as the app is. Drawn unstyled, its view filled nothing and it read page after page. The rest is
+   * styled once drawn, as before.
    */
-  const early = styledFromStart
-    ? await stylesheet(styledFromStart)
-    : query.includes("screen=group")
-      ? await stylesheet(
-          [
-            "src/components/channels/group-chat.tsx",
-            "src/components/channels/conversation-columns.tsx",
-            "tests/long-conversation-browser.fixture.tsx",
-          ].flatMap((file) =>
-            readFileSync(join(APP, file), "utf8").split(/[\s"'`{}]+/),
-          ),
-        )
+  const early =
+    styledFromStart || query.includes("screen=group")
+      ? await appStylesheet()
       : "";
   const inter = join(packageDir("@fontsource-variable/inter"), "files");
   await page.route(`${ORIGIN}/**`, async (route) => {
@@ -571,20 +518,10 @@ describe.skipIf(!asked)("a long conversation", () => {
           const query = "screen=group&readThrough=970";
           /*
            * Styled from its first frame, as the app is: where it opens is measured against the layout
-           * the person sees, not one the stylesheet changes after the landing. The classes come from a
-           * first opening.
+           * the person sees, not one the stylesheet changes after the landing.
            */
-          const first = await open(engine, theme, width, query);
-          const classes = await first.evaluate(() => [
-            ...new Set(
-              [...document.querySelectorAll("[class]")].flatMap((element) => [
-                ...element.classList,
-              ]),
-            ),
-          ]);
-          await first.close();
           const page = await open(engine, theme, width, query, {
-            styledFromStart: classes,
+            styledFromStart: true,
           });
           try {
             await page

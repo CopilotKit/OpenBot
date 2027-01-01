@@ -37,7 +37,7 @@ import {
   SkipApprovalsLine,
 } from "@/components/approvals/skip-approvals";
 import { BotPausedNotice } from "@/components/bot-profile/pause-banner";
-import { openBotPage } from "@/components/bot-settings/bot-settings-panel";
+import { openBotPage } from "@/components/bot-settings/open-bot-settings";
 import { FirstGreeting } from "@/components/bots/first-greeting";
 import { BotKeyRefusedNotice } from "@/components/channels/bot-key-refused-notice";
 import { CanvasContext, CanvasHost } from "@/components/channels/canvas";
@@ -115,7 +115,6 @@ import {
   withLeftAnswers,
 } from "@/lib/approvals";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
-import { useBotTakesModelChoice } from "@/lib/bot-agents/queries";
 import { askAgain, wordsOf } from "@/lib/channels/ask-again";
 import { attachmentUrl } from "@/lib/channels/attachments";
 import { useCatchUp } from "@/lib/channels/catch-up";
@@ -303,11 +302,9 @@ import { writeInMessageBox } from "@/lib/hotkeys/type-to-focus";
 import { stopIfReadOnly } from "@/lib/licence/read-only";
 import { type Failure, failureSaid, loadFailure } from "@/lib/load-failure";
 import { waitingFrom } from "@/lib/main-chat/driver";
+import { useBoxModelControl } from "@/lib/models/model-control";
 import { conversationModelQueryOptions } from "@/lib/models/queries";
-import {
-  useConversationModel,
-  usePickerCatalogue,
-} from "@/lib/models/run-model";
+import { useConversationModel } from "@/lib/models/run-model";
 import type { FirstTaskRun } from "@/lib/onboarding/first-task";
 import { sharesOnboardingData } from "@/lib/onboarding/telemetry";
 import { stopIfNeedsCard } from "@/lib/plan/queries";
@@ -1153,6 +1150,12 @@ export function ChannelChat({
     };
   });
   const seed = first?.seed ?? null;
+  /**
+   * The person's messages sent from this screen since it opened, each id taken as it is sent (the
+   * compose screen's first message included): the canvas opens only for what answers them. Nothing
+   * kept from an earlier visit, a pending question or a run that seems to go counts.
+   */
+  const sentHere = useRef<Set<string>>(new Set(seed ? [seed.id] : undefined));
 
   /*
    * A CONVERSATION THIS PAGE HAS JUST MADE SENDS ITS FIRST MESSAGE AT ONCE. Its thread is new, so
@@ -2545,13 +2548,14 @@ export function ChannelChat({
    * Not a Bot that hands work out either (while that is offered at all): it answers on its own
    * model.
    */
-  const picksModel = useBotTakesModelChoice(botProfile);
-  // This conversation's list: only what its Bot allows, where Bot Admin narrows it.
-  const models = usePickerCatalogue({ conversationId: channel.id }, picksModel);
-  const runModel = useConversationModel(
-    channel.id,
-    picksModel ? models.data : undefined,
-  );
+  // This conversation's list: only what its Bot allows, where Bot Admin narrows it. The box's control
+  // is the one rule every box shares (`useBoxModelControl`): in the new design a Bot that hands work
+  // out says Auto, held on.
+  const modelControl = useBoxModelControl(botProfile, {
+    conversationId: channel.id,
+  });
+  const picksModel = modelControl.taking === "pick";
+  const runModel = useConversationModel(channel.id, modelControl.pickFrom);
   /*
    * History is the snapshot, the stored thread AND the voice archive. The transcript shows none of
    * it until all three are in, so it lands once at the bottom instead of drawing the conversation
@@ -3046,19 +3050,8 @@ export function ChannelChat({
       carryingOn ||
       carriedByServer,
   );
-  /*
-   * Whether the Bot is working on a turn now, as of now: the canvas asks it the moment a surface
-   * changes, which CopilotKit reads off the agent before the next render (see `CanvasHost`). A turn
-   * sent from here counts for all of it (`turnsRef`), the gaps between its runs and the read back of a
-   * stream that went quiet included, not only while a run is on the wire.
-   */
-  const liveNow = useCallback(
-    () =>
-      turnsRef.current > 0 ||
-      (agentRef.current.isRunning && !replayingRef.current) ||
-      carriedByServerRef.current,
-    [],
-  );
+  // What the canvas opens for (`CanvasHost`): only what answers a send from this screen.
+  const sentNow = useCallback(() => sentHere.current, []);
   // The last of the server's runs this conversation followed, which says how its carried turn ended.
   const lastCarriedRun = useRef<string | null>(null);
   /*
@@ -3514,6 +3507,7 @@ export function ChannelChat({
       role: "user" as const,
     };
     turnMessageId.current = turnMessage.id;
+    sentHere.current.add(turnMessage.id);
     target.addMessage(turnMessage);
     // The agent draws it from here on (`outgoing`).
     setOutgoing((drawn) => (drawn?.id === turnMessage.id ? null : drawn));
@@ -5415,8 +5409,9 @@ export function ChannelChat({
           {canvas ? (
             <CanvasHost
               agentId={localAgentId}
-              // Opened by a drawing only while a turn goes: a replayed history opens nothing.
-              live={liveNow}
+              // Opened only by a drawing that answers a send from here: history, a join and a
+              // routine's or another person's run open nothing.
+              sent={sentNow}
               messages={transcript}
               onOpen={canvas.open}
               threadId={channel.threadId}
@@ -5593,7 +5588,8 @@ export function ChannelChat({
                     />
                   ) : null}
                   <ModelPicker
-                    catalogue={picksModel ? models.data : undefined}
+                    autoOnly={modelControl.autoOnly}
+                    catalogue={modelControl.catalogue}
                     defaultModel={runModel.defaultModel}
                     defaultPick={runModel.defaultPick}
                     disabled={!channel.active}

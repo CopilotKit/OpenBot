@@ -1,11 +1,11 @@
 import { afterAll, beforeAll, describe, expect } from "bun:test";
-import { existsSync, mkdirSync, readFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { existsSync, mkdirSync } from "node:fs";
+import { join } from "node:path";
 import type { Browser, BrowserType, Page } from "playwright-core";
-import { compile } from "tailwindcss";
 import { browserBuild } from "./browser-bundle";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { marksPlugin } from "./marks-plugin";
+import { style } from "./page-style";
 import { test } from "./renderer-crash";
 
 /**
@@ -19,7 +19,8 @@ import { test } from "./renderer-crash";
  * - Every reply's tools, the newest's too, are hidden until wanted: they come out under the pointer
  *   on a laptop and after a tap on a touch screen, without moving a word: Copy reply, Quote reply,
  *   More reply options, on the bubble's line: beside it on a laptop, 27 by 29 with a 15px glyph;
- *   over its top edge at a phone's width, 44px, the glyph 17px to a finger. A tap on the
+ *   over its top edge at a phone's width (under its foot near the transcript's top), 44px, the
+ *   glyph 17px to a finger. A tap on the
  *   person's own message shows its Copy and hides the reply's.
  * - Quote reply puts the reply's first line in the box as a quote.
  * - Read further up while a reply lands, and the jump over the message box is named "New update";
@@ -70,40 +71,6 @@ function packageDir(name: string): string {
   ].find(existsSync);
   if (!dir) throw new Error(`no package ${name}`);
   return dir;
-}
-
-/** Where `@import "<package>[/<file>]"` lands, by the package's `style` export as Vite reads it. */
-function packageStylesheet(id: string): string {
-  const parts = id.split("/");
-  const name = id.startsWith("@") ? parts.slice(0, 2).join("/") : parts[0];
-  const dir = packageDir(name);
-  const pkg = JSON.parse(readFileSync(join(dir, "package.json"), "utf8"));
-  const subpath = `.${id.slice(name.length)}`;
-  const entry = pkg.exports?.[subpath];
-  const file =
-    typeof entry === "string"
-      ? entry
-      : (entry?.style ?? entry?.default ?? pkg.main ?? "index.css");
-  return join(dir, file);
-}
-
-/** The app's stylesheet, built by Tailwind for these classes, as the app's build does. */
-async function stylesheet(classes: string[]): Promise<string> {
-  const tailwind = dirname(Bun.resolveSync("tailwindcss/package.json", APP));
-  const entry = join(APP, "src", "styles.css");
-  const compiler = await compile(readFileSync(entry, "utf8"), {
-    base: dirname(entry),
-    loadStylesheet: async (id, base) => {
-      const path =
-        id === "tailwindcss"
-          ? join(tailwind, "index.css")
-          : id.startsWith(".")
-            ? join(base, id)
-            : packageStylesheet(id);
-      return { path, base: dirname(path), content: readFileSync(path, "utf8") };
-    },
-  });
-  return compiler.build(classes);
 }
 
 const browsers = new Map<string, Browser>();
@@ -180,16 +147,6 @@ async function still(page: Page) {
             Number.POSITIVE_INFINITY,
       ),
   );
-}
-
-/** Styles every class the page draws, the ones it draws later (the jump's new name) included. */
-async function style(page: Page) {
-  const classes = await page.evaluate(() =>
-    [...document.querySelectorAll("[class]")].flatMap((element) => [
-      ...element.classList,
-    ]),
-  );
-  await page.addStyleTag({ content: await stylesheet([...new Set(classes)]) });
 }
 
 async function shoot(page: Page, name: string) {
@@ -364,18 +321,28 @@ describe.skipIf(!asked)("the new design's message tools", () => {
               const row = reply
                 .querySelector("[data-reply-actions]")
                 ?.getBoundingClientRect();
+              // Under its foot instead where its top is too near the transcript's top (`placeTools`).
+              const below =
+                reply.matches("[data-tools-below]") ||
+                reply.querySelector("[data-tools-below]") !== null;
               return bubble && row
                 ? {
                     beside: row.left >= bubble.right - 0.5,
                     level: row.top >= bubble.top && row.top < bubble.bottom,
-                    over: row.bottom <= bubble.top + 3,
+                    over: !below && row.bottom <= bubble.top + 3,
+                    under: below && row.top >= bubble.bottom - 3,
                   }
                 : null;
             });
             expect(line).toEqual(
               touch
-                ? { beside: false, level: false, over: true }
-                : { beside: true, level: true, over: false },
+                ? {
+                    beside: false,
+                    level: false,
+                    over: !line?.under,
+                    under: !line?.over,
+                  }
+                : { beside: true, level: true, over: false, under: false },
             );
             await shoot(page, `message-tools-hover-${at}`);
 

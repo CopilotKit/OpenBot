@@ -1,19 +1,19 @@
 import { afterAll, beforeAll, describe, expect } from "bun:test";
-import { existsSync, mkdirSync, readFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { existsSync, mkdirSync } from "node:fs";
+import { join } from "node:path";
 import type { Server } from "bun";
 import type { Browser, BrowserType, Page } from "playwright-core";
-import { compile } from "tailwindcss";
 import { getGetBotResponseMock } from "@/lib/api/generated/bots/bots.msw";
 import type { ApprovalQueueData, ApprovalSettingsData } from "@/lib/approvals";
+import { expectSettled } from "../../tests/support/settled-read";
 import { personBody } from "./accounts-api";
 import { approvalInboxResponse } from "./approvals-api";
 import { botGrantsBody } from "./bot-grants-api";
+import { browserBuild } from "./browser-bundle";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
+import { style } from "./page-style";
 import { test } from "./renderer-crash";
-import { expectSettled } from "../../tests/support/settled-read";
-import { browserBuild } from "./browser-bundle";
 
 /**
  * A message sent while the conversation still has a run going waits, then goes by itself, and one
@@ -32,8 +32,8 @@ import { browserBuild } from "./browser-bundle";
  *
  * The real conversation in the app's frame (carried-turn.fixture.tsx) against a real HTTP server on
  * this machine, which answers as the runtime does: while a run holds the thread, a run asked for is
- * refused with the runtime's own RUN_ERROR (`THREAD_ALREADY_RUNNING`), and a join token names the
- * run still going. A stopped run lets go of the thread a moment after the browser stops it.
+ * refused with the runtime's own RUN_ERROR (`THREAD_ALREADY_RUNNING`), and the conversation's run
+ * status names the run still going. A stopped run lets go of the thread a moment after the browser stops it.
  *
  *   OPENBOT_APP_BROWSER=1 OPENBOT_APP_ENGINES=chromium,webkit bun test app/tests/queued-send-busy-browser.test.tsx
  *
@@ -53,7 +53,6 @@ const APP = join(import.meta.dir, "..");
 const ORGANIZATION = "/api/v2/organizations/default";
 const BOT_ID = "general-assistant";
 const CONVERSATION = "launch-conversation";
-const THREAD = "launch-thread";
 const BOT_PATH = `${ORGANIZATION}/bots/${BOT_ID}`;
 
 const ASKED = "Draft the launch plan for the spring release.";
@@ -76,7 +75,7 @@ type Scene = {
   runs: { messages: { role: string; content?: unknown }[] }[];
   /** The person's words of every run refused because the thread was held. */
   refused: unknown[];
-  /** The run a join token names: still going on the server. */
+  /** The run the conversation's run status names: still going on the server. */
   going: string | null;
   /** The thread is held by a run: a run asked for now is refused. */
   locked: boolean;
@@ -309,17 +308,11 @@ async function answer(request: Request): Promise<Response | undefined> {
     return json({ sessions: [], nextCursor: null });
   if (/\/conversations\/[^/]+\/refused-turns$/.test(path))
     return json({ refusedTurns: [], nextCursor: null });
-  if (path === `${ORGANIZATION}/conversations/${CONVERSATION}/join-tokens`)
-    return json(
-      {
-        joinToken: "jt",
-        expiresAt: "2026-12-05T21:20:30.000Z",
-        threadId: THREAD,
-        runId: scene.going,
-        realtime: { clientUrl: "ws://127.0.0.1/client", topic: "thread" },
-      },
-      201,
-    );
+  if (
+    request.method === "GET" &&
+    path === `${ORGANIZATION}/conversations/${CONVERSATION}/run-status`
+  )
+    return json({ runId: scene.going });
   const ran = path.match(
     new RegExp(`^${ORGANIZATION}/conversations/[^/]+/runs/([^/]+)$`),
   );
@@ -374,40 +367,6 @@ function packageDir(name: string): string {
   return dir;
 }
 
-/** Where `@import "<package>[/<file>]"` lands, by the package's `style` export as Vite reads it. */
-function packageStylesheet(id: string): string {
-  const parts = id.split("/");
-  const name = id.startsWith("@") ? parts.slice(0, 2).join("/") : parts[0];
-  const dir = packageDir(name);
-  const pkg = JSON.parse(readFileSync(join(dir, "package.json"), "utf8"));
-  const subpath = `.${id.slice(name.length)}`;
-  const entry = pkg.exports?.[subpath];
-  const file =
-    typeof entry === "string"
-      ? entry
-      : (entry?.style ?? entry?.default ?? pkg.main ?? "index.css");
-  return join(dir, file);
-}
-
-/** The app's stylesheet, built by Tailwind for these classes, as the app's build does. */
-async function stylesheet(classes: string[]): Promise<string> {
-  const tailwind = dirname(Bun.resolveSync("tailwindcss/package.json", APP));
-  const entry = join(APP, "src", "styles.css");
-  const compiler = await compile(readFileSync(entry, "utf8"), {
-    base: dirname(entry),
-    loadStylesheet: async (id, base) => {
-      const path =
-        id === "tailwindcss"
-          ? join(tailwind, "index.css")
-          : id.startsWith(".")
-            ? join(base, id)
-            : packageStylesheet(id);
-      return { path, base: dirname(path), content: readFileSync(path, "utf8") };
-    },
-  });
-  return compiler.build(classes);
-}
-
 const browsers = new Map<string, Browser>();
 let server: Server<undefined> | undefined;
 let origin = "";
@@ -455,16 +414,6 @@ afterAll(async () => {
   for (const browser of browsers.values()) await browser.close();
   await server?.stop(true);
 }, BROWSER_TEARDOWN_MS);
-
-/** Styled for everything now on the page. */
-async function style(page: Page) {
-  const classes = await page.evaluate(() =>
-    [...document.querySelectorAll("[class]")].flatMap((element) => [
-      ...element.classList,
-    ]),
-  );
-  await page.addStyleTag({ content: await stylesheet([...new Set(classes)]) });
-}
 
 async function shoot(page: Page, name: string) {
   await style(page);
