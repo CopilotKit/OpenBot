@@ -495,7 +495,7 @@ test("with nothing queued and nothing typed, Hand back can go at once and says n
     name: "Hand back Pricing page draft to Ledger?",
   });
   expect(within(dialog).queryByRole("alert")).toBeNull();
-  expect(dialog.textContent).not.toContain("draft");
+  expect(dialog.textContent).not.toContain("Your draft stays here.");
   expect(
     within(dialog)
       .getByRole("button", { name: "Hand back" })
@@ -546,7 +546,8 @@ test("Hand back names the work and the Bot, and leaves the computer as it is", a
     "This hands back the subthread only. Computer control stays the same.",
   );
   await user.click(within(dialog).getByRole("button", { name: "Hand back" }));
-  await view.findByRole("button", { name: "Take over" });
+  // The Bot drives again; with its approval still waiting, the bar's button names the subthread.
+  await view.findByRole("button", { name: /^Take over/ });
   expect(asked.map((one) => one.path)).toEqual([
     conversationPath(SUBTHREAD, "/hand-back"),
   ]);

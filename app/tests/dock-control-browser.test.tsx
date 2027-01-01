@@ -382,7 +382,9 @@ describe.skipIf(!asked)("the dock's control", () => {
           await expectSettled(() => alert.textContent()).toContain(
             "Couldn't load all requests. Some may be missing.",
           );
-          expect(await heading(page).textContent()).toBe("Include drafts?");
+          await expectSettled(() => heading(page).textContent()).toBe(
+            "Include drafts?",
+          );
           await styleConversation(page);
           await shoot(
             page,
@@ -395,7 +397,9 @@ describe.skipIf(!asked)("the dock's control", () => {
           await expectSettled(() => dock(page).getByRole("alert").count()).toBe(
             0,
           );
-          expect(await heading(page).textContent()).toBe("Include drafts?");
+          await expectSettled(() => heading(page).textContent()).toBe(
+            "Include drafts?",
+          );
         }, 120_000);
 
     test(`a first read that fails is never an all-clear: the dock says so, and Retry finds what waits, in ${engine}`, async () => {
@@ -535,7 +539,9 @@ describe.skipIf(!asked)("the dock's control", () => {
       await expectSettled(() =>
         dock(page).locator(".rd-choices button").allTextContents(),
       ).toEqual(["EMEA", "APAC", "Write a reply"]);
-      expect(await dock(page).textContent()).not.toContain("By plan");
+      await expectSettled(() => dock(page).textContent()).not.toContain(
+        "By plan",
+      );
       await shoot(page, shots, `dock-after-inbox-${engine}`);
       expect(api.answers).toHaveLength(1);
     }, 120_000);
