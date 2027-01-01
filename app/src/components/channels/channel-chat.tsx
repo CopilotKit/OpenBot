@@ -138,6 +138,7 @@ import {
   turnsLeftRunning,
   turnsNoLongerAway,
 } from "@/lib/channels/turns-finished-away";
+import { NOT_SENT, unsentSaid } from "@/lib/channels/unsent";
 import { readWorkAgain } from "@/lib/channels/work-read-again";
 import { publishedPlaygroundQueryOptions } from "@/lib/components/queries";
 import { useConversationActivity } from "@/lib/computers/activity";
@@ -243,7 +244,7 @@ import {
   runErrorCode,
   runRefusalKind,
   runErrorDetails,
-  SENDS_AGAIN,
+  sendsAgain,
   stoppedReason,
   THREAD_BUSY,
   TURN_CUT_OFF,
@@ -405,9 +406,6 @@ const SEND_WITHOUT_RUNTIME_AFTER_MS = 1500;
 
 /** What a Stop the server didn't take says, under the turn that goes on. */
 const STOP_FAILED = "Couldn't stop the Bot. Try again.";
-
-/** What a turn that never left the browser says, with the person's words back in the box. */
-const NOT_SENT = "Your message wasn't sent. Try again.";
 
 /** Where a conversation keeps what waits as queued (`queue-store.ts`), by the conversation. */
 const conversationQueueKey = (channelId: string) => `conversation:${channelId}`;
@@ -4264,7 +4262,8 @@ export function ChannelChat({
       setComposerOpenings((count) => count + 1);
     if (typeof error === "object" && error !== null && saidOnScreen.has(error))
       return;
-    setRunError({ message: NOT_SENT });
+    // Said as every screen that sends a message says it (lib/channels/unsent.ts).
+    setRunError(unsentSaid(error).ending);
   };
   const sayUnsaidRef = useRef(sayUnsaid);
   sayUnsaidRef.current = sayUnsaid;
@@ -4419,6 +4418,8 @@ export function ChannelChat({
      */
     // The run this page last heard start, live: a run newer than it carried a turn cut off in it on.
     let lastStarted: string | null = null;
+    // Whether the run this page last started began (RUN_STARTED heard): see `onRunFailed`.
+    let begun = false;
     const fail = (
       message: string,
       laterRun = false,
@@ -4494,11 +4495,15 @@ export function ChannelChat({
       // both is not told two different things about the same silence.
       onRunInitialized: () => {
         runErrorSaid.current = false;
+        begun = false;
       },
       // A run the replay brought after a failure supersedes it, whatever comes of it.
       onRunStartedEvent: ({ event }) => {
         if (quietReplay.current) replayedFailure.current = null;
-        else lastStarted = startedRunId(event) ?? lastStarted;
+        else {
+          lastStarted = startedRunId(event) ?? lastStarted;
+          begun = true;
+        }
       },
       onRunErrorEvent: ({ event }) => {
         // Brought by the replay that judges a turn this browser stopped hearing: kept, not said.
@@ -4577,6 +4582,20 @@ export function ChannelChat({
                 : undefined,
               refusedForPerson(error),
             );
+          return;
+        }
+        /*
+         * A RUN THAT BEGAN AND WAS THEN CUT IN THIS BROWSER (its stream broke part way, on one
+         * computer, where the run streams on its own request) is a turn cut off, not a message that
+         * wasn't sent: said as a later run's failure is (`laterRunFailure`), never in the fetch's words.
+         */
+        if (begun) {
+          fail(
+            laterRunFailure(error) ?? stoppedReason(error),
+            false,
+            undefined,
+            refusedForPerson(error),
+          );
           return;
         }
         /*
@@ -5671,10 +5690,14 @@ export function ChannelChat({
             /*
              * A MESSAGE THAT NEVER REACHED THE SERVER is said as not sent, with Try again, and its
              * words are back in the box: Try again sends them from there, once (`sendBoxAgain`).
+             * So is any turn that never began (`unsentTurn`), whichever way its run went: the
+             * backend out of reach, the runtime refusing it, a connected Bot that couldn't be
+             * reached. Not one whose failure says sending again can't go until somebody changes
+             * something: decided by its code and `retryable`, never its words (`sendsAgain`).
              */
             {...(shownEnding !== null &&
             (shownEnding.message === NOT_SENT ||
-              (unsentTurn !== null && SENDS_AGAIN.has(shownEnding.message)))
+              (unsentTurn !== null && sendsAgain(shownEnding)))
               ? { onSendUnsent: sendUnsentAgain }
               : {})}
             carryOn={

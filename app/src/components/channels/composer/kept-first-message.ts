@@ -172,8 +172,9 @@ export type ThreadRead = () => Promise<
  * read: a kept copy can outlive a page's worth of newer messages (a conversation carried on from a
  * phone). True when it has shown it has it, false when it has shown it never did. "unproven" when
  * its answer is final and proves neither (a server from before `after`, a shared conversation): as
- * where there is nothing to ask. Null when it couldn't be asked now (a failed read): the copy stays
- * for the next page to ask again. Given only where the page read is not the whole conversation.
+ * where there is nothing to ask. Null when it couldn't be asked now (any answer short of proof: an
+ * expired sign-in, a refusal, a server that broke, no answer): the copy stays for the next page to
+ * ask again. Given only where the page read is not the whole conversation.
  */
 export type AskServer = (id: string) => Promise<boolean | "unproven" | null>;
 

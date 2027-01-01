@@ -9,6 +9,7 @@ import {
   aiConnectionQueryOptions,
   aiConnectionsQueryOptions,
   type ConnectionScope,
+  ownAiConnections,
   personalAiConnectionQueryOptions,
 } from "@/lib/ai-connection/queries";
 import type {
@@ -101,8 +102,7 @@ export function useSetupActivity(
     ? [{ id: "organization", label: organization, detail: "Your organization" }]
     : [];
 
-  const mine =
-    personalList.data?.connections ?? (own?.connection ? [own.connection] : []);
+  const mine = ownAiConnections(own, personalList.data);
   rows.push(...aiRows("personal", mine));
   // Their Bots use their own, stopped as it is, and never the organization's in its place.
   const ownStopped =

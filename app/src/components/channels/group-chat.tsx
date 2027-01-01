@@ -20,6 +20,7 @@ import {
   type WaitingQuestion,
 } from "@/components/approvals/question-notice";
 import { ReadOnlyComposerLine } from "@/components/bot-admin/sharing/read-only";
+import { sendBoxAgain } from "@/components/channels/composer/send-again";
 import { SharedWaits } from "@/components/channels/shared-waits";
 import { IconLock } from "@/components/icons";
 import { Bubble, BubbleContent } from "@/components/ui/bubble";
@@ -54,17 +55,20 @@ import {
   landOn,
   useShowInChat,
 } from "@/lib/channels/show-in-chat";
+import { settleUnsent, type Unsent } from "@/lib/channels/unsent";
 import { ClientError } from "@/lib/client";
 import {
   awaitingFirstReply,
   type GroupMessage,
   groupKeys,
   groupQueryOptions,
+  holdsMessage,
   loadOlderGroupLinesMutationOptions,
   readOnlyMember,
   respondSharedQuestionMutationOptions,
   sendGroupMessageMutationOptions,
   sharedFailureSaid,
+  sharedRefusalSaid,
   sharedWaitsQueryOptions,
   sharePrivateAnswerMutationOptions,
   stopTurnMutationOptions,
@@ -85,7 +89,7 @@ import { cn } from "@/lib/utils";
 import { AccessLost } from "./access-lost";
 import { ChannelAvatar } from "./avatar";
 import { ConnectAppCard } from "./connect-app-card";
-import { RestoringTranscript } from "./chat-transcript";
+import { RestoringTranscript, TurnEndedNotice } from "./chat-transcript";
 import { Composer, type ComposerDraft, toAgentOptions } from "./composer";
 import { ComposerColumn, transcriptColumn } from "./conversation-columns";
 import { PictureFileCard } from "./generated-image-card";
@@ -143,6 +147,53 @@ export function GroupChat({
   const send = useMutation(
     sendGroupMessageMutationOptions(queryClient, channelId),
   );
+  /*
+   * A MESSAGE THAT WASN'T SENT IS SAID AS A CONVERSATION WITH ONE BOT SAYS IT (lib/channels/unsent.ts):
+   * the app's notice under the conversation, the words back in the box, and Try again sending them
+   * once, under the id the message first went under. FOUND ON STAGING E2E (build 317): here it was red
+   * text over the box ("Couldn't reach OpenBot..."), with no notice and no Try again.
+   *
+   * Settled by the message's id first: the request went, so the server may have taken it and its
+   * answer been lost. The conversation holds it: it was sent, nothing is said and the box empties.
+   */
+  const [unsent, setUnsent] = useState<(Unsent & { id: string }) | null>(null);
+  // The id Try again sends under: the one the message first went under.
+  const sendAgainAs = useRef<string | null>(null);
+  const nextId = () => {
+    const again = sendAgainAs.current;
+    sendAgainAs.current = null;
+    return again ?? newId();
+  };
+  const sendMessage = async (
+    input: Parameters<typeof send.mutateAsync>[0],
+  ): Promise<void> => {
+    setUnsent(null);
+    try {
+      await send.mutateAsync(input);
+    } catch (error) {
+      const said = await settleUnsent(
+        error,
+        () => holdsMessage(channelId, input.id),
+        // A shared conversation's own refusals keep its own words.
+        sharedRefusalSaid,
+      );
+      // The conversation has it: sent, and the box lets its words go.
+      if (said === null) return;
+      setUnsent({ ...said, id: input.id });
+      // Thrown on to the box, which puts the words back.
+      throw error;
+    }
+  };
+  const sendUnsentAgain = () => {
+    if (!unsent) return;
+    sendAgainAs.current = unsent.id;
+    // Nothing in the box to send: nothing changes.
+    if (!sendBoxAgain(channelId)) {
+      sendAgainAs.current = null;
+      return;
+    }
+    setUnsent(null);
+  };
   const bots = group.data?.bots ?? [];
   /*
    * READ ONLY, from its Bot's sharing (Bot Admin): this person reads along live but may not post,
@@ -680,10 +731,15 @@ export function GroupChat({
       </MessageScrollerProvider>
       {/* The same column and the same compact composer as a conversation with one Bot. */}
       <ComposerColumn>
-        {send.error && !readOnly ? (
-          <p className="pb-2 text-sm text-destructive" role="alert">
-            {shared ? sharedFailureSaid(send.error) : failureSaid(send.error)}
-          </p>
+        {/* A message that wasn't sent: the app's notice, as under a conversation with one Bot. */}
+        {unsent && !readOnly ? (
+          <div className="mb-2 w-full">
+            <TurnEndedNotice
+              reason={unsent.ending}
+              onDismiss={() => setUnsent(null)}
+              {...(unsent.sendsAgain ? { onSendUnsent: sendUnsentAgain } : {})}
+            />
+          </div>
         ) : null}
         {answer.error ? (
           <p className="pb-2 text-sm text-destructive" role="alert">
@@ -755,6 +811,8 @@ export function GroupChat({
             // Typing anywhere in the conversation writes here, as ChatGPT's does.
             takesPageTyping
             draftKey={`conversation:${channelId}`}
+            // Try again on a message that wasn't sent presses this box's Send (`sendUnsentAgain`).
+            sendAgainKey={channelId}
             // A shared conversation's Bots work for everybody in it, so there they always ask.
             modelPicker={
               threadId && !shared ? (
@@ -767,11 +825,16 @@ export function GroupChat({
             {...(shared ? { onTyping: sayTyping } : {})}
             onSubmit={async (draft) => {
               if (!draft.text) return;
+              /*
+               * The id a Try again left is this press's, whichever way it goes: taken here, so a press
+               * that goes as the answer to a Bot's question never leaves it for the next message.
+               */
+              const id = nextId();
               if (question && acceptsAnswer(draft)) {
                 await answerTo(draft.text, question);
                 return;
               }
-              await send.mutateAsync(sendInputOf(shared, newId(), draft));
+              await sendMessage(sendInputOf(shared, id, draft));
             }}
           />
         )}

@@ -303,6 +303,25 @@ function membersOf(members: ConversationMember[]) {
   };
 }
 
+/**
+ * Whether the conversation holds the message `messageId`: a send whose answer was lost may have been
+ * stored anyway, and is settled by its id before it is said as not sent (`settleUnsent`). A message
+ * just sent is among the newest few lines, so one short page is read. A verdict about this moment, so
+ * no cache: it throws when the read fails, and the caller decides.
+ */
+export async function holdsMessage(
+  channelId: string,
+  messageId: string,
+): Promise<boolean> {
+  const page = await listConversationMessages(
+    organizationId(),
+    channelId,
+    { limit: 20 },
+    { fallback: "Couldn't read this conversation." },
+  );
+  return page.messages.some((message) => message.id === messageId);
+}
+
 /** One page of lines as the API answers it, newest first, made oldest first. */
 async function readLines(
   channelId: string,
@@ -851,17 +870,24 @@ export function readOnlyMember(
 export function sharedFailureSaid(
   error: { readonly message: string } | null | undefined,
 ): ReactNode {
-  if (error instanceof ClientError) {
-    if (error.code === SHARED_CONVERSATION_PERSON_UNAVAILABLE)
-      return "Shared conversations aren't available to that person yet.";
-    if (error.code === SHARED_CONVERSATIONS_OFF)
-      return "Shared conversations aren't available to you right now.";
-    if (error.code === CONVERSATION_ONLY_ASKER)
-      return "Only the person who asked that Bot can do this.";
-    if (error.code === CONVERSATION_READ_ONLY)
-      return "You can read this conversation, but not post in it.";
-  }
-  return failureSaid(error);
+  return sharedRefusalSaid(error) ?? failureSaid(error);
+}
+
+/**
+ * A shared conversation's own sentence for a refusal of its own, by the server's code; undefined for
+ * anything else. A send's failure says these for a refusal for good (`unsentSaid`).
+ */
+export function sharedRefusalSaid(error: unknown): string | undefined {
+  if (!(error instanceof ClientError)) return undefined;
+  if (error.code === SHARED_CONVERSATION_PERSON_UNAVAILABLE)
+    return "Shared conversations aren't available to that person yet.";
+  if (error.code === SHARED_CONVERSATIONS_OFF)
+    return "Shared conversations aren't available to you right now.";
+  if (error.code === CONVERSATION_ONLY_ASKER)
+    return "Only the person who asked that Bot can do this.";
+  if (error.code === CONVERSATION_READ_ONLY)
+    return "You can read this conversation, but not post in it.";
+  return undefined;
 }
 
 /** A conversation's request answered not found: the person was taken out of it, or it went away. */
