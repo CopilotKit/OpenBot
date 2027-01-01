@@ -1,10 +1,3 @@
-import {
-  IconArrowUp,
-  IconLoader2,
-  IconMicrophone,
-  IconPlayerStopFilled,
-  IconX,
-} from "@/components/icons";
 import { motion, useReducedMotion } from "motion/react";
 import {
   type MouseEventHandler,
@@ -12,6 +5,13 @@ import {
   useEffect,
   useRef,
 } from "react";
+import {
+  IconArrowUp,
+  IconLoader2,
+  IconMicrophone,
+  IconPlayerStopFilled,
+  IconX,
+} from "@/components/icons";
 import { Button } from "@/components/ui/button";
 import { LiveWaveform } from "@/components/ui/live-waveform";
 import { failureSaid } from "@/lib/load-failure";
@@ -26,6 +26,7 @@ export function DictationButton({
   disabled,
   onPress,
   onStarted,
+  offBecause,
 }: {
   dictation: Dictation;
   disabled: boolean;
@@ -33,6 +34,8 @@ export function DictationButton({
   onPress?: () => void;
   /** Live dictation began: the caret goes to the box, so Enter stops it there. */
   onStarted?: () => void;
+  /** Why it is off, said on it in place of its name ("End the call to dictate a message"). */
+  offBecause?: string;
 }) {
   if (!dictation.available) return null;
   if (dictation.mode === "live")
@@ -40,6 +43,7 @@ export function DictationButton({
       <LiveDictationButton
         dictation={dictation}
         disabled={disabled}
+        offBecause={offBecause}
         onPress={onPress}
         onStarted={onStarted}
       />
@@ -49,9 +53,10 @@ export function DictationButton({
       aria-label="Dictate a message"
       data-slot="composer-dictate"
       title={
-        dictation.supported
+        offBecause ??
+        (dictation.supported
           ? "Dictate a message"
-          : "Dictation needs a supported browser and a secure (HTTPS) connection"
+          : "Dictation needs a supported browser and a secure (HTTPS) connection")
       }
       className="size-8 shrink-0 self-end rounded-full"
       disabled={disabled || !dictation.supported || dictation.busy}
@@ -79,11 +84,13 @@ function LiveDictationButton({
   disabled,
   onPress,
   onStarted,
+  offBecause,
 }: {
   dictation: Dictation;
   disabled: boolean;
   onPress?: () => void;
   onStarted?: () => void;
+  offBecause?: string;
 }) {
   const { session, state, active } = dictation.live;
   if (!active)
@@ -91,7 +98,7 @@ function LiveDictationButton({
       <Button
         aria-label="Dictate a message"
         data-slot="composer-dictate"
-        title="Dictate a message"
+        title={offBecause ?? "Dictate a message"}
         className="size-8 shrink-0 self-end rounded-full"
         disabled={disabled}
         onClick={() => {

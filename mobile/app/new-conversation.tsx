@@ -1,10 +1,9 @@
-import { useLocalSearchParams } from "expo-router";
+import { router, Stack, useLocalSearchParams } from "expo-router";
 import { Button } from "heroui-native/button";
 import { useEffect, useRef, useState } from "react";
 import { Pressable, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { authClient } from "../src/auth";
-import { orderBots } from "../src/bot-order";
 import {
   BotOrb,
   EmptyState,
@@ -26,8 +25,11 @@ import {
   IconRobot,
   IconUsersGroup,
 } from "../src/icons";
+import { mainChatsOffered } from "../src/main-chat/api";
+import { newSubthreadHref } from "../src/main-chat/new-subthread";
 import { openConversationWith, openMade } from "../src/open-conversation";
 import { queries } from "../src/queries";
+import { redesignOffer } from "../src/redesign";
 import { useSharedOffered } from "../src/shared-conversation/offered";
 import {
   failureOf,
@@ -51,6 +53,7 @@ import {
 import { usePeopleSearch } from "../src/shared-conversation/use-people-search";
 import { sharedFailureSaid } from "../src/shared-conversation/words";
 import { useLoad } from "../src/use-load";
+import { usePickableBots } from "../src/use-pickable-bots";
 
 /**
  * New conversation: tap a Bot to talk to it. "New group" turns the list into a choice of two or more
@@ -63,7 +66,11 @@ import { useLoad } from "../src/use-load";
  * ChatGPT start a new group chat from one. Nobody offered them sees the sheet as it has always been.
  */
 export default function NewConversation() {
-  const { from } = useLocalSearchParams<{ from?: string }>();
+  const { from, subthread } = useLocalSearchParams<{
+    from?: string;
+    /** "1" where it was opened as New subthread (src/main-chat/new-subthread.ts). */
+    subthread?: string;
+  }>();
   const { data: session } = authClient.useSession();
   const me = session?.user.id;
   const insets = useSafeAreaInsets();
@@ -76,8 +83,15 @@ export default function NewConversation() {
   // People in To:, only where shared conversations are offered.
   const [people, setPeople] = useState<ToPerson[]>([]);
   const [typed, setTyped] = useState("");
-  // In the Bots tab's order, so a Bot just made is the first offered.
-  const listed = orderBots((bots.data ?? []).filter((bot) => !bot.hidden));
+  const deployment = useLoad(queries.deployment(), Boolean(session));
+  // Every Bot picker's Bots (../src/use-pickable-bots.ts): none hidden, not the coordinator's in the new design, in the
+  // person's own order, as the Bots tab lists them.
+  const pickable = usePickableBots(
+    bots.data,
+    redesignOffer(deployment.data),
+    Boolean(session),
+  );
+  const listed = pickable ?? [];
   const choosing = offered && grouping;
   const found = usePeopleSearch(typed, {
     enabled: choosing && morePeople(people),
@@ -116,7 +130,12 @@ export default function NewConversation() {
 
   const toBots: ToBot[] = picked.map((id) => {
     const bot = bots.data?.find((one) => one.id === id);
-    return { id, name: bot?.name ?? "Bot", seed: bot?.avatarSeed || id };
+    return {
+      id,
+      name: bot?.name ?? "Bot",
+      seed: bot?.avatarSeed ?? null,
+      finish: bot?.finish,
+    };
   });
   const plan: StartPlan | undefined = choosing
     ? startPlan({
@@ -134,6 +153,13 @@ export default function NewConversation() {
   const offeredPeople = found.people.filter((person) => person.id !== me);
 
   function start(botIds: string[]) {
+    // Opened as New subthread: one Bot picked opens a blank subthread with it, made on its first send.
+    const only = botIds.length === 1 ? botIds[0] : undefined;
+    if (subthread === "1" && only && mainChatsOffered()) {
+      router.dismiss();
+      router.push(newSubthreadHref(only));
+      return;
+    }
     setBusy(true);
     setError("");
     openConversationWith(botIds.length === 1 ? (botIds[0] ?? "") : botIds, true)
@@ -186,6 +212,9 @@ export default function NewConversation() {
       : "New group";
   return (
     <Screen>
+      {subthread === "1" ? (
+        <Stack.Screen options={{ title: "New subthread" }} />
+      ) : null}
       <ScreenList
         className="flex-1"
         data={shown}
@@ -330,7 +359,8 @@ export default function NewConversation() {
               className="flex-row items-center gap-3 px-4 py-3 active:bg-fill"
             >
               <BotOrb
-                seed={bot.avatarSeed || bot.id}
+                seed={bot.avatarSeed ?? null}
+                finish={bot.finish}
                 name={bot.name}
                 size={36}
               />
@@ -353,7 +383,7 @@ export default function NewConversation() {
           );
         }}
         ListEmptyComponent={
-          bots.data && !choosing ? (
+          pickable && !choosing ? (
             <EmptyState
               icon={IconRobot}
               title="No Bots yet"
@@ -437,7 +467,14 @@ function ChoosingHeader({
           {toBots.map((bot) => (
             <RecipientChip
               key={`bot:${bot.id}`}
-              leading={<BotOrb seed={bot.seed} name={bot.name} size={20} />}
+              leading={
+                <BotOrb
+                  seed={bot.seed}
+                  finish={bot.finish}
+                  name={bot.name}
+                  size={20}
+                />
+              }
               name={bot.name}
               disabled={busy}
               onRemove={() => onRemoveBot(bot.id)}

@@ -27,9 +27,11 @@ type Row = {
   opening: string | null;
   lastMessage: string | null;
   lastMessageBotId: string | null;
+  lastMessagePersonId?: string | null;
   createdAt: string;
   pinned: boolean;
   lastReadAt: string | null;
+  unreadMentions?: number;
   canRename: boolean;
   task: null;
   work: never[];
@@ -89,11 +91,12 @@ const server = Bun.serve({
     seen.push(`${request.method} ${path}`);
     const read = /^\/conversations\/([^/]+)\/mark-read$/.exec(path)?.[1];
     if (read && request.method === "POST") {
-      // As the server writes it: the later of now and the conversation's last message.
+      // As the server writes it: the later of now and the conversation's last message, and no mentions left unread.
       rows = rows.map((row) =>
         row.id === read
           ? {
               ...row,
+              unreadMentions: 0,
               lastReadAt:
                 row.lastMessageAt &&
                 row.lastMessageAt > new Date().toISOString()
@@ -151,7 +154,7 @@ const { heardActivity } = await import("../../src/conversation-activity");
 const { readMessage } = await import("../../src/conversation-events");
 const { readConversation } = await import("../../src/conversation-read");
 // The rule the Chats list draws each row by (app/(tabs)/(conversations)/index.tsx).
-const { unseen } = await import("../../src/shared-copy/unread");
+const { mentionsUnread, unseen } = await import("../../src/shared-copy/unread");
 
 type Summary = Parameters<typeof unseen>[0] & { id: string };
 
@@ -199,16 +202,35 @@ async function lists(search: string) {
       search: each.search ? unseen(each.search) : undefined,
     };
   };
+  /** The mention count each list draws on `id`, by the rule the rows draw it by. */
+  const mentions = (id: string) => {
+    const chatsRow = row(chats.getSnapshot().items, id);
+    const botRow = row(adas.getSnapshot().items, id);
+    const searchRow = row(
+      found.getCurrentResult().data?.pages.flatMap((page) => page.items),
+      id,
+    );
+    return {
+      chats: chatsRow ? mentionsUnread(chatsRow) : undefined,
+      bot: botRow ? mentionsUnread(botRow) : undefined,
+      search: searchRow ? mentionsUnread(searchRow) : undefined,
+    };
+  };
   return {
     unread,
+    mentions,
     close: () => {
       for (const close of closes) close();
     },
   };
 }
 
-/** The socket's message for a conversation's new last message, as the server sends it, read as the phone reads it. */
-function said(id: string, by: string | null) {
+/**
+ * The socket's message for a conversation's new last message, as the server sends it, read as the phone reads it: by
+ * a Bot, by the signed-in person (`by` null), or by another person in a shared conversation (`person`), whom the
+ * server names to everybody but them.
+ */
+function said(id: string, by: string | null, person: string | null = null) {
   const row = rows.find((each) => each.id === id);
   if (!row) throw new Error(`no conversation ${id}`);
   const now = at(30);
@@ -219,6 +241,7 @@ function said(id: string, by: string | null) {
           lastMessageAt: now,
           lastMessage: by ? "Here is what changed." : "Thanks, on it.",
           lastMessageBotId: by,
+          lastMessagePersonId: person,
         }
       : each,
   );
@@ -229,6 +252,7 @@ function said(id: string, by: string | null) {
       lastMessage: by ? "Here is what changed." : "Thanks, on it.",
       lastMessageAt: now,
       lastMessageAgentId: by,
+      lastMessagePersonId: person,
     }),
   );
   if (read?.kind !== "activity") throw new Error("not read as activity");
@@ -280,5 +304,39 @@ test("the person's own message, written from another device, is never unread on 
   await new Promise((resolve) => setTimeout(resolve, 400));
   await until(() => unread("notes").chats !== undefined);
   expect(unread("notes")).toEqual({ chats: false, bot: false, search: false });
+  close();
+});
+
+test("another person's message in a shared conversation makes it unread in every list, as a Bot's does", async () => {
+  const { unread, close } = await lists("budget");
+  heardActivity(said("notes", null, "user-ben"));
+  await until(() => unread("notes").chats === true);
+  await until(() => unread("notes").bot === true);
+  expect(unread("notes")).toEqual({ chats: true, bot: true, search: true });
+
+  const reading = readConversation("notes");
+  expect(unread("notes")).toEqual({ chats: false, bot: false, search: false });
+  await reading;
+  close();
+});
+
+test("a conversation read clears its mention count in every list, and a later message with no mention doesn't bring the old count back", async () => {
+  rows = rows.map((row) =>
+    row.id === "brief" ? { ...row, lastReadAt: at(1), unreadMentions: 2 } : row,
+  );
+  const { unread, mentions, close } = await lists("budget");
+  expect(mentions("brief")).toEqual({ chats: 2, bot: 2, search: 2 });
+
+  // Read at minute 20, on the test's clock, so the message at minute 30 below comes after it.
+  const reading = readConversation("brief", at(20));
+  expect(mentions("brief")).toEqual({ chats: 0, bot: 0, search: 0 });
+  await reading;
+
+  // A colleague's message that names nobody. A search's matches are written in place as the phone hears it, with no
+  // read from the server (conversation-activity.ts), so it's there an old count would come back: unread again, but
+  // with no count. (The other lists are read again from the stand-in, which stamps a read with the real clock.)
+  heardActivity(said("brief", null, "user-ben"));
+  await until(() => unread("brief").search === true);
+  expect(mentions("brief")).toEqual({ chats: 0, bot: 0, search: 0 });
   close();
 });

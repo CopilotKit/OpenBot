@@ -32,4 +32,14 @@ export const WHOLE_FILES = [
   // The 16 finishes for OpenBot Mobile, which can't import this package, so every Bot keeps one
   // colour on every device.
   "mobile/src/finishes.ts",
+  // How a material's orb (Marble and the metals) is lit, for OpenBot Mobile's orb, from the same
+  // values as the web app's.
+  "mobile/src/finish-lighting.ts",
+  // The new design's surfaces and added colors for OpenBot Mobile, as hex it can draw.
+  "mobile/src/redesign-palette.ts",
+  // The new design's font weights for OpenBot Mobile, each drawn from Inter's variable face.
+  "mobile/src/redesign-weights.ts",
+  // The new design's names for text sizes, corners and shadows, without their values, for `cn()`,
+  // which every page a Bot builds carries through the artifacts kit.
+  "tokens/src/redesign-names.ts",
 ] as const;

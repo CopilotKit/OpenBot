@@ -109,6 +109,21 @@ export function toolName(serverId: string, name: string): string {
 }
 
 /**
+ * The action a directory search matched (`matchedAction`), as a person reads it: `GMAIL_SEND_EMAIL`
+ * on `directory:gmail` as "Send email". The server names the action by the connector's own stored
+ * name, so every row that shows one (Add connector's, and `find_connectors`' card) says it in words,
+ * by the same rule as every other list of an app's tools. Null where there is none.
+ */
+export function matchedActionWords(
+  entryId: string,
+  action: string | null | undefined,
+): string | null {
+  if (!action?.trim()) return null;
+  const app = entryId.replace(/^(directory|catalogue):/, "");
+  return toolName(app, action.trim());
+}
+
+/**
  * The first sentence of a tool's description, or null when there is none a person can read.
  *
  * A description is written for the model. Its first sentence says what the tool does, and the rest

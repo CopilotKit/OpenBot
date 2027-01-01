@@ -13,6 +13,7 @@ import { searchTextEntry } from "@/lib/search-text";
  */
 export const Route = createFileRoute("/_authed/_app/connections/new")({
   component: ConnectionsAddServerPage,
+  staticData: { settings: "connectors" },
   validateSearch: (
     search: Record<string, unknown>,
   ): { title?: string; url?: string; reconnect?: string } => ({

@@ -22,13 +22,14 @@ import {
 } from "@/lib/teams/queries";
 
 /** How long typing rests before the organization's people are searched. */
-const DEBOUNCE_MS = 120;
+export const DEBOUNCE_MS = 120;
 
 /** A Bot the person may bring into the conversation. */
 export type InvitableBot = {
   id: string;
   name: string;
   avatarSeed?: string;
+  finish?: string | null;
   /** Connected from outside OpenBot: what is said to it here is sent there too. */
   endpoint?: string | null;
 };
@@ -232,8 +233,9 @@ function InviteOption({
         <PersonAvatar className="size-6" person={choice.person} />
       ) : (
         <BotOrb
+          finish={choice.bot.finish}
           name={choice.bot.name}
-          seed={choice.bot.avatarSeed ?? choice.bot.id}
+          seed={choice.bot.avatarSeed ?? null}
           size={24}
         />
       )}
@@ -260,7 +262,7 @@ function InviteOption({
 }
 
 /** `value`, once it has stopped changing for `ms`. */
-function useDebounced<T>(value: T, ms: number): T {
+export function useDebounced<T>(value: T, ms: number): T {
   const [settled, setSettled] = useState(value);
   useEffect(() => {
     const timer = setTimeout(() => setSettled(value), ms);

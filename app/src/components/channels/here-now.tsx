@@ -1,6 +1,8 @@
 import { useQuery } from "@tanstack/react-query";
 import { PresenceAvatars } from "@/components/artifacts/presence/presence-avatars";
+import { PersonFace } from "@/components/shared-chat/person-face";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
+import { useRedesign } from "@/lib/deployment/queries";
 import { groupQueryOptions } from "@/lib/groups";
 import { useConversationPresence } from "./use-conversation-presence";
 
@@ -17,6 +19,7 @@ export function HereNow({
   enabled: boolean;
 }) {
   const { present } = useConversationPresence(channelId, enabled);
+  const redesign = useRedesign();
   const me = useQuery({ ...currentUserQueryOptions(), enabled }).data?.id;
   /*
    * ONLY THE PEOPLE STILL IN IT. Somebody taken out stays on the server's list of who has it open
@@ -50,7 +53,57 @@ export function HereNow({
   if (me === undefined || others.length === 0) return null;
   return (
     <section aria-label="Here now">
-      <PresenceAvatars viewers={others} />
+      {redesign ? (
+        <HereNowFaces names={others.map((person) => person.name)} />
+      ) : (
+        <PresenceAvatars viewers={others} />
+      )}
     </section>
+  );
+}
+
+/** How many faces the new design's header draws before the rest are a count. */
+const MOST_FACES = 3;
+
+/**
+ * Who else has it open, in the new design: each person's 25px face of initials (`PersonFace`), as
+ * their messages are headed, overlapping and ringed in the page's colour; past three, a count. The
+ * list is named for who is there, as the faces today are.
+ */
+function HereNowFaces({ names }: { names: readonly string[] }) {
+  const shown = names.slice(0, MOST_FACES);
+  const rest = names.length - shown.length;
+  const said = (name: string) => name.trim() || "Someone";
+  const label =
+    names.length === 1
+      ? `${said(names[0] ?? "")} has this open`
+      : `${names.length} others have this open`;
+  return (
+    <ul
+      aria-label={label}
+      className="isolate flex items-center"
+      data-slot="here-now-faces"
+    >
+      {shown.map((name, index) => (
+        <li
+          className="relative rounded-full ring-2 ring-background not-first:-ms-1.5"
+          // biome-ignore lint/suspicious/noArrayIndexKey: two people may share a name; the order is the server's
+          key={index}
+          style={{ zIndex: shown.length - index }}
+          title={said(name)}
+        >
+          <span className="sr-only">{said(name)}</span>
+          <PersonFace name={said(name)} />
+        </li>
+      ))}
+      {rest > 0 ? (
+        <li
+          className="relative -ms-1.5 inline-flex size-[25px] items-center justify-center rounded-full bg-accent text-10 font-[550] text-muted-foreground ring-2 ring-background"
+          title={names.slice(MOST_FACES).map(said).join(", ")}
+        >
+          +{rest}
+        </li>
+      ) : null}
+    </ul>
   );
 }

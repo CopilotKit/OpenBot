@@ -1466,6 +1466,23 @@ test("Skills that didn't move keep the earlier OpenBot unless the person ticks t
   expect(confirmed).toHaveLength(2);
 });
 
+test("a Skill this OpenBot didn't take is listed with why, above the unticked box", async () => {
+  const { screen } = leftOutScreen({
+    skillsLeftOut: { own: [], others: 0 },
+    skillsNotTaken: [
+      "“Budget”: this OpenBot already has a Skill with the same name",
+    ],
+    skillsChoice: true,
+  });
+  const list = await screen.findByRole("list", { name: /Skills/ });
+  expect([...list.children].map((row) => row.textContent)).toEqual([
+    "“Budget”: this OpenBot already has a Skill with the same name",
+  ]);
+  const box = screen.getByRole("checkbox", { name: /can't be undone/ });
+  expect((box as HTMLInputElement).checked).toBe(false);
+  expect(screen.queryByRole("button", { name: REMOVE })).toBeNull();
+});
+
 /** An earlier choice on record is replaced by what the box says now. */
 test("with the removal already confirmed, the box still decides", async () => {
   const { press } = leftOutScreen({

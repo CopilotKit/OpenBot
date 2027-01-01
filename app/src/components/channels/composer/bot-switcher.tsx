@@ -38,7 +38,12 @@ import { CONTROL_CHEVRON, NAMED_CONTROL } from "./frame";
  * is a task's come from the conversation list, already loaded; a conversation further down than the
  * pages read so far is offered, and the server refuses anybody else in words of its own.
  */
-export function useMayChangeBot(channelId: string, botCount: number): boolean {
+export function useMayChangeBot(
+  channelId: string,
+  botCount: number,
+  /** A Bot's main chat (`main`, from its own read): never moved to another Bot. */
+  main: boolean | undefined,
+): boolean {
   const offered = useChangesConversationBots();
   const row = useInfiniteQuery({
     ...channelListQueryOptions(),
@@ -56,6 +61,7 @@ export function useMayChangeBot(channelId: string, botCount: number): boolean {
     botCount,
     startedByYou: row?.canRename,
     task: row?.task,
+    main,
   });
 }
 

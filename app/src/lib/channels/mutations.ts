@@ -287,8 +287,18 @@ export function renameChannelMutationOptions(queryClient: QueryClient) {
        * patched before the refetch starts: a write to a read after it is marked to be read again
        * takes that mark away.
        */
-      if (name !== "") patchRows(queryClient, channelId, { summary: name });
+      if (name !== "") {
+        patchRows(queryClient, channelId, { summary: name });
+        // The open conversation is headed by its title too (`subthreadTitle`).
+        queryClient.setQueryData<AgentChannel>(
+          channelKeys.detail(channelId),
+          (held) => held && { ...held, summary: name },
+        );
+      }
       const refresh = Promise.all([
+        queryClient.invalidateQueries({
+          queryKey: channelKeys.detail(channelId),
+        }),
         // The first page; a row further down takes its name from the socket's word of it.
         refreshRoster(queryClient),
         // A search found it by its old name, or would find it by its new one.
@@ -438,6 +448,11 @@ export function markChannelReadMutationOptions(queryClient: QueryClient) {
                     ),
                     // As the server writes it: the message this read names, or none.
                     lastReadMessageId: messageId ?? null,
+                    // Read, so no mention is left waiting: a later plain message brings no
+                    // old count back (`mentionsUnread`, shared/unread.ts).
+                    ...(row.unreadMentions === undefined
+                      ? {}
+                      : { unreadMentions: 0 }),
                   }
                 : row,
             ),
@@ -457,19 +472,32 @@ export function markChannelReadMutationOptions(queryClient: QueryClient) {
   });
 }
 
-/** Soft-delete a channel for everyone in it. The server keeps the transcript; the roster forgets. */
+/**
+ * Delete a conversation from the person's list. The server keeps the transcript; the roster forgets.
+ * In one other people are in, it takes only the person out, unless `forEveryone`: its owner deletes
+ * it for everyone in it (the server refuses anybody else, 403).
+ */
 export function deleteChannelMutationOptions(
   queryClient: QueryClient,
   discardFailedStart = false,
+  forEveryone = false,
 ) {
   return mutationOptions({
     mutationFn: async (channelId: string) => {
+      const params = {
+        ...(discardFailedStart ? { discardFailedStart: true } : {}),
+        ...(forEveryone ? { forEveryone: true } : {}),
+      };
       await deleteConversation(
         organizationId(),
         channelId,
         once(),
-        discardFailedStart ? { discardFailedStart: true } : undefined,
-        { fallback: "Couldn't delete this conversation." },
+        Object.keys(params).length > 0 ? params : undefined,
+        {
+          fallback: forEveryone
+            ? "Couldn't delete this conversation for everyone."
+            : "Couldn't delete this conversation.",
+        },
       );
     },
     // The roster, its searches and the Bots panel's lists only. The open channel's detail query would refetch into the

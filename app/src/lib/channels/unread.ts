@@ -1,4 +1,4 @@
-import { unseen } from "@openbot/shared/unread";
+import { mentionsUnread, unseen, unseenFromBot } from "@openbot/shared/unread";
 import {
   type QueryClient,
   useQuery,
@@ -17,8 +17,9 @@ import { type ChannelPage, type ChannelSummary, channelKeys } from "./queries";
 /**
  * UNREAD HAS ONE SOURCE: THE CONVERSATION'S OWN ROW.
  *
- * A conversation is unread when a Bot said something in it after the person last had it open
- * (`hasUnseenActivity`), and never while it is the one on screen (`isUnread`). Every list that shows
+ * A conversation is unread when a Bot, or another person in a shared conversation, said something in
+ * it after the person last had it open (`hasUnseenActivity`), and never while it is the one on screen
+ * (`isUnread`). Every list that shows
  * conversations (Chats, a Bot's own conversations under it in the Bots panel, either search, the
  * skins' lists) asks that of the row it holds, and the mark that opening one sends patches the row
  * in every one of those lists at once (`markChannelReadMutationOptions`), as the socket's news does
@@ -40,23 +41,57 @@ import { type ChannelPage, type ChannelSummary, channelKeys } from "./queries";
  */
 
 /**
- * Whether a Bot has said something this member has not had on screen yet: the one rule every app
- * keeps (`shared/unread.ts`, which OpenBot Mobile reads from its copy), and the server's.
- *
- * A Bot's message, and only a Bot's: your own message carries a null agent id and reading your own
- * words needs no marker.
+ * Whether somebody else has said something this member has not had on screen yet: a Bot, or another
+ * person in a shared conversation. The one rule every app keeps (`shared/unread.ts`, which OpenBot
+ * Mobile reads from its copy). Your own message, from any device, names neither (the server leaves
+ * `lastMessagePersonId` null for it), and reading your own words needs no marker.
  */
 export function hasUnseenActivity(
   channel: Pick<
     ChannelSummary,
-    "lastMessageAgentId" | "lastMessageAt" | "lastReadAt"
+    | "lastMessageAgentId"
+    | "lastMessagePersonId"
+    | "lastMessageAt"
+    | "lastReadAt"
   >,
 ): boolean {
-  return unseen({
+  return unseen(unreadFactsOf(channel));
+}
+
+/** A row's facts in the shared rule's words: the list calls a Bot an agent. */
+function unreadFactsOf(
+  channel: Pick<
+    ChannelSummary,
+    | "lastMessageAgentId"
+    | "lastMessagePersonId"
+    | "lastMessageAt"
+    | "lastReadAt"
+    | "unreadMentions"
+  >,
+) {
+  return {
     lastMessageAt: channel.lastMessageAt ?? null,
     lastReadAt: channel.lastReadAt ?? null,
     lastMessageBotId: channel.lastMessageAgentId ?? null,
-  });
+    lastMessagePersonId: channel.lastMessagePersonId ?? null,
+    ...(channel.unreadMentions === undefined
+      ? {}
+      : { unreadMentions: channel.unreadMentions }),
+  };
+}
+
+/**
+ * The count a conversation's row draws: how many messages @mentioned this member since they last
+ * read it (`mentionsUnread`, the rule every app keeps). Any other unread message only makes the row
+ * bold. None for the conversation on screen, which is never unread.
+ */
+export function mentionCount(
+  channel: ChannelSummary,
+  openChannelId: string | undefined,
+): number {
+  return channel.id === openChannelId
+    ? 0
+    : mentionsUnread(unreadFactsOf(channel));
 }
 
 /** Unseen activity somewhere you are not looking. The open conversation is never unread. */
@@ -65,6 +100,11 @@ export function isUnread(
   openChannelId: string | undefined,
 ): boolean {
   return channel.id !== openChannelId && hasUnseenActivity(channel);
+}
+
+/** A count as a pill says it: 99+ past 99. */
+export function countSaid(count: number): string {
+  return count > 99 ? "99+" : String(count);
 }
 
 type ChannelCache = { pages: ChannelPage[] };
@@ -97,11 +137,17 @@ export function cachedRow(
 }
 
 /**
- * What a row counts toward its Bots' unread: nothing for a shared conversation, which the server
- * leaves out of the count (no list names it to an app that does not ask for shared ones).
+ * What a row counts toward its Bots' unread: a Bot's message unread, as the server counts it
+ * (`unseenFromBot`). Another person's message makes the row bold and adds to no Bot's count. Nothing
+ * for a shared conversation, which the server leaves out of the count (no list names it to an app
+ * that does not ask for shared ones).
  */
 function countedUnread(row: ChannelSummary | undefined): boolean {
-  return row !== undefined && row.shared !== true && hasUnseenActivity(row);
+  return (
+    row !== undefined &&
+    row.shared !== true &&
+    unseenFromBot(unreadFactsOf(row))
+  );
 }
 
 /** A row's unread, as its Bots' counts take it: the snapshot `noteUnreadChange` compares. */

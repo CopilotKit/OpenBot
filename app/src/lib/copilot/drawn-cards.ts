@@ -30,6 +30,7 @@ import { licenceSettingsToolCards } from "@/components/settings-tools/settings-t
 import {
   botAdminQueryOptions,
   deploymentCapabilitiesQueryOptions,
+  redesignQueryOptions,
 } from "@/lib/deployment/queries";
 import { embedConfig } from "@/lib/embed/config";
 import { LOOK_CARD_TOOL } from "./look-card-tool";
@@ -88,7 +89,19 @@ export type OfferedHere = {
   botAdmin: boolean;
   /** The company has a license of its own here (`licenceStatus`): likewise its tools' cards. */
   licence: boolean;
+  /** The new design is offered (`useRedesign`): likewise the cards of its own tools. */
+  redesign: boolean;
 };
+
+/**
+ * Settings tools that exist only in the new design, by name: arranging the Bot rail has no place in
+ * today's sidebar, and searching connectors by what they do is the new design's Add connector. Their
+ * cards are declared only where the new design is on.
+ */
+const REDESIGN_SETTINGS_TOOLS: ReadonlySet<string> = new Set([
+  "arrange_my_bots",
+  "find_connectors",
+]);
 
 /**
  * THE CARDS OF TOOLS THE SERVER OFFERS ONLY IN SOME PLACES, each group with its cards and where it is
@@ -118,6 +131,13 @@ const ONLY_WHERE_OFFERED: {
     offered: (queryClient) =>
       queryClient.getQueryData(deploymentCapabilitiesQueryOptions().queryKey)
         ?.licenceStatus === true,
+  },
+  redesign: {
+    holds: (ref) =>
+      ref.startsWith(SETTINGS_REF_PREFIX) &&
+      REDESIGN_SETTINGS_TOOLS.has(ref.slice(SETTINGS_REF_PREFIX.length)),
+    offered: (queryClient) =>
+      queryClient.getQueryData(redesignQueryOptions().queryKey) === true,
   },
 };
 
@@ -169,6 +189,7 @@ export function drawnCardsHeaders(
       drawnCards({
         botAdmin: ONLY_WHERE_OFFERED.botAdmin.offered(queryClient),
         licence: ONLY_WHERE_OFFERED.licence.offered(queryClient),
+        redesign: ONLY_WHERE_OFFERED.redesign.offered(queryClient),
       }),
     ),
   };

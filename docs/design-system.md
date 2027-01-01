@@ -33,9 +33,14 @@ exactly as before. This is the one switch between two looks the system allows, a
 
 - **New screens are built for the new design,** from its tokens and primitives. A screen being
   redrawn keeps its old version under the switch until 1.5, and drops it then.
-- **A skin keeps its own look.** The new design applies to the default skin only
-  (`:root[data-redesign]:not([data-skin])`). Under a skin, a finish's roles fall back to the
-  scheme's tokens.
+- **A skin is a variant of the new design.** The new design's tokens, primitives and frame apply
+  in every skin (`:root:where([data-redesign])`), and each Bot wears its finish in every skin. A
+  skin keeps its character as a variant of the new frame (`Skin.variant` in
+  [`app/src/skins/types.ts`](../app/src/skins/types.ts)): whether the Bot rail and subthread list
+  show, its own chrome above and below the page, its column, its type and shapes, in its
+  `variant.css` under `[data-redesign][data-skin="<id>"]`. It opens no live connection of its own:
+  the frame's serves it. Today's skin (`skin.css`, its own `Frame`) applies only without the
+  switch (`:not([data-redesign])`), and goes with it at 1.5.
 - **A customer's theme still wins.** Its stylesheet comes after the new design's, so the standard
   shadcn variables it sets still restyle everything.
 
@@ -147,9 +152,14 @@ changed in `tokens/src/scheme.ts` and written out with `bun run tokens:generate`
   our `success`, `warning`, `in-progress`, the lit top edge (`border-lit`), the line width (`--hairline`) and the empty-state pattern's color. A new token needs agreeing first, a light and a dark
   value, and one meaning.
 - **The new design adds its own, in `tokens/src/redesign.ts`:** `soft`, `rail`, `enabled` (a switch
-  that is on), the glass (`glass-base`, `glass-light`, `glass-edge`, `draft-edge`,
-  `composer-face`, `float-tint`, `float-rim`, `saturation`), the shadows `shadow-glaze`,
-  `shadow-draft`, `shadow-dialog`, `shadow-desk` and `shadow-dock`, the type steps `text-body`,
+  that is on), `alert` (Delete and other destructive actions in a menu or row, and a field's error;
+  the design's orange-red, read as `destructive` outside it), `page-danger` (a settings page's
+  filled Delete button and its fields' errors), the glass (`glass-base`, `glass-light`, `glass-edge`, `draft-edge`,
+  `composer-face`, `float-tint`, `float-rim`, `saturation`), a settings page's fills (`page-active`
+  for the chosen row, `page-pale`, `page-line` between rows, `page-field` for a field's edge), a
+  switch's thumb (`switch-thumb`), the dimming behind the side panel and the search menu
+  (`backdrop`), the shadows `shadow-glaze`, `shadow-draft`, `shadow-dialog`, `shadow-desk`,
+  `shadow-dock` and `shadow-thumb`, the type steps `text-body`,
   `text-conversation`, `text-bubble` and `text-input`, the curved corners (below) and a finish's
   roles ([Bot finishes](#bot-finishes)). Each has a light and a dark value where it is a color, and
   outside the new design each reads the scheme's token that means the same, so a stock shadcn theme
@@ -174,7 +184,21 @@ changed in `tokens/src/scheme.ts` and written out with `bun run tokens:generate`
   a size too big.
 - **The phone layout is one variant.** `phone:` applies in a window at most 820px wide, or at most
   950px wide and 500px tall (a phone on its side), as the design lays a phone out. Write
-  `phone:rounded-composer-phone`, never the two media conditions by hand.
+  `phone:rounded-composer-phone`, never the two media conditions by hand. `touch:` applies on a
+  touch screen at any width (a coarse pointer), and `tap:` wherever a finger is the pointer or the
+  window is a phone's: the design's 44px targets are `tap:`, so a touch tablet wider than a phone
+  gets them too.
+- **Text sizes are the design's.** A named step carries its size, line height and tracking:
+  `text-body`, `text-conversation`, `text-bubble`, `text-input`, `text-heading` (and
+  `text-heading-phone`), `text-bot-name-phone`, `text-driver` (`-narrow`, `-name`), `text-action`,
+  `text-divider`, `text-scope`. Every other size the design sets in pixels is a plain step named
+  by its size, `text-13` or `text-12.5` (`SIZES` in `tokens/src/redesign.ts`), with the line
+  height and tracking written beside it (`leading-[1.25] tracking-[-0.012em]`). Never
+  `text-[13px]`.
+- **`cn()` knows every name.** It resolves clashing classes, and it learns the theme's text sizes,
+  corners and shadows from the token source (`THEME_NAMES` in `app/src/lib/utils.ts`), so
+  `text-13` beside a text colour keeps both. A name added to `theme.css` by hand goes in that
+  list too; `app/tests/cn-theme-names.test.ts` fails on any it doesn't know.
 - **The curved corners are named.** The message box is `rounded-composer` (28px; 26px on a phone,
   `rounded-composer-phone`), at Home `rounded-composer-home` (25px; 24px on a phone), a bubble
   `rounded-bubble` (24px; 22px), the request dock's top `rounded-dock` (24px; 21px when narrow), a
@@ -210,7 +234,7 @@ changed in `tokens/src/scheme.ts` and written out with `bun run tokens:generate`
 - **One system.** No second kit beside the first, no "legacy" mode, no variant that switches
   between two looks. The `redesign` switch is the one exception, until 1.5 ships
   ([above](#the-new-design-and-the-one-it-replaces)). A skin keeps its own layout and wears the scheme's colors: it sets none of
-  them under `:root[data-skin]`, and each color role of its own reads the scheme's token that means
+  them under `:root[data-skin]`, in today's design or the new one, and each color role of its own reads the scheme's token that means
   the same (`--opendots-label: var(--muted-foreground)`). A state it draws is made from those
   tokens, as any state is: a hover is half the fill it leads to
   (`color-mix(in oklab, var(--secondary) 50%, transparent)`). Apart from the `redesign` switch, if a
@@ -296,6 +320,8 @@ A Bot's finish is the one color beyond the scheme, and it marks only what belong
   Send clear 4.5 by about 0.05, so the test never rounds
   ([`app/tests/finishes.test.ts`](../app/tests/finishes.test.ts)).
 - OpenBot Mobile keeps a written copy, `mobile/src/finishes.ts`, so a Bot has one color everywhere.
+  Its new-design surfaces come from `mobile/src/redesign-palette.ts` (`REDESIGN_PALETTE`), every
+  value in `tokens/src/redesign.ts` worked out to a hex it can draw.
 
 ## The rest of the look
 
@@ -371,7 +397,7 @@ A change to a token or a primitive changes every screen, so it lands differently
 | --- | --- |
 | [`tokens/tests/generated.test.ts`](../tokens/tests/generated.test.ts) | Every app's copy of the scheme, the new design's stylesheet and the phone's finishes are what the tokens write. |
 | [`app/tests/finishes.test.ts`](../app/tests/finishes.test.ts) | All 16 finishes read in both themes (unrounded), each Bot keeps its seed's family, an unknown saved name is kept, and the stylesheet paints every finish only under the new design. |
-| [`app/tests/redesign-paint.test.ts`](../app/tests/redesign-paint.test.ts) | In Chromium and WebKit, the new design's canvas, corners, finish fills and Bot-coloured text under the switch, the `phone:` variant at its edges, and today's look without the switch or under a skin. |
+| [`app/tests/redesign-paint.test.ts`](../app/tests/redesign-paint.test.ts) | In Chromium and WebKit, the new design's canvas, corners, finish fills and Bot-coloured text under the switch, the `phone:` variant at its edges, the same under the switch in each skin with all 16 finishes painting their Bot's controls, and today's look without the switch, in each skin or none. |
 | [`app/tests/redesign-weights.test.ts`](../app/tests/redesign-weights.test.ts) | Every weight written by number is one of the design's. |
 | [`app/tests/design-tokens.test.ts`](../app/tests/design-tokens.test.ts) | The surface levels keep their order, and `theme.css` declares only shadcn's tokens and ours. |
 | [`app/tests/color-scheme.test.ts`](../app/tests/color-scheme.test.ts) | No class from Tailwind's palette in a screen. |
@@ -381,7 +407,7 @@ A change to a token or a primitive changes every screen, so it lands differently
 | [`app/tests/icon-set.test.ts`](../app/tests/icon-set.test.ts) | One icon set in the web app, the extension and OpenBot Desktop, taken from its module. |
 | [`tokens/tests/grays.test.ts`](../tokens/tests/grays.test.ts) | Each mode's grays stop being one family on the sidebar's hue. |
 | [`tokens/tests/contrast.test.ts`](../tokens/tests/contrast.test.ts) | Text reads on the surfaces it is set on (4.5:1) and the focus ring shows (3:1), in light and in dark. |
-| [`app/tests/skins.test.ts`](../app/tests/skins.test.ts) | A skin sets every light token for dark too, sets none of the scheme's colors and no radius of its own, and draws each state apart from, and stronger than, the one before. |
+| [`app/tests/skins.test.ts`](../app/tests/skins.test.ts) | Every skin is a variant of the new design's frame; each of its stylesheets, today's and the variant, reaches only its own skin and design, sets every light token for dark too, sets none of the scheme's colors and no radius of its own; and it draws each state apart from, and stronger than, the one before. |
 | [`app/tests/checkbox-contrast.test.tsx`](../app/tests/checkbox-contrast.test.tsx) | A checkbox's edge can be seen. |
 | [`tokens/tests/status-fill.test.ts`](../tokens/tests/status-fill.test.ts), [`app/tests/status-fill-paint.test.tsx`](../app/tests/status-fill-paint.test.tsx) | A destructive or warning fill reads as its color in light and dark, and its words read on it ([Status fills](#status-fills)). |
 | [`app/tests/status-tint-guard.test.ts`](../app/tests/status-tint-guard.test.ts) | No screen draws a destructive or warning tint of its own, in the web app, OpenBot Mobile or OpenBot Desktop. |

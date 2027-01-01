@@ -19,8 +19,8 @@ const LICENCE_CARDS = [
   "openbot-settings/get_license",
   "openbot-settings/ask_for_more_time",
 ];
-const NOWHERE = { botAdmin: false, licence: false };
-const EVERYWHERE = { botAdmin: true, licence: true };
+const NOWHERE = { botAdmin: false, licence: false, redesign: false };
+const EVERYWHERE = { botAdmin: true, licence: true, redesign: true };
 
 // It reads a directory tree, which grows with the repository (scripts/test-timeouts.ts).
 setDefaultTimeout(15_000);
@@ -141,6 +141,21 @@ test("where OpenBot has a license of its own, a run declares both of its cards, 
   );
   // And nothing else differs: the rest, in the same order.
   expect(on.filter((ref) => !LICENCE_CARDS.includes(ref))).toEqual(off);
+});
+
+test("where the new design is on, a run declares arranging the Bot rail and finding connectors, and nowhere else", () => {
+  const on = drawnCards({ ...NOWHERE, redesign: true }).tools;
+  const off = drawnCards(NOWHERE).tools;
+  const redesign = [
+    "openbot-settings/arrange_my_bots",
+    "openbot-settings/find_connectors",
+  ];
+  for (const ref of redesign) {
+    expect(on).toContain(ref);
+    expect(off).not.toContain(ref);
+  }
+  // And nothing else differs: the rest, in the same order.
+  expect(on.filter((ref) => !redesign.includes(ref))).toEqual(off);
 });
 
 /** The name a call reaches the transcript under: a ref's server and tool, as an MCP tool's are. */

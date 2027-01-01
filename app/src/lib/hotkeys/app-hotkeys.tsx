@@ -1,6 +1,8 @@
 import { type AnyRouter, useNavigate, useRouter } from "@tanstack/react-router";
 import { useEffect } from "react";
 import { desktopShell } from "@/lib/desktop/shell";
+import { useRedesignDrawn } from "@/lib/redesign-drawn";
+import { useSettingsLauncher } from "@/lib/settings-launcher";
 import { KEYBOARD_SHORTCUTS_SECTION } from "./hotkeys";
 import { useHotkey } from "./use-hotkey";
 
@@ -37,9 +39,17 @@ export function AppHotkeys() {
     navigate({ to: "/settings" });
   });
 
+  // In the new design the shortcuts are listed in Help, not General.
+  const redesign = useRedesignDrawn();
   useHotkey("keyboard-shortcuts", () => {
-    navigate({ to: "/settings", hash: KEYBOARD_SHORTCUTS_SECTION });
+    navigate({
+      to: redesign ? "/settings/help" : "/settings",
+      hash: KEYBOARD_SHORTCUTS_SECTION,
+    });
   });
+
+  // Focus back to what opened Settings when it closes, in the new design (lib/settings-launcher.ts).
+  useSettingsLauncher();
 
   useHotkey("back", () => goBack(router));
   useHotkey("forward", () => router.history.forward());

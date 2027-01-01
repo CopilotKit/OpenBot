@@ -108,6 +108,10 @@ test("on OpenBot Desktop's host, a browser is told the artifact is in OpenBot an
     expect(view.queryByText(/hasn't been shared with you/)).toBeNull();
     expect(view.queryByText("Were you sent a code?")).toBeNull();
     expect(replace).not.toHaveBeenCalled();
+    // The host's page is the new design's for everybody, signed in or not (OpenBot 1.5).
+    expect(document.documentElement.hasAttribute("data-redesign")).toBe(true);
+    view.unmount();
+    expect(document.documentElement.hasAttribute("data-redesign")).toBe(false);
   } finally {
     replace.mockRestore();
   }

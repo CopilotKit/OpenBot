@@ -10,6 +10,6 @@ export interface BotOrderBot {
   botId: string;
   /** Whether it heads its section: the caller pinned it (pinBot), or an administrator assigned it to them. */
   pinned: boolean;
-  /** Whether the caller gave it a place. False for a Bot nobody placed yet, which sits by its newest activity. */
+  /** Whether the caller gave it a place. False for a Bot nobody placed yet, which sits after the placed ones by its newest activity, so a Bot just made or just shared shows where the caller will see it. */
   placed: boolean;
 }

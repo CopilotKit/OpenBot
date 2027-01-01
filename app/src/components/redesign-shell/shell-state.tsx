@@ -11,6 +11,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { agentListQueryOptions } from "@/lib/agents/queries";
 import { channelQueryOptions } from "@/lib/channels/queries";
 import { useDevicePreference } from "@/lib/sidebar-layout/device";
 
@@ -28,25 +29,47 @@ export type ShellState = {
   /** Whether the Bot rail shows names (248px) or orbs only (66px). Remembered on this device. */
   namesOpen: boolean;
   setNamesOpen: (open: boolean) => void;
-  /** Whether the rails are shown; Mod+B toggles them. On a small screen they open over the page. */
+  /**
+   * Mod+B. On a desktop: whether the subthread list is shown (the Bot rail always is, outside focus
+   * mode). On a small screen: whether both rails are open over the page.
+   */
   railsOpen: boolean;
   setRailsOpen: (open: boolean) => void;
-  /** Focus mode hides both rails and the side panel on a desktop (Shift+Mod+B). */
+  /** Focus mode hides both rails, on a desktop only (Shift+Mod+B). Entering it closes the side panel. */
   focusMode: boolean;
   setFocusMode: (on: boolean) => void;
   /** A small screen: the rails are an overlay with a scrim there. */
   small: boolean;
   /** Say something to a screen reader, politely, once. */
   announce: (message: string) => void;
+  /**
+   * Whether the page's own head draws the rails toggle, at its start and in its row, as the design's
+   * chat head does: then the frame draws none of its own over the page's corner.
+   */
+  toggleInHead: boolean;
+  /** A head drawing the toggle says so while it is drawn; the returned function takes it back. */
+  claimToggle: () => () => void;
 };
 
 const ShellContext = createContext<ShellState | null>(null);
 
+/** The frame's state, or null outside the new design's frame. */
+export function useOptionalShell(): ShellState | null {
+  return useContext(ShellContext);
+}
+
 export function useShell(): ShellState {
   const shell = useContext(ShellContext);
-  if (!shell) throw new Error("useShell is used inside the new design's frame only.");
+  if (!shell)
+    throw new Error("useShell is used inside the new design's frame only.");
   return shell;
 }
+
+/** The rails toggle: where focus goes when the control that opened something is gone. */
+export const RAILS_TOGGLE_ID = "shell-rails-toggle";
+/** Both rails, and the subthread list on its own: what the rails toggle controls. */
+export const RAILS_ID = "shell-rails";
+export const LIST_ID = "shell-subthreads";
 
 /** The phone layout, the same test as the `phone:` variant: one definition, in the tokens. */
 export const SMALL_SCREEN = PHONE;
@@ -68,19 +91,41 @@ export function useMedia(query: string): boolean {
 /** Which list the URL is in: a Bot's chat or one of its conversations shows that Bot's list. */
 function useScopeFromUrl(): ShellScope {
   const location = useRouterState({ select: (state) => state.location });
-  const channelId = /^\/(?:channel|group)\/([^/]+)/.exec(location.pathname)?.[1];
+  const channelId = /^\/(?:channel|group)\/([^/]+)/.exec(
+    location.pathname,
+  )?.[1];
   const channel = useQuery({
     ...channelQueryOptions(channelId ?? ""),
     enabled: channelId !== undefined && channelId !== "new",
+  }).data;
+  // The ids of the person's own Bots, to lead with one of theirs (`leadBotOf`).
+  const mine = useQuery({
+    ...agentListQueryOptions(),
+    select: (agents) => agents.map((one) => one.id),
   }).data;
   const agent = (location.search as { agent?: unknown }).agent;
   if (location.pathname === "/bot" && typeof agent === "string")
     return { kind: "bot", botId: agent };
   if (location.pathname === "/channel/new" && typeof agent === "string")
     return { kind: "bot", botId: agent };
-  const lead = channel?.agentIds[0];
+  const lead = leadBotOf(channel?.agentIds ?? [], mine);
   if (lead) return { kind: "bot", botId: lead };
   return { kind: "home" };
+}
+
+/**
+ * THE BOT WHOSE LIST A CONVERSATION OPENS IN: its first Bot the person has. A shared conversation
+ * can lead with a Bot somebody else brought in, which the person can't use elsewhere: its list
+ * headed "Chat with" and a blank orb, a main chat they can't open. So the first of its Bots that is
+ * theirs leads; with none of its Bots theirs, no Bot does, and the list they were in stays. While
+ * their Bots are still being read, the conversation's own first Bot, as before.
+ */
+export function leadBotOf(
+  agentIds: readonly string[],
+  mine: readonly string[] | undefined,
+): string | undefined {
+  if (mine === undefined) return agentIds[0];
+  return agentIds.find((id) => mine.includes(id));
 }
 
 export function ShellProvider({ children }: { children: ReactNode }) {
@@ -88,7 +133,8 @@ export function ShellProvider({ children }: { children: ReactNode }) {
   const fromUrl = useScopeFromUrl();
   // Keep the last Bot's list while a page that names no Bot is open, as the rail's selection does.
   const last = useRef(fromUrl);
-  if (fromUrl.kind === "bot" || last.current.kind === "home") last.current = fromUrl;
+  if (fromUrl.kind === "bot" || last.current.kind === "home")
+    last.current = fromUrl;
   const scope = fromUrl.kind === "bot" ? fromUrl : last.current;
   const [namesOpen, setNamesOpen] = useDevicePreference(
     "names-open",
@@ -104,6 +150,13 @@ export function ShellProvider({ children }: { children: ReactNode }) {
     setSaid("");
     queueMicrotask(() => setSaid(message));
   }, []);
+  // How many heads draw the toggle now: one page's head, or none while a page without one is open.
+  const [heads, setHeads] = useState(0);
+  const claimToggle = useCallback(() => {
+    setHeads((count) => count + 1);
+    return () => setHeads((count) => count - 1);
+  }, []);
+  const toggleInHead = heads > 0;
   const state = useMemo<ShellState>(
     () => ({
       scope,
@@ -115,13 +168,30 @@ export function ShellProvider({ children }: { children: ReactNode }) {
       setFocusMode,
       small,
       announce,
+      toggleInHead,
+      claimToggle,
     }),
-    [scope, namesOpen, setNamesOpen, railsOpen, focusMode, small, announce],
+    [
+      scope,
+      namesOpen,
+      setNamesOpen,
+      railsOpen,
+      focusMode,
+      small,
+      announce,
+      toggleInHead,
+      claimToggle,
+    ],
   );
   return (
     <ShellContext.Provider value={state}>
       {children}
-      <div aria-live="polite" aria-atomic="true" className="sr-only" data-shell-announcer="">
+      <div
+        aria-live="polite"
+        aria-atomic="true"
+        className="sr-only"
+        data-shell-announcer=""
+      >
         {said}
       </div>
     </ShellContext.Provider>

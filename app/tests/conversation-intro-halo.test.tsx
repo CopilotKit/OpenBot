@@ -352,6 +352,7 @@ describe.skipIf(!asked)("the Bot's orb at the top of a conversation", () => {
     try {
       const orb = renderToStaticMarkup(
         <BotOrb
+          finish={null}
           name="General Assistant"
           seed="general-assistant"
           size={96}

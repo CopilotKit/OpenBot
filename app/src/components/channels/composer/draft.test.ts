@@ -38,6 +38,31 @@ describe("toDraft", () => {
     expect(draft.isEmpty).toBe(false);
   });
 
+  /*
+   * Seen on staging, 31 Dec: picking "@General Assistant" put a space after the chip, the person typed
+   * their own, and the group read "@General Assistant  plan the whole offsite".
+   */
+  test("one space after a picked name, however many the person typed, and none before punctuation", () => {
+    expect(
+      toDraft([
+        agent("general", "General Assistant"),
+        text("  plan the whole offsite, day by day"),
+      ]).text,
+    ).toBe("@General Assistant plan the whole offsite, day by day");
+    expect(
+      toDraft([agent("sales", "Sales"), text(" , can you check?")]).text,
+    ).toBe("@Sales, can you check?");
+    expect(
+      toDraft([
+        text("Ask "),
+        agent("sales", "Sales"),
+        text(" and "),
+        agent("ops", "Operations"),
+        text("   now.  Thanks"),
+      ]).text,
+    ).toBe("Ask @Sales and @Operations now.  Thanks");
+  });
+
   test("reports no agent when the message does not address one", () => {
     expect(toDraft([text("hello")]).agentId).toBeNull();
   });

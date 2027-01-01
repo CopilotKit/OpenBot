@@ -58,8 +58,24 @@ export const ADDED: Record<string, Pair> = {
   rail: { light: "#F8F9FA", dark: "#111114" },
   /** A switch that is on. */
   enabled: { light: "#515DCE", dark: "#6976DB" },
+  /** The design's hero colour: what a goal's progress strip fills with. One value in both modes. */
+  hero: { light: "#DB6745", dark: "#DB6745" },
+  /** Delete and other destructive actions in a menu or a row, and what went wrong in a field. */
+  alert: { light: "oklch(0.477 0.143 44)", dark: "oklch(0.783 0.156 60.7)" },
+  /** A settings page's filled Delete button, and a settings field's error. */
+  "page-danger": { light: "#B22636", dark: "#FF98A4" },
   /** The message box's solid face, and what it shows where glass isn't drawn. */
   "composer-face": { light: "#FFFFFF", dark: "#262626" },
+  /** The request dock above the message box: its fill, the canvas with a little text colour in it. */
+  "dock-fill": {
+    light: "color-mix(in srgb, #FFFFFF 97%, #101116 3%)",
+    dark: "color-mix(in srgb, #171719 94%, #F2F2F4 6%)",
+  },
+  /** The request dock's edge: the text colour at 11%, seen through. */
+  "dock-edge": {
+    light: "color-mix(in srgb, #101116 11%, transparent)",
+    dark: "color-mix(in srgb, #F2F2F4 11%, transparent)",
+  },
   /** Raised glass's opaque base (menus, side panel). */
   "glass-base": { light: "#FFFFFF", dark: "#242428" },
   /** The lit top edge of glass, drawn as an inset highlight. */
@@ -74,6 +90,49 @@ export const ADDED: Record<string, Pair> = {
     dark: "color-mix(in srgb, white 3.1%, #171719)",
   },
   "float-rim": { light: "#FFFFFFD9", dark: "#FFFFFF08" },
+  /** A settings page's chosen row: the text colour at 7.2%, seen through. */
+  "page-active": {
+    light: "color-mix(in srgb, #101116 7.2%, transparent)",
+    dark: "color-mix(in srgb, #F2F2F4 7.2%, transparent)",
+  },
+  /** A settings page's pale fill (search field, tabs, soft buttons): the text colour at 4.1%. */
+  "page-pale": {
+    light: "color-mix(in srgb, #101116 4.1%, #FFFFFF)",
+    dark: "color-mix(in srgb, #F2F2F4 4.1%, #171719)",
+  },
+  /** A settings page's line between rows: the text colour at 8.5%, seen through. */
+  "page-line": {
+    light: "color-mix(in srgb, #101116 8.5%, transparent)",
+    dark: "color-mix(in srgb, #F2F2F4 8.5%, transparent)",
+  },
+  /** A field's edge on a settings page: the text colour at 18%, seen through. */
+  "page-field": {
+    light: "color-mix(in srgb, #101116 18%, transparent)",
+    dark: "color-mix(in srgb, #F2F2F4 18%, transparent)",
+  },
+  /** A switch's thumb: the canvas, so in dark it is dark on the light track that is on. */
+  "switch-thumb": { light: "#FFFFFF", dark: "#171719" },
+  /** The fill behind a row's revealed swipe action (Pin, Archive): the text colour at 9% over the canvas. */
+  sweep: {
+    light: "color-mix(in srgb, #101116 9%, #FFFFFF)",
+    dark: "color-mix(in srgb, #F2F2F4 9%, #171719)",
+  },
+  /**
+   * The chosen place where no Bot's finish applies: Home or Inbox in the Bot rail, its icon's tile
+   * when the rail shows orbs only. The focus colour at 10% over the rail. A row that belongs to a
+   * Bot (a subthread, a request) takes the Bot's `bot-selected` instead.
+   */
+  chosen: {
+    light: "color-mix(in srgb, #5E6AD2 10%, #EFF0F3)",
+    dark: "color-mix(in srgb, #9DA5F9 10%, #0B0B0E)",
+  },
+  /** The same, when the rail shows names: the whole chosen row, Home, Inbox or Settings, at 16%. */
+  "chosen-named": {
+    light: "color-mix(in srgb, #5E6AD2 16%, #EFF0F3)",
+    dark: "color-mix(in srgb, #9DA5F9 16%, #0B0B0E)",
+  },
+  /** What dims the page behind the side panel and the search menu. */
+  backdrop: { light: "#0B0C132B", dark: "#0B0C132B" },
   /** How much raised glass saturates what is behind it. */
   saturation: { light: "130%", dark: "128%" },
 };
@@ -99,6 +158,8 @@ export const SHADOWS: Record<string, Pair> = {
   },
   /** The request dock, above the message box. */
   dock: { light: "0 -3px 14px -9px #0002", dark: "0 -3px 14px -9px #0002" },
+  /** A switch's thumb. A settings row's switch draws its thumb flat, with `shadow-none`. */
+  thumb: { light: "0 1px 2px #0001", dark: "0 1px 2px #0001" },
 };
 
 /**
@@ -134,6 +195,15 @@ export const RADII = {
 export const PHONE =
   "(max-width: 820px), (max-width: 950px) and (max-height: 500px)";
 
+/** A touch screen, at any width: Tailwind's `touch:` variant. */
+export const TOUCH = "(pointer: coarse)";
+
+/**
+ * Where a finger is the pointer or the window is a phone's: Tailwind's `tap:` variant. The design
+ * gives its 44px targets here, so a touch tablet wider than a phone gets them too.
+ */
+export const TAP = "(max-width: 820px), (pointer: coarse)";
+
 /**
  * Type. The design sets body text at 14px/1.42 with a slight negative tracking, chat at 15.5px
  * (15px when the conversation is narrow, 16px on a phone) and every input at 16px, on every device.
@@ -151,7 +221,47 @@ export const TYPE = {
   "bubble--line-height": "1.58",
   input: "1rem",
   "input--line-height": "1.5",
+  // A page's heading (15px; 16px on a phone), and a Bot's name heading a phone's page.
+  heading: "15px",
+  "heading--line-height": "1.5",
+  "heading--letter-spacing": "-0.028em",
+  "heading-phone": "16px",
+  "heading-phone--line-height": "1.3",
+  "heading-phone--letter-spacing": "-0.02em",
+  "bot-name-phone": "16px",
+  "bot-name-phone--letter-spacing": "-0.022em",
+  // The driver bar's label (13px when narrow; the Bot's name in it 12.5px).
+  driver: "14px",
+  "driver--line-height": "1.36",
+  "driver--letter-spacing": "-0.013em",
+  "driver-narrow": "13px",
+  "driver-narrow--line-height": "1.36",
+  "driver-narrow--letter-spacing": "-0.013em",
+  "driver-name": "12.5px",
+  "driver-name--line-height": "1.36",
+  "driver-name--letter-spacing": "-0.013em",
+  // A small action set as text: Take over, Review.
+  action: "13px",
+  "action--line-height": "1.25",
+  "action--letter-spacing": "-0.012em",
+  // The unread divider in a conversation, and a reply's scope line.
+  divider: "12px",
+  "divider--line-height": "17px",
+  "divider--letter-spacing": "0.005em",
+  scope: "12px",
+  "scope--line-height": "21px",
 } as const;
+
+/**
+ * Every text size the design sets in pixels, as a plain step named by its size: `text-13` is 13px,
+ * `text-12.5` 12.5px. A step sets the size only; the line height and tracking come from where it
+ * sits, or from `leading-*` and `tracking-*` beside it, as the design writes each one. Use a named
+ * step above where one fits.
+ */
+export const SIZES = [
+  6.25, 8, 9, 9.5, 10, 10.5, 11, 11.5, 12, 12.3, 12.5, 12.7, 12.8, 13, 13.5, 14,
+  14.5, 15, 15.5, 16, 17, 18, 19, 20, 21, 22, 23, 24, 26, 28, 30, 32, 35, 40,
+] as const;
 
 /**
  * Every font weight the design uses. Inter is a variable face, so each is drawn exactly. A component

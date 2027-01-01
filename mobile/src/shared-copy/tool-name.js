@@ -17,7 +17,6 @@ var __export = (target, all) => {
     });
 };
 
-// node_modules/.bun/zod@4.6.7/node_modules/zod/v4/classic/iso.js
 var exports_iso = {};
 __export(exports_iso, {
   ZodISODate: () => ZodISODate,
@@ -231,7 +230,6 @@ function vendorName(slug) {
   return words.map((word) => word.charAt(0).toUpperCase() + word.slice(1)).join(" ");
 }
 
-// node_modules/.bun/zod@4.6.7/node_modules/zod/v4/core/util.js
 function getEnumValues(entries) {
   const numericValues = Object.values(entries).filter((v) => typeof v === "number");
   const values = Object.entries(entries).filter(([k, _]) => numericValues.indexOf(+k) === -1).map(([_, v]) => v);
@@ -786,7 +784,6 @@ function constantCatch(value) {
   return fn;
 }
 
-// node_modules/.bun/zod@4.6.7/node_modules/zod/v4/core/core.js
 var _a;
 var _zodDesc = { value: undefined, enumerable: false };
 var _E = "captureStackTrace" in Error ? Error : null;
@@ -904,7 +901,6 @@ function config(newConfig) {
     Object.assign(globalConfig, newConfig);
   return globalConfig;
 }
-// node_modules/.bun/zod@4.6.7/node_modules/zod/v4/core/errors.js
 function _getMessage() {
   const internals = this._zod;
   internals.message ?? (internals.message = JSON.stringify(internals.def, jsonStringifyReplacer, 2));
@@ -1019,7 +1015,6 @@ function formatError(error, mapper = (issue) => issue.message) {
   return fieldErrors;
 }
 
-// node_modules/.bun/zod@4.6.7/node_modules/zod/v4/core/parse.js
 function finalizeParams(callee, params) {
   return { callee: params?.callee ?? callee, Err: params?.Err };
 }
@@ -1166,7 +1161,6 @@ var _safeEncodeAsync = (_Err) => async (schema, value, _ctx) => {
 var _safeDecodeAsync = (_Err) => async (schema, value, _ctx) => {
   return _safeParseAsync(_Err)(schema, value, _ctx);
 };
-// node_modules/.bun/zod@4.6.7/node_modules/zod/v4/core/regexes.js
 var cuid = /^[cC][0-9a-z]{6,}$/;
 var cuid2 = /^[0-9a-z]+$/;
 var ulid = /^[0-7][0-9A-HJKMNP-TV-Za-hjkmnp-tv-z]{25}$/;
@@ -1224,7 +1218,6 @@ var boolean = /^(?:true|false)$/i;
 var lowercase = /^[^A-Z]*$/;
 var uppercase = /^[^a-z]*$/;
 
-// node_modules/.bun/zod@4.6.7/node_modules/zod/v4/core/checks.js
 var $ZodCheck = /* @__PURE__ */ $constructor("$ZodCheck", (inst, def) => {
   var _a;
   inst._zod ?? (inst._zod = {});
@@ -1540,7 +1533,6 @@ var $ZodCheckOverwrite = /* @__PURE__ */ $constructor("$ZodCheckOverwrite", (ins
   };
 });
 
-// node_modules/.bun/zod@4.6.7/node_modules/zod/v4/core/doc.js
 class Doc {
   constructor(args = [], closed = {}) {
     this.content = [];
@@ -1582,14 +1574,12 @@ ${content.join(`
   }
 }
 
-// node_modules/.bun/zod@4.6.7/node_modules/zod/v4/core/versions.js
 var version = {
   major: 4,
   minor: 6,
   patch: 7
 };
 
-// node_modules/.bun/zod@4.6.7/node_modules/zod/v4/core/schemas.js
 var $ZodType = /* @__PURE__ */ $constructor("$ZodType", (inst, def) => {
   var _a;
   inst ?? (inst = {});
@@ -3142,7 +3132,6 @@ function handleRefineResult(result, payload, input, inst) {
     payload.issues.push(issue(_iss));
   }
 }
-// node_modules/.bun/zod@4.6.7/node_modules/zod/v4/core/memoizer.js
 class $ZodCyclicError extends Error {
   constructor() {
     super(`Cannot parse a reference cycle that closes through a transform`);
@@ -3411,7 +3400,6 @@ function isBackEdge(ctx, value) {
   const backEdges = ctx[STATE]?.backEdges;
   return backEdges !== undefined && isRef(value) && backEdges.has(value);
 }
-// node_modules/.bun/zod@4.6.7/node_modules/zod/v4/locales/en.js
 var error = () => {
   const Sizable = {
     string: { unit: "characters", verb: "to have" },
@@ -3533,7 +3521,6 @@ function en_default() {
     localeError: error()
   };
 }
-// node_modules/.bun/zod@4.6.7/node_modules/zod/v4/core/registries.js
 var _a2;
 class $ZodRegistry {
   constructor() {
@@ -3580,7 +3567,6 @@ function registry() {
 }
 (_a2 = globalThis).__zod_globalRegistry ?? (_a2.__zod_globalRegistry = registry());
 var globalRegistry = globalThis.__zod_globalRegistry;
-// node_modules/.bun/zod@4.6.7/node_modules/zod/v4/core/api.js
 function snapshotChecks(def) {
   if (def.checks)
     def.checks = [...def.checks];
@@ -4028,7 +4014,6 @@ function _check(fn, params) {
   ch._zod.check = fn;
   return ch;
 }
-// node_modules/.bun/zod@4.6.7/node_modules/zod/v4/core/to-json-schema.js
 function assignProps(target, ...sources) {
   for (const source of sources) {
     for (const key of Reflect.ownKeys(source)) {
@@ -4551,7 +4536,6 @@ var createStandardJSONSchemaMethod = (schema, io, processors = {}) => (params) =
   extractDefs(ctx, schema);
   return finalize(ctx, schema);
 };
-// node_modules/.bun/zod@4.6.7/node_modules/zod/v4/core/json-schema-processors.js
 var narrowMin = (agg, key, value) => {
   if (agg[key] === undefined || value > agg[key])
     agg[key] = value;
@@ -5076,7 +5060,6 @@ var optionalProcessor = (schema, ctx, _json, params) => {
   const seen = ctx.seen.get(schema);
   seen.ref = def.innerType;
 };
-// node_modules/.bun/zod@4.6.7/node_modules/zod/v4/classic/errors.js
 var _installedErrorProtos = /* @__PURE__ */ new WeakSet([Object.prototype, Error.prototype]);
 function _lazyMethod(proto, key, make) {
   Object.defineProperty(proto, key, {
@@ -5121,7 +5104,6 @@ var ZodRealError = /* @__PURE__ */ $constructor("ZodError", initializer2, undefi
   Parent: Error
 });
 
-// node_modules/.bun/zod@4.6.7/node_modules/zod/v4/classic/parse.js
 var parse2 = /* @__PURE__ */ _parse(ZodRealError);
 var parseAsync = /* @__PURE__ */ _parseAsync(ZodRealError);
 var safeParse = /* @__PURE__ */ _safeParse(ZodRealError);
@@ -5135,7 +5117,6 @@ var safeDecode = /* @__PURE__ */ _safeDecode(ZodRealError);
 var safeEncodeAsync = /* @__PURE__ */ _safeEncodeAsync(ZodRealError);
 var safeDecodeAsync = /* @__PURE__ */ _safeDecodeAsync(ZodRealError);
 
-// node_modules/.bun/zod@4.6.7/node_modules/zod/v4/classic/schemas.js
 function _ensureDefaultLocale() {
   if (!globalConfig.localeError)
     config(en_default());
@@ -6023,7 +6004,6 @@ function refine(fn, _params = {}) {
 function superRefine(fn, params) {
   return _superRefine(fn, params);
 }
-// node_modules/.bun/zod@4.6.7/node_modules/zod/v4/classic/iso.js
 function datetime2(params) {
   return _isoDateTime(ZodISODateTime, params);
 }
@@ -6214,6 +6194,7 @@ var artifactReadParameters = object({
 var artifactListParameters = object({
   search: string2().max(200).optional().describe("Part of an artifact's title."),
   kind: _enum(ARTIFACT_KIND_NAMES).optional(),
+  bot: string2().min(1).max(200).optional().describe("A Bot's name or id: only the artifacts made in the person's own conversations with that Bot, their pins first."),
   limit: number2().int().min(1).max(50).optional()
 });
 var artifactVersionsParameters = object({ id: artifactId });
@@ -6326,7 +6307,7 @@ var ARTIFACT_TOOL_DESCRIPTIONS = {
   [ARTIFACT_PATCH_TOOL]: "Change values inside a deck, dashboard or sheet with JSON Patch, without sending the rest: retitle a slide, add a row, change a widget's chart type. Applies all or none; an operation that can't apply changes nothing and you are told which one. Answers with the new version and the link.",
   [ARTIFACT_RENAME_TOOL]: "Rename an artifact: change the name it is listed and shared under. Its content and versions stay as they are, and no new version is made, so it needs no version from you. Use it when the person asks for a new name, or when what the artifact is about has changed. Answers with the artifact under its new name and the name it had.",
   [ARTIFACT_READ_TOOL]: "Read an artifact's content and its current version, or an earlier version's content. Read before you change an artifact you did not just write, and again whenever you are told it has moved on.",
-  [ARTIFACT_LIST_TOOL]: "Find the artifacts the person can open, most recently changed first, by part of a title or by kind. Use it when they refer to something made earlier that is not in this conversation.",
+  [ARTIFACT_LIST_TOOL]: "Find the artifacts the person can open, most recently changed first, by part of a title, by kind, or by the Bot whose conversations they were made in (that Bot's, their pins first). Each names the conversation and message it was made in, where known. Use it when they refer to something made earlier that is not in this conversation.",
   [ARTIFACT_VERSIONS_TOOL]: "List an artifact's versions, newest first, with who made each one (the person, a Bot for them, or a connected Bot), what changed and when.",
   [ARTIFACT_RESTORE_TOOL]: "Bring back an earlier version of an artifact. It becomes a new version on top, and nothing is lost: restoring version 2 of an artifact at version 5 makes version 6, a copy of 2. Answers with the new version and the link.",
   [ARTIFACT_EXPORT_TOOL]: "Turn an artifact into a real file the person can download, such as a .pptx, .docx, .xlsx or .pdf, and put it in this conversation. Use it only when the person asks for a file; otherwise the artifact itself is the result. Answers with the file.",
@@ -7488,23 +7469,27 @@ function settingsAsk(tool, args, target) {
       return "create your Windows computer";
     case "manage_chief_of_staff":
       return {
-        set_up: "set up your Chief of Staff",
-        change_coverage: "change which Bots your Chief of Staff hears from",
-        change_instructions: "change your Chief of Staff's instructions",
-        reset_instructions: "reset your Chief of Staff's instructions"
-      }[String(asked)] ?? "change your Chief of Staff";
+        set_up: "set up your checks across Bots",
+        change_coverage: "change which Bots your checks across Bots include",
+        change_instructions: "change what matters to you in your checks across Bots",
+        reset_instructions: "reset what matters to you in your checks across Bots"
+      }[String(asked)] ?? "change your checks across Bots";
     case "manage_tasks_list":
       return {
         mark_done: "mark a task done",
         keep_open: "keep a task open",
         reopen: "reopen a task",
         retry: "try a task again",
-        stop: "stop a task"
-      }[String(asked)] ?? "change your Tasks list";
+        stop: "stop a task",
+        dismiss: "dismiss something from review",
+        restore: "bring something back to review",
+        put_off_request: "save a request for Later",
+        bring_back_request: "bring a request back from Later"
+      }[String(asked)] ?? "change your Inbox";
     case "manage_morning_brief":
       return "change your morning brief";
     case "raise_held_back_item":
-      return "raise what your Chief of Staff held back";
+      return "raise what your checks across Bots held back";
     case "manage_event_wake_ups":
       return {
         add: "add an event that wakes a proactive check",
@@ -7552,6 +7537,15 @@ function settingsAsk(tool, args, target) {
         remove_person: "take someone out of a group conversation",
         leave: "leave a group conversation"
       }[String(asked)] ?? "change your conversations";
+    case "arrange_my_bots":
+      return {
+        move: "move a Bot in your Bots",
+        create_group: "make a group of your Bots",
+        rename_group: "rename a group of your Bots",
+        fold_group: "fold or unfold a group of your Bots",
+        move_group: "move a group of your Bots",
+        remove_group: "remove a group of your Bots"
+      }[String(asked)] ?? "arrange your Bots";
     case "manage_shared_conversation":
       return {
         start: "start a shared conversation",
@@ -7714,6 +7708,12 @@ function manageBotAsk(action, name, template = "") {
       return `stop ${name ? `${name}'s` : "a Bot's"} delegated task`;
     case "restore_computer":
       return `restore ${name ? `${name}'s` : "a Bot's"} computer from a saved copy`;
+    case "pause_computer":
+      return `pause ${name ? `${name}'s` : "a Bot's"} computer for you`;
+    case "resume_computer":
+      return `resume ${name ? `${name}'s` : "a Bot's"} computer for you`;
+    case "turn_on_computer":
+      return `turn on ${name ? `${name}'s` : "a Bot's"} computer`;
     default:
       return `change ${bot}`;
   }
@@ -8979,7 +8979,6 @@ function lookSentences(look) {
     lookCostSentence(look)
   ].filter(Boolean).join(" ");
 }
-// node_modules/.bun/cldr-bcp47@49.0.0/node_modules/cldr-bcp47/bcp47/timezone.json
 var timezone_default = {
   version: {
     _number: "$Revision$"

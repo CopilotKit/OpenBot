@@ -38,6 +38,21 @@ export function requestOpen(request: HandoffRequest | undefined): boolean {
   return request?.status === "waiting" || request?.status === "taken";
 }
 
+/**
+ * The id of the open request a surface drawn for `toolCallId` may answer, or nothing when the request open now is
+ * another step's (or none is open). Every button on that surface sends this id, so a card left over from an earlier
+ * request can never cancel, take or hand back the current one.
+ */
+export function currentRequestId(
+  request: HandoffRequest | undefined,
+  toolCallId: string | undefined,
+): string | undefined {
+  if (!request || !requestOpen(request)) return undefined;
+  if (toolCallId && request.toolCallId && request.toolCallId !== toolCallId)
+    return undefined;
+  return request.id;
+}
+
 /** A step as the conversation holds it: its call's id and name, and its answer once it has one. */
 export type HeldStep = { id: string; name: string; result: string | undefined };
 

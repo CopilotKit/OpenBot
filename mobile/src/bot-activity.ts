@@ -5,8 +5,10 @@
  * entry lands in one group by where it stands, and a group with nothing in it is left out. It imports
  * nothing that needs a phone, so it can be tested.
  */
+
 import type { BotActivity, BotActivityItem, Task } from "./api/generated/model";
 import { stoppedLabel } from "./routines";
+import { INBOX_WORDS } from "./shared-copy/inbox-words";
 
 export type ActivityGroupId =
   | "needs_you"
@@ -22,7 +24,7 @@ export const ACTIVITY_GROUPS: readonly {
   id: ActivityGroupId;
   title: string;
 }[] = [
-  { id: "needs_you", title: "Needs you" },
+  { id: "needs_you", title: INBOX_WORDS.review },
   { id: "working", title: "Working" },
   { id: "scheduled", title: "Scheduled" },
   { id: "done", title: "Done" },
@@ -212,7 +214,7 @@ export function groupActivity({
 export function itemLine(item: BotActivityItem, when: string): string {
   return [
     kindLabel(item.kind),
-    item.needsYou ? "needs you" : item.status,
+    item.needsYou ? "for review" : item.status,
     when,
     item.detail,
   ]

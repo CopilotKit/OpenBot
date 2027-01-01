@@ -1,13 +1,16 @@
 /*
- * OpenBot Desktop: the setup window, in OpenBot's own visual system.
+ * OpenBot Desktop: the setup window and the Status window, in OpenBot's new design (1.5).
  *
- * The values are OpenBot's tokens, written here from `tokens/src/scheme.ts` by
- * `bun run tokens:generate` rather than approximated, so the
- * window someone sets up in looks like the product it turns into: Inter, OpenBot's lavender frame
- * with a white card on it, its near-black primary button, its periwinkle focus ring, its 10px radius
- * and its type scale (on a 15px base, as the app sets text). The app's shadcn names are kept as
- * written (`--background`, `--card`, `--muted-foreground`, ...) and the names these screens were
- * first written against are mapped onto them below, so every rule still reads one vocabulary.
+ * The values are the new design's tokens (`tokens/src/redesign.ts`, the scheme's where it keeps
+ * them), written here by `bun run tokens:generate` rather than approximated, so the window someone
+ * sets up in looks like the product it turns into: Inter, the design's pale frame with the page as
+ * its white canvas beside the sidebar, no edge or shadow on anything in the page, its near-black
+ * action, its indigo focus ring, its 3px corners everywhere and its weights by number. These windows
+ * draw before any server answers, so there is no switch here: from 1.5 they are the new design's.
+ * The app's shadcn names are kept as written (`--background`, `--card`, `--muted-foreground`, ...)
+ * and the names these screens were first written against are mapped onto them below, so every rule
+ * still reads one vocabulary. The page is `--background`, the canvas; `--card` is the design's inset
+ * tint, for a group on the page.
  *
  * Inter is bundled (`@fontsource-variable`), not fetched: the window draws before anything
  * guarantees a network, and a first-run screen that falls back to the system face is not on brand.
@@ -18,33 +21,45 @@
  */
 :root {
   /*
-   * OpenBot's tokens, light. The sidebar is the frame: the sidebar's tint, which the window edge
-   * (and here the whole ground) shares.
+   * The new design's tokens, light. The sidebar is the frame: the sidebar's tint, which the window
+   * edge (and here the whole ground) shares; the page beside it is the canvas.
    */
-  /* tokens/src/scheme.ts, light: background foreground card primary primary-foreground secondary muted muted-foreground destructive success border input ring sidebar sidebar-accent (bun run tokens:generate) */
-  --background: oklch(0.986 0 0);
-  --foreground: oklch(0.179 0.0108 272);
-  --card: oklch(1 0 0);
-  --primary: oklch(0.179 0.0108 272);
-  --primary-foreground: oklch(1 0 0);
+  /* tokens/src/redesign.ts, light: background foreground card popover primary primary-foreground secondary muted muted-foreground soft destructive success border input ring sidebar sidebar-accent chosen-named page-field page-pale glass-base glass-edge glass-light (bun run tokens:generate) */
+  --background: #ffffff;
+  --foreground: #101116;
+  --card: color-mix(in srgb, #101116 3.2%, #ffffff);
+  --popover: #ffffff;
+  --primary: #101116;
+  --primary-foreground: #ffffff;
   --secondary: oklch(0.963 0.006 272);
   --muted: oklch(0.937 0.0054 272);
-  --muted-foreground: oklch(0.46 0.0078 272);
+  --muted-foreground: #56585d;
+  --soft: #696b73;
   --destructive: oklch(0.46 0.173 22.6);
   --success: oklch(0.451 0.0903 168.6);
-  --border: oklch(0.179 0.0108 272 / 10%);
-  --input: oklch(0.179 0.0108 272 / 10%);
-  --ring: oklch(0.567 0.1585 275.2);
-  --sidebar: oklch(0.96 0.004 272);
+  --border: #1011161a;
+  --input: #1011161a;
+  --ring: #5e6ad2;
+  --sidebar: #eff0f3;
   --sidebar-accent: oklch(0.767 0.0951 275.2 / 30%);
-  /* end of tokens/src/scheme.ts */
-  --radius: 0.625rem;
+  --chosen-named: color-mix(in srgb, #5e6ad2 16%, #eff0f3);
+  --page-field: color-mix(in srgb, #101116 18%, transparent);
+  --page-pale: color-mix(in srgb, #101116 4.1%, #ffffff);
+  --glass-base: #ffffff;
+  --glass-edge: #2022370b;
+  --glass-light: #ffffffde;
+  /* end of tokens/src/redesign.ts */
+  /* The design's one corner (tokens/src/redesign.ts `RADII.base`): rows, buttons, cards, the page. */
+  --radius: 3px;
 
-  /* OpenBot's radius scale (theme.css `@theme`). */
-  --radius-sm: calc(var(--radius) * 0.6);
-  --radius-md: calc(var(--radius) * 0.8);
+  /* The design draws every ordinary corner at its one radius; circles stay circles. */
+  --radius-sm: var(--radius);
+  --radius-md: var(--radius);
   --radius-lg: var(--radius);
-  --radius-xl: calc(var(--radius) * 1.4);
+  --radius-xl: var(--radius);
+
+  /* What floats (the page's error notice, the menu's status): the design's raised glass. */
+  --shadow-glaze: 0 3px 8px -4px #0e15231c, 0 14px 38px -10px #10152626;
 
   /* OpenBot's type scale: Tailwind's sizes times 15/16 (theme.css `@theme`). */
   --text-xs: 0.703125rem; /* 11.25px */
@@ -60,12 +75,13 @@
 
   /* The names these screens were written against, onto OpenBot's tokens. */
   --surface-main: var(--sidebar);
-  --surface-container: var(--card);
+  --surface-container: var(--background);
   --surface-hovered: var(--muted);
-  --white-50: var(--card);
-  --white-65: var(--card);
+  --white-50: var(--background);
+  --white-65: var(--background);
   --white-70: var(--muted);
-  --active-tint: var(--sidebar-accent);
+  /* The chosen row in the sidebar: the focus colour at 16% over the frame, as the design's rail. */
+  --active-tint: var(--chosen-named);
 
   --border-default: var(--border);
   --border-container: var(--border);
@@ -73,7 +89,8 @@
 
   --text-primary: var(--foreground);
   --text-secondary: var(--muted-foreground);
-  --text-disabled: color-mix(in srgb, var(--muted-foreground) 70%, transparent);
+  /* What comes later or can't be pressed: the design's tertiary text. */
+  --text-disabled: var(--soft);
   --text-invert: var(--primary-foreground);
 
   --grey-200: var(--secondary);
@@ -102,8 +119,9 @@
   --r-sheet: var(--radius-xl);
   --r-full: 9999px;
 
+  /* Nothing in the page has a shadow; only what floats over it does. */
   --elevation-sm: var(--shadow-xs);
-  --elevation-md: var(--shadow-sm);
+  --elevation-md: var(--shadow-glaze);
 
   /* Inter covers Latin, Cyrillic, Greek and Vietnamese; other scripts fall to the system's face. */
   --sans: "Inter Variable", ui-sans-serif, system-ui, sans-serif;
@@ -116,7 +134,7 @@
   --ink-soft: var(--text-secondary);
   --ink-faint: var(--text-disabled);
   --hair: var(--border-container);
-  --raised: var(--surface-container);
+  --raised: var(--glass-base);
   --sunk: var(--ink-5);
   --accent: var(--text-primary);
   --accent-ink: var(--text-invert);
@@ -189,20 +207,24 @@ main {
   padding: clamp(16px, 3vh, 32px) 24px 24px;
 }
 
-/* The one focal surface per screen: a white card on the frame, as OpenBot draws its panels. */
+/*
+ * The one focal surface per screen: the page, the design's white canvas on the frame. The two
+ * differ by colour, so the page draws no edge and no shadow; its 1px of transparent border keeps
+ * the place a line took, so nothing in it moves.
+ */
 .sheet {
   /* The page's padding and its ground, which its pinned foot shares (`.step-footer`). */
   --sheet-pad: 32px;
-  --sheet-ground: var(--card);
+  --sheet-ground: var(--background);
   width: 100%;
   max-width: 36rem;
   display: flex;
   flex-direction: column;
   padding: var(--sheet-pad);
   background: var(--sheet-ground);
-  border: 1px solid var(--border);
+  border: 1px solid transparent;
   border-radius: var(--r-sheet);
-  box-shadow: var(--elevation-md);
+  box-shadow: none;
   /* One authored entrance, on the step rather than on every element. */
   animation: settle 0.42s cubic-bezier(0.16, 1, 0.3, 1) both;
 }
@@ -265,7 +287,7 @@ main {
   gap: 12px;
   min-height: 40px;
   padding: 10px 12px;
-  border-radius: 7px;
+  border-radius: var(--radius);
   font-size: var(--text-sm);
   line-height: 20px;
   font-weight: 400;
@@ -277,7 +299,7 @@ main {
 }
 
 .sections li.current {
-  font-weight: 500;
+  font-weight: 535;
   color: var(--text-primary);
   background: var(--active-tint);
 }
@@ -315,10 +337,11 @@ main {
   transform: rotate(45deg);
 }
 
+/* Weights are the design's, by number (tokens/src/redesign.ts `WEIGHTS`): Inter is variable. */
 h1 {
   font-size: var(--text-2xl);
   line-height: 1.3;
-  font-weight: 600;
+  font-weight: 615;
   letter-spacing: -0.025em;
   margin: 0 0 8px;
   text-wrap: balance;
@@ -327,7 +350,7 @@ h1 {
 h2 {
   font-size: var(--text-base);
   line-height: 22px;
-  font-weight: 600;
+  font-weight: 535;
   margin: 0 0 4px;
 }
 
@@ -391,8 +414,9 @@ h2 {
 }
 
 /*
- * Buttons are OpenBot's `Button`: sentence case in the body face, 10px corners, the near-black
- * primary fill. `lg` (40px) on these screens, as the app's own onboarding sets its Continue.
+ * Buttons are OpenBot's `Button` in the new design: sentence case in the body face, its 3px corner,
+ * the near-black primary fill, its 540 weight. `lg` (40px) on these screens, as the app's own
+ * onboarding sets its Continue.
  */
 button {
   display: inline-flex;
@@ -402,7 +426,7 @@ button {
   font-family: var(--sans);
   font-size: var(--text-sm);
   line-height: 1;
-  font-weight: 500;
+  font-weight: 540;
   letter-spacing: 0;
   text-transform: none;
   white-space: nowrap;
@@ -489,7 +513,7 @@ button.text-link:hover:not(:disabled) {
 .local-alert {
   border: 1px solid color-mix(in srgb, var(--destructive) 30%, var(--border));
   border-radius: var(--r-card);
-  background: color-mix(in srgb, var(--destructive) 6%, var(--card));
+  background: color-mix(in srgb, var(--destructive) 6%, var(--background));
   padding: 16px;
   margin: 0 0 20px;
 }
@@ -501,7 +525,7 @@ button.text-link:hover:not(:disabled) {
 
 .local-alert.needs {
   border-color: color-mix(in srgb, var(--ring) 45%, var(--border));
-  background: color-mix(in srgb, var(--ring) 7%, var(--card));
+  background: color-mix(in srgb, var(--ring) 7%, var(--background));
 }
 
 /* "Update OpenBot" sits where a failure card would, so it keeps that card's place: apart from what
@@ -604,8 +628,8 @@ button.text-link:hover:not(:disabled) {
   min-height: 36px;
   padding: 0 10px;
   border-radius: var(--r-card);
-  border: 1px solid var(--input);
-  background: var(--card);
+  border: 1px solid var(--page-field);
+  background: var(--background);
   color: var(--text-primary);
   transition:
     border-color 150ms ease-out,
@@ -639,8 +663,8 @@ button.text-link:hover:not(:disabled) {
   min-height: 36px;
   padding: 0 32px 0 10px;
   border-radius: var(--r-card);
-  border: 1px solid var(--input);
-  background-color: var(--card);
+  border: 1px solid var(--page-field);
+  background-color: var(--background);
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%23737373' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
   background-repeat: no-repeat;
   background-position: right 10px center;
@@ -676,8 +700,8 @@ button.text-link:hover:not(:disabled) {
   min-width: 0;
   min-height: 36px;
   border-radius: var(--r-card);
-  border: 1px solid var(--input);
-  background: var(--card);
+  border: 1px solid var(--page-field);
+  background: var(--background);
   transition:
     border-color 150ms ease-out,
     box-shadow 150ms ease-out;
@@ -852,7 +876,7 @@ fieldset.picker.providers > button.text-link.show-more-providers {
   padding: 12px 16px;
   border: 1px solid var(--border);
   border-radius: var(--r-card);
-  background: var(--card);
+  background: var(--background);
   cursor: pointer;
   transition:
     border-color 100ms ease,
@@ -867,13 +891,13 @@ fieldset.picker.providers > button.text-link.show-more-providers {
 }
 
 .tile:hover {
-  background: color-mix(in srgb, var(--muted) 60%, var(--card));
+  background: color-mix(in srgb, var(--muted) 60%, var(--background));
 }
 
 /* Chosen as the app marks a selected row: the lilac tint, edged in the ring colour. */
 .tile.chosen,
 .tile.chosen:hover {
-  background: color-mix(in srgb, var(--ring) 6%, var(--card));
+  background: color-mix(in srgb, var(--ring) 6%, var(--background));
   border-color: color-mix(in srgb, var(--ring) 55%, var(--border));
 }
 
@@ -1005,7 +1029,7 @@ fieldset.picker.hosting .tile.chosen {
   padding: 9px 16px 10px;
   border: 1px solid var(--border);
   border-radius: var(--r-card);
-  background: var(--card);
+  background: var(--background);
   line-height: 1.5;
 }
 
@@ -1031,7 +1055,7 @@ fieldset.picker.hosting .tile.chosen {
   padding: 5px 10px;
   border: 1px solid var(--border);
   border-radius: var(--radius-md);
-  background: var(--card);
+  background: var(--background);
   cursor: pointer;
   transition:
     border-color 100ms ease,
@@ -1040,7 +1064,7 @@ fieldset.picker.hosting .tile.chosen {
 }
 
 .tile-option:hover {
-  background: color-mix(in srgb, var(--muted) 60%, var(--card));
+  background: color-mix(in srgb, var(--muted) 60%, var(--background));
 }
 
 .tile-option:active {
@@ -1050,7 +1074,7 @@ fieldset.picker.hosting .tile.chosen {
 .tile-option.chosen,
 .tile-option.chosen:hover {
   cursor: default;
-  background: color-mix(in srgb, var(--ring) 6%, var(--card));
+  background: color-mix(in srgb, var(--ring) 6%, var(--background));
   border-color: color-mix(in srgb, var(--ring) 55%, var(--border));
 }
 
@@ -1058,7 +1082,7 @@ fieldset.picker.hosting .tile.chosen {
 .tile-option.held:hover,
 .tile-option.held:active {
   cursor: default;
-  background: var(--card);
+  background: var(--background);
 }
 
 .tile-option:has(.tile-input:focus-visible) {
@@ -1283,7 +1307,7 @@ button.text-link.inline-link {
   overflow: hidden;
   border: 1px solid var(--border);
   border-radius: var(--r-sheet);
-  background: var(--card);
+  background: var(--background);
 }
 
 .booking-calendar iframe {
@@ -1347,7 +1371,7 @@ fieldset.picker.hosting .tile.held,
 fieldset.picker.hosting .tile.held:hover,
 fieldset.picker.hosting .tile.held:active {
   cursor: default;
-  background: var(--card);
+  background: var(--background);
 }
 
 /*
@@ -1507,7 +1531,7 @@ details > summary:hover {
 .chosen-provider {
   border: 1px solid var(--border);
   border-radius: var(--r-card);
-  background: color-mix(in srgb, var(--muted) 45%, var(--card));
+  background: color-mix(in srgb, var(--muted) 45%, var(--background));
   padding: 16px;
   margin-top: 8px;
 }
@@ -1588,7 +1612,7 @@ button.sign-in-with {
 
 .segmented button.on,
 .segmented button.on:hover:not(:disabled) {
-  background: var(--card);
+  background: var(--background);
   color: var(--text-primary);
   border-color: var(--border);
   box-shadow: var(--shadow-xs);
@@ -1649,7 +1673,7 @@ a:hover {
 .blocker {
   border: 1px solid color-mix(in srgb, var(--destructive) 28%, var(--border));
   border-radius: var(--r-card);
-  background: color-mix(in srgb, var(--destructive) 5%, var(--card));
+  background: color-mix(in srgb, var(--destructive) 5%, var(--background));
   padding: 14px 16px;
   margin: 20px 0 0;
 }
@@ -1671,7 +1695,7 @@ a:hover {
   height: 16px;
   border-radius: 50%;
   background: var(--destructive);
-  color: var(--card);
+  color: var(--background);
   font-size: 11px;
   line-height: 1;
   font-weight: 700;
@@ -1833,7 +1857,9 @@ a:hover {
   background: var(--raised);
   padding: 0.9rem 1rem;
   width: min(36rem, calc(100% - 48px));
-  box-shadow: 0 6px 24px rgb(0 0 0 / 0.12);
+  box-shadow:
+    inset 0 1px 0 var(--glass-light),
+    var(--elevation-md);
 }
 
 .page-error-notice p {
@@ -1894,7 +1920,7 @@ a:hover {
   flex-direction: column;
   border: 1px solid var(--border);
   border-radius: var(--r-card);
-  background: var(--card);
+  background: var(--background);
   overflow: hidden;
 }
 
@@ -1984,7 +2010,7 @@ a:hover {
   padding: 12px 16px;
   border: 1px solid var(--border);
   border-radius: var(--r-card);
-  background: var(--card);
+  background: var(--background);
   display: grid;
   gap: 10px;
 }
@@ -2065,7 +2091,7 @@ a:hover {
   align-items: start;
   border: 1px solid var(--border);
   border-radius: var(--r-card);
-  background: color-mix(in srgb, var(--muted) 55%, var(--card));
+  background: color-mix(in srgb, var(--muted) 55%, var(--background));
 }
 
 .self-contained-words {
@@ -2456,7 +2482,7 @@ main > .sheet:has(.journey.handing-off) .self-contained-why {
 .detail-of pre {
   margin: 8px 0 0;
   padding: 10px 12px;
-  background: color-mix(in srgb, var(--muted) 70%, var(--card));
+  background: color-mix(in srgb, var(--muted) 70%, var(--background));
   border: 1px solid var(--border);
   border-radius: var(--radius-md);
   font-size: 12px;
@@ -2515,7 +2541,7 @@ main > .sheet.standalone-layout.move-confirm-layout {
 .earlier-text {
   margin: 6px 0 10px;
   padding: 10px 12px;
-  background: color-mix(in srgb, var(--muted) 70%, var(--card));
+  background: color-mix(in srgb, var(--muted) 70%, var(--background));
   border: 1px solid var(--border);
   border-radius: var(--radius-md);
   font-family: inherit;
@@ -2644,9 +2670,12 @@ main > .sheet.standalone-layout.move-confirm-layout {
   font-variant-numeric: tabular-nums;
 }
 
-/* The Status window: one card per part, each with its memory and its actions. */
+/*
+ * The Status window: one group per part, each with its memory and its actions: the design's inset
+ * tint on the page, with no edge (the 1px stays, clear, so nothing moves).
+ */
 .status-part {
-  border: 1px solid var(--border);
+  border: 1px solid transparent;
   border-radius: var(--r-card);
   background: var(--card);
   padding: 16px;
@@ -2675,10 +2704,11 @@ main > .sheet.standalone-layout.move-confirm-layout {
 .status-state {
   font-size: var(--text-xs);
   line-height: 18px;
-  font-weight: 500;
+  font-weight: 495;
   color: var(--text-secondary);
-  background: var(--secondary);
-  border-radius: var(--r-full);
+  /* The canvas, a step from the part's inset tint. */
+  background: var(--background);
+  border-radius: var(--radius);
   padding: 1px 8px;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
@@ -2739,10 +2769,13 @@ main > .sheet.standalone-layout.move-confirm-layout {
   transform: translateX(-50%);
   max-width: calc(100% - 32px);
   padding: 8px 14px;
-  border: 1px solid var(--border);
+  /* Raised glass: its fine edge, its lit top and its shadow, as the design floats a menu. */
+  border: 1px solid var(--glass-edge);
   border-radius: var(--r-card);
-  background: var(--card);
-  box-shadow: var(--elevation-md);
+  background: var(--raised);
+  box-shadow:
+    inset 0 1px 0 var(--glass-light),
+    var(--elevation-md);
 }
 
 .window-status .status-line {
@@ -2756,26 +2789,35 @@ main > .sheet.standalone-layout.move-confirm-layout {
  */
 @media (prefers-color-scheme: dark) {
   :root {
-    /* tokens/src/scheme.ts, dark: background foreground card primary primary-foreground secondary muted muted-foreground destructive success border input ring sidebar sidebar-accent (bun run tokens:generate) */
-    --background: oklch(0.172 0.0032 286);
-    --foreground: oklch(0.962 0.002 286);
-    --card: oklch(0.203 0.0031 286);
-    --primary: oklch(0.962 0.002 286);
-    --primary-foreground: oklch(0.172 0.0032 286);
+    /* tokens/src/redesign.ts, dark: background foreground card popover primary primary-foreground secondary muted muted-foreground soft destructive success border input ring sidebar sidebar-accent chosen-named page-field page-pale glass-base glass-edge glass-light (bun run tokens:generate) */
+    --background: #171719;
+    --foreground: #f2f2f4;
+    --card: color-mix(in srgb, white 4.4%, #171719);
+    --popover: #242428;
+    --primary: #f2f2f4;
+    --primary-foreground: #171719;
     --secondary: oklch(0.246 0.0028 286);
     --muted: oklch(0.323 0.0026 286);
-    --muted-foreground: oklch(0.719 0.0022 286);
+    --muted-foreground: #b7b7bc;
+    --soft: #a4a4a5;
     --destructive: oklch(0.77 0.135 22);
     --success: oklch(0.782 0.1307 173);
-    --border: oklch(0.962 0.002 286 / 12%);
-    --input: oklch(0.962 0.002 286 / 12%);
-    --ring: oklch(0.61 0.1585 275.2);
-    --sidebar: oklch(0.14 0.002 286);
+    --border: #f2f2f421;
+    --input: #f2f2f421;
+    --ring: #9da5f9;
+    --sidebar: #0b0b0e;
     --sidebar-accent: oklch(0.832 0.0951 275.2 / 14%);
-    /* end of tokens/src/scheme.ts */
+    --chosen-named: color-mix(in srgb, #9da5f9 16%, #0b0b0e);
+    --page-field: color-mix(in srgb, #f2f2f4 18%, transparent);
+    --page-pale: color-mix(in srgb, #f2f2f4 4.1%, #171719);
+    --glass-base: #242428;
+    --glass-edge: #ffffff08;
+    --glass-light: #ffffff19;
+    /* end of tokens/src/redesign.ts */
 
     --shadow-xs: 0 1px 2px 0 rgb(0 0 0 / 0.3);
     --shadow-sm: 0 1px 3px 0 rgb(0 0 0 / 0.4), 0 1px 2px -1px rgb(0 0 0 / 0.4);
+    --shadow-glaze: 0 3px 7px -3px #0004, 0 16px 40px -10px #0008;
 
     --color-scheme: dark;
   }
@@ -2794,25 +2836,16 @@ main > .sheet.standalone-layout.move-confirm-layout {
     background: color-mix(in srgb, var(--input) 50%, transparent);
   }
 
-  .field input,
-  .field .input-group {
-    background: color-mix(in srgb, var(--input) 30%, transparent);
-  }
-
   /*
    * A destructive tint is twice light's in dark, as the app's status fills are (docs/design-system.md,
    * "Status fills"): at light's strength over the dark grays a red comes out gray.
    */
   .local-alert {
-    background: color-mix(in srgb, var(--destructive) 12%, var(--card));
+    background: color-mix(in srgb, var(--destructive) 12%, var(--background));
   }
 
   .blocker {
-    background: color-mix(in srgb, var(--destructive) 10%, var(--card));
-  }
-
-  .field select {
-    background-color: color-mix(in srgb, var(--input) 30%, transparent);
+    background: color-mix(in srgb, var(--destructive) 10%, var(--background));
   }
 
   /* Marks are drawn for a white ground, so on a dark button they sit on a white tile of their own. */
@@ -2994,7 +3027,7 @@ main > .sheet > .step-footer > .row:first-child:empty:has(+ .behind-slot) {
   margin-left: 6px;
   padding: 1px 8px;
   border-radius: var(--r-full);
-  background: color-mix(in srgb, var(--ring) 14%, var(--card));
+  background: color-mix(in srgb, var(--ring) 14%, var(--background));
   color: color-mix(in srgb, var(--ring) 70%, var(--text-primary));
   font-size: var(--text-xs);
   line-height: 18px;
@@ -3012,7 +3045,7 @@ main > .sheet > .step-footer > .row:first-child:empty:has(+ .behind-slot) {
   list-style: none;
   border: 1px solid var(--border);
   border-radius: var(--r-card);
-  background: var(--card);
+  background: var(--background);
   font-size: var(--text-sm);
   line-height: 20px;
   font-weight: 500;
@@ -3221,7 +3254,7 @@ p.move-key-none {
   padding: 16px;
   border: 1px solid var(--border);
   border-radius: var(--r-card);
-  background: var(--card);
+  background: var(--background);
 }
 
 .move-then p {
@@ -3279,7 +3312,7 @@ p.move-key-none {
   padding: 10px 12px 10px 16px;
   border: 1px solid var(--border);
   border-radius: var(--r-card);
-  background: var(--card);
+  background: var(--background);
 }
 
 .onepassword-offer-name {
@@ -3313,7 +3346,7 @@ p.move-key-none {
 .onepassword-offer-remembered {
   padding: 1px 8px;
   border-radius: var(--r-full);
-  background: color-mix(in srgb, var(--ring) 14%, var(--card));
+  background: color-mix(in srgb, var(--ring) 14%, var(--background));
   color: color-mix(in srgb, var(--ring) 70%, var(--text-primary));
   font-size: var(--text-xs);
   line-height: 18px;
@@ -3483,8 +3516,8 @@ main > .rail + .sheet {
      fell outside the window and the page ran to its right edge (Dusty, a real build on a Mac). */
   width: auto;
   --sheet-pad: 48px;
-  /* The card's colour, which the Windows cover draws before the page (first_paint.rs). */
-  --sheet-ground: var(--card);
+  /* The canvas, which the Windows cover draws before the page (first_paint.rs). */
+  --sheet-ground: var(--background);
   --measure: 36rem;
   /* Half of what the page has beyond the column and its 1 px edges, or the page's own padding. */
   --page-inline: max(
@@ -3496,7 +3529,7 @@ main > .rail + .sheet {
   min-height: 0;
   margin: 10px 10px 10px 0;
   padding: calc(var(--head-top) - 11px) var(--page-inline) var(--sheet-pad);
-  border-radius: calc(var(--radius) * 1.4);
+  border-radius: var(--r-sheet);
   box-shadow: none;
 }
 

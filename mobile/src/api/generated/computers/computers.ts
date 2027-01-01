@@ -3,6 +3,7 @@
  */
 import type {
   ComputerActionResult,
+  ComputerBrowserCleared,
   ComputerClick,
   ComputerCommand,
   ComputerCommandResult,
@@ -171,6 +172,28 @@ export const resetComputer = async (
   });
 };
 
+export const getClearComputerBrowserUrl = (organizationId: string) => {
+  return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/computers/clear-browser`;
+};
+
+/**
+ * Clear one Bot's browser on one of the organization's computers: its cookies, site storage and history, which signs that Bot out of every site. Its files, the person's saved logins and conversations stay, and no other Bot's browser is touched. Recorded on the audit trail. The computer is named by whose it is, person:<id> or bot:<id>; botId names the Bot on a person's computer. A computer in use (its activity working, waiting or held) is refused, so a session is never cut off part way. A computer that is not one of the organization's is not found. Only an administrator of the organization may do this.
+ * @summary Clear a Bot's browser on a computer
+ */
+export const clearComputerBrowser = async (
+  organizationId: string,
+  computerTarget: ComputerTarget,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<ComputerBrowserCleared> => {
+  return apiRequest<ComputerBrowserCleared>(
+    getClearComputerBrowserUrl(organizationId),
+    {
+      ...options,
+      ...jsonRequestOptions("POST", computerTarget, options?.headers),
+    },
+  );
+};
+
 export const getUpdateComputerUrl = (organizationId: string) => {
   return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/computers/update`;
 };
@@ -226,6 +249,50 @@ export const wakeComputer = async (
     ...options,
     method: "POST",
   });
+};
+
+export const getPauseComputerUrl = (organizationId: string, botId: string) => {
+  return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/computers/${encodeURIComponent(String(botId))}/pause`;
+};
+
+/**
+ * Pause the Bot's use of the caller's own computer: the Bot's browser there closes, its files and sign-ins stay, and nothing starts, wakes or acts on it for this Bot and this person until resumeComputer. The caller's other Bots, and other people, carry on. Only the caller's own computer can be paused: an isolated Bot's computer, which everyone who uses the Bot shares, is refused, and so is a computer in use now (its activity working, waiting or held). The stop is recorded on the audit trail. Pausing one already paused answers its state as it is.
+ * @summary Pause a Bot's computer for the caller
+ */
+export const pauseComputer = async (
+  organizationId: string,
+  botId: string,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<ComputerStatus> => {
+  return apiRequest<ComputerStatus>(
+    getPauseComputerUrl(organizationId, botId),
+    {
+      ...options,
+      method: "POST",
+    },
+  );
+};
+
+export const getResumeComputerUrl = (organizationId: string, botId: string) => {
+  return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/computers/${encodeURIComponent(String(botId))}/resume`;
+};
+
+/**
+ * End the caller's pause of the Bot's use of their computer, so the Bot may use it again. It starts on the Bot's next action, or when the screen is opened; resuming never starts it. Resuming one that is not paused answers its state as it is.
+ * @summary Resume a Bot's paused computer for the caller
+ */
+export const resumeComputer = async (
+  organizationId: string,
+  botId: string,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<ComputerStatus> => {
+  return apiRequest<ComputerStatus>(
+    getResumeComputerUrl(organizationId, botId),
+    {
+      ...options,
+      method: "POST",
+    },
+  );
 };
 
 export const getGetWorkspaceSnapshotsUrl = (

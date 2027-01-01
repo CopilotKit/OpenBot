@@ -28,7 +28,8 @@ import { settleReactWork } from "./settle-react-work";
 
 /**
  * `manage_shared_conversation`'s card in the conversation, for every action the server takes (start,
- * add and take out a person, add and take out a Bot, and the asker's stop, answer and allow or deny),
+ * add and take out a person, a pending person, handing it over, add and take out a Bot, and the
+ * asker's stop, answer and allow or deny),
  * each drawn from the server's real answer: the approval card's before and after while it waits,
  * what is true once it's made, and every refusal in the server's own words. Then the organization's
  * Shared conversations switch, read and changed with its before and after. Drawn from history, as
@@ -229,6 +230,49 @@ test("the asker's stop, answer, allow and deny each say what comes of them; allo
     SHARED_REFUSAL.onlyAskerStop,
   );
   expect(within(itsOwn).getByRole("alert").textContent).toBe(NOT_ITS_OWN);
+});
+
+test("somebody who hasn't joined yet waits as 'Joins when they sign in' and is listed pending; handing it over waits with the owner before and after, then shows the new owner; anyone but the owner is refused", async () => {
+  const view = draw("shared-owner");
+  const [pendingAsk, ownerAsk] = await waitingCards(view);
+  if (!pendingAsk || !ownerAsk) throw new Error("no approvals");
+  expect(within(pendingAsk).getByTestId("before-after").textContent).toContain(
+    "Joins when they sign in",
+  );
+  const ownerRow = within(ownerAsk).getByTestId("before-after");
+  expect(ownerRow.textContent).toContain("Ana Souza");
+  expect(ownerRow.textContent).toContain("Raj Patel");
+  expect(within(ownerAsk).getByText("Changes")).toBeTruthy();
+
+  await view.findAllByText("Who's in it now");
+  const [added, handed, refused] = cardsOf(view.container).filter(
+    (card) => card.dataset.state !== "waiting",
+  );
+  if (!added || !handed || !refused) throw new Error("no cards");
+  const row = (card: HTMLElement, email: string) => {
+    const found = card.querySelector<HTMLElement>(`[data-person="${email}"]`);
+    if (!found) throw new Error(`no row for ${email}`);
+    return within(found);
+  };
+  expect(peopleIn(added)).toContain("lena.koch@northwind.example");
+  const lena = row(added, "lena.koch@northwind.example");
+  expect(lena.getByText("Pending")).toBeTruthy();
+  expect(lena.getByText("Joins when they sign in")).toBeTruthy();
+  expect(
+    row(added, "ana.souza@northwind.example").getByText("Owner"),
+  ).toBeTruthy();
+
+  expect(handed.dataset.state).toBe("done");
+  expect(row(handed, RAJ.email).getByText("Owner")).toBeTruthy();
+  expect(handed.textContent).toContain(
+    "Ana Souza stays in it, and can leave it now.",
+  );
+  expect(
+    row(handed, "ana.souza@northwind.example").queryByText("Owner"),
+  ).toBeNull();
+  expect(within(refused).getByRole("alert").textContent).toBe(
+    SHARED_REFUSAL.handOverOwnerOnly,
+  );
 });
 
 test("the organization's Shared conversations switch reads on, waits with On to Off, then is changed", async () => {

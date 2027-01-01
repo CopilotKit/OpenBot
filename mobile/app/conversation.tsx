@@ -59,6 +59,7 @@ import {
 } from "../src/api/generated/conversations/conversations";
 import type { Approval, Task } from "../src/api/generated/model";
 import { appPromptOf } from "../src/app-access";
+import { ApprovalLines } from "../src/approval-lines";
 import {
   approvalCard,
   approvalChoices,
@@ -67,7 +68,6 @@ import {
   decisionLabel,
   type PhoneDecision,
 } from "../src/approval-words";
-import { ApprovalLines } from "../src/approval-lines";
 import { authClient } from "../src/auth";
 import { type BrowserWait, waitStepsOf } from "../src/browser-wait";
 import { CarryOnGroup } from "../src/carry-on";
@@ -92,15 +92,17 @@ import {
   RefusalNotice,
   RunGuardNotice,
   Screen,
+  SkipApprovalsLine,
   StepsLine,
   Text,
-  SkipApprovalsLine,
 } from "../src/components";
 import {
   AppCardsContext,
   TeamBotConsentCard,
 } from "../src/components/app-access-card";
+import { formerIn, namedBots, namedPeople } from "../src/conversation-names";
 import { readConversation } from "../src/conversation-read";
+import { RequestDock, useDockReply } from "../src/dock";
 import {
   type Answer,
   answersIn,
@@ -146,14 +148,17 @@ import {
   stopOffer,
 } from "../src/live-run";
 import { type LiveStore, liveStore, useLive } from "../src/live-store";
+import { sendTagged } from "../src/main-chat/api";
+import { withoutHidden } from "../src/main-chat/hidden-messages";
+import { SentLine, SentLook } from "../src/main-chat/sent-bubble";
+import { BelowUnreadLine } from "../src/main-chat/unread-line";
+import { useMainChat } from "../src/main-chat/use-main-chat";
 import { joined, moved, type Seam } from "../src/message-pages";
 import { readNewestPage } from "../src/newest-messages";
 import { conversationOf, showConversation } from "../src/on-screen";
 import { useLostConversation } from "../src/open-in-organization";
 import { measure, useOrbFlight, type ViewHandle } from "../src/orb-flight";
 import { suggestedItemOf } from "../src/proactivity";
-import { savedCards } from "../src/shared-conversation/line-draws";
-import { StepCard } from "../src/step-card";
 import { KINDS, queries } from "../src/queries";
 import { queryClient, readAgain } from "../src/query-client";
 import { unlessRefused, withRefusedTurns } from "../src/refused-turns";
@@ -170,14 +175,19 @@ import {
 } from "../src/run-steps";
 import { connectAiRouteFor } from "../src/setup";
 import { useShareDetails } from "../src/share-details";
+import { savedCards } from "../src/shared-conversation/line-draws";
 import { opensAs, useSharedOffered } from "../src/shared-conversation/offered";
 import { SharedConversation } from "../src/shared-conversation/shared-conversation";
+import { senderSaid } from "../src/shared-copy/conversation-names";
 import { readLiveCheckIn } from "../src/shared-copy/tool-name";
 import { shownMessages } from "../src/shown-messages";
 import { useSkipApprovals } from "../src/skip-approvals";
+import { StepCard } from "../src/step-card";
 import { originLine, sentFrom } from "../src/turn-origin-line";
 import { useBrowserWaits } from "../src/use-browser-wait";
 import { useLoad } from "../src/use-load";
+import { usePickableBots } from "../src/use-pickable-bots";
+import { useRedesign } from "../src/use-redesign";
 import { watchConversationLive } from "../src/watch-conversation";
 import { dayAndTime } from "../src/when";
 import { READING, sideRoom } from "../src/wide";
@@ -685,18 +695,17 @@ function PlainConversation({
     },
     isGroup,
   ).data;
-  const people = useMemo(
-    () =>
-      new Map(
-        (members ?? [])
-          .filter((member) => member.kind === "person")
-          .map((member) => [
-            member.id,
-            member.name?.trim() || member.email?.trim() || DELETED_USER,
-          ]),
-      ),
-    [members],
+  /*
+   * Who the lines name that is no longer in it, as every page read names them (`formerMembers`), so what somebody who
+   * left said keeps their name, and a Bot taken out its own name and orb, as the web app's group (../src/conversation-
+   * names.ts).
+   */
+  const olderRead = older.data?.pages;
+  const former = useMemo(
+    () => (isGroup ? formerIn(history.data, ...(olderRead ?? [])) : undefined),
+    [isGroup, history.data, olderRead],
   );
+  const people = useMemo(() => namedPeople(members, former), [members, former]);
   // The app cards that are the latest thing here carry the task on together once their apps are ready (../src/carry-on.ts).
   const [carryOn] = useState(() => new CarryOnGroup());
   const sendAsPerson = useRef<(text: string) => void>(() => {});
@@ -805,6 +814,8 @@ function PlainConversation({
     };
     const watch = watchConversationLive(channelId, {
       onEvent(event, replayed) {
+        // A main chat's work tag comes as an event of its own (../src/main-chat/work-history.ts).
+        hearMainChat.current(event);
         const ends =
           event.type === "RUN_FINISHED" || event.type === "RUN_ERROR";
         if (replayed) {
@@ -927,14 +938,32 @@ function PlainConversation({
   }, [inFront, channelId, newestId]);
   const botIds = conversation?.botIds;
   const botList = bots.data;
+  /*
+   * Every Bot the lines name: in a group, drawn from the person's own record of it, else from what the members list
+   * and the pages say of it (a Bot somebody else brought in, or one taken out), never from its seed alone. A chat with
+   * its one Bot draws it from the person's own record, as before.
+   */
+  const everyBot = useMemo(
+    () =>
+      namedBots(
+        botIds ?? [],
+        isGroup ? members : undefined,
+        former,
+        botList,
+        "Bot",
+      ),
+    [botIds, isGroup, members, former, botList],
+  );
   const botsHere = useMemo(
     () =>
       (botIds ?? []).map((id) => {
         const bot = botList?.find((item) => item.id === id);
+        const named = everyBot.get(id);
         return {
           id,
-          name: bot?.name ?? "Bot",
-          seed: bot?.avatarSeed || id,
+          name: bot?.name ?? named?.name ?? "Bot",
+          seed: named?.seed ?? null,
+          finish: named?.finish,
           // What the Bot does, as the web app's introduction says it.
           about:
             [bot?.title, bot?.roleDescription]
@@ -942,16 +971,32 @@ function PlainConversation({
               .join(" · ") || undefined,
         };
       }),
-    [botIds, botList],
+    [botIds, botList, everyBot],
   );
   const current = botsHere.find((bot) => bot.id === agentId);
   // Who said a line: in a group, the Bot the message names; elsewhere, the one Bot. One object for each, kept.
   const speakers = useMemo(
     () =>
-      new Map<string, Speaker>(
-        botsHere.map((bot) => [bot.id, { seed: bot.seed, name: bot.name }]),
-      ),
-    [botsHere],
+      new Map<string, Speaker>([
+        // A Bot taken out keeps its own orb and name on what it said.
+        ...[...everyBot.values()]
+          .filter((bot) => !bot.here)
+          .map(
+            (bot) =>
+              [
+                bot.id,
+                { seed: bot.seed, finish: bot.finish, name: bot.name },
+              ] as const,
+          ),
+        ...botsHere.map(
+          (bot) =>
+            [
+              bot.id,
+              { seed: bot.seed, finish: bot.finish, name: bot.name },
+            ] as const,
+        ),
+      ]),
+    [everyBot, botsHere],
   );
   const currentSpeaker = speakers.get(agentId) ?? NO_SPEAKER;
   const working = Boolean(conversation?.work?.length);
@@ -1033,8 +1078,9 @@ function PlainConversation({
     [agentId],
   );
   const botName = useCallback(
-    (id: string) => botList?.find((bot) => bot.id === id)?.name,
-    [botList],
+    (id: string) =>
+      botList?.find((bot) => bot.id === id)?.name ?? everyBot.get(id)?.name,
+    [botList, everyBot],
   );
   // The turns the server refused, put back with why (../src/refused-turns.ts), read again as the messages are.
   const refusedTurns = useLoad(
@@ -1057,7 +1103,84 @@ function PlainConversation({
     () => withRefusedTurns(shownMessages(read), refusedTurns.data ?? []),
     [read, refusedTurns.data],
   );
-  const shown = refusedIn.messages;
+  /*
+   * A Bot's main chat and its subthreads, in the new design (../src/main-chat/): what they leave out, the unread line,
+   * tagging, who drives. With the new design off, nothing: `mainChat.on` is false and every part below is today's.
+   */
+  const redesign = useRedesign(Boolean(session));
+  // The Bots @ offers: every picker's (../src/use-pickable-bots.ts), in the person's own order, none hidden.
+  const pickable = usePickableBots(bots.data, redesign, Boolean(session));
+  // A task's own conversation, by the Tasks list the phone holds (never read just for this).
+  const aTasksOwn = Boolean(
+    queryClient
+      .getQueryData<Task[]>(queries.tasks().queryKey)
+      ?.some((task) => task.conversationId === channelId),
+  );
+  /*
+   * Add people starts a new shared conversation with this Bot and the people picked, as ChatGPT and Teams start a
+   * group chat from a one-to-one chat; this one stays private. Only for a person the server offers shared
+   * conversations to, and not on a task's own conversation, as the web app's.
+   */
+  const addPeople = Boolean(offered && conversation && !isGroup && !aTasksOwn);
+  const mainChat = useMainChat({
+    look: redesign.on,
+    addPeople,
+    mainChats: redesign.mainConversations,
+    channelId: channelId ?? "",
+    conversation,
+    bots: bots.data,
+    pickable,
+    messages: refusedIn.messages,
+    waiting: waitingHere.length > 0 ? { kind: "approval" } : { kind: "none" },
+    onReview: () =>
+      router.push({ pathname: "/approvals", params: { channelId } }),
+    unsent: text.trim().length > 0,
+  });
+  /*
+   * The requests dock, directly above the message box, in a Bot's main chat and its subthreads (../src/dock/). It draws
+   * nothing unless this server serves requests. While it has a reply to one request open, the message box writes that
+   * answer: the reply's own words and Send, without files, tags, the model or approvals.
+   */
+  const dock: ReactNode =
+    mainChat.on && mainChat.leadId ? (
+      <RequestDock
+        botId={mainChat.leadId}
+        conversationId={channelId}
+        isMain={mainChat.isMain}
+      />
+    ) : null;
+  const dockReply = useDockReply(mainChat.on ? channelId : undefined);
+  const replying = dockReply.reply;
+  const [replySending, setReplySending] = useState(false);
+  const hearMainChat = useRef(mainChat.hear);
+  hearMainChat.current = mainChat.hear;
+  // The person's bubbles in the new design, in the chat Bot's finish; null keeps today's.
+  const lookOn = redesign.on;
+  const sentPaint = mainChat.paint;
+  const sentLook = useMemo(
+    () => (lookOn ? { paint: sentPaint } : null),
+    [lookOn, sentPaint],
+  );
+  // In a main chat, where the person is reading decides whether what arrives gets the unread line.
+  const inMainChat = mainChat.on;
+  const scrolled = mainChat.scrolled;
+  const scroll = useMemo(
+    () =>
+      inMainChat
+        ? {
+            ...hiding.scroll,
+            onScroll: (event: Parameters<typeof hiding.scroll.onScroll>[0]) => {
+              hiding.scroll.onScroll(event);
+              scrolled(event.nativeEvent.contentOffset.y);
+            },
+          }
+        : hiding.scroll,
+    [inMainChat, hiding.scroll, scrolled],
+  );
+  const shown = useMemo(
+    () => withoutHidden(refusedIn.messages, mainChat.hidden),
+    [refusedIn.messages, mainChat.hidden],
+  );
   const shownNewest = useMemo(
     () => (newest ? shownMessages(newest) : NO_MESSAGES),
     [newest],
@@ -1074,13 +1197,14 @@ function PlainConversation({
       delivered && {
         id: delivered.id,
         role: "person",
-        personId: null,
+        // The person's own, so a group draws it as theirs: a line with no sender is a deleted account's.
+        personId: person ?? null,
         botId: null,
         text: delivered.text,
         status: "completed",
         createdAt: null,
       },
-    [delivered],
+    [delivered, person],
   );
   const mineItems = useMemo(
     () =>
@@ -1163,6 +1287,8 @@ function PlainConversation({
     [channelId],
   );
   const decidingHere = waitingHere.length > 0;
+  const dividerAt = mainChat.divider?.at;
+  const dividerLabel = mainChat.divider?.label;
   // Each row of the list. It stays the same function while what the rows show of the conversation does.
   const renderItem = useCallback<ListRenderItem<Item>>(
     ({ item }) =>
@@ -1181,21 +1307,26 @@ function PlainConversation({
           onDecide={decide}
         />
       ) : (
-        <WithRefusal id={item.message.id}>
-          <MessageLine
-            message={item.message}
-            bot={
-              (isGroup &&
-                item.message.botId &&
-                speakers.get(item.message.botId)) ||
-              currentSpeaker
-            }
-            // A live reply doesn't say which Bot in a group is writing it: it is named once it is read back.
-            named={isGroup && !item.live}
-            decidingHere={decidingHere}
-            onReview={onReview}
-          />
-        </WithRefusal>
+        // In a Bot's main chat, the line over the first thing the person hasn't read.
+        <BelowUnreadLine
+          label={dividerAt === item.message.id ? dividerLabel : undefined}
+        >
+          <WithRefusal id={item.message.id}>
+            <MessageLine
+              message={item.message}
+              bot={
+                (isGroup &&
+                  item.message.botId &&
+                  speakers.get(item.message.botId)) ||
+                currentSpeaker
+              }
+              // A live reply doesn't say which Bot in a group is writing it: it is named once it is read back.
+              named={isGroup && !item.live}
+              decidingHere={decidingHere}
+              onReview={onReview}
+            />
+          </WithRefusal>
+        </BelowUnreadLine>
       ),
     [
       botsHere,
@@ -1206,6 +1337,8 @@ function PlainConversation({
       currentSpeaker,
       decidingHere,
       onReview,
+      dividerAt,
+      dividerLabel,
     ],
   );
   const header = useMemo(
@@ -1214,11 +1347,12 @@ function PlainConversation({
         // What was just sent, and the Bot at work on it, from the first moment: the page moves once for the two, and
         // not once for the message and again for the Bot.
         <View className="gap-5">
-          <Message from="person" text={sending} pending />
+          <SentLine text={sending} pending />
           {/* Not over the Bot's introduction while its orb is still flying up from it. */}
           {current && !flying ? (
             <MessageWorking
               seed={current.seed}
+              finish={current.finish}
               name={current.name}
               label="Thinking…"
             />
@@ -1229,6 +1363,7 @@ function PlainConversation({
         // person has just sent it something.
         <MessageWorking
           seed={current.seed}
+          finish={current.finish}
           name={current.name}
           label="Thinking…"
         />
@@ -1288,12 +1423,6 @@ function PlainConversation({
       orbRef={headerOrb}
     />
   ) : null;
-  // A task's own conversation, by the Tasks list the phone holds (never read just for this).
-  const aTasksOwn = Boolean(
-    queryClient
-      .getQueryData<Task[]>(queries.tasks().queryKey)
-      ?.some((task) => task.conversationId === channelId),
-  );
   // The Bot at work here, owed a reply, or Continue on its way: OpenBot's note on a stopped run offers nothing then.
   const continueBusy = continuing || working || owed;
   const canSend = Boolean(conversation?.active && (agentId || isGroup));
@@ -1324,6 +1453,26 @@ function PlainConversation({
   sendAsPerson.current = (said) => void send(said);
   sendStopped.current = send;
 
+  /**
+   * Sends the answer to the request the dock has open, through the dock: it closes the reply once the server took it,
+   * and says in the dock why when it didn't.
+   */
+  async function sendReply() {
+    if (!replying?.sendable || !dockReply.draft.trim() || replySending) return;
+    setReplySending(true);
+    try {
+      await replying.send(dockReply.draft);
+    } catch (failure) {
+      setError(
+        failure instanceof Error && failure.message
+          ? failure.message
+          : "Couldn't send your answer. Try again.",
+      );
+    } finally {
+      setReplySending(false);
+    }
+  }
+
   /** Sends what is in the box, or `given` as the person (an app card carrying the task on), leaving the box alone. */
   async function send(given?: string) {
     const pendingText = given ?? text;
@@ -1351,12 +1500,16 @@ function PlainConversation({
       ]);
       if (from && to) {
         setFlying(true);
-        void fly({ seed: current.seed, name: current.name, from, to }).then(
-          () => {
-            setRevealed(true);
-            setFlying(false);
-          },
-        );
+        void fly({
+          seed: current.seed,
+          finish: current.finish,
+          name: current.name,
+          from,
+          to,
+        }).then(() => {
+          setRevealed(true);
+          setFlying(false);
+        });
       } else setRevealed(true);
     }
     setSending(pendingText);
@@ -1367,6 +1520,26 @@ function PlainConversation({
     chatModel?.clearError();
     if (given === undefined) setText("");
     try {
+      // Bots tagged in a main chat start a subthread, and the message goes there; in a subthread, they join it.
+      const scope = given === undefined ? mainChat.scope : null;
+      if (scope && scope.action !== "message") {
+        const target = await sendTagged({
+          scope,
+          conversationId: channelId,
+          members: conversation?.botIds ?? NO_BOTS,
+          text: pendingText,
+          // The files held here go with it, to the subthread it starts.
+          files: chatFiles.held(),
+        });
+        chatFiles.sent();
+        mainChat.onSent();
+        if (target !== channelId)
+          router.push({
+            pathname: "/conversation",
+            params: { channelId: target },
+          });
+        return;
+      }
       const id = Crypto.randomUUID();
       await sendConversationMessage(ORGANIZATION_ID, channelId, {
         id,
@@ -1376,6 +1549,7 @@ function PlainConversation({
       });
       setDelivered({ id, text: pendingText });
       setAwaiting(id);
+      mainChat.onSent();
       // Delivered: it is drawn as sent from here on, and no longer as on its way too.
       setSending(null);
       // A failure already seen goes once something new is sent, so it isn't drawn after it.
@@ -1427,38 +1601,40 @@ function PlainConversation({
           onLayout={(event) => setWidth(event.nativeEvent.layout.width)}
         >
           <View className="flex-1">
-            <Transcript
-              store={store}
-              list={list}
-              newest={shownNewest}
-              readRows={readRowsNow}
-              mineItems={mineItems}
-              approvalItems={approvalItems}
-              readAnswers={readAnswers}
-              readReport={readReport}
-              botName={botName}
-              botIds={botIds ?? NO_BOTS}
-              signedIn={Boolean(session)}
-              renderItem={renderItem}
-              header={header}
-              footer={footer}
-              onLoadOlder={loadOlder}
-              sending={Boolean(sending)}
-              calls={calls}
-              carryOn={carryOn}
-              botId={agentId}
-              me={person}
-              people={people}
-              refusals={refusedIn.refusals}
-              speaker={
-                speakers.get(agentId) ??
-                speakers.get(botsHere[0]?.id ?? "") ??
-                NO_SPEAKER
-              }
-              scroll={hiding.scroll}
-              side={side}
-              stopped={stopped}
-            />
+            <SentLook.Provider value={sentLook}>
+              <Transcript
+                store={store}
+                list={list}
+                newest={shownNewest}
+                readRows={readRowsNow}
+                mineItems={mineItems}
+                approvalItems={approvalItems}
+                readAnswers={readAnswers}
+                readReport={readReport}
+                botName={botName}
+                botIds={botIds ?? NO_BOTS}
+                signedIn={Boolean(session)}
+                renderItem={renderItem}
+                header={header}
+                footer={footer}
+                onLoadOlder={loadOlder}
+                sending={Boolean(sending)}
+                calls={calls}
+                carryOn={carryOn}
+                botId={agentId}
+                me={person}
+                people={people}
+                refusals={refusedIn.refusals}
+                speaker={
+                  speakers.get(agentId) ??
+                  speakers.get(botsHere[0]?.id ?? "") ??
+                  NO_SPEAKER
+                }
+                scroll={scroll}
+                side={side}
+                stopped={stopped}
+              />
+            </SentLook.Provider>
             {/* An empty conversation opens on the Bot: its orb, its name and what it does, in the middle of the page. */}
             {empty && current ? (
               <Animated.View
@@ -1473,7 +1649,12 @@ function PlainConversation({
                     collapsable={false}
                     style={{ opacity: flying ? 0 : 1 }}
                   >
-                    <BotOrb seed={current.seed} name={current.name} size={88} />
+                    <BotOrb
+                      seed={current.seed}
+                      finish={current.finish}
+                      name={current.name}
+                      size={88}
+                    />
                   </View>
                   {/* A group shows up to four of its Bots, the one the flight carries up first. */}
                   {isGroup
@@ -1482,7 +1663,12 @@ function PlainConversation({
                         .slice(0, 3)
                         .map((bot) => (
                           <View key={bot.id} className="-ml-6">
-                            <BotOrb seed={bot.seed} name={bot.name} size={88} />
+                            <BotOrb
+                              seed={bot.seed}
+                              finish={bot.finish}
+                              name={bot.name}
+                              size={88}
+                            />
                           </View>
                         ))
                     : null}
@@ -1537,61 +1723,101 @@ function PlainConversation({
                   }
                 />
               ) : null}
+              <Notice message={mainChat.notice} />
               {skip ? <SkipApprovalsLine skip={skip} /> : null}
-              <Composer
-                value={text}
-                onChangeText={setText}
-                onSend={() => void send()}
-                placeholder={
-                  isGroup
-                    ? "Message the group"
-                    : `Message ${current?.name ?? "this Bot"}`
-                }
-                disabled={!conversation?.active || (!agentId && !isGroup)}
-                sending={Boolean(sending)}
-                autoFocus={Boolean(draft)}
-                onAttach={
-                  attaching ? (from) => void chatFiles.attach(from) : undefined
-                }
-                files={chatFiles.files}
-                onRemoveFile={chatFiles.remove}
-                models={chatModel}
-                skip={skip}
-                stop={
-                  offer
-                    ? {
-                        onStop: () => void stop(),
-                        stopping: offer.stopping,
-                        label: "Stop the Bot",
-                      }
-                    : undefined
-                }
-              />
+              {dock}
+              {replying ? (
+                // The answer to the request the dock has open: its words, its Send, nothing else of the box's.
+                <Composer
+                  look={{
+                    ...mainChat.composerLook,
+                    reply: {
+                      label: replying.label,
+                      sendable: replying.sendable,
+                      opened: replying.opened,
+                    },
+                  }}
+                  menu={mainChat.menu}
+                  value={dockReply.draft}
+                  onChangeText={dockReply.setDraft}
+                  onSend={() => void sendReply()}
+                  placeholder={replying.placeholder}
+                  disabled={!conversation?.active}
+                  sending={replySending}
+                />
+              ) : (
+                <Composer
+                  look={mainChat.composerLook}
+                  scope={mainChat.scopeLine}
+                  inPlace={mainChat.inPlace}
+                  tags={mainChat.tags}
+                  menu={mainChat.menu}
+                  value={text}
+                  onChangeText={setText}
+                  onSend={() => void send()}
+                  placeholder={
+                    isGroup
+                      ? "Message the group"
+                      : `Message ${current?.name ?? "this Bot"}`
+                  }
+                  disabled={!conversation?.active || (!agentId && !isGroup)}
+                  sending={Boolean(sending)}
+                  autoFocus={Boolean(draft)}
+                  onAttach={
+                    attaching
+                      ? (from) => void chatFiles.attach(from)
+                      : undefined
+                  }
+                  files={chatFiles.files}
+                  onRemoveFile={chatFiles.remove}
+                  models={chatModel}
+                  skip={skip}
+                  stop={
+                    offer
+                      ? {
+                          onStop: () => void stop(),
+                          stopping: offer.stopping,
+                          label: "Stop the Bot",
+                        }
+                      : undefined
+                  }
+                />
+              )}
             </View>
           </KeyboardBar>
         </Animated.View>
-        <HidingHeader shown={hiding.shown} back={!inPane}>
-          {heading}
-          {/*
-           * Add people starts a new shared conversation with this Bot and the people picked, as ChatGPT and Teams
-           * start a group chat from a one-to-one chat; this one stays private. Only for a person the server offers
-           * shared conversations to, and not on a task's own conversation, as the web app's.
-           */}
-          {offered && conversation && !isGroup && !aTasksOwn ? (
-            <View className="absolute right-4">
-              <IconButton
-                icon={IconUserPlus}
-                label="Add people"
-                onPress={() =>
-                  router.push({
-                    pathname: "/new-conversation",
-                    params: { from: channelId },
-                  })
-                }
-              />
-            </View>
-          ) : null}
-        </HidingHeader>
+        {mainChat.actions ? (
+          // The new design's chat bar: the way back, the title after it, and its more menu (Add people among it).
+          <HidingHeader
+            shown={hiding.shown}
+            back={!inPane}
+            leading={inPane ? null : mainChat.back}
+            trailing={mainChat.actions}
+          >
+            {mainChat.title}
+          </HidingHeader>
+        ) : (
+          <HidingHeader shown={hiding.shown} back={!inPane && !mainChat.back}>
+            {mainChat.title ?? heading}
+            {mainChat.back ? (
+              <View className="absolute left-4">{mainChat.back}</View>
+            ) : null}
+            {addPeople ? (
+              <View className="absolute right-4">
+                <IconButton
+                  icon={IconUserPlus}
+                  label="Add people"
+                  onPress={() =>
+                    router.push({
+                      pathname: "/new-conversation",
+                      params: { from: channelId },
+                    })
+                  }
+                />
+              </View>
+            ) : null}
+          </HidingHeader>
+        )}
       </SideSafe>
     </Screen>
   );
@@ -1765,6 +1991,7 @@ const Transcript = memo(function Transcript({
         return (
           <MessageWorking
             seed={speaker.seed}
+            finish={speaker.finish}
             name={speaker.name}
             label={`${item.going}…`}
           />
@@ -1939,8 +2166,13 @@ function StoppedNote({ message }: { message: ConversationMessage }) {
 }
 
 /** The Bot a line of the conversation is from, for its orb while it works. */
-type Speaker = { seed: string; name: string };
-const NO_SPEAKER: Speaker = { seed: "", name: "Bot" };
+type Speaker = {
+  seed: string | null;
+  finish: string | null | undefined;
+  name: string;
+};
+// No Bot record to read a finish from: drawn from the empty seed, as before.
+const NO_SPEAKER: Speaker = { seed: "", finish: null, name: "Bot" };
 
 /**
  * One line of the conversation, by who said it. A role this app doesn't know reads as an event. A
@@ -1990,14 +2222,14 @@ const MessageLine = memo(function MessageLine({
     return (
       <MessageEvent
         icon={IconRadar}
-        text="Looking across your connectors and Bots for what needs you."
+        text="Looking across your connectors and Bots for what needs your input."
       />
     );
   if (message.role === "person")
     return named ? (
       <PersonHere message={message} />
     ) : (
-      <Message from="person" text={message.text} />
+      <SentLine text={message.text} />
     );
   // OpenBot's own note on a run it stopped: the app's notice, never more of what the Bot said, in a group too.
   if (message.role === "bot" && isRunGuardNotice(message.id))
@@ -2013,6 +2245,7 @@ const MessageLine = memo(function MessageLine({
       return (
         <MessageWorking
           seed={bot.seed}
+          finish={bot.finish}
           name={bot.name}
           label={message.status === "queued" ? "Starting…" : "Thinking…"}
         />
@@ -2038,7 +2271,12 @@ const MessageLine = memo(function MessageLine({
       named ? (
         <View className="gap-1">
           <View className="flex-row items-center gap-2">
-            <BotOrb seed={bot.seed} name={bot.name} size={20} />
+            <BotOrb
+              seed={bot.seed}
+              finish={bot.finish}
+              name={bot.name}
+              size={20}
+            />
             <Text variant="caption" tone="muted" className="font-medium">
               {bot.name}
             </Text>
@@ -2092,7 +2330,12 @@ const MessageLine = memo(function MessageLine({
       return (
         <View className="gap-2">
           <View className="flex-row items-center gap-2">
-            <BotOrb seed={bot.seed} name={bot.name} size={20} />
+            <BotOrb
+              seed={bot.seed}
+              finish={bot.finish}
+              name={bot.name}
+              size={20}
+            />
             <Text variant="caption" tone="muted" className="font-medium">
               {bot.name}
             </Text>
@@ -2156,25 +2399,23 @@ function WithRefusal({ id, children }: { id: string; children: ReactNode }) {
   );
 }
 
-/** Whose a deleted account's message was: it stays, with no sender (`DELETED_USER`, app/src/lib/people/deleted-user.ts). */
-const DELETED_USER = "Deleted user";
-/** A deleted account's id: a pseudonym the server leaves in its place (`isDeletedUser`). */
-const PSEUDONYM_PREFIX = "deleted-user:";
-
 /**
  * A person's message in a group: their own on the right, anybody else's on the left under their name, as the web app's
- * group conversation names them. Somebody taken out of the group is no longer the reader's to see.
+ * group conversation names them: in it or not (those who left are named by the pages), "Deleted user" for a line whose
+ * sender deleted their account (it has no sender), in the words both apps read (shared/conversation-names.ts).
  */
 function PersonHere({ message }: { message: ConversationMessage }) {
   const cards = useContext(AppCardsContext);
   const id = message.personId;
-  if (!id || id === cards?.me)
+  if (id && id === cards?.me)
     return <Message from="person" text={message.text} />;
-  const sender = id.startsWith(PSEUDONYM_PREFIX)
-    ? DELETED_USER
-    : cards?.people?.get(id) || "Someone who left";
+  const sender = senderSaid(id, {
+    me: cards?.me,
+    people: cards?.people ?? NO_PEOPLE,
+  });
   return <Message from="person" text={message.text} sender={sender} />;
 }
+const NO_PEOPLE: ReadonlyMap<string, string> = new Map();
 
 /**
  * A Team Bot's ask in a group: only the person whose account it asked for answers it; everyone else sees the ask, as on
@@ -2328,7 +2569,12 @@ function ConversationHeading({
 }: {
   /** Opens who the conversation is with: the Bot's page, or a group's details. */
   onPress: () => void;
-  bots: { id: string; name: string; seed: string }[];
+  bots: {
+    id: string;
+    name: string;
+    seed: string | null;
+    finish: string | null | undefined;
+  }[];
   current: string;
   working: boolean;
   conversationName?: string;
@@ -2369,6 +2615,7 @@ function ConversationHeading({
           >
             <BotOrb
               seed={bot.seed}
+              finish={bot.finish}
               name={bot.name}
               size={22}
               state={working && index === 0 ? "working" : "idle"}

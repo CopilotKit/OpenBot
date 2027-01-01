@@ -1,4 +1,35 @@
+import { useQuery } from "@tanstack/react-query";
 import type { AgentProfile } from "@/lib/agents/queries";
+import { currentUserQueryOptions } from "@/lib/auth/queries";
+import { isOrganizationAdmin } from "@/lib/auth/roles";
+import { useBotAdmin } from "@/lib/bot-admin/use-bot-admin";
+
+/**
+ * Whether the caller may read this Bot's audit log (Bot Admin's Audit log, Bot settings' Changes):
+ * the server's verdict, `viewerAccess.canSeeAudit`, true only for the organization's admins where
+ * Bot Admin is offered. An older server sends no `viewerAccess`; there the organization's admins,
+ * and only where Bot Admin is offered, as the audit route refuses anybody else; the same while the
+ * Bot itself isn't read yet. THE ONE PLACE the app decides who sees the audit log.
+ */
+export function seesAudit(
+  agent: Pick<AgentProfile, "viewerAccess"> | undefined,
+  botAdminOffered: boolean,
+  role: string | null | undefined,
+): boolean {
+  return (
+    agent?.viewerAccess?.canSeeAudit ??
+    (botAdminOffered && isOrganizationAdmin(role))
+  );
+}
+
+/** `seesAudit` for the person signed in, with what it needs read as the app reads it. */
+export function useSeesAudit(
+  agent: Pick<AgentProfile, "viewerAccess"> | undefined,
+): boolean {
+  const offered = useBotAdmin();
+  const role = useQuery(currentUserQueryOptions()).data?.role;
+  return seesAudit(agent, offered, role);
+}
 
 /**
  * Whether the caller sets this Bot up in Bot Admin: the server's verdict, never a guess from the

@@ -1,13 +1,16 @@
 import { type RegisterableHotkey, useHotkeys } from "@tanstack/react-hotkeys";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
-import { type ReactNode, useId, useRef, useState } from "react";
+import { type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { CHAT_CARD, ChatFold } from "@/components/gallery/fold";
 import { Badge, type Tone } from "@/components/gallery/frame";
 import { IconCheck } from "@/components/icons";
 import { Button } from "@/components/ui/button";
 import { isComposing } from "@/lib/composing";
+import { useToolPlace } from "@/lib/copilot/tool-place";
+import { useListWords } from "@/lib/inbox/design-words";
 import { type Failure, failureSaid } from "@/lib/load-failure";
 import { EASE_OUT } from "@/lib/motion";
+import { offerCard } from "@/lib/requests/live-cards";
 import { cn } from "@/lib/utils";
 import { useNewestDecision } from "./newest-decision";
 
@@ -106,6 +109,31 @@ export function DecisionCard({
   const waiting = !answer;
   const held = submitting || disabled;
   const keyed = useNewestDecision(id, waiting && !held);
+  // The chip's word: the new design's one signal for what waits on the person, or today's.
+  const listWords = useListWords();
+
+  /*
+   * A card a Bot drew for a tool call, waiting and answerable: offered to the decision dock by its
+   * call, so the dock shows its answers and sends the one pressed the card's own way
+   * (`lib/requests/live-cards.ts`). Withdrawn the moment it is answered, held or gone.
+   */
+  const toolCallId = useToolPlace()?.toolCallId;
+  const submitRef = useRef(onSubmit);
+  submitRef.current = onSubmit;
+  const offered = options.map(({ value, label }) => ({ value, label }));
+  const offeredKey = JSON.stringify([offered, Boolean(other)]);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: offered again only when what it offers changes (offeredKey).
+  useEffect(() => {
+    if (!toolCallId || !waiting || held) return;
+    return offerCard(toolCallId, {
+      options: offered,
+      takesWords: Boolean(other),
+      submit: (given) =>
+        "words" in given
+          ? submitRef.current(OTHER, given.words)
+          : submitRef.current(given.value, ""),
+    });
+  }, [toolCallId, waiting, held, offeredKey]);
 
   const values = [...options.map((option) => option.value)];
   if (other) values.push(OTHER);
@@ -162,6 +190,7 @@ export function DecisionCard({
         className,
       )}
       data-slot="decision-card"
+      data-tool-call-id={toolCallId}
     >
       <figcaption className="flex items-start gap-2 px-3 pt-3 pb-2">
         <div className="min-w-0 flex-1">
@@ -185,7 +214,7 @@ export function DecisionCard({
             {answer ? (
               <Badge tone={answer.tone}>{answer.label}</Badge>
             ) : (
-              <Badge tone="caution">Waiting on you</Badge>
+              <Badge tone="caution">{listWords.waiting}</Badge>
             )}
           </motion.span>
         </AnimatePresence>

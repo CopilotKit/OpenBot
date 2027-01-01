@@ -16,6 +16,7 @@ import { Separator } from "@/components/ui/separator";
 import { statusWash } from "@/components/ui/status-tint";
 import { botsByIdQueryOptions } from "@/lib/agents/queries";
 import { chiefOfStaffQueryOptions } from "@/lib/chief-of-staff/queries";
+import { useListWords } from "@/lib/inbox/design-words";
 import { isHeld, loadFailure, unavailableSaid } from "@/lib/load-failure";
 import {
   type ProactiveSetting,
@@ -60,6 +61,7 @@ const BOTS_SHOWN = 3;
 export function NeedsYouBoard({ agentId }: { agentId?: string }) {
   const settings = useQuery(proactiveSettingsQueryOptions());
   const list = useNeedsYou(agentId);
+  const words = useListWords();
   // Which Bot is the person's Chief of Staff, for its header: asked only once there are finds to head.
   const chiefOfStaffId = useQuery({
     ...chiefOfStaffQueryOptions(),
@@ -206,7 +208,7 @@ export function NeedsYouBoard({ agentId }: { agentId?: string }) {
             .join(" · ")}
         </span>
       }
-      title="Needs you"
+      title={words.review}
     >
       <div className="flex flex-col gap-5">
         {notices.length ? (
@@ -351,7 +353,9 @@ function Half({ title, children }: { title: string; children: ReactNode[] }) {
   );
 }
 
-type GroupBot = { name: string; avatarSeed: string } | undefined;
+type GroupBot =
+  | { name: string; avatarSeed: string; finish?: string | null }
+  | undefined;
 
 /**
  * One Bot's rows in a bordered card, opened by its orb, its name and a note on what they are: the
@@ -391,7 +395,12 @@ function BotGroup({
       data-needs-you-bot={botId}
     >
       <div className="flex items-center gap-2.5 border-border border-b bg-muted px-3.5 py-2.5">
-        <BotOrb name={name} seed={bot?.avatarSeed || botId} size={22} />
+        <BotOrb
+          finish={bot?.finish}
+          name={name}
+          seed={bot?.avatarSeed || null}
+          size={22}
+        />
         <span className="min-w-0 font-semibold text-sm [overflow-wrap:anywhere]">
           {name}
         </span>

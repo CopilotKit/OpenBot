@@ -29,6 +29,7 @@ import { CommandMenu } from "@/components/navigation/command-menu";
 import { authKeys } from "@/lib/auth/queries";
 import type { ChannelSummary } from "@/lib/channels/queries";
 import { deploymentKeys } from "@/lib/deployment/queries";
+import { setCurrentOrganization } from "@/lib/organizations/current";
 import { answerBotsList } from "./bots-api";
 import {
   CONVERSATIONS_PATH,
@@ -146,18 +147,26 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   global.fetch = originalFetch;
+  setCurrentOrganization(undefined);
 });
 
 async function draw({
   role = "user",
   edition = "team",
+  redesign = false,
 }: {
   role?: "user" | "admin";
   edition?: "team" | "personal";
+  /** Whether the server offers this person the new design. */
+  redesign?: boolean;
 } = {}) {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
+  if (redesign) {
+    setCurrentOrganization("default");
+    client.setQueryData(deploymentKeys.redesign("default"), true);
+  }
   client.setQueryData(authKeys.currentUser(), {
     id: "me",
     role,
@@ -266,6 +275,19 @@ test("Cmd/Ctrl+K opens it, and empty it lists pages, the first Bots by name and 
   expect(options("Bots")).toEqual(["Budget Buddy", "Helper"]);
   expect(options("Conversations")[0]).toContain("Recent talk 1");
   expect(document.activeElement).toBe(box());
+});
+
+/*
+ * The new design calls a new conversation with a Bot a subthread, so ⌘K's first page reads New
+ * Subthread there, as the Help page's shortcuts and OpenBot Desktop's File menu do; today's design
+ * keeps New conversation (above). One place names it (hotkeys.ts `inRedesign`).
+ */
+test("in the new design the first page is New Subthread", async () => {
+  await draw({ redesign: true });
+  await pressShortcut();
+  await within(document.body).findByRole("dialog", { name: "Command palette" });
+  await waitFor(() => expect(options("Pages")[0]).toBe("New Subthread"));
+  expect(options("Pages")).not.toContain("New conversation");
 });
 
 test.each(["app", "apps", "connector", "connectors", "connections"])(

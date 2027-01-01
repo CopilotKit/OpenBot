@@ -30,6 +30,8 @@ export default function CheckInItemScreen() {
   const value = item.data;
   const seedOf = (botId: string) =>
     bots.data?.find((bot) => bot.id === botId)?.avatarSeed || undefined;
+  const finishOf = (botId: string) =>
+    bots.data?.find((bot) => bot.id === botId)?.finish;
   const bot = value
     ? bots.data?.find((one) => one.id === value.botId)
     : undefined;
@@ -47,6 +49,7 @@ export default function CheckInItemScreen() {
           botName={bot?.name}
           highlighted
           seedOf={seedOf}
+          finishOf={finishOf}
         />
       ) : null}
       {value && bot ? (
@@ -55,7 +58,8 @@ export default function CheckInItemScreen() {
             <Row
               leading={
                 <BotOrb
-                  seed={bot.avatarSeed || bot.id}
+                  seed={bot.avatarSeed ?? null}
+                  finish={bot.finish}
                   name={bot.name}
                   size={32}
                 />

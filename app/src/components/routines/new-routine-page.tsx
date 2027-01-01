@@ -50,6 +50,8 @@ import {
   useGoalEventSources,
 } from "@/lib/deployment/queries";
 import { submitForm } from "@/lib/form-submit";
+import { useCoordinatorWords } from "@/lib/inbox/design-words";
+import { useReadOnly } from "@/lib/licence/read-only";
 import { failureSaid } from "@/lib/load-failure";
 import {
   proactiveAllowedQueryOptions,
@@ -79,7 +81,6 @@ import {
 } from "@/lib/routines/rules";
 import { cn } from "@/lib/utils";
 import { openingOf } from "@/lib/voice/cut";
-import { useReadOnly } from "@/lib/licence/read-only";
 import { queryClient } from "@/query-client";
 
 /** The conversations a routine for this Bot may post in: live ones the Bot is in. */
@@ -171,8 +172,9 @@ export function NewRoutinePage({
     routinesOf(presetAgentId ? agentId || presetAgentId : undefined);
   const agents = useQuery(agentListQueryOptions());
   const channels = useInfiniteQuery(channelListQueryOptions());
+  const words = useCoordinatorWords();
   const createFromPlan = useMutation(
-    createFromPlanMutationOptions(queryClient),
+    createFromPlanMutationOptions(queryClient, words),
   );
   // Only tell you is offered once the answer says an admin allows check-ins: not while it loads.
   const allowed = useQuery(proactiveAllowedQueryOptions()).data === true;
@@ -504,6 +506,7 @@ export function NewRoutinePage({
                                         className="contents"
                                       >
                                         <AbstractAvatar
+                                          finish={agent.finish}
                                           name={agent.name}
                                           seed={agent.avatarSeed}
                                           size={18}

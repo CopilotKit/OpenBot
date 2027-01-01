@@ -1,0 +1,287 @@
+import { type ReactNode, type RefObject, useEffect } from "react";
+import { BotOrb } from "@/components/agents/bot-orb";
+import { MessageToolIcon } from "@/components/icons";
+import { Button } from "@/components/ui/button";
+import { toast } from "@/components/ui/toast";
+import { finishAttributes } from "@/lib/finish";
+import {
+  quoteInMessageBox,
+  useMessageBoxTakesQuotes,
+} from "@/lib/hotkeys/type-to-focus";
+import { recordResultAction } from "@/lib/product-telemetry";
+import { cn } from "@/lib/utils";
+import { ChatReportAction } from "./chat-report-action";
+
+/*
+ * THE NEW DESIGN'S MESSAGE TOOLS (the design's `.replyTools` and `.ownTools`), drawn under a reply
+ * and beside the person's own message when `data-redesign` is on. Today's toolbar stays as it was
+ * with the switch off.
+ *
+ * Person-only: copying, quoting and opening the reply's menu are what a person does with what they
+ * read. A Bot has the conversation itself, so none of them is a Bot tool.
+ */
+
+/**
+ * One tool: a 26px icon button in the softest text colour with a 15px glyph, 44px where a finger
+ * presses it. Its name is its tooltip and what a screen reader says.
+ */
+export const MESSAGE_TOOL =
+  "size-[26px] min-w-[26px] rounded-md p-0 font-normal text-soft hover:bg-muted hover:text-foreground aria-expanded:text-foreground tap:size-11 tap:min-w-11 [&_svg]:size-[15px]!";
+
+/*
+ * WHEN THE TOOLS SHOW, as the design shows them. Hidden, and out of a finger's reach, until one of:
+ * - a mouse is over the message (`(hover: hover) and (pointer: fine)`: not a touch screen's
+ *   emulated hover);
+ * - the keyboard is on one of them (the reply's: `:focus-visible`, so a click doesn't pin them; the
+ *   person's own: focus anywhere in them);
+ * - its menu is open;
+ * - on a touch screen, the message was tapped (`useTapShowsTools`, the row's `data-tools-open`).
+ * The newest reply's are no different. The row keeps its room either way, so nothing moves.
+ */
+const SHOWN_WHEN =
+  "group-data-[tools-open]/message:pointer-events-auto group-data-[tools-open]/message:opacity-100 has-aria-expanded:pointer-events-auto has-aria-expanded:opacity-100 [@media(hover:hover)_and_(pointer:fine)]:group-hover/message:pointer-events-auto [@media(hover:hover)_and_(pointer:fine)]:group-hover/message:opacity-100";
+const HIDDEN =
+  "pointer-events-none opacity-0 transition-opacity duration-120 ease-out motion-reduce:transition-none";
+/** The row under a reply (the design's `.replyTools`). */
+export const REPLY_TOOLS_SHOWN = `${HIDDEN} ${SHOWN_WHEN} has-focus-visible:pointer-events-auto has-focus-visible:opacity-100`;
+/** The row under the person's own message (the design's `.ownTools`). */
+export const OWN_TOOLS_SHOWN = `${HIDDEN} ${SHOWN_WHEN} focus-within:pointer-events-auto focus-within:opacity-100`;
+
+/**
+ * The person's own message in a Bot's chat, as the design's sent bubble (`.outgoing`): the Bot's
+ * message colour from the conversation's finish (`data-finish`, from the Bot's saved finish), its
+ * edge where the finish has one, 24px corners, 11px by 18px inside, at most 82% of the column; on a
+ * phone 11px by 16px, 92%, in 16px type. Its wrapper's classes (`wrap`) and its words' (`content`).
+ */
+export const SENT_BUBBLE = {
+  wrap: "max-w-[82%] phone:max-w-[92%]",
+  content:
+    "rounded-bubble border-0 bg-bot-message px-[18px] py-[11px] text-foreground text-pretty inset-ring inset-ring-bot-edge wrap-anywhere phone:px-4 phone:text-16 phone:leading-[1.55]",
+};
+
+const OPEN = "data-tools-open";
+/** A message that has tools: the `group/message` the tools' visibility reads. */
+const TOOLS = "[data-reply-actions], [data-slot=own-message-copy]";
+const TOOLS_ROW = `.group\\/message:has(${TOOLS})`;
+
+/**
+ * On a touch screen, a tap on a message stands in for the mouse over it, as the design's does: it
+ * shows that message's tools and hides the ones shown before. A tap on a button or link in it, or
+ * one that ends a selection, does only what it does; a tap anywhere else hides them again.
+ *
+ * Kept on the row as `data-tools-open`, which the tools' classes read, so a memoised message is not
+ * drawn again for it. Only rows inside `root`: two transcripts on one screen each keep their own.
+ */
+export function useTapShowsTools(
+  root: RefObject<HTMLElement | null>,
+  enabled: boolean,
+) {
+  useEffect(() => {
+    if (!enabled) return;
+    const onClick = (event: MouseEvent) => {
+      const within = root.current;
+      const target = event.target instanceof Element ? event.target : null;
+      if (!within || !target) return;
+      // A press on the tools themselves keeps them up.
+      if (target.closest(TOOLS)) return;
+      const open = within.querySelector(`[${OPEN}]`);
+      open?.removeAttribute(OPEN);
+      const touch =
+        matchMedia("(hover: none), (pointer: coarse)").matches ||
+        ("pointerType" in event && event.pointerType === "touch");
+      if (!touch) return;
+      if (
+        target.closest(
+          "button, a, input, summary, select, textarea, [role=button], [contenteditable=true]",
+        ) ||
+        getSelection()?.isCollapsed === false
+      )
+        return;
+      const row = target.closest(TOOLS_ROW);
+      if (!row || row === open || !within.contains(row)) return;
+      row.setAttribute(OPEN, "");
+      row.querySelector(TOOLS)?.scrollIntoView({ block: "nearest" });
+    };
+    document.addEventListener("click", onClick);
+    return () => document.removeEventListener("click", onClick);
+  }, [root, enabled]);
+}
+
+function Tool({
+  label,
+  onPress,
+  children,
+}: {
+  label: string;
+  onPress: () => void;
+  children: ReactNode;
+}) {
+  return (
+    <Button
+      aria-label={label}
+      className={MESSAGE_TOOL}
+      onClick={onPress}
+      size="icon-sm"
+      title={label}
+      type="button"
+      variant="ghost"
+    >
+      {children}
+    </Button>
+  );
+}
+
+/** Puts `text` on the clipboard and says so, as the design's copy does ("Copied"). */
+async function copy(text: string): Promise<boolean> {
+  try {
+    await navigator.clipboard.writeText(text);
+  } catch (error) {
+    console.error("Failed to copy to clipboard:", error);
+    toast.add({
+      title: "Couldn't copy. Select the words to copy them.",
+      type: "error",
+    });
+    return false;
+  }
+  toast.add({ title: "Copied", type: "success" });
+  return true;
+}
+
+/**
+ * Under a finished reply: Copy reply, Quote reply, and More reply options, in the design's order.
+ *
+ * - Copy reply puts the reply's words on the clipboard and records the copy as `result_copied`, as
+ *   today's Copy does.
+ * - Quote reply puts the reply's first line in the message box as a quote (`quoteInMessageBox`,
+ *   `quoted`), only while there
+ *   is a box the person can write in: not in a subthread a Bot drives, nor one they can only read.
+ * - More reply options holds Report a problem with this response, as today's Response options did.
+ */
+export function ReplyTools({
+  copy: words,
+  messageId,
+  threadId,
+}: {
+  copy: string;
+  messageId: string;
+  threadId: string | undefined;
+}) {
+  const canQuote = useMessageBoxTakesQuotes();
+  return (
+    <>
+      <Tool
+        label="Copy reply"
+        onPress={async () => {
+          if ((await copy(words)) && threadId)
+            void recordResultAction("result_copied", { threadId, messageId });
+        }}
+      >
+        <MessageToolIcon.copy />
+      </Tool>
+      {canQuote ? (
+        <Tool label="Quote reply" onPress={() => quoteInMessageBox(words)}>
+          <MessageToolIcon.quote />
+        </Tool>
+      ) : null}
+      {threadId ? (
+        <ChatReportAction
+          icon={<MessageToolIcon.more />}
+          kind="response"
+          label="More reply options"
+          messageId={messageId}
+          threadId={threadId}
+          triggerClassName={MESSAGE_TOOL}
+        />
+      ) : null}
+    </>
+  );
+}
+
+/**
+ * Beside the person's own message: Copy your message, what they typed as they typed it. Copying their
+ * own words is not copying an answer, so nothing is recorded.
+ */
+export function OwnMessageTools({ text }: { text: string }) {
+  return (
+    <Tool label="Copy your message" onPress={() => void copy(text)}>
+      <MessageToolIcon.copy />
+    </Tool>
+  );
+}
+
+/**
+ * A message a Bot sent for the person, as the design draws the request that opens a subthread a Bot
+ * started: on the person's side, in the sent tint with the Bot's edge, and under it the Bot's small
+ * orb in its saved finish and "sent by {Bot}". Never on anything the person typed themselves.
+ *
+ * `by` is what names the Bot, a link back to where it was asked when there is one.
+ */
+export function SentByBot({
+  bot,
+  by,
+  children,
+}: {
+  bot: { name: string; seed: string | null; finish: string | null };
+  by?: ReactNode;
+  children: ReactNode;
+}) {
+  return (
+    // biome-ignore lint/a11y/useSemanticElements: a message, not a form's fieldset; the design names it as a labelled group.
+    <div
+      aria-label={`Sent by ${bot.name}`}
+      className="flex w-full flex-col items-end gap-1.5"
+      data-slot="sent-by-bot"
+      role="group"
+      {...(bot.seed ? finishAttributes(bot.seed, bot.finish) : {})}
+    >
+      <div
+        className="max-w-[80%] whitespace-pre-wrap rounded-bubble bg-bot-message px-[18px] py-[11px] text-bubble text-pretty inset-ring inset-ring-bot-edge wrap-anywhere phone:max-w-[92%] phone:rounded-bubble-phone phone:px-[15px] phone:py-[10px] phone:text-16 phone:leading-[1.49]"
+        data-slot="sent-text"
+      >
+        {children}
+      </div>
+      <div
+        className="flex max-w-full items-center gap-1.5 px-2.5 font-[490] text-muted-foreground text-xs/[17px] tracking-[-0.01em]"
+        data-slot="sent-by"
+      >
+        <span aria-hidden="true" className="flex shrink-0">
+          <BotOrb
+            finish={bot.finish}
+            name={bot.name}
+            seed={bot.seed}
+            size={16}
+          />
+        </span>
+        <span className="min-w-0 truncate">
+          {by ?? (
+            <>
+              sent by <bdi>{bot.name}</bdi>
+            </>
+          )}
+        </span>
+      </div>
+    </div>
+  );
+}
+
+/**
+ * The day over the messages written on it ("Today", "Yesterday", then the date), as the design's
+ * `.dayLabel` draws it: 12px at weight 480 in the softest text colour, centred, 32px above and 28px
+ * below (24px and 18px on a phone), 6px above when it opens the conversation.
+ */
+export function DayLabel({ label, first }: { label: string; first: boolean }) {
+  return (
+    // biome-ignore lint/a11y/useSemanticElements: an <hr> can't hold the day it names; the design's label is a labelled separator.
+    <div
+      aria-label={label}
+      className={cn(
+        "flex items-center justify-center gap-3.5 font-[480] text-12 text-soft leading-[18px] tracking-normal",
+        first ? "mt-1.5 mb-7" : "mt-8 mb-7 phone:mt-6 phone:mb-[18px]",
+      )}
+      data-slot="day-label"
+      role="separator"
+    >
+      <span>{label}</span>
+    </div>
+  );
+}

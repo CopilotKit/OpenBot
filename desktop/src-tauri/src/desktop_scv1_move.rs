@@ -2951,9 +2951,9 @@ fn move_into_native(
     // The person the export names, kept for the check before scv1 is removed (`remove_scv1`).
     let person = Arc::new(Mutex::new(None::<String>));
     let exported = person.clone();
-    // The containers its learned skills were read from, once they were (`skills_left_out`).
-    let learned_from = Arc::new(Mutex::new(None::<Vec<String>>));
-    let learning = Arc::clone(&learned_from);
+    // Its learned skills, once they were read (`skills_left_out`).
+    let learned = Arc::new(Mutex::new(None::<scv1_learning::SkillsRead>));
+    let learning = Arc::clone(&learned);
     // Read as it goes, so what lasts on scv1's computers, and every table's rows, is compared with
     // what went. What scv1's export doesn't write is read from its database and added
     // (`scv1_tables::WithRegularRows`), after its browser sign-ins (`scv1_profiles`).
@@ -2976,7 +2976,7 @@ fn move_into_native(
                 &opening,
             )?;
             if let Ok(mut read) = learning.lock() {
-                *read = Some(scv1_learning::containers(&records));
+                *read = Some(scv1_learning::skills_read(&records));
             }
             Ok(records)
         },
@@ -3005,7 +3005,8 @@ fn move_into_native(
         left_here: Vec::new(),
         rows_left,
         learning_spaces: None,
-        learned_from,
+        skills_missing: Vec::new(),
+        learned,
         person,
         computer: None,
         aside: Vec::new(),
@@ -3037,10 +3038,12 @@ fn move_into_native(
         let mut problem = match &failure {
             moving::Failure::Stopped { said } => Problem::plain(said.clone()),
             // The window's detail may name items the log line above never does.
-            moving::Failure::Mismatch { detail, .. } => match not_here_said(detail) {
-                Some(said) => Problem::with(said, failure.shown().to_owned()),
-                None => Problem::with(here_said(&failure), failure.shown().to_owned()),
-            },
+            moving::Failure::Mismatch { detail, .. } => {
+                let said = scv1_learning::not_here_said(&here.skills_missing)
+                    .or_else(|| not_here_said(detail))
+                    .unwrap_or_else(|| here_said(&failure).to_owned());
+                Problem::with(said, failure.shown().to_owned())
+            }
             // What its Platform holds keeps it: a plain sentence says all of it.
             moving::Failure::Failed {
                 stage: moving::Stage::Export,
@@ -3220,8 +3223,10 @@ struct Scv1Here {
     rows_left: Arc<Mutex<Vec<String>>>,
     /// Each person's Learning container and whose it is, read as the export starts. None: not read.
     learning_spaces: Option<Vec<(String, String)>>,
-    /// The containers the move read learned skills from (`regular_rows`). None until then.
-    learned_from: Arc<Mutex<Option<Vec<String>>>>,
+    /// The learned skills the move read (`regular_rows`). None until then.
+    learned: Arc<Mutex<Option<scv1_learning::SkillsRead>>>,
+    /// The learned skills that left and that the check doesn't show here (`check_short`).
+    skills_missing: Vec<move_waiting::SkillNotTaken>,
     /// The person the export named, once it was read (`WithRegularRows`).
     person: Arc<Mutex<Option<String>>>,
     /// Its shared computer, stopped, once the move reads it (`computer`), and at the latest just
@@ -3810,6 +3815,16 @@ fn regular_rows(
         shipped.len()
     );
     records.extend(shipped);
+    // Which of the apps this OpenBot switches on by itself the person switched off there.
+    let apps_off = move_skills_left::apps_off(person, &mut |query| {
+        stack::database_answer(engine, root, query, DATABASE_WITHIN)
+    })
+    .map_err(|detail| format!("{} {detail}", move_skills_left::APPS_NOT_READ))?;
+    log::info!(
+        "[scv1 move] default apps switched off, read for the move: {}",
+        apps_off.len()
+    );
+    records.extend(apps_off);
     let (resealed, unreadable) = keys.counts();
     log::info!(
         "[scv1 move] read from the earlier OpenBot's database for the move: {} rows, {resealed} \
@@ -4640,17 +4655,35 @@ impl moving::Here for Scv1Here {
         verification: &moving::Verification,
     ) -> Option<move_waiting::SkillsLeftOut> {
         let person = self.person()?;
-        let read = self.learned_from.lock().ok()?.clone()?;
+        let read = self.learned.lock().ok()?.clone()?;
         let rows = self.reading.lock().ok()?.carried().ok()?.rows;
         let left = scv1_learning::left_out(
             self.found
                 .as_ref()?
                 .skills_not_read(&read, self.learning_spaces.as_deref(), &person),
             rows.get(scv1_tables::LEARNED_SKILLS).copied().unwrap_or(0),
-            verification.learned_skills.as_ref(),
+            verification,
         );
-        log::info!("[scv1 move] learned skills left out: {left:?}");
         left
+    }
+
+    fn check_short(&mut self, verification: &moving::Verification) {
+        let read = self.learned.lock().ok().and_then(|read| read.clone());
+        let read = read.unwrap_or_default();
+        self.skills_missing = scv1_learning::not_here(
+            &read,
+            self.learning_spaces.as_deref(),
+            &self.person().unwrap_or_default(),
+            verification,
+        );
+        if !self.skills_missing.is_empty() {
+            log::warn!(
+                "[scv1 move] {} of {} learned skills didn't arrive ({})",
+                self.skills_missing.len(),
+                read.len(),
+                scv1_learning::reasons_counted(&self.skills_missing)
+            );
+        }
     }
 
     fn tried_before(&self) -> bool {

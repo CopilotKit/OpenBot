@@ -33,9 +33,11 @@ import {
   botResetPlanQueryOptions,
   type ResetPlan,
 } from "@/lib/bot-lifecycle/queries";
+import { openBotMaker } from "@/lib/bot-maker";
 import {
   deploymentCapabilitiesQueryOptions,
   useOffersMemory,
+  useRedesign,
 } from "@/lib/deployment/queries";
 import { failureSaid, loadFailure } from "@/lib/load-failure";
 import { queryClient } from "@/query-client";
@@ -50,8 +52,50 @@ function usePersonal(): boolean {
   );
 }
 
+/**
+ * What a reset does, said before it is asked for: today's dialog and Bot settings' Reset page both
+ * say it in these words.
+ */
+export function resetSaid(name: string, personal: boolean): string {
+  return personal
+    ? `This deletes what ${name} has with you. You can't undo this.`
+    : `This deletes what ${name} has with you. Other people's conversations and data stay. You can't undo this.`;
+}
+
+/**
+ * The Reset row's line, today's and Bot settings'. Where memory isn't offered a Bot remembers nothing
+ * to delete (see `offersMemory`).
+ */
+export function resetRowSaid(memory: boolean): string {
+  return memory
+    ? "Delete your conversations with it, what it remembers for you, and its scheduled work. You'll see the list first."
+    : "Delete your conversations with it and its scheduled work. You'll see the list first.";
+}
+
+/**
+ * The Delete row's line, today's and Bot settings'. A deleted Bot's conversations stay readable
+ * (channel-chat.tsx says so there).
+ */
+export function deleteRowSaid(personal: boolean): string {
+  return personal
+    ? "Deletes it. You can still read your conversations with it. You can't undo this."
+    : "Deletes it for everyone. You can't undo this.";
+}
+
+/** What deleting a Bot does, said before it is asked for (today's dialog and Bot settings). */
+export function deleteSaid(personal: boolean): string {
+  return personal
+    ? "You can still read your conversations with it, but it can't reply. You can't undo this."
+    : "It's deleted for everyone. You can't undo this.";
+}
+
+/** The conversations a reset keeps because other people or Bots are in them. */
+export function sharedKeptSaid(count: number): string {
+  return `${count} conversation${count === 1 ? " is" : "s are"} shared with other people or Bots and will be kept.`;
+}
+
 /** Each count the notice lists, in the words the person reads, skipping the kinds with nothing. */
-function resetLines(plan: ResetPlan): string[] {
+export function resetLines(plan: ResetPlan): string[] {
   const lines: [number, string, string][] = [
     [plan.conversations, "conversation", "conversations"],
     [plan.memorySources, "memory source", "memory sources"],
@@ -91,9 +135,7 @@ function ResetDialog({
         <DialogHeader>
           <DialogTitle>Reset {agent.name}?</DialogTitle>
           <DialogDescription>
-            {personal
-              ? `This deletes what ${agent.name} has with you. You can't undo this.`
-              : `This deletes what ${agent.name} has with you. Other people's conversations and data stay. You can't undo this.`}
+            {resetSaid(agent.name, personal)}
           </DialogDescription>
         </DialogHeader>
         <DialogBody className="mt-4 overflow-y-auto">
@@ -122,9 +164,7 @@ function ResetDialog({
               )}
               {plan.data.sharedConversationsKept > 0 ? (
                 <p className="text-muted-foreground">
-                  {plan.data.sharedConversationsKept} conversation
-                  {plan.data.sharedConversationsKept === 1 ? " is" : "s are"}{" "}
-                  shared with other people or Bots and will be kept.
+                  {sharedKeptSaid(plan.data.sharedConversationsKept)}
                 </p>
               ) : null}
               {/* Where memory isn't offered there are no memories to keep (see `offersMemory`). */}
@@ -193,6 +233,7 @@ export function ManageSection({
   const setPinned = useMutation(setAgentPinnedMutationOptions(queryClient));
   const setHidden = useMutation(setAgentHiddenMutationOptions(queryClient));
   const duplicate = useMutation(duplicateAgentMutationOptions(queryClient));
+  const redesign = useRedesign();
   const remove = useMutation(deleteAgentMutationOptions(queryClient));
   const [resetOpen, setResetOpen] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
@@ -265,10 +306,16 @@ export function ManageSection({
           render={
             <button
               disabled={duplicate.isPending}
-              onClick={() =>
-                duplicate.mutate(agent.id, {
-                  onSuccess: (copy) => onDuplicated(copy.id),
-                })
+              onClick={(event) =>
+                // The new design asks first, in New Bot, for a Bot that runs on OpenBot.
+                redesign && agent.endpoint === null
+                  ? openBotMaker({
+                      copyFrom: agent,
+                      opener: event.currentTarget,
+                    })
+                  : duplicate.mutate(agent.id, {
+                      onSuccess: (copy) => onDuplicated(copy.id),
+                    })
               }
               type="button"
             />
@@ -289,12 +336,7 @@ export function ManageSection({
         >
           <ItemContent>
             <ItemTitle>Reset</ItemTitle>
-            <ItemDescription>
-              {/* Where memory isn't offered a Bot remembers nothing to delete (see `offersMemory`). */}
-              {memory
-                ? "Delete your conversations with it, what it remembers for you, and its scheduled work. You'll see the list first."
-                : "Delete your conversations with it and its scheduled work. You'll see the list first."}
-            </ItemDescription>
+            <ItemDescription>{resetRowSaid(memory)}</ItemDescription>
           </ItemContent>
           <ItemActions>
             <IconChevronRight className="size-4 text-muted-foreground" />
@@ -311,12 +353,7 @@ export function ManageSection({
             >
               <ItemContent>
                 <ItemTitle>Delete</ItemTitle>
-                <ItemDescription>
-                  {/* A deleted Bot's conversations stay readable (channel-chat.tsx says so there). */}
-                  {personal
-                    ? "Deletes it. You can still read your conversations with it. You can't undo this."
-                    : "Deletes it for everyone. You can't undo this."}
-                </ItemDescription>
+                <ItemDescription>{deleteRowSaid(personal)}</ItemDescription>
               </ItemContent>
               <ItemActions>
                 <IconChevronRight className="size-4 text-muted-foreground" />
@@ -330,11 +367,7 @@ export function ManageSection({
         <DialogContent>
           <DialogHeader>
             <DialogTitle>Delete {agent.name}?</DialogTitle>
-            <DialogDescription>
-              {personal
-                ? "You can still read your conversations with it, but it can't reply. You can't undo this."
-                : "It's deleted for everyone. You can't undo this."}
-            </DialogDescription>
+            <DialogDescription>{deleteSaid(personal)}</DialogDescription>
           </DialogHeader>
           {remove.error ? (
             <DialogBody className="mt-4">

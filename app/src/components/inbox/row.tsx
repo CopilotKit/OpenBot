@@ -1,0 +1,320 @@
+import { Link } from "@tanstack/react-router";
+import { type ReactNode, useId } from "react";
+import { BotOrb } from "@/components/agents/bot-orb";
+import {
+  IconAlertTriangle,
+  IconArrowUpRight,
+  IconChevronDown,
+  IconCircleCheck,
+  IconDeviceDesktop,
+  IconInbox,
+  IconMessage,
+  IconShieldCheck,
+  IconX,
+} from "@/components/icons";
+import { PlaceLink } from "@/components/tasks-list/place-link";
+import type { TaskListDay, TaskListEntry } from "@/lib/api/generated/model";
+import { useListedBot } from "@/lib/chief-of-staff/coordinator";
+import { finishAttributes } from "@/lib/finish";
+import { pressedKey } from "@/lib/hotkeys/hotkeys";
+import {
+  type RowAction,
+  rowAction,
+  rowBot,
+  rowNote,
+  rowWhen,
+} from "@/lib/inbox/model";
+import { entryPlace } from "@/lib/tasks-list/place";
+import { InboxAnswer } from "./answer";
+import { ActivityLink, handoffBot } from "./row-acts";
+import { usePhone } from "./use-phone";
+
+/** What a phone's swipe row is handed: the row's own actions, kept here with their mutations. */
+export type InboxSwipeActions = {
+  /** The row's lasting identity, across renders of the list. */
+  key: string;
+  /** What the row is, for its actions' names ("Dismiss from review · …"). */
+  title: string;
+  /** The row's own button's word: Review, Answer or Open. */
+  label: string;
+  /** Open the row: Review or Answer in place, or go where it is worked on. */
+  review: () => void;
+  /** Take it off For review, where it can be (findings and questions). */
+  dismiss?: () => void;
+};
+
+/** The design's marks: a tray for a finding, a shield for an approval, a bubble for a question. */
+const MARKS: Record<RowAction["mark"], typeof IconInbox> = {
+  approval: IconShieldCheck,
+  question: IconMessage,
+  task: IconCircleCheck,
+  finding: IconInbox,
+  computer: IconDeviceDesktop,
+  alert: IconAlertTriangle,
+  open: IconArrowUpRight,
+};
+
+/**
+ * ONE ROW OF INBOX: its Bot's orb, what it is, and "Bot · when" under it; on the right what it takes
+ * (Review, Answer, Open), and for a finding or a question in For review, dismiss. Review and Answer
+ * open the row in place (`aria-expanded`) with the answers every other screen gives it; a finding
+ * opens on its own page; anything else goes where it is worked on.
+ *
+ * On a phone, A7's swipe row wraps it (`frame`), handed the row's own actions: a swipe only reveals
+ * or dismisses, and acting needs a tap.
+ */
+export function InboxRow({
+  entry,
+  expanded,
+  onToggle,
+  onDismiss,
+  onCollapse,
+  onLater,
+  frame,
+  day,
+  act,
+}: {
+  /**
+   * What the row takes on its own line, in place of its button: Reopen on a task done, Stop on one
+   * worked on, Bring back to review on one dismissed. Its title still opens where it is worked on.
+   */
+  act?: ReactNode;
+  /** The person's business day, from the list: what "today" means on the row's second line. */
+  day?: TaskListDay | null | undefined;
+  /** Later, where a request stands behind the row: saved at the version the person saw. */
+  onLater?: () => void;
+  entry: TaskListEntry;
+  expanded: boolean;
+  /** Review or Answer pressed: open or close it in place. `byKey` when the keyboard pressed it. */
+  onToggle: (byKey: boolean) => void;
+  /** Dismiss, where it can be; none hides the button. */
+  onDismiss?: () => void;
+  /** Escape in the open row: close it and go back to its toggle. */
+  onCollapse: () => void;
+  frame?: (row: ReactNode, actions: InboxSwipeActions) => ReactNode;
+}) {
+  const action = rowAction(entry);
+  const holder = rowBot(entry);
+  // Who it is from, by the one rule every list reads: what the coordinator's Bot found is from the
+  // checks across Bots in the new design, drawn with no Bot and opening the finding, never the Bot.
+  // Until the rule is known, no name is said, so "Chief of Staff" is never drawn and then taken away.
+  const listed = useListedBot();
+  const said =
+    holder && listed.ready ? listed.from(holder.id, holder.name) : undefined;
+  const fromChecks = holder !== undefined && said !== holder.name;
+  const bot = fromChecks ? undefined : holder;
+  const from = said;
+  const orbSize = usePhone() ? 22 : 28;
+  const answerId = useId();
+  const Mark = MARKS[action.mark];
+  // "Bot · 10:51 AM", or the state where it is the news: "Bot · Ready for review".
+  // A dismissed one (in the history) says when it was dismissed.
+  const when =
+    entry.state === "dismissed" && entry.dismissedAt
+      ? { doneAt: entry.dismissedAt, updatedAt: entry.updatedAt }
+      : entry;
+  const meta = [from, rowNote(entry) || rowWhen(when, day)]
+    .filter(Boolean)
+    .join(" · ");
+  const findingHref =
+    entry.kind === "item" &&
+    (entry.state === "needs_you" || (listed.ready && fromChecks)) &&
+    entry.sourceId;
+  // On Inbox, what is answered on its row opens here, never at a link back to this row.
+  const found = entryPlace(entry);
+  const place = found?.kind === "answer" ? null : found;
+  const handoff = handoffBot(entry);
+
+  const words = (
+    <>
+      {bot ? (
+        <span aria-hidden="true" className="inbox-orb">
+          <BotOrb
+            finish={bot.finish ?? null}
+            name={bot.name}
+            seed={bot.avatarSeed ?? null}
+            size={orbSize}
+          />
+        </span>
+      ) : (
+        <span aria-hidden="true" className="inbox-orb" />
+      )}
+      <span className="inbox-row-words">
+        <b>{entry.title}</b>
+        <em>{meta}</em>
+      </span>
+    </>
+  );
+
+  let main: ReactNode;
+  let toggle: ReactNode;
+  const toggleBody = (
+    <>
+      <Mark aria-hidden="true" className="inbox-toggle-mark" />
+      <span>{expanded ? "Close" : action.label}</span>
+    </>
+  );
+  if (findingHref) {
+    main = (
+      <Link
+        className="inbox-row-main"
+        params={{ itemId: entry.sourceId }}
+        to="/inbox/findings/$itemId"
+      >
+        {words}
+      </Link>
+    );
+    toggle = (
+      <Link
+        aria-label={`${action.label} · ${entry.title}`}
+        className="inbox-review-toggle"
+        params={{ itemId: entry.sourceId }}
+        to="/inbox/findings/$itemId"
+      >
+        {toggleBody}
+      </Link>
+    );
+  } else if (action.expands) {
+    const press = (event: { detail: number }) => onToggle(event.detail === 0);
+    // The title opens where it is worked on, as every row's title does; Review or Answer opens it
+    // in place. With nowhere to go, the title opens it in place too.
+    main = place ? (
+      <PlaceLink className="inbox-row-main" place={place}>
+        {words}
+      </PlaceLink>
+    ) : (
+      <button
+        aria-controls={expanded ? answerId : undefined}
+        aria-expanded={expanded}
+        className="inbox-row-main"
+        onClick={press}
+        tabIndex={-1}
+        type="button"
+      >
+        {words}
+      </button>
+    );
+    toggle = (
+      <button
+        aria-controls={expanded ? answerId : undefined}
+        aria-expanded={expanded}
+        aria-label={`${expanded ? "Close" : action.label} · ${entry.title}`}
+        className="inbox-review-toggle"
+        data-expanded={expanded ? "" : undefined}
+        onClick={press}
+        type="button"
+      >
+        {toggleBody}
+        <IconChevronDown aria-hidden="true" className="inbox-toggle-chevron" />
+      </button>
+    );
+  } else if (handoff) {
+    // A stalled hand-off, with no conversation: its Bot's Activity, where it is carried on.
+    main = (
+      <ActivityLink botId={handoff.id} className="inbox-row-main">
+        {words}
+      </ActivityLink>
+    );
+    toggle = (
+      <ActivityLink
+        botId={handoff.id}
+        className="inbox-review-toggle"
+        label={`${action.label} · ${entry.title}`}
+      >
+        {toggleBody}
+      </ActivityLink>
+    );
+  } else if (place) {
+    main = (
+      <PlaceLink className="inbox-row-main" place={place}>
+        {words}
+      </PlaceLink>
+    );
+    toggle = (
+      <PlaceLink
+        aria-label={`${action.label} · ${entry.title}`}
+        className="inbox-review-toggle"
+        place={place}
+      >
+        {toggleBody}
+      </PlaceLink>
+    );
+  } else {
+    main = <div className="inbox-row-main">{words}</div>;
+    toggle = null;
+  }
+
+  const row = (
+    <article
+      {...(bot?.avatarSeed ? finishAttributes(bot.avatarSeed, bot.finish) : {})}
+      aria-label={entry.title}
+      className="inbox-row"
+      data-entry-key={entry.id}
+      data-entry-kind={entry.kind}
+      data-expanded={expanded ? "" : undefined}
+      data-dismissable={onDismiss ? "" : undefined}
+      data-speed={entry.speed}
+      data-state={entry.state}
+    >
+      {/* One grid, as the design's row: the title, then dismiss and the action on its line, what
+          opens under it across the row, then (on a phone, under an open row) dismiss in words. The
+          order is the reading order: title, action, what opened, dismiss. */}
+      {main}
+      <div className="inbox-row-actions">{act ?? toggle}</div>
+      {expanded ? (
+        // biome-ignore lint/a11y/useSemanticElements: what opens under a row is a named group of its answers, not a form's fieldset; Escape here closes it.
+        <div
+          aria-label={`${action.label} · ${entry.title}`}
+          className="inbox-answer"
+          id={answerId}
+          onKeyDown={(event) => {
+            if (
+              pressedKey(event.nativeEvent) !== "Escape" ||
+              event.defaultPrevented
+            )
+              return;
+            event.stopPropagation();
+            onCollapse();
+          }}
+          role="group"
+        >
+          <InboxAnswer entry={entry} />
+          {onLater ? (
+            <div className="inbox-answer-actions">
+              <button
+                aria-label={`Later · ${entry.title}`}
+                className="inbox-act"
+                data-quiet=""
+                onClick={onLater}
+                type="button"
+              >
+                Later
+              </button>
+            </div>
+          ) : null}
+        </div>
+      ) : null}
+      {onDismiss ? (
+        <button
+          aria-label={`Dismiss from review · ${entry.title}`}
+          className="inbox-dismiss"
+          onClick={onDismiss}
+          type="button"
+        >
+          <IconX aria-hidden="true" />
+          {/* Said beside the X on a phone, where it stands under an open row. */}
+          <span>Dismiss from review</span>
+        </button>
+      ) : null}
+    </article>
+  );
+
+  if (!frame) return row;
+  return frame(row, {
+    key: entry.id,
+    title: entry.title,
+    label: action.label,
+    review: () => onToggle(false),
+    ...(onDismiss ? { dismiss: onDismiss } : {}),
+  });
+}

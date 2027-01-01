@@ -3,14 +3,17 @@ import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Browser, BrowserType, Page } from "playwright-core";
 import { compile } from "tailwindcss";
+import { expectSettled } from "../../tests/support/settled-read";
+import { browserBuild } from "./browser-bundle";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { marksPlugin } from "./marks-plugin";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
 import { screenLinkLooks } from "./screen-link-style";
-import { TASKS_CALLS as ORG_CALLS } from "./settings-tool-cards-tasks-list.calls";
-import { expectSettled } from "../../tests/support/settled-read";
-import { browserBuild } from "./browser-bundle";
+import {
+  drawsWhereItStands,
+  TASKS_CALLS as ORG_CALLS,
+} from "./settings-tool-cards-tasks-list.calls";
 
 /**
  * `manage_tasks_list`'s card holds its layout in a conversation, and reads as the task rows it
@@ -155,6 +158,14 @@ const SCREENS: Screen[] = [
   scene("tasks-stop", "Where it stands"),
   scene("tasks-retry", "Where it stands"),
   scene("tasks-reopen", "Where it stands"),
+  // Inbox's jobs, where the new design is on: the card's link opens Inbox.
+  scene("inbox-dismiss", "Where it stands"),
+  scene("inbox-restore", "Where it stands"),
+  scene("inbox-later", "Where it stands"),
+  scene("inbox-bring-back", "Where it stands"),
+  scene("inbox-requests", "Open Inbox"),
+  scene("inbox-history", "Open Inbox"),
+  scene("inbox-open", "Where it stands"),
   {
     name: "task-rows",
     path: "/task-rows",
@@ -413,13 +424,14 @@ describe.skipIf(!asked)(
                       capped: true,
                       monospace: true,
                     });
-                  // Each change made draws the task as its row reads it, with Open to its conversation.
-                  const made = calls.filter(
-                    (call) =>
-                      call.state === "done" && call.args.action !== "read",
-                  ).length;
+                  // Each change made draws the task, entry or request as its row reads it, with Open.
+                  const made = calls.filter(drawsWhereItStands).length;
                   await expectSettled(() =>
-                    page.locator("[data-task-now]").count(),
+                    page
+                      .locator(
+                        "[data-task-now], [data-entry-now], [data-request-now]",
+                      )
+                      .count(),
                   ).toBe(made);
                   // A refusal says why, in the server's words.
                   for (const call of calls.filter(

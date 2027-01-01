@@ -61,7 +61,15 @@ export type ArtifactToolView =
   | { view: "rename"; artifact: ArtifactRef; from: string }
   /** An artifact pinned or unpinned for the person: on their Pinned list on Artifacts, or off it. */
   | { view: "pin"; artifact: ArtifactRef; pinned: boolean }
-  | { view: "list"; artifacts: ArtifactRef[]; search?: string }
+  | {
+      view: "list";
+      artifacts: ArtifactRef[];
+      search?: string;
+      /** The Bot it was narrowed to, as the call named it (a name, or an id). */
+      bot?: string;
+      /** The kind it was narrowed to. */
+      kind?: string;
+    }
   | {
       view: "versions";
       artifact: ArtifactRef;
@@ -286,6 +294,8 @@ export function artifactToolView({
       view: "list",
       artifacts: answer.artifacts,
       search: text(given, "search"),
+      bot: text(given, "bot"),
+      kind: text(given, "kind"),
     };
   if ("versions" in answer)
     return {

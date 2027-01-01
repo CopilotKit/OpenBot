@@ -7,6 +7,7 @@ import {
   botMoveMessage,
   dropRequest,
   groupMoveMessage,
+  groupMoveRequest,
   groupNameKey,
   groupNameTaken,
   groupStepRequest,
@@ -94,7 +95,11 @@ test("a move shows at once, keeps the pin seam's rule, and says where the Bot we
   // Among unpinned Bots: unpinned.
   const down = applyPlace(order, "a", { after: { kind: "bot", id: "e" } });
   expect(arranged(down)).toEqual(["b", "c", "d", "e", "a", "f"]);
-  expect(down.entries[3]?.bot).toEqual({ botId: "a", pinned: false, placed: true });
+  expect(down.entries[3]?.bot).toEqual({
+    botId: "a",
+    pinned: false,
+    placed: true,
+  });
   expect(botMoveMessage(order, down, "a", nameOf)).toBe(
     "Growth moved to position 5 of 6",
   );
@@ -105,23 +110,41 @@ test("a move shows at once, keeps the pin seam's rule, and says where the Bot we
   const top = applyPlace(order, "f", { before: { kind: "bot", id: "a" } });
   expect(top.entries[0]?.bot?.pinned).toBe(true);
   // The request can say.
-  const told = applyPlace(order, "a", { after: { kind: "bot", id: "b" }, pinned: true });
+  const told = applyPlace(order, "a", {
+    after: { kind: "bot", id: "b" },
+    pinned: true,
+  });
   expect(told.entries[1]?.bot?.pinned).toBe(true);
 });
 
 test("drops join a group, leave it to the end, or sort beside a Bot", () => {
-  expect(dropRequest(order, "f", { kind: "join", group: "g1" })).toEqual({ groupId: "g1" });
+  expect(dropRequest(order, "f", { kind: "join", group: "g1" })).toEqual({
+    groupId: "g1",
+  });
   expect(dropRequest(order, "c", { kind: "join", group: "g1" })).toBeNull();
-  expect(dropRequest(order, "d", { kind: "exit" })).toEqual({ groupId: null, before: null });
+  expect(dropRequest(order, "d", { kind: "exit" })).toEqual({
+    groupId: null,
+    before: null,
+  });
   expect(dropRequest(order, "b", { kind: "exit" })).toBeNull();
   const joined = applyPlace(order, "f", { groupId: "g1" });
-  expect(joined.entries[2]?.group?.bots.map((b) => b.botId)).toEqual(["c", "d", "f"]);
-  expect(botMoveMessage(order, joined, "f", nameOf)).toBe("Success moved to Product team");
+  expect(joined.entries[2]?.group?.bots.map((b) => b.botId)).toEqual([
+    "c",
+    "d",
+    "f",
+  ]);
+  expect(botMoveMessage(order, joined, "f", nameOf)).toBe(
+    "Success moved to Product team",
+  );
   const left = applyPlace(order, "d", { groupId: null, before: null });
   expect(arranged(left).at(-1)).toBe("d");
-  expect(botMoveMessage(order, left, "d", nameOf)).toBe("Marketing removed from group");
+  expect(botMoveMessage(order, left, "d", nameOf)).toBe(
+    "Marketing removed from group",
+  );
   // A group left empty goes.
-  const empty = applyPlace(applyPlace(order, "c", { groupId: null }), "d", { groupId: null });
+  const empty = applyPlace(applyPlace(order, "c", { groupId: null }), "d", {
+    groupId: null,
+  });
   expect(empty.entries.some((e) => e.group)).toBe(false);
 });
 
@@ -137,10 +160,26 @@ test("a group moves as one block among the top-level places, and says its new pl
     "e",
     "f",
   ]);
-  expect(groupMoveMessage(moved, "g1")).toBe("Product team moved to position 2 of 5");
-  expect(groupStepRequest(moved, "g1", 1)).toEqual({ after: { kind: "bot", id: "b" } });
+  expect(groupMoveMessage(moved, "g1")).toBe(
+    "Product team moved to position 2 of 5",
+  );
+  expect(groupStepRequest(moved, "g1", 1)).toEqual({
+    after: { kind: "bot", id: "b" },
+  });
   const folded = applyGroupMove(order, "g1", { folded: true });
   expect(folded.entries[2]?.group?.folded).toBe(true);
+});
+
+test("a dropped group asks nothing when it lands where it already is", () => {
+  expect(groupMoveRequest(order, "g1", { kind: "bot", id: "e" }, true)).toBe(
+    null,
+  );
+  expect(groupMoveRequest(order, "g1", { kind: "bot", id: "b" }, false)).toBe(
+    null,
+  );
+  expect(groupMoveRequest(order, "g1", { kind: "bot", id: "a" }, true)).toEqual(
+    { before: { kind: "bot", id: "a" } },
+  );
 });
 
 test("group names are unique as a person reads them", () => {

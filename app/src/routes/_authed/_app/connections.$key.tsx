@@ -7,6 +7,11 @@ import {
 } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
 import { ConnectRefusedNotice } from "@/components/connections/connect-refused-notice";
+import {
+  ConnectorAccessRows,
+  ConnectorAccountRow,
+  DisconnectAccountButton,
+} from "@/components/connections/connector-access";
 import { IdentityConnectionPage } from "@/components/connections/identity-connection-page";
 import {
   IconAppsOff,
@@ -66,6 +71,7 @@ import {
   useDropBrokerReturn,
 } from "@/lib/connections/broker-return";
 import { useConnectApp } from "@/lib/connections/connect-app";
+import { useConnectArrival } from "@/lib/connections/connect-press";
 import { disconnectedHere } from "@/lib/connections/disconnected-here";
 import { ALWAYS_ON_APP, failing } from "@/lib/connections/rows";
 import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
@@ -94,6 +100,7 @@ import {
   type PluginServer,
   personalConnections,
 } from "@/lib/plugins/queries";
+import { useRedesignDrawn } from "@/lib/redesign-drawn";
 import { searchTextEntry } from "@/lib/search-text";
 
 /**
@@ -151,6 +158,7 @@ export function landedActionNotice(action: string): string {
  */
 export const Route = createFileRoute("/_authed/_app/connections/$key")({
   component: RouteComponent,
+  staticData: { settings: "connectors" },
   /*
    * `?linked=` is how the GitHub account-link callback reports back to GitHub's page: `github` on
    * success, `github-taken` when that account belongs to another OpenBot user, `failed` otherwise.
@@ -170,9 +178,10 @@ export const Route = createFileRoute("/_authed/_app/connections/$key")({
     ...searchTextEntry("linked", search.linked),
     ...searchTextEntry("action", search.action),
     /*
-     * `?connect=true` starts connecting on arrival: the key form for an app that takes a key (Browse
-     * apps, a Bot's card), the sign-in for one that signs in (the reconnect list's Reconnect). Read
-     * once and dropped, so a reload, or coming back from the sign-in, does not start it again.
+     * `?connect=true` is a link asking for the connect (OpenBot Desktop, the sign-in a browser with
+     * no session finishes, an older link): the page lands with its Connect ready, and starts nothing
+     * until it is pressed. A press in the app that goes on to the connect carries it in router state
+     * instead (lib/connections/connect-press.ts). Read once and dropped.
      */
     ...(search.connect === true || search.connect === "true"
       ? { connect: true as const }
@@ -189,22 +198,23 @@ function RouteComponent() {
   const { linked, action, connect } = Route.useSearch();
   const personal =
     useQuery(deploymentCapabilitiesQueryOptions()).data?.edition === "personal";
-  // Held for this visit, keyed on the app, and dropped from the address below.
-  const [arrival, setArrival] = useState(() => ({
-    key,
-    connect: connect === true,
-  }));
   /*
-   * Arriving at another app's page from this one (an app's page offering its key version opens that
-   * app's key form) keeps this component, so the arrival is read again for the new app.
+   * Held for this visit, keyed on the app: a press that asked for the connect starts it, and a link
+   * that asked only readies the Connect. Both dropped below, so a reload or Back starts nothing.
    */
-  if (arrival.key !== key) setArrival({ key, connect: connect === true });
-  const startConnect = arrival.key === key && arrival.connect;
+  const arrival = useConnectArrival(
+    `/connections/${key}`,
+    key,
+    connect === true,
+  );
+  const startConnect = arrival.pressed;
   const navigate = Route.useNavigate();
+  const { toDrop } = arrival;
   useEffect(() => {
-    if (connect === undefined) return;
+    if (!toDrop) return;
+    // No `state`: the press carried in it goes with it.
     navigate({ search: ({ connect: _c, ...rest }) => rest, replace: true });
-  }, [connect, navigate]);
+  }, [toDrop, navigate]);
   useDropBrokerReturn();
   /*
    * Opened from the reconnect list (`/reconnect/<appId>`, which OpenBot Desktop's move screen opens
@@ -227,10 +237,17 @@ function RouteComponent() {
    * authorization (`?action=`) keeps its own page, which is what that flow comes back to.
    */
   if (personal && action === undefined)
-    return <PluginPage pluginKey={key} startConnect={startConnect} />;
+    return (
+      <PluginPage
+        connectReady={arrival.ready}
+        pluginKey={key}
+        startConnect={startConnect}
+      />
+    );
   return (
     <AppConnectionPage
       backToList={returningTo === key}
+      connectReady={arrival.ready}
       startConnect={startConnect}
     />
   );
@@ -238,9 +255,12 @@ function RouteComponent() {
 
 function AppConnectionPage({
   startConnect,
+  connectReady,
   backToList,
 }: {
   startConnect: boolean;
+  /** A link asked for the connect: its press is focused, and nothing starts until it is pressed. */
+  connectReady: boolean;
   backToList: boolean;
 }) {
   const { key } = useParams({
@@ -341,6 +361,7 @@ function AppConnectionPage({
    * is said in the notice above the row, and the row stays Connected.
    */
   const queryClient = useQueryClient();
+  const drawn = useRedesignDrawn();
   const disconnect = useMutation({
     ...disconnectBrokeredMutationOptions(queryClient),
     onError: (thrown: Error) => setNotice(thrown),
@@ -647,7 +668,7 @@ function AppConnectionPage({
   if (connections.error) {
     return (
       <PageShell backButton={back} title={server?.title ?? key}>
-        <p className="mt-12 text-destructive text-sm" role="alert">
+        <p className="mt-12 text-page-danger text-sm" role="alert">
           {loadFailure(
             connections.error,
             "Couldn't load this connection. Try again in a moment, or ask an admin if it keeps happening.",
@@ -665,7 +686,7 @@ function AppConnectionPage({
   if (!plugins.data || !catalogue.data || !setup.data) {
     return (
       <PageShell backButton={back} title={key}>
-        <p className="mt-12 text-destructive text-sm" role="alert">
+        <p className="mt-12 text-page-danger text-sm" role="alert">
           {loadFailure(
             [plugins.error, catalogue.error, setup.error],
             "Couldn't load this connector. Try again in a moment, or ask an admin if it keeps happening.",
@@ -813,7 +834,7 @@ function AppConnectionPage({
           shownNotice.message === BROKER_SIGN_IN_FAILED &&
           (brokerSaysAgain || brokeredAccount.connected)
         ) ? (
-          <p className="break-words text-destructive text-sm" role="alert">
+          <p className="break-words text-page-danger text-sm" role="alert">
             {failureSaid(shownNotice)}
           </p>
         ) : null}
@@ -844,6 +865,7 @@ function AppConnectionPage({
               account={brokeredAccount}
               admins={admins}
               edition={paths.edition}
+              connectReady={connectReady}
               reader="person"
               startConnect={startConnect}
               /* Said beside the button rather than after it: disconnecting ends the account at
@@ -883,7 +905,15 @@ function AppConnectionPage({
             serverId={key}
           />
         ) : null}
-        <YourActions appId={key} server={server} />
+        {/* In the new design a connected account's actions are its Tools page, beside Bot access. */}
+        {drawn && brokeredAccount.connected ? (
+          <ConnectorAccessRows
+            appKey={key}
+            botCount={connection?.botIds?.length}
+          />
+        ) : (
+          <YourActions appId={key} server={server} />
+        )}
       </PageShell>
     );
   }
@@ -912,7 +942,7 @@ function AppConnectionPage({
     return (
       <PageShell backButton={back} title={app.title}>
         {shownNotice ? (
-          <p className="break-words text-destructive text-sm" role="alert">
+          <p className="break-words text-page-danger text-sm" role="alert">
             {failureSaid(shownNotice)}
           </p>
         ) : null}
@@ -922,6 +952,7 @@ function AppConnectionPage({
             title={`Couldn't reach ${app.title}`}
             action={
               <Button
+                autoFocus={connectReady}
                 disabled={retry.isPending}
                 onClick={() => retry.mutate(key)}
                 variant="outline"
@@ -965,6 +996,65 @@ function AppConnectionPage({
     );
   }
 
+  const disconnectDialog = (
+    <ConfirmDialog
+      action="Disconnect"
+      error={disconnect.error}
+      onConfirm={() =>
+        disconnect.mutate(key, { onSuccess: () => setDisconnecting(false) })
+      }
+      onOpenChange={setDisconnecting}
+      open={disconnecting}
+      pending={disconnect.isPending}
+      pendingAction="Disconnecting…"
+      title={`Disconnect your ${app.title} account?`}
+    >
+      <p>
+        Bots can't use {app.title} as you anymore. You can connect it again.
+      </p>
+    </ConfirmDialog>
+  );
+
+  /*
+   * THE NEW DESIGN'S CONNECTED ACCOUNT: the account, Bot access and Tools as pages of their own, and
+   * Disconnect account under them, asked first in the same dialog. A withdrawn sign-in keeps the
+   * page below, where Reconnect is.
+   */
+  if (drawn && connection && !withdrawn) {
+    return (
+      <PageShell
+        backButton={back}
+        description={app.summary || undefined}
+        title={app.title}
+      >
+        {shownNotice ? (
+          <p className="break-words text-page-danger text-sm" role="alert">
+            {failureSaid(shownNotice)}
+          </p>
+        ) : null}
+        <ConnectorAccountRow
+          accountName={connection.accountName}
+          logo={server?.logo}
+          name={app.title}
+        />
+        <ConnectorAccessRows
+          appKey={key}
+          botCount={connection.botIds?.length}
+        />
+        {switchSection}
+        <DisconnectAccountButton
+          onClick={() => {
+            setNotice(null);
+            disconnect.reset();
+            setDisconnecting(true);
+          }}
+          pending={disconnect.isPending}
+        />
+        {disconnectDialog}
+      </PageShell>
+    );
+  }
+
   return (
     <PageShell
       backButton={back}
@@ -972,12 +1062,12 @@ function AppConnectionPage({
       title={app.title}
     >
       {shownNotice ? (
-        <p className="break-words text-destructive text-sm" role="alert">
+        <p className="break-words text-page-danger text-sm" role="alert">
           {failureSaid(shownNotice)}
         </p>
       ) : null}
       {connectApp.error ? (
-        <p className="break-words text-destructive text-sm" role="alert">
+        <p className="break-words text-page-danger text-sm" role="alert">
           {failureSaid(connectApp.error)}
         </p>
       ) : null}
@@ -1011,6 +1101,7 @@ function AppConnectionPage({
               {withdrawn ? (
                 /* Connect's press over the grant that was withdrawn: the vendor's consent page. */
                 <Button
+                  autoFocus={connectReady}
                   disabled={connect.isPending}
                   onClick={() => {
                     setNotice(null);
@@ -1078,6 +1169,7 @@ function AppConnectionPage({
                    * vendor's own consent page, and a control that navigates away should look like one.
                    */}
                   <Button
+                    autoFocus={connectReady}
                     disabled={
                       (!enabled && !mayAdd) ||
                       connect.isPending ||
@@ -1105,22 +1197,7 @@ function AppConnectionPage({
         </PageRows>
       </PageSection>
 
-      <ConfirmDialog
-        action="Disconnect"
-        error={disconnect.error}
-        onConfirm={() =>
-          disconnect.mutate(key, { onSuccess: () => setDisconnecting(false) })
-        }
-        onOpenChange={setDisconnecting}
-        open={disconnecting}
-        pending={disconnect.isPending}
-        pendingAction="Disconnecting…"
-        title={`Disconnect your ${app.title} account?`}
-      >
-        <p>
-          Bots can't use {app.title} as you anymore. You can connect it again.
-        </p>
-      </ConfirmDialog>
+      {disconnectDialog}
 
       {connection && !withdrawn ? (
         <PageSection

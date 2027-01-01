@@ -1,0 +1,447 @@
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  beforeEach,
+  expect,
+  test,
+} from "bun:test";
+import { GlobalRegistrator } from "@happy-dom/global-registrator";
+import {
+  BOT_SETTINGS_PAGES,
+  type BotSettingsPage,
+  botSettingsPath,
+  TODAYS_BOT_PAGES,
+  todaysBotPagePath,
+} from "@openbot/shared/bot-settings-addresses";
+import { QueryClientProvider } from "@tanstack/react-query";
+import {
+  createMemoryHistory,
+  createRootRoute,
+  createRouter,
+  RouterProvider,
+} from "@tanstack/react-router";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  waitFor,
+  within,
+} from "@testing-library/react";
+import { ScreenLink } from "@/components/settings-tools/screen-link";
+import { WhereDoIChangeCard } from "@/components/settings-tools/where-do-i-change-card";
+import type { AgentProfile } from "@/lib/agents/queries";
+import { ReportedErrorComponent } from "@/lib/error-reporting";
+import { setCurrentOrganization } from "@/lib/organizations/current";
+import { queryClient } from "@/query-client";
+import { routeTree } from "@/routeTree.gen";
+import { botPath, botResponse } from "./bots-api";
+import {
+  type Asked,
+  answerServer,
+  ORGANIZATION,
+  type World,
+  writesIn,
+} from "./inbox-scene";
+import { settleReactWork } from "./settle-react-work";
+
+/*
+ * EVERY PAGE OF A BOT'S SETTINGS HAS AN ADDRESS A LINK CAN OPEN.
+ *
+ * In the new design a Bot's settings are a side panel beside its chat. A link to one of its pages (a
+ * Bot's answer, a card in a conversation, an email, a bookmark of an old page) is
+ * `/bots/<id>?settings=<page>`, from the one list the app and the server share
+ * (@openbot/shared/bot-settings-addresses). Followed, it opens the Bot's chat with Bot settings on that
+ * page, Back walking up to Bot settings, and the address then says no more than the chat's, so a
+ * reload is the chat alone (GitHub Projects opens an item's side panel from its link the same way;
+ * Slack's link to a thread reply is the channel's link with the thread in its query).
+ *
+ * Every old address of a Bot's page lands on its page's address in the new design, and opens as it
+ * always did without it; the new address opens today's page where the new design is off.
+ *
+ * The app as it ships (its generated route tree, sign-in gate, frames and pages) against a fake of
+ * OpenBot's API at the fetch boundary.
+ */
+
+const BOT = "growth";
+const MAIN_CHAT = `main-${BOT}`;
+
+const GROWTH: AgentProfile = {
+  assignedToMe: false,
+  runsOnOpenBotModel: true,
+  keyFromOpenBot: true,
+  id: BOT,
+  name: "Growth Analyst",
+  title: "",
+  roleDescription: "Signups, activation and retention",
+  instructions: "Compare equal periods.",
+  avatarSeed: "g",
+  visibility: "private",
+  endpoint: null,
+  builtIn: true,
+  hasAuth: false,
+  hasCallbackToken: false,
+  isolated: false,
+  isolationActive: false,
+  isolationOffReason: null,
+  hidden: false,
+  pinned: false,
+  systemOwned: false,
+  canManage: true,
+  mine: true,
+};
+
+const CONVERSATION = {
+  id: MAIN_CHAT,
+  name: GROWTH.name,
+  botIds: [BOT],
+  threadId: `thread-${MAIN_CHAT}`,
+  active: true,
+  lastMessageAt: null,
+  main: true,
+  unread: false,
+  work: [],
+};
+
+let world: World;
+let asked: Asked[];
+let unanswered: string[];
+/** Held, the Bot's main chat is never answered, so the app stays on the address it was sent to. */
+let holdMainChat: boolean;
+/** Whether the deployment offers Bot Admin. Off but in the test of its own pages. */
+let botAdminOn: boolean;
+/** Each reset asked of the server: whether it was only to count (`validateOnly`). */
+let resetsAsked: boolean[] = [];
+const held: ((answer: Response) => void)[] = [];
+
+/** Answers every held opening of the main chat, as a server that has gone away. */
+function letHeldGo() {
+  for (const resolve of held.splice(0))
+    resolve(new Response(null, { status: 503 }));
+}
+
+const originalFetch = globalThis.fetch;
+
+async function answer(
+  input: RequestInfo | URL,
+  init?: RequestInit,
+): Promise<Response> {
+  const url = new URL(
+    input instanceof Request ? input.url : String(input),
+    location.origin,
+  );
+  const method = (
+    init?.method ?? (input instanceof Request ? input.method : "GET")
+  ).toUpperCase();
+  if (url.pathname === botPath(BOT) && method === "GET") {
+    asked.push({ method, path: url.pathname, search: url.search });
+    return botResponse(GROWTH);
+  }
+  // Reset Bot's page counts what a reset would delete: the reset, asked only to count.
+  if (url.pathname === `${botPath(BOT)}/reset` && method === "POST") {
+    const body =
+      input instanceof Request ? await input.clone().text() : init?.body;
+    resetsAsked.push(JSON.parse(String(body ?? "{}")).validateOnly === true);
+  }
+  if (
+    url.pathname === `${botPath(BOT)}/main-conversation` &&
+    method === "POST"
+  ) {
+    asked.push({ method, path: url.pathname, search: url.search });
+    // Held until the test lets it go (`letHeldGo`): the app's requests share a few connections.
+    if (holdMainChat)
+      return new Promise<Response>((resolve) => held.push(resolve));
+    return Response.json({ conversation: CONVERSATION, created: false });
+  }
+  if (
+    url.pathname === `${ORGANIZATION}/conversations/${MAIN_CHAT}` &&
+    method === "GET"
+  ) {
+    asked.push({ method, path: url.pathname, search: url.search });
+    return Response.json({ conversation: CONVERSATION });
+  }
+  const served = await answerServer(world, input, init, { asked, unanswered });
+  // Bot Admin is its own carve-out (lib/bot-admin/redirect.ts), off but in the test of its pages, so
+  // every other page is a Bot's.
+  if (url.pathname === `${ORGANIZATION}/deployment`)
+    return Response.json({ ...(await served.json()), botAdmin: botAdminOn });
+  return served;
+}
+
+beforeAll(() =>
+  GlobalRegistrator.register({
+    url: "http://localhost/",
+    width: 1440,
+    height: 900,
+  }),
+);
+beforeEach(() => {
+  world = { scene: "inbox", usedUp: false, redesign: true };
+  asked = [];
+  unanswered = [];
+  holdMainChat = false;
+  botAdminOn = false;
+  resetsAsked = [];
+  queryClient.clear();
+  setCurrentOrganization("default");
+  globalThis.fetch = Object.assign(answer, {
+    preconnect: originalFetch.preconnect,
+  }) as typeof fetch;
+});
+afterEach(async () => {
+  cleanup();
+  letHeldGo();
+  await settleReactWork();
+  queryClient.clear();
+  globalThis.fetch = originalFetch;
+});
+afterAll(async () => {
+  await settleReactWork();
+  await GlobalRegistrator.unregister();
+});
+
+function openApp(at: string) {
+  const router = createRouter({
+    routeTree,
+    history: createMemoryHistory({ initialEntries: [at] }),
+    context: { queryClient },
+    defaultErrorComponent: ReportedErrorComponent,
+  });
+  const view = render(
+    <QueryClientProvider client={queryClient}>
+      <RouterProvider router={router as never} />
+    </QueryClientProvider>,
+  );
+  return { view, router };
+}
+
+const LONG = { timeout: 15_000 };
+
+/** Where the app is: its path and its search, as the router parsed them. */
+const where = (router: ReturnType<typeof openApp>["router"]) => ({
+  path: router.state.location.pathname,
+  search: router.state.location.search as Record<string, unknown>,
+});
+
+/** The side panel titled so, once drawn. */
+const panelTitled = (view: ReturnType<typeof render>, name: string) =>
+  view.findByRole("complementary", { name }, LONG);
+
+// Every page the panel draws has an address: a compile-time check in from-address.tsx fails the
+// build on a page added without one.
+
+test("a page's address opens the Bot's chat with Bot settings on that page, Back walks up, and the address says no more", async () => {
+  for (const [page, title, backTo] of [
+    ["memory", "Memory", ["Bot settings"]],
+    ["identity", "Edit setup", ["Setup", "Bot settings"]],
+    ["computer", "Computer settings", ["Bot settings"]],
+    ["grants", "People and teams", ["Sharing", "Bot settings"]],
+    ["reset", "Reset Bot?", ["Setup", "Bot settings"]],
+    ["profile", "Bot settings", []],
+  ] as const) {
+    asked = [];
+    const { view, router } = openApp(botSettingsPath(BOT, page));
+    let panel = await panelTitled(view, title);
+    await waitFor(() => {
+      expect(where(router).path).toBe(`/channel/${MAIN_CHAT}`);
+      // A reload opens the chat alone: the address no longer names the page.
+      expect(where(router).search.botSettings).toBeUndefined();
+    }, LONG);
+    for (const next of backTo) {
+      fireEvent.click(within(panel).getByRole("button", { name: "Back" }));
+      panel = await panelTitled(view, next);
+    }
+    await settleReactWork();
+    // The one write to the Bot is opening its main chat, which each Bot already has (the chat then
+    // marks itself read, as any chat opened does). Reset Bot's page asks the reset only to count
+    // what it would delete, which deletes nothing.
+    expect(
+      writesIn(asked).filter(
+        (write) =>
+          write.includes(botPath(BOT)) &&
+          write !== `POST ${botPath(BOT)}/reset`,
+      ),
+    ).toEqual([`POST ${botPath(BOT)}/main-conversation`]);
+    expect(resetsAsked.filter((countOnly) => !countOnly)).toEqual([]);
+    if (page === "reset") expect(resetsAsked.length).toBeGreaterThan(0);
+    resetsAsked = [];
+    cleanup();
+    queryClient.clear();
+  }
+}, 90_000);
+
+test("Routines and Proactivity open the Bot's plan in the panel from their addresses", async () => {
+  for (const [page, title] of [
+    ["routines", GROWTH.name],
+    ["proactivity", "Proactivity"],
+  ] as const) {
+    const { view, router } = openApp(botSettingsPath(BOT, page));
+    const plan = await panelTitled(view, title);
+    await waitFor(
+      () => expect(where(router).search.botSettings).toBeUndefined(),
+      LONG,
+    );
+    fireEvent.click(within(plan).getByRole("button", { name: "Back" }));
+    await panelTitled(view, "Bot settings");
+    cleanup();
+    queryClient.clear();
+  }
+}, 60_000);
+
+test("a card's link to a page of Bot settings is that page's address, whichever card draws it", async () => {
+  // Found building this: where_do_i_change's rows put the server's link in the path whole, so its
+  // query (`?settings=`) was read as part of the path and named no screen.
+  const to = botSettingsPath(BOT, "memory");
+  const router = createRouter({
+    history: createMemoryHistory({ initialEntries: ["/"] }),
+    routeTree: createRootRoute({
+      component: () => (
+        <>
+          <ScreenLink label="Open Memory" to={to} />
+          <WhereDoIChangeCard
+            args={{}}
+            output={{ screens: [{ title: "Memory", path: to, about: "" }] }}
+            state="done"
+            tool="where_do_i_change"
+          />
+        </>
+      ),
+    }),
+  });
+  const view = render(
+    <QueryClientProvider client={queryClient}>
+      <RouterProvider router={router as never} />
+    </QueryClientProvider>,
+  );
+  const links = await view.findAllByRole("link", { name: /Memory/ });
+  expect(links.map((link) => link.getAttribute("href"))).toEqual([to, to]);
+});
+
+test("the chat's address alone opens no Bot settings", async () => {
+  const { view } = openApp(`/channel/${MAIN_CHAT}`);
+  await waitFor(() => expect(queryClient.isFetching()).toBe(0), LONG);
+  await settleReactWork();
+  expect(
+    view.queryByRole("complementary", { name: "Bot settings" }),
+  ).toBeNull();
+  expect(view.queryByRole("complementary", { name: "Memory" })).toBeNull();
+}, 30_000);
+
+/** Every old address of a Bot's page, and the page of Bot settings it is now. */
+const OLD_ADDRESSES: [string, BotSettingsPage][] = [
+  ...(Object.entries(TODAYS_BOT_PAGES) as [string, BotSettingsPage][]).map(
+    ([rest, page]): [string, BotSettingsPage] => [`/bots/${BOT}${rest}`, page],
+  ),
+  [`/bots/${BOT}/setup/name`, "identity"],
+  [`/bots/${BOT}/setup/agent-url`, "agentUrl"],
+];
+
+test("with the new design, every old address of a Bot's page lands on its page's address", async () => {
+  holdMainChat = true;
+  for (const [from, page] of OLD_ADDRESSES) {
+    const { router } = openApp(from);
+    await waitFor(() => {
+      expect(`${from} ${where(router).path}`).toBe(`${from} /bots/${BOT}`);
+      expect(where(router).search.settings).toBe(page);
+    }, LONG);
+    cleanup();
+    letHeldGo();
+    queryClient.clear();
+  }
+}, 120_000);
+
+test("Bot Admin's Instructions & skills tab opens INSTRUCTIONS.md in Bot settings with the new design, and stays without it", async () => {
+  holdMainChat = true;
+  botAdminOn = true;
+  const from = `/bot-admin/${BOT}/skills`;
+  const opened = openApp(from);
+  await waitFor(() => {
+    expect(where(opened.router).path).toBe(`/bots/${BOT}`);
+    expect(where(opened.router).search.settings).toBe("instructionsFile");
+  }, LONG);
+  cleanup();
+  letHeldGo();
+  queryClient.clear();
+
+  world.redesign = false;
+  const today = openApp(from);
+  await waitFor(() => expect(queryClient.isFetching()).toBe(0), LONG);
+  await settleReactWork();
+  expect(where(today.router).path).toBe(from);
+  expect(where(today.router).search.settings).toBeUndefined();
+}, 60_000);
+
+test("without the new design, old addresses open today's pages, and a page's address opens today's page", async () => {
+  world.redesign = false;
+  for (const [from] of OLD_ADDRESSES.filter(
+    ([rest]) => !/\/(access|agents|responsibilities)$/.test(rest),
+  )) {
+    const { router } = openApp(from);
+    await waitFor(
+      () => expect(where(router).path).toBe(from.replace(/\/$/, "")),
+      LONG,
+    );
+    expect(where(router).search.settings).toBeUndefined();
+    cleanup();
+    queryClient.clear();
+  }
+  for (const page of Object.keys(BOT_SETTINGS_PAGES) as BotSettingsPage[]) {
+    const { router } = openApp(botSettingsPath(BOT, page));
+    // INSTRUCTIONS.md's page today is Bot Admin's Instructions & skills, which gives way to the
+    // Bot's page where Bot Admin isn't offered, as it is here.
+    const today =
+      page === "instructionsFile"
+        ? `/bots/${BOT}`
+        : todaysBotPagePath(BOT, page);
+    await waitFor(
+      () => expect(where(router).path).toBe(today.replace(/\/$/, "")),
+      LONG,
+    );
+    cleanup();
+    queryClient.clear();
+  }
+  expect(writesIn(asked)).toEqual([]);
+}, 120_000);
+
+/**
+ * Bot Admin's pages of one Bot whose content Bot settings holds, and its page there. Its Overview,
+ * Skills, Activity and Routines hold what Bot settings doesn't (INSTRUCTIONS.md, the spend limit,
+ * usage, routine triggers) and stay.
+ */
+const BOT_ADMIN_MOVED: [string, BotSettingsPage][] = [
+  [`/bot-admin/${BOT}/connectors`, "connectors"],
+  [`/bot-admin/${BOT}/connectors/new`, "connectors"],
+  [`/bot-admin/${BOT}/sharing`, "sharing"],
+  [`/bots/${BOT}/connectors/new`, "connectors"],
+];
+
+test("Bot Admin's pages that Bot settings holds land on its page's address with the new design, and open as before without it", async () => {
+  botAdminOn = true;
+  holdMainChat = true;
+  for (const [from, page] of BOT_ADMIN_MOVED) {
+    const { router } = openApp(from);
+    await waitFor(() => {
+      expect(`${from} ${where(router).path}`).toBe(`${from} /bots/${BOT}`);
+      expect(where(router).search.settings).toBe(page);
+    }, LONG);
+    cleanup();
+    letHeldGo();
+    queryClient.clear();
+  }
+  const stays = `/bot-admin/${BOT}/skills`;
+  const { router: admin } = openApp(stays);
+  await settleReactWork();
+  await waitFor(() => expect(where(admin).path).toBe(stays), LONG);
+  cleanup();
+  queryClient.clear();
+
+  world.redesign = false;
+  for (const [from] of BOT_ADMIN_MOVED) {
+    const { router } = openApp(from);
+    await settleReactWork();
+    await waitFor(() => expect(where(router).path).toBe(from), LONG);
+    expect(where(router).search.settings).toBeUndefined();
+    cleanup();
+    queryClient.clear();
+  }
+}, 120_000);

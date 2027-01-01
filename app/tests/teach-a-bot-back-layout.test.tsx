@@ -34,11 +34,17 @@ const OWN_BROWSER = "/api/v2/organizations/default/people/me/browser";
 const PERSON_BROWSER = `person-${"ab12".repeat(8)}`;
 const WINDOW = { width: 1280, height: 800 } as const;
 
-type Shape = "screen" | "native" | "none";
+type Shape = "screen" | "closed" | "native" | "none";
 type Scheme = "light" | "dark";
+
+/** Each press of Open browser that reached the server, on the page open now. */
+let opens = 0;
 
 /** The person's browser as the server answers for each shape of the page. */
 function stateFor(shape: Shape): BrowserApiState {
+  // Shown in the page and closed: the page says so, with Open browser, and opens nothing by itself.
+  if (shape === "closed")
+    return { ...stateFor("screen"), open: false, tabs: [] };
   if (shape === "none")
     return {
       available: false,
@@ -161,6 +167,7 @@ async function open(
     viewport: WINDOW,
     colorScheme: scheme,
   });
+  opens = 0;
   page.on("pageerror", (error) => console.error(error));
   const inter = join(packageDir("@fontsource-variable/inter"), "files");
   // The live screen's socket connects and sends no frame: the page keeps its shape without one.
@@ -173,7 +180,8 @@ async function open(
     if (path.startsWith("/files/") && existsSync(font))
       return route.fulfill({ path: font });
     if (path === OWN_BROWSER) return route.fulfill({ json: stateFor(shape) });
-    if (path === `${OWN_BROWSER}/open`)
+    if (path === `${OWN_BROWSER}/open`) {
+      opens += 1;
       return route.fulfill({
         json: {
           ok: true,
@@ -183,6 +191,7 @@ async function open(
           narration: "external",
         },
       });
+    }
     if (path === "/api/v2/organizations/default/people/me/recordings")
       return route.fulfill({
         json: {
@@ -222,7 +231,7 @@ async function open(
 
 describe.skipIf(!asked)("Teach a Bot's Back to Skills", () => {
   for (const engine of selectedEngines(process.env.OPENBOT_APP_ENGINES))
-    for (const shape of ["screen", "native", "none"] as const)
+    for (const shape of ["screen", "closed", "native", "none"] as const)
       for (const scheme of ["light", "dark"] as const)
         test(`is on screen above the title and returns to Skills: ${shape}, ${scheme}, in ${engine}`, async () => {
           const browser = browsers.find(([name]) => name === engine)?.[1];
@@ -237,6 +246,33 @@ describe.skipIf(!asked)("Teach a Bot's Back to Skills", () => {
                   `teach-a-bot-${shape}-${scheme}-${engine}.png`,
                 ),
               });
+            }
+            // Arriving opens nothing: a closed browser says so, with the press that opens it, in reach.
+            expect(opens).toBe(0);
+            if (shape === "closed") {
+              const press = page.getByRole("button", { name: "Open browser" });
+              for (const [size, viewport] of [
+                ["390", { width: 390, height: 844 }],
+                ["1440", { width: 1440, height: 900 }],
+              ] as const) {
+                await page.setViewportSize(viewport);
+                await still(page);
+                await press.waitFor({ state: "visible" });
+                expect(
+                  await page.evaluate(
+                    () => document.documentElement.scrollWidth <= innerWidth,
+                  ),
+                ).toBe(true);
+                if (shots)
+                  await page.screenshot({
+                    path: join(
+                      shots,
+                      `teach-a-bot-closed-${size}-${scheme}-${engine}.png`,
+                    ),
+                  });
+              }
+              await page.setViewportSize(WINDOW);
+              expect(opens).toBe(0);
             }
             const back = page.getByRole("button", { name: "Skills" });
             const backBox = await back.boundingBox();

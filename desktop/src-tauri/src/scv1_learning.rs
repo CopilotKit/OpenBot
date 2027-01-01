@@ -24,7 +24,9 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 use zeroize::Zeroizing;
 
-use crate::move_waiting::SkillsLeftOut;
+use crate::move_to_cloud::{name_shown, names_shown, Verification};
+use crate::move_waiting::{NotTaken, SkillNotTaken, SkillsLeftOut};
+use crate::scv1_tables;
 
 /// The container OpenBot learns into for everyone when nothing else is set (server
 /// learning/ensure-container.ts `OPENBOT_CONTAINER`).
@@ -240,6 +242,43 @@ pub fn add_learned_skills(scv1_root: &Path, rows: &mut Vec<Value>) -> Result<usi
     Ok(count)
 }
 
+/**
+Whether the person is told a learned skill in `container` by name: one everyone shares, or in a
+space of `person` alone (`spaces`: each container, and whose it is). None: whose it is isn't known.
+*/
+pub fn named_to(
+    container: &str,
+    spaces: Option<&[(String, String)]>,
+    person: &str,
+) -> Option<bool> {
+    if container == SHARED_CONTAINER {
+        return Some(true);
+    }
+    let mut whose = spaces?
+        .iter()
+        .filter(|(space, _)| space == container)
+        .map(|(_, whose)| whose == person)
+        .peekable();
+    whose.peek()?;
+    Some(whose.all(|persons| persons))
+}
+
+/// Learned skills the move read, each by its container and name: never logged.
+pub type SkillsRead = Vec<(String, String)>;
+
+/// The learned skills among `rows`.
+pub fn skills_read(rows: &[Value]) -> SkillsRead {
+    rows.iter()
+        .filter(|record| record["t"] == "learned-skill")
+        .filter_map(|record| {
+            Some((
+                record["containerId"].as_str()?.to_owned(),
+                record["name"].as_str()?.to_owned(),
+            ))
+        })
+        .collect()
+}
+
 /// The question of scv1's database for each person's own Learning container, and whose it is.
 pub const SPACES_QUERY: &str =
     "select json_build_array(r.container_id, r.user_id)::text from learning_person_spaces r";
@@ -258,29 +297,186 @@ pub fn spaces_of(answer: &str) -> Result<Vec<(String, String)>, String> {
 
 /**
 The learned skills in use that didn't come along: `not_read`, those the move never read
-(`platform_contents::Found::skills_not_read`), and those the check says weren't brought (`said`,
-`Verification::learned_skills`). None: not known, as when `said` lacks a part, or is missing while
-`sent` skills left.
+(`platform_contents::Found::skills_not_read`), and those the `check` says weren't taken
+(`Verification::learned_skills`), each with its clear reason. None: not known, as when the check lacks
+a part or a clear reason (`unexplained`), or says nothing of them while `sent` skills left.
 */
 pub fn left_out(
     not_read: Option<SkillsLeftOut>,
     sent: u64,
-    said: Option<&Value>,
+    check: &Verification,
 ) -> Option<SkillsLeftOut> {
     let mut left = not_read?;
-    match said {
+    if unexplained(check) > 0 {
+        return None;
+    }
+    match &check.learned_skills {
         None if sent == 0 => {}
         None => return None,
         Some(said) => {
             said.get("renamed")?.as_array()?;
-            for name in said.get("leftOutNames")?.as_array()? {
-                left.own.push(name.as_str()?.to_owned());
-            }
-            left.others += said.get("leftOutOthers")?.as_u64()?;
+            said.get("leftOutNames")?.as_array()?;
+            said.get("leftOutOthers")?.as_u64()?;
+            left.not_taken = not_taken(Some(said));
         }
     }
-    left.own.sort();
     Some(left)
+}
+
+/// The learned skills the check lists as not taken, each with its reason. A reason this app doesn't
+/// know is `NotTaken::NotConfirmed`.
+fn not_taken(said: Option<&Value>) -> Vec<SkillNotTaken> {
+    let mut listed: Vec<SkillNotTaken> = said
+        .and_then(|said| said["leftOut"].as_array())
+        .into_iter()
+        .flatten()
+        .map(|one| SkillNotTaken {
+            name: one["name"].as_str().map(str::to_owned),
+            why: serde_json::from_value(one["reason"].clone()).unwrap_or(NotTaken::NotConfirmed),
+        })
+        .collect();
+    listed.sort_by(|a, b| (a.why, &a.name).cmp(&(b.why, &b.name)));
+    listed
+}
+
+/// How many learned skills the check says weren't taken without a clear reason: with any, a check
+/// that says it matches isn't believed (`move_to_cloud::short_of`).
+pub fn unexplained(check: &Verification) -> u64 {
+    let listed = not_taken(check.learned_skills.as_ref());
+    let unclear = listed
+        .iter()
+        .filter(|one| one.why == NotTaken::NotConfirmed)
+        .count() as u64;
+    let clear = listed.len() as u64 - unclear;
+    unclear.max(scv1_tables::skills_said_left_out(check).saturating_sub(clear))
+}
+
+/**
+The learned skills that left (`read`) and that a check that ends the move doesn't show here, each
+with why. One the check doesn't list with a reason is `NotTaken::NotConfirmed`, named as far as the
+person may be told (`named_to`) where that is known: when none is here, or by the check's own names.
+*/
+pub fn not_here(
+    read: &[(String, String)],
+    spaces: Option<&[(String, String)]>,
+    person: &str,
+    check: &Verification,
+) -> Vec<SkillNotTaken> {
+    let kind = format!("{}{}", scv1_tables::ROWS, scv1_tables::LEARNED_SKILLS);
+    let here = check
+        .kinds
+        .iter()
+        .find(|counted| counted.kind == kind)
+        .map_or(0, |counted| counted.found + counted.no_longer_here);
+    let missing = read
+        .len()
+        .saturating_sub(usize::try_from(here).unwrap_or(usize::MAX));
+    let mut left = not_taken(check.learned_skills.as_ref());
+    let mut names: Vec<String> = if !left.is_empty() {
+        Vec::new()
+    } else if here == 0 {
+        read.iter()
+            .filter(|(container, _)| named_to(container, spaces, person) == Some(true))
+            .map(|(_, name)| name.clone())
+            .collect()
+    } else {
+        check
+            .learned_skills
+            .iter()
+            .filter_map(|said| said["leftOutNames"].as_array())
+            .flatten()
+            .filter_map(|name| name.as_str().map(str::to_owned))
+            .collect()
+    };
+    names.sort();
+    let unlisted = missing.saturating_sub(left.len());
+    left.extend(
+        names
+            .into_iter()
+            .map(Some)
+            .chain(std::iter::repeat(None))
+            .take(unlisted)
+            .map(|name| SkillNotTaken {
+                name,
+                why: NotTaken::NotConfirmed,
+            }),
+    );
+    left
+}
+
+/// Why a learned skill wasn't taken, in the person's words, after its name.
+fn why_said(why: NotTaken) -> &'static str {
+    match why {
+        NotTaken::SharedSpaceNotAllowed => "this account can't have a shared space",
+        NotTaken::NameTaken => "this OpenBot already has a Skill with the same name",
+        NotTaken::TooLarge => "too large for this OpenBot, or no room left for it",
+        NotTaken::NotValid => "this OpenBot can't read it as a Skill",
+        NotTaken::NotConfirmed => "OpenBot couldn't find out why",
+    }
+}
+
+/// A learned skill's name for the screen.
+fn quoted(name: &str) -> String {
+    name_shown(name).map_or_else(
+        || "a Skill without a name".to_owned(),
+        |name| format!("“{name}”"),
+    )
+}
+
+/// One learned skill that wasn't taken, with why: a line of the list the person confirms.
+pub fn not_taken_said(one: &SkillNotTaken) -> String {
+    let name = one
+        .name
+        .as_deref()
+        .map_or_else(|| "A Skill not named here".to_owned(), quoted);
+    format!("{name}: {}", why_said(one.why))
+}
+
+/// `left` by reason, each with what `which` says of its skills.
+fn by_reason(left: &[SkillNotTaken], which: impl Fn(&[&SkillNotTaken]) -> String) -> Vec<String> {
+    let mut reasons = std::collections::BTreeMap::<NotTaken, Vec<&SkillNotTaken>>::new();
+    for one in left {
+        reasons.entry(one.why).or_default().push(one);
+    }
+    reasons
+        .iter()
+        .map(|(why, those)| format!("{}: {}", which(those), why_said(*why)))
+        .collect()
+}
+
+/// How many of `left` for each reason, for the log: never a name.
+pub fn reasons_counted(left: &[SkillNotTaken]) -> String {
+    by_reason(left, |those| those.len().to_string()).join("; ")
+}
+
+/// What the window says when the move ends with learned skills missing (`not_here`): how many, which
+/// and why. None when every one has a clear reason: then something else ended the move.
+pub fn not_here_said(left: &[SkillNotTaken]) -> Option<String> {
+    if !left.iter().any(|one| one.why == NotTaken::NotConfirmed) {
+        return None;
+    }
+    let which = by_reason(left, |those| {
+        let names: Vec<String> = those
+            .iter()
+            .filter_map(|one| one.name.as_deref().map(quoted))
+            .collect();
+        let unnamed = those.len() - names.len();
+        let mut said = names_shown(names.into_iter());
+        if unnamed > 0 {
+            said.push(format!("{unnamed} not named here"));
+        }
+        said.join(", ")
+    });
+    Some(format!(
+        "{} your Bots learned didn't arrive in this OpenBot, so your earlier OpenBot stays on this \
+         computer. {}. Try again.",
+        if left.len() == 1 {
+            "1 Skill".to_owned()
+        } else {
+            format!("{} Skills", left.len())
+        },
+        which.join(". ")
+    ))
 }
 
 #[cfg(test)]
@@ -297,28 +493,53 @@ mod tests {
         let not_read = SkillsLeftOut {
             own: vec!["Trip plans".to_owned()],
             others: 1,
+            ..Default::default()
         };
         let said = json!({
             "renamed": [{ "from": "Notes", "to": "Notes 2" }],
             "leftOutNames": ["Budget"],
-            "leftOutOthers": 2,
+            "leftOutOthers": 1,
+            "leftOut": [
+                { "name": "Budget", "reason": "name-taken" },
+                { "reason": "too-large" },
+            ],
         });
-        let left = left_out(Some(not_read.clone()), 5, Some(&said));
+        let check = |said: Option<&Value>| Verification {
+            learned_skills: said.cloned(),
+            ..verified(&[("rows:learned_skills", 3)])
+        };
+        let left = left_out(Some(not_read.clone()), 5, &check(Some(&said)));
         println!("{left:?}");
         assert!(
             left == Some(SkillsLeftOut {
-                own: vec!["Budget".to_owned(), "Trip plans".to_owned()],
-                others: 3
+                not_taken: vec![
+                    SkillNotTaken {
+                        name: Some("Budget".to_owned()),
+                        why: NotTaken::NameTaken,
+                    },
+                    SkillNotTaken {
+                        name: None,
+                        why: NotTaken::TooLarge,
+                    },
+                ],
+                ..not_read.clone()
             })
         );
-        assert!(left_out(None, 5, Some(&said)).is_none());
-        assert!(left_out(Some(not_read.clone()), 1, None).is_none());
-        assert!(left_out(Some(not_read.clone()), 0, None) == Some(not_read.clone()));
-        for part in ["renamed", "leftOutNames", "leftOutOthers"] {
+        // Kept on this computer and read back the same.
+        let kept = serde_json::to_string(&left).unwrap();
+        assert!(serde_json::from_str::<Option<SkillsLeftOut>>(&kept).unwrap() == left);
+        assert!(left_out(None, 5, &check(Some(&said))).is_none());
+        assert!(left_out(Some(not_read.clone()), 1, &check(None)).is_none());
+        assert!(left_out(Some(not_read.clone()), 0, &check(None)) == Some(not_read.clone()));
+        // The row count says one more is missing than the list explains.
+        let mut more = check(Some(&said));
+        more.kinds[0].left_out = 3;
+        assert!(left_out(Some(not_read.clone()), 6, &more).is_none());
+        for part in ["renamed", "leftOutNames", "leftOutOthers", "leftOut"] {
             let mut less = said.clone();
             less.as_object_mut().unwrap().remove(part);
             assert!(
-                left_out(Some(not_read.clone()), 5, Some(&less)).is_none(),
+                left_out(Some(not_read.clone()), 5, &check(Some(&less))).is_none(),
                 "{part}"
             );
         }
@@ -336,6 +557,13 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(dir.join(".env"), env).unwrap();
         dir
+    }
+
+    /// The settings of an earlier OpenBot whose Platform answers at `port`.
+    fn settings_at(port: u16) -> String {
+        format!(
+            "INTELLIGENCE_API_URL=http://127.0.0.1:{port}\nCPK_INTELLIGENCE_API_KEY=made-up-key\n"
+        )
     }
 
     fn zip_of(files: &[(&str, &str)]) -> Vec<u8> {
@@ -537,6 +765,156 @@ mod tests {
             ])
         )
         .is_empty());
+    }
+
+    /// The record of a move whose check matched, from an earlier OpenBot with `settings` whose
+    /// Platform's database has `published` in use (project, container and name), with how many
+    /// Skills left.
+    fn moved(
+        settings: &str,
+        published: &[(&str, &str, &str)],
+    ) -> (crate::move_waiting::Waiting, usize) {
+        use crate::platform_contents::{found, TABLES_QUERY};
+        let mut rows = vec![json!({
+            "t": "row",
+            "table": "learning_person_spaces",
+            "row": { "userId": "person", "containerId": "user-abc" },
+        })];
+        let sent = add_learned_skills(&root(settings), &mut rows).unwrap();
+        let there = found(&mut |_, query| {
+            Ok(if query == crate::scv1_tables::DATABASES_QUERY {
+                "platform_app\n".to_owned()
+            } else if query == TABLES_QUERY {
+                "cpki.learning_skills=true\n".to_owned()
+            } else if query.contains("json_build_array") {
+                published
+                    .iter()
+                    .map(|skill| json!(skill).to_string() + "\n")
+                    .collect()
+            } else {
+                String::new()
+            })
+        })
+        .unwrap();
+        let spaces = [("user-abc".to_owned(), "person".to_owned())];
+        let mut record = crate::move_waiting::Waiting {
+            alone: true,
+            released: true,
+            complete: true,
+            left_out: Some(Vec::new()),
+            skills_not_read: there.skills_not_read(&skills_read(&rows), Some(&spaces), "person"),
+            skills_sent: sent > 0,
+            ..Default::default()
+        };
+        record.answered_with(&crate::move_to_cloud::Verification {
+            learned_skills: Some(json!({
+                "renamed": [], "leftOutNames": [], "leftOutOthers": 0
+            })),
+            ..verified(&[])
+        });
+        (record, sent)
+    }
+
+    /**
+    Every learned Skill in use in the earlier OpenBot came along, or the person's screen names it and
+    the earlier OpenBot stays: one in another project under the same container, and all of them when
+    none could be read. When every one came, or there is none, it goes.
+    */
+    #[test]
+    fn every_learned_skill_came_along_or_is_named_and_keeps_the_earlier_openbot() {
+        let weekly = ("o1:7", "user-abc", "weekly-report");
+        let elsewhere = ("o1:8", "openbot", "trip-plans");
+        let serving = || {
+            let (port, server) = serve(
+                zip_of(&[
+                    (
+                        "manifest.json",
+                        r#"{"schemaVersion":1,"revision":"native-r3-c7","skills":[{"name":"weekly-report","description":"How the report is written.","files":[{"path":"SKILL.md","size":1,"sha256":"x"}]}]}"#,
+                    ),
+                    ("weekly-report/SKILL.md", "# Weekly report\n"),
+                ]),
+                "made-up-key",
+            );
+            (settings_at(port), server)
+        };
+        let nothing_learned = || {
+            let (port, server) = answer_in_turn(vec![
+                (404, problem("CONTAINER_NOT_FOUND", "not_found")),
+                (404, problem("CONTAINER_NOT_FOUND", "not_found")),
+            ]);
+            (settings_at(port), server)
+        };
+        let reads_nothing = "CPK_INTELLIGENCE_API_KEY=made-up-key\n";
+        let mut wrong = Vec::new();
+        let mut look = |case: &str, settings: &str, in_use: &[_], sends: usize, named: &[&str]| {
+            let (mut record, sent) = moved(settings, in_use);
+            let logged = format!("{record:?} {:?}", record.skills_left_out);
+            let shown = record.to_confirm().skills_left_out.unwrap_or_default();
+            let mut goes = vec![crate::move_waiting::removal_allowed(&record)];
+            // The box starts unticked. Confirmed like that, then with it ticked.
+            assert!(!record.skills_let_go, "{case}");
+            record.confirmed = Some(record.key());
+            goes.push(crate::move_waiting::removal_allowed(&record));
+            record.skills_let_go = true;
+            goes.push(crate::move_waiting::removal_allowed(&record));
+            println!(
+                "{case}: {} in use, {sent} came along, named {:?}; the earlier OpenBot goes: \
+                 unasked {}, confirmed without the box {}, with it {}",
+                in_use.len(),
+                shown.own,
+                goes[0],
+                goes[1],
+                goes[2]
+            );
+            if sent != sends
+                || shown.own != named
+                || shown.others != 0
+                || goes != [named.is_empty(), named.is_empty(), true]
+                || in_use.iter().any(|(_, _, name)| logged.contains(name))
+            {
+                wrong.push(case.to_owned());
+            }
+        };
+
+        let (settings, server) = serving();
+        look("every one came", &settings, &[weekly], 1, &[]);
+        server.join().unwrap();
+        let (settings, server) = nothing_learned();
+        look(
+            "only in another project",
+            &settings,
+            &[elsewhere],
+            0,
+            &["trip-plans"],
+        );
+        server.join().unwrap();
+        let (settings, server) = serving();
+        look(
+            "the same name in another project too",
+            &settings,
+            &[weekly, ("o1:8", "user-abc", "weekly-report")],
+            1,
+            &["weekly-report"],
+        );
+        server.join().unwrap();
+        let (settings, server) = serving();
+        look(
+            "the same name in another container too",
+            &settings,
+            &[weekly, ("o1:7", "openbot", "weekly-report")],
+            1,
+            &["weekly-report"],
+        );
+        server.join().unwrap();
+        look(
+            "none came along",
+            reads_nothing,
+            &[weekly, ("o1:7", "openbot", "budget")],
+            0,
+            &["budget", "weekly-report"],
+        );
+        look("none came along, none learned", reads_nothing, &[], 0, &[]);
+        assert!(wrong.is_empty(), "{wrong:?}");
     }
 
     /// Skills that left and that the check says weren't brought are answered for; one it says nothing

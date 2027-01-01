@@ -1,8 +1,10 @@
 import { createFileRoute, Outlet } from "@tanstack/react-router";
 import { AdminSidebar } from "@/components/admin/admin-sidebar";
 import { ConfigurationFrame } from "@/components/layout/configuration-frame";
+import { SettingsFrame } from "@/components/settings-frame/settings-frame";
 import { BotListScopeProvider } from "@/lib/agents/list-scope";
 import { adminGate } from "@/lib/auth/admin-gate";
+import { useRedesign } from "@/lib/deployment/queries";
 import { learningOfferedQueryOptions } from "@/lib/learning/queries";
 import { loadFirstScreen } from "@/lib/route-data";
 
@@ -21,6 +23,16 @@ export const Route = createFileRoute("/_authed/admin")({
 });
 
 function RouteComponent() {
+  // The new design draws Admin settings in Settings' frame, its pages under "Admin settings".
+  if (useRedesign())
+    return (
+      <BotListScopeProvider scope="organization">
+        {/* Draws nothing of its own: marks Admin's pages for their danger colour (admin-danger.css). */}
+        <div data-admin-pages="">
+          <SettingsFrame />
+        </div>
+      </BotListScopeProvider>
+    );
   return (
     <ConfigurationFrame sidebar={<AdminSidebar />}>
       {/* Admin's screens list every Bot in the organization. */}

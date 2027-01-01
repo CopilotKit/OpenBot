@@ -164,6 +164,13 @@ export function conversationDraftKey(conversationId: string): string {
   return `conversation:${conversationId}`;
 }
 
+/** Whether the box kept under `draftKey` holds something unsent: words, a chip or a file. */
+export function hasUnsentDraft(draftKey: string): boolean {
+  const key = savedDraftKey(draftKey);
+  // An empty draft is never kept (`writeSavedDraft`), so one that is there holds something.
+  return key !== undefined && readSavedDraft(key) !== undefined;
+}
+
 /**
  * Put `words` in the box kept under `draftKey`, unsent, for the next time it opens: a link's `?ask=`
  * for a conversation, as Home's box takes it. They take the place of what was kept there, as Home's
@@ -326,6 +333,31 @@ function forgetOldDrafts() {
     if (name?.startsWith(PREFIX)) readSavedDraft(name);
     if (name?.startsWith(PICKS_PREFIX)) readKeptPicks(name);
   }
+}
+
+/**
+ * Whether any box this person keeps a draft for, in the organization they work in, holds files not
+ * yet sent: files the server still holds for it, or files kept in this browser for a box with no
+ * conversation yet. What the organization switch guards (organizations/switch-guard.ts), as the
+ * design's switch checks every space's files and Home's.
+ */
+export function keptDraftsHoldFiles(now = Date.now()): boolean {
+  const mine = personalKey(PREFIX, "");
+  if (!mine) return false;
+  try {
+    const store = localStore();
+    for (let index = store.length - 1; index >= 0; index--) {
+      const name = store.key(index);
+      if (!name?.startsWith(mine)) continue;
+      const draft = readSavedDraft(name);
+      if (!draft) continue;
+      if (draft.heldFiles > 0) return true;
+      if (draft.staged.some((file) => stillHeld(file, now))) return true;
+    }
+  } catch {
+    /* Without storage nothing is kept, so nothing kept holds files. */
+  }
+  return false;
 }
 
 /** The stored file an attachment on the strip stands for, or undefined if it has none yet. */

@@ -1,0 +1,627 @@
+import { afterAll, beforeAll, describe, expect } from "bun:test";
+import { existsSync, mkdirSync, readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import type { Browser, Page } from "playwright-core";
+import { compile } from "tailwindcss";
+import geometry from "./bot-settings-geometry.json";
+import { browserBuild } from "./browser-bundle";
+import { ownBrowsersAsked } from "./browser-engines";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
+import { still } from "./page-still";
+// A WebKit renderer crash under CI's load runs the test again (renderer-crash.ts).
+import { test } from "./renderer-crash";
+
+/**
+ * Bot settings in the new design's side panel, in a real Chromium and WebKit, light and dark, on a
+ * computer's screen and a phone's: the title, the intro and the rows held to the design's
+ * measurements (bot-settings-geometry.json), the rule between the groups, and Pin beside Close.
+ *
+ *   OPENBOT_APP_BROWSER=1 bun test app/tests/bot-settings-panel-layout.test.tsx
+ *
+ * With OPENBOT_APP_SHOTS=<dir> it also saves the panel in each case.
+ */
+const asked = ownBrowsersAsked();
+const shots = process.env.OPENBOT_APP_SHOTS;
+
+const APP = join(import.meta.dir, "..");
+const ORIGIN = "http://openbot.test";
+
+async function bundle(): Promise<string> {
+  const built = await browserBuild({
+    entrypoints: [join(import.meta.dir, "bot-settings-panel.fixture.tsx")],
+    target: "browser",
+    external: ["maplibre-gl"],
+    plugins: [
+      {
+        name: "no-marks",
+        setup(build) {
+          build.onResolve({ filter: /^@\/lib\/marks$/ }, () => ({
+            path: "marks",
+            namespace: "no-marks",
+          }));
+          build.onLoad({ filter: /.*/, namespace: "no-marks" }, () => ({
+            contents: "export const markFor = () => null;",
+            loader: "js",
+          }));
+        },
+      },
+    ],
+    define: {
+      "process.env.NODE_ENV": JSON.stringify("production"),
+      "import.meta.env.DEV": "false",
+      "import.meta.env.PROD": "true",
+      "import.meta.env.MODE": JSON.stringify("production"),
+    },
+  });
+  if (!built.success) throw new AggregateError(built.logs, "bundle failed");
+  const script = built.outputs.find((output) => output.kind === "entry-point");
+  if (!script) throw new Error("bundle has no entry point");
+  return script.text();
+}
+
+function packageDir(name: string): string {
+  const dir = [
+    join(APP, "node_modules", name),
+    join(APP, "..", "node_modules", name),
+  ].find(existsSync);
+  if (!dir) throw new Error(`no package ${name}`);
+  return dir;
+}
+
+function packageStylesheet(id: string): string {
+  const parts = id.split("/");
+  const name = id.startsWith("@") ? parts.slice(0, 2).join("/") : parts[0];
+  const dir = packageDir(name);
+  const pkg = JSON.parse(readFileSync(join(dir, "package.json"), "utf8"));
+  const subpath = `.${id.slice(name.length)}`;
+  const entry = pkg.exports?.[subpath];
+  const file =
+    typeof entry === "string"
+      ? entry
+      : (entry?.style ?? entry?.default ?? pkg.main ?? "index.css");
+  return join(dir, file);
+}
+
+async function stylesheet(classes: string[]): Promise<string> {
+  const tailwind = dirname(Bun.resolveSync("tailwindcss/package.json", APP));
+  const entry = join(APP, "src", "styles.css");
+  const compiler = await compile(readFileSync(entry, "utf8"), {
+    base: dirname(entry),
+    loadStylesheet: async (id, base) => {
+      const path =
+        id === "tailwindcss"
+          ? join(tailwind, "index.css")
+          : id.startsWith(".")
+            ? join(base, id)
+            : packageStylesheet(id);
+      return { path, base: dirname(path), content: readFileSync(path, "utf8") };
+    },
+  });
+  return compiler.build(classes);
+}
+
+let script: string;
+const browsers: Browser[] = [];
+const launched = new Map<string, Promise<Browser>>();
+
+beforeAll(async () => {
+  if (!asked) return;
+  script = await bundle();
+});
+
+afterAll(async () => {
+  await Promise.all(browsers.map((browser) => browser.close()));
+}, BROWSER_TEARDOWN_MS);
+
+/** Style the page for every class it has drawn so far. */
+async function style(page: Page) {
+  const classes = await page.evaluate(() =>
+    [...document.querySelectorAll("[class]")].flatMap((element) => [
+      ...element.classList,
+    ]),
+  );
+  await page.addStyleTag({ content: await stylesheet([...new Set(classes)]) });
+  await still(page);
+}
+
+type Engine = "chromium" | "webkit";
+type Theme = "light" | "dark";
+
+async function open(
+  engine: Engine,
+  theme: Theme,
+  viewport: { width: number; height: number },
+): Promise<Page> {
+  const playwright = await import("playwright-core");
+  let browser = launched.get(engine);
+  if (!browser) {
+    browser = (
+      engine === "chromium"
+        ? playwright.chromium.launch({ channel: "chromium" })
+        : playwright.webkit.launch()
+    ).then((one) => {
+      browsers.push(one);
+      return one;
+    });
+    launched.set(engine, browser);
+  }
+  const page = await (await browser).newPage({
+    viewport,
+    colorScheme: theme,
+    reducedMotion: "reduce",
+  });
+  page.on("pageerror", (error) => console.error(error));
+  await page.route(`${ORIGIN}/**`, (route) => {
+    const url = new URL(route.request().url());
+    if (url.pathname === "/app.js")
+      return route.fulfill({ contentType: "text/javascript", body: script });
+    if (url.pathname.includes("."))
+      return route.fulfill({ status: 404, body: "" });
+    return route.fulfill({
+      contentType: "text/html",
+      body: `<!doctype html><html lang="en" class="${theme}" style="color-scheme: ${theme}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"></head><body><div id="root"></div><script type="module" src="/app.js"></script></body></html>`,
+    });
+  });
+  await page.goto(`${ORIGIN}/`, { waitUntil: "domcontentloaded" });
+  return page;
+}
+
+const DESKTOP = { width: 1440, height: 900 };
+const PHONE = { width: 390, height: 844 };
+
+/**
+ * An element's box and the computed values the design measures.
+ *
+ * An empty box is never measured. The page's stylesheet is built from the classes drawn so far
+ * (`style`), so a page opened since the last `style` can draw its controls with no size at all: a
+ * 16px radio measured 0x0 there, and a test that waits for it to be visible, or compares sizes, then
+ * fails or passes on nothing. Measuring one throws, naming it, so the test styles the page first.
+ */
+async function measure(page: Page, selector: string) {
+  const found = await page
+    .locator(selector)
+    .first()
+    .evaluate((element) => {
+      const box = element.getBoundingClientRect();
+      const css = getComputedStyle(element);
+      return {
+        x: box.x,
+        y: box.y,
+        w: box.width,
+        h: box.height,
+        size: Number.parseFloat(css.fontSize),
+        weight: Number(css.fontWeight),
+        padTop: Number.parseFloat(css.paddingTop),
+        padLeft: Number.parseFloat(css.paddingLeft),
+        padBottom: Number.parseFloat(css.paddingBottom),
+        gap: Number.parseFloat(css.columnGap),
+        radius: Number.parseFloat(css.borderTopLeftRadius),
+        ruleTop: Number.parseFloat(css.borderTopWidth),
+      };
+    });
+  if (found.w === 0 || found.h === 0)
+    throw new Error(
+      `${selector} is ${found.w}x${found.h}: measured before the page's classes were styled, or not drawn at all. Call style(page) after the page changes, then measure.`,
+    );
+  return found;
+}
+
+const near = (actual: number, expected: number) =>
+  expect(Math.abs(actual - expected)).toBeLessThan(1);
+
+async function save(page: Page, name: string) {
+  if (!shots) return;
+  mkdirSync(shots, { recursive: true });
+  await page.screenshot({ path: join(shots, `${name}.png`) });
+}
+
+describe.skipIf(!asked)("Bot settings in the side panel", () => {
+  for (const engine of ["chromium", "webkit"] as const)
+    for (const theme of ["light", "dark"] as const)
+      for (const [device, viewport] of [
+        ["desktop", DESKTOP],
+        ["phone", PHONE],
+      ] as const) {
+        test(`${device}: the title, intro, rows and groups hold the design's values, in ${engine}, ${theme}`, async () => {
+          const page = await open(engine, theme, viewport);
+          try {
+            await page.locator("#open-bot-settings").waitFor();
+            await style(page);
+            await page.locator("#open-bot-settings").click();
+            await page.getByRole("button", { name: /^Explore Bots/ }).waitFor();
+            await style(page);
+            const want = geometry[device];
+
+            const title = await measure(page, "#side-panel-title");
+            near(title.size, want.title.size);
+            expect(title.weight).toBe(want.title.weight);
+
+            // Whose the Bot is, a line today's Bot page has and the design doesn't draw, is kept
+            // under the name: the design's measurements are of the intro without it.
+            const whose = page.locator('[data-testid="bot-whose"]');
+            await whose.waitFor();
+            await whose.evaluate((line) => {
+              (line as HTMLElement).style.display = "none";
+            });
+            const intro = await measure(page, ".bot-settings-intro");
+            await whose.evaluate((line) => {
+              (line as HTMLElement).style.display = "";
+            });
+            near(intro.h, want.intro.h);
+            near(intro.padTop, want.intro.padTop);
+            near(intro.padLeft, want.intro.padLeft);
+            near(intro.padBottom, want.intro.padBottom);
+            near(intro.gap, want.intro.gap);
+
+            // The Active switch comes straight after the intro.
+            const active = await measure(
+              page,
+              '.bot-settings-row[role="switch"]',
+            );
+            const drawn = await measure(page, ".bot-settings-intro");
+            near(active.y, drawn.y + drawn.h);
+            for (const row of [
+              active,
+              await measure(page, ".bot-settings-group .bot-settings-row"),
+            ]) {
+              near(row.h, want.row.h);
+              near(row.padTop, want.row.padTop);
+              near(row.padLeft, want.row.padLeft);
+              near(row.gap, want.row.gap);
+              near(row.size, want.row.size);
+              near(row.radius, want.row.radius);
+            }
+            expect((await measure(page, ".bot-settings-group")).ruleTop).toBe(
+              1,
+            );
+
+            // Pin comes just before Close in the header.
+            const labels = await page
+              .locator(".side-panel-head button")
+              .evaluateAll((buttons) =>
+                buttons.map((b) => b.getAttribute("aria-label")),
+              );
+            expect(labels.indexOf("Pin Bot")).toBe(
+              labels.indexOf("Close panel") - 1,
+            );
+            await save(page, `bot-settings-${device}-${theme}-${engine}`);
+
+            // Setup, in the panel.
+            await page.getByRole("button", { name: /^Setup/ }).click();
+            await page.locator('.bot-settings[data-page="setup"]').waitFor();
+            await style(page);
+            await save(page, `bot-setup-${device}-${theme}-${engine}`);
+
+            // Setup's end: Reset Bot and Delete Bot, each a row of the design's size, drawn as a
+            // change that can't be undone, and each opening its question page in the panel.
+            const reset = page.getByRole("button", { name: /^Reset Bot/ });
+            await reset.scrollIntoViewIfNeeded();
+            await style(page);
+            for (const name of ["Reset Bot", "Delete Bot"]) {
+              const row = await measure(
+                page,
+                `.bot-settings-row[data-tone="danger"]:has-text("${name}")`,
+              );
+              near(row.padTop, want.row.padTop);
+              near(row.padLeft, want.row.padLeft);
+              near(row.radius, want.row.radius);
+            }
+            await save(page, `bot-setup-end-${device}-${theme}-${engine}`);
+            await reset.click();
+            await page
+              .getByRole("button", { name: "Delete and reset" })
+              .waitFor();
+            await page.locator(".bot-settings-list li").first().waitFor();
+            await style(page);
+            await save(page, `bot-reset-${device}-${theme}-${engine}`);
+            await page.getByRole("button", { name: "Cancel" }).click();
+            await page.getByRole("button", { name: /^Delete Bot/ }).click();
+            await page.locator(".bot-settings-actions [data-danger]").waitFor();
+            await style(page);
+            // The design's danger button: 15px each side, on its red.
+            near(
+              (await measure(page, ".bot-settings-actions [data-danger]"))
+                .padLeft,
+              15,
+            );
+            await save(page, `bot-delete-${device}-${theme}-${engine}`);
+            await page.getByRole("button", { name: "Cancel" }).click();
+
+            // Bots it can ask, and Allowed models under Default model, each a page of the panel.
+            await page
+              .getByRole("button", { name: /^Bots it can ask/ })
+              .click();
+            await page
+              .getByRole("switch", { name: "Let this Bot ask Sales" })
+              .waitFor();
+            await style(page);
+            await save(page, `bot-handoffs-${device}-${theme}-${engine}`);
+            await page.getByRole("button", { name: "Back" }).click();
+            await page.getByRole("button", { name: /^Default model/ }).click();
+            await page.getByRole("button", { name: /^Allowed models/ }).click();
+            await page
+              .locator("[data-bot-allowed-models]")
+              .getByText("All accessible models")
+              .waitFor();
+            await style(page);
+            await save(page, `bot-allowed-models-${device}-${theme}-${engine}`);
+            await page.getByRole("button", { name: "Back" }).click();
+            await page.getByRole("button", { name: "Back" }).click();
+
+            // Skills, in the panel: today's section of the Bot's page in the design's rows.
+            await page.getByRole("button", { name: "Back" }).click();
+            await page.getByRole("button", { name: /^Skills/ }).click();
+            await page.getByText("Churn check").waitFor();
+            await style(page);
+            const skill = await measure(
+              page,
+              '.bot-settings[data-page="skills"] .bot-settings-section [data-slot="item"]',
+            );
+            // A title with a line under it: at least the design's 60px, padded and cornered as every row.
+            expect(skill.h).toBeGreaterThanOrEqual(60);
+            near(skill.padTop, want.row.padTop);
+            near(skill.padLeft, want.row.padLeft);
+            near(skill.gap, want.row.gap);
+            near(skill.radius, want.row.radius);
+            expect(skill.ruleTop).toBe(0);
+            const label = await measure(
+              page,
+              '.bot-settings[data-page="skills"] [data-slot="page-section-title"]',
+            );
+            near(label.size, 13);
+            expect(label.weight).toBe(530);
+            await save(page, `bot-skills-${device}-${theme}-${engine}`);
+
+            // Notifications, in the panel.
+            await page.getByRole("button", { name: "Back" }).click();
+            await page.getByRole("button", { name: /^Notifications/ }).click();
+            await page
+              .locator('.bot-settings[data-page="reach"] select')
+              .waitFor();
+            await style(page);
+            // #wsNotify: the label over a menu the page's width.
+            const notify = await measure(
+              page,
+              '.bot-settings[data-page="reach"] .bot-settings-select',
+            );
+            const menu = await measure(
+              page,
+              '.bot-settings[data-page="reach"] .bot-settings-select select',
+            );
+            near(menu.w, notify.w);
+            near(notify.gap, 8);
+            near(notify.padTop, 5);
+            await save(page, `bot-notifications-${device}-${theme}-${engine}`);
+
+            // Sharing (botscope): three rows as every row, the chosen one ticked, the others not.
+            await page.getByRole("button", { name: "Back" }).click();
+            await page.getByRole("button", { name: /^Sharing/ }).click();
+            await page.locator('[data-choice][aria-pressed="true"]').waitFor();
+            await style(page);
+            const chosen = await measure(
+              page,
+              '[data-choice][aria-pressed="true"]',
+            );
+            near(chosen.h, want.twoLine.h);
+            near(chosen.padTop, want.row.padTop);
+            near(chosen.padLeft, want.row.padLeft);
+            near(chosen.gap, want.row.gap);
+            near(chosen.radius, want.row.radius);
+            const ticks = await page
+              .locator("[data-choice] > .bot-settings-chevron")
+              .evaluateAll((marks) =>
+                marks.map((mark) => getComputedStyle(mark).visibility),
+              );
+            expect(ticks).toEqual(["visible", "hidden"]);
+            await save(page, `bot-sharing-${device}-${theme}-${engine}`);
+
+            // Activity: the Bot's conversations, padded 12/10 with a 22px clock.
+            await page.getByRole("button", { name: "Back" }).click();
+            await page.getByRole("button", { name: /^Activity/ }).click();
+            await page
+              .locator("[data-conversations] .bot-settings-row")
+              .first()
+              .waitFor();
+            await style(page);
+            const talk = await measure(
+              page,
+              "[data-conversations] .bot-settings-row",
+            );
+            near(talk.padTop, 12);
+            near(talk.padLeft, 10);
+            near(talk.h, want.conversation.h);
+            near(
+              (await measure(page, "[data-conversations] .bot-settings-glyph"))
+                .w,
+              22,
+            );
+            await save(page, `bot-activity-${device}-${theme}-${engine}`);
+
+            // Memory: the Bot's facts, one line each, then Add fact.
+            await page.getByRole("button", { name: "Back" }).click();
+            await page.getByRole("button", { name: /^Memory/ }).click();
+            await page
+              .getByText("Weekly reports compare equal periods.")
+              .waitFor();
+            await style(page);
+            const fact = await measure(
+              page,
+              '.bot-settings[data-page="memory"] > a.bot-settings-row',
+            );
+            near(fact.h, want.row.h);
+            near(fact.padLeft, want.row.padLeft);
+            await save(page, `bot-memory-${device}-${theme}-${engine}`);
+
+            // Add fact, in the panel.
+            await page.getByRole("button", { name: /^Add fact/ }).click();
+            await page
+              .locator('.bot-settings[data-page="fact"] textarea')
+              .waitFor();
+            await style(page);
+            await save(page, `bot-fact-${device}-${theme}-${engine}`);
+
+            // Artifacts (botLibrary): what was made with this Bot, then All artifacts.
+            await page.getByRole("button", { name: "Back" }).click();
+            await page.getByRole("button", { name: "Back" }).click();
+            await page.getByRole("button", { name: /^Artifacts/ }).click();
+            await page.getByText("Weekly funnel brief").waitFor();
+            await style(page);
+            const made = await measure(
+              page,
+              '.bot-settings[data-page="library"] > a.bot-settings-row',
+            );
+            near(made.h, want.twoLine.h);
+            near(made.padTop, want.row.padTop);
+            await save(page, `bot-library-${device}-${theme}-${engine}`);
+
+            // Explore Bots, in the panel: the design's `bots` list on a desktop (rows padded 11/10,
+            // gap 12, 13.5px, a 24px orb, a 12px line under the name); the phone's Bots list on a phone.
+            await page.getByRole("button", { name: "Back" }).click();
+            await page.getByRole("button", { name: /^Explore Bots/ }).click();
+            await page
+              .locator('.bot-settings[data-page="bots"]')
+              .getByText("Engineering")
+              .waitFor();
+            await style(page);
+            if (device === "desktop") {
+              const bot = await measure(
+                page,
+                "[data-explore-bots] section > button",
+              );
+              near(bot.padTop, 11);
+              near(bot.padLeft, 10);
+              near(bot.gap, 12);
+              near(bot.size, 13.5);
+              near(bot.radius, want.row.radius);
+              near(bot.h, 62.25);
+              const orb = await measure(
+                page,
+                "[data-explore-bots] section > button > span:first-child",
+              );
+              near(orb.w, 24);
+              const line = await measure(page, "[data-explore-bots] em");
+              near(line.size, 12);
+              expect(line.weight).toBe(420);
+            } else {
+              await page.locator(".phone-bots").waitFor();
+            }
+            await save(page, `bot-explore-${device}-${theme}-${engine}`);
+
+            // Computer settings, from a conversation, as the design draws it: the title beside Back,
+            // Open computer with how it stands, the sites signed in to, and Files and links.
+            await page.goto(`${ORIGIN}/`, { waitUntil: "domcontentloaded" });
+            await page.locator("#open-bot-settings-in-chat").waitFor();
+            await style(page);
+            await page.locator("#open-bot-settings-in-chat").click();
+            await page.getByRole("button", { name: /^Explore Bots/ }).waitFor();
+            await style(page);
+            await page.getByRole("button", { name: /^Computer/ }).click();
+            await page
+              .getByRole("button", { name: /^folio\.example/ })
+              .waitFor();
+            await page
+              .getByRole("button", { name: /^Open computer/ })
+              .waitFor();
+            await page
+              .getByRole("button", { name: /^Pause computer/ })
+              .waitFor();
+            await page
+              .getByRole("button", { name: /^ledger\.example/ })
+              .waitFor();
+            await style(page);
+            const computerWant = geometry.computer[device];
+            const computerTitle = await measure(page, "#side-panel-title");
+            near(computerTitle.size, computerWant.title.size);
+            expect(computerTitle.weight).toBe(computerWant.title.weight);
+            const openRow = await measure(
+              page,
+              '.bot-settings[data-page="computer"] > .bot-settings-row',
+            );
+            near(openRow.h, computerWant.row.h);
+            near(openRow.padTop, want.row.padTop);
+            near(openRow.padLeft, want.row.padLeft);
+            near(openRow.gap, want.row.gap);
+            near(openRow.size, want.row.size);
+            near(openRow.radius, want.row.radius);
+            expect(
+              (
+                await measure(
+                  page,
+                  '.bot-settings[data-page="computer"] > .bot-settings-group',
+                )
+              ).ruleTop,
+            ).toBe(1);
+            await save(page, `computer-settings-${device}-${theme}-${engine}`);
+
+            // Sign out asks in place of the row, padded on the inset fill, then the site is gone.
+            await page.getByRole("button", { name: /^folio\.example/ }).click();
+            const question = page.getByRole("group", {
+              name: "Sign out of folio.example?",
+            });
+            await question.waitFor();
+            await style(page);
+            const inset = await measure(page, ".computer-settings-confirm");
+            near(inset.padTop, 14);
+            near(inset.padLeft, 14);
+            await save(page, `computer-signout-${device}-${theme}-${engine}`);
+            await question.getByRole("button", { name: "Sign out" }).click();
+            await page.getByText("No sites signed in.").waitFor();
+            await style(page);
+            await save(
+              page,
+              `computer-signed-out-${device}-${theme}-${engine}`,
+            );
+
+            // What today's Computer page has beyond the design's frame, in the design's patterns: the
+            // notice on the inset card, a section's label, its hint lines, and its rows.
+            await page
+              .getByRole("switch", { name: "Work on your Windows computer" })
+              .waitFor();
+            await page.getByRole("button", { name: /^Reports/ }).waitFor();
+            await page.getByRole("link", { name: /^Growth Analyst/ }).waitFor();
+            await style(page);
+            const notice = await measure(page, ".computer-settings-notice");
+            near(notice.padTop, 14);
+            near(notice.padLeft, 14);
+            expect(notice.ruleTop).toBe(0);
+            const subhead = await measure(
+              page,
+              '.bot-settings[data-page="computer"] > .bot-settings-subhead',
+            );
+            near(subhead.size, 12);
+            const hint = await measure(page, ".bot-settings-hint");
+            // `.pcSettings>p`: 13px on a phone too.
+            near(hint.size, 13);
+            near(hint.padLeft, 10);
+            for (const row of [
+              await measure(page, '.bot-settings-row[role="switch"]'),
+              await measure(page, 'a.bot-settings-row[href^="/admin/"]'),
+            ]) {
+              near(row.padTop, want.row.padTop);
+              near(row.padLeft, want.row.padLeft);
+              near(row.size, want.row.size);
+              near(row.radius, want.row.radius);
+            }
+            await page
+              .locator("#side-panel-body")
+              .evaluate((body) => body.scrollTo(0, body.scrollHeight));
+            await still(page);
+            await save(page, `computer-more-${device}-${theme}-${engine}`);
+
+            // Files and links opens the conversation's list in the panel, with Back.
+            await page
+              .getByRole("button", { name: /^Files and links/ })
+              .click();
+            await page.getByText("No files or links yet").waitFor();
+            await style(page);
+            await save(page, `computer-files-${device}-${theme}-${engine}`);
+            await page.getByRole("button", { name: "Back" }).click();
+            await page
+              .getByRole("button", { name: /^Open computer/ })
+              .waitFor();
+          } finally {
+            await page.close();
+          }
+        }, 120_000);
+      }
+});
