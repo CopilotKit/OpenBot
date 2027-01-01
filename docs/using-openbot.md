@@ -805,8 +805,9 @@ you can only read the conversation.
   after it, ready for your answer. It's only there when you can write in the chat: not in a subthread a Bot is
   driving until you take it over.
 - **More reply options** has **Report a problem with this response**.
-- A request a Bot sent to start its work says **sent by** the Bot under it, with the Bot's color.
-  Press it to go back to the chat it came from.
+- A request a Bot sent to start its work says **sent by** the Bot under it, with the Bot's color:
+  the Bot that handed the work out, which is the Bot doing it. Press it to go back to the chat it came
+  from. Which of the Bot's agents does the work shows on the work's card in that chat.
 - Labels say when each day starts: **Today**, **Yesterday**, or the date.
 - Read further up while something new arrives, and the round arrow above the message box says **New
   update**. Press it to go to the latest message. The keyboard carries on from there.
