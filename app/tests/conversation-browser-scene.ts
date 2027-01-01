@@ -576,9 +576,9 @@ export async function shoot(page: Page, dir: string | undefined, name: string) {
   await page.screenshot({ path: join(dir, `${name}.png`) });
 }
 
-/** The message box. */
+/** The message box: "Message", or in the new design "Message" and who it goes to. */
 export const box = (page: Page) =>
-  page.locator('[contenteditable="true"][aria-label="Message"]');
+  page.locator('[contenteditable="true"][aria-label^="Message"]');
 
 /** What the box shows. */
 export const typed = async (page: Page) => (await box(page).innerText()) ?? "";
