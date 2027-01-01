@@ -150,6 +150,8 @@ describe("each real-browser job's files, found in this tree", () => {
     // in the suite, where the switch is off, and every test in it skipped, with every check green.
     // Tests that import a module reading the switch, but open no browser themselves, say why here.
     const NOT_BROWSER: Record<string, string> = {
+      "app/tests/browser-bundle-marks.test.ts":
+        "builds a bundle with browserBuild and reads its code; opens no browser",
       "app/tests/browser-engines.test.ts":
         "checks how the switch and the engines are read; opens no browser",
       "app/tests/mark-read-in-background.test.ts":

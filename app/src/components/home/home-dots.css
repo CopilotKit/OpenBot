@@ -9,10 +9,11 @@
   pointer-events: none;
   user-select: none;
   --field-center: 42%;
+  /* A mask reads only alpha: black is "fully shown", not a colour drawn. */
   mask-image: linear-gradient(
     transparent 38px,
-    #000 92px,
-    #000 calc(100% - 52px),
+    black 92px,
+    black calc(100% - 52px),
     transparent calc(100% - 28px)
   );
 }
