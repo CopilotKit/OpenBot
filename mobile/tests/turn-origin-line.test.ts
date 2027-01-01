@@ -105,20 +105,21 @@ test("a task's opening says which Bot sent it and leads back to the conversation
   };
   expect(sentFrom(task, bots)).toEqual({
     label: "Sent from General Assistant",
-    to: "",
     conversationId: "channel_main",
   });
-  // Handed to one of its agents: said after the link, as on the web app.
-  expect(
-    sentFrom({ ...task, agent: { id: "agent_1", name: "Claude Code" } }, bots),
-  ).toMatchObject({
+  /*
+   * Run by one of its agents, as staging's helper was (candidate 290, "sent by General Assistant to
+   * OpenBot"): the Bot sent the work to itself, so the line names only that Bot, never the agent as
+   * if another Bot had been sent it.
+   */
+  const handed = { ...task, agent: { id: "agent_1", name: "OpenBot" } };
+  expect(sentFrom(handed, bots)).toEqual({
     label: "Sent from General Assistant",
-    to: " to Claude Code",
+    conversationId: "channel_main",
   });
   // Before the task is read, the Bot reads as theirs, and there is nowhere to go yet.
   expect(sentFrom(undefined, bots)).toEqual({
     label: "Sent from your Bot",
-    to: "",
     conversationId: null,
   });
 
