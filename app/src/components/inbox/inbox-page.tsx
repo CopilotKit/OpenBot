@@ -1,6 +1,6 @@
 import { offYourList } from "@openbot/shared/inbox-words";
-import { useMutation } from "@tanstack/react-query";
-import { useNavigate } from "@tanstack/react-router";
+import { useMutation, useQuery } from "@tanstack/react-query";
+import { Link, useNavigate } from "@tanstack/react-router";
 import {
   type ReactNode,
   useCallback,
@@ -11,7 +11,10 @@ import {
   useState,
 } from "react";
 import { InboxOrigin } from "@/components/planning/inbox-origin";
+import { useProactivityOff } from "@/components/suggestions/proactive-panel";
+import { agentListQueryOptions } from "@/lib/agents/queries";
 import type { TaskListEntry } from "@/lib/api/generated/model";
+import { HISTORY_VIEWS, type HistoryView } from "@/lib/inbox/history";
 import {
   dismissable,
   INBOX_TABS,
@@ -34,7 +37,9 @@ import { failureSaid } from "@/lib/load-failure";
 import { entryPlace } from "@/lib/tasks-list/place";
 import { queryClient } from "@/query-client";
 import { CheckNow, InboxOptions } from "./header-controls";
+import { InboxHistory } from "./history";
 import { InboxRow, type InboxSwipeActions } from "./row";
+import { handoffBot, TaskAct, taskAct } from "./row-acts";
 import { UndoBar } from "./undo-bar";
 import { useUndo } from "./use-undo";
 
@@ -54,16 +59,25 @@ export type InboxRowFrame = (
  */
 export function InboxPage({
   tab,
+  history,
   entry: openedEntry,
   frame,
 }: {
   tab: InboxTab;
+  /** The part of the history open under Done today, if any. */
+  history?: HistoryView;
   /** A row a link opened the page on: opened in place and put in view. */
   entry?: string;
   frame?: InboxRowFrame;
 }) {
   const navigate = useNavigate();
   const inbox = useInbox();
+  const off = useProactivityOff();
+  // Whether the person has a Bot at all: the rail reads the same list.
+  const noBots = useQuery({
+    ...agentListQueryOptions(),
+    select: (bots) => bots.length === 0,
+  }).data;
   const [expanded, setExpanded] = useState<string | null>(openedEntry ?? null);
   /** Rows dismissed while the server has no Undo of its own: sent when the bar closes. */
   const [held, setHeld] = useState<ReadonlySet<string>>(new Set());
@@ -189,10 +203,16 @@ export function InboxPage({
   const toggle = (entry: TaskListEntry, byKey: boolean) => {
     const action = rowAction(entry);
     if (!action.expands) {
+      const handoff = handoffBot(entry);
       if (entry.kind === "item" && entry.sourceId)
         void navigate({
           to: "/inbox/findings/$itemId",
           params: { itemId: entry.sourceId },
+        });
+      else if (handoff)
+        void navigate({
+          to: "/bots/$agentId/activity",
+          params: { agentId: handoff.id },
         });
       else {
         const place = entryPlace(entry);
@@ -237,8 +257,10 @@ export function InboxPage({
 
   const drawRow = (entry: TaskListEntry, inReview: boolean) => {
     const onLater = inReview ? saveForLater(entry) : undefined;
+    const lane = taskAct(entry);
     return (
       <InboxRow
+        {...(lane ? { act: <TaskAct act={lane} entry={entry} /> } : {})}
         day={inbox.list.data?.day}
         entry={entry}
         expanded={expanded === entry.id}
@@ -347,7 +369,42 @@ export function InboxPage({
             Loading…
           </p>
         ) : null}
-        {empty ? <p className="inbox-empty">{TAB_EMPTY[tab]}</p> : null}
+        {tab === "review" && off ? (
+          // Proactivity off for the person: no Bot checks or raises anything until it is back on.
+          <p
+            className="inbox-note"
+            data-off-by={off}
+            data-slot="proactivity-off"
+          >
+            {off === "admin"
+              ? "Your admin turned proactive checks off for all Bots."
+              : "Proactive checks are off for all Bots."}{" "}
+            {off === "admin" ? null : (
+              <Link to="/settings/notifications">Notification settings</Link>
+            )}
+          </p>
+        ) : null}
+        {empty ? (
+          tab === "review" && noBots ? (
+            // No Bots yet: nothing can wait on the person until one is made or shared with them.
+            <div className="inbox-empty" data-empty="no-bots">
+              <p>
+                Make a Bot, or start using one shared with you, and it joins
+                here.
+              </p>
+              <Link className="inbox-act" search={{ new: true }} to="/bots">
+                New Bot
+              </Link>
+            </div>
+          ) : tab === "review" ? (
+            <div className="inbox-empty" data-empty="caught-up">
+              <p>{TAB_EMPTY[tab]}</p>
+              <CheckNow inWords zone={inbox.list.data?.day?.timeZone} />
+            </div>
+          ) : (
+            <p className="inbox-empty">{TAB_EMPTY[tab]}</p>
+          )
+        ) : null}
         {tab === "review" ? (
           <>
             {now.length > 0 ? (
@@ -401,6 +458,17 @@ export function InboxPage({
         ) : (
           rows.map((one) => drawRow(one, false))
         )}
+        {tab === "done" && inbox.offers.inbox
+          ? // What came before: done before today and dismissed, where this server keeps them.
+            HISTORY_VIEWS.map((view) => (
+              <InboxHistory
+                key={view}
+                open={history === view}
+                today={inbox.list.data?.day}
+                view={view}
+              />
+            ))
+          : null}
       </div>
       {undo.shown ? (
         <UndoBar

@@ -594,6 +594,34 @@ describe.skipIf(!asked)("the Inbox", () => {
           save(`finding-${key}${suffix}.json`, { measured: got, wrong });
           expect(wrong).toEqual([]);
         }, 120_000);
+
+        test(`what was done before today opens under Done today, inside the page, ${key}, in ${engine}`, async () => {
+          const { page } = await open(engine, "/inbox?tab=done&history=done", {
+            view,
+            theme,
+            world: { ...WORLD, more: true },
+          });
+          const history = page.locator(`${REGION} section[data-history="done"]`);
+          await history.locator("article.inbox-row").first().waitFor();
+          await restyle(page);
+          await expectSettled(() =>
+            history
+              .getByRole("button", { expanded: true })
+              .first()
+              .isVisible(),
+          ).toBe(true);
+          // Nothing in it runs past the page's own edge.
+          const over = await page.evaluate((region) => {
+            const page = document.querySelector(region);
+            if (!page) return ["no page"];
+            const edge = page.getBoundingClientRect().right + 0.5;
+            return [...page.querySelectorAll("[data-history] *")]
+              .filter((one) => one.getBoundingClientRect().right > edge)
+              .map((one) => one.className || one.tagName);
+          }, REGION);
+          await shoot(page, `history-${key}${suffix}`);
+          expect(over).toEqual([]);
+        }, 120_000);
       }
 
     for (const theme of ["light", "dark"] as const)
