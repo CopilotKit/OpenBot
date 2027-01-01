@@ -2249,7 +2249,11 @@ and **@** tags other Bots: the line at the top of the box says what Send will do
 Finance", and Send starts a subthread from your chat with the Bot, with the Bots you tagged, and opens it. Your files
 go with your message, wherever it goes. On a narrow phone, such as an iPhone SE, **@** is in the **+** menu as **Tag a
 Bot**. Where your OpenBot doesn't keep a chat per Bot, Home has no **@**, and **+** only where your OpenBot sends files
-with a message. **Account** follows the web app's Settings (below).
+with a message. Home lists your Bots, for the Bot and for **@**, in the same order as the Bots tab, and until you pick
+one it sends to the first. On OpenBot Cloud, while you're on your free trial, Home's header shows how much of it you've
+used, such as **Free trial 212 / 500 runs**. From 80% used it says **Trial ending** and how many runs are left, and
+**Trial ended** once they're all used. To add a card, use Settings in the web app. **Account** follows the web app's
+Settings (below).
 
 **Your Bots, in your own order.** The Bots tab lists your Bots in your order, with your groups and pins. Nobody else
 sees it, and changing it changes nothing about a Bot, its chats or who can use it.

@@ -3,7 +3,7 @@
  * of dots are painted. Free of the app's packages, so tests/home.test.ts holds them on their own.
  *
  * - THE RECIPIENT. The Bot the person last sent to from Home, while they can still use it; else the first of their
- *   Bots in the order New chat lists them. A Bot that is gone needs another choice before Send, so a message never
+ *   Bots in the order the Bots tab lists them (the person's own). A Bot that is gone needs another choice before Send, so a message never
  *   goes to a Bot the person didn't pick. With no Bots at all there is no recipient, and Home offers the way to make one.
  * - WHERE IT GOES. With main chats served (`mainConversations`), the picked Bot's main chat with the person, opened
  *   or started there; otherwise the conversation New chat opens with that Bot, as today.
@@ -12,14 +12,29 @@
  * - THE FIELD. Two slow rings of sparse dots behind the message box, in the Bot's colour toward the design's soft
  *   grey: the design's own construction, in a 1000-unit square.
  */
+import type { BotOrder } from "./api/generated/model";
+import { inPersonalOrder, type OrderedBot } from "./bot-order";
 import type { FinishPaint } from "./finishes";
 
 /** What Home needs of a Bot to offer it: its id, and whether the person hid it from their lists. */
 export type HomeBot = { id: string; hidden?: boolean | null };
 
 /**
+ * The Bots Home offers, in "to" and in @, in the order the Bots tab lists them: the person's own order where this
+ * OpenBot keeps one (`personalOrder`), else pinned, then the latest. Home used the older order alone, so its first Bot
+ * (the one a message goes to by default) could differ from the top of the person's own list.
+ */
+export function homeOffered<T extends OrderedBot>(
+  bots: readonly T[],
+  order: BotOrder | null | undefined,
+  personalOrder: boolean,
+): T[] {
+  return inPersonalOrder(bots, personalOrder ? order : null);
+}
+
+/**
  * The Bot a message from Home goes to: the remembered one while it is still offered, else the first offered, else
- * none. `bots` are in the order New chat lists them (orderBots).
+ * none. `bots` are in the order Home offers them ({@link homeOffered}).
  */
 export function homeRecipient<T extends HomeBot>(
   bots: readonly T[],

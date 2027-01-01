@@ -1,5 +1,5 @@
 import * as Crypto from "expo-crypto";
-import { Redirect, router } from "expo-router";
+import { Redirect, router, Stack } from "expo-router";
 import { Button } from "heroui-native/button";
 import { useEffect, useRef, useState } from "react";
 import { Image, useWindowDimensions, View } from "react-native";
@@ -10,12 +10,18 @@ import {
 import { useUniwind } from "uniwind";
 import { authClient } from "../src/auth";
 import { finishOf, finishPaint } from "../src/bot-finish";
-import { orderBots } from "../src/bot-order";
 import { Notice, Screen, Text } from "../src/components";
 import { attachingOffered } from "../src/held-files";
-import { fieldOpacity, fieldSize, fieldTint, homeRecipient } from "../src/home";
+import {
+  fieldOpacity,
+  fieldSize,
+  fieldTint,
+  homeOffered,
+  homeRecipient,
+} from "../src/home";
 import { type HomeChoice, HomeComposer } from "../src/home/home-composer";
 import { HomeField } from "../src/home/home-field";
+import { HomePlanChip } from "../src/home/plan-chip";
 import { useHomeBox } from "../src/home/use-home-box";
 import { keepHomeRecipient, readHomeRecipient } from "../src/home-recipient";
 import { sendFromHome } from "../src/home-send";
@@ -47,6 +53,11 @@ export default function Home() {
   const offer = redesignOffer(deployment.data);
   const person = session?.user.id ?? "";
   const bots = useLoad(queries.bots(), Boolean(session));
+  // The person's own order of their Bots, as the Bots tab lists them: only where this OpenBot keeps one.
+  const order = useLoad(
+    queries.botOrder(),
+    Boolean(session) && offer.personalOrder,
+  );
   const { theme } = useUniwind();
   const scheme = theme === "dark" ? "dark" : "light";
   const { width, height } = useWindowDimensions();
@@ -74,7 +85,8 @@ export default function Home() {
 
   // Home is the new design's: its Bots are every list's (../src/coordinator.ts), the coordinator's left out.
   const shown = useListedBots(bots.data, offer.on, Boolean(session));
-  const offered = orderBots(shown ?? []);
+  // In the Bots tab's order (the person's own, else pinned then latest), so "to" and @ list them as the tab does.
+  const offered = homeOffered(shown ?? [], order.data, offer.personalOrder);
   const bot = homeRecipient(offered, remembered);
   const choices: HomeChoice[] = offered.map((one) => ({
     id: one.id,
@@ -138,6 +150,20 @@ export default function Home() {
   const size = fieldSize(width, height, box?.width ?? width - 32);
   return (
     <Screen>
+      {/* The free trial's count in the header, where the design puts trial usage on a phone (src/plan-chip.ts). */}
+      <Stack.Screen
+        options={{
+          headerRight: () => <HomePlanChip signedIn={Boolean(session)} />,
+          // iOS 26 sets a bar item in glass; the chip is the design's plain line, as the tabs' own headings are.
+          unstable_headerRightItems: () => [
+            {
+              type: "custom" as const,
+              element: <HomePlanChip signedIn={Boolean(session)} />,
+              hidesSharedBackground: true,
+            },
+          ],
+        }}
+      />
       <KeyboardAvoidingView behavior="padding" style={{ flex: 1 }}>
         <View className="flex-1 justify-center pb-[6%]">
           {paint && box ? (
