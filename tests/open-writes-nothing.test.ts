@@ -32,8 +32,8 @@ const PRESSED = "carries on a press the person already made";
 /** The person's own setting, or this computer. */
 const WORKS_IN =
   "works in the organization the address is in: the person's own session, nothing made";
-/** Being made a press now. Remove each when its change lands. */
-const BEING_FIXED = "being made a press now: remove this line when that lands";
+/** Connect, Reconnect or Add pressed on the screen before, carried in navigation state no link can set. */
+const CONNECT_PRESSED = `${PRESSED}: Connect, Reconnect or Add on the screen before (lib/connections/connect-press.ts)`;
 
 type Expected = [
   file: string,
@@ -58,13 +58,6 @@ const EXPECTED: Expected[] = [
     "useEffect",
     "recordAppOpen",
     EVENT,
-  ],
-  [
-    "app/src/components/browser/browser-page.tsx",
-    "OpenedBrowser",
-    "useEffect",
-    "open.mutate",
-    BEING_FIXED,
   ],
   [
     "app/src/components/channels/channel-chat.tsx",
@@ -137,13 +130,6 @@ const EXPECTED: Expected[] = [
     `${PRESSED}: narration while a recording they started runs`,
   ],
   [
-    "app/src/components/computer/computer-view.tsx",
-    "ComputerView",
-    "useEffect",
-    "wakeComputer",
-    BEING_FIXED,
-  ],
-  [
     "app/src/components/delivery/web-push-keeper.tsx",
     "WebPushKeeper",
     "useEffect",
@@ -169,14 +155,14 @@ const EXPECTED: Expected[] = [
     "PluginPage",
     "useEffect",
     "connectSelf.mutate",
-    BEING_FIXED,
+    CONNECT_PRESSED,
   ],
   [
     "app/src/components/manage/plugin-page.tsx",
     "PluginPage",
     "useEffect",
     "refresh.mutate",
-    BEING_FIXED,
+    CONNECT_PRESSED,
   ],
   [
     "app/src/components/moves/moved-elsewhere-banner.tsx",
@@ -277,13 +263,6 @@ const EXPECTED: Expected[] = [
     READ_MARK,
   ],
   [
-    "app/src/lib/copilot/bot-thread.ts",
-    "useBotThread",
-    "useEffect",
-    "createConversationThread",
-    "names the thread the Bot's chat will talk in, made empty: nothing runs, and no conversation is listed until a message is sent",
-  ],
-  [
     "app/src/lib/copilot/gallery-tools.tsx",
     "GalleryTools",
     "useEffect",
@@ -331,35 +310,35 @@ const EXPECTED: Expected[] = [
     "AppConnectionPage",
     "useEffect",
     "connect.mutate",
-    BEING_FIXED,
+    CONNECT_PRESSED,
   ],
   [
     "app/src/routes/_authed/_app/connections.$key.tsx",
     "AppConnectionPage",
     "useEffect",
     "retry.mutate",
-    BEING_FIXED,
+    CONNECT_PRESSED,
   ],
   [
     "app/src/routes/_authed/_app/reconnect_.$appId.tsx",
-    "ReconnectOne",
+    "ReconnectPressed",
     "useEffect",
     "add.mutate",
-    BEING_FIXED,
+    CONNECT_PRESSED,
   ],
   [
     "app/src/routes/_authed/_app/reconnect_.$appId.tsx",
-    "ReconnectOne",
+    "ReconnectPressed",
     "useEffect",
     "addAtAddress.mutate",
-    BEING_FIXED,
+    CONNECT_PRESSED,
   ],
   [
     "app/src/routes/_authed/_app/reconnect_.$appId.tsx",
-    "ReconnectOne",
+    "ReconnectPressed",
     "useEffect",
     "addCatalogue.mutate",
-    BEING_FIXED,
+    CONNECT_PRESSED,
   ],
   [
     "app/src/routes/_authed/onboarding.tsx",
@@ -389,13 +368,6 @@ const EXPECTED: Expected[] = [
     "useEffect",
     "registerDevice",
     "keeps notifications on this phone, which the person turned on",
-  ],
-  [
-    "mobile/app/computer.tsx",
-    "ComputerScreen",
-    "useEffect",
-    "requestComputerControl",
-    BEING_FIXED,
   ],
   [
     "mobile/app/connection.tsx",
