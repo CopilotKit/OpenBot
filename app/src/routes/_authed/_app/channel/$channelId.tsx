@@ -88,7 +88,7 @@ import {
 import {
   useMainChats,
   useNoBotComputers,
-  useSharedConversations,
+  useSharedConversationsStart,
 } from "@/lib/deployment/queries";
 import { useConnectionLost } from "@/lib/desktop/connection-lost";
 import { useOpensFromHere } from "@/lib/history-trail";
@@ -188,8 +188,9 @@ function RouteComponent() {
         channel={channel.data}
       />
     ) : null;
-  // Add people, for a person the server offers shared conversations to.
-  const sharedOffered = useSharedConversations();
+  // Add people, for a person the server lets start a shared conversation: offered them, with
+  // somebody else in the organization to add.
+  const sharedOffered = useSharedConversationsStart();
   // Bot Admin: the private marker beside the name.
   const botAdmin = useBotAdmin();
   // The connection line says why nothing loads; the pane says only that the conversation will show.

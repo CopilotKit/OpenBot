@@ -8,6 +8,7 @@ import { PersonFace } from "@/components/shared-chat/person-face";
 import { agentListQueryOptions } from "@/lib/agents/queries";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
 import { useBotAdmin } from "@/lib/bot-admin/use-bot-admin";
+import { useSharedConversationsStart } from "@/lib/deployment/queries";
 import {
   addGroupBotMutationOptions,
   addGroupMemberMutationOptions,
@@ -109,6 +110,8 @@ export function SharedPeoplePanel({
   );
   const removing = useRemoving(channelId);
   const botAdmin = useBotAdmin();
+  // Nobody else in the organization to add: no Add someone (deployment/queries.ts).
+  const canAddPeople = useSharedConversationsStart();
   const [asking, setAsking] = useState<Asking | null>(null);
   // What was last done, for the line under the list and a screen reader.
   const [said, setSaid] = useState<string | null>(null);
@@ -242,7 +245,7 @@ export function SharedPeoplePanel({
           );
         })}
       </ul>
-      {iReadOnly ? null : (
+      {iReadOnly || !canAddPeople ? null : (
         <>
           <button
             aria-describedby={full ? fullId : undefined}
