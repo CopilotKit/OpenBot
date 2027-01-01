@@ -293,6 +293,27 @@
   text-wrap: pretty;
 }
 
+/* "Which task?": the person's own words, kept until they choose, quoted under the question. */
+.request-dock .rd-words {
+  margin: 2px 0 0;
+  min-width: 0;
+}
+
+.request-dock .rd-words blockquote {
+  margin: 0;
+  padding-inline-start: 10px;
+  border-inline-start: 2px solid var(--rd-hero-text);
+  font-size: 13.5px;
+  line-height: 1.45;
+  color: var(--rd-muted);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow: hidden;
+}
+
 .request-dock :is(.rd-choices, .rd-rows) {
   border: 0;
   min-width: 0;

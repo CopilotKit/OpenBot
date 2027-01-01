@@ -22,13 +22,22 @@ type Conversation = {
 
 const ConversationContext = createContext<Conversation | null>(null);
 
+/** The id of the conversation a component is drawn in (its channel's, not its thread's). */
+const ConversationIdContext = createContext<string | null>(null);
+
 export function ConversationProvider({
   ask,
   resume = null,
   leftSaidUnderTurn = null,
   workDock = null,
+  conversationId = null,
   children,
 }: {
+  /**
+   * The conversation's id, as the API names it (its channel's): what a card reads the requests it
+   * raised by (`WhichJobCard`). Null where it isn't known.
+   */
+  conversationId?: string | null;
   /**
    * Null while the conversation can't take a turn from what it draws: its components are then drawn
    * as they are outside a conversation, with nothing in them that adds a turn or carries one on.
@@ -56,9 +65,11 @@ export function ConversationProvider({
   const value = useMemo(() => (ask ? { ask, carryOn } : null), [ask, carryOn]);
   return (
     <ConversationContext.Provider value={value}>
-      <LeftSaidUnderTurn.Provider value={leftSaidUnderTurn}>
-        <WorkDockProvider value={workDock}>{children}</WorkDockProvider>
-      </LeftSaidUnderTurn.Provider>
+      <ConversationIdContext.Provider value={conversationId}>
+        <LeftSaidUnderTurn.Provider value={leftSaidUnderTurn}>
+          <WorkDockProvider value={workDock}>{children}</WorkDockProvider>
+        </LeftSaidUnderTurn.Provider>
+      </ConversationIdContext.Provider>
     </ConversationContext.Provider>
   );
 }
@@ -66,4 +77,9 @@ export function ConversationProvider({
 /** The conversation this component is drawn in, if it is drawn in one. */
 export function useConversation(): Conversation | null {
   return useContext(ConversationContext);
+}
+
+/** The id of the conversation this component is drawn in, or null where it isn't known. */
+export function useConversationId(): string | null {
+  return useContext(ConversationIdContext);
 }

@@ -787,7 +787,12 @@ started that has nothing in it yet opens as its draft does (see **Start a subthr
   a question from a subthread the Bot is driving, **Take over** takes that subthread over and opens
   it. While you drive, the Bot does nothing there: what it was about to do, and carrying on from an
   answer you give to something it asked before you took over, waits until you hand the subthread
-  back.
+  back. Taking over stops what the Bot was doing there, its helpers too.
+- **Stop a piece of work where it runs.** While a Bot works in a subthread it's driving, **Stop**
+  (named for the work) sits beside **Take over**. It ends that work, its helpers included, and
+  nothing else: your other work and other Bots carry on. Stop in your chat with the Bot ends only the
+  answer it's writing there; each piece of work it handed out keeps going until you stop it on its
+  own.
 - **Review.** When the Bot is waiting on you in a subthread it's driving, the line that says it
   **is driving** names what it waits for instead: **Review approval** for an action it needs you to
   allow, **Review pause** for work that stopped at its limit, and **Review request** for something
@@ -802,9 +807,10 @@ started that has nothing in it yet opens as its draft does (see **Start a subthr
   on finishes, and carries on with them, and your chat shows what you told it. The close button beside the title turns the box
   back to the chat and keeps your draft. **Later** saves that request for later, as the list's own
   **Later** does. **Take over** takes the work's subthread over and opens it, where its Bot drives
-  it. **Open subthread** opens it. **Stop** stops the work; it isn't offered on work that waits for
-  your approval, which you allow or deny instead. What the work waits on shows once, in the list
-  above the message box, never again as a line in the chat.
+  it. **Open subthread** opens it. **Stop** stops the work, its helpers included, at any stage: also
+  while it waits for your approval, which then closes as stopped and never runs. The line's own
+  **Stop** button (named for the work) does the same in one press. What the work waits on shows
+  once, in the list above the message box, never again as a line in the chat.
 - **Follow a piece of work.** The line under the Bot's reply shows both Bots' pictures and the
   work's title, with three dots while it's working; point at it to see who's on it and where it
   stands. Work you stopped reads **Stopped**. Where the Bot said what the work should achieve when it
@@ -933,6 +939,61 @@ sent when the turn ends.
 
 When a Bot stops to ask you before it uses a tool, see
 [Approvals, "When a Bot asks by itself to allow a tool"](approvals.md#when-a-bot-asks-by-itself-to-allow-a-tool).
+
+### A correction sent before your message is confirmed
+
+Your message shows as sent at once, but OpenBot confirms it only when the Bot starts on it. If you
+send a correction before then, it waits as **Queued** with **Correction to:** and the first words of
+the message it corrects. Select them to go back to that message. Until the Bot starts, both say **Not
+confirmed yet**, and your earlier message can still apply.
+
+If you're offline or OpenBot isn't answering, nothing is lost: see
+[When your message wasn't sent](#when-your-message-wasnt-sent).
+
+## Same task or a new one
+
+In your chat with a Bot, the Bot works out whether what you write belongs to a task it already
+started or is new work.
+
+- **The same message twice starts nothing new.** If you press Send twice, or send again after a lost
+  connection, the task it started says **Already started from this message**.
+- **Asking again for a task that's running** goes to that task. It doesn't start a second one.
+- **Asking to check again with today's data** starts a new task linked to the earlier one. Its row
+  says **Checks again:** with the earlier task's title. Select it to open the earlier task.
+- **A different subject** starts a separate task. Both keep going on their own, and you can stop one
+  without stopping the other.
+
+### When the Bot asks which task you mean
+
+If what you wrote fits more than one task, like "Include draft PRs too" while a signup review and a
+billing review are both running, the Bot doesn't guess. It asks which task you mean, with your words
+quoted and each task listed. It does the same when you reply to one task and your words name another.
+Nothing changes for any task until you choose.
+
+- Select **Choose a task** on the card, then choose one above the message box. Your words go to that
+  task, or it stops, if you asked to stop one. The card in the conversation then says **Sent to** or
+  **Stopped** with the task's name.
+- **Cancel** puts your words back in the message box, so you can change them. Nothing is sent.
+- If you write something else instead, the question closes and your words aren't sent.
+
+### When a change waits for your answer
+
+When you tell a task more while it works, its card says when the task reads it:
+
+- **Read at the step it was on**, or **It reads this before its next step**, while the task is
+  working.
+- **Waits for your answer to:** and the question, when the task is waiting on you. Your message
+  doesn't answer that question, which stays open above the message box. Select **Answer it** to go
+  to it. The task reads your message once you answer.
+- **Started its next turn with this**, when the task wasn't working.
+- **Already passed on. Nothing was sent twice.**, when the same message was passed on before.
+
+### Approvals withdrawn when a task changes
+
+If a task was waiting for you to approve something and you change what the task should do, that
+approval may no longer fit. OpenBot withdraws it, and the card says **Withdrew 1 approval: the task
+changed**. A reply you were writing to it says **Withdrawn: the task changed**, and it isn't sent.
+The task asks again if it still needs your approval.
 
 ## When your message wasn't sent
 
@@ -1218,6 +1279,11 @@ Bot carries on by itself, even if you've closed OpenBot. Press **Stop** on that 
 want it to, or send a new message, which takes its place. It does this up to three times in a
 turn, and not for a reset more than a day away. A limit that doesn't say when it resets, or a plan
 out of credit, is yours to sort out, and the turn says so.
+
+If your AI server turns down every request a Bot sends (the model can't use tools, say), your routines
+and check-ins wait, and **AI providers** in Settings says why. A message you send is still tried, and
+the answer shows what the server said. Choose another model, or check that this one can use tools.
+OpenBot tests this when you connect an AI, so most are caught there.
 
 A Bot you connected at its own address that brings its own model isn't stopped by your connection.
 If it calls its model through OpenBot, those calls are refused in the same words.
@@ -3121,6 +3187,10 @@ I added last week". The Bot shows the change on a card, before and after.
 - You can change or remove an agent you added; an admin can also change or remove one shared with
   everyone. Only an admin can share an agent with everyone.
 - An agent a Bot runs on alone stays until that Bot works with another one.
+- Once you choose whether a Bot hands work out, that choice is yours until you change it. Ask "Put
+  Scout back to how it works by default" to undo it: the Bot then works as one nobody set up does,
+  and its card shows **Default** beside how it works. It asks you first, like any change to a Bot's
+  agents. Changing only which agents it works with keeps a Bot that was never set on the default.
 - Adding an agent, and anything to do with its key, is never done in a conversation: a Bot never asks
   you for a key. Nor does it give a new address to an agent behind a key, since the address is
   checked with the key.
@@ -3293,6 +3363,12 @@ or discarded, and is never sent to the changed request. Something new the Bot as
 the place of what you're looking at: the count goes up, and the new one waits after it, one tap away. Open the chat
 again and the dock shows what it showed last, unless it was something from elsewhere and the chat itself asked you
 something: that comes first.
+
+**When a Bot handed part of your work to another Bot**, what that Bot asks comes to the same place, through the Bot
+you talk to. Above the request it names both: the Bot asking, then the Bot it came through, as in "Designer via General
+Assistant". Its row in **Inbox** names them the same way. Where you connected more than one account to the app, the
+request says which one it acts as, as in "Send email from dana@work.example on Gmail". A request that waits on someone
+else in a shared conversation shows you only who it waits on, with nothing to press.
 
 **When a request closes somewhere else**, it leaves the dock with a short line that says how it closed: what was
 decided ("Allowed once", "Denied", or that it ran out of time or closed when its work was stopped), who answered and

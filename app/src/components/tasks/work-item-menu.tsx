@@ -32,7 +32,8 @@ import { queryClient } from "@/query-client";
  *   while it isn't saved already (Dismiss lives in For review, never here).
  * - Take over: takes the work's subthread over from its Bot and opens it, where the person drives.
  * - Open subthread: the way into the work's thread that today's card gave ("Go to thread").
- * - Stop, after a rule: stops the work. Never on work that waits on an approval: that is decided.
+ * - Stop, after a rule: stops the work, from any open stage, an approval waiting included. And the
+ *   same Stop in sight beside the menu while the work is open.
  *
  * Each row calls what the server already serves, once: the dock's answer-by-id calls, takeOverConversation,
  * stopTask, redirectTask. A Bot does each of them through its own tools too (manage_tasks_list
@@ -83,11 +84,11 @@ export function WorkItemMenu({
 
   const canTakeOver =
     channelId && thread ? offersTakeOver(channelId, thread, []) : false;
-  const canStop =
-    task !== null &&
-    task !== undefined &&
-    LIVE.has(task.status) &&
-    request?.kind !== "approval";
+  /*
+   * Stop from any open stage, an approval waiting included: stopping withdraws the approval as
+   * stopped, and never runs it (the server's job stop).
+   */
+  const canStop = task !== null && task !== undefined && LIVE.has(task.status);
   /*
    * Redirect, where Write a reply would be (prototype `canDirect`): on work that is working and asks
    * nothing, where the server takes it, and never in a subthread the person drives, where they write
@@ -102,99 +103,120 @@ export function WorkItemMenu({
   const name = `Manage ${title}`;
 
   return (
-    <DropdownMenu open={open} onOpenChange={setOpen}>
-      <DropdownMenuTrigger
-        aria-label={name}
-        className="work-item-manage"
-        data-slot="work-item-manage"
-        onFocus={() => setWarm(true)}
-        onPointerEnter={() => setWarm(true)}
-        title={name}
-      >
-        <WorkIcon.manage aria-hidden />
-      </DropdownMenuTrigger>
-      <DropdownMenuContent
-        aria-label={title}
-        align="end"
-        className="conversation-options work-item-menu"
-        sideOffset={5}
-      >
-        {request && dock ? (
-          <DropdownMenuItem
-            data-action="review"
-            onClick={() => dock.review(request.id)}
-          >
-            <WorkIcon.review aria-hidden />
-            <span>Review request</span>
-          </DropdownMenuItem>
-        ) : null}
-        {request && dock && request.canAnswer ? (
-          <DropdownMenuItem
-            data-action="reply"
-            onClick={() => dock.startReply(request.id)}
-          >
-            <WorkIcon.reply aria-hidden />
-            <span>Write a reply</span>
-          </DropdownMenuItem>
-        ) : null}
-        {canRedirect ? (
-          <DropdownMenuItem
-            data-action="redirect"
-            onClick={() => redirect({ taskId, title })}
-          >
-            <WorkIcon.redirect aria-hidden />
-            <span>Redirect</span>
-          </DropdownMenuItem>
-        ) : null}
-        {request && dock && request.later === null ? (
-          <DropdownMenuItem
-            data-action="later"
-            onClick={() => dock.later(request.id)}
-          >
-            <WorkIcon.later aria-hidden />
-            <span>Later</span>
-          </DropdownMenuItem>
-        ) : null}
-        {canTakeOver && channelId ? (
-          <DropdownMenuItem
-            data-action="take-over"
-            disabled={takeOver.pending}
-            onClick={() => {
-              takeOver.takeOver(channelId).catch(said);
-            }}
-          >
-            <WorkIcon.takeOver aria-hidden />
-            <span>Take over</span>
-          </DropdownMenuItem>
-        ) : null}
-        {channelId ? (
-          <DropdownMenuItem
-            data-action="open"
-            onClick={() => {
-              void navigate({
-                to: "/channel/$channelId",
-                params: { channelId },
-              });
-            }}
-          >
-            <WorkIcon.open aria-hidden />
-            <span>Open subthread</span>
-          </DropdownMenuItem>
-        ) : null}
-        {canStop ? (
-          <>
-            <DropdownMenuSeparator />
+    <>
+      {/*
+       * ITS OWN STOP, IN SIGHT, where the job started: a running job is stopped from its row in the
+       * conversation that handed it out, as Claude Code stops a background subagent from its own row
+       * (code.claude.com/docs/en/sub-agents). Named for the job, so a screen reader hears which. The
+       * conversation's own Stop ends only its own turn.
+       */}
+      {canStop ? (
+        <button
+          aria-label={`Stop ${title}`}
+          className="work-item-manage"
+          data-slot="work-item-stop"
+          disabled={stop.isPending}
+          onClick={() => stop.mutate(taskId)}
+          title={`Stop ${title}`}
+          type="button"
+        >
+          <WorkIcon.stop aria-hidden />
+        </button>
+      ) : null}
+      <DropdownMenu open={open} onOpenChange={setOpen}>
+        <DropdownMenuTrigger
+          aria-label={name}
+          className="work-item-manage"
+          data-slot="work-item-manage"
+          onFocus={() => setWarm(true)}
+          onPointerEnter={() => setWarm(true)}
+          title={name}
+        >
+          <WorkIcon.manage aria-hidden />
+        </DropdownMenuTrigger>
+        <DropdownMenuContent
+          aria-label={title}
+          align="end"
+          className="conversation-options work-item-menu"
+          sideOffset={5}
+        >
+          {request && dock ? (
             <DropdownMenuItem
-              data-action="stop"
-              disabled={stop.isPending}
-              onClick={() => stop.mutate(taskId)}
+              data-action="review"
+              onClick={() => dock.review(request.id)}
             >
-              <WorkIcon.stop aria-hidden />
-              <span>{stop.isPending ? "Stopping…" : "Stop"}</span>
+              <WorkIcon.review aria-hidden />
+              <span>Review request</span>
             </DropdownMenuItem>
-          </>
-        ) : null}
-      </DropdownMenuContent>
-    </DropdownMenu>
+          ) : null}
+          {request && dock && request.canAnswer ? (
+            <DropdownMenuItem
+              data-action="reply"
+              onClick={() => dock.startReply(request.id)}
+            >
+              <WorkIcon.reply aria-hidden />
+              <span>Write a reply</span>
+            </DropdownMenuItem>
+          ) : null}
+          {canRedirect ? (
+            <DropdownMenuItem
+              data-action="redirect"
+              onClick={() => redirect({ taskId, title })}
+            >
+              <WorkIcon.redirect aria-hidden />
+              <span>Redirect</span>
+            </DropdownMenuItem>
+          ) : null}
+          {request && dock && request.later === null ? (
+            <DropdownMenuItem
+              data-action="later"
+              onClick={() => dock.later(request.id)}
+            >
+              <WorkIcon.later aria-hidden />
+              <span>Later</span>
+            </DropdownMenuItem>
+          ) : null}
+          {canTakeOver && channelId ? (
+            <DropdownMenuItem
+              data-action="take-over"
+              disabled={takeOver.pending}
+              onClick={() => {
+                takeOver.takeOver(channelId).catch(said);
+              }}
+            >
+              <WorkIcon.takeOver aria-hidden />
+              <span>Take over</span>
+            </DropdownMenuItem>
+          ) : null}
+          {channelId ? (
+            <DropdownMenuItem
+              data-action="open"
+              onClick={() => {
+                void navigate({
+                  to: "/channel/$channelId",
+                  params: { channelId },
+                });
+              }}
+            >
+              <WorkIcon.open aria-hidden />
+              <span>Open subthread</span>
+            </DropdownMenuItem>
+          ) : null}
+          {canStop ? (
+            <>
+              <DropdownMenuSeparator />
+              <DropdownMenuItem
+                data-action="stop"
+                disabled={stop.isPending}
+                onClick={() => stop.mutate(taskId)}
+              >
+                <WorkIcon.stop aria-hidden />
+                <span>{stop.isPending ? "Stopping…" : "Stop"}</span>
+              </DropdownMenuItem>
+            </>
+          ) : null}
+        </DropdownMenuContent>
+      </DropdownMenu>
+    </>
   );
 }
