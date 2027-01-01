@@ -1,5 +1,6 @@
 import { Link } from "@tanstack/react-router";
 import { BotOrb } from "@/components/agents/bot-orb";
+import { useNewRoutineHere } from "@/components/routines/new-routine-here";
 import { Button } from "@/components/ui/button";
 import type { BoxLine } from "@/lib/routines/box";
 import { cn } from "@/lib/utils";
@@ -36,6 +37,8 @@ function LineActions({
   onUndo: () => void;
   undoing: boolean;
 }) {
+  // In the new design's Routines for all Bots, New routine is a dialog over the panel.
+  const newRoutineHere = useNewRoutineHere();
   switch (line.kind) {
     case "made":
       return (
@@ -49,6 +52,18 @@ function LineActions({
         </>
       );
     case "finish":
+      if (newRoutineHere)
+        return (
+          <Button
+            variant="link"
+            size="sm"
+            onClick={() =>
+              newRoutineHere({ agentId: line.botId, draft: line.draft })
+            }
+          >
+            Finish
+          </Button>
+        );
       return (
         <Button
           variant="link"
