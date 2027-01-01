@@ -60,6 +60,8 @@ export const ListApprovalsQueryParams = zod.object({
 
 export const listApprovalsResponseApprovalsItemIdMin = 1;
 
+export const listApprovalsResponseApprovalsItemActionToolTitleMax = 81;
+
 export const listApprovalsResponseApprovalsItemActionPicturesItemIdMin = 1;
 
 export const listApprovalsResponseApprovalsItemActionPicturesItemNameMin = 1;
@@ -189,6 +191,19 @@ export const ListApprovalsResponse = zod.object({
                 .optional()
                 .describe(
                   "Which of the person's accounts at the app, where they hold several.",
+                ),
+              toolTitle: zod
+                .string()
+                .max(listApprovalsResponseApprovalsItemActionToolTitleMax)
+                .optional()
+                .describe(
+                  "The tool's own name for people, as its app listed it: an MCP tool's title (or its annotations' title), or a broker's display name. Absent where the app gave none, and for OpenBot's own tools, whose words are their own. A client shows it in place of the tool's name.",
+                ),
+              appTitle: zod
+                .string()
+                .optional()
+                .describe(
+                  "The name of the app the action calls, as the Apps page shows it. Absent for OpenBot's own tools and for an action on no app.",
                 ),
               pictures: zod
                 .array(
@@ -379,6 +394,8 @@ export const DecideApprovalBody = zod.object({
 
 export const decideApprovalResponseIdMin = 1;
 
+export const decideApprovalResponseActionToolTitleMax = 81;
+
 export const decideApprovalResponseActionPicturesItemIdMin = 1;
 
 export const decideApprovalResponseActionPicturesItemNameMin = 1;
@@ -493,6 +510,19 @@ export const DecideApprovalResponse = zod
           .optional()
           .describe(
             "Which of the person's accounts at the app, where they hold several.",
+          ),
+        toolTitle: zod
+          .string()
+          .max(decideApprovalResponseActionToolTitleMax)
+          .optional()
+          .describe(
+            "The tool's own name for people, as its app listed it: an MCP tool's title (or its annotations' title), or a broker's display name. Absent where the app gave none, and for OpenBot's own tools, whose words are their own. A client shows it in place of the tool's name.",
+          ),
+        appTitle: zod
+          .string()
+          .optional()
+          .describe(
+            "The name of the app the action calls, as the Apps page shows it. Absent for OpenBot's own tools and for an action on no app.",
           ),
         pictures: zod
           .array(
@@ -2597,6 +2627,8 @@ export const ListConversationApprovalsQueryParams = zod.object({
 
 export const listConversationApprovalsResponseApprovalsItemIdMin = 1;
 
+export const listConversationApprovalsResponseApprovalsItemActionToolTitleMax = 81;
+
 export const listConversationApprovalsResponseApprovalsItemActionPicturesItemIdMin = 1;
 
 export const listConversationApprovalsResponseApprovalsItemActionPicturesItemNameMin = 1;
@@ -2728,6 +2760,21 @@ export const ListConversationApprovalsResponse = zod.object({
                 .optional()
                 .describe(
                   "Which of the person's accounts at the app, where they hold several.",
+                ),
+              toolTitle: zod
+                .string()
+                .max(
+                  listConversationApprovalsResponseApprovalsItemActionToolTitleMax,
+                )
+                .optional()
+                .describe(
+                  "The tool's own name for people, as its app listed it: an MCP tool's title (or its annotations' title), or a broker's display name. Absent where the app gave none, and for OpenBot's own tools, whose words are their own. A client shows it in place of the tool's name.",
+                ),
+              appTitle: zod
+                .string()
+                .optional()
+                .describe(
+                  "The name of the app the action calls, as the Apps page shows it. Absent for OpenBot's own tools and for an action on no app.",
                 ),
               pictures: zod
                 .array(

@@ -1,5 +1,5 @@
-import { IconDeviceDesktop } from "@/components/icons";
 import { useEffect, useRef } from "react";
+import { IconDeviceDesktop } from "@/components/icons";
 import { Button } from "@/components/ui/button";
 import { useComputerControl } from "@/lib/computers/use-control";
 import { useListWords } from "@/lib/inbox/design-words";
@@ -130,6 +130,7 @@ export function ComputerChatControls({
       aria-expanded={open}
       aria-label={open ? "Close Computer" : "Open Computer"}
       className={open ? "relative bg-foreground/5" : "relative"}
+      data-computer-button=""
       disabled={!computerId}
       onClick={() => onOpenChange(!open)}
       size="icon"

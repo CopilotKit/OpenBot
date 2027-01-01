@@ -108,6 +108,8 @@ export const listRequestsResponseRequestsItemQuestionIdMin = 1;
 
 export const listRequestsResponseRequestsItemApprovalIdMin = 1;
 
+export const listRequestsResponseRequestsItemApprovalActionToolTitleMax = 81;
+
 export const listRequestsResponseRequestsItemApprovalActionPicturesItemIdMin = 1;
 
 export const listRequestsResponseRequestsItemApprovalActionPicturesItemNameMin = 1;
@@ -321,7 +323,7 @@ export const ListRequestsResponse = zod.object({
                   canStop: zod
                     .boolean()
                     .describe(
-                      "Whether a client offers Stop for this work beside the request. False while the work waits on an approval: an approval is decided (Deny), never stopped. False once it is stopping or ended. Stopping the work withdraws its open questions and paused runs: each closes as withdrawn, with receipt.reason stopped, once the server confirms the stop.",
+                      "Whether a client offers Stop for this work beside the request. True while the work is open (working or waiting), an approval waiting included: stopping the work is not deciding the approval, which closes unrun. False once it is stopping or ended. Stopping the work withdraws its open questions, approvals and paused runs: each closes as withdrawn, with receipt.reason stopped, once the server confirms the stop.",
                     ),
                 })
                 .describe(
@@ -430,7 +432,7 @@ export const ListRequestsResponse = zod.object({
                       zod
                         .string()
                         .describe(
-                          "Why a withdrawn request stopped waiting. stopped: its work was stopped. moved_on: the conversation went on without it. deleted: its conversation or its work was deleted. dismissed: the person put a question down unanswered after its work ended (dismissQuestion). access_lost: the person can no longer answer it, as when they left a shared conversation. A client reads a reason it doesn't know as withdrawn.",
+                          "Why a withdrawn request stopped waiting. stopped: its work was stopped. moved_on: the conversation went on without it. deleted: its conversation or its work was deleted. dismissed: the person put a question down unanswered after its work ended (dismissQuestion). access_lost: the person can no longer answer it, as when they left a shared conversation. changed: the person changed the work it was for, so what it asked about is no longer what the work will do. A client reads a reason it doesn't know as withdrawn.",
                         ),
                       zod.null(),
                     ])
@@ -446,6 +448,42 @@ export const ListRequestsResponse = zod.object({
                     .nullish()
                     .describe(
                       "The sentence that says what came of it, in the person's words, or null when there is nothing more to say than the outcome.",
+                    ),
+                  organizationId: zod
+                    .string()
+                    .optional()
+                    .describe(
+                      "The organization the request was raised in. Absent on a receipt from a server from before it said.",
+                    ),
+                  botId: zod
+                    .string()
+                    .optional()
+                    .describe(
+                      "The Bot whose request it was (the same as the request's botId). Absent on a receipt from a server from before it said.",
+                    ),
+                  taskId: zod
+                    .string()
+                    .nullish()
+                    .describe(
+                      "The job that asked (getTask), or null when it was asked outside one. Absent on a receipt from a server from before it said.",
+                    ),
+                  runId: zod
+                    .string()
+                    .nullish()
+                    .describe(
+                      "The run that asked, or null when no run is known. Absent on a receipt from a server from before it said.",
+                    ),
+                  actionId: zod
+                    .string()
+                    .nullish()
+                    .describe(
+                      "On an approval, OpenBot's own id for the action the answer let go out (the same id on every retry of it), or null when nothing went out. Absent otherwise.",
+                    ),
+                  correctedAt: zod.iso
+                    .datetime({ offset: true })
+                    .nullish()
+                    .describe(
+                      "When a later result from the app changed the outcome (an action whose outcome was unknown turned out to have gone out, or not), or null when the outcome is as first recorded. The outcome and message already say the corrected result. Absent on a receipt from a server from before it said.",
                     ),
                 })
                 .describe(
@@ -609,6 +647,21 @@ export const ListRequestsResponse = zod.object({
                     .optional()
                     .describe(
                       "Which of the person's accounts at the app, where they hold several.",
+                    ),
+                  toolTitle: zod
+                    .string()
+                    .max(
+                      listRequestsResponseRequestsItemApprovalActionToolTitleMax,
+                    )
+                    .optional()
+                    .describe(
+                      "The tool's own name for people, as its app listed it: an MCP tool's title (or its annotations' title), or a broker's display name. Absent where the app gave none, and for OpenBot's own tools, whose words are their own. A client shows it in place of the tool's name.",
+                    ),
+                  appTitle: zod
+                    .string()
+                    .optional()
+                    .describe(
+                      "The name of the app the action calls, as the Apps page shows it. Absent for OpenBot's own tools and for an action on no app.",
                     ),
                   pictures: zod
                     .array(
@@ -885,6 +938,8 @@ export const getRequestResponseQuestionIdMin = 1;
 
 export const getRequestResponseApprovalIdMin = 1;
 
+export const getRequestResponseApprovalActionToolTitleMax = 81;
+
 export const getRequestResponseApprovalActionPicturesItemIdMin = 1;
 
 export const getRequestResponseApprovalActionPicturesItemNameMin = 1;
@@ -1079,7 +1134,7 @@ export const GetRequestResponse = zod
             canStop: zod
               .boolean()
               .describe(
-                "Whether a client offers Stop for this work beside the request. False while the work waits on an approval: an approval is decided (Deny), never stopped. False once it is stopping or ended. Stopping the work withdraws its open questions and paused runs: each closes as withdrawn, with receipt.reason stopped, once the server confirms the stop.",
+                "Whether a client offers Stop for this work beside the request. True while the work is open (working or waiting), an approval waiting included: stopping the work is not deciding the approval, which closes unrun. False once it is stopping or ended. Stopping the work withdraws its open questions, approvals and paused runs: each closes as withdrawn, with receipt.reason stopped, once the server confirms the stop.",
               ),
           })
           .describe(
@@ -1184,7 +1239,7 @@ export const GetRequestResponse = zod
                 zod
                   .string()
                   .describe(
-                    "Why a withdrawn request stopped waiting. stopped: its work was stopped. moved_on: the conversation went on without it. deleted: its conversation or its work was deleted. dismissed: the person put a question down unanswered after its work ended (dismissQuestion). access_lost: the person can no longer answer it, as when they left a shared conversation. A client reads a reason it doesn't know as withdrawn.",
+                    "Why a withdrawn request stopped waiting. stopped: its work was stopped. moved_on: the conversation went on without it. deleted: its conversation or its work was deleted. dismissed: the person put a question down unanswered after its work ended (dismissQuestion). access_lost: the person can no longer answer it, as when they left a shared conversation. changed: the person changed the work it was for, so what it asked about is no longer what the work will do. A client reads a reason it doesn't know as withdrawn.",
                   ),
                 zod.null(),
               ])
@@ -1200,6 +1255,42 @@ export const GetRequestResponse = zod
               .nullish()
               .describe(
                 "The sentence that says what came of it, in the person's words, or null when there is nothing more to say than the outcome.",
+              ),
+            organizationId: zod
+              .string()
+              .optional()
+              .describe(
+                "The organization the request was raised in. Absent on a receipt from a server from before it said.",
+              ),
+            botId: zod
+              .string()
+              .optional()
+              .describe(
+                "The Bot whose request it was (the same as the request's botId). Absent on a receipt from a server from before it said.",
+              ),
+            taskId: zod
+              .string()
+              .nullish()
+              .describe(
+                "The job that asked (getTask), or null when it was asked outside one. Absent on a receipt from a server from before it said.",
+              ),
+            runId: zod
+              .string()
+              .nullish()
+              .describe(
+                "The run that asked, or null when no run is known. Absent on a receipt from a server from before it said.",
+              ),
+            actionId: zod
+              .string()
+              .nullish()
+              .describe(
+                "On an approval, OpenBot's own id for the action the answer let go out (the same id on every retry of it), or null when nothing went out. Absent otherwise.",
+              ),
+            correctedAt: zod.iso
+              .datetime({ offset: true })
+              .nullish()
+              .describe(
+                "When a later result from the app changed the outcome (an action whose outcome was unknown turned out to have gone out, or not), or null when the outcome is as first recorded. The outcome and message already say the corrected result. Absent on a receipt from a server from before it said.",
               ),
           })
           .describe(
@@ -1349,6 +1440,19 @@ export const GetRequestResponse = zod
               .optional()
               .describe(
                 "Which of the person's accounts at the app, where they hold several.",
+              ),
+            toolTitle: zod
+              .string()
+              .max(getRequestResponseApprovalActionToolTitleMax)
+              .optional()
+              .describe(
+                "The tool's own name for people, as its app listed it: an MCP tool's title (or its annotations' title), or a broker's display name. Absent where the app gave none, and for OpenBot's own tools, whose words are their own. A client shows it in place of the tool's name.",
+              ),
+            appTitle: zod
+              .string()
+              .optional()
+              .describe(
+                "The name of the app the action calls, as the Apps page shows it. Absent for OpenBot's own tools and for an action on no app.",
               ),
             pictures: zod
               .array(
@@ -1646,6 +1750,8 @@ export const answerRequestResponseQuestionIdMin = 1;
 
 export const answerRequestResponseApprovalIdMin = 1;
 
+export const answerRequestResponseApprovalActionToolTitleMax = 81;
+
 export const answerRequestResponseApprovalActionPicturesItemIdMin = 1;
 
 export const answerRequestResponseApprovalActionPicturesItemNameMin = 1;
@@ -1842,7 +1948,7 @@ export const AnswerRequestResponse = zod
             canStop: zod
               .boolean()
               .describe(
-                "Whether a client offers Stop for this work beside the request. False while the work waits on an approval: an approval is decided (Deny), never stopped. False once it is stopping or ended. Stopping the work withdraws its open questions and paused runs: each closes as withdrawn, with receipt.reason stopped, once the server confirms the stop.",
+                "Whether a client offers Stop for this work beside the request. True while the work is open (working or waiting), an approval waiting included: stopping the work is not deciding the approval, which closes unrun. False once it is stopping or ended. Stopping the work withdraws its open questions, approvals and paused runs: each closes as withdrawn, with receipt.reason stopped, once the server confirms the stop.",
               ),
           })
           .describe(
@@ -1947,7 +2053,7 @@ export const AnswerRequestResponse = zod
                 zod
                   .string()
                   .describe(
-                    "Why a withdrawn request stopped waiting. stopped: its work was stopped. moved_on: the conversation went on without it. deleted: its conversation or its work was deleted. dismissed: the person put a question down unanswered after its work ended (dismissQuestion). access_lost: the person can no longer answer it, as when they left a shared conversation. A client reads a reason it doesn't know as withdrawn.",
+                    "Why a withdrawn request stopped waiting. stopped: its work was stopped. moved_on: the conversation went on without it. deleted: its conversation or its work was deleted. dismissed: the person put a question down unanswered after its work ended (dismissQuestion). access_lost: the person can no longer answer it, as when they left a shared conversation. changed: the person changed the work it was for, so what it asked about is no longer what the work will do. A client reads a reason it doesn't know as withdrawn.",
                   ),
                 zod.null(),
               ])
@@ -1963,6 +2069,42 @@ export const AnswerRequestResponse = zod
               .nullish()
               .describe(
                 "The sentence that says what came of it, in the person's words, or null when there is nothing more to say than the outcome.",
+              ),
+            organizationId: zod
+              .string()
+              .optional()
+              .describe(
+                "The organization the request was raised in. Absent on a receipt from a server from before it said.",
+              ),
+            botId: zod
+              .string()
+              .optional()
+              .describe(
+                "The Bot whose request it was (the same as the request's botId). Absent on a receipt from a server from before it said.",
+              ),
+            taskId: zod
+              .string()
+              .nullish()
+              .describe(
+                "The job that asked (getTask), or null when it was asked outside one. Absent on a receipt from a server from before it said.",
+              ),
+            runId: zod
+              .string()
+              .nullish()
+              .describe(
+                "The run that asked, or null when no run is known. Absent on a receipt from a server from before it said.",
+              ),
+            actionId: zod
+              .string()
+              .nullish()
+              .describe(
+                "On an approval, OpenBot's own id for the action the answer let go out (the same id on every retry of it), or null when nothing went out. Absent otherwise.",
+              ),
+            correctedAt: zod.iso
+              .datetime({ offset: true })
+              .nullish()
+              .describe(
+                "When a later result from the app changed the outcome (an action whose outcome was unknown turned out to have gone out, or not), or null when the outcome is as first recorded. The outcome and message already say the corrected result. Absent on a receipt from a server from before it said.",
               ),
           })
           .describe(
@@ -2112,6 +2254,19 @@ export const AnswerRequestResponse = zod
               .optional()
               .describe(
                 "Which of the person's accounts at the app, where they hold several.",
+              ),
+            toolTitle: zod
+              .string()
+              .max(answerRequestResponseApprovalActionToolTitleMax)
+              .optional()
+              .describe(
+                "The tool's own name for people, as its app listed it: an MCP tool's title (or its annotations' title), or a broker's display name. Absent where the app gave none, and for OpenBot's own tools, whose words are their own. A client shows it in place of the tool's name.",
+              ),
+            appTitle: zod
+              .string()
+              .optional()
+              .describe(
+                "The name of the app the action calls, as the Apps page shows it. Absent for OpenBot's own tools and for an action on no app.",
               ),
             pictures: zod
               .array(
@@ -2373,6 +2528,8 @@ export const deferRequestResponseQuestionIdMin = 1;
 
 export const deferRequestResponseApprovalIdMin = 1;
 
+export const deferRequestResponseApprovalActionToolTitleMax = 81;
+
 export const deferRequestResponseApprovalActionPicturesItemIdMin = 1;
 
 export const deferRequestResponseApprovalActionPicturesItemNameMin = 1;
@@ -2569,7 +2726,7 @@ export const DeferRequestResponse = zod
             canStop: zod
               .boolean()
               .describe(
-                "Whether a client offers Stop for this work beside the request. False while the work waits on an approval: an approval is decided (Deny), never stopped. False once it is stopping or ended. Stopping the work withdraws its open questions and paused runs: each closes as withdrawn, with receipt.reason stopped, once the server confirms the stop.",
+                "Whether a client offers Stop for this work beside the request. True while the work is open (working or waiting), an approval waiting included: stopping the work is not deciding the approval, which closes unrun. False once it is stopping or ended. Stopping the work withdraws its open questions, approvals and paused runs: each closes as withdrawn, with receipt.reason stopped, once the server confirms the stop.",
               ),
           })
           .describe(
@@ -2674,7 +2831,7 @@ export const DeferRequestResponse = zod
                 zod
                   .string()
                   .describe(
-                    "Why a withdrawn request stopped waiting. stopped: its work was stopped. moved_on: the conversation went on without it. deleted: its conversation or its work was deleted. dismissed: the person put a question down unanswered after its work ended (dismissQuestion). access_lost: the person can no longer answer it, as when they left a shared conversation. A client reads a reason it doesn't know as withdrawn.",
+                    "Why a withdrawn request stopped waiting. stopped: its work was stopped. moved_on: the conversation went on without it. deleted: its conversation or its work was deleted. dismissed: the person put a question down unanswered after its work ended (dismissQuestion). access_lost: the person can no longer answer it, as when they left a shared conversation. changed: the person changed the work it was for, so what it asked about is no longer what the work will do. A client reads a reason it doesn't know as withdrawn.",
                   ),
                 zod.null(),
               ])
@@ -2690,6 +2847,42 @@ export const DeferRequestResponse = zod
               .nullish()
               .describe(
                 "The sentence that says what came of it, in the person's words, or null when there is nothing more to say than the outcome.",
+              ),
+            organizationId: zod
+              .string()
+              .optional()
+              .describe(
+                "The organization the request was raised in. Absent on a receipt from a server from before it said.",
+              ),
+            botId: zod
+              .string()
+              .optional()
+              .describe(
+                "The Bot whose request it was (the same as the request's botId). Absent on a receipt from a server from before it said.",
+              ),
+            taskId: zod
+              .string()
+              .nullish()
+              .describe(
+                "The job that asked (getTask), or null when it was asked outside one. Absent on a receipt from a server from before it said.",
+              ),
+            runId: zod
+              .string()
+              .nullish()
+              .describe(
+                "The run that asked, or null when no run is known. Absent on a receipt from a server from before it said.",
+              ),
+            actionId: zod
+              .string()
+              .nullish()
+              .describe(
+                "On an approval, OpenBot's own id for the action the answer let go out (the same id on every retry of it), or null when nothing went out. Absent otherwise.",
+              ),
+            correctedAt: zod.iso
+              .datetime({ offset: true })
+              .nullish()
+              .describe(
+                "When a later result from the app changed the outcome (an action whose outcome was unknown turned out to have gone out, or not), or null when the outcome is as first recorded. The outcome and message already say the corrected result. Absent on a receipt from a server from before it said.",
               ),
           })
           .describe(
@@ -2839,6 +3032,19 @@ export const DeferRequestResponse = zod
               .optional()
               .describe(
                 "Which of the person's accounts at the app, where they hold several.",
+              ),
+            toolTitle: zod
+              .string()
+              .max(deferRequestResponseApprovalActionToolTitleMax)
+              .optional()
+              .describe(
+                "The tool's own name for people, as its app listed it: an MCP tool's title (or its annotations' title), or a broker's display name. Absent where the app gave none, and for OpenBot's own tools, whose words are their own. A client shows it in place of the tool's name.",
+              ),
+            appTitle: zod
+              .string()
+              .optional()
+              .describe(
+                "The name of the app the action calls, as the Apps page shows it. Absent for OpenBot's own tools and for an action on no app.",
               ),
             pictures: zod
               .array(
@@ -3091,6 +3297,8 @@ export const bringBackRequestResponseQuestionIdMin = 1;
 
 export const bringBackRequestResponseApprovalIdMin = 1;
 
+export const bringBackRequestResponseApprovalActionToolTitleMax = 81;
+
 export const bringBackRequestResponseApprovalActionPicturesItemIdMin = 1;
 
 export const bringBackRequestResponseApprovalActionPicturesItemNameMin = 1;
@@ -3287,7 +3495,7 @@ export const BringBackRequestResponse = zod
             canStop: zod
               .boolean()
               .describe(
-                "Whether a client offers Stop for this work beside the request. False while the work waits on an approval: an approval is decided (Deny), never stopped. False once it is stopping or ended. Stopping the work withdraws its open questions and paused runs: each closes as withdrawn, with receipt.reason stopped, once the server confirms the stop.",
+                "Whether a client offers Stop for this work beside the request. True while the work is open (working or waiting), an approval waiting included: stopping the work is not deciding the approval, which closes unrun. False once it is stopping or ended. Stopping the work withdraws its open questions, approvals and paused runs: each closes as withdrawn, with receipt.reason stopped, once the server confirms the stop.",
               ),
           })
           .describe(
@@ -3392,7 +3600,7 @@ export const BringBackRequestResponse = zod
                 zod
                   .string()
                   .describe(
-                    "Why a withdrawn request stopped waiting. stopped: its work was stopped. moved_on: the conversation went on without it. deleted: its conversation or its work was deleted. dismissed: the person put a question down unanswered after its work ended (dismissQuestion). access_lost: the person can no longer answer it, as when they left a shared conversation. A client reads a reason it doesn't know as withdrawn.",
+                    "Why a withdrawn request stopped waiting. stopped: its work was stopped. moved_on: the conversation went on without it. deleted: its conversation or its work was deleted. dismissed: the person put a question down unanswered after its work ended (dismissQuestion). access_lost: the person can no longer answer it, as when they left a shared conversation. changed: the person changed the work it was for, so what it asked about is no longer what the work will do. A client reads a reason it doesn't know as withdrawn.",
                   ),
                 zod.null(),
               ])
@@ -3408,6 +3616,42 @@ export const BringBackRequestResponse = zod
               .nullish()
               .describe(
                 "The sentence that says what came of it, in the person's words, or null when there is nothing more to say than the outcome.",
+              ),
+            organizationId: zod
+              .string()
+              .optional()
+              .describe(
+                "The organization the request was raised in. Absent on a receipt from a server from before it said.",
+              ),
+            botId: zod
+              .string()
+              .optional()
+              .describe(
+                "The Bot whose request it was (the same as the request's botId). Absent on a receipt from a server from before it said.",
+              ),
+            taskId: zod
+              .string()
+              .nullish()
+              .describe(
+                "The job that asked (getTask), or null when it was asked outside one. Absent on a receipt from a server from before it said.",
+              ),
+            runId: zod
+              .string()
+              .nullish()
+              .describe(
+                "The run that asked, or null when no run is known. Absent on a receipt from a server from before it said.",
+              ),
+            actionId: zod
+              .string()
+              .nullish()
+              .describe(
+                "On an approval, OpenBot's own id for the action the answer let go out (the same id on every retry of it), or null when nothing went out. Absent otherwise.",
+              ),
+            correctedAt: zod.iso
+              .datetime({ offset: true })
+              .nullish()
+              .describe(
+                "When a later result from the app changed the outcome (an action whose outcome was unknown turned out to have gone out, or not), or null when the outcome is as first recorded. The outcome and message already say the corrected result. Absent on a receipt from a server from before it said.",
               ),
           })
           .describe(
@@ -3557,6 +3801,19 @@ export const BringBackRequestResponse = zod
               .optional()
               .describe(
                 "Which of the person's accounts at the app, where they hold several.",
+              ),
+            toolTitle: zod
+              .string()
+              .max(bringBackRequestResponseApprovalActionToolTitleMax)
+              .optional()
+              .describe(
+                "The tool's own name for people, as its app listed it: an MCP tool's title (or its annotations' title), or a broker's display name. Absent where the app gave none, and for OpenBot's own tools, whose words are their own. A client shows it in place of the tool's name.",
+              ),
+            appTitle: zod
+              .string()
+              .optional()
+              .describe(
+                "The name of the app the action calls, as the Apps page shows it. Absent for OpenBot's own tools and for an action on no app.",
               ),
             pictures: zod
               .array(

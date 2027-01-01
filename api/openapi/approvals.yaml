@@ -3827,6 +3827,20 @@ components:
         account:
           type: string
           description: Which of the person's accounts at the app, where they hold several.
+        toolTitle:
+          type: string
+          maxLength: 81
+          description: >-
+            The tool's own name for people, as its app listed it: an MCP
+            tool's title (or its annotations' title), or a broker's display
+            name. Absent where the app gave none, and for OpenBot's own
+            tools, whose words are their own. A client shows it in place of
+            the tool's name.
+        appTitle:
+          type: string
+          description: >-
+            The name of the app the action calls, as the Apps page shows it.
+            Absent for OpenBot's own tools and for an action on no app.
         pictures:
           type: array
           maxItems: 10

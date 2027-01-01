@@ -14,7 +14,8 @@ import { screenLinkLooks } from "./screen-link-style";
 /**
  * `manage_agents`'s cards hold their layout in a conversation beside the Bot's Setup page, in light
  * and dark, wide and at a phone's width, in Chromium and WebKit: a Bot's agents waiting before and
- * after, then chosen, and refused from a routine; an agent renamed, shared with everyone waiting, and
+ * after, then chosen, and refused from a routine; a Bot put back to the default, waiting then done; an
+ * agent renamed, shared with everyone waiting, and
  * a member's share refused; an agent's removal waiting, then done; the agents listed and one read.
  *
  *   OPENBOT_APP_BROWSER=1 bun test app/tests/settings-tool-cards-agents-layout.test.tsx

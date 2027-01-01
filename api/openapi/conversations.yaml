@@ -1892,6 +1892,10 @@ paths:
         and no Bot answers it, unless the caller is the only person in the
         conversation and it has one Bot: then that Bot answers. In any other
         conversation botId says which of its Bots answers.
+        A Bot is tagged in the text by its id as [@Name](openbot://bot/id), which
+        names that Bot whatever it is called now, and a name typed as @Name alone
+        tags the one Bot the message can reach by that name, or none where two
+        or more of them share it.
         The message's id is the caller's own, so the same id sent again is the
         same message, not a second one. Where getDeployment says
         attachmentsSentWithMessage, the files the caller holds for their next
@@ -5501,6 +5505,8 @@ components:
           $ref: '#/components/schemas/ConversationRunNumber'
         unread:
           $ref: '#/components/schemas/ConversationUnread'
+        matchedMessage:
+          $ref: '#/components/schemas/ConversationMatchedMessage'
     MainConversation:
       type: object
       required:
@@ -5900,6 +5906,56 @@ components:
           type: string
           format: date-time
           description: When it was said.
+        messageId:
+          type: string
+          minLength: 1
+          maxLength: 500
+          pattern: \S
+          description: >-
+            The id of the message that was said, as the conversation's messages
+            name it, so a search that finds the conversation by these words
+            opens it at this message (matchedMessage). Optional: left out, the
+            words are kept as before and a search that finds them opens the
+            conversation as it always has. A client sends it only where
+            getDeployment says conversationActivityMessageId.
+    ConversationMatchedMessage:
+      type: object
+      description: >-
+        On a page of listConversations with q, the message the words were found
+        in, when they were in the person's first words in it or in the last
+        thing said in it. Absent when they were only in what it is called or
+        its Bots' names, on a page without q, and from a server that predates
+        it. An app opens
+        a conversation with an id here at that message and quotes text under
+        it, and opens one without matchedMessage as before.
+      required:
+        - id
+        - text
+        - part
+      properties:
+        id:
+          type: [string, 'null']
+          maxLength: 500
+          description: >-
+            The message's id, as the conversation's messages name it, to open
+            the conversation at it. Null when the server can't say which
+            message it was: words kept before the server kept their message,
+            reported by an app that didn't name it, or a last line that is a
+            notice (lastMessageIsNotice), which is no message. An app then opens the
+            conversation as it would without a match, and still quotes text.
+        text:
+          type: string
+          description: >-
+            The words to quote under the conversation: the found words in a few
+            words of the message around them, on one line, with … where the
+            message was cut.
+        part:
+          type: string
+          x-extensible-enum: [opening, last]
+          description: >-
+            Which message it was: the person's first words in it (opening) or
+            the last thing said in it (last). When both hold the words, opening.
+            An app reads a value it doesn't know as a message it can't name.
     MarkConversationReadRequest:
       type: object
       description: Where the caller read to, when their app knows. Keys it doesn't
@@ -6879,9 +6935,11 @@ components:
           description: In a group conversation, the files a Bot sent from its computer
             with this reply, in the order it sent them. In a shared
             conversation, on a person's message, the files they sent with it.
-            Each is an attachment of the conversation, read at its attachment
-            address by anyone in it, and by nobody once they are no longer in
-            it.
+            In any other conversation, on a person's message, the files it
+            carries, in the order it carries them, a file given in answer to a
+            Bot's question included. Each is an attachment of the
+            conversation, read at its attachment address by anyone in it, and
+            by nobody once they are no longer in it.
           items:
             $ref: '#/components/schemas/Attachment'
         origin:

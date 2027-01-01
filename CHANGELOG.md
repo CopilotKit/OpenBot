@@ -8,6 +8,101 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
 
 ## Unreleased
 
+## 1.4.7
+
+**OpenBot Desktop.**
+
+- **Fixed: a move from an earlier OpenBot on an older release goes through.** Updating the earlier OpenBot during the move stops only that one, so the move no longer ends with "OpenBot isn't running on this computer." The updated one runs the new release. If it doesn't start, its previous version and its data are put back.
+
+## 1.4.6
+
+**Before upgrading.**
+
+- `GET /api/v2/organizations/{organizationId}/plan response copilotKitEmployee`: nothing replaces it; read `status` and `addCardUrl` alone. CopilotKit staff are billed like everyone, and OpenBot no longer sends it. Sunset 2028-01-31.
+- `POST /api/v2/organizations/{organizationId}/plan/cancel response copilotKitEmployee`: nothing replaces it; read `status` and `addCardUrl` alone. Sunset 2028-01-31.
+- `POST /api/v2/organizations/{organizationId}/plan/keep response copilotKitEmployee`: nothing replaces it; read `status` and `addCardUrl` alone. Sunset 2028-01-31.
+- **This release changes the database.** Take a backup before you upgrade. To go back to an earlier release afterwards, restore that backup.
+
+**Docs.**
+
+- `docs/TELEMETRY.md` says that the email address and sign-up day of every new OpenBot Cloud account go to CopilotKit's HubSpot, and exactly when the days somebody accepted and withdrew tracking go.
+
+**API.**
+
+- `recordTrackingChoice` says that a withdrawal may be sent again and an acceptance may not. Words only.
+- **Added to the description: what became of every item of an import.** `getImportVerification` may answer with `accounted`, `learnedSkills` and `noLongerHere`, and a client may send the header `OpenBot-Move-Matched`. All of them are optional. Existing clients and servers need no change.
+- An AI connection's problem can be `refuses-runs` (the AI server turns down every request a Bot sends) or `limit-too-small` (the model or the account takes less than a Bot sends).
+- **Added: account for every learned Skill of a move.** The check of an import can list each learned Skill that was not brought, with the reason, in `learnedSkills.leftOut`. The field is optional.
+- **Fixed: duplicateBot's description says the copy never carries the original's key.** The copy runs at the same address with `hasAuth` and `hasCallbackToken` false; set its key with updateBot's `auth`.
+- **Fixed: sendConversationMessage's description names the one case where a shared message that names no Bot is answered.** When the sender is the only person in the conversation and it has one Bot, that Bot answers.
+- `setUpChiefOfStaff`: the first look it runs is asked of the plan first, as `runCheckIn` is. Refused, it still answers 200 and starts no look.
+- replaceApp takes `visibility`, so a server an administrator adds at an id is for whoever it names from the one write that adds it. The deployment answer says `replaceAppVisibility` where the server takes it.
+- `getChiefOfStaff`: reading makes nothing. A person with none is answered null until OpenBot makes one on its own or they set one up.
+- Resetting a computer signs its Bots out and keeps the person's files.
+
+**OpenBot Desktop.**
+
+- **Changed: Docker Desktop's update runs from a checked copy of Docker's installer.** On Windows, the approval prompt for an all-users Docker Desktop now names Windows PowerShell instead of Docker Inc. There is nothing to do.
+- After an interrupted update, OpenBot Desktop says so, finishes the update and opens by itself. It no longer looks newly installed.
+- **Changed: when a move removes the earlier OpenBot.** It is removed only after every item in it is accounted for. Otherwise it stays on the computer, stopped, and the screen says why.
+- **Added: what a move leaves behind.** The screen lists it before the earlier OpenBot is removed, and waits for you to confirm.
+- **Added: more of what your Bots use comes along.** A move into OpenBot on this computer brings all files of your own Skills, the OpenBot Skills each Bot had on or off, and check-ins you paused.
+- **Added: going on without files that can't be read.** When a Retry stops at the same files, you can finish the move without them. The earlier OpenBot then stays, complete and stopped.
+- **Added: the earlier OpenBot in Settings.** When it stayed after a move, remove it under Settings, Computer. After a move to OpenBot Cloud you can also open it there.
+- **Added: giving up a move to OpenBot Cloud.** If the last check gets no answer, you can use OpenBot on this computer again.
+- **Fixed: moving after an update that was cut off.** OpenBot Desktop finds the earlier OpenBot and offers the move.
+- **Fixed: moving with an ended license.** The license is renewed before the move starts.
+- **Fixed: slow starts on Windows.** The Computer has 300 seconds for every start, and starts again by itself when it quits.
+- **Fixed: Self-Contained setup gets its evaluation license.** The bundled CLI now has the command that reads the agreement, and gets and renews the license.
+- **Changed: a move accounts for every learned skill.** When an earlier OpenBot moves into OpenBot on this computer, each learned skill in use there either comes along or is listed on the move's screen. If any is listed, the earlier OpenBot is removed only after you tick the box for it.
+- **Changed: the app checks which OpenBot answered a sign-in.** A sign-in finishes only when the answer comes from the OpenBot you chose.
+- **Changed: a move accounts for every learned Skill, with the reason.** A Skill the new OpenBot didn't take is listed on the move's screen with why, and your earlier OpenBot is removed only after you tick the box for it. If a Skill didn't arrive and OpenBot can't find out why, the move stops, says how many and which ones it can name, and offers Retry. Your earlier OpenBot stays.
+- **Fixed: a default app that was switched off stays off after a move.** If you switched off Exa Search, Firecrawl or Parallel Search, it stays off when OpenBot Desktop moves your earlier OpenBot into OpenBot on this computer.
+- **Fixed: OpenBot opens by itself after a later start.** On a computer set up without a container engine, only the first start waits for **Open OpenBot**.
+- **Changed: a move counts what you switched off.** When an earlier OpenBot moves into Self-Contained, the check that everything arrived also counts the skills and apps you switched off.
+- After a move to OpenBot Cloud, **Reconnect** for an app opens that app's sign-in straight away, instead of asking you to press Reconnect again in OpenBot Cloud.
+
+**OpenBot Cloud.**
+
+- When a payment page can't open, OpenBot says what to do: try again, email us, or ask an owner or an admin.
+- Accept on Invitations works for somebody who already had an account when they were invited: it signs them in to the organization and opens it.
+
+**Fixes.**
+
+- When your AI provider turns down a run, the conversation says why once, with what the provider said and one button for each way to fix it.
+- Settings, AI providers: a connection that stopped has a Check again button.
+
+**Bots.**
+
+- A long conversation is shortened, and the Bot carries on, whatever words the model provider uses to say it is too long. Ollama, Z.ai, BytePlus and other providers' wordings were not recognised before, and the run failed.
+
+**OpenBot Mobile.**
+
+- **Added: sign in to your company's own OpenBot.** On the sign-in screen, press **Use your company's OpenBot** and enter the web address you open OpenBot at. OpenBot Cloud stays the default. If you run OpenBot yourself, set `EXPO_PROJECT_ID` (`config.push.projectId` in the Helm chart) to the app's project id first: [OpenBot Mobile with your own OpenBot](https://github.com/CopilotKit/OpenBot/blob/main/docs/configuration.md#openbot-mobile-with-your-own-openbot).
+- **Changed: a server of your own signs people in on its own address.** The app accepts a sign-in page on the server's address or on a sibling name under the same parent domain, over https and on the same port, as OpenBot Desktop does. If your sign-in page is on another domain, move it to one of these.
+- **Changed: the app checks which OpenBot answered a sign-in.** A sign-in finishes only when the answer comes from the OpenBot you chose.
+- Add custom MCP connector adds the server just for you, says so, and waits until it has loaded.
+- Changing a Bot's setup waits until the page has loaded, and no longer changes who can use it.
+- Opening a Bot's computer on your phone no longer takes control from the Bot or starts its computer. Press Take control to drive it.
+
+**Web app.**
+
+- When you change two settings quickly and one change can't be saved, only that one goes back. The other keeps its new value.
+- On an iPhone with iOS 27.3 or later, the app knows when the keyboard is up again: the message box sits right on the keyboard, with no empty band between them, and the screen above it stays in view while you type.
+- Add custom MCP connector waits until it knows who you are before it can add, so it never adds a server for your whole organization because the page was still loading.
+- Reconnecting an app you used in another assistant adds it just for you.
+- Turning on an action of a shared app account waits until the Bot's approval has loaded, and starts from the audience the Bot needs, never from Everyone.
+- Renaming a Bot while its page loads no longer changes who can use it.
+- Opening a Chief of Staff's All tasks or Made, or a notification's link into them, no longer starts a look.
+- The Chief of Staff's first look, and Start task in onboarding, ask for a card first when one is needed, as Look now does.
+- Opening a Bot's computer, its terminal or Teach a Bot no longer starts a computer or opens your browser. A computer that is off says so, with Turn on. Teach a Bot says your browser is closed, with Open browser.
+- Opening a Bot's chat no longer starts a conversation; it starts when you send your first message.
+- A link to a connector's page, or to reconnect a connector after a move, no longer starts connecting by itself: the page opens with **Connect** or **Reconnect** ready, and one press connects. Pressing Connect inside OpenBot still connects in one press.
+- Opening your Chief of Staff's page never sets one up or starts a look. If you have none yet, press **Set up**.
+- Ask your Bot to turn its computer on, and its card shows whether it's starting, or why it couldn't start.
+- After you press Connect, and then Allow in a browser that isn't signed in to OpenBot, signing in takes you straight on to the app's sign-in. You no longer press Connect again.
+- A Connect or Reconnect that the terms or onboarding stop on the way goes on once you're through.
+
 ## 1.4.5
 
 **Before upgrading.**

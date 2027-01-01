@@ -24,7 +24,7 @@ import { currentUserQueryOptions } from "@/lib/auth/queries";
 import { useListedBots } from "@/lib/chief-of-staff/coordinator";
 import {
   deploymentCapabilitiesQueryOptions,
-  redesignQueryOptions,
+  useFrameDesign,
 } from "@/lib/deployment/queries";
 import { markRedesign } from "@/lib/deployment/redesign-root";
 import { finishAttributes } from "@/lib/finish";
@@ -53,12 +53,13 @@ const FirstVisitSlots = createContext<Slots | null>(null);
 
 /**
  * Whether the server has said which design this person gets (`redesign`), so onboarding draws one
- * look from its first frame and never swaps today's for the new one under the person. A read that
- * fails, or one that can't be made yet, is today's design, as `useRedesign` reads it.
+ * look from its first frame and never swaps today's for the new one under the person. One that
+ * can't be made yet (no organization) is today's design, as `useRedesign` reads it. A read that
+ * failed is not known, never today's design (`useFrameDesign`): the page says OpenBot isn't
+ * answering, and asks again.
  */
 export function useDesignKnown(): boolean {
-  const read = useQuery(redesignQueryOptions());
-  return !(read.isPending && read.fetchStatus === "fetching");
+  return useFrameDesign() !== undefined;
 }
 
 /** Whether this is drawn inside the first visit's frame (the new design's onboarding). */
