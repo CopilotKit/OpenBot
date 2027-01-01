@@ -481,17 +481,11 @@ test("a native stable release reads the images it is given, checks them the same
   const downloaded = desktop(stable);
   const release = stableRelease();
   const pinned = plan(downloaded, release.run, "darwin", native, "");
-  expect(release.calls[0]?.slice(0, 3)).toEqual([
-    "gh",
-    "release",
-    "download",
-  ]);
+  expect(release.calls[0]?.slice(0, 3)).toEqual(["gh", "release", "download"]);
   expect(
     JSON.parse(readFileSync(join(downloaded, "build-version.json"), "utf8"))
       .pinnedImagesSha256,
-  ).toBe(
-    sha256(readFileSync(pinned.env.OPENBOT_PINNED_DEPLOYMENT as string)),
-  );
+  ).toBe(sha256(readFileSync(pinned.env.OPENBOT_PINNED_DEPLOYMENT as string)));
 });
 
 test("a stock stable release is still built from no images and asks GitHub nothing", () => {
