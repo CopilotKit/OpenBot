@@ -857,7 +857,12 @@ you can only read the conversation.
 - **Quote reply** puts the answer's first line in the message box as a quote, with your cursor
   after it, ready for your answer. It's only there when you can write in the chat: not in a subthread a Bot is
   driving until you take it over.
-- **More reply options** has **Report a problem with this response**.
+- **More reply options** has **Report a problem with this response**. In a chat with a Bot, it also
+  says which model wrote the answer at the top, for example **Model: Claude Sonnet 4.5**, named as
+  your AI account lists it. With **Auto** picked, it's the model Auto chose. If the Bot moved to
+  another model, it's the one that answered. An answer another Bot gave shows that Bot's model. A
+  connected Bot that doesn't say its model shows **Model not known**. Older chats show it too. On
+  the phone, press and hold an answer to see its model, with **Copy reply** under it.
 - A request a Bot sent to start its work says **sent by** the Bot under it, with the Bot's color:
   the Bot that handed the work out, which is the Bot doing it. Press it to go back to the chat it came
   from. Which of the Bot's agents does the work shows on the work's card in that chat.
