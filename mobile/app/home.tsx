@@ -12,13 +12,7 @@ import { authClient } from "../src/auth";
 import { finishOf, finishPaint } from "../src/bot-finish";
 import { Notice, Screen, Text } from "../src/components";
 import { attachingOffered } from "../src/held-files";
-import {
-  fieldOpacity,
-  fieldSize,
-  fieldTint,
-  homeOffered,
-  homeRecipient,
-} from "../src/home";
+import { fieldOpacity, fieldSize, fieldTint, homeRecipient } from "../src/home";
 import { type HomeChoice, HomeComposer } from "../src/home/home-composer";
 import { HomeField } from "../src/home/home-field";
 import { HomePlanChip } from "../src/home/plan-chip";
@@ -27,8 +21,8 @@ import { keepHomeRecipient, readHomeRecipient } from "../src/home-recipient";
 import { sendFromHome } from "../src/home-send";
 import { queries } from "../src/queries";
 import { redesignOffer } from "../src/redesign";
-import { useListedBots } from "../src/use-listed-bots";
 import { useLoad } from "../src/use-load";
+import { usePickableBots } from "../src/use-pickable-bots";
 
 /** OpenBot's own orb, as the app icon draws it. */
 const ORB = require("../assets/orb.png");
@@ -53,11 +47,6 @@ export default function Home() {
   const offer = redesignOffer(deployment.data);
   const person = session?.user.id ?? "";
   const bots = useLoad(queries.bots(), Boolean(session));
-  // The person's own order of their Bots, as the Bots tab lists them: only where this OpenBot keeps one.
-  const order = useLoad(
-    queries.botOrder(),
-    Boolean(session) && offer.personalOrder,
-  );
   const { theme } = useUniwind();
   const scheme = theme === "dark" ? "dark" : "light";
   const { width, height } = useWindowDimensions();
@@ -83,10 +72,10 @@ export default function Home() {
     };
   }, [person]);
 
-  // Home is the new design's: its Bots are every list's (../src/coordinator.ts), the coordinator's left out.
-  const shown = useListedBots(bots.data, offer.on, Boolean(session));
-  // In the Bots tab's order (the person's own, else pinned then latest), so "to" and @ list them as the tab does.
-  const offered = homeOffered(shown ?? [], order.data, offer.personalOrder);
+  // Every Bot picker's Bots (../src/use-pickable-bots.ts): none hidden, not the coordinator's, in the person's own
+  // order, so "to" and @ list them as the Bots tab does.
+  const shown = usePickableBots(bots.data, offer, Boolean(session));
+  const offered = shown ?? [];
   const bot = homeRecipient(offered, remembered);
   const choices: HomeChoice[] = offered.map((one) => ({
     id: one.id,
