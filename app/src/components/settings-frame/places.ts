@@ -214,6 +214,11 @@ const PARENTS: readonly { under: string; back: Back }[] = [
     label: "Organization",
     linkProps: { to: "/settings/organization" },
   }),
+  // A connector's pages, and adding one, opened from Connectors.
+  ...each(["/connections/"], {
+    label: "Connectors",
+    linkProps: { to: "/connections" },
+  }),
   // Every Bot's pages.
   ...each(
     [
@@ -241,9 +246,28 @@ export function settingsParent(pathname: string): Back | undefined {
   )?.back;
 }
 
-/** Settings and Admin: the pages the new design draws in Settings' frame. */
+/**
+ * Every place Settings claims: each section's addresses and each page this file gives a parent.
+ * One list, so a page outside /settings that Settings lists (the connector pages at /connections,
+ * Bot admin under Admin settings) is in Settings by the same entry that puts it in the navigation
+ * or gives it its Back, and is never added to a second list by hand.
+ */
+const SETTINGS_PLACES: readonly string[] = [
+  ...SETTINGS_SECTIONS.flatMap((section) => section.to),
+  ...PARENTS.map(({ under }) => under),
+];
+
+/**
+ * The pages the new design draws in Settings' frame: every place Settings claims, and the pages
+ * under it. However such a page is opened (Settings' row, a Bot's page, a card in a conversation,
+ * the screen guide, a link typed in), it opens in Settings with its navigation and a Back, the
+ * phone's Account tab lit.
+ */
 export function inSettings(pathname: string): boolean {
-  return /^\/(?:settings|admin)(?:\/|$)/.test(pathname);
+  return SETTINGS_PLACES.some((place) => {
+    const base = place.endsWith("/") ? place.slice(0, -1) : place;
+    return pathname === base || pathname.startsWith(`${base}/`);
+  });
 }
 
 /**
