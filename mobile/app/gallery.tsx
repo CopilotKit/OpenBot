@@ -109,7 +109,11 @@ import {
 } from "../src/personal-order/bots-gallery";
 import { NotificationBlockedView } from "../src/notification-blocked-view";
 import { REDESIGN_OFF, type RedesignOffer } from "../src/redesign";
-import { BotColorGallery, NewBotGallery } from "../src/new-bot-gallery";
+import {
+  BotColorGallery,
+  NewBotGallery,
+  NewBotResourcesGallery,
+} from "../src/new-bot-gallery";
 import { PHONE_PROVIDERS, startingForm } from "../src/setup";
 // The new design's shared conversation (M7).
 import { DriverBar } from "../src/shared-conversation/driver-bar";
@@ -481,6 +485,15 @@ export default function Gallery() {
         <Part only={params.only} title="New Bot (new design)">
           <RedesignPreview offer={NEW_DESIGN}>
             <NewBotGallery />
+          </RedesignPreview>
+        </Part>
+
+        <Part
+          only={params.only}
+          title="New Bot's Connectors & computer (new design)"
+        >
+          <RedesignPreview offer={NEW_DESIGN}>
+            <NewBotResourcesGallery />
           </RedesignPreview>
         </Part>
 

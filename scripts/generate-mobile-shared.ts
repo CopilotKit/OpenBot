@@ -46,6 +46,10 @@
  *   asks about the same things on the phone as it does in the web app.
  * - bot-list-words.ts: shared/bot-list-words.ts, word for word, so the Bots list's folded Hidden section and its
  *   Show button read on the phone as on the web app's phone Bots list.
+ * - bot-templates.ts and bot-templates/*.ts: shared/bot-templates.ts and its folder, word for word, so New Bot's
+ *   Templates on the phone offer the web app's templates, with their instructions, colour and skills.
+ * - template-skills.ts: shared/template-skills.ts, word for word, so a template's skills land on a Bot made on the
+ *   phone where they land on one made on the web, never over another skill.
  * - bot-text.ts: shared/bot-text.ts, word for word, so a Bot's name, title, what it does and instructions are held
  *   on the phone to the server's limits, counted as the server counts them, in the web app's words. The phone kept
  *   its own limits, which held What it does to 1000 characters after the web and the server took 5000.
@@ -90,7 +94,7 @@
  *   (shared/marks/<id>.svg), unchanged, for react-native-svg to draw.
  */
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
-import { join, relative } from "node:path";
+import { dirname, join, relative } from "node:path";
 import { PROVIDER_BRANDS } from "../shared/ai-provider-brands";
 
 const root = join(import.meta.dir, "..");
@@ -112,6 +116,12 @@ export const COPIED = [
   "approval-settings-words.ts",
   "bot-link.ts",
   "bot-list-words.ts",
+  "bot-templates.ts",
+  "bot-templates/business-intelligence.ts",
+  "bot-templates/deep-research.ts",
+  "bot-templates/meeting-briefing.ts",
+  "bot-templates/plan-my-day.ts",
+  "bot-templates/status-update.ts",
   "bot-text.ts",
   "conversation-actions.ts",
   "coordinator.ts",
@@ -126,6 +136,7 @@ export const COPIED = [
   "plan-meter-words.ts",
   "retry-wait.ts",
   "sign-in-wait.ts",
+  "template-skills.ts",
   "unread.ts",
   "web-address.ts",
 ] as const;
@@ -236,6 +247,8 @@ async function writeToolName() {
 async function writeAiProviders() {
   for (const file of COPIED) {
     const source = await readFile(join(root, "shared", file), "utf8");
+    // A file in a folder of shared/ (the templates) keeps its folder, so its imports still reach.
+    await mkdir(dirname(join(out, file)), { recursive: true });
     await writeFile(join(out, file), copiedFile(file, source));
     console.log(`Wrote mobile/src/shared-copy/${file}`);
   }

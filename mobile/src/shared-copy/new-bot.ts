@@ -52,6 +52,17 @@ export function nameTaken(
   return bots.some((bot) => tidyName(bot.name).toLowerCase() === wanted);
 }
 
+/** A template's name for a new Bot: its own, else "Name 2", "Name 3"… where it is taken. */
+export function templateName(
+  name: string,
+  bots: readonly { name: string }[],
+): string {
+  if (!nameTaken(name, bots)) return name;
+  let number = 2;
+  while (nameTaken(`${name} ${number}`, bots)) number += 1;
+  return `${name} ${number}`;
+}
+
 /** What is wrong with a name for a new Bot among the person's Bots, if anything. */
 export function nameIssue(
   name: string,
