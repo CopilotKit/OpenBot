@@ -10,3 +10,10 @@ export function BotStatus({ status }: { status: string }) {
   if (status === "new") return <Badge variant="in-progress">New</Badge>;
   return <Badge variant="muted">Quiet</Badge>;
 }
+
+/** The same state as a word, for the new design's rows, which carry no badges. */
+export function botStatusWord(status: string): string {
+  if (status === "active") return "Active";
+  if (status === "new") return "New";
+  return "Quiet";
+}
