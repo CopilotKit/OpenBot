@@ -295,7 +295,7 @@ function FileText({ text }: { text: string }) {
     return <p className="text-muted-foreground text-sm">This file is empty.</p>;
   return (
     <pre
-      className="m-0 max-h-[60dvh] overflow-auto whitespace-pre-wrap break-words rounded-[3px] bg-[color-mix(in_srgb,var(--foreground)_3.2%,var(--background))] p-[14px] font-mono text-[13px] text-foreground leading-[1.6] dark:bg-[color-mix(in_srgb,black_25%,var(--background))]"
+      className="bot-file-text m-0 max-h-[60dvh] overflow-auto whitespace-pre-wrap break-words p-[14px] font-mono text-foreground leading-[1.6]"
       data-file-text=""
     >
       {text}

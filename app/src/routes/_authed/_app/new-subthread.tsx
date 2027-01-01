@@ -38,6 +38,7 @@ import {
   useNarrowBox,
 } from "@/components/main-chat/use-narrow-home-box";
 import { useMainChatSend } from "@/components/main-chat/use-main-chat-send";
+import { keepHomeList } from "@/components/redesign-shell/shell-state";
 import { useSidePanelIfAny } from "@/components/redesign-shell/side-panel/side-panel";
 import { agentListQueryOptions } from "@/lib/agents/queries";
 import {
@@ -223,10 +224,12 @@ function NewSubthread() {
           skipApprovals: skipApprovals.choice,
         });
         // In the draft's place, as ChatGPT's new chat becomes the chat: Back goes where it came from.
+        // Started from Home's list, it stays there (`keepHomeList`).
         await navigate({
           to: "/channel/$channelId",
           params: { channelId: subthread.id },
           replace: true,
+          state: keepHomeList,
         });
       }
       forgetSavedDraft(DRAFT_KEY);
@@ -401,7 +404,11 @@ function NewSubthread() {
                 disabled={sent !== null}
                 inConversation
                 onChoose={(botId) =>
-                  void navigate({ replace: true, search: { agent: botId } })
+                  void navigate({
+                    replace: true,
+                    search: { agent: botId },
+                    state: keepHomeList,
+                  })
                 }
               />
               <BoxPickers box={narrowBox}>

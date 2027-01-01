@@ -3,6 +3,7 @@ import { Link } from "@tanstack/react-router";
 import type { ComponentType } from "react";
 import { BotOrb } from "@/components/agents/bot-orb";
 import { ChannelItemContent } from "@/components/app-sidebar/channel-item-content";
+import { ConversationStateLine } from "@/components/channels/conversation-state";
 import { Badge } from "@/components/gallery/frame";
 import {
   IconArchive,
@@ -34,6 +35,7 @@ import { agentListQueryOptions } from "@/lib/agents/queries";
 import { useRedesign } from "@/lib/deployment/queries";
 import { relativeTimeShort } from "@/lib/relative-time";
 import { useMessageListEmphasis } from "@/lib/settings/message-list";
+import { DRIVER_FILTER_LABEL } from "@/lib/sidebar-layout/subthread-sections";
 import { cn } from "@/lib/utils";
 import { AdminChangeCard, CardLabel, CardRows } from "./admin-card-parts";
 import { type ChangeView, changeViewOf } from "./admin-tool-results";
@@ -73,7 +75,11 @@ type Conversation = {
   bots: string[];
 };
 
-type Listed = Omit<Conversation, "group"> & { lastMessageAt: string | null };
+type Listed = Omit<Conversation, "group"> & {
+  lastMessageAt: string | null;
+  /** Where it stands for the person (listConversations `state`), where the tool said it. */
+  state?: string;
+};
 
 type Person = {
   id: string;
@@ -91,6 +97,8 @@ export type ListFilters = {
   pinned?: boolean;
   shared?: boolean;
   needsInput?: boolean;
+  /** The subthreads the person leads, or the ones a Bot does, as the list's filter shows them. */
+  driver?: "person" | "bot";
 };
 
 export type ConversationResult = {
@@ -168,6 +176,8 @@ export function listFiltersOf(value: unknown): ListFilters {
   if (search) filters.search = search;
   for (const flag of FLAGS)
     if (typeof value[flag] === "boolean") filters[flag] = value[flag];
+  if (value.driver === "person" || value.driver === "bot")
+    filters.driver = value.driver;
   return filters;
 }
 
@@ -204,6 +214,8 @@ export function conversationResultOf(
           ...rest,
           lastMessageAt:
             typeof one.lastMessageAt === "string" ? one.lastMessageAt : null,
+          // Where it stands for the person, as the server said it; drawn only where it knows it.
+          ...(typeof one.state === "string" ? { state: one.state } : {}),
         },
       ];
     }),
@@ -526,7 +538,13 @@ function pinnedFirst(conversations: readonly Listed[]): Listed[] {
   ];
 }
 
-function listTitle({ bot, search }: ListFilters): string {
+function listTitle({ bot, search, driver }: ListFilters): string {
+  // Narrowed by who leads them: the person's subthreads, as their list of subthreads has them.
+  if (driver && bot && search)
+    return `Subthreads with ${bot} about "${search}"`;
+  if (driver && bot) return `Your subthreads with ${bot}`;
+  if (driver && search) return `Subthreads that mention "${search}"`;
+  if (driver) return "Your subthreads";
   if (bot && search) return `Conversations with ${bot} about "${search}"`;
   if (bot) return `Your conversations with ${bot}`;
   if (search) return `Conversations that mention "${search}"`;
@@ -546,10 +564,31 @@ const FLAG_WORDS: Record<(typeof FLAGS)[number], [yes: string, no: string]> = {
  * words): one chip each, marked with what it is (`data-filter`) and which way (`data-value`).
  */
 function FilterChips({ filters }: { filters: ListFilters }) {
-  const used = FLAGS.flatMap((flag) => {
-    const value = filters[flag];
-    return value === undefined ? [] : [{ flag, value }];
-  });
+  const used = [
+    // Who leads them first, in the words of the list's own filter.
+    ...(filters.driver
+      ? [
+          {
+            flag: "driver",
+            value: filters.driver,
+            words:
+              DRIVER_FILTER_LABEL[filters.driver === "bot" ? "bot" : "you"],
+          },
+        ]
+      : []),
+    ...FLAGS.flatMap((flag) => {
+      const value = filters[flag];
+      return value === undefined
+        ? []
+        : [
+            {
+              flag,
+              value: String(value),
+              words: FLAG_WORDS[flag][value ? 0 : 1],
+            },
+          ];
+    }),
+  ];
   if (used.length === 0) return null;
   return (
     <ul
@@ -557,18 +596,18 @@ function FilterChips({ filters }: { filters: ListFilters }) {
       className="flex flex-wrap gap-1.5"
       data-filters=""
     >
-      {used.map(({ flag, value }) => (
+      {used.map(({ flag, value, words }) => (
         <li
           className="inline-flex h-6 items-center gap-1 rounded-full bg-muted px-2.5 font-medium text-foreground text-xs"
           data-filter={flag}
-          data-value={String(value)}
+          data-value={value}
           key={flag}
         >
           <IconFilter
             aria-hidden="true"
             className="size-3 text-muted-foreground"
           />
-          {FLAG_WORDS[flag][value ? 0 : 1]}
+          {words}
         </li>
       ))}
     </ul>
@@ -608,11 +647,16 @@ function DesignConversationRow({ conversation }: { conversation: Listed }) {
           className="size-3.5 shrink-0 text-muted-foreground"
         />
       ) : null}
-      {conversation.lastMessageAt ? (
-        <span className="shrink-0 text-muted-foreground text-xs tabular-nums">
-          {relativeTimeShort(conversation.lastMessageAt)}
-        </span>
-      ) : null}
+      {/* Its state, then when, as the design's rows say it ("Working · 2h"). */}
+      <ConversationStateLine
+        className="shrink-0 tabular-nums"
+        state={conversation.state}
+        when={
+          conversation.lastMessageAt
+            ? relativeTimeShort(conversation.lastMessageAt)
+            : null
+        }
+      />
     </Link>
   );
 }
@@ -639,7 +683,9 @@ function ConversationListCard({
       caption={
         count === 0
           ? "None found"
-          : `${count} ${count === 1 ? "conversation" : "conversations"}`
+          : filters.driver
+            ? `${count} ${count === 1 ? "subthread" : "subthreads"}`
+            : `${count} ${count === 1 ? "conversation" : "conversations"}`
       }
       icon={IconMessages}
       state={result || state !== "done" ? state : "failed"}

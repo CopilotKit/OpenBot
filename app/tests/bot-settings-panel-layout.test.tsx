@@ -150,7 +150,11 @@ async function open(
     viewport,
     colorScheme: theme,
     reducedMotion: "reduce",
+    timezoneId: "UTC",
   });
+  // A stated moment, so every time the panel draws (a key's age, a routine's next run) reads the
+  // same at any hour (browser-clock-pinned.test.ts).
+  await page.clock.setFixedTime(new Date("2026-12-16T12:00:00Z"));
   page.on("pageerror", (error) => console.error(error));
   // The fixture's times are made off the page's clock (its computer's sign-ins and retention) and
   // stated (conversations, changes, activity): pinned to a stated midday, the words each draws

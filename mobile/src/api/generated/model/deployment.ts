@@ -35,10 +35,14 @@ export interface Deployment {
   mainConversations?: boolean;
   /** Whether a person can arrange their own sidebar on the server, the same on every app they use: their Bot order and Bot groups (getBotOrder), the order of their pinned conversations (placePinnedConversation), archiving a conversation (archived on updateConversation), listConversations' archived and driver filters, and bringing back an entry they took off their Tasks list (restoreTaskListEntry). Absent from a server older than it, which serves none of them. */
   personalOrder?: boolean;
+  /** Whether listConversations takes subthreads, the new design's list of subthreads for Home or one Bot (every Bot's subthreads with the work they handed out, less main chats), with its first page's driverCounts. Absent from a server older than it, which ignores subthreads and lists those subthreads nowhere but under their main chat (subthreadsOf). */
+  subthreadList?: boolean;
   /** Whether the server serves Inbox, the person's work list across their Bots: dismissing an entry from review (dismissTaskListEntry), what they finished or dismissed a page at a time however long ago (listTaskListHistory), and on the Tasks list the person's business day (`day`), what they saved for Later (`later`, counts.later) and each closed entry's day. Reading any of it never starts a run. Absent from a server older than it, which serves none of them. */
   inbox?: boolean;
   /** Whether search and lists can be narrowed on the server: listConversations takes q and botId together, the unread, needsInput, pinned and shared filters and order title-first, and listArtifacts takes botId, a Bot's own artifacts, with each artifact's source naming the message that made it. Absent from a server older than it, which refuses q with botId and lists every artifact for botId. */
   listFilters?: boolean;
+  /** Whether an artifact keeps the drawing it was made from: its source's surfaceId, set by createArtifact and by a Bot's artifact_create, and listArtifacts narrowed by conversationId and surfaceId, so a canvas opens the artifact its drawing became. Absent from a server older than it, which keeps no drawing and lists every artifact for them. */
+  artifactsFromDrawings?: boolean;
   /** Whether searchConversationFiles answers: the files and artifacts of every conversation the caller is in, found by their names. Absent from a server older than it, which doesn't serve it. */
   fileSearch?: boolean;
   /** Whether a list can be changed an entry at a time, every entry not named kept as it is stored: updateTeamModels, updateAppTeamGrants, updateSkillTeamGrants, updateModelAllowlist, updateMcpAllowlist, and routingChanges on updateNotificationSettings. Absent from a server older than it, where an app sends the whole list as it last read it. */

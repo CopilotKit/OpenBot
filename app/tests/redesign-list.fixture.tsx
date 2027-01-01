@@ -17,7 +17,8 @@ import { router } from "@/router";
  * and load in a real browser, with the new design switched on and personal order kept. The server is
  * a stand-in that keeps two Bots' subthreads and answers what the subthread list reads and writes:
  * listConversations with its Bot, archived, driver, limit and cursor; updateConversation's pinned and
- * archived; and placePinnedConversation. Every write is kept in `window.writes`, every list read's
+ * archived; placePinnedConversation; and deleteConversation, which drops it from every list and
+ * keeps its Idempotency-Key as `key`. Every write is kept in `window.writes`, every list read's
  * query in `window.reads`, and anything it doesn't answer in `window.unanswered`.
  *
  * `?frame=phone` mounts the real frame around a page with one button, which opens the phone's
@@ -108,6 +109,13 @@ for (const [index, mentions] of [
  * server keeps them: for the person, the list leaving a dismissed entry out and its history listing it.
  */
 const reviewScene = new URLSearchParams(location.search).has("review");
+/*
+ * `?served=1`: the server lists the new design's subthreads itself (getDeployment `subthreadList`):
+ * listConversations with `subthreads` answers every Bot's (or one Bot's) subthreads, not archived,
+ * narrowed by driver, its first page counting each driver. The conversation list holds none of them,
+ * as on a real server, where they are a main chat's.
+ */
+const servedScene = new URLSearchParams(location.search).has("served");
 const waiting = [
   {
     id: "question:juno_plan",
@@ -145,7 +153,7 @@ const waiting = [
 }));
 const dismissed = new Set<string>();
 
-type Seen = { method: string; path: string; body: unknown };
+type Seen = { method: string; path: string; body: unknown; key?: string };
 const writes: Seen[] = [];
 const reads: Record<string, string>[] = [];
 const unanswered: string[] = [];
@@ -228,6 +236,7 @@ async function answer(
       redesign: true,
       personalOrder: true,
       ...(reviewScene ? { inbox: true } : {}),
+      ...(servedScene ? { subthreadList: true } : {}),
     });
   if (path === "/api/v2/people/me/organizations")
     return Response.json({
@@ -288,12 +297,21 @@ async function answer(
   if (method === "GET" && path === `${org}/conversations`) {
     const query = Object.fromEntries(url.searchParams);
     reads.push(query);
+    const listing = query.subthreads === "true";
+    if (servedScene && !listing)
+      return Response.json({ conversations: [], nextCursor: null });
     let rows = conversations;
     if (query.botId)
       rows = rows.filter((row) => row.botIds.includes(query.botId));
     if (query.archived === "false")
       rows = rows.filter((row) => !row.archivedAt);
     if (query.archived === "true") rows = rows.filter((row) => row.archivedAt);
+    // Counted before the driver narrows it, as the server counts them.
+    const counted = {
+      person: rows.filter((row) => row.driver === "person").length,
+      bot: rows.filter((row) => row.driver === "bot").length,
+      all: rows.length,
+    };
     if (query.driver) rows = rows.filter((row) => row.driver === query.driver);
     rows = ordered(rows);
     const from = Number(query.cursor ?? 0);
@@ -302,6 +320,7 @@ async function answer(
     return Response.json({
       conversations: page,
       nextCursor: from + limit < rows.length ? String(from + limit) : null,
+      ...(listing && from === 0 ? { driverCounts: counted } : {}),
     });
   }
   const taskList = `${org}/people/me/task-list`;
@@ -370,6 +389,16 @@ async function answer(
     if (!row) return problem(404, "CONVERSATION_NOT_FOUND");
     if (method === "GET" && !one[2])
       return Response.json({ conversation: { ...row, members: [] } });
+    if (method === "DELETE" && !one[2]) {
+      const key =
+        new Headers(
+          init?.headers ??
+            (input instanceof Request ? input.headers : undefined),
+        ).get("Idempotency-Key") ?? "";
+      writes.push({ method, path, body, key });
+      conversations.splice(conversations.indexOf(row), 1);
+      return new Response(null, { status: 204 });
+    }
     if (method === "PATCH" && !one[2]) {
       writes.push({ method, path, body });
       if (typeof body?.pinned === "boolean") {

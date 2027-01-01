@@ -126,6 +126,21 @@ export function noteArtifactCopied(
 }
 
 /**
+ * An artifact was made from a drawing, as a Bot's create drawn in the conversation names it
+ * (`madeFrom`). The canvas showing that drawing asks again which artifact it became, so its Make this
+ * an artifact turns into Open artifact at once. Only that drawing's read, and only when it has none
+ * yet, so the cards drawn again on a reload don't read it again.
+ */
+export function noteArtifactMadeFromDrawing(
+  queryClient: QueryClient,
+  event: { conversationId: string; surfaceId: string },
+): void {
+  const key = artifactKeys.fromDrawing(event.conversationId, event.surfaceId);
+  if (queryClient.getQueryData(key)) return;
+  void queryClient.invalidateQueries({ queryKey: key });
+}
+
+/**
  * How often an open viewer asks whether a newer version landed. The artifact's socket says when
  * who may see it changes, not when it is saved, so a save by a Bot in another conversation, or by
  * a person elsewhere, is found by asking.

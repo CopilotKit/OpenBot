@@ -4,6 +4,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, render } from "@testing-library/react";
 import { BotComputerState } from "@/components/bot-profile/computer-state";
 import { computerKeys } from "@/lib/computers/queries";
+import { COMPUTER_STATE_WORDS } from "@/lib/computers/state-words";
 import { deploymentKeys } from "@/lib/deployment/queries";
 import { settleReactWork } from "./settle-react-work";
 
@@ -35,17 +36,17 @@ function draw(state: string | null, botComputers = true) {
   );
 }
 
-test("a computer that is off says it is asleep, and when it starts", () => {
+test("a computer that is off says so, and when it starts", () => {
   const view = draw("absent");
-  expect(view.getByText("Asleep")).toBeTruthy();
+  expect(view.getByText(COMPUTER_STATE_WORDS.off)).toBeTruthy();
   expect(view.getByText("It starts when this Bot next needs it.")).toBeTruthy();
 });
 
-test("each state the server sends has its own word", () => {
+test("each state the server sends has its own word, the one every place uses", () => {
   for (const [state, word] of [
-    ["starting", "Starting"],
-    ["ready", "Awake"],
-    ["unreachable", "Not answering"],
+    ["starting", COMPUTER_STATE_WORDS.starting],
+    ["ready", COMPUTER_STATE_WORDS.ready],
+    ["unreachable", COMPUTER_STATE_WORDS.unreachable],
   ] as const) {
     const view = draw(state);
     expect(view.getByText(word)).toBeTruthy();

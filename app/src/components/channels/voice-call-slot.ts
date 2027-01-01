@@ -1,6 +1,7 @@
 import {
   createContext,
   useEffect,
+  useRef,
   useState,
   useSyncExternalStore,
 } from "react";
@@ -107,6 +108,46 @@ export function useStartCallWhenAsked(slot: CallSlot | null, asked: boolean) {
     setWanted(false);
     if (call.supported) call.open();
   }, [wanted, call]);
+}
+
+/**
+ * THE ONE RULE FOR WHETHER A HEAD HAS CALL: the chat's call, published while the server offers calls
+ * (`useVoiceCall`'s `available`, the deployment's `voice`), withdrawn when it doesn't and when the chat
+ * leaves. A server with no voice provider set up (VOICE_PROVIDER, VOICE_MODEL, VOICE_API_KEY) offers
+ * none, so no head draws Call there: text messaging is the whole conversation, as the design asks of
+ * an "unsupported deployment". Every head that draws Call reads it from here.
+ */
+export function usePublishCall(
+  slot: CallSlot | null,
+  call: {
+    available: boolean;
+    session: VoiceSession;
+    supported: boolean;
+    open: () => void;
+  },
+  bot: Pick<HeaderCall, "name" | "seed" | "finish" | "taskRunning">,
+): void {
+  const open = useRef(call.open);
+  open.current = call.open;
+  const { available, session, supported } = call;
+  const { name, seed, finish, taskRunning } = bot;
+  useEffect(() => {
+    if (!slot) return;
+    slot.publish(
+      available
+        ? {
+            session,
+            supported,
+            open: () => open.current(),
+            name,
+            seed,
+            finish,
+            taskRunning,
+          }
+        : null,
+    );
+  }, [slot, available, session, supported, name, seed, finish, taskRunning]);
+  useEffect(() => () => slot?.publish(null), [slot]);
 }
 
 /** What the chat published, or nothing. */

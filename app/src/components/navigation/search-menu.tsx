@@ -20,8 +20,8 @@ import {
   ListIcon,
 } from "@/components/icons";
 import {
-  useScopeFromUrl,
   useMedia,
+  useScopeFromUrl,
 } from "@/components/redesign-shell/shell-state";
 import {
   DialogContent,
@@ -31,6 +31,7 @@ import {
 import { InputGroupAddon } from "@/components/ui/input-group";
 import { SearchInput } from "@/components/ui/search-input";
 import { agentListQueryOptions } from "@/lib/agents/queries";
+import { conversationAt } from "@/lib/channels/conversation-at";
 import { opensAsGroup } from "@/lib/channels/kind";
 import { isChannelSearchable } from "@/lib/channels/queries";
 import { useListedBot } from "@/lib/chief-of-staff/coordinator";
@@ -480,12 +481,12 @@ export function SearchMenuBody({
           label: file.title,
           detail: file.conversationTitle,
           media: <IconFile aria-hidden="true" className="search-menu-icon" />,
+          // Opens its conversation at the message it came in, marked (`conversationAt`).
           run: go(
             () =>
-              void navigate({
-                to: "/channel/$channelId",
-                params: { channelId: file.conversationId },
-              }),
+              void navigate(
+                conversationAt(file.conversationId, file.messageId),
+              ),
           ),
         }))
       : [];
