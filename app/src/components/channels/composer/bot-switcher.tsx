@@ -179,7 +179,9 @@ export function BotSwitcher({
       >
         <PopoverHeader className="px-0.5">
           {/* The design's popover (`botUI`): "Move subthread". */}
-          <PopoverTitle>{redesign ? "Move subthread" : "Continue with"}</PopoverTitle>
+          <PopoverTitle>
+            {redesign ? "Move subthread" : "Continue with"}
+          </PopoverTitle>
           <PopoverDescription>
             {redesign
               ? "The Bot you choose gets this subthread and responds from here."

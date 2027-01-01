@@ -945,10 +945,7 @@ export function ConversationView({
       .finally(() => setArtifactAskSending(null));
   };
   // The same press from the canvas in the side panel ("Make this an artifact"), while one is offered.
-  useArtifactAsks(
-    channelId,
-    disabled || readOnly ? null : pressMakeArtifact,
-  );
+  useArtifactAsks(channelId, disabled || readOnly ? null : pressMakeArtifact);
 
   /**
    * The turn ended. Whatever was waiting for it goes now, as one message.
@@ -1228,9 +1225,7 @@ export function ConversationView({
             key={`${composerOpening ?? 0}:${draftKey && isReplyDraftKey(draftKey) ? draftKey : ""}`}
             modelPicker={modelPicker}
             {...(composerMenuRows ? { menuRows: composerMenuRows } : {})}
-            {...(mention
-              ? { mentionButton: true, mentionLabel: mention }
-              : {})}
+            {...(mention ? { mentionButton: true, mentionLabel: mention } : {})}
             {...(onTaggedChange ? { onTaggedChange } : {})}
             {...(composerPrompt ?? {})}
             {...(draftKey ? { draftKey } : {})}

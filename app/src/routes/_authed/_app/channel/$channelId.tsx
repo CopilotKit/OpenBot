@@ -689,9 +689,7 @@ function RouteComponent() {
                                 ? filesPanel.setOpen(open)
                                 : show(open ? "files" : null)
                             }
-                            open={
-                              filesPanel ? filesPanel.open : isShowingFiles
-                            }
+                            open={filesPanel ? filesPanel.open : isShowingFiles}
                             overPanel={
                               !filesPanel &&
                               (isShowingArtifact || isShowingCanvas)
@@ -778,9 +776,7 @@ function RouteComponent() {
                   </div>
                 </div>
                 {/* The new design says it in the message box's notice zone instead (channel-chat). */}
-                {!redesign &&
-                agentId &&
-                channel.data?.agentIds.length === 1 ? (
+                {!redesign && agentId && channel.data?.agentIds.length === 1 ? (
                   <BotPausedBanner agentId={agentId} />
                 ) : null}
                 {chief && channel.data ? (

@@ -72,7 +72,11 @@ function CanvasAfterList({
 /** Open the canvas of `threadId` in `panel`, with Back to where it was opened from. */
 export function openCanvasPanel(
   panel: Pick<SidePanel, "open">,
-  { threadId, chat, bot }: { threadId: string; chat: string; bot: string | null },
+  {
+    threadId,
+    chat,
+    bot,
+  }: { threadId: string; chat: string; bot: string | null },
 ) {
   panel.open(
     { name: CANVAS_PANEL, view: null, chat, bot },

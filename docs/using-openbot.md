@@ -341,6 +341,8 @@ top are the Bot's orb, its name and what it does. Under them:
 - **Approvals** has your rules for this Bot, **Approval mode** for every Bot, and **Connector
   actions**, which opens Plugins.
 - **Hide from my list** takes the Bot off your list of Bots, and **Show in my list** brings it back.
+  Hiding stops none of its work: a message says "Hidden from your list. Your work continues.", and
+  putting it back says "Back on your Bots list."
 - **Explore Bots** lists every Bot you can use, in sections: **Pinned**, **Yours**, **Shared with
   you** and **Included with OpenBot**, each with what it does, and a pin on the ones you pinned.
   **Show more** under a section lists more of it. The search at the top finds a Bot by name across
@@ -542,6 +544,13 @@ start. Choose the first to send it as your first message, **Work with another Bo
   it, and words that start with a Bot's name ("Chief of Staff, plan my week") pick that Bot unless
   you chose one. Tag another Bot with `@` on Home, and Send starts a subthread of your chat with
   the Bot in the box, with them.
+- **The message box.** It says who your message goes to ("Message" and the Bot's name). The **@**
+  beside **+** is named for what a tag does where you are: **Work with another Bot** in your chat
+  with a Bot, **Mention a Bot** in a subthread, and **Mention someone** in a group. In a subthread
+  you drive, the Bot's name in the box (**Move subthread to another Bot**) hands the subthread to
+  another of your Bots; it isn't in your chat with a Bot, a shared conversation or a subthread its
+  Bot drives, and it's off while a Bot works or a call is on. When you've paused the Bot, the box
+  says **Bot paused** with **Resume**.
 - **Start a subthread.** Press **New Subthread** in a Bot's list of subthreads, and a new subthread
   of your chat with that Bot opens, with **Back to** the Bot at its top. You drive it, so **Take
   over** and **Hand back** work in it as in any subthread. From the list of every Bot's subthreads,
@@ -1014,6 +1023,21 @@ of your conversations if you name it. Every Bot gets this, the ones you connect 
 The list fills in from the moment your OpenBot has it: a link said, or a site read, before that isn't
 listed. Where your OpenBot doesn't have it yet, the button isn't there.
 
+### In the new design
+
+Files and links opens in the side panel, and its first section is **Made in this conversation**.
+With nothing in it yet it says "Files, links and artifacts from this conversation will appear here."
+
+- A file opens as a page of the panel: its kind and size, the preview, then **Download** and **Show
+  in conversation**. **Back** returns to the list. A file that can no longer be read offers **Attach
+  again** in place of Download, which opens the message box's file picker.
+- A table (CSV or TSV) shows up to 500 rows and 50 columns; download the file to see it all. Text
+  shows up to 1 MB.
+- Each link has **Copy link** beside it.
+- **Show in conversation** (the speech bubble) takes you to where the item was said.
+- After the list: **Attach a file**, where you can write in the conversation now; **Open canvas**,
+  when a Bot drew in the canvas; and **All artifacts**, which opens your Artifacts page.
+
 ## How a Bot answers: in words, drawn, or as an artifact
 
 Every Bot, the ones you connect included, picks one of three ways to answer:
@@ -1087,6 +1111,12 @@ which sites these are, so they build pages that work.
 When a Bot draws in the canvas, the conversation's header gets a canvas button beside the
 Computer's. Press it (**Open canvas**) to bring the canvas back once its card has scrolled away,
 after a reload too.
+
+In the new design the canvas opens in the side panel, with two buttons under its answer:
+
+- **Make this an artifact** asks the Bot to keep the answer as an artifact, as the same button under
+  a drawn answer does. It's there while you can write in the conversation.
+- **Show in conversation** takes you to the answer's card in the conversation.
 
 ## Make the canvas wider or narrower
 

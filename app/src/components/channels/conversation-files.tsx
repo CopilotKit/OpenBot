@@ -178,7 +178,8 @@ export function FilesAndLinksList({
   const query = useInfiniteQuery(conversationFilesQueryOptions(conversationId));
   const redesign = useRedesign();
   // The new design's rows after the list, whether it has anything in it or not.
-  const after = redesign && !compact ? <FilesAfterList actions={actions} /> : null;
+  const after =
+    redesign && !compact ? <FilesAfterList actions={actions} /> : null;
   if (query.isPending)
     return (
       <LoadingRows
@@ -315,7 +316,9 @@ export function FilesSections({
   const [newest, ...rest] = sections.made;
   const lead = !compact && newest?.kind === "artifact" ? newest : undefined;
   // The new design's name for the section (`filesPanel`'s sets).
-  const made = useRedesign() ? "Made in this conversation" : "Made in this chat";
+  const made = useRedesign()
+    ? "Made in this conversation"
+    : "Made in this chat";
   return (
     <div
       className={cn("flex flex-col gap-5", className)}
