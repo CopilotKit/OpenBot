@@ -101,19 +101,19 @@ import {
 import { ImportGallery } from "../src/imports/gallery";
 import { InboxGallery } from "../src/inbox/inbox-gallery";
 import { MainChatGallery } from "../src/main-chat/gallery";
+import {
+  BotColorGallery,
+  NewBotGallery,
+  NewBotResourcesGallery,
+} from "../src/new-bot-gallery";
+import { NotificationBlockedView } from "../src/notification-blocked-view";
 import { NotificationsGallery } from "../src/notification-gallery";
 import { FINISH_SAMPLES } from "../src/orb-samples";
 import {
   BotsTabGallery,
   HiddenBotsGallery,
 } from "../src/personal-order/bots-gallery";
-import { NotificationBlockedView } from "../src/notification-blocked-view";
 import { REDESIGN_OFF, type RedesignOffer } from "../src/redesign";
-import {
-  BotColorGallery,
-  NewBotGallery,
-  NewBotResourcesGallery,
-} from "../src/new-bot-gallery";
 import { PHONE_PROVIDERS, startingForm } from "../src/setup";
 // The new design's shared conversation (M7).
 import { DriverBar } from "../src/shared-conversation/driver-bar";
@@ -139,9 +139,9 @@ import {
 import { typingLine } from "../src/shared-conversation/words";
 import type { MembershipEvent } from "../src/shared-copy/membership-words";
 import { SubthreadsGallery } from "../src/subthreads/gallery";
-import { SubthreadScopeGallery } from "../src/subthreads/scope-gallery";
 import { SubthreadMenusGallery } from "../src/subthreads/menu-gallery";
 import { SubthreadPeekGallery } from "../src/subthreads/peek-gallery";
+import { SubthreadScopeGallery } from "../src/subthreads/scope-gallery";
 import { RedesignPreview } from "../src/use-redesign";
 import { Overview } from "./chief-of-staff";
 
@@ -690,17 +690,12 @@ export default function Gallery() {
             <HiddenBotsGallery />
           </RedesignPreview>
         </Part>
-        <Part
-          only={params.only}
-          title="Subthreads, in the new design"
-          redesign
-        ></Part>
         <Part only={params.only} title="Plan chip, in Home's header">
           <RedesignPreview offer={NEW_DESIGN}>
             <PlanChipGallery />
           </RedesignPreview>
         </Part>
-        <Part only={params.only} title="Subthreads, in the new design">
+        <Part only={params.only} title="Subthreads, in the new design" redesign>
           <SubthreadsGallery />
         </Part>
         <Part only={params.only} title="Subthreads by Bot, in the new design">
