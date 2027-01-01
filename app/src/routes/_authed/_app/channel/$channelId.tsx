@@ -90,7 +90,10 @@ import {
   SMALL_SCREEN,
   useMedia,
 } from "@/components/redesign-shell/shell-state";
-import { useSidePanelIfAny } from "@/components/redesign-shell/side-panel/side-panel";
+import {
+  useInNewFrame,
+  useSidePanelIfAny,
+} from "@/components/redesign-shell/side-panel/side-panel";
 import { StartGroupDialog } from "@/components/shared-conversation/start-group-dialog";
 import { TaskDetails } from "@/components/tasks/task-details";
 import { Button } from "@/components/ui/button";
@@ -254,6 +257,8 @@ function RouteComponent() {
    * conversation's options. On a phone, Files, Canvas and Computer move from the head into them.
    */
   const redesign = useRedesignDrawn();
+  // The conversation's options read the frame's side panel and shell: drawn only inside the frame.
+  const inNewFrame = useInNewFrame();
   const callSlot = useNewCallSlot();
   const phone = useMedia(SMALL_SCREEN);
   const toolsInOptions = mainHeading !== null && phone;
@@ -765,7 +770,7 @@ function RouteComponent() {
                         <IconSettings className="size-4.5" />
                       </Button>
                       {/* Chat options on a main chat, Subthread options on a subthread. */}
-                      {mainHeading && leadBot && channel.data ? (
+                      {inNewFrame && mainHeading && leadBot && channel.data ? (
                         <ConversationOptions
                           bot={{ id: leadBot.id, name: leadBot.name }}
                           callSlot={callSlot}
