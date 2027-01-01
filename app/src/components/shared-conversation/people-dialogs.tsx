@@ -299,14 +299,14 @@ export function AddPeopleDialog({
           ) : null}
           {/* Anybody ticked and no longer among those found stays ticked, and listed. */}
           {carried.map((person) => (
-              <PickerRow
-                checked
-                face={<PersonFace name={personName(person)} />}
-                key={person.userId}
-                label={personName(person)}
-                onChange={(on) => toggle(person, on)}
-              />
-            ))}
+            <PickerRow
+              checked
+              face={<PersonFace name={personName(person)} />}
+              key={person.userId}
+              label={personName(person)}
+              onChange={(on) => toggle(person, on)}
+            />
+          ))}
         </div>
         {nothing ? (
           <p className={PICKER_EMPTY} role="status">

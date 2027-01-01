@@ -801,11 +801,11 @@ export function GroupChat({
                   ref={linesRef}
                 >
                   {/*
-               * Who is in it ("3 people · 2 Bots"), at the top of the transcript in the new design,
-               * in a shared conversation and a plain group alike: the people part's line, passed in
-               * by the screen. It is where the People panel opens from.
+                   * Who is in it ("3 people · 2 Bots"), at the top of the transcript in the new design,
+                   * in a shared conversation and a plain group alike: the people part's line, passed in
+                   * by the screen. It is where the People panel opens from.
                    */}
-              {redesign && contextLine ? (
+                  {redesign && contextLine ? (
                     <div data-slot="shared-context-line">{contextLine}</div>
                   ) : null}
                   {newLook && messages.length === 0 && olderCursor === null ? (

@@ -240,50 +240,50 @@ function GroupBody({
           data-slot="conversation-header"
         >
           <SidebarToggle />
-        {/*
-         * OUT OF IT, NOTHING OF IT: not its name, its Bots, its privacy, who is in it or its files, as
-         * the design takes every action away from someone without access. The page below says why.
-         */}
-        {out ? null : (
-          <>
-          {redesign ? (
-              <GroupHeading channel={channel} />
-          ) : (
+          {/*
+           * OUT OF IT, NOTHING OF IT: not its name, its Bots, its privacy, who is in it or its files, as
+           * the design takes every action away from someone without access. The page below says why.
+           */}
+          {out ? null : (
             <>
-              <ChannelAvatar participantIds={agentIds} size={24} />
-              <span className="min-w-0 truncate font-medium text-sm">
-                {name ?? "Group"}
-              </span>
+              {redesign ? (
+                <GroupHeading channel={channel} />
+              ) : (
+                <>
+                  <ChannelAvatar participantIds={agentIds} size={24} />
+                  <span className="min-w-0 truncate font-medium text-sm">
+                    {name ?? "Group"}
+                  </span>
+                </>
+              )}
+              {audience ? (
+                <GroupPrivacy
+                  audience={audience}
+                  channelId={channelId}
+                  shared={shared}
+                />
+              ) : null}
+              {/*
+               * In the new design the people of a shared conversation and of a group alike open from
+               * "N people · M Bots" at the top of its transcript (`PeopleLineOpener`), the design's one
+               * People panel, so the header doesn't offer them twice.
+               */}
+              {redesign ? null : (
+                <GroupPeopleButton channelId={channelId} shared={shared} />
+              )}
+              <div className="ml-auto flex shrink-0 flex-row items-center gap-1.5">
+                {/* Who else has it open: a shared conversation's people only. */}
+                <HereNow channelId={channelId} enabled={shared} />
+                {filesButton}
+              </div>
             </>
           )}
-          {audience ? (
-            <GroupPrivacy
-              audience={audience}
-              channelId={channelId}
-              shared={shared}
-            />
-          ) : null}
-          {/*
-             * In the new design the people of a shared conversation and of a group alike open from
-             * "N people · M Bots" at the top of its transcript (`PeopleLineOpener`), the design's one
-             * People panel, so the header doesn't offer them twice.
-           */}
-            {redesign ? null : (
-            <GroupPeopleButton channelId={channelId} shared={shared} />
-          )}
-          <div className="ml-auto flex shrink-0 flex-row items-center gap-1.5">
-            {/* Who else has it open: a shared conversation's people only. */}
-            <HereNow channelId={channelId} enabled={shared} />
-            {filesButton}
-          </div>
-          </>
-        )}
         </div>
-      {out
-        ? null
-        : agentIds.map((agentId) => (
-          <BotPausedBanner agentId={agentId} key={agentId} />
-        ))}
+        {out
+          ? null
+          : agentIds.map((agentId) => (
+              <BotPausedBanner agentId={agentId} key={agentId} />
+            ))}
         {notHere === "looking" ? null : notHere === "gone" ||
           (offered && notHere === "unknown") ? (
           /*
@@ -304,11 +304,11 @@ function GroupBody({
           <GroupChat
             channelId={channelId}
             contextLine={
-            redesign ? (
-              <PeopleLineOpener channelId={channelId} shared={shared} />
+              redesign ? (
+                <PeopleLineOpener channelId={channelId} shared={shared} />
               ) : undefined
             }
-          key={`${channelId}:${round}`}
+            key={`${channelId}:${round}`}
             shared={shared}
             threadId={threadId}
           />
