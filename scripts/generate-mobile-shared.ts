@@ -149,6 +149,7 @@ export const COPIED = [
   "outside-steps.ts",
   "people-actions.ts",
   "plan-meter-words.ts",
+  "reply-model.ts",
   "retry-wait.ts",
   "sign-in-wait.ts",
   "template-skills.ts",
