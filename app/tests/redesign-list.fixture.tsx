@@ -104,8 +104,6 @@ for (const [index, mentions] of [
   row.unreadMentions = mentions;
 }
 
-// `empty=1`: a person with no subthreads at all, for the empty list.
-if (new URLSearchParams(location.search).has("empty")) conversations.length = 0;
 // `long=1`: a person and an organization with long names, as the account menu meets them.
 const longNames = new URLSearchParams(location.search).has("long");
 

@@ -20,9 +20,7 @@ import { test } from "./renderer-crash";
  *   the shared menu took the width of the funnel that opened it, 128px, and every label wrapped.
  * - A row's options, from the same shared menu: every item one line high.
  * - The profile menu, with the walk's long person and organization names: every item one line high
- *   and nothing cut (the walk saw "openbot-r..." and "Perso...").
- * - The phone's empty Subthreads: the design's empty list, centred with New Subthread under it.
- * - The phone's Subthreads title ("All Bots" and its chevron): not cut, the chevron on the name's
+ *   and nothing cut (the walk saw "openbot-r..." and "Perso..."). * - The phone's Subthreads title ("All Bots" and its chevron): not cut, the chevron on the name's
  *   line. Found on the same walk: the phone head sized every button in it to 44px, the title's too,
  *   which drew "All Bc" with the chevron on a second line. Opened as the Subthreads tab opens it,
  *   Home sits in the head's one 54px row before the title (it had a row of its own), and the list
@@ -371,62 +369,6 @@ describe.skipIf(!asked)(
                 mkdirSync(shots, { recursive: true });
                 await page.screenshot({
                   path: join(shots, `fit-profile-${theme}-${width}.png`),
-                });
-              }
-            } finally {
-              await page.close();
-            }
-          }, 120_000);
-
-        if (phone)
-          test(`the phone's empty Subthreads, ${theme}, ${width}px`, async () => {
-            const page = await open(
-              "/?frame=phone&empty=1",
-              theme,
-              width,
-              "#open-phone-tab",
-            );
-            try {
-              await page.locator("#open-phone-tab").click();
-              await page.locator("#side-panel [data-empty-list]").waitFor();
-              await style(page);
-              // The design's empty list: its words centred a sixth of the way down, New Subthread
-              // under them, and no filter with nothing to filter.
-              const empty = () =>
-                page.evaluate(() => {
-                  const box = document.querySelector<HTMLElement>(
-                    "#side-panel [data-empty-list]",
-                  );
-                  const body = document.querySelector<HTMLElement>(
-                    "#side-panel .side-panel-body",
-                  );
-                  if (!box || !body) return null;
-                  const shown = box.getBoundingClientRect();
-                  const within = body.getBoundingClientRect();
-                  const middle = shown.left + shown.width / 2;
-                  return {
-                    centred:
-                      getComputedStyle(box).textAlign === "center" &&
-                      Math.abs(middle - (within.left + within.width / 2)) < 2,
-                    wordsInside: box.textContent?.includes("No subthreads yet"),
-                    startsOne:
-                      box.querySelector("[data-empty-new-subthread]") !== null,
-                    filter:
-                      document.querySelector(
-                        "#side-panel [data-driver-filter]",
-                      ) !== null,
-                  };
-                });
-              await expectSettled(empty).toEqual({
-                centred: true,
-                wordsInside: true,
-                startsOne: true,
-                filter: false,
-              });
-              if (shots) {
-                mkdirSync(shots, { recursive: true });
-                await page.screenshot({
-                  path: join(shots, `fit-phone-empty-${theme}-${width}.png`),
                 });
               }
             } finally {

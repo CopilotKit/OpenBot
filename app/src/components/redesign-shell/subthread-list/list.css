@@ -1052,29 +1052,6 @@
   outline-offset: -3px;
 }
 
-/*
- * The phone's empty list (prototype `.phoneEmpty`): its words centred, a sixth of the screen down
- * (just under a Bot's tools), then what starts one.
- */
-#phoneSubthreads .phoneEmpty {
-  margin: 15vh auto 0;
-  color: var(--muted-foreground);
-  text-align: center;
-}
-
-#phoneSubthreads .phoneEmpty[data-scoped] {
-  margin-top: 16px;
-}
-
-#phoneSubthreads .phoneEmpty p {
-  margin: 0;
-}
-
-#phoneSubthreads .phoneEmpty button {
-  margin-top: 12px;
-  font-weight: 540;
-}
-
 #phoneSubthreads .chatSpot {
   margin: 4px 0 9px;
 }
