@@ -328,6 +328,13 @@ export type DeploymentCapabilities = {
    */
   appsLockDownPreview?: boolean;
   /**
+   * Whether this OpenBot says, before every other narrowing of who may give an app, how many Bots
+   * would lose which apps (`appsNarrowingPreview`, previewAppsNarrowing): an app kept to admins,
+   * teams taken off an app, and a team deleted. False from a server that doesn't say: there those
+   * changes ask for no count.
+   */
+  appsNarrowingPreview?: boolean;
+  /**
    * The event sources whose events this OpenBot matches to a goal's subscriptions
    * (`goalEventSources`): all New routine offers under "When something happens", and the ones a
    * goal's Events say start it. A server that doesn't say matches GitHub's alone, as every server
@@ -841,6 +848,7 @@ export function deploymentCapabilitiesQueryOptions() {
         conversationSearchWords: body.conversationSearchWords === true,
         conversationFiles: body.conversationFiles === true,
         appsLockDownPreview: body.appsLockDownPreview === true,
+        appsNarrowingPreview: body.appsNarrowingPreview === true,
         goalEventSources: Array.isArray(body.goalEventSources)
           ? body.goalEventSources.filter(
               (source): source is string => typeof source === "string",
@@ -1018,6 +1026,17 @@ export function useOffersAppsLockDownPreview(): boolean | undefined {
   const capabilities = useQuery(deploymentCapabilitiesQueryOptions());
   if (capabilities.isPending) return undefined;
   return capabilities.data?.appsLockDownPreview === true;
+}
+
+/**
+ * Whether keeping an app to admins, taking teams off an app, or deleting a team says first how many
+ * Bots lose which apps (`appsNarrowingPreview`): true once the server has said so, false from a
+ * server that doesn't, and `undefined` while the answer is on its way.
+ */
+export function useOffersAppsNarrowingPreview(): boolean | undefined {
+  const capabilities = useQuery(deploymentCapabilitiesQueryOptions());
+  if (capabilities.isPending) return undefined;
+  return capabilities.data?.appsNarrowingPreview === true;
 }
 
 export function useConversationSearchWords(): boolean {

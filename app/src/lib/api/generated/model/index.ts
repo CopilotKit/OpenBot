@@ -211,6 +211,7 @@ export * from "./appsLockDownPreview";
 export * from "./appsLockDownPreviewApp";
 export * from "./appsNarrowing";
 export * from "./appsNarrowingOwnerGrants";
+export * from "./appsNarrowingVisibility";
 export * from "./appSource";
 export * from "./appsSetting";
 export * from "./appsTakenBack";
