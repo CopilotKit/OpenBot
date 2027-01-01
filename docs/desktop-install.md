@@ -12,7 +12,10 @@ container engine of their own. The app is standalone: there is no hosted or self
 Platform option, no organization sign-in and no Bot picker. It installs the default Bot. The
 one other thing it can do is show an OpenBot that already runs somewhere else, described next.
 
-Installers are published for Apple silicon and Intel Macs and for Windows x64. On an Intel Mac the
+Installers are published for Apple silicon and Intel Macs and for Windows x64. The Apple silicon and
+Windows ones are the [native Self-Contained app](#native-self-contained-on-apple-silicon-and-windows-x64),
+which needs no container engine, and the Intel one is the regular app, which runs OpenBot in one.
+All three get their updates from the same feed. On an Intel Mac the
 app cannot install Podman, because Podman publishes its Mac installer for Apple silicon only, so
 that person needs Docker Desktop or Podman Desktop first (`install::podman_download`). Windows on
 ARM cannot run WSL 2 inside a virtual machine on Apple silicon, so test Windows builds on an x64
@@ -136,13 +139,12 @@ first screen and keeps its finished install.
 ### Native Self-Contained on Apple silicon and Windows x64
 
 A package built for the native profile, for Apple silicon (`aarch64-apple-darwin`) or Windows x64
-(`x86_64-pc-windows-msvc`), runs the same window with these differences. No native build is
-released yet. Once native releases start, a stable release is to sign both from its tag after it
-is published (`release-signing.yml` with `native`). Each build compiles
+(`x86_64-pc-windows-msvc`), runs the same window with these differences. It is what a stable release
+carries for these two ([releasing.md, "The native app"](releasing.md#the-native-app)): signed from the
+release's tag while the release is a draft (`release-signing.yml` with `native`). Each build compiles
 in its target's committed stable parts policy and its release's container-images.json, and keeps
-its updater. It has the same identifier (`ai.copilotkit.openbot.desktop`) and reads the same feeds
-as every other signed OpenBot: `https://downloads.copilotkit.ai/latest/latest.json`, then GitHub's.
-So an update brings the next release's app and its images together. Windows needs Windows Hypervisor
+its updater, which reads the same `latest/latest.json` as the regular app. So an update brings the
+next release's app and its images together. Windows needs Windows Hypervisor
 Platform (`win::native_blocker`). The
 person-facing steps are in [Set up OpenBot Desktop with no container
 engine](using-openbot.md#set-up-openbot-desktop-with-no-container-engine).
