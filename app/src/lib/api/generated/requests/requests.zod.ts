@@ -407,7 +407,7 @@ export const ListRequestsResponse = zod.object({
                       zod
                         .string()
                         .describe(
-                          "Why a withdrawn request stopped waiting. stopped: its work was stopped. moved_on: the conversation went on without it. deleted: its conversation or its work was deleted. dismissed: the person put a question down unanswered after its work ended (dismissQuestion). access_lost: the person can no longer answer it, as when they left a shared conversation. A client reads a reason it doesn't know as withdrawn.",
+                          "Why a withdrawn request stopped waiting. stopped: its work was stopped. moved_on: the conversation went on without it. deleted: its conversation or its work was deleted. dismissed: the person put a question down unanswered after its work ended (dismissQuestion). access_lost: the person can no longer answer it, as when they left a shared conversation. changed: the person changed the work it was for, so what it asked about is no longer what the work will do. A client reads a reason it doesn't know as withdrawn.",
                         ),
                       zod.null(),
                     ])
@@ -1134,7 +1134,7 @@ export const GetRequestResponse = zod
                 zod
                   .string()
                   .describe(
-                    "Why a withdrawn request stopped waiting. stopped: its work was stopped. moved_on: the conversation went on without it. deleted: its conversation or its work was deleted. dismissed: the person put a question down unanswered after its work ended (dismissQuestion). access_lost: the person can no longer answer it, as when they left a shared conversation. A client reads a reason it doesn't know as withdrawn.",
+                    "Why a withdrawn request stopped waiting. stopped: its work was stopped. moved_on: the conversation went on without it. deleted: its conversation or its work was deleted. dismissed: the person put a question down unanswered after its work ended (dismissQuestion). access_lost: the person can no longer answer it, as when they left a shared conversation. changed: the person changed the work it was for, so what it asked about is no longer what the work will do. A client reads a reason it doesn't know as withdrawn.",
                   ),
                 zod.null(),
               ])
@@ -1856,7 +1856,7 @@ export const AnswerRequestResponse = zod
                 zod
                   .string()
                   .describe(
-                    "Why a withdrawn request stopped waiting. stopped: its work was stopped. moved_on: the conversation went on without it. deleted: its conversation or its work was deleted. dismissed: the person put a question down unanswered after its work ended (dismissQuestion). access_lost: the person can no longer answer it, as when they left a shared conversation. A client reads a reason it doesn't know as withdrawn.",
+                    "Why a withdrawn request stopped waiting. stopped: its work was stopped. moved_on: the conversation went on without it. deleted: its conversation or its work was deleted. dismissed: the person put a question down unanswered after its work ended (dismissQuestion). access_lost: the person can no longer answer it, as when they left a shared conversation. changed: the person changed the work it was for, so what it asked about is no longer what the work will do. A client reads a reason it doesn't know as withdrawn.",
                   ),
                 zod.null(),
               ])
@@ -2556,7 +2556,7 @@ export const DeferRequestResponse = zod
                 zod
                   .string()
                   .describe(
-                    "Why a withdrawn request stopped waiting. stopped: its work was stopped. moved_on: the conversation went on without it. deleted: its conversation or its work was deleted. dismissed: the person put a question down unanswered after its work ended (dismissQuestion). access_lost: the person can no longer answer it, as when they left a shared conversation. A client reads a reason it doesn't know as withdrawn.",
+                    "Why a withdrawn request stopped waiting. stopped: its work was stopped. moved_on: the conversation went on without it. deleted: its conversation or its work was deleted. dismissed: the person put a question down unanswered after its work ended (dismissQuestion). access_lost: the person can no longer answer it, as when they left a shared conversation. changed: the person changed the work it was for, so what it asked about is no longer what the work will do. A client reads a reason it doesn't know as withdrawn.",
                   ),
                 zod.null(),
               ])
@@ -3247,7 +3247,7 @@ export const BringBackRequestResponse = zod
                 zod
                   .string()
                   .describe(
-                    "Why a withdrawn request stopped waiting. stopped: its work was stopped. moved_on: the conversation went on without it. deleted: its conversation or its work was deleted. dismissed: the person put a question down unanswered after its work ended (dismissQuestion). access_lost: the person can no longer answer it, as when they left a shared conversation. A client reads a reason it doesn't know as withdrawn.",
+                    "Why a withdrawn request stopped waiting. stopped: its work was stopped. moved_on: the conversation went on without it. deleted: its conversation or its work was deleted. dismissed: the person put a question down unanswered after its work ended (dismissQuestion). access_lost: the person can no longer answer it, as when they left a shared conversation. changed: the person changed the work it was for, so what it asked about is no longer what the work will do. A client reads a reason it doesn't know as withdrawn.",
                   ),
                 zod.null(),
               ])
