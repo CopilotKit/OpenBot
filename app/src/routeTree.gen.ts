@@ -209,6 +209,8 @@ import { Route as AuthedAdminArtifactsTurnOffSettingRouteImport } from './routes
 import { Route as AuthedAdminComponentsNameBotsRouteImport } from './routes/_authed/admin/components/$name_.bots'
 import { Route as AuthedAdminComputersComputerChangeRouteImport } from './routes/_authed/admin/computers_.$computer_.$change'
 import { Route as AuthedAdminPluginsKeyHostTokenRouteImport } from './routes/_authed/admin/plugins/$key_.host-token'
+import { Route as AuthedAdminPluginsKeyTurnOffRouteImport } from './routes/_authed/admin/plugins/$key_.turn-off'
+import { Route as AuthedAdminPluginsRequestsRequestRouteImport } from './routes/_authed/admin/plugins/requests.$request'
 import { Route as AuthedAdminProvidersProviderChangeRouteImport } from './routes/_authed/admin/providers_.$provider_.change'
 import { Route as AuthedSettingsPersonalPluginsSplatRouteImport } from './routes/_authed/settings/_personal/plugins.$'
 import { Route as AuthedSettingsPersonalSkillsSlugRouteImport } from './routes/_authed/settings/_personal/skills_.$slug'
@@ -1334,6 +1336,18 @@ const AuthedAdminPluginsKeyHostTokenRoute =
     path: '/plugins/$key/host-token',
     getParentRoute: () => AuthedAdminRouteRoute,
   } as any)
+const AuthedAdminPluginsKeyTurnOffRoute =
+  AuthedAdminPluginsKeyTurnOffRouteImport.update({
+    id: '/plugins/$key_/turn-off',
+    path: '/plugins/$key/turn-off',
+    getParentRoute: () => AuthedAdminRouteRoute,
+  } as any)
+const AuthedAdminPluginsRequestsRequestRoute =
+  AuthedAdminPluginsRequestsRequestRouteImport.update({
+    id: '/plugins/requests/$request',
+    path: '/plugins/requests/$request',
+    getParentRoute: () => AuthedAdminRouteRoute,
+  } as any)
 const AuthedAdminProvidersProviderChangeRoute =
   AuthedAdminProvidersProviderChangeRouteImport.update({
     id: '/providers_/$provider_/change',
@@ -1703,6 +1717,8 @@ export interface FileRoutesByFullPath {
   '/admin/components/$name/bots': typeof AuthedAdminComponentsNameBotsRoute
   '/admin/computers/$computer/$change': typeof AuthedAdminComputersComputerChangeRoute
   '/admin/plugins/$key/host-token': typeof AuthedAdminPluginsKeyHostTokenRoute
+  '/admin/plugins/$key/turn-off': typeof AuthedAdminPluginsKeyTurnOffRoute
+  '/admin/plugins/requests/$request': typeof AuthedAdminPluginsRequestsRequestRoute
   '/admin/providers/$provider/change': typeof AuthedAdminProvidersProviderChangeRoute
   '/settings/plugins/$': typeof AuthedSettingsPersonalPluginsSplatRoute
   '/settings/skills/$slug': typeof AuthedSettingsPersonalSkillsSlugRoute
@@ -1927,6 +1943,8 @@ export interface FileRoutesByTo {
   '/admin/components/$name/bots': typeof AuthedAdminComponentsNameBotsRoute
   '/admin/computers/$computer/$change': typeof AuthedAdminComputersComputerChangeRoute
   '/admin/plugins/$key/host-token': typeof AuthedAdminPluginsKeyHostTokenRoute
+  '/admin/plugins/$key/turn-off': typeof AuthedAdminPluginsKeyTurnOffRoute
+  '/admin/plugins/requests/$request': typeof AuthedAdminPluginsRequestsRequestRoute
   '/admin/providers/$provider/change': typeof AuthedAdminProvidersProviderChangeRoute
   '/settings/plugins/$': typeof AuthedSettingsPersonalPluginsSplatRoute
   '/settings/skills/$slug': typeof AuthedSettingsPersonalSkillsSlugRoute
@@ -2159,6 +2177,8 @@ export interface FileRoutesById {
   '/_authed/admin/components/$name_/bots': typeof AuthedAdminComponentsNameBotsRoute
   '/_authed/admin/computers_/$computer_/$change': typeof AuthedAdminComputersComputerChangeRoute
   '/_authed/admin/plugins/$key_/host-token': typeof AuthedAdminPluginsKeyHostTokenRoute
+  '/_authed/admin/plugins/$key_/turn-off': typeof AuthedAdminPluginsKeyTurnOffRoute
+  '/_authed/admin/plugins/requests/$request': typeof AuthedAdminPluginsRequestsRequestRoute
   '/_authed/admin/providers_/$provider_/change': typeof AuthedAdminProvidersProviderChangeRoute
   '/_authed/settings/_personal/plugins/$': typeof AuthedSettingsPersonalPluginsSplatRoute
   '/_authed/settings/_personal/skills_/$slug': typeof AuthedSettingsPersonalSkillsSlugRoute
@@ -2389,6 +2409,8 @@ export interface FileRouteTypes {
     | '/admin/components/$name/bots'
     | '/admin/computers/$computer/$change'
     | '/admin/plugins/$key/host-token'
+    | '/admin/plugins/$key/turn-off'
+    | '/admin/plugins/requests/$request'
     | '/admin/providers/$provider/change'
     | '/settings/plugins/$'
     | '/settings/skills/$slug'
@@ -2613,6 +2635,8 @@ export interface FileRouteTypes {
     | '/admin/components/$name/bots'
     | '/admin/computers/$computer/$change'
     | '/admin/plugins/$key/host-token'
+    | '/admin/plugins/$key/turn-off'
+    | '/admin/plugins/requests/$request'
     | '/admin/providers/$provider/change'
     | '/settings/plugins/$'
     | '/settings/skills/$slug'
@@ -2844,6 +2868,8 @@ export interface FileRouteTypes {
     | '/_authed/admin/components/$name_/bots'
     | '/_authed/admin/computers_/$computer_/$change'
     | '/_authed/admin/plugins/$key_/host-token'
+    | '/_authed/admin/plugins/$key_/turn-off'
+    | '/_authed/admin/plugins/requests/$request'
     | '/_authed/admin/providers_/$provider_/change'
     | '/_authed/settings/_personal/plugins/$'
     | '/_authed/settings/_personal/skills_/$slug'
@@ -4292,6 +4318,20 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthedAdminPluginsKeyHostTokenRouteImport
       parentRoute: typeof AuthedAdminRouteRoute
     }
+    '/_authed/admin/plugins/$key_/turn-off': {
+      id: '/_authed/admin/plugins/$key_/turn-off'
+      path: '/plugins/$key/turn-off'
+      fullPath: '/admin/plugins/$key/turn-off'
+      preLoaderRoute: typeof AuthedAdminPluginsKeyTurnOffRouteImport
+      parentRoute: typeof AuthedAdminRouteRoute
+    }
+    '/_authed/admin/plugins/requests/$request': {
+      id: '/_authed/admin/plugins/requests/$request'
+      path: '/plugins/requests/$request'
+      fullPath: '/admin/plugins/requests/$request'
+      preLoaderRoute: typeof AuthedAdminPluginsRequestsRequestRouteImport
+      parentRoute: typeof AuthedAdminRouteRoute
+    }
     '/_authed/admin/providers_/$provider_/change': {
       id: '/_authed/admin/providers_/$provider_/change'
       path: '/providers/$provider/change'
@@ -4551,6 +4591,8 @@ interface AuthedAdminRouteRouteChildren {
   AuthedAdminComponentsNameBotsRoute: typeof AuthedAdminComponentsNameBotsRoute
   AuthedAdminComputersComputerChangeRoute: typeof AuthedAdminComputersComputerChangeRoute
   AuthedAdminPluginsKeyHostTokenRoute: typeof AuthedAdminPluginsKeyHostTokenRoute
+  AuthedAdminPluginsKeyTurnOffRoute: typeof AuthedAdminPluginsKeyTurnOffRoute
+  AuthedAdminPluginsRequestsRequestRoute: typeof AuthedAdminPluginsRequestsRequestRoute
   AuthedAdminProvidersProviderChangeRoute: typeof AuthedAdminProvidersProviderChangeRoute
   AuthedAdminPluginsKeyBotsAgentIdRoute: typeof AuthedAdminPluginsKeyBotsAgentIdRoute
   AuthedAdminPluginsKeyToolsToolRoute: typeof AuthedAdminPluginsKeyToolsToolRoute
@@ -4611,6 +4653,9 @@ const AuthedAdminRouteRouteChildren: AuthedAdminRouteRouteChildren = {
   AuthedAdminComputersComputerChangeRoute:
     AuthedAdminComputersComputerChangeRoute,
   AuthedAdminPluginsKeyHostTokenRoute: AuthedAdminPluginsKeyHostTokenRoute,
+  AuthedAdminPluginsKeyTurnOffRoute: AuthedAdminPluginsKeyTurnOffRoute,
+  AuthedAdminPluginsRequestsRequestRoute:
+    AuthedAdminPluginsRequestsRequestRoute,
   AuthedAdminProvidersProviderChangeRoute:
     AuthedAdminProvidersProviderChangeRoute,
   AuthedAdminPluginsKeyBotsAgentIdRoute: AuthedAdminPluginsKeyBotsAgentIdRoute,
