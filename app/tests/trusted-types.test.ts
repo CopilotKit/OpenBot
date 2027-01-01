@@ -1,8 +1,7 @@
 import { afterAll, beforeAll, describe, expect } from "bun:test";
-import { existsSync, mkdirSync, readFileSync } from "node:fs";
+import { mkdirSync, readFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import type { Browser, Page } from "playwright-core";
-import { compile } from "tailwindcss";
 import { getGetDeploymentResponseMock } from "@/lib/api/generated/organization-settings/organization-settings.msw";
 import { GetDeploymentResponse } from "@/lib/api/generated/organization-settings/organization-settings.zod";
 import {
@@ -12,6 +11,7 @@ import {
 import { expectSettled } from "../../tests/support/settled-read";
 import { appPolicyMeta } from "./app-policy";
 import { still } from "./page-still";
+import { style } from "./page-style";
 import { setDefaultTimeout, test } from "./renderer-crash";
 
 // It launches a browser (scripts/test-timeouts.ts): at least 30 s, Playwright's own test default.
@@ -146,44 +146,6 @@ async function bundle(): Promise<Map<string, { type: string; body: Blob }>> {
       body: output,
     });
   return files;
-}
-
-/** Where `@import "<package>[/<file>]"` lands, by the package's `style` export as Vite reads it. */
-function packageStylesheet(id: string): string {
-  const parts = id.split("/");
-  const name = id.startsWith("@") ? parts.slice(0, 2).join("/") : parts[0];
-  const dir = [
-    join(APP, "node_modules", name),
-    join(APP, "..", "node_modules", name),
-  ].find(existsSync);
-  if (!dir) throw new Error(`no package for ${id}`);
-  const pkg = JSON.parse(readFileSync(join(dir, "package.json"), "utf8"));
-  const subpath = `.${id.slice(name.length)}`;
-  const entry = pkg.exports?.[subpath];
-  const file =
-    typeof entry === "string"
-      ? entry
-      : (entry?.style ?? entry?.default ?? pkg.main ?? "index.css");
-  return join(dir, file);
-}
-
-/** The app's stylesheet, built by Tailwind for these classes, as the app's build does. */
-async function stylesheet(classes: string[]): Promise<string> {
-  const tailwind = dirname(Bun.resolveSync("tailwindcss/package.json", APP));
-  const entry = join(APP, "src", "styles.css");
-  const compiler = await compile(readFileSync(entry, "utf8"), {
-    base: dirname(entry),
-    loadStylesheet: async (id, base) => {
-      const path =
-        id === "tailwindcss"
-          ? join(tailwind, "index.css")
-          : id.startsWith(".")
-            ? join(base, id)
-            : packageStylesheet(id);
-      return { path, base: dirname(path), content: readFileSync(path, "utf8") };
-    },
-  });
-  return compiler.build(classes);
 }
 
 let files: Map<string, { type: string; body: Blob }>;
@@ -445,13 +407,7 @@ const SURFACES: Record<string, (page: Page) => Promise<void>> = {
 /** The page as drawn, styled by the app's stylesheet for the classes on it, when shots are asked for. */
 async function shoot(page: Page, name: string) {
   if (!shots) return;
-  const classes = await page.evaluate(() =>
-    [...document.querySelectorAll("[class]")].flatMap((element) => [
-      ...element.classList,
-    ]),
-  );
-  // A `<style>`'s text is not one of the places Trusted Types guard.
-  await page.addStyleTag({ content: await stylesheet([...new Set(classes)]) });
+  await style(page);
   await page.evaluate(() => document.fonts.ready);
   await still(page);
   mkdirSync(shots, { recursive: true });

@@ -417,6 +417,7 @@ A change to a token or a primitive changes every screen, so it lands differently
 | [`app/tests/checkbox-contrast.test.tsx`](../app/tests/checkbox-contrast.test.tsx) | A checkbox's edge can be seen. |
 | [`tokens/tests/status-fill.test.ts`](../tokens/tests/status-fill.test.ts), [`app/tests/status-fill-paint.test.tsx`](../app/tests/status-fill-paint.test.tsx) | A destructive or warning fill reads as its color in light and dark, and its words read on it ([Status fills](#status-fills)). |
 | [`app/tests/status-tint-guard.test.ts`](../app/tests/status-tint-guard.test.ts) | No screen draws a destructive or warning tint of its own, in the web app, OpenBot Mobile or OpenBot Desktop. |
+| [`app/tests/page-style-guard.test.ts`](../app/tests/page-style-guard.test.ts) | A browser test styles its page with the app's whole stylesheet from [`app/tests/page-style.ts`](../app/tests/page-style.ts), never one built from the classes on the page or a list of its own, and reads a box with `drawnBox`, which throws on an empty one. |
 
 ## Before you ask for a review
 

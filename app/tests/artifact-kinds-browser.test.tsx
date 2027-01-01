@@ -1,26 +1,20 @@
 import { afterAll, beforeAll, describe, expect } from "bun:test";
-import {
-  existsSync,
-  mkdirSync,
-  readdirSync,
-  readFileSync,
-  statSync,
-} from "node:fs";
+import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import type { Browser, Page } from "playwright-core";
-import { compile } from "tailwindcss";
+import { expectSettled } from "../../tests/support/settled-read";
+import { steadyBox } from "../../tests/support/steady-box";
 import {
   atTestEnd,
   endWaitsAfterAll,
   waitUntil,
 } from "../../tests/support/wait-until";
+import { browserBuild } from "./browser-bundle";
 import { ownBrowsersAsked } from "./browser-engines";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { marksPlugin } from "./marks-plugin";
+import { stylesheet } from "./page-style";
 import { test } from "./renderer-crash";
-import { expectSettled } from "../../tests/support/settled-read";
-import { steadyBox } from "../../tests/support/steady-box";
-import { browserBuild } from "./browser-bundle";
 
 /**
  * Every typed artifact kind, drawn by its renderer in a real browser, in light and in dark, in a
@@ -75,54 +69,6 @@ function packageStylesheet(id: string): string {
       ? entry
       : (entry?.style ?? entry?.default ?? pkg.main ?? "index.css");
   return join(dir, file);
-}
-
-/** Every word in the source of what the fixture draws: Tailwind keeps the ones that are classes. */
-function candidates(): string[] {
-  const words = new Set<string>();
-  const read = (dir: string) => {
-    for (const name of readdirSync(dir)) {
-      const path = join(dir, name);
-      if (statSync(path).isDirectory()) read(path);
-      else if (/\.tsx?$/.test(name)) {
-        const source = readFileSync(path, "utf8");
-        for (const word of source.split(/[\s"'`{}()]+/))
-          if (word) words.add(word);
-        /*
-         * And split only where a class list splits, so a class with brackets in it stays whole, as
-         * the app's own build reads it: `[&_:is(th,td):last-child]:pr-3` was cut at its brackets
-         * above, never drawn here, and a test of the room it gives passed without it.
-         */
-        for (const word of source.split(/[\s"'`]+/)) if (word) words.add(word);
-      }
-    }
-  };
-  for (const dir of [
-    "src/components/artifacts",
-    "src/components/gallery",
-    "src/components/ui",
-    "src/lib",
-  ])
-    read(join(APP, dir));
-  return [...words];
-}
-
-async function stylesheet(): Promise<string> {
-  const tailwind = dirname(Bun.resolveSync("tailwindcss/package.json", APP));
-  const entry = join(APP, "src", "styles.css");
-  const compiler = await compile(readFileSync(entry, "utf8"), {
-    base: dirname(entry),
-    loadStylesheet: async (id, base) => {
-      const path =
-        id === "tailwindcss"
-          ? join(tailwind, "index.css")
-          : id.startsWith(".")
-            ? join(base, id)
-            : packageStylesheet(id);
-      return { path, base: dirname(path), content: readFileSync(path, "utf8") };
-    },
-  });
-  return compiler.build(candidates());
 }
 
 let files: Map<string, { type: string; body: Blob }>;

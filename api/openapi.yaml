@@ -49102,7 +49102,7 @@ components:
       description: Present and true for the caller's main chat with its Bot (openMainConversation). Absent otherwise, and from a server that predates main chats.
     ConversationOrigin:
       type: string
-      description: 'For a subthread: the main chat it was started from, or that its Bot handed the work out from, or, for the work on a finding (Work on it), the main chat with the Bot that found it. Absent for a conversation that is no subthread.'
+      description: 'For a subthread: the main chat it was started from, or that its Bot handed the work out from. For the work on a finding (Work on it, a check-in''s task), and for a routine''s own conversation (the one made with the routine, or one it begins as it runs), the caller''s main chat with that Bot, once they have one. Absent for a conversation that is no subthread.'
     ConversationTookOver:
       type: boolean
       description: 'For a subthread: true while the caller has taken it over from its Bot (takeOverConversation), so it can be handed back (handBackConversation). A subthread the caller started themselves is driven by them without being taken over.'
@@ -58633,9 +58633,47 @@ components:
           maxLength: 4096
           pattern: ^[A-Za-z0-9_-]+$
           description: Pass as cursor for the next page. Null ends the list. Written in URL-safe base64, the only form the cursor parameter accepts.
+    OrganizationSeatBand:
+      type: object
+      description: One band of the price list, in US cents before sales tax.
+      required:
+        - fromSeat
+        - toSeat
+        - centsPerSeat
+      properties:
+        fromSeat:
+          type: integer
+          minimum: 1
+          description: The band's first seat.
+        toSeat:
+          type: integer
+          minimum: 1
+          description: The band's last seat.
+        centsPerSeat:
+          type: integer
+          minimum: 0
+          description: What each seat in the band costs a month.
+    OrganizationSeatRates:
+      type: object
+      description: 'The price list the seats are charged by, so a person can see what another number of seats would cost. Each seat costs the price of the band it falls in: the first band''s seats at its price, the next band''s at its own, and so on. Past lastListedSeat, the organization pays for lastListedSeat seats until a price is agreed with sales. Absent where the server has no price list to give, and from a server that predates it: then show seats, monthlyCents and nextSeatCents alone.'
+      required:
+        - bands
+        - lastListedSeat
+      properties:
+        bands:
+          type: array
+          minItems: 1
+          maxItems: 20
+          description: The bands in order, the first from seat 1, each starting on the seat after the one before ends.
+          items:
+            $ref: '#/components/schemas/OrganizationSeatBand'
+        lastListedSeat:
+          type: integer
+          minimum: 1
+          description: 'The last seat with a list price: the last band''s toSeat. More seats than this are charged as this many.'
     OrganizationSeatPrice:
       type: object
-      description: The price of an organization's seats, in US cents, before sales tax. Show these amounts as they are. Don't work out one from another.
+      description: The price of an organization's seats, in US cents, before sales tax. Show these amounts as they are. Don't work out one from another. To price another number of seats, use rates where it is given.
       required:
         - seats
         - monthlyCents
@@ -58653,6 +58691,8 @@ components:
           type: integer
           minimum: 0
           description: What one more seat adds to that each month.
+        rates:
+          $ref: '#/components/schemas/OrganizationSeatRates'
     OrganizationPlanPrice:
       type: object
       description: What an organization's plan costs now.
@@ -93689,12 +93729,24 @@ components:
             url: https://invoice.stripe.com/i/example-october
         nextCursor: null
     OrganizationPlanPriceThreeSeats:
-      summary: Three seats, and what a fourth adds.
+      summary: Three seats, what a fourth adds, and the price list.
       value:
         price:
           seats: 3
-          monthlyCents: 3000
-          nextSeatCents: 1000
+          monthlyCents: 1500
+          nextSeatCents: 500
+          rates:
+            bands:
+              - fromSeat: 1
+                toSeat: 5
+                centsPerSeat: 500
+              - fromSeat: 6
+                toSeat: 25
+                centsPerSeat: 2900
+              - fromSeat: 26
+                toSeat: 100
+                centsPerSeat: 1800
+            lastListedSeat: 100
     OrganizationPlanPriceNone:
       summary: An organization with no price to show.
       value:
