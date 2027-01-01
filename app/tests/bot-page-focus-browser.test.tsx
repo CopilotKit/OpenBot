@@ -6,7 +6,11 @@ import { expectSettled } from "../../tests/support/settled-read";
 import { waitUntil } from "../../tests/support/wait-until";
 import { appPolicyMeta } from "./app-policy";
 import { bundle } from "./artifacts-screens.harness";
-import { PAGE_MARKUP, PAGE_SCRIPTS } from "./bot-page-focus-browser.data";
+import {
+  PAGE_MARKUP,
+  PAGE_SCRIPTS,
+  pageScript,
+} from "./bot-page-focus-browser.data";
 import { launchBrowserEngines } from "./browser-engines";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { engines, style } from "./press-at-once.harness";
@@ -50,12 +54,10 @@ const server = asked
             headers: { "content-type": "text/javascript" },
           });
         if (url.pathname === "/content") {
-          const name = url.searchParams.get(
-            "page",
-          ) as keyof typeof PAGE_SCRIPTS;
+          const pageCode = pageScript(url.searchParams.get("page"));
           // As the server writes a page: the runtime first, then the page, sandboxed by its policy too.
           return html(
-            `<head><script>${runtime}</script></head><body>${PAGE_MARKUP}<script>${PAGE_SCRIPTS[name]}</script></body>`,
+            `<head><script>${runtime}</script></head><body>${PAGE_MARKUP}<script>${pageCode}</script></body>`,
             { "content-security-policy": "sandbox allow-scripts" },
           );
         }
@@ -131,6 +133,40 @@ async function pressInto(target: Locator, field: Locator) {
     () => "a press in the page to give its field the keyboard",
   );
 }
+
+describe.skipIf(!asked)("a page a Bot wrote, with nobody in it", () => {
+  for (const engine of engines)
+    for (const kind of ["drawn", "artifact"] as const)
+      test(`${engine}, ${kind}: its dialogs, popovers, clicks and selections still work, and the box keeps the keyboard`, async () => {
+        const browser = browsers.find(([key]) => key === engine)?.[1];
+        if (!browser) throw new Error(`no ${engine}`);
+        const page = await browser.newPage();
+        try {
+          await page.goto(
+            `http://127.0.0.1:${server?.port}/?kind=${kind}&page=works+alone`,
+          );
+          const did = page.frameLocator("iframe").first().locator("#did");
+          await expectSettled(async () =>
+            JSON.parse((await did.textContent()) ?? "null"),
+          ).toEqual({
+            selected: 4,
+            clicked: true,
+            checked: true,
+            closed: true,
+            popover: true,
+            dialog: true,
+            inert: 0,
+          });
+          await box(page).click();
+          await page.keyboard.type("Book it");
+          await expectSettled(
+            async () => (await box(page).textContent()) ?? "",
+          ).toEqual("Book it");
+        } finally {
+          await page.close();
+        }
+      }, 60_000);
+});
 
 describe.skipIf(!asked)("the message box beside a page a Bot wrote", () => {
   for (const engine of engines)

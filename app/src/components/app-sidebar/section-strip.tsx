@@ -2,7 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Link, useRouterState } from "@tanstack/react-router";
 import { type ReactNode, useId } from "react";
 import { OpenBotUpdateDot } from "@/components/admin/openbot-update-notice";
-import AgentOrb from "@/components/agents/orb/agent-orb";
+import { OpenBotOrb } from "@/components/agents/openbot-orb";
 import { BrandName } from "@/components/edition/brand-name";
 import {
   type Icon,
@@ -84,7 +84,7 @@ function HomeOrb() {
       to="/"
     >
       <div aria-hidden="true">
-        <AgentOrb size="28px" />
+        <OpenBotOrb size="28px" />
       </div>
     </Link>
   );

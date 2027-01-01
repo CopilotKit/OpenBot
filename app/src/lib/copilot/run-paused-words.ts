@@ -1,4 +1,5 @@
 import type { PauseChoice, PauseVerdict, RunPausedArgs } from "./run-paused";
+import { NOT_ANSWERED, NOT_ANSWERED_LINE } from "./unanswered";
 
 /**
  * What a paused run's card says, in every app that draws it. OpenBot Mobile keeps the same words
@@ -46,11 +47,10 @@ export const PAUSE_ANSWERED_BEFORE_LINE =
 export const PAUSE_GONE = "Can't carry on";
 export const PAUSE_GONE_LINE = "What it was working on was deleted.";
 
-/** The wait over with no choice: the person wrote instead, or the turn was stopped. */
-export const PAUSE_NOT_ANSWERED = "Not answered";
+/** The wait over with no choice, in the words every waiting card says it (`unanswered.ts`). */
+export const PAUSE_NOT_ANSWERED = NOT_ANSWERED;
 /** Its line, where an answer's would be. */
-export const PAUSE_NOT_ANSWERED_LINE =
-  "The conversation went on without an answer.";
+export const PAUSE_NOT_ANSWERED_LINE = NOT_ANSWERED_LINE;
 
 /** The answer the verdict points to comes first, so it is the one picked to start with. */
 export const PAUSE_ORDER: Record<PauseVerdict, PauseChoice[]> = {

@@ -6,6 +6,7 @@ import type {
 import {
   mutationOptions,
   type QueryClient,
+  type QueryKey,
   queryOptions,
   useQuery,
 } from "@tanstack/react-query";
@@ -16,6 +17,13 @@ import {
 } from "@/lib/api/generated/people/people";
 import { idempotencyKey, organizationId } from "@/lib/api/request";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
+import {
+  type Drawn,
+  drawAnswer,
+  drawPress,
+  pressTaken,
+  takeBackPress,
+} from "@/lib/optimistic";
 import { getSkinId, setSkin } from "@/skins/store";
 import { settingsKeys } from "./queries";
 
@@ -34,6 +42,12 @@ function savePreferences(
     { fallback },
   );
 }
+
+/**
+ * Every write to this person's preferences starts with this key: they share one read, so a press
+ * waiting for its answer is drawn on what another write puts in (`lib/optimistic.ts`).
+ */
+const preferenceWritesKey = [...settingsKeys.all, "preferences"] as const;
 
 export function userPreferencesQueryOptions(userId: string | undefined) {
   return queryOptions({
@@ -79,21 +93,12 @@ export function dismissSelfHostBannerMutationOptions(
         "Could not save your preferences",
       );
     },
-    onMutate: () => {
-      const previous = queryClient.getQueryData(queryKey);
-      if (previous) {
-        queryClient.setQueryData(queryKey, {
-          ...previous,
-          selfHostBannerDismissed: true,
-        });
-      }
-      return { previous };
-    },
-    onError: (_error, _variables, context) => {
-      if (context?.previous)
-        queryClient.setQueryData(queryKey, context.previous);
-    },
-    onSuccess: (preferences) => queryClient.setQueryData(queryKey, preferences),
+    ...preferenceWrite<void>(
+      queryClient,
+      queryKey,
+      [...preferenceWritesKey, "self-host-banner"],
+      (preferences) => ({ ...preferences, selfHostBannerDismissed: true }),
+    ),
   });
 }
 
@@ -119,24 +124,20 @@ export function dismissNoticeMutationOptions(
         "Could not save your preferences",
       );
     },
-    onMutate: (notice) => {
-      const previous = queryClient.getQueryData(queryKey);
-      if (previous) {
-        queryClient.setQueryData(queryKey, {
-          ...previous,
-          dismissedNotices: [...(previous.dismissedNotices ?? []), notice],
-          noticesDue: (previous.noticesDue ?? []).filter(
-            (due) => due !== notice,
-          ),
-        });
-      }
-      return { previous };
-    },
-    onError: (_error, _variables, context) => {
-      if (context?.previous)
-        queryClient.setQueryData(queryKey, context.previous);
-    },
-    onSuccess: (preferences) => queryClient.setQueryData(queryKey, preferences),
+    ...preferenceWrite<string>(
+      queryClient,
+      queryKey,
+      [...preferenceWritesKey, "notice"],
+      (preferences, notice) => ({
+        ...preferences,
+        dismissedNotices: (preferences.dismissedNotices ?? []).includes(notice)
+          ? preferences.dismissedNotices
+          : [...(preferences.dismissedNotices ?? []), notice],
+        noticesDue: (preferences.noticesDue ?? []).filter(
+          (due) => due !== notice,
+        ),
+      }),
+    ),
   });
 }
 
@@ -145,14 +146,17 @@ export function saveUserPreferencesMutationOptions(
   userId: string | undefined,
 ) {
   return mutationOptions({
+    mutationKey: [...preferenceWritesKey, "save"],
     mutationFn: (
       preferences: Partial<UserPreferences>,
     ): Promise<UserPreferences> => {
       if (!userId) throw new Error("Sign in to save your preferences.");
       return savePreferences(preferences, "Could not save your preferences");
     },
+    // A preference pressed elsewhere and still on its way stays drawn on the answer.
     onSuccess: (preferences) =>
-      queryClient.setQueryData(
+      drawAnswer(
+        queryClient,
         userPreferencesQueryOptions(userId).queryKey,
         preferences,
       ),
@@ -192,11 +196,24 @@ export function savePickerModeMutationOptions(
     },
     onMutate: async (modelPicker) => {
       await queryClient.cancelQueries({ queryKey });
-      const previous = queryClient.getQueryData(queryKey);
-      if (previous)
-        queryClient.setQueryData(queryKey, { ...previous, modelPicker });
+      return {
+        drawn: drawPress(
+          queryClient,
+          queryKey,
+          (preferences) => ({
+            ...(preferences as UserPreferences),
+            modelPicker,
+          }),
+          preferenceWritesKey,
+        ),
+      };
     },
-    onSuccess: (preferences) => queryClient.setQueryData(queryKey, preferences),
+    onSuccess: (preferences, _modelPicker, kept) =>
+      drawAnswer(queryClient, queryKey, preferences, kept),
+    // Refused, the choice stays drawn, as it stays in this browser.
+    onSettled: (_preferences, _error, _modelPicker, kept) => {
+      if (kept?.drawn) pressTaken(kept.drawn);
+    },
   });
 }
 
@@ -230,16 +247,72 @@ export function saveSkinMutationOptions(
       const previousSkin = getSkinId();
       setSkin(skin);
       await queryClient.cancelQueries({ queryKey });
-      const previous = queryClient.getQueryData(queryKey);
-      if (previous) queryClient.setQueryData(queryKey, { ...previous, skin });
-      return { previous, previousSkin };
+      return {
+        previousSkin,
+        drawn: drawPress(
+          queryClient,
+          queryKey,
+          (preferences) => ({ ...(preferences as UserPreferences), skin }),
+          preferenceWritesKey,
+        ),
+      };
     },
     onError: (_error, _skin, context) => {
       if (!context) return;
-      if (context.previous)
-        queryClient.setQueryData(queryKey, context.previous);
+      if (context.drawn) takeBackPress(queryClient, context.drawn);
       setSkin(context.previousSkin);
     },
-    onSuccess: (preferences) => queryClient.setQueryData(queryKey, preferences),
+    onSuccess: (preferences, _skin, kept) =>
+      drawAnswer(queryClient, queryKey, preferences, kept),
+    onSettled: (_preferences, error, _skin, kept) => {
+      if (kept?.drawn && !error) pressTaken(kept.drawn);
+    },
   });
+}
+
+/**
+ * A preference drawn in its new place the moment it is pressed, and taken back with the server's
+ * refusal, alone: another preference pressed meanwhile keeps its value. The answer puts in what the
+ * server stored, with any press still on its way drawn on it.
+ */
+function preferenceWrite<Variables>(
+  queryClient: QueryClient,
+  queryKey: QueryKey,
+  mutationKey: QueryKey,
+  apply: (
+    preferences: UserPreferences,
+    variables: Variables,
+  ) => UserPreferences,
+) {
+  return {
+    mutationKey,
+    onMutate: (variables: Variables) => ({
+      drawn: drawPress(
+        queryClient,
+        queryKey,
+        (preferences) => apply(preferences as UserPreferences, variables),
+        preferenceWritesKey,
+      ),
+    }),
+    onError: (
+      _error: Error,
+      _variables: Variables,
+      kept: { drawn?: Drawn } | undefined,
+    ) => {
+      if (kept?.drawn) takeBackPress(queryClient, kept.drawn);
+    },
+    onSuccess: (
+      preferences: UserPreferences,
+      _variables: Variables,
+      kept: { drawn?: Drawn } | undefined,
+    ) => drawAnswer(queryClient, queryKey, preferences, kept),
+    onSettled: (
+      _preferences: UserPreferences | undefined,
+      error: Error | null,
+      _variables: Variables,
+      kept: { drawn?: Drawn } | undefined,
+    ) => {
+      if (kept?.drawn && !error) pressTaken(kept.drawn);
+    },
+  };
 }

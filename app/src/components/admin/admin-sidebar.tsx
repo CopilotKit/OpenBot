@@ -1,5 +1,4 @@
-import { Link, type LinkOptions, useRouterState } from "@tanstack/react-router";
-import { useCallback } from "react";
+import { Link, type LinkOptions } from "@tanstack/react-router";
 import { useAdminSections } from "@/components/admin/admin-sections";
 import { SectionStrip } from "@/components/app-sidebar/section-strip";
 import { RailSidebar } from "@/components/layout/rail-sidebar";
@@ -15,7 +14,6 @@ import {
   SidebarMenuItem,
 } from "@/components/ui/sidebar";
 import { managePaths } from "@/lib/manage-paths";
-import { isBotAdminPath } from "@/lib/sections";
 
 /** Admin's Apps page, where requests for apps are answered. */
 const APPS_TO = managePaths("team").plugins().to;
@@ -28,23 +26,6 @@ const adminLinkOptions = { to: "/admin" } satisfies LinkOptions;
  */
 export function AdminSidebar() {
   const sections = useAdminSections();
-  const inBotAdmin = useRouterState({
-    select: (state) => isBotAdminPath(state.location.pathname),
-  });
-  const hasBots = sections.some(({ items }) =>
-    items.some(({ linkOptions }) => linkOptions.to === "/bot-admin"),
-  );
-  // The Organization group can sit below the fold. Keep the selected Bots row in view.
-  const revealBots = useCallback(
-    (panel: HTMLDivElement | null) => {
-      if (!inBotAdmin || !hasBots) return;
-      const link = panel?.querySelector('a[href="/bot-admin"]');
-      if (link && getComputedStyle(link).visibility === "visible") {
-        link.scrollIntoView({ block: "nearest", inline: "nearest" });
-      }
-    },
-    [hasBots, inBotAdmin],
-  );
   /*
    * Requests waiting for an admin, on Apps, where they are answered. Kept fresh while OpenBot is
    * open by `AccessRequestWatch`, which reads the same list on a timer and on focus.
@@ -53,7 +34,7 @@ export function AdminSidebar() {
   return (
     <RailSidebar rail={<SectionStrip area="admin" />}>
       <SectionPanel title="Admin settings">
-        <SidebarContent ref={revealBots}>
+        <SidebarContent>
           <SidebarGroup>
             <SidebarMenu>
               <SidebarMenuItem>

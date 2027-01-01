@@ -1,15 +1,3 @@
-import { answerBotsList, botPath } from "./bots-api";
-import {
-  attachmentPath,
-  CONVERSATIONS_PATH,
-  conversationOf,
-  conversationPage,
-  conversationPath,
-  problem,
-  ROUTE_PATH,
-} from "./conversations-api";
-import "./home-fallback-routing.fixture";
-
 import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
 import { RunAgentInputSchema } from "@ag-ui/core/schemas";
 import { CopilotKitProvider } from "@copilotkit/react-core/v2";
@@ -41,8 +29,21 @@ import { Route as HomeRoute } from "@/routes/_authed/_app/index";
 import { ME_PATH, meResponse } from "./accounts-api";
 import { MY_CAPABILITIES_PATH } from "./admin-settings-api";
 import { botGrantsPath, botGrantsResponse } from "./bot-grants-api";
+import { answerBotsList, botPath } from "./bots-api";
 import { botComponentsPath, botComponentsResponse } from "./components-api";
+import {
+  attachmentPath,
+  CONVERSATIONS_PATH,
+  conversationOf,
+  conversationPage,
+  conversationPath,
+  problem,
+  ROUTE_PATH,
+} from "./conversations-api";
+import { drawHomeWithoutSidebarToggle } from "./home-fallback-routing.fixture";
 import { settleReactWork } from "./settle-react-work";
+
+await drawHomeWithoutSidebarToggle();
 
 /**
  * A FILE ATTACHED BEFORE THE FIRST MESSAGE GOES WITH THAT MESSAGE.
@@ -61,8 +62,10 @@ import { settleReactWork } from "./settle-react-work";
 
 const NativeResponse = globalThis.Response;
 const BOT = "terra-bot";
-const REFUSED = "blob.bin";
-const REFUSAL = `'${REFUSED}' isn't a file type OpenBot can read.`;
+/** A Word document with macros: only the server, opening the package, can refuse it. */
+const REFUSED = "report.docx";
+/** office-package.ts's `officeRefusalSentence` for a macro-enabled file named .docx. */
+const REFUSAL = `'${REFUSED}' is a macro-enabled file or a template. Save it as a .docx without macros and attach it again.`;
 
 const bot: AgentProfile = {
   assignedToMe: false,
@@ -145,7 +148,10 @@ beforeAll(() => {
           {
             id: `att-${uploads}`,
             name: file.name,
-            mimeType: "text/plain",
+            // As the server stores it: a zip is kept as a zip, a download the Bot is told about.
+            mimeType: file.name.endsWith(".zip")
+              ? "application/zip"
+              : "text/plain",
             sizeBytes: file.size,
           },
           { status: 201 },
@@ -399,11 +405,54 @@ test("a file dropped on the home composer goes with the message that starts the 
   ]);
 });
 
-test("a file the server refuses on the first send takes the new conversation back and keeps the draft", async () => {
+/*
+ * Any file that isn't a picture goes, kept as a download the Bot is told about: a zip goes with the
+ * first message as a document part, under the type the server stored it as, with its size.
+ */
+test("a zip attached on /channel/new goes with the first message as a file", async () => {
+  const view = renderAt(`/channel/new?agent=${BOT}`);
+  const form = (
+    await view.findByRole("button", { name: "Attach a file" })
+  ).closest("form") as HTMLFormElement;
+  fireEvent.drop(form, {
+    dataTransfer: {
+      files: [
+        new File([new Uint8Array([0x50, 0x4b, 3, 4, 0, 0])], "results.zip", {
+          type: "application/zip",
+        }),
+      ],
+      types: ["Files"],
+    },
+  });
+  await view.findByLabelText("Remove results.zip");
+  expect(trail).toEqual([]);
+
+  await view.user.click(view.getByRole("textbox", { name: "Message" }));
+  await view.user.keyboard("What is in here?{Enter}");
+
+  await waitFor(() => expect(trail).toContain("run"), { timeout: 5000 });
+  expect(trail).toEqual(["create", "upload results.zip", "run"]);
+  expect(sentParts()).toEqual([
+    {
+      type: "document",
+      source: {
+        type: "url",
+        value: "/api/attachments/att-1",
+        mimeType: "application/zip",
+      },
+      metadata: {
+        attachmentId: "att-1",
+        filename: "results.zip",
+        sizeBytes: 6,
+      },
+    },
+  ]);
+});
+
+test("a file the server refuses on the first send takes the new conversation back and keeps the rest of the draft", async () => {
   const view = renderAt(`/channel/new?agent=${BOT}`);
 
-  // Dropped, since the dialog's `accept` hint would grey this one out: bytes no reader knows,
-  // claimed as nothing in particular, which the composer passes for the server to sniff.
+  // Small and named as a Word document: nothing the composer screens for.
   const form = (
     await view.findByRole("button", { name: "Attach a file" })
   ).closest("form") as HTMLFormElement;
@@ -411,8 +460,8 @@ test("a file the server refuses on the first send takes the new conversation bac
     dataTransfer: {
       files: [
         notes(),
-        new File([new Uint8Array([0, 159, 146, 150])], REFUSED, {
-          type: "application/octet-stream",
+        new File(["PK\u0003\u0004"], REFUSED, {
+          type: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
         }),
       ],
       types: ["Files"],
@@ -428,14 +477,17 @@ test("a file the server refuses on the first send takes the new conversation bac
   // The file that did land is withdrawn before the conversation is discarded, so nothing is left
   // staged against a conversation nobody can see. No run.
   const uploaded = trail.filter((step) => step.startsWith("upload")).sort();
-  expect(uploaded).toEqual([`upload ${REFUSED}`, "upload notes.txt"]);
+  expect(uploaded).toEqual(["upload notes.txt", `upload ${REFUSED}`]);
   expect(trail.slice(-2)).toEqual(["withdraw att-1", "discard true"]);
   expect(trail).not.toContain("run");
-  // The words and both files are back in the box for another try.
+  // The words and the file the server took are back in the box for another try; the one it
+  // refused is said above, not put back to be refused again.
   await view.findByLabelText("Remove notes.txt");
-  await view.findByLabelText(`Remove ${REFUSED}`);
   const box = view.getByRole("textbox", { name: "Message" });
   await waitFor(() => expect(box.textContent).toBe("Summarise both"));
+  // Settled first, so a late restore of the refused file would be on screen to be seen.
+  await settleReactWork();
+  expect(view.queryByLabelText(`Remove ${REFUSED}`)).toBeNull();
   expect(view.router.state.location.pathname).toBe("/channel/new");
 });
 

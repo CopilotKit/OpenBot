@@ -122,6 +122,7 @@ describe("a release's Helm charts", () => {
     expect(publish(rel, "v0.4.0", files)).toEqual({ exitCode: 0, stderr: "" });
 
     const assets = join(rel.repo, "release-assets");
+    // ci-reads: none (the assets it made)
     expect(readdirSync(assets).sort()).toEqual([
       "openbot-0.3.0.tgz",
       "openbot-bundle-0.1.0.tgz",

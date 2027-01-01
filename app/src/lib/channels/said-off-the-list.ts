@@ -13,7 +13,13 @@
  * and the chat on screen for that conversation reads its history again, as it does for a listed one.
  * In-memory and per tab: the socket's events are this tab's, and so is the chat that hears them.
  */
-export type BotLine = { agentId: string; at: string; text: string };
+export type BotLine = {
+  agentId: string;
+  at: string;
+  text: string;
+  /** Present for a line that is no message in the conversation (`lastMessageIsNotice`). */
+  notice?: true;
+};
 
 const listeners = new Map<string, Set<(line: BotLine) => void>>();
 

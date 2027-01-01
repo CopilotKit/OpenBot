@@ -32,11 +32,34 @@ const BOT = "deal-desk";
 const requests: string[] = [];
 /** Whether the server offers Bot Admin to this organization (`botAdmin` on getDeployment). */
 let offered = true;
+/** The billing state of the company's own license, or null where it has none to ask for. */
+let billing: string | null = null;
 const server = setupServer(
   getGetBotUsageMockHandler(),
   getGetOrganizationBotUsageMockHandler(),
   http.get("*/api/v2/organizations/:organizationId/deployment", () =>
-    HttpResponse.json({ edition: "team", api: ["v2"], botAdmin: offered }),
+    HttpResponse.json({
+      edition: "team",
+      api: ["v2"],
+      botAdmin: offered,
+      ...(billing === null ? {} : { licenceStatus: true }),
+    }),
+  ),
+  http.get("*/api/v2/organizations/:organizationId/billing", () =>
+    HttpResponse.json({
+      status: billing,
+      since: "2026-12-01T00:00:00.000Z",
+      asOf: "2026-12-16T00:00:00.000Z",
+      trialEndsAt: null,
+      trialDaysLeft: null,
+      locksAt: null,
+      daysUntilLock: null,
+      lockReason: null,
+      canPay: false,
+      billingUrl: null,
+      connected: true,
+      noticeDue: false,
+    }),
   ),
   // The model catalogue and anything else around it: not this test's business.
   http.all("*", () => new HttpResponse(null, { status: 404 })),
@@ -57,6 +80,7 @@ afterEach(() => {
   server.resetHandlers();
   requests.length = 0;
   offered = true;
+  billing = null;
 });
 afterAll(async () => {
   setCurrentOrganization(undefined);
@@ -293,6 +317,28 @@ test("Bot Admin home's stats read the organization's Bots together, against the 
     "GET /api/v2/organizations/default/bot-usage?days=30",
   );
 });
+
+// The estimate adds nothing for a request with no known price; the monthly plan's bill charges for it.
+test.each([
+  ["on the monthly plan", "paid", true],
+  ["on a trial of it", "trial", true],
+  ["on any other license", "none", false],
+  ["where there is no license to ask about", null, false],
+])(
+  "%s, the spend's footnote says what the bill does with a request of no known price only where there is one",
+  async (_where, status, billed) => {
+    billing = status;
+    const view = draw(<BotAdminHomeStats />);
+    const usage = await view.findByRole("region", {
+      name: "Usage, last 30 days",
+    });
+    await waitFor(() =>
+      expect(usage.textContent).toContain("12 requests had no known price"),
+    );
+    expect(usage.textContent?.includes("Claude Opus list prices")).toBe(billed);
+    expect(usage.textContent?.includes("so they add nothing")).toBe(!billed);
+  },
+);
 
 test("a change against the days before reads the same from none, down and level", () => {
   expect(changeAgainst(5, 0, 7)).toEqual({

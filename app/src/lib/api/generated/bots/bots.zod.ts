@@ -1836,7 +1836,7 @@ export const ReadBotsResponse = zod.object({
 });
 
 /**
- * Make a private copy of a Bot the caller can see, owned by the caller, with its address and its key. The copy keeps a computer of its own only when the caller may give it one. Needs the caller's Bots switch.
+ * Make a private copy of a Bot the caller can see, owned by the caller, with its address. The copy never carries the original's key or its credential for calling OpenBot back: on the copy, hasAuth and hasCallbackToken are false. Its runs send no key until the caller sets one with updateBot's auth. The copy keeps a computer of its own only when the caller may give it one. Needs the caller's Bots switch.
  * @summary Duplicate a Bot
  */
 export const duplicateBotPathOrganizationIdMin = 1;

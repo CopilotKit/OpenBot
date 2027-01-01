@@ -96,32 +96,33 @@ export function ConnectAi({
     if (data) told.current?.(connected);
   }, [data, connected]);
 
-  if (!data) {
-    if (!error)
-      return (
+  const failed = error ? (
+    <Notice
+      message="Couldn't load your AI connections. Try again."
+      action={
+        <Button
+          size="sm"
+          variant="outline"
+          className="self-start"
+          isDisabled={pending}
+          onPress={() => void refresh()}
+        >
+          Try again
+        </Button>
+      }
+    />
+  ) : null;
+
+  if (!data)
+    return (
+      failed ?? (
         <ActivityIndicator
           color={muted}
           accessibilityLabel="Loading your AI"
           className="self-start"
         />
-      );
-    return (
-      <Notice
-        message="Couldn't load your AI connections. Try again."
-        action={
-          <Button
-            size="sm"
-            variant="outline"
-            className="self-start"
-            isDisabled={pending}
-            onPress={() => void refresh()}
-          >
-            Try again
-          </Button>
-        }
-      />
+      )
     );
-  }
 
   const checkAgain = (
     <Button
@@ -241,10 +242,12 @@ export function ConnectAi({
       </View>
     );
 
-  // The providers, once each: the one Bots use has a check.
+  // The providers, once each: every one connected has a check.
   const using = connectedProvider(data);
   return (
     <View className="gap-5">
+      {/* What was read before stays: without this, one just connected would look as if it weren't. */}
+      {failed}
       {framed ? null : (
         <Text tone="muted" className="text-center">
           {mode === "personal"
@@ -257,7 +260,11 @@ export function ConnectAi({
           {line}
         </Text>
       ) : null}
-      <ProviderList using={using} onChoose={choose} />
+      <ProviderList
+        using={using}
+        connected={data.connected ?? undefined}
+        onChoose={choose}
+      />
       {connected || signIns?.length ? null : (
         <View className="items-center gap-3">
           <Text tone="muted" className="text-center text-sm">
@@ -272,40 +279,54 @@ export function ConnectAi({
 
 /**
  * The providers, once each, as every picker lists them: the six shown first, then the rest behind Show more, which
- * opens to Show less (shared/ai-providers.ts). It starts open when the provider Bots use now is behind it, so its
- * check is in view. The one Bots use has a check.
+ * opens to Show less (shared/ai-providers.ts). It is open while a connected provider is behind it, until the person
+ * says otherwise, so every check is in view. Each provider connected has a check, and with two or more the one Bots
+ * use when nobody picks a model says Default, as the web app's list does.
  */
 export function ProviderList({
   using,
+  connected = [],
   onChoose,
 }: {
+  /** The provider Bots use now: the default one. */
   using?: string;
+  /** Every provider connected, where the server lists them. */
+  connected?: readonly string[];
   onChoose: (provider: PhoneProvider) => void;
 }) {
   const listed = providersShownFirst(using);
-  const [open, setOpen] = useState(listed.startsOpen);
+  const isConnected = (id: string) => id === using || connected.includes(id);
+  const [asked, setAsked] = useState<boolean | null>(null);
+  const open = asked ?? listed.more.some((one) => isConnected(one.id));
   const rows = open ? [...listed.first, ...listed.more] : listed.first;
   return (
     <View className="gap-2">
       <Rows>
-        {rows.map((provider) => (
-          <Row
-            key={provider.id}
-            leading={<ProviderLogo id={provider.id} />}
-            title={provider.name}
-            accessibilityLabel={
-              using === provider.id
-                ? `${provider.name}, connected`
-                : provider.name
-            }
-            trailing={
-              using === provider.id ? (
-                <Icon icon={IconCheck} size={20} color="accent-success" />
-              ) : undefined
-            }
-            onPress={() => onChoose(provider)}
-          />
-        ))}
+        {rows.map((provider) => {
+          const checked = isConnected(provider.id);
+          const isDefault = connected.length > 1 && provider.id === using;
+          return (
+            <Row
+              key={provider.id}
+              leading={<ProviderLogo id={provider.id} />}
+              title={provider.name}
+              accessibilityLabel={`${provider.name}${checked ? ", connected" : ""}${isDefault ? ", default" : ""}`}
+              trailing={
+                checked ? (
+                  <View className="flex-row items-center gap-2">
+                    {isDefault ? (
+                      <Text variant="caption" tone="muted">
+                        Default
+                      </Text>
+                    ) : null}
+                    <Icon icon={IconCheck} size={20} color="accent-success" />
+                  </View>
+                ) : undefined
+              }
+              onPress={() => onChoose(provider)}
+            />
+          );
+        })}
       </Rows>
       {listed.more.length > 0 ? (
         <Button
@@ -313,7 +334,7 @@ export function ProviderList({
           variant="ghost"
           className="self-start"
           accessibilityState={{ expanded: open }}
-          onPress={() => setOpen(!open)}
+          onPress={() => setAsked(!open)}
         >
           <Button.Label>{open ? "Show less" : "Show more"}</Button.Label>
           <Icon

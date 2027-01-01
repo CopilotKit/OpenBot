@@ -13,7 +13,7 @@ import type {
 import { idempotencyKey, organizationId } from "@/lib/api/request";
 import { channelKeys } from "@/lib/channels/queries";
 import { moveKeys } from "@/lib/moves/queries";
-import { optimistically } from "@/lib/optimistic";
+import { drawAnswer, optimistically } from "@/lib/optimistic";
 import { importKeys } from "./queries";
 import { type ExportUpload, uploadExport } from "./upload";
 
@@ -86,8 +86,8 @@ export function updateImportReminderMutationOptions(queryClient: QueryClient) {
         due: input.enabled === false ? [] : reminder.due,
       }),
     }),
-    onSuccess: (reminder) =>
-      queryClient.setQueryData(importKeys.reminder(), reminder),
+    onSuccess: (reminder, _input, kept) =>
+      drawAnswer(queryClient, importKeys.reminder(), reminder, kept),
   });
 }
 

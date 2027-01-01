@@ -98,6 +98,11 @@ type Window = { width: number; height: number };
 const PART_BYTES = 64 * 1024;
 const MAX_FILE_BYTES = 10 * 1024 * 1024 * 1024;
 const NOW = "2026-12-08T10:00:00.000Z";
+/**
+ * The moment every page is drawn at: the day its data is from. On the real clock "Dec 8" became
+ * "Dec 8, 2026" at midnight UTC on 1 January 2027, and the test that reads it went red on every branch.
+ */
+const DRAWN_AT = new Date("2026-12-08T12:00:00.000Z");
 
 /** A zip of `files`, stored (no compression), as any zip tool writes one. */
 function zip(files: { name: string; data: Buffer }[]): Buffer {
@@ -838,6 +843,7 @@ async function open(
   });
   // Closed when the test ends, however it ends: a wait that never ends never reaches its `finally`.
   atTestEnd(() => page.close());
+  await page.clock.setFixedTime(DRAWN_AT);
   page.on("pageerror", (error) => console.error(error));
   const inter = join(packageDir("@fontsource-variable/inter"), "files");
   // Nothing leaves for another site: a vendor's page is an empty one.

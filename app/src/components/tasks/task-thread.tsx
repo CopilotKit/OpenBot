@@ -33,6 +33,7 @@ import { elapsed, useNow } from "@/lib/elapsed";
 import { type Failure, failureSaid } from "@/lib/load-failure";
 import { relativeTime } from "@/lib/relative-time";
 import { stopTaskMutationOptions } from "@/lib/tasks/mutations";
+import { helperSender } from "@/lib/tasks/opened-by";
 import {
   type BotTask,
   failureSentence,
@@ -815,8 +816,11 @@ export function SentFromBot({
 }
 
 /**
- * Which Bot sent a task, on the line that opens its thread: "Sent from" the Bot, the way back to the
- * conversation that asked for it, and the agent it went to when it went to one.
+ * Which Bot sent a task, on the line that opens its thread: "Sent from" the Bot and the way back to
+ * the conversation that asked for it. The sender is the task's own Bot (`lib/tasks/opened-by.ts`),
+ * which is also the Bot doing the work. Which of its agents runs the work (`task.agent`, often the
+ * built-in one named OpenBot) is not whom it was sent to, so this line never names it; the task's
+ * card says it ("X is on it").
  *
  * A task's thread now opens with the app's own line for it (`shared/turn-origin.ts`), not the brief
  * in the person's name (David, 2026-12-08). The line keeps what the brief's label said and where it
@@ -829,10 +833,9 @@ export function TaskSentFrom({ taskId }: { taskId: string }) {
 
 function SentFromLabel({ task }: { task: BotTask | undefined }) {
   const { data: bots } = useQuery(agentListQueryOptions());
-  const name = bots?.find((bot) => bot.id === task?.agentId)?.name;
+  const sender = helperSender(task);
+  const name = bots?.find((bot) => bot.id === sender)?.name;
   const label = `Sent from ${name ?? "your Bot"}`;
-  // The agent the Bot handed it to, when it handed it to one: said after the link, as plain words.
-  const to = task?.agent?.name ? ` to ${task.agent.name}` : "";
   return (
     <>
       {/* The way back to the conversation that asked for the task. A check-in's task has none. */}
@@ -847,7 +850,6 @@ function SentFromLabel({ task }: { task: BotTask | undefined }) {
       ) : (
         label
       )}
-      {to ? <span data-slot="task-agent">{to}</span> : null}
     </>
   );
 }

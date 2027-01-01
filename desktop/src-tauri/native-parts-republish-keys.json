@@ -1,0 +1,5 @@
+{
+  "_about": "Retired native parts public keys, and the objects, by SHA-256, that Native part publish may sign again (mode republish). Republish reads a descriptor only from downloads.copilotkit.ai, only under a key listed here, and only for an object listed here: desktop/scripts/check-republish-source.rb. Add a key in the pull request that retires it, and each object in the pull request that approves signing it again.",
+  "keys": [],
+  "objects": []
+}

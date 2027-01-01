@@ -83,7 +83,7 @@ export function ScreenBrowser({
   state: BrowserApiState;
   reopen: () => void;
   reopening: boolean;
-  /** Why Open it again failed, when it did. One asking again can't change is said in place of the button. */
+  /** Why Open browser failed, when it did. One asking again can't change is said in place of the button. */
   reopenError?: unknown;
   /** Above the window, as wide as it. Without one the page's name is said to screen readers only. */
   heading?: ReactNode;
@@ -220,6 +220,13 @@ export function ScreenBrowser({
                 onGo={go}
                 open={state.open}
                 reopen={reopen}
+                reopenFailed={
+                  reopening ||
+                  !(reopenError instanceof Error) ||
+                  settledRefusal(reopenError)
+                    ? null
+                    : reopenError
+                }
                 reopening={reopening}
                 screen={screen}
               />
@@ -305,92 +312,6 @@ export function BrowserDesk({
 }
 
 /**
- * The page while its browser opens, which takes a few seconds: laid out as it will be, the window drawn empty and saying
- * it is opening, so the page never sits blank or half drawn. A deliberate exception to the data-access rule (no loading
- * placeholder): what arrives here is a whole browser, slow to start, and the empty pane read as broken. Nothing in the
- * frame can be pressed, so it is never mistaken for the browser itself. `problem` says why it has not opened instead,
- * with Try again where asking again can help (`onRetry`). `blocked` is a refusal asking again can't change (at the
- * organization's computer limit, say): the window says so calmly, in the server's sentence, with no Try again.
- */
-export function OpeningBrowser({
-  heading,
-  problem,
-  blocked,
-  onRetry,
-  children,
-}: {
-  heading?: ReactNode;
-  /** Why it hasn't opened, kept whole so a hold is drawn calmly (`failureSaid`). */
-  problem?: Failure | null;
-  blocked?: ClientError | null;
-  onRetry?: () => void;
-  children?: ReactNode;
-}) {
-  return (
-    <BrowserDesk
-      heading={heading}
-      window={
-        <>
-          {/* The window's frame and toolbar, empty, at the heights the browser's own have. */}
-          <div className="flex min-w-0 items-end gap-1 border-border border-b bg-sidebar px-2 pt-1.5">
-            <div className="flex shrink-0 items-center self-center pb-1.5">
-              <SidebarToggle />
-            </div>
-            <div
-              aria-hidden="true"
-              className="h-8 w-44 rounded-t-[10px] border border-border border-b-0 bg-background"
-            />
-          </div>
-          <div
-            aria-hidden="true"
-            className="flex items-center border-border border-b px-3 py-1.5"
-          >
-            <div className="h-8 flex-1 rounded-full bg-muted/70" />
-          </div>
-          <div
-            className="relative w-full bg-background"
-            style={{ aspectRatio: SCREEN_ASPECT_RATIO }}
-          >
-            {blocked ? (
-              <ComputerBlocked
-                className="absolute inset-0"
-                refusal={blocked}
-                title={CANT_OPEN_BROWSER}
-              />
-            ) : problem ? (
-              <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 p-4 text-center text-sm">
-                <p className="text-destructive" role="alert">
-                  {failureSaid(problem)}
-                </p>
-                {onRetry ? (
-                  <Button onClick={onRetry} size="sm" variant="outline">
-                    Try again
-                  </Button>
-                ) : null}
-              </div>
-            ) : (
-              // Announced politely, but not a status role: the page's own statuses (what a recording held) are those.
-              <div
-                aria-live="polite"
-                className="absolute inset-0 flex flex-col items-center justify-center gap-4 text-muted-foreground text-sm"
-              >
-                <OpenBotLogo
-                  aria-hidden="true"
-                  className="size-12 drop-shadow-[0_8px_24px_rgb(120_100_220/0.35)] motion-safe:animate-pulse"
-                />
-                Opening your browser…
-              </div>
-            )}
-          </div>
-        </>
-      }
-    >
-      {children}
-    </BrowserDesk>
-  );
-}
-
-/**
  * The live screen, the full width of the window at the browser's own shape. The window is sized to fit it
  * (`useFittedWidth`), so the page fills the window with nothing blank under or beside it.
  */
@@ -403,11 +324,12 @@ function Screen({
   open,
   reopen,
   reopening,
+  reopenFailed,
   screen,
 }: {
   /** The tab that shows is empty: the page offers somewhere to go rather than a white rectangle. */
   blank: boolean;
-  /** Opening it again was refused for good: said in place of Open it again. */
+  /** Opening it was refused for good: said in place of Open browser. */
   blocked: ClientError | null;
   computerId: string;
   /** Why there is nothing to show: the browser is there and not answering (`BrowserApiState.problem`). */
@@ -417,6 +339,8 @@ function Screen({
   open: boolean;
   reopen: () => void;
   reopening: boolean;
+  /** Open browser reached no answer, or one asking again may change: said over the button, so a press is never met with nothing. */
+  reopenFailed: Failure | null;
   screen: RefObject<LiveScreenHandle | null>;
 }) {
   const [problem, setProblem] = useState<string | null>(null);
@@ -451,11 +375,30 @@ function Screen({
           refusal={blocked}
           title={CANT_OPEN_BROWSER}
         />
+      ) : !open && reopening ? (
+        // Opening takes a few seconds: said in the window, so the press is answered at once. Announced politely, but not
+        // a status role: the page's own statuses (what a recording held) are those.
+        <div
+          aria-live="polite"
+          className="absolute inset-0 flex flex-col items-center justify-center gap-4 text-muted-foreground text-sm"
+        >
+          <OpenBotLogo
+            aria-hidden="true"
+            className="size-12 drop-shadow-[0_8px_24px_rgb(120_100_220/0.35)] motion-safe:animate-pulse"
+          />
+          Opening your browser…
+        </div>
       ) : !open ? (
+        // Closed, and opened only by this press: arriving at the page opens nothing (browser-page.tsx).
         <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 p-4 text-center text-muted-foreground text-sm">
           <span>Your browser is closed.</span>
-          <Button disabled={reopening} onClick={reopen} size="sm">
-            {reopening ? "Opening…" : "Open it again"}
+          {reopenFailed ? (
+            <span className="text-destructive" role="alert">
+              {failureSaid(reopenFailed)}
+            </span>
+          ) : null}
+          <Button onClick={reopen} size="sm">
+            Open browser
           </Button>
         </div>
       ) : problem ? (

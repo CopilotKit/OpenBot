@@ -429,27 +429,10 @@ function answer(path: string): { status?: number; json?: unknown } | undefined {
     };
   }
   // Whether a conversation still has a run going: the design one does until its turn is over.
-  const joinToken = path.match(/\/conversations\/([^/]+)\/join-tokens$/);
-  if (joinToken) {
-    const design = joinToken[1] === "design-conversation";
-    const threadId = design
-      ? DESIGN_THREAD
-      : joinToken[1] === "long-conversation"
-        ? LONG_THREAD
-        : NOTES_THREAD;
-    return {
-      status: 201,
-      json: {
-        joinToken: "join-token",
-        expiresAt: new Date(Date.now() + 30_000).toISOString(),
-        threadId,
-        runId: design && !gateway.finished ? RUN : null,
-        realtime: {
-          clientUrl: `ws://127.0.0.1:${gatewayPort}/client`,
-          topic: `thread:${threadId}`,
-        },
-      },
-    };
+  const runStatus = path.match(/\/conversations\/([^/]+)\/run-status$/);
+  if (runStatus) {
+    const design = runStatus[1] === "design-conversation";
+    return { json: { runId: design && !gateway.finished ? RUN : null } };
   }
   const bot = path.match(/\/bots\/([^/]+)$/);
   if (bot)

@@ -45,6 +45,7 @@ export type Fixture = {
   replayFromAt?: number;
 };
 
+// ci-reads: extension/tests/fixtures/agent-traffic/**
 export const fixtureNames = (transport: Fixture["transport"]): string[] =>
   readdirSync(join(ROOT, transport))
     .filter((file) => file.endsWith(".json"))

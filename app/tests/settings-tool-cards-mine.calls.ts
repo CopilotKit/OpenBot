@@ -432,6 +432,45 @@ export const MINE_CALLS: MineCall[] = [
       screen: { label: "Invitations", path: "/invitations" },
     },
   }),
+  ran({
+    id: "call-plan-billing",
+    scene: "membership",
+    ask: "Is there a card on file?",
+    tool: "manage_my_membership",
+    args: { action: "plan" },
+    output: {
+      action: "plan",
+      summary: "Northwind Freight is on the plan, and its card is saved.",
+      plan: {
+        required: true,
+        status: "active",
+        cardOnFile: true,
+        billingAddressNeeded: true,
+      },
+      screen: { label: "Organization", path: "/settings/organization" },
+    },
+  }),
+  ran({
+    id: "call-plan-declined",
+    scene: "membership",
+    ask: "Why can't anybody run Bots?",
+    tool: "manage_my_membership",
+    args: { action: "plan" },
+    output: {
+      action: "plan",
+      summary:
+        "Anyone here who has used up their free Bot runs can't run Bots. The last card was declined. Add another one on the Organization page.",
+      plan: {
+        required: true,
+        status: "none",
+        heldBack: [],
+        heldBackCount: 0,
+        cardOnFile: false,
+        cardDeclined: true,
+      },
+      screen: { label: "Organization", path: "/settings/organization" },
+    },
+  }),
   {
     id: "call-join-waiting",
     scene: "membership",

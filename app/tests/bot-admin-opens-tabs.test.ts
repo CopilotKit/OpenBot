@@ -169,16 +169,21 @@ test("a Bot's own pages open its Bot Admin tab only in the test group, and only 
   expect(await opens("older-server", "mine", "/bot-admin/$botId")).toBeNull();
 });
 
-test("the Organization group offers Bots only in the Bot admin test group", () => {
-  const entries = (offered: boolean) =>
-    withBotAdministration(ADMIN_SECTIONS, offered)
+test("Bots heads Admin settings only in the Bot admin test group", () => {
+  const sections = (offered: boolean) =>
+    withBotAdministration(ADMIN_SECTIONS, offered);
+  const organization = (offered: boolean) =>
+    sections(offered)
       .find((section) => section.title === "Organization")
       ?.items.map((item) => item.linkOptions.to) ?? [];
-  expect(entries(false)).not.toContain("/bot-admin");
-  expect(entries(true).slice(0, 4)).toEqual([
-    "/admin/people",
-    "/admin/teams",
+  expect(sections(false).map((section) => section.title)).not.toContain("Bots");
+  expect(sections(true)[0]?.items.map((item) => item.linkOptions.to)).toEqual([
     "/bot-admin",
-    "/admin/permissions",
   ]);
+  for (const offered of [false, true])
+    expect(organization(offered).slice(0, 3)).toEqual([
+      "/admin/people",
+      "/admin/teams",
+      "/admin/permissions",
+    ]);
 });

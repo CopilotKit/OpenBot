@@ -232,23 +232,10 @@ function answer(path: string): { status?: number; json?: unknown } | undefined {
     };
   }
   // Whether a conversation still has a run going: the work one does, until its run is over.
-  const joinToken = path.match(/\/conversations\/([^/]+)\/join-tokens$/);
-  if (joinToken) {
-    const threadId =
-      joinToken[1] === "work-conversation" ? WORK_THREAD : PLAN_THREAD;
-    return {
-      status: 201,
-      json: {
-        joinToken: "join-token",
-        expiresAt: new Date(Date.now() + 30_000).toISOString(),
-        threadId,
-        runId: threadId === WORK_THREAD && !work.finished ? "work-run" : null,
-        realtime: {
-          clientUrl: `ws://127.0.0.1:${port}/client`,
-          topic: `thread:${threadId}`,
-        },
-      },
-    };
+  const runStatus = path.match(/\/conversations\/([^/]+)\/run-status$/);
+  if (runStatus) {
+    const working = runStatus[1] === "work-conversation" && !work.finished;
+    return { json: { runId: working ? "work-run" : null } };
   }
   const bot = path.match(/\/bots\/([^/]+)$/);
   if (bot)

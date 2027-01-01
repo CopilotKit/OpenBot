@@ -21,7 +21,7 @@ import { idempotencyKey, organizationId } from "@/lib/api/request";
 import { channelKeys } from "@/lib/channels/queries";
 import { inBackground } from "@/lib/in-background";
 import { takesListEntryChanges } from "@/lib/list-change";
-import { optimistically } from "@/lib/optimistic";
+import { type Drawn, drawAnswer, optimistically } from "@/lib/optimistic";
 import { optimisticallyAcross } from "@/lib/optimistic-lists";
 import {
   type BotLifecycle,
@@ -82,9 +82,15 @@ export function setBotPausedMutationOptions(queryClient: QueryClient) {
       ...lifecycle,
       paused,
     })),
-    // What the server answers is the Bot's lifecycle as it now stands.
-    onSuccess: (lifecycle, { agentId }) =>
-      queryClient.setQueryData(botLifecycleKeys.lifecycle(agentId), lifecycle),
+    // What the server answers is the Bot's lifecycle as it now stands, with another switch of the
+    // Bot's still on its way drawn on it (`drawAnswer`).
+    onSuccess: (lifecycle, { agentId }, kept) =>
+      drawAnswer(
+        queryClient,
+        botLifecycleKeys.lifecycle(agentId),
+        lifecycle,
+        kept,
+      ),
   });
 }
 
@@ -202,8 +208,12 @@ const routingWrite = <Variables>(
     queryKey: botLifecycleKeys.routing,
     apply,
   }),
-  onSuccess: (settings: NotificationSettings) =>
-    queryClient.setQueryData(botLifecycleKeys.routing, settings),
+  // Another switch still on its way stays drawn on the answer (`drawAnswer`).
+  onSuccess: (
+    settings: NotificationSettings,
+    _variables: Variables,
+    kept: { drawn?: Drawn } | undefined,
+  ) => drawAnswer(queryClient, botLifecycleKeys.routing, settings, kept),
 });
 
 /**

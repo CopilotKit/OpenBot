@@ -223,7 +223,9 @@ test("one press of an app the admin added opens its page with the sign-in starte
   await waitFor(() =>
     expect(history.location.pathname).toBe("/connections/notion"),
   );
-  expect(history.location.search).toContain("connect=true");
+  // The press goes on in router state, never the address a link could carry.
+  expect(history.location.state.connectPressed).toBe(true);
+  expect(history.location.search).not.toContain("connect");
 });
 
 test("with no directory, Browse apps keeps only the apps nobody has added", async () => {

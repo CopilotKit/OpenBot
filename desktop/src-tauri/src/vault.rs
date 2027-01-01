@@ -216,6 +216,21 @@ pub fn recall(root: &Path, name: &str) -> Result<Option<String>, Problem> {
     recall_no_ui(root, name)
 }
 
+/// `recall` from the store itself, never this process's cache: for a value that must change when
+/// the installation is made again in this session.
+pub fn recall_from_the_store(root: &Path, name: &str) -> Result<Option<String>, Problem> {
+    recall_from_store(root, name)
+}
+
+/// `recall`, for a folder that may keep no credentials at all: with no credential folder there is
+/// no secret, and none is made (`vault_dir` makes one only for a write).
+pub fn recall_if_kept(root: &Path, name: &str) -> Result<Option<String>, Problem> {
+    if !root.join(VAULT_DIR).is_dir() {
+        return Ok(None);
+    }
+    recall(root, name)
+}
+
 fn recall_no_ui(root: &Path, name: &str) -> Result<Option<String>, Problem> {
     recall_no_ui_cached(root, name, cache(), recall_from_store)
 }
@@ -461,6 +476,17 @@ mod dpapi_tests {
     fn powershell_uses_documented_noninteractive_arguments() {
         let program = "[Console]::Out.Write([Console]::In.ReadToEnd())";
         let command = super::powershell_command(program);
+        // Windows: Windows PowerShell from the system directory, by full path.
+        #[cfg(windows)]
+        {
+            let system = crate::quiet::system_dir().expect("Windows reports its system directory");
+            let expected = crate::quiet::system_program_in(&system, "powershell".as_ref())
+                .expect("powershell is one of Windows' own programs");
+            assert!(expected.starts_with(&system), "{}", expected.display());
+            assert!(expected.is_file(), "{}", expected.display());
+            assert_eq!(std::path::PathBuf::from(command.get_program()), expected);
+        }
+        #[cfg(not(windows))]
         assert_eq!(command.get_program(), "powershell");
         assert_eq!(
             command.get_args().collect::<Vec<_>>(),

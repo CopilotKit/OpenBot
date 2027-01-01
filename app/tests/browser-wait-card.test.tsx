@@ -59,7 +59,7 @@ const ASKED = "Check my seed allowance in the members' area.";
 const SAYS = "I'll open the members' area and look.";
 const MEMBERS = "https://fernhill.example/members";
 const CHALLENGE =
-  "This site presented a Cloudflare security challenge. Please complete it in the existing browser, then hand control back.";
+  "This site wants to check you're human. Take control, do the check here in the Bot's browser, then hand back. If the check keeps coming back, hand back anyway: the site may not let the Bot's browser in.";
 const CALL = "call-open";
 const REQUEST = "request-1";
 

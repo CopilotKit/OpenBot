@@ -23,9 +23,25 @@ mod connected_ipc {
         window: tauri::WebviewWindow<tauri::test::MockRuntime>,
         config: PathBuf,
         store: credentials::Store,
+        /// Held by a test of the earlier OpenBot kept here (`kept_session`) until it ends.
+        kept: Option<std::sync::MutexGuard<'static, ()>>,
     }
 
+    /// Whether the earlier OpenBot kept here is open is one flag for the whole app run
+    /// (`desktop_move::held_by_move_in`): the tests that open it, end it or read it take turns.
+    static KEPT_SESSION: Mutex<()> = Mutex::new(());
+
     impl Connected {
+        /// The same app, taking its turn with the other tests of the earlier OpenBot kept here.
+        fn kept_session(mut self) -> Self {
+            self.kept = Some(
+                KEPT_SESSION
+                    .lock()
+                    .unwrap_or_else(|poisoned| poisoned.into_inner()),
+            );
+            self
+        }
+
         /// The app as it is built, with the page's plugin stood in for under its own name so the
         /// ACL that guards the real commands guards these, and a configuration folder and
         /// credential store of the test's own.
@@ -84,6 +100,7 @@ mod connected_ipc {
                     desktop_connected::sign_out_of_openbot,
                     desktop_connected::use_this_computer,
                     desktop_connected::take_connection_notice,
+                    desktop_move::move_give_up,
                     record_setup_event,
                 ])
                 .build(context)
@@ -104,6 +121,7 @@ mod connected_ipc {
                 window,
                 config,
                 store,
+                kept: None,
             }
         }
 
@@ -1833,6 +1851,10 @@ mod connected_ipc {
     ) -> Arc<openbot_desktop_lib::connected::sign_in::Session> {
         store.set(address, &format!("obr_saved{}", "s".repeat(32))).unwrap();
         let metadata = openbot_desktop_lib::connected::address::Metadata {
+            issuer: openbot_desktop_lib::connected::address::Issuer {
+                name: format!("{address}/api/auth"),
+                always_named: true,
+            },
             authorization_endpoint: format!("{address}/api/auth/oauth2/authorize"),
             token_endpoint: format!("{address}/api/auth/oauth2/token"),
             revocation_endpoint: None,
@@ -2527,12 +2549,13 @@ mod connected_ipc {
         assert!(body("open_in_browser").contains("if cfg!(test) {"));
         for caller in [
             "sign_out_of_openbot",
-            "use_this_computer",
+            "to_this_computer",
             "change_connection_now",
             "sign_out_from_menu",
         ] {
             assert!(body(caller).contains("sign_out_now("), "{caller}");
         }
+        assert!(body("use_this_computer").contains("to_this_computer("));
         // The page's Sign out goes the same way through the relay; with the window signed in at
         // OpenBot's own origin, the page has signed out there itself (`sign_out_after_page`).
         let page = include_str!("desktop_page.rs");
@@ -2541,6 +2564,2127 @@ mod connected_ipc {
         let after_page = body("sign_out_after_page");
         assert!(after_page.contains("sign_out_with(app, false)"));
         assert!(body("sign_out_now").contains("sign_out_with(app, true)"));
+    }
+
+    /**
+    Use OpenBot on this computer again, for a move to OpenBot Cloud whose check got no answer, from
+    an app on this computer and from one signed in to OpenBot Cloud meanwhile: OpenBot here is no
+    longer held, setup is asked to start it, the app is on this computer, and the next move counts
+    as a Retry. Asked for another move, nothing changes. No page but setup may ask it.
+    */
+    #[test]
+    fn a_move_given_up_starts_openbot_on_this_computer_again() {
+        use openbot_desktop_lib::move_waiting::{keep, MovedInto, Waiting};
+        for mode in [choice::Mode::Local, choice::Mode::Connected] {
+            let shell = Connected::new();
+            shell.choose(mode, ADDRESS, Some("org_1"));
+            let waiting = Waiting {
+                into: MovedInto::Cloud,
+                source: shell.config.join("openbot"),
+                import_id: "imp_1".into(),
+                alone: true,
+                echoed: true,
+                checking: true,
+                ..Waiting::default()
+            };
+            keep(&shell.config, &waiting).unwrap();
+            let give_up = |from: &str, key: &str| {
+                shell.ask_with(from, "move_give_up", serde_json::json!({ "key": key }))
+            };
+            let state = || {
+                (
+                    desktop_move::held_by_move_in(&shell.config).is_some(),
+                    crate::take_start_asked(shell.handle().clone()),
+                    openbot_desktop_lib::move_to_cloud::tried_before(&shell.config),
+                )
+            };
+            assert!(give_up("https://openbot.example.com/", &waiting.key()).is_err());
+            assert!(give_up(SETUP, "another").is_err());
+            assert_eq!(state(), (true, false, false));
+            assert_eq!(desktop_connected::chosen(shell.handle()).mode, mode);
+
+            let given = give_up(SETUP, &waiting.key());
+            assert_eq!(given, Ok(serde_json::Value::Null));
+            assert_eq!(state(), (false, true, true));
+            assert_eq!(
+                desktop_connected::chosen(shell.handle()).mode,
+                choice::Mode::Local
+            );
+        }
+        let main = include_str!("main.rs");
+        let handler = &main[main.find(".invoke_handler(tauri::generate_handler![").unwrap()..];
+        assert!(handler[..handler.find("])").unwrap()].contains("desktop_move::move_give_up,"));
+    }
+
+    /**
+    On OpenBot Cloud, with the earlier OpenBot kept on this computer after its move: Open earlier
+    OpenBot puts the session on record before anything starts, and lets this computer's own
+    commands run for it while the choice on record stays OpenBot Cloud. Back to OpenBot Cloud, and
+    Quit or closing the window (`end_kept_session`), stop it and take the session off record; after
+    Back the window opens OpenBot Cloud once, not the earlier OpenBot's section.
+    */
+    #[test]
+    fn a_kept_session_runs_only_until_back_or_quit() {
+        use std::process::Child;
+        let shell = Connected::new().kept_session();
+        shell.choose(choice::Mode::Connected, ADDRESS, Some("org_1"));
+        let source = temp_root("openbot-kept-source");
+        std::fs::create_dir_all(&source).unwrap();
+        std::fs::write(source.join(openbot_desktop_lib::preparation::FILE), "{}").unwrap();
+        // Kept by its id, as the move keeps it, in the folder OpenBot here is in.
+        // A clean move: its history compared and complete (`move_waiting::history_compared`).
+        let mut kept = openbot_desktop_lib::move_waiting::Waiting {
+            into: openbot_desktop_lib::move_waiting::MovedInto::Cloud,
+            source: source.clone(),
+            released: true,
+            expected: history_counts(),
+            quarantine: Some(openbot_desktop_lib::platform_writers::QuarantineShown::Nothing),
+            ..openbot_desktop_lib::move_waiting::Waiting::default()
+        };
+        openbot_desktop_lib::move_waiting::keep_settled(&shell.config, &mut kept).unwrap();
+        *shell.app.state::<Shell>().root.lock().unwrap() = Some(source.clone());
+        // The earlier OpenBot, stood in for by a process of this test's own.
+        let running: Arc<Mutex<Option<Child>>> = Arc::new(Mutex::new(None));
+        let stand_in = Arc::clone(&running);
+        desktop_move::stop_kept_for_test(shell.handle(), move |_| {
+            if let Some(mut child) = stand_in.lock().unwrap().take() {
+                let _ = child.kill();
+                let _ = child.wait();
+            }
+            Ok(())
+        });
+        let start = || {
+            *running.lock().unwrap() = Some(long_running());
+        };
+        let runs = || {
+            running
+                .lock()
+                .unwrap()
+                .as_mut()
+                .is_some_and(|child| child.try_wait().unwrap().is_none())
+        };
+        let marked = || shell.config.join(desktop_move::KEPT_SESSION).exists();
+        let here = || desktop_connected::local_only(shell.handle()).is_ok();
+        let open = || {
+            tauri::async_runtime::block_on(desktop_move::move_kept_open(shell.handle().clone()))
+                .unwrap();
+            let on_record = marked();
+            start();
+            on_record
+        };
+        let kept_now = || {
+            tauri::async_runtime::block_on(desktop_move::move_kept_now(shell.handle().clone()))
+        };
+
+        let before = here();
+        let on_record = open();
+        let opened = (here(), desktop_connected::chosen(shell.handle()).mode);
+        let _ = tauri::async_runtime::block_on(desktop_move::move_kept_back(
+            shell.handle().clone(),
+        ));
+        let after_back = (runs(), marked(), here(), kept_now(), kept_now());
+        let on_record_again = open();
+        desktop_move::end_kept_session(shell.handle()).unwrap();
+        let after_quit = (runs(), marked(), here());
+        if let Some(mut child) = running.lock().unwrap().take() {
+            let _ = child.kill();
+            let _ = child.wait();
+        }
+        let _ = std::fs::remove_dir_all(&source);
+        println!(
+            "before {before}; on record {on_record}/{on_record_again}; opened {opened:?}; \
+             after Back (running, on record, here, kept, kept) {after_back:?}; \
+             after Quit {after_quit:?}"
+        );
+        assert!(!before, "this computer's commands ran on OpenBot Cloud");
+        assert!(on_record && on_record_again, "started before it was on record");
+        assert_eq!(opened, (true, choice::Mode::Connected));
+        assert_eq!(after_back, (false, false, false, false, false));
+        assert_eq!(after_quit, (false, false, false));
+    }
+
+    /**
+    Native: an app that was killed leaves the earlier OpenBot's processes running, on record as
+    left by an earlier run. The launch stop doesn't end them the first time, so Settings shows it
+    didn't stop, with Try again. Try again ends what the earlier run left too, not only what this
+    run holds, and only then takes the session off record.
+    */
+    #[test]
+    fn try_again_ends_what_an_earlier_run_left_of_the_earlier_openbot() {
+        use std::process::Child;
+        let shell = Connected::new().kept_session();
+        shell.choose(choice::Mode::Connected, ADDRESS, Some("org_1"));
+        let source = temp_root("openbot-kept-source");
+        std::fs::create_dir_all(&source).unwrap();
+        std::fs::write(source.join(openbot_desktop_lib::preparation::FILE), "{}").unwrap();
+        let mut kept = openbot_desktop_lib::move_waiting::Waiting {
+            into: openbot_desktop_lib::move_waiting::MovedInto::Cloud,
+            source: source.clone(),
+            released: true,
+            ..openbot_desktop_lib::move_waiting::Waiting::default()
+        };
+        openbot_desktop_lib::move_waiting::keep_settled(&shell.config, &mut kept).unwrap();
+        let mark = shell.config.join(desktop_move::KEPT_SESSION);
+        std::fs::write(&mark, source.to_string_lossy().as_bytes()).unwrap();
+        // This run holds nothing of it: Stop has nothing to stop.
+        desktop_move::stop_kept_for_test(shell.handle(), |_| Ok(()));
+        // What the killed app left, stood in for by a process of this test's own: the first try
+        // doesn't end it, a later one does.
+        let left: Arc<Mutex<Option<Child>>> = Arc::new(Mutex::new(Some(long_running())));
+        let tries = Arc::new(Mutex::new(0));
+        let (ending, tried) = (Arc::clone(&left), Arc::clone(&tries));
+        desktop_move::native_leftovers_for_test(shell.handle(), move |_| {
+            *tried.lock().unwrap() += 1;
+            if *tried.lock().unwrap() == 1 {
+                return Err("a process of the earlier OpenBot didn't stop in time".into());
+            }
+            if let Some(mut child) = ending.lock().unwrap().take() {
+                let _ = child.kill();
+                let _ = child.wait();
+            }
+            Ok(())
+        });
+        let runs = || {
+            left.lock()
+                .unwrap()
+                .as_mut()
+                .is_some_and(|child| child.try_wait().unwrap().is_none())
+        };
+        let shown = || serde_json::to_value(desktop_move::earlier_shown(shell.handle())).unwrap();
+
+        desktop_move::end_kept_session_at_launch(shell.handle());
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        while shown()["stopping"] == true && std::time::Instant::now() < deadline {
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        let at_launch = (runs(), mark.exists(), shown()["problem"].is_string());
+        let again = desktop_move::stop_kept_again(shell.handle()).map_err(|problem| problem.said);
+        let after = (runs(), mark.exists(), *tries.lock().unwrap());
+        if let Some(mut child) = left.lock().unwrap().take() {
+            let _ = child.kill();
+            let _ = child.wait();
+        }
+        let _ = std::fs::remove_dir_all(&source);
+        println!(
+            "at launch (running, on record, said) {at_launch:?}; Try again {again:?}, \
+             (running, on record, tries) {after:?}"
+        );
+        assert_eq!(at_launch, (true, true, true));
+        assert_eq!(again, Ok(()));
+        assert_eq!(after, (false, false, 2));
+    }
+
+    /**
+    A record kept without the earlier OpenBot's id (it couldn't be written then) holds it by its
+    folder only. A launch never writes one later: a new installation laid into that folder since
+    would take it, and then could be removed as the earlier OpenBot. It stays held, no id is
+    written, and Remove refuses with its sentence.
+    */
+    #[test]
+    fn a_record_without_the_earlier_openbots_id_stays_held_and_unremovable_after_a_launch() {
+        let shell = Connected::new().kept_session();
+        shell.choose(choice::Mode::Connected, ADDRESS, Some("org_1"));
+        let source = temp_root("openbot-kept-source");
+        std::fs::create_dir_all(&source).unwrap();
+        std::fs::write(source.join(openbot_desktop_lib::preparation::FILE), "{}").unwrap();
+        openbot_desktop_lib::move_waiting::keep(
+            &shell.config,
+            &openbot_desktop_lib::move_waiting::Waiting {
+                into: openbot_desktop_lib::move_waiting::MovedInto::Cloud,
+                source: source.clone(),
+                released: true,
+                kept: true,
+                ..openbot_desktop_lib::move_waiting::Waiting::default()
+            },
+        )
+        .unwrap();
+        *shell.app.state::<Shell>().root.lock().unwrap() = Some(source.clone());
+        desktop_move::stop_kept_for_test(shell.handle(), |_| Ok(()));
+        desktop_move::remove_kept_for_test(shell.handle(), |source| {
+            let _ = std::fs::remove_dir_all(source);
+            Vec::new()
+        });
+        desktop_move::end_kept_session_at_launch(shell.handle());
+        let held = desktop_move::held_by_move_in(&shell.config);
+        let id_file = source
+            .join(openbot_desktop_lib::move_waiting::KEPT_ID_FILE)
+            .exists();
+        let removed = tauri::async_runtime::block_on(desktop_move::move_kept_remove(
+            shell.handle().clone(),
+            true,
+        ))
+        .map_err(|problem| problem.said);
+        let still = source.join(openbot_desktop_lib::preparation::FILE).exists();
+        let _ = std::fs::remove_dir_all(&source);
+        println!("after the launch: held {held:?}, id file {id_file}; Remove {removed:?}, still there {still}");
+        assert_eq!(held, Some(desktop_move::KEPT_AFTER_MOVE));
+        assert!(!id_file, "a launch wrote an id");
+        assert_eq!(removed, Err(desktop_move::REMOVE_UNCONFIRMED.to_owned()));
+        assert!(still, "removed without its id");
+    }
+
+    /// On OpenBot Cloud, with the earlier OpenBot kept here, Settings' page reaching the real
+    /// `open_earlier` and `remove_earlier` under the page's own access; the app's own dialog is
+    /// answered by `answer`, and the earlier OpenBot is removed by taking its folder away.
+    /// The counts a move compares its history by.
+    fn history_counts() -> Vec<openbot_desktop_lib::move_to_cloud::Count> {
+        ["routines", "conversations", "messages"]
+            .into_iter()
+            .map(|kind| openbot_desktop_lib::move_to_cloud::Count {
+                kind: kind.to_owned(),
+                count: 2,
+            })
+            .collect()
+    }
+
+    /// The move's record in `config`, changed by `change`.
+    fn change_record(
+        config: &Path,
+        change: impl FnOnce(&mut openbot_desktop_lib::move_waiting::Waiting),
+    ) {
+        let mut waiting = openbot_desktop_lib::move_waiting::read(config)
+            .unwrap()
+            .unwrap();
+        change(&mut waiting);
+        openbot_desktop_lib::move_waiting::keep(config, &waiting).unwrap();
+    }
+
+    /// The move's record in `config` made by an export at the minimum Remove relies on, so Remove's
+    /// usual question doesn't say otherwise; with its history compared (`compared`) or not.
+    fn at_the_minimum(config: &Path, compared: bool) {
+        change_record(config, |waiting| {
+            waiting.export_runtime = Some(openbot_desktop_lib::native_parts::MAX_SEQUENCE);
+            if !compared {
+                waiting.expected.clear();
+            }
+        });
+    }
+
+    /// The earlier OpenBot kept here on Docker, for Remove's real removal: its local Platform
+    /// cluster's server holds `k3s-storage`, which the back end's delete takes, as k3d does; and
+    /// OpenBot's own machine, stopped, holds `machine_containers`.
+    fn engine_for_remove(
+        shell: &Connected,
+        machine_containers: Vec<String>,
+    ) -> Arc<Mutex<desktop_move::held_by_move_tests::VolumeEngine>> {
+        let home = temp_root("openbot-kept-home");
+        std::fs::create_dir_all(&home).unwrap();
+        let machine = (!machine_containers.is_empty()).then_some(false);
+        let mut engine = desktop_move::held_by_move_tests::VolumeEngine::new(true, machine, home);
+        engine.cluster = vec!["k3s-storage".to_owned()];
+        engine.containers = machine_containers;
+        let engine = Arc::new(Mutex::new(engine));
+        desktop_move::held_by_move_tests::remove_on(shell.handle(), Arc::clone(&engine));
+        engine
+    }
+
+    fn kept_for_settings(
+        answer: impl Fn(&str) -> tauri_plugin_dialog::MessageDialogResult + Send + Sync + 'static,
+    ) -> (Connected, PathBuf, Arc<Mutex<Vec<String>>>) {
+        let shell = Connected::with_page_plugin(
+            tauri::plugin::Builder::<tauri::test::MockRuntime>::new(desktop_page::PLUGIN)
+                .invoke_handler(tauri::generate_handler![
+                    desktop_page::open_earlier,
+                    desktop_page::remove_earlier
+                ])
+                .build(),
+        )
+        .kept_session();
+        shell.choose(choice::Mode::Connected, ADDRESS, Some("org_1"));
+        desktop_connected::showing_for_test(shell.handle(), RELAY);
+        let source = temp_root("openbot-kept-source");
+        std::fs::create_dir_all(&source).unwrap();
+        std::fs::write(source.join(openbot_desktop_lib::preparation::FILE), "{}").unwrap();
+        // A clean move: its history compared and complete (`move_waiting::history_compared`).
+        let mut kept = openbot_desktop_lib::move_waiting::Waiting {
+            into: openbot_desktop_lib::move_waiting::MovedInto::Cloud,
+            source: source.clone(),
+            released: true,
+            expected: history_counts(),
+            quarantine: Some(openbot_desktop_lib::platform_writers::QuarantineShown::Nothing),
+            ..openbot_desktop_lib::move_waiting::Waiting::default()
+        };
+        openbot_desktop_lib::move_waiting::keep_settled(&shell.config, &mut kept).unwrap();
+        *shell.app.state::<Shell>().root.lock().unwrap() = Some(source.clone());
+        desktop_move::stop_kept_for_test(shell.handle(), |_| Ok(()));
+        let asked = Arc::new(Mutex::new(Vec::new()));
+        let shown = Arc::clone(&asked);
+        desktop_move::answer_for_test(shell.handle(), move |text| {
+            shown.lock().unwrap().push(text.to_owned());
+            answer(text)
+        });
+        desktop_move::remove_kept_for_test(shell.handle(), |source| {
+            let _ = std::fs::remove_dir_all(source);
+            Vec::new()
+        });
+        (shell, source, asked)
+    }
+
+    /**
+    Remove earlier OpenBot, Regular on the person's own Docker, asks the engine before it touches
+    any file: its database is in the engine, and only an engine that answers can remove it. Off,
+    nothing is removed and the person is told to start it. Started again, Remove removes it. With
+    Docker no longer on this computer, Remove goes ahead and says some data may remain in Docker.
+    */
+    #[test]
+    fn remove_asks_the_engine_before_it_removes_anything_of_regular() {
+        use openbot_desktop_lib::engine::{Address, Engine};
+        let (shell, source, _) =
+            kept_for_settings(|_| tauri_plugin_dialog::MessageDialogResult::Custom("Remove".into()));
+        let removals = Arc::new(Mutex::new(0));
+        let counted = Arc::clone(&removals);
+        desktop_move::remove_kept_for_test(shell.handle(), move |source| {
+            *counted.lock().unwrap() += 1;
+            let _ = std::fs::remove_dir_all(source);
+            Vec::new()
+        });
+        let docker = |installed, answering: bool| desktop_move::EngineSeen {
+            engine: Engine::Docker,
+            installed,
+            answering: answering.then(|| Address::new(Engine::Docker, None)),
+            own_machine: None,
+        };
+        let remove = || {
+            shell
+                .ask(RELAY, "plugin:openbot-desktop|remove_earlier")
+                .map(|value| value.to_string())
+                .map_err(|said| said.as_str().unwrap_or_default().to_owned())
+        };
+
+        desktop_move::engine_seen_for_test(shell.handle(), docker(true, false));
+        let off = remove();
+        let off_kept = (source.exists(), *removals.lock().unwrap());
+        desktop_move::engine_seen_for_test(shell.handle(), docker(true, true));
+        let on = remove();
+        let on_gone = (source.exists(), *removals.lock().unwrap());
+        let _ = std::fs::remove_dir_all(&source);
+        println!("engine off {off:?}, (there, removals) {off_kept:?}; on {on:?}, {on_gone:?}");
+        assert_eq!(off, Err("Start Docker, then try again.".to_owned()));
+        assert_eq!(off_kept, (true, 0), "removed with the engine off");
+        assert!(on.is_ok(), "{on:?}");
+        assert_eq!(on_gone, (false, 1));
+        drop(shell);
+
+        // Docker no longer on this computer: removed, and said.
+        let (shell, source, _) =
+            kept_for_settings(|_| tauri_plugin_dialog::MessageDialogResult::Custom("Remove".into()));
+        desktop_move::engine_seen_for_test(shell.handle(), docker(false, false));
+        let gone = shell.ask(RELAY, "plugin:openbot-desktop|remove_earlier");
+        let there = source.exists();
+        let _ = std::fs::remove_dir_all(&source);
+        println!("Docker gone {gone:?}, there {there}");
+        assert!(!there, "not removed with Docker gone");
+        assert!(
+            gone.as_ref().is_ok_and(|value| value.to_string().contains(
+                "The earlier OpenBot was removed. Some of its data may remain in Docker."
+            )),
+            "{gone:?}"
+        );
+    }
+
+/**
+Remove earlier OpenBot, Regular on Docker, where the Docker that answers now holds none of its
+containers or volumes (another engine took Docker's place, OrbStack or Colima for Docker
+Desktop): removed, and never said fully removed. It says some data may remain in Docker.
+*/
+#[test]
+fn remove_on_an_engine_holding_none_of_it_says_data_may_remain() {
+    use openbot_desktop_lib::engine::{Address, Engine};
+    let (shell, source, _) =
+        kept_for_settings(|_| tauri_plugin_dialog::MessageDialogResult::Custom("Remove".into()));
+    desktop_move::remove_kept_for_test(shell.handle(), move |source| {
+        let _ = std::fs::remove_dir_all(source);
+        Vec::new()
+    });
+    desktop_move::engine_seen_for_test(
+        shell.handle(),
+        desktop_move::EngineSeen {
+            engine: Engine::Docker,
+            installed: true,
+            answering: Some(Address::new(Engine::Docker, None)),
+            own_machine: None,
+        },
+    );
+    desktop_move::engine_holds_ours_for_test(shell.handle(), Ok(false));
+    let removed = shell.ask(RELAY, "plugin:openbot-desktop|remove_earlier");
+    let there = source.exists();
+    let _ = std::fs::remove_dir_all(&source);
+    println!("an engine holding none of it: {removed:?}, there {there}");
+    assert!(!there, "not removed");
+    assert!(
+        removed.as_ref().is_ok_and(|value| value.to_string().contains(
+            "The earlier OpenBot was removed. Some of its data may remain in Docker."
+        )),
+        "{removed:?}"
+    );
+}
+
+    /// The earlier OpenBot and its record are both still here, and no look at it is open.
+    fn still_kept(shell: &Connected, source: &Path) -> (bool, bool, bool, bool) {
+        (
+            source.join(openbot_desktop_lib::preparation::FILE).exists(),
+            desktop_move::earlier_shown(shell.handle()).is_some(),
+            desktop_move::kept_session_open(shell.handle()),
+            shell.config.join(desktop_move::KEPT_SESSION).exists(),
+        )
+    }
+
+    /**
+    Settings is a page, served by OpenBot Cloud while it is open: a script there must never remove
+    or open the earlier OpenBot by itself. Remove and Open each ask the person in the app's own
+    dialog; only its Remove or Open does it. Cancel, closing the dialog, any other answer, and a
+    `yes` the page sends along all leave it as it is.
+    */
+    #[test]
+    fn a_page_never_removes_or_opens_the_earlier_openbot_without_the_persons_own_answer() {
+        use tauri_plugin_dialog::MessageDialogResult;
+        let answer = Arc::new(Mutex::new(MessageDialogResult::Cancel));
+        let answering = Arc::clone(&answer);
+        let (shell, source, asked) =
+            kept_for_settings(move |_| answering.lock().unwrap().clone());
+        at_the_minimum(&shell.config, true);
+        let remove = |args| shell.ask_with(RELAY, "plugin:openbot-desktop|remove_earlier", args);
+        let open = || shell.ask(RELAY, "plugin:openbot-desktop|open_earlier");
+        let mut kept_after = Vec::new();
+        for answered in [
+            MessageDialogResult::Custom("Cancel".into()),
+            // The dialog closed.
+            MessageDialogResult::Cancel,
+            MessageDialogResult::Ok,
+            MessageDialogResult::Custom("Remove earlier OpenBot".into()),
+        ] {
+            *answer.lock().unwrap() = answered.clone();
+            for args in [
+                serde_json::json!({}),
+                serde_json::json!({ "yes": true }),
+            ] {
+                let said = remove(args.clone());
+                kept_after.push((format!("remove {answered:?} {args}"), said.is_ok(), still_kept(&shell, &source)));
+            }
+            let said = open();
+            kept_after.push((format!("open {answered:?}"), said.is_ok(), still_kept(&shell, &source)));
+        }
+        let questions = asked.lock().unwrap().clone();
+
+        *answer.lock().unwrap() = MessageDialogResult::Custom("Open".into());
+        let opened = open();
+        let open_after = still_kept(&shell, &source);
+        let _ = desktop_move::end_kept_session(shell.handle());
+        // Opened since: Remove asks about the conversations since, and only Remove anyway removes.
+        *answer.lock().unwrap() = MessageDialogResult::Custom("Remove anyway".into());
+        let removed = remove(serde_json::json!({}));
+        let removed_after = still_kept(&shell, &source);
+        assert_eq!(
+            asked.lock().unwrap().last(),
+            Some(&format!("{RAN_SAID} {DELETES_SAID}"))
+        );
+        let _ = std::fs::remove_dir_all(&source);
+        for (asked, said, kept) in &kept_after {
+            println!("{asked}: answered ok {said}, kept {kept:?}");
+        }
+        for (asked, _, kept) in &kept_after {
+            assert_eq!(*kept, (true, true, false, false), "{asked}");
+        }
+        assert!(
+            questions
+                .iter()
+                .any(|text| text.contains(
+                    "check that each one is complete. When OpenBot's own machine goes, any \
+                     software with no name in it goes too. This can't be undone."
+                )),
+            "Remove never asked its question: {questions:?}"
+        );
+        assert!(
+            questions
+                .iter()
+                .any(|text| text.contains("Open it only to look at or copy your files")),
+            "Open never gave its warning: {questions:?}"
+        );
+        assert_eq!(opened, Ok(serde_json::Value::Null));
+        assert_eq!(open_after, (true, true, true, true));
+        assert_eq!(removed, Ok(serde_json::json!([])));
+        assert_eq!(removed_after, (false, false, false, false));
+    }
+
+    /**
+    Settings' Open earlier OpenBot writes the earlier OpenBot's settings with its routines off, and
+    reads them back, before anything of it starts, and asks setup to start it, whatever setup would
+    do on its own. When those settings can't be written, Open is refused and nothing is opened.
+    */
+    #[test]
+    fn open_earlier_writes_its_routines_off_settings_and_asks_setup_to_start_it() {
+        let settings_of = |source: &Path| {
+            std::fs::read_to_string(
+                source.join(openbot_desktop_lib::uninstall::ROUTINES_OFF_SETTINGS),
+            )
+            .unwrap_or_default()
+        };
+        let (shell, source, _) =
+            kept_for_settings(|_| tauri_plugin_dialog::MessageDialogResult::Custom("Open".into()));
+        desktop_connected::window_showing_for_test(shell.handle(), ADDRESS, ADDRESS);
+        std::fs::write(source.join(".env"), "BETTER_AUTH_SECRET=synthetic-secret\n").unwrap();
+        let opened = shell.ask(RELAY, "plugin:openbot-desktop|open_earlier");
+        let written = settings_of(&source);
+        let start_asked = crate::take_start_asked(shell.handle().clone());
+        // Open is one flag for the whole app run (`held_by_move_in`): this look ends here, so the
+        // next one starts from an earlier OpenBot that is stopped.
+        let ended = desktop_move::end_kept_session(shell.handle());
+        let _ = std::fs::remove_dir_all(&source);
+        drop(shell);
+
+        let (shell, source, _) =
+            kept_for_settings(|_| tauri_plugin_dialog::MessageDialogResult::Custom("Open".into()));
+        desktop_connected::window_showing_for_test(shell.handle(), ADDRESS, ADDRESS);
+        // A folder where the settings go: they can't be written there.
+        std::fs::create_dir_all(
+            source
+                .join(openbot_desktop_lib::uninstall::ROUTINES_OFF_SETTINGS)
+                .join("in-the-way"),
+        )
+        .unwrap();
+        let refused = shell
+            .ask(RELAY, "plugin:openbot-desktop|open_earlier")
+            .map_err(|said| said.to_string());
+        let after_refused = (
+            tauri::async_runtime::block_on(desktop_move::move_kept_now(shell.handle().clone())),
+            desktop_move::held_by_move_in(&shell.config),
+            crate::take_start_asked(shell.handle().clone()),
+        );
+        let _ = std::fs::remove_dir_all(&source);
+        println!(
+            "open {opened:?}: settings {written:?}, start asked {start_asked}; unwritable: \
+             {refused:?}, (open, held, start asked) {after_refused:?}"
+        );
+        assert_eq!(opened, Ok(serde_json::Value::Null));
+        assert!(
+            written.contains("BETTER_AUTH_SECRET=synthetic-secret")
+                && written.contains("OPENBOT_SCHEDULED_RUNS=off"),
+            "{written:?}"
+        );
+        assert!(start_asked, "Open didn't ask setup to start it");
+        assert_eq!(ended, Ok(()));
+        assert!(
+            refused
+                .as_ref()
+                .is_err_and(|said| said.contains("couldn't save the settings")),
+            "{refused:?}"
+        );
+        assert_eq!(
+            after_refused,
+            (false, Some(desktop_move::KEPT_AFTER_MOVE), false)
+        );
+    }
+
+    /**
+    On OpenBot Cloud, its page showing, with the earlier OpenBot (Regular) kept here: Settings' Open
+    earlier OpenBot, answered Open, lets this computer's own commands run for it, so setup starts
+    it, with its routines off and nothing restarting it. The choice on record stays OpenBot Cloud,
+    and so does `connection.json`. Back to OpenBot Cloud refuses this computer's commands again, and
+    the move's record stays, so Remove is still offered.
+    */
+    #[test]
+    fn open_earlier_from_settings_starts_it_here_while_connected_to_openbot_cloud() {
+        let (shell, source, _) =
+            kept_for_settings(|_| tauri_plugin_dialog::MessageDialogResult::Custom("Open".into()));
+        // OpenBot Cloud's page in the window, at its own origin, as Settings is shown there.
+        desktop_connected::window_showing_for_test(shell.handle(), ADDRESS, ADDRESS);
+        let on_disk = || std::fs::read(shell.config.join("connection.json")).unwrap();
+        let before = (desktop_connected::local_only(shell.handle()).is_ok(), on_disk());
+
+        let opened = shell.ask(RELAY, "plugin:openbot-desktop|open_earlier");
+        let here = desktop_connected::local_only(shell.handle()).map_err(|problem| problem.said);
+        let setup_starts_it =
+            tauri::async_runtime::block_on(desktop_move::move_kept_now(shell.handle().clone()));
+        let held = desktop_move::held_by_move_in(&shell.config);
+        // What Start hands Compose for it (`compose_environment`).
+        let mut secrets = stack::Secrets::new();
+        let routines = crate::held_secrets(
+            &source,
+            &desktop_move::held_settings(shell.handle()),
+            &mut secrets,
+        )
+        .map_err(|problem| problem.said);
+        let settings_file = std::fs::read_to_string(
+            source.join(openbot_desktop_lib::uninstall::ROUTINES_OFF_SETTINGS),
+        )
+        .unwrap_or_default();
+        let while_open = (
+            desktop_connected::chosen(shell.handle()).mode,
+            on_disk() == before.1,
+        );
+
+        let back = tauri::async_runtime::block_on(desktop_move::move_kept_back(
+            shell.handle().clone(),
+        ))
+        .map_err(|problem| problem.said);
+        let after_back = (
+            desktop_connected::local_only(shell.handle()).is_ok(),
+            desktop_connected::chosen(shell.handle()).mode,
+            on_disk() == before.1,
+            desktop_move::earlier_shown(shell.handle()).is_some(),
+        );
+        let _ = std::fs::remove_dir_all(&source);
+        println!(
+            "before (here, ..) {}; open {opened:?}; here {here:?}; setup starts it \
+             {setup_starts_it}; held {held:?}; routines {routines:?}, no restart {:?}, settings \
+             {settings_file:?}; while open {while_open:?}; Back {back:?}: {after_back:?}",
+            before.0,
+            secrets.get(stack::NO_RESTART),
+        );
+        assert!(!before.0, "this computer's commands ran on OpenBot Cloud");
+        assert_eq!(opened, Ok(serde_json::Value::Null));
+        assert_eq!(here, Ok(()), "OpenBot here was refused after Open");
+        assert!(setup_starts_it);
+        assert_eq!(held, None);
+        assert_eq!(routines, Ok(()));
+        assert_eq!(secrets.get(stack::NO_RESTART).map(String::as_str), Some("1"));
+        assert!(
+            settings_file.contains("OPENBOT_SCHEDULED_RUNS=off"),
+            "{settings_file:?}"
+        );
+        assert_eq!(while_open, (choice::Mode::Connected, true));
+        assert_eq!(back, Ok(()));
+        assert_eq!(after_back, (false, choice::Mode::Connected, true, true));
+    }
+
+    /**
+    Remove earlier OpenBot that leaves some of it says what is still there, by name, with what the
+    removal said is left. Settings then says only parts of it are here, never that it is here with
+    its routines off, and Open opens nothing.
+    */
+    #[test]
+    fn a_partial_removal_says_what_is_left_and_settings_stops_offering_it_as_there() {
+        let (shell, source, _) =
+            kept_for_settings(|_| tauri_plugin_dialog::MessageDialogResult::Custom("Remove".into()));
+        desktop_move::remove_kept_for_test(shell.handle(), |source| {
+            // Its installation went; its id, which goes last, stayed.
+            let _ = std::fs::remove_file(source.join(openbot_desktop_lib::preparation::FILE));
+            vec!["Kept: the storage volume made-up.".to_owned()]
+        });
+        let removed = shell
+            .ask(RELAY, "plugin:openbot-desktop|remove_earlier")
+            .map_err(|said| said.as_str().unwrap_or_default().to_owned());
+        let shown = serde_json::to_value(desktop_move::earlier_shown(shell.handle())).unwrap();
+        let opened = shell
+            .ask(RELAY, "plugin:openbot-desktop|open_earlier")
+            .map_err(|said| said.as_str().unwrap_or_default().to_owned());
+        let _ = std::fs::remove_dir_all(&source);
+        println!("removed {removed:?}; Settings says {}; Open {opened:?}", shown["said"]);
+        let said = removed.unwrap_err();
+        assert!(said.starts_with(desktop_move::KEPT_PARTLY_REMOVED), "{said}");
+        assert!(
+            said.contains(openbot_desktop_lib::move_waiting::KEPT_ID_FILE),
+            "{said}"
+        );
+        assert!(said.contains("Kept: the storage volume made-up."), "{said}");
+        assert_eq!(shown["said"], desktop_move::KEPT_PARTS_SAID);
+        assert_eq!(opened, Err(desktop_move::KEPT_PARTS_SAID.to_owned()));
+    }
+
+    /// The next launch of the app after `shell`'s run: the same folders and Settings' page, with the
+    /// app's own dialog answered Remove.
+    fn settings_relaunched(mut shell: Connected, root: &Path) -> Connected {
+        // Its folder outlives this run: only the run's own goes with it.
+        let config = std::mem::replace(&mut shell.config, temp_root("openbot-ended-run"));
+        let store = shell.store.clone();
+        drop(shell);
+        let mut next = Connected::with_page_plugin(
+            tauri::plugin::Builder::<tauri::test::MockRuntime>::new(desktop_page::PLUGIN)
+                .invoke_handler(tauri::generate_handler![
+                    desktop_page::open_earlier,
+                    desktop_page::remove_earlier
+                ])
+                .build(),
+        )
+        .kept_session();
+        desktop_connected::use_for_test(next.handle(), config.clone(), store);
+        next.choose(choice::Mode::Connected, ADDRESS, Some("org_1"));
+        desktop_connected::showing_for_test(next.handle(), RELAY);
+        *next.app.state::<Shell>().root.lock().unwrap() = Some(root.to_path_buf());
+        desktop_move::answer_for_test(next.handle(), |_| {
+            tauri_plugin_dialog::MessageDialogResult::Custom("Remove".into())
+        });
+        let _ = std::fs::remove_dir_all(&next.config);
+        next.config = config;
+        next
+    }
+
+    /**
+    Remove earlier OpenBot that removed it but kept the machine it ran on, for storage in it: the
+    move's record and the earlier OpenBot's folder are gone, and the next launch's Settings still
+    shows the section, saying what was kept and why, with Remove again. Remove again keeps the
+    machine while that storage is in it, and the section stays.
+    */
+    #[test]
+    fn a_relaunch_after_a_removal_that_kept_the_machine_still_shows_it_with_remove() {
+        const KEPT_LINE: &str = "Kept: the software the earlier OpenBot ran on, because it holds \
+             storage that isn't the earlier OpenBot's: my-photos.";
+        let (shell, source, _) =
+            kept_for_settings(|_| tauri_plugin_dialog::MessageDialogResult::Custom("Remove".into()));
+        desktop_move::remove_kept_for_test(shell.handle(), |source| {
+            let _ = std::fs::remove_dir_all(source);
+            vec![KEPT_LINE.to_owned()]
+        });
+        // Kept after its move, before the removal: Open is on offer.
+        let kept = serde_json::to_value(desktop_move::earlier_shown(shell.handle())).unwrap();
+        let removed = shell
+            .ask(RELAY, "plugin:openbot-desktop|remove_earlier")
+            .map_err(|said| said.as_str().unwrap_or_default().to_owned());
+        let next = settings_relaunched(shell, &source);
+        let shown = serde_json::to_value(desktop_move::earlier_shown(next.handle())).unwrap();
+        let machine = Arc::new(Mutex::new(desktop_move::MachineDouble {
+            listed: Some(false),
+            volumes: vec!["my-photos".to_owned()],
+            ..Default::default()
+        }));
+        desktop_move::own_machine_for_test(next.handle(), Arc::clone(&machine));
+        let again = next
+            .ask(RELAY, "plugin:openbot-desktop|remove_earlier")
+            .map_err(|said| said.as_str().unwrap_or_default().to_owned());
+        let shown_after = serde_json::to_value(desktop_move::earlier_shown(next.handle())).unwrap();
+        let asked = machine.lock().unwrap().asked.clone();
+        let _ = std::fs::remove_dir_all(&next.config);
+        println!(
+            "removed {removed:?}; next launch {shown}; Remove again {again:?}, machine asked \
+             {asked:?}; then {shown_after}"
+        );
+        assert_eq!(kept["openable"], true, "{kept}");
+        assert!(removed.is_ok_and(|said| said.to_string().contains("my-photos")));
+        assert_eq!(shown["said"], KEPT_LINE);
+        assert_eq!(shown["question"], desktop_move::REMOVE_LEFT_QUESTION);
+        // Nothing of it to open: only the sentence and Remove.
+        assert_eq!(shown["openable"], false, "{shown}");
+        let again = again.unwrap().to_string();
+        assert!(again.contains("my-photos"), "{again}");
+        assert!(!asked.contains(&"remove"), "{asked:?}");
+        assert!(
+            shown_after["said"]
+                .as_str()
+                .is_some_and(|said| said.starts_with("Kept:") && said.contains("my-photos")),
+            "{shown_after}"
+        );
+    }
+
+    /**
+    With no record of an earlier OpenBot, and OpenBot's machine on this computer (from a move
+    before the record was kept): Settings says only that a machine named openbot is here, never
+    that it is the earlier OpenBot's. Its Remove keeps the machine and every volume in it, and says
+    so: nothing in it is started, stopped or removed.
+    */
+    #[test]
+    fn with_no_record_a_machine_named_openbot_is_said_and_remove_deletes_nothing() {
+        let (shell, source, _) =
+            kept_for_settings(|_| tauri_plugin_dialog::MessageDialogResult::Custom("Remove".into()));
+        openbot_desktop_lib::move_waiting::clear(&shell.config).unwrap();
+        let _ = std::fs::remove_dir_all(&source);
+        let machine = Arc::new(Mutex::new(desktop_move::MachineDouble {
+            listed: Some(false),
+            volumes: vec!["vol-a".to_owned()],
+            ..Default::default()
+        }));
+        desktop_move::own_machine_for_test(shell.handle(), Arc::clone(&machine));
+        let shown = serde_json::to_value(desktop_move::earlier_shown(shell.handle())).unwrap();
+        let removed = shell
+            .ask(RELAY, "plugin:openbot-desktop|remove_earlier")
+            .map_err(|said| said.as_str().unwrap_or_default().to_owned());
+        let shown_after = desktop_move::earlier_shown(shell.handle()).is_some();
+        let after = machine.lock().unwrap();
+        println!(
+            "Settings {shown}; Remove {removed:?}; machine asked {:?}, holds {:?}, there {:?}; \
+             still shown {shown_after}",
+            after.asked, after.volumes, after.listed
+        );
+        let said = shown["said"].as_str().unwrap_or_default();
+        assert_eq!(said, desktop_move::MACHINE_HERE_SAID);
+        assert!(!said.contains("earlier OpenBot"), "{said}");
+        assert_eq!(shown["openable"], false, "{shown}");
+        let removed = removed.unwrap().to_string();
+        assert!(removed.contains("Kept:"), "{removed}");
+        assert!(!removed.contains("earlier OpenBot"), "{removed}");
+        assert!(after.asked.is_empty(), "{:?}", after.asked);
+        assert_eq!(after.volumes, vec!["vol-a".to_owned()]);
+        assert_eq!(after.listed, Some(false));
+        assert!(shown_after);
+    }
+
+    /**
+    With no record of what it holds, and OpenBot's own machine on this computer (OpenBot made it):
+    Remove looks into it and removes it when nothing is in it. One holding a container that isn't
+    OpenBot's stays, with everything in it, and Remove says so.
+    */
+    #[test]
+    fn with_no_record_openbots_own_empty_machine_goes_at_remove() {
+        let run = |containers: Vec<String>| {
+            let (shell, source, asked) = kept_for_settings(|_| {
+                tauri_plugin_dialog::MessageDialogResult::Custom("Remove".into())
+            });
+            openbot_desktop_lib::move_waiting::clear(&shell.config).unwrap();
+            let _ = std::fs::remove_dir_all(&source);
+            let machine = Arc::new(Mutex::new(desktop_move::MachineDouble {
+                listed: Some(false),
+                containers,
+                made_by_openbot: true,
+                ..Default::default()
+            }));
+            desktop_move::own_machine_for_test(shell.handle(), Arc::clone(&machine));
+            let shown = serde_json::to_value(desktop_move::earlier_shown(shell.handle())).unwrap();
+            let removed = shell
+                .ask(RELAY, "plugin:openbot-desktop|remove_earlier")
+                .map(|value| value.to_string())
+                .map_err(|said| said.as_str().unwrap_or_default().to_owned());
+            let shown_after = desktop_move::earlier_shown(shell.handle()).is_some();
+            let after = machine.lock().unwrap().clone();
+            let asked = asked.lock().unwrap().clone();
+            println!(
+                "Settings {shown}; asked {asked:?}; Remove {removed:?}; machine asked {:?}, \
+                 there {:?}; still shown {shown_after}",
+                after.asked, after.listed
+            );
+            (shown, asked, removed, after, shown_after)
+        };
+
+        let (shown, asked, removed, after, shown_after) = run(Vec::new());
+        assert_eq!(shown["question"], desktop_move::REMOVE_LEFT_QUESTION, "{shown}");
+        assert_eq!(asked, vec![desktop_move::REMOVE_LEFT_QUESTION.to_owned()]);
+        assert_eq!(removed, Ok("[]".to_owned()));
+        assert_eq!(after.asked, vec!["start", "stop", "remove"]);
+        assert_eq!(after.listed, None, "the machine stayed");
+        assert!(!shown_after);
+
+        let (_, _, removed, after, shown_after) = run(vec!["someone-elses".to_owned()]);
+        let removed = removed.unwrap();
+        assert!(removed.contains("Kept:"), "{removed}");
+        assert_eq!(after.asked, vec!["start", "stop"]);
+        assert_eq!(after.listed, Some(false));
+        assert_eq!(after.containers, vec!["someone-elses".to_owned()]);
+        assert!(shown_after);
+    }
+
+    /// Settings' Remove, with no record of what it holds, on `machine`, OpenBot's own: what Settings
+    /// showed before, what Remove said, the machine after, and what Settings shows after.
+    fn remove_with_no_record(
+        machine: desktop_move::MachineDouble,
+    ) -> (
+        serde_json::Value,
+        Result<String, String>,
+        desktop_move::MachineDouble,
+        serde_json::Value,
+    ) {
+        let (shell, source, _) =
+            kept_for_settings(|_| tauri_plugin_dialog::MessageDialogResult::Custom("Remove".into()));
+        openbot_desktop_lib::move_waiting::clear(&shell.config).unwrap();
+        let _ = std::fs::remove_dir_all(&source);
+        let machine = Arc::new(Mutex::new(machine));
+        desktop_move::own_machine_for_test(shell.handle(), Arc::clone(&machine));
+        let shown = serde_json::to_value(desktop_move::earlier_shown(shell.handle())).unwrap();
+        let removed = shell
+            .ask(RELAY, "plugin:openbot-desktop|remove_earlier")
+            .map(|value| value.to_string())
+            .map_err(|said| said.as_str().unwrap_or_default().to_owned());
+        let shown_after = serde_json::to_value(desktop_move::earlier_shown(shell.handle())).unwrap();
+        let after = machine.lock().unwrap().clone();
+        let _ = std::fs::remove_dir_all(&shell.config);
+        println!(
+            "Settings {shown}; Remove {removed:?}; machine asked {:?}, there {:?}, volumes {:?}, \
+             images {:?}; Settings after {shown_after}",
+            after.asked, after.listed, after.volumes, after.images
+        );
+        (shown, removed, after, shown_after)
+    }
+
+    /**
+    Seen on a Mac after a move from released Regular 1.4.2, with no record of what OpenBot's own
+    machine holds: no container, three images (the database's, and the cluster's k3s and k3d-tools,
+    untagged), and one unnamed volume Regular's object store's init made at its first start, empty,
+    with no label, which `compose down` keeps. Remove removes the machine with all of it, and
+    Settings no longer shows it.
+    */
+    #[test]
+    fn with_no_record_regulars_own_leftovers_go_with_its_machine_at_remove() {
+        let unnamed = "399bca59731d954ed857600380d6d48c156fea59cf707f0ccef937116fb2b371".to_owned();
+        let (_, removed, after, shown_after) = remove_with_no_record(desktop_move::MachineDouble {
+            listed: Some(false),
+            volumes: vec![unnamed.clone()],
+            made_by_openbot: true,
+            held: vec![(unnamed, Ok(false))],
+            images: desktop_move::regular_images_seen_on_a_mac(),
+            ..Default::default()
+        });
+        assert_eq!(removed, Ok("[]".to_owned()));
+        assert_eq!(after.asked, vec!["start", "stop", "remove"]);
+        assert_eq!(after.listed, None, "the machine stayed");
+        assert!(after.images.is_empty() && after.volumes.is_empty());
+        assert_eq!(shown_after, serde_json::Value::Null, "{shown_after}");
+    }
+
+    /**
+    Remove keeps OpenBot's own machine, with no record of what it holds: for a container, for a
+    volume with a name, a label or an entry, and for a volume that couldn't be read. Each time
+    Settings says afterwards that it was kept, and why, with Remove again: never the section as it
+    was before the press.
+    */
+    #[test]
+    fn with_no_record_a_kept_machine_is_said_kept_with_why_in_settings() {
+        let unnamed = format!("{:064x}", 7);
+        let cases = [
+            (
+                desktop_move::MachineDouble {
+                    containers: vec!["someone-elses".to_owned()],
+                    ..Default::default()
+                },
+                "someone-elses",
+            ),
+            (
+                desktop_move::MachineDouble {
+                    volumes: vec!["my-photos".to_owned()],
+                    ..Default::default()
+                },
+                "my-photos",
+            ),
+            (
+                desktop_move::MachineDouble {
+                    volumes: vec![unnamed.clone()],
+                    held: vec![(unnamed.clone(), Ok(true))],
+                    ..Default::default()
+                },
+                unnamed.as_str(),
+            ),
+            (
+                desktop_move::MachineDouble {
+                    volumes: vec![unnamed.clone()],
+                    held: vec![(unnamed.clone(), Err("timed out".to_owned()))],
+                    ..Default::default()
+                },
+                "couldn't check",
+            ),
+        ];
+        for (machine, why) in cases {
+            let (shown, removed, after, shown_after) =
+                remove_with_no_record(desktop_move::MachineDouble {
+                    listed: Some(false),
+                    made_by_openbot: true,
+                    ..machine
+                });
+            assert_eq!(shown["said"], desktop_move::MACHINE_HERE_SAID, "{shown}");
+            let removed = removed.unwrap();
+            assert!(removed.contains("Kept:") && removed.contains(why), "{removed}");
+            assert_eq!(after.listed, Some(false), "the machine went");
+            assert!(!after.asked.contains(&"remove"), "{:?}", after.asked);
+            let said = shown_after["said"].as_str().unwrap_or_default();
+            assert_ne!(said, desktop_move::MACHINE_HERE_SAID, "{shown_after}");
+            assert!(
+                said.starts_with("Kept:") && said.contains("because") && said.contains(why),
+                "{shown_after}"
+            );
+            assert_eq!(shown_after["question"], desktop_move::REMOVE_LEFT_QUESTION);
+            assert_eq!(shown_after["openable"], false, "{shown_after}");
+        }
+    }
+
+    /**
+    A move into native on a server that doesn't send `OpenBot-Move-Notes` back, in the app's
+    order: the check matched, so the routines came here, then the earlier OpenBot ran after its
+    look and the run failed; a launch; Retry, which keeps it; Settings' Remove. The delivery
+    settings the move carried stay in native's store after every step, and native's server starts
+    with them. After Remove nothing would put the removed OpenBot back.
+    */
+    #[test]
+    fn without_the_echo_the_delivery_stays_here_from_the_failure_to_settings_remove() {
+        use desktop_scv1_move::settled_order_tests::*;
+        let (shell, source, _) = kept_for_settings(|text| {
+            tauri_plugin_dialog::MessageDialogResult::Custom(
+                if text.starts_with("Conversations since") {
+                    "Remove anyway"
+                } else {
+                    "Remove"
+                }
+                .into(),
+            )
+        });
+        openbot_desktop_lib::move_waiting::clear(&shell.config).unwrap();
+        let base = temp_root("openbot-native-order");
+        let native = base.join("native");
+        let folder = carried(&source, &native);
+        desktop_move::native_folder_for_test(shell.handle(), folder.clone());
+        let elsewhere = temp_root("openbot-native-order-here");
+        *shell.app.state::<Shell>().root.lock().unwrap() = Some(elsewhere);
+        let mut steps = Vec::new();
+        let look = |step: &str, steps: &mut Vec<String>| {
+            let stored = stored_here(&native);
+            let started = started_with(&native);
+            println!("{step}: stored {stored:?}, started with {started:?}");
+            steps.push(format!("{step}: {stored:?} {started:?}"));
+            (stored, started)
+        };
+
+        failed(
+            &folder,
+            &source,
+            &native,
+            &openbot_desktop_lib::move_waiting::Waiting {
+                into: openbot_desktop_lib::move_waiting::MovedInto::Native,
+                source: source.clone(),
+                import_id: "imp_1".to_owned(),
+                alone: true,
+                released: true,
+                complete: true,
+                left_out: Some(Vec::new()),
+                accounted: Some(vec![Default::default()]),
+                skills_left_out: Some(Default::default()),
+                skills_not_read: Some(Default::default()),
+                checked_then_ran: true,
+                ran_after_move: true,
+                expected: history_counts(),
+                quarantine: Some(serde_json::from_str("\"nothing\"").unwrap()),
+                ..openbot_desktop_lib::move_waiting::Waiting::default()
+            },
+        );
+        let failure = look("failure", &mut steps);
+        let due_at_launch = launch(&folder, &source, &native);
+        let launched = look("launch", &mut steps);
+        let retried = retry(&folder, &source, true);
+        let kept = look("Retry", &mut steps);
+        let removed = shell
+            .ask(RELAY, "plugin:openbot-desktop|remove_earlier")
+            .map(|value| value.to_string())
+            .map_err(|said| said.as_str().unwrap_or_default().to_owned());
+        let after_remove = look("Remove", &mut steps);
+        let due_after_remove = put_back_due_now(&folder, &source);
+        let there = source.exists();
+        let _ = std::fs::remove_dir_all(&base);
+        let _ = std::fs::remove_dir_all(&source);
+        println!(
+            "launch put-back due {due_at_launch}; Retry {:?}; Remove {removed:?}, earlier there \
+             {there}; put-back due after Remove {due_after_remove}",
+            retried.as_ref().map_err(|problem| &problem.said)
+        );
+        let all: Vec<String> = CARRIED.iter().map(|name| (*name).to_owned()).collect();
+        for (stored, started) in [&failure, &launched, &kept, &after_remove] {
+            assert_eq!(stored, &CARRIED.to_vec(), "{steps:?}");
+            assert_eq!(started, &all, "{steps:?}");
+        }
+        assert!(!due_at_launch);
+        assert!(removed.is_ok() && !there, "{removed:?}");
+        assert!(!due_after_remove, "a Quit would put the removed OpenBot back");
+    }
+
+    /**
+    Kept because the person went on without what couldn't be read, the earlier OpenBot goes only by
+    Remove in Settings, whose one question names that again: Keep removes nothing, and Remove anyway
+    removes it and its record, though no move may (`move_waiting::removal_allowed`).
+    */
+    #[test]
+    fn remove_in_settings_names_what_couldnt_be_read_and_still_removes() {
+        let anyway = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let answer = anyway.clone();
+        let (shell, source, asked) = kept_for_settings(move |_| {
+            let removes = answer.load(std::sync::atomic::Ordering::SeqCst);
+            tauri_plugin_dialog::MessageDialogResult::Custom(
+                if removes { "Remove anyway" } else { "Keep" }.into(),
+            )
+        });
+        let mut kept = openbot_desktop_lib::move_waiting::read(&shell.config)
+            .unwrap()
+            .unwrap();
+        openbot_desktop_lib::move_waiting::clear(&shell.config).unwrap();
+        kept.into = openbot_desktop_lib::move_waiting::MovedInto::Native;
+        kept.couldnt_read = vec!["files that didn't come over (/workspace/plan.md)".to_owned()];
+        let folder = temp_root("openbot-native-went-on");
+        std::fs::create_dir_all(&folder).unwrap();
+        openbot_desktop_lib::move_waiting::keep_settled(&folder, &mut kept).unwrap();
+        *shell.app.state::<Shell>().root.lock().unwrap() = Some(temp_root("openbot-went-on-here"));
+        desktop_move::native_folder_for_test(shell.handle(), folder.clone());
+
+        let shown = serde_json::to_value(desktop_move::earlier_shown(shell.handle())).unwrap();
+        let at_keep = shell.ask(RELAY, "plugin:openbot-desktop|remove_earlier");
+        let after_keep = source.exists();
+        anyway.store(true, std::sync::atomic::Ordering::SeqCst);
+        let removed = shell.ask(RELAY, "plugin:openbot-desktop|remove_earlier");
+        let there = source.exists();
+        let record = openbot_desktop_lib::move_waiting::read(&folder);
+        let asked = asked.lock().unwrap().clone();
+        let _ = std::fs::remove_dir_all(&folder);
+        let _ = std::fs::remove_dir_all(&source);
+        println!(
+            "asked {asked:?}; Keep {at_keep:?}, there {after_keep}; Remove anyway {removed:?}, \
+             there {there}, record {record:?}"
+        );
+        assert_eq!(shown["openable"], false, "{shown}");
+        assert_eq!(asked.len(), 2, "{asked:?}");
+        assert!(
+            asked.iter().all(|said| said.contains("/workspace/plan.md")),
+            "{asked:?}"
+        );
+        assert!(after_keep, "Keep removed it");
+        assert!(removed.is_ok() && !there, "{removed:?}");
+        assert!(matches!(record, Ok(None)), "{record:?}");
+    }
+
+    /**
+    An earlier OpenBot kept after its move into OpenBot on this computer (native) is always
+    removable: Settings shows it, never naming OpenBot Cloud, and Remove asks once and removes it,
+    then its record. Nothing of it opens here. While its record doesn't say the check was complete,
+    Remove asks about the conversations instead, and that Remove alone removes nothing.
+    */
+    #[test]
+    fn an_earlier_openbot_kept_after_its_move_into_native_is_removed_from_settings() {
+        let (shell, source, asked) =
+            kept_for_settings(|_| tauri_plugin_dialog::MessageDialogResult::Custom("Remove".into()));
+        // The same clean record, the move into native's, in its own folder; this app runs
+        // elsewhere.
+        let mut kept = openbot_desktop_lib::move_waiting::read(&shell.config)
+            .unwrap()
+            .unwrap();
+        openbot_desktop_lib::move_waiting::clear(&shell.config).unwrap();
+        kept.into = openbot_desktop_lib::move_waiting::MovedInto::Native;
+        let folder = temp_root("openbot-native-move");
+        std::fs::create_dir_all(&folder).unwrap();
+        openbot_desktop_lib::move_waiting::keep_settled(&folder, &mut kept).unwrap();
+        let elsewhere = temp_root("openbot-native-here");
+        *shell.app.state::<Shell>().root.lock().unwrap() = Some(elsewhere.clone());
+        desktop_move::native_folder_for_test(shell.handle(), folder.clone());
+
+        // The record doesn't say the check was complete.
+        let not_complete = shell.ask(RELAY, "plugin:openbot-desktop|remove_earlier");
+        let asked_first = std::mem::take(&mut *asked.lock().unwrap());
+        let stayed = source.exists();
+        println!("not complete: asked {asked_first:?}; Remove {not_complete:?}; there {stayed}");
+        assert!(stayed, "removed without a complete check on record");
+        assert_eq!(asked_first.len(), 1, "{asked_first:?}");
+        assert!(
+            asked_first[0].starts_with(
+                "OpenBot couldn't check that all your conversations are in OpenBot on this computer."
+            ),
+            "{asked_first:?}"
+        );
+
+        // It does, as every clean move into native writes it.
+        change_record(&folder, |waiting| waiting.complete = true);
+        let shown = serde_json::to_value(desktop_move::earlier_shown(shell.handle())).unwrap();
+        let removed = shell
+            .ask(RELAY, "plugin:openbot-desktop|remove_earlier")
+            .map(|value| value.to_string())
+            .map_err(|said| said.as_str().unwrap_or_default().to_owned());
+        let record = openbot_desktop_lib::move_waiting::read(&folder);
+        let shown_after = desktop_move::earlier_shown(shell.handle()).is_some();
+        let there = source.exists();
+        let asked = asked.lock().unwrap().clone();
+        let _ = std::fs::remove_dir_all(&folder);
+        let _ = std::fs::remove_dir_all(&source);
+        println!(
+            "Settings {shown}; asked {asked:?}; Remove {removed:?}; record {record:?}; source \
+             there {there}; still shown {shown_after}"
+        );
+        assert_eq!(shown["question"], desktop_move::REMOVE_KEPT_HERE_QUESTION, "{shown}");
+        assert_eq!(shown["openable"], false, "{shown}");
+        assert!(!shown.to_string().contains("Cloud"), "{shown}");
+        assert_eq!(asked, vec![desktop_move::REMOVE_KEPT_HERE_QUESTION.to_owned()]);
+        assert!(removed.is_ok(), "{removed:?}");
+        assert!(!there, "the earlier OpenBot stayed");
+        assert!(matches!(record, Ok(None)), "{record:?}");
+        assert!(!shown_after);
+    }
+
+    /**
+    Kept because what made its export is below the minimum this version relies on, the earlier
+    OpenBot's files aren't known to be complete in OpenBot Cloud: Settings and the app's own dialog
+    before Remove never say they are, and say what Remove does. One whose export qualifies is asked
+    as before.
+    */
+    #[test]
+    fn the_question_before_remove_never_says_the_files_are_in_cloud_when_the_copy_isnt_relied_on() {
+        let (shell, source, asked) =
+            kept_for_settings(|_| tauri_plugin_dialog::MessageDialogResult::Cancel);
+        let unchecked = serde_json::to_value(desktop_move::earlier_shown(shell.handle())).unwrap();
+        let removed = shell.ask(RELAY, "plugin:openbot-desktop|remove_earlier");
+        let dialog = asked.lock().unwrap().clone();
+        let mut qualifies = openbot_desktop_lib::move_waiting::Waiting {
+            into: openbot_desktop_lib::move_waiting::MovedInto::Cloud,
+            source: source.clone(),
+            released: true,
+            export_runtime: Some(openbot_desktop_lib::native_parts::MAX_SEQUENCE),
+            expected: history_counts(),
+            ..openbot_desktop_lib::move_waiting::Waiting::default()
+        };
+        openbot_desktop_lib::move_waiting::keep_settled(&shell.config, &mut qualifies).unwrap();
+        let relied_on = serde_json::to_value(desktop_move::earlier_shown(shell.handle())).unwrap();
+        let _ = std::fs::remove_dir_all(&source);
+        println!(
+            "below the minimum: {}, dialog {dialog:?}, Remove {removed:?}; qualifies: {}",
+            unchecked["question"], relied_on["question"]
+        );
+        let question = unchecked["question"].as_str().unwrap_or_default();
+        assert!(!question.contains("Your files are in OpenBot Cloud"), "{question}");
+        assert!(question.contains("can't be undone"), "{question}");
+        assert_eq!(dialog.len(), 1, "{dialog:?}");
+        assert!(
+            !dialog[0].contains("Your files are in OpenBot Cloud"),
+            "{dialog:?}"
+        );
+        assert_eq!(relied_on["question"], desktop_move::REMOVE_KEPT_QUESTION);
+    }
+
+    /// What Remove asks before anything goes when the history wasn't compared.
+    const UNCHECKED_SAID: &str =
+        "OpenBot couldn't check that all your conversations are in OpenBot Cloud.";
+    /// What Remove asks before anything goes when the earlier OpenBot may have run since.
+    const RAN_SAID: &str = "Conversations since your move may not be in OpenBot Cloud.";
+    /// What follows either.
+    const DELETES_SAID: &str = "Remove deletes them with the earlier OpenBot. When OpenBot's own \
+         machine goes, any software with no name in it goes too. This can't be undone.";
+
+    /// A person who answers Remove's question about the history `history`, and every other
+    /// question of Remove or Open with yes.
+    fn answering(
+        history: &'static str,
+    ) -> impl Fn(&str) -> tauri_plugin_dialog::MessageDialogResult + Send + Sync + 'static {
+        move |text| {
+            tauri_plugin_dialog::MessageDialogResult::Custom(if text.contains(DELETES_SAID) {
+                history.into()
+            } else if text.contains("Open it only to look at") {
+                "Open".into()
+            } else {
+                "Remove".into()
+            })
+        }
+    }
+
+    /**
+    Remove after a move whose history wasn't compared asks first, before anything stops or goes,
+    and Keep (its default) keeps all of it: the back end's delete, which takes the local Platform
+    cluster's storage with it as k3d does, never runs.
+    */
+    #[test]
+    fn remove_without_the_history_compared_keeps_the_cluster_storage_at_keep() {
+        let (shell, source, asked) = kept_for_settings(answering("Keep"));
+        at_the_minimum(&shell.config, false);
+        let engine = engine_for_remove(&shell, Vec::new());
+        let removed = shell.ask(RELAY, "plugin:openbot-desktop|remove_earlier");
+        let dialog = asked.lock().unwrap().clone();
+        let cluster = engine.lock().unwrap().cluster.clone();
+        let kept = still_kept(&shell, &source);
+        let _ = std::fs::remove_dir_all(&source);
+        println!("Remove {removed:?}; asked {dialog:?}; cluster {cluster:?}; kept {kept:?}");
+        assert_eq!(cluster, vec!["k3s-storage".to_owned()]);
+        assert_eq!(dialog, vec![format!("{UNCHECKED_SAID} {DELETES_SAID}")]);
+        assert_eq!(kept, (true, true, false, false));
+    }
+
+    /**
+    A clean move, then Open earlier OpenBot (where a new conversation can start): its history is
+    no longer known to be complete in OpenBot Cloud, so Remove asks first, and Keep keeps it all.
+    */
+    #[test]
+    fn remove_after_an_open_asks_about_conversations_since_the_move() {
+        let (shell, source, asked) = kept_for_settings(answering("Keep"));
+        at_the_minimum(&shell.config, true);
+        let engine = engine_for_remove(&shell, Vec::new());
+        let opened = shell.ask(RELAY, "plugin:openbot-desktop|open_earlier");
+        let _ = desktop_move::end_kept_session(shell.handle());
+        let removed = shell.ask(RELAY, "plugin:openbot-desktop|remove_earlier");
+        let dialog = asked.lock().unwrap().clone();
+        let cluster = engine.lock().unwrap().cluster.clone();
+        let kept = still_kept(&shell, &source);
+        let _ = std::fs::remove_dir_all(&source);
+        println!(
+            "Open {opened:?}; Remove {removed:?}; asked {dialog:?}; cluster {cluster:?}; kept {kept:?}"
+        );
+        assert_eq!(opened, Ok(serde_json::Value::Null));
+        assert_eq!(
+            dialog.last(),
+            Some(&format!("{RAN_SAID} {DELETES_SAID}")),
+            "{dialog:?}"
+        );
+        assert_eq!(cluster, vec!["k3s-storage".to_owned()]);
+        assert!(kept.0 && kept.1, "{kept:?}");
+    }
+
+    /**
+    A clean move whose earlier OpenBot was started by hand since it was kept (Compose, or Podman),
+    which writes nothing the record knows of: Remove looks at it first, and asks about the
+    conversations since; Keep keeps it all. A look that can't be read asks the same. A look that
+    finds nothing asks only Remove's own question.
+    */
+    #[test]
+    fn remove_looks_whether_the_earlier_openbot_ran_since_it_was_kept() {
+        let remove = |look: Result<bool, String>| {
+            let (shell, source, asked) = kept_for_settings(answering("Keep"));
+            at_the_minimum(&shell.config, true);
+            let engine = engine_for_remove(&shell, Vec::new());
+            desktop_move::ran_since_settled_for_test(shell.handle(), look);
+            let removed = shell.ask(RELAY, "plugin:openbot-desktop|remove_earlier");
+            let dialog = asked.lock().unwrap().clone();
+            let cluster = engine.lock().unwrap().cluster.clone();
+            let looked = desktop_move::ran_since_settled_asked(shell.handle());
+            let kept = still_kept(&shell, &source);
+            let _ = std::fs::remove_dir_all(&source);
+            println!("Remove {removed:?}; looked {looked}; asked {dialog:?}; cluster {cluster:?}");
+            (dialog, cluster, looked, kept.0)
+        };
+        let ran = remove(Ok(true));
+        let unread = remove(Err("Cannot connect to Podman".to_owned()));
+        let clean = remove(Ok(false));
+        for (dialog, cluster, looked, kept) in [ran, unread] {
+            assert_eq!(dialog, vec![format!("{RAN_SAID} {DELETES_SAID}")]);
+            assert_eq!(cluster, vec!["k3s-storage".to_owned()]);
+            assert_eq!(looked, 1);
+            assert!(kept);
+        }
+        assert_eq!(clean.0, vec![desktop_move::REMOVE_KEPT_QUESTION.to_owned()]);
+        assert_eq!((clean.1, clean.2), (Vec::<String>::new(), 1));
+    }
+
+    /**
+    Open earlier OpenBot while Remove is under way, after its question was answered, is refused,
+    and nothing opens. A record that changed between Remove's question and its first stop (it
+    was opened, say) stops and removes nothing.
+    */
+    #[test]
+    fn open_waits_for_remove_and_a_record_changed_after_the_question_removes_nothing() {
+        // Open asked while Remove runs its removal.
+        let (shell, source, _asked) = kept_for_settings(answering("Keep"));
+        at_the_minimum(&shell.config, true);
+        let handle = shell.handle().clone();
+        let opened = Arc::new(Mutex::new(None));
+        let opening = Arc::clone(&opened);
+        desktop_move::remove_kept_for_test(shell.handle(), move |_| {
+            *opening.lock().unwrap() =
+                Some(desktop_move::open_kept_from_settings(&handle).map_err(|problem| problem.said));
+            Vec::new()
+        });
+        let removed = shell.ask(RELAY, "plugin:openbot-desktop|remove_earlier");
+        let open_during_remove = opened.lock().unwrap().take();
+        let session_opened = desktop_move::kept_session_open(shell.handle());
+        let _ = std::fs::remove_dir_all(&source);
+        // One kept session's app at a time.
+        drop(shell);
+
+        // The record changed while Remove's question showed.
+        let config = Arc::new(Mutex::new(None::<PathBuf>));
+        let changing = Arc::clone(&config);
+        let (shell, source, _asked) = kept_for_settings(move |text| {
+            if text == desktop_move::REMOVE_KEPT_QUESTION {
+                if let Some(config) = changing.lock().unwrap().as_ref() {
+                    change_record(config, |waiting| waiting.ran_after_move = true);
+                }
+            }
+            answering("Keep")(text)
+        });
+        at_the_minimum(&shell.config, true);
+        *config.lock().unwrap() = Some(shell.config.clone());
+        let stopped = Arc::new(Mutex::new(false));
+        let stopping = Arc::clone(&stopped);
+        desktop_move::remove_kept_for_test(shell.handle(), move |_| {
+            *stopping.lock().unwrap() = true;
+            Vec::new()
+        });
+        let changed = shell.ask(RELAY, "plugin:openbot-desktop|remove_earlier");
+        let stopped = *stopped.lock().unwrap();
+        let kept = still_kept(&shell, &source);
+        let _ = std::fs::remove_dir_all(&source);
+        println!(
+            "Remove {removed:?}, Open meanwhile {open_during_remove:?}, opened {session_opened}; \
+             changed record: Remove {changed:?}, stopped {stopped}, kept {kept:?}"
+        );
+        assert_eq!(
+            open_during_remove,
+            Some(Err(desktop_move::KEPT_BUSY.to_owned()))
+        );
+        assert!(!session_opened);
+        assert!(!stopped, "it stopped after its record changed");
+        assert!(kept.0);
+        assert!(
+            changed
+                .as_ref()
+                .is_err_and(|error| error.to_string().contains(desktop_move::KEPT_CHANGED)),
+            "{changed:?}"
+        );
+    }
+
+    /**
+    Remove's look started OpenBot's own machine, stopped since the move, to read the earlier
+    OpenBot: a Remove that then ends in an error (its record changed while the question showed)
+    turns that machine off again, as Keep and Cancel do.
+    */
+    #[test]
+    fn a_remove_that_ends_in_an_error_turns_off_the_machine_its_look_started() {
+        let config = Arc::new(Mutex::new(None::<PathBuf>));
+        let changing = Arc::clone(&config);
+        let (shell, source, _asked) = kept_for_settings(move |text| {
+            if text == desktop_move::REMOVE_KEPT_QUESTION {
+                if let Some(config) = changing.lock().unwrap().as_ref() {
+                    change_record(config, |waiting| waiting.ran_after_move = true);
+                }
+            }
+            answering("Remove")(text)
+        });
+        at_the_minimum(&shell.config, true);
+        *config.lock().unwrap() = Some(shell.config.clone());
+        let machine = Arc::new(Mutex::new(desktop_move::MachineDouble {
+            listed: Some(false),
+            made_by_openbot: true,
+            ..desktop_move::MachineDouble::default()
+        }));
+        desktop_move::own_machine_for_test(shell.handle(), Arc::clone(&machine));
+        desktop_move::ran_since_settled_for_test(shell.handle(), Ok(false));
+        desktop_move::remove_kept_for_test(shell.handle(), |_| Vec::new());
+        let removed = shell.ask(RELAY, "plugin:openbot-desktop|remove_earlier");
+        let machine = machine.lock().unwrap();
+        let _ = std::fs::remove_dir_all(&source);
+        println!(
+            "Remove {removed:?}; machine {:?}, asked {:?}",
+            machine.listed, machine.asked
+        );
+        assert!(
+            removed
+                .as_ref()
+                .is_err_and(|error| error.to_string().contains(desktop_move::KEPT_CHANGED)),
+            "{removed:?}"
+        );
+        assert_eq!(machine.asked, vec!["start", "stop"]);
+        assert_eq!(machine.listed, Some(false));
+    }
+
+    /**
+    A clean move: its history compared and complete, and it hasn't run since. Remove asks only its
+    own question, and everything goes, the local Platform cluster's storage with it.
+    */
+    #[test]
+    fn remove_after_a_clean_move_removes_everything_with_no_extra_question() {
+        let (shell, source, asked) = kept_for_settings(answering("Keep"));
+        at_the_minimum(&shell.config, true);
+        let engine = engine_for_remove(&shell, Vec::new());
+        let removed = shell.ask(RELAY, "plugin:openbot-desktop|remove_earlier");
+        let dialog = asked.lock().unwrap().clone();
+        let cluster = engine.lock().unwrap().cluster.clone();
+        let kept = still_kept(&shell, &source);
+        let _ = std::fs::remove_dir_all(&source);
+        println!("Remove {removed:?}; asked {dialog:?}; cluster {cluster:?}; kept {kept:?}");
+        assert_eq!(dialog, vec![desktop_move::REMOVE_KEPT_QUESTION.to_owned()]);
+        assert_eq!(cluster, Vec::<String>::new());
+        assert_eq!(kept, (false, false, false, false));
+    }
+
+    /**
+    Remove's question about the history: Keep keeps all of it and names what stays; the next Remove
+    asks again (the answer counts for one Remove only); Remove anyway removes it, the cluster's
+    storage too, but a person's container in OpenBot's own machine still keeps that machine. It
+    says only what is known: the comparison missing, the run since, or both.
+    */
+    #[test]
+    fn remove_anyway_lifts_only_the_history_question_and_keep_keeps_it_all_named() {
+        let answer = Arc::new(Mutex::new("Keep"));
+        let answering_now = Arc::clone(&answer);
+        let (shell, source, asked) = kept_for_settings(move |text| {
+            answering(*answering_now.lock().unwrap())(text)
+        });
+        at_the_minimum(&shell.config, false);
+        let engine = engine_for_remove(&shell, vec!["their-db".to_owned()]);
+        let kept_at_keep = shell.ask(RELAY, "plugin:openbot-desktop|remove_earlier");
+        let after_keep = {
+            let engine = engine.lock().unwrap();
+            (
+                engine.cluster.clone(),
+                engine.machine,
+                still_kept(&shell, &source),
+            )
+        };
+        *answer.lock().unwrap() = "Remove anyway";
+        let removed = shell.ask(RELAY, "plugin:openbot-desktop|remove_earlier");
+        let dialog = asked.lock().unwrap().clone();
+        let after_remove = {
+            let engine = engine.lock().unwrap();
+            (
+                engine.cluster.clone(),
+                engine.machine,
+                engine.containers.clone(),
+                still_kept(&shell, &source),
+            )
+        };
+        let _ = std::fs::remove_dir_all(&source);
+        println!(
+            "Keep {kept_at_keep:?} -> {after_keep:?}; Remove anyway {removed:?} -> \
+             {after_remove:?}; asked {dialog:?}"
+        );
+        // Keep: nothing stopped or removed, and what stays is named.
+        let said = kept_at_keep.unwrap().to_string();
+        for named in ["cluster", "storage", "software it runs on"] {
+            assert!(said.contains(named), "{named} isn't named: {said}");
+        }
+        assert_eq!(after_keep.0, vec!["k3s-storage".to_owned()]);
+        assert_eq!(after_keep.1, Some(false));
+        assert_eq!(after_keep.2, (true, true, false, false));
+        // Asked again, the same, at the next Remove.
+        let unchecked = format!("{UNCHECKED_SAID} {DELETES_SAID}");
+        assert_eq!(dialog, vec![unchecked.clone(), unchecked]);
+        // Remove anyway: everything of it goes, but the person's container keeps the machine.
+        assert_eq!(after_remove.0, Vec::<String>::new());
+        assert!(after_remove.1.is_some(), "the machine went with a person's container");
+        assert_eq!(after_remove.2, vec!["their-db".to_owned()]);
+        // Its files went; Settings still shows the machine that stays, for Remove again.
+        assert_eq!(after_remove.3, (false, true, false, false));
+        assert!(
+            removed.unwrap().to_string().contains("their-db"),
+            "the machine's stay isn't said"
+        );
+        // Both, when both apply: no record of the move to read counts as both.
+        assert_eq!(
+            desktop_move::history_said(None),
+            Some(format!("{RAN_SAID} {UNCHECKED_SAID} {DELETES_SAID}"))
+        );
+    }
+
+    /**
+    Remove after a move from a released Regular, whose export is below the minimum Remove relies
+    on, opened since: ONE question, never two in a row. The most serious first, then what is below
+    the minimum, then once that Remove deletes them, with Keep (the default) and Remove anyway.
+    */
+    #[test]
+    fn below_the_minimum_and_opened_since_asks_one_question() {
+        let (shell, source, asked) = kept_for_settings(answering("Keep"));
+        let engine = engine_for_remove(&shell, Vec::new());
+        let opened = shell.ask(RELAY, "plugin:openbot-desktop|open_earlier");
+        let _ = desktop_move::end_kept_session(shell.handle());
+        let before = asked.lock().unwrap().len();
+        let removed = shell.ask(RELAY, "plugin:openbot-desktop|remove_earlier");
+        let dialog = asked.lock().unwrap()[before..].to_vec();
+        let cluster = engine.lock().unwrap().cluster.clone();
+        let kept = still_kept(&shell, &source);
+        let _ = std::fs::remove_dir_all(&source);
+        println!(
+            "Open {opened:?}; Remove {removed:?}; asked {dialog:?}; cluster {cluster:?}; kept {kept:?}"
+        );
+        assert_eq!(opened, Ok(serde_json::Value::Null));
+        assert_eq!(
+            dialog,
+            vec![format!(
+                "{RAN_SAID} OpenBot can't tell that all your files are in OpenBot Cloud: the \
+                 OpenBot that copied them is older than this version can check. {DELETES_SAID}"
+            )]
+        );
+        assert_eq!(cluster, vec!["k3s-storage".to_owned()]);
+        assert!(kept.0 && kept.1, "{kept:?}");
+    }
+
+    /// With no record of an earlier OpenBot, nothing kept by a Remove and no machine named openbot,
+    /// Settings shows no section, and Remove removes nothing.
+    #[test]
+    fn with_nothing_here_settings_shows_no_earlier_openbot() {
+        let (shell, source, _) =
+            kept_for_settings(|_| tauri_plugin_dialog::MessageDialogResult::Custom("Remove".into()));
+        openbot_desktop_lib::move_waiting::clear(&shell.config).unwrap();
+        let _ = std::fs::remove_dir_all(&source);
+        let shown = desktop_move::earlier_shown(shell.handle()).is_some();
+        let removed = shell
+            .ask(RELAY, "plugin:openbot-desktop|remove_earlier")
+            .map_err(|said| said.as_str().unwrap_or_default().to_owned());
+        println!("shown {shown}; Remove {removed:?}");
+        assert!(!shown);
+        assert!(removed.is_err(), "{removed:?}");
+    }
+
+    /**
+    Open earlier OpenBot starts only the OpenBot the move's record names, told as Remove tells it
+    (`kept_by_id`, at the folder OpenBot here is in): another one in its place, or one whose id
+    can't be told, opens nothing, and this computer's commands stay refused.
+    */
+    #[test]
+    fn open_earlier_opens_nothing_but_the_openbot_on_the_moves_record() {
+        let (shell, source, _) =
+            kept_for_settings(|_| tauri_plugin_dialog::MessageDialogResult::Custom("Open".into()));
+        let elsewhere = temp_root("openbot-another");
+        *shell.app.state::<Shell>().root.lock().unwrap() = Some(elsewhere.clone());
+        let other_folder = shell.ask(RELAY, "plugin:openbot-desktop|open_earlier");
+        let after_other = still_kept(&shell, &source);
+        // The setup window's way in tells it the same way.
+        let setup_other =
+            tauri::async_runtime::block_on(desktop_move::move_kept_open(shell.handle().clone()))
+                .map_err(|problem| problem.said);
+        let after_setup_other = still_kept(&shell, &source);
+        let _ = desktop_move::end_kept_session(shell.handle());
+        *shell.app.state::<Shell>().root.lock().unwrap() = Some(source.clone());
+        // A record kept without the earlier OpenBot's id: held by its folder only.
+        openbot_desktop_lib::move_waiting::keep(
+            &shell.config,
+            &openbot_desktop_lib::move_waiting::Waiting {
+                into: openbot_desktop_lib::move_waiting::MovedInto::Cloud,
+                source: source.clone(),
+                released: true,
+                kept: true,
+                ..openbot_desktop_lib::move_waiting::Waiting::default()
+            },
+        )
+        .unwrap();
+        let no_id = shell.ask(RELAY, "plugin:openbot-desktop|open_earlier");
+        let after_no_id = (
+            still_kept(&shell, &source),
+            desktop_connected::local_only(shell.handle()).is_ok(),
+        );
+        let _ = std::fs::remove_dir_all(&source);
+        println!("another folder {other_folder:?}: {after_other:?}; no id {no_id:?}: {after_no_id:?}");
+        assert!(other_folder.is_err(), "{other_folder:?}");
+        assert_eq!(after_other, (true, true, false, false));
+        assert_eq!(
+            setup_other,
+            Err(desktop_move::OPEN_UNCONFIRMED.to_owned()),
+            "the setup window opened another OpenBot"
+        );
+        assert_eq!(after_setup_other, (true, true, false, false));
+        assert!(no_id.is_err(), "{no_id:?}");
+        assert_eq!(after_no_id, ((true, true, false, false), false));
+    }
+
+
+    /// Settings' page asking `cmd` with `args` of the app, from another thread than the test's.
+    fn page_asks(
+        window: &tauri::WebviewWindow<tauri::test::MockRuntime>,
+        cmd: &str,
+        args: serde_json::Value,
+    ) -> Result<serde_json::Value, serde_json::Value> {
+        tauri::test::get_ipc_response(
+            window,
+            tauri::webview::InvokeRequest {
+                cmd: cmd.into(),
+                callback: tauri::ipc::CallbackFn(0),
+                error: tauri::ipc::CallbackFn(1),
+                url: RELAY.parse().unwrap(),
+                body: tauri::ipc::InvokeBody::Json(args),
+                headers: Default::default(),
+                invoke_key: tauri::test::INVOKE_KEY.into(),
+            },
+        )
+        .map(|body| body.deserialize().unwrap())
+    }
+
+    /// One dialog about the earlier OpenBot at a time: Open or Remove asked while it is open is
+    /// refused, and once it is answered the next ask goes on as before.
+    #[test]
+    fn a_second_ask_while_the_dialog_about_the_earlier_openbot_is_open_is_refused() {
+        use tauri_plugin_dialog::MessageDialogResult;
+        let (shown_tx, shown_rx) = std::sync::mpsc::channel::<()>();
+        let (answer_tx, answer_rx) = std::sync::mpsc::channel::<()>();
+        let first_dialog = Mutex::new(Some((shown_tx, answer_rx)));
+        let (shell, source, _) = kept_for_settings(move |_| {
+            if let Some((shown, answered)) = first_dialog.lock().unwrap().take() {
+                let _ = shown.send(());
+                let _ = answered.recv_timeout(std::time::Duration::from_secs(20));
+            }
+            MessageDialogResult::Custom("Cancel".into())
+        });
+        let window = shell.window.clone();
+        let first = std::thread::spawn(move || {
+            page_asks(
+                &window,
+                "plugin:openbot-desktop|remove_earlier",
+                serde_json::json!({}),
+            )
+        });
+        let showed = shown_rx
+            .recv_timeout(std::time::Duration::from_secs(10))
+            .is_ok();
+        let while_open = (
+            shell.ask(RELAY, "plugin:openbot-desktop|open_earlier"),
+            shell.ask_with(
+                RELAY,
+                "plugin:openbot-desktop|remove_earlier",
+                serde_json::json!({ "yes": true }),
+            ),
+        );
+        let _ = answer_tx.send(());
+        let first = first.join().unwrap();
+        let after = shell.ask(RELAY, "plugin:openbot-desktop|open_earlier");
+        let kept = still_kept(&shell, &source);
+        let _ = std::fs::remove_dir_all(&source);
+        println!(
+            "showed {showed}; first {first:?}; while open {while_open:?}; after {after:?}; \
+             kept {kept:?}"
+        );
+        // Refused by the open dialog, or by the Open or Remove under way that shows it.
+        let refused = |said: &Result<serde_json::Value, serde_json::Value>| {
+            said.as_ref().err().is_some_and(|said| {
+                let said = said.to_string();
+                said.contains(desktop_move::ALREADY_ASKING) || said.contains(desktop_move::KEPT_BUSY)
+            })
+        };
+        assert!(showed, "the first dialog never showed");
+        assert!(refused(&while_open.0), "Open while the dialog was open: {:?}", while_open.0);
+        assert!(refused(&while_open.1), "Remove while the dialog was open: {:?}", while_open.1);
+        assert!(!refused(&after), "the dialog's end didn't free the next ask: {after:?}");
+        assert_eq!(kept, (true, true, false, false));
+    }
+
+    /// On OpenBot Cloud, with the earlier OpenBot kept here, its record settled as the move
+    /// settles it, and stood in for by `running`: stopping it kills the stand-in unless `fails`.
+    fn kept_here(
+        running: &Arc<Mutex<Option<std::process::Child>>>,
+        fails: &Arc<std::sync::atomic::AtomicBool>,
+    ) -> (Connected, PathBuf) {
+        let shell = Connected::new().kept_session();
+        shell.choose(choice::Mode::Connected, ADDRESS, Some("org_1"));
+        let source = temp_root("openbot-kept-source");
+        std::fs::create_dir_all(&source).unwrap();
+        std::fs::write(source.join(openbot_desktop_lib::preparation::FILE), "{}").unwrap();
+        // A clean move: its history compared and complete (`move_waiting::history_compared`).
+        let mut kept = openbot_desktop_lib::move_waiting::Waiting {
+            into: openbot_desktop_lib::move_waiting::MovedInto::Cloud,
+            source: source.clone(),
+            released: true,
+            expected: history_counts(),
+            quarantine: Some(openbot_desktop_lib::platform_writers::QuarantineShown::Nothing),
+            ..openbot_desktop_lib::move_waiting::Waiting::default()
+        };
+        openbot_desktop_lib::move_waiting::keep_settled(&shell.config, &mut kept).unwrap();
+        *shell.app.state::<Shell>().root.lock().unwrap() = Some(source.clone());
+        let (stand_in, fails) = (Arc::clone(running), Arc::clone(fails));
+        desktop_move::stop_kept_for_test(shell.handle(), move |_| {
+            if fails.load(std::sync::atomic::Ordering::SeqCst) {
+                return Err("it is still running".to_owned());
+            }
+            if let Some(mut child) = stand_in.lock().unwrap().take() {
+                let _ = child.kill();
+                let _ = child.wait();
+            }
+            Ok(())
+        });
+        (shell, source)
+    }
+
+    /// A process of the test's own that runs until it is ended, or for ten minutes. Windows has no
+    /// `sleep` program: there, one `ping` of this computer a second.
+    fn long_running() -> std::process::Child {
+        let mut command = if cfg!(windows) {
+            let mut ping = std::process::Command::new("ping");
+            ping.args(["-n", "600", "127.0.0.1"]);
+            ping
+        } else {
+            let mut sleep = std::process::Command::new("/bin/sleep");
+            sleep.arg("600");
+            sleep
+        };
+        command.stdout(std::process::Stdio::null()).spawn().unwrap()
+    }
+
+    /// The earlier OpenBot's stand-in, started as Start starts it.
+    fn start_kept(running: &Arc<Mutex<Option<std::process::Child>>>) {
+        *running.lock().unwrap() = Some(long_running());
+    }
+
+    fn kept_runs(running: &Arc<Mutex<Option<std::process::Child>>>) -> bool {
+        running
+            .lock()
+            .unwrap()
+            .as_mut()
+            .is_some_and(|child| child.try_wait().unwrap().is_none())
+    }
+
+    fn end_kept_stand_in(running: &Arc<Mutex<Option<std::process::Child>>>, source: &Path) {
+        if let Some(mut child) = running.lock().unwrap().take() {
+            let _ = child.kill();
+            let _ = child.wait();
+        }
+        let _ = std::fs::remove_dir_all(source);
+    }
+
+    /**
+    Start, with the earlier OpenBot opened after its move to OpenBot Cloud, writes its settings with
+    the routines off first, before it asks anything of the installation or wakes its engine: here
+    the installation is too old to start, and the settings are written all the same. When they
+    can't be written, Start is refused for that, before anything else.
+    */
+    #[test]
+    fn start_writes_the_routines_off_settings_before_anything_else() {
+        let start = |shell: &Connected, source: &Path| {
+            tauri::async_runtime::block_on(crate::start_stack_inner(
+                shell.handle().clone(),
+                source.to_path_buf(),
+                "https://backend.example.test".into(),
+                "wss://gateway.example.test".into(),
+                ChosenModel {
+                    provider: "openai".into(),
+                    login: "api-key".into(),
+                    api_key: Some("synthetic-openai-key".into()),
+                    base_url: None,
+                    container_base_url: None,
+                    model: None,
+                    token: None,
+                    saved: Some(false),
+                },
+                None,
+            ))
+            .map_err(|problem| problem.said)
+        };
+        let settings = openbot_desktop_lib::uninstall::ROUTINES_OFF_SETTINGS;
+        let running = Arc::new(Mutex::new(None));
+        let fails = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let (shell, source) = kept_here(&running, &fails);
+        tauri::async_runtime::block_on(desktop_move::move_kept_open(shell.handle().clone()))
+            .unwrap();
+        let started = start(&shell, &source);
+        let written = std::fs::read_to_string(source.join(settings)).unwrap_or_default();
+
+        let _ = std::fs::remove_file(source.join(settings));
+        std::fs::create_dir_all(source.join(settings).join("in-the-way")).unwrap();
+        let refused = start(&shell, &source);
+        tauri::async_runtime::block_on(desktop_move::move_kept_back(shell.handle().clone()))
+            .unwrap();
+        end_kept_stand_in(&running, &source);
+        println!("start {started:?}, settings {written:?}; unwritable: {refused:?}");
+        assert!(
+            written.contains("OPENBOT_SCHEDULED_RUNS=off"),
+            "Start asked the installation before its routines were off: {written:?}"
+        );
+        assert!(
+            refused
+                .as_ref()
+                .is_err_and(|said| said.contains("couldn't save the settings")),
+            "{refused:?}"
+        );
+    }
+
+    /**
+    A move to OpenBot Cloud that kept the earlier OpenBot here left its back end's writers stopped
+    (`platform_writers::RECORD`). The window's `local start` puts them back only once the person
+    opened it, and before the window waits for the back end to be ready: a start without Open, as at
+    a launch, leaves them stopped. Back to OpenBot Cloud stops it as Stop does, and the next Open and
+    Start put them back again. A cluster that refuses ends Start at once, with the record kept. Only
+    stand-ins answer: the back end's CLI, and the engine, the one program on PATH.
+    */
+    #[cfg(unix)]
+    #[test]
+    fn start_after_open_puts_back_what_the_move_stopped_of_its_back_end() {
+        if crate::test_support::isolated_process(
+            "tests::connected_ipc::start_after_open_puts_back_what_the_move_stopped_of_its_back_end",
+        ) {
+            return;
+        }
+        let path = SerializedPath::set_only_with("docker", "platform");
+        // Nothing but the stand-ins can be reached: no other engine is on PATH, and Docker is the
+        // stand-in.
+        let on_path: Vec<PathBuf> =
+            std::env::split_paths(&std::env::var_os("PATH").unwrap()).collect();
+        assert_eq!(on_path, vec![path.bin().to_path_buf()]);
+        for other in ["podman", "colima"] {
+            assert!(!path.bin().join(other).exists());
+        }
+        assert_eq!(
+            engine::program(engine::Engine::Docker),
+            Some(path.bin().join("docker"))
+        );
+        let home = temp_root("openbot-put-back-home");
+        std::fs::create_dir_all(&home).unwrap();
+        std::env::set_var("HOME", &home);
+        std::env::set_var("XDG_DATA_HOME", home.join(".local/share"));
+        std::env::set_var("COPILOTKIT_TELEMETRY_DISABLED", "1");
+        std::env::set_var(
+            "DOCKER_HOST",
+            format!("unix://{}", home.join("no-engine.sock").display()),
+        );
+        // The engine stand-in writes each command it is asked to this file.
+        let calls = temp_root("openbot-put-back-engine").join("calls");
+        std::fs::create_dir_all(calls.parent().unwrap()).unwrap();
+        std::env::set_var("OPENBOT_TEST_ENGINE_RECORD", &calls);
+        local_eval::use_engine(&engine::Address::new(engine::Engine::Docker, None));
+        // The back end's CLI stand-in, pinned as the app pins its CLI: `local start` answers that
+        // the stack started, and any other command that it skipped. Shell built-ins only, with
+        // nothing else on PATH.
+        let cli = temp_root("openbot-put-back-cli");
+        std::fs::create_dir_all(&cli).unwrap();
+        let started = status_on(BUNDLED_RELEASE, serde_json::Value::Null)
+            .replace("\"local status\"", "\"local start\"")
+            .replace('\'', "'\\''");
+        let program = cli.join("cli");
+        std::fs::write(
+            &program,
+            format!(
+                "#!/bin/sh\necho \"$*\" >> \"${{0%/*}}/calls\"\nif [ \"$2\" = start ]; then printf '%s' '{started}'; exit 0; fi\nprintf '%s\\n' '{{\"type\":\"skipped\"}}'\n"
+            ),
+        )
+        .unwrap();
+        std::fs::set_permissions(
+            &program,
+            std::os::unix::fs::PermissionsExt::from_mode(0o755),
+        )
+        .unwrap();
+        use sha2::Digest;
+        let digest: String = sha2::Sha256::digest(std::fs::read(&program).unwrap())
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect();
+        std::env::set_var("OPENBOT_DEV_LOCAL_EVAL_PROGRAM", &program);
+        std::env::set_var("OPENBOT_DEV_LOCAL_EVAL_PROGRAM_SHA256", digest);
+
+        let running = Arc::new(Mutex::new(None));
+        let fails = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let (shell, source) = kept_here(&running, &fails);
+        shell.app.manage(desktop_telemetry::DesktopTelemetry::for_tests(
+            temp_root("openbot-put-back-telemetry"),
+            true,
+        ));
+        *shell.app.state::<Shell>().selected_root.lock().unwrap() = Some(source.clone());
+        preparation::save_engine(&source, engine::Engine::Docker).unwrap();
+        local_eval_state::begin(
+            &source,
+            &local_eval::StackId::parse("local-abc123").unwrap(),
+            local_eval_state::Ownership::Created,
+            &"a".repeat(64),
+        )
+        .unwrap();
+        let stopped_record = source.join(openbot_desktop_lib::platform_writers::RECORD);
+        let held_still = || {
+            std::fs::write(
+                &stopped_record,
+                r#"{"stopped":{"deployment/cpki-realtime-gateway":1},"restarted":{"deployment/cpki-app-api":{"settings":{"APP_V2_MAINTENANCE_ENABLED":"true","LEARNING_SNAPSHOT_HARVEST_ENABLED":"true"},"replicas":1}},"suspended":{"cronjob/cpki-v2-write-receipt-cleanup":"false"}}"#,
+            )
+            .unwrap();
+            let _ = std::fs::remove_file(&calls);
+        };
+        let start = || {
+            let began = Instant::now();
+            let started = tauri::async_runtime::block_on(run_local_eval(
+                shell.handle().clone(),
+                "put-back-attempt".into(),
+                local_eval::Action::Start,
+                "local-abc123".into(),
+            ))
+            .map(|report| report.outcome);
+            (started, began.elapsed())
+        };
+        // What the cluster was asked to change, and whether the record of what was stopped stays.
+        let after = || {
+            let changed: Vec<String> = std::fs::read_to_string(&calls)
+                .unwrap_or_default()
+                .lines()
+                .filter_map(|line| line.split_once("kubectl -n default ").map(|(_, asked)| asked))
+                .filter(|asked| {
+                    ["set env ", "scale ", "patch "]
+                        .iter()
+                        .any(|verb| asked.starts_with(verb))
+                })
+                .map(str::to_owned)
+                .collect();
+            (changed, stopped_record.exists())
+        };
+        let open = || {
+            tauri::async_runtime::block_on(desktop_move::move_kept_open(shell.handle().clone()))
+                .map_err(|problem| problem.said)
+        };
+        let back = || {
+            tauri::async_runtime::block_on(desktop_move::move_kept_back(shell.handle().clone()))
+                .map_err(|problem| problem.said)
+        };
+
+        held_still();
+        let not_opened = (start().0, after());
+        let opened = (open(), start().0, after());
+        let closed = (back(), desktop_move::held_by_move_in(&shell.config));
+        held_still();
+        let closed_start = (start().0, after());
+        let reopened = (open(), start().0, after());
+        held_still();
+        std::env::set_var("OPENBOT_TEST_CLUSTER_REFUSES", "1");
+        let (refused, took) = start();
+        let refused = (refused, after());
+        std::env::remove_var("OPENBOT_TEST_CLUSTER_REFUSES");
+        let ended = back();
+        end_kept_stand_in(&running, &source);
+        println!(
+            "not opened: {not_opened:?}\nopened: {opened:?}\nBack: {closed:?}\nstart after Back: \
+             {closed_start:?}\nopened again: {reopened:?}\nrefused in {took:?}: {refused:?}\n\
+             Back: {ended:?}\nCLI calls: {}",
+            std::fs::read_to_string(cli.join("calls")).unwrap_or_default()
+        );
+        let completed = Ok(local_eval::Outcome::Completed);
+        let none: Vec<String> = Vec::new();
+        assert_eq!(not_opened, (completed, (none.clone(), true)));
+        assert_eq!(opened.0, Ok(()));
+        assert_eq!(opened.1, completed);
+        assert!(
+            opened.2 .0.iter().any(|asked| asked
+                == "scale deployment/cpki-realtime-gateway --replicas=1")
+                && !opened.2 .1,
+            "{opened:?}"
+        );
+        assert_eq!(closed, (Ok(()), Some(desktop_move::KEPT_AFTER_MOVE)));
+        assert_eq!(closed_start, (completed, (none, true)));
+        assert_eq!((reopened.0, reopened.1), (Ok(()), completed));
+        assert_eq!(reopened.2, opened.2);
+        assert_eq!(refused.0, Err(local_eval::Failure::PlatformNotBack));
+        assert!(refused.1 .1, "the record went: {refused:?}");
+        assert!(took < Duration::from_secs(30), "{took:?}");
+        assert_eq!(ended, Ok(()));
+    }
+
+    /**
+    The earlier OpenBot doesn't stop on Back to OpenBot Cloud, or on Quit: the session stays open
+    and on record, this computer's commands still run for it, OpenBot Cloud doesn't open, and the
+    window says so. Back again, once it can stop, ends the session.
+    */
+    #[test]
+    fn a_kept_session_that_doesnt_stop_stays_open_and_says_so() {
+        let running = Arc::new(Mutex::new(None));
+        let fails = Arc::new(std::sync::atomic::AtomicBool::new(true));
+        let (shell, source) = kept_here(&running, &fails);
+        let marked = || shell.config.join(desktop_move::KEPT_SESSION).exists();
+        let state = || {
+            (
+                desktop_move::kept_session_open(shell.handle()),
+                marked(),
+                desktop_connected::local_only(shell.handle()).is_ok(),
+            )
+        };
+        tauri::async_runtime::block_on(desktop_move::move_kept_open(shell.handle().clone()))
+            .unwrap();
+        start_kept(&running);
+        let back = tauri::async_runtime::block_on(desktop_move::move_kept_back(
+            shell.handle().clone(),
+        ))
+        .map_err(|problem| problem.said);
+        let after_back = (state(), kept_runs(&running));
+        let quit = format!("{:?}", desktop_move::end_kept_session(shell.handle()));
+        let after_quit = state();
+        fails.store(false, std::sync::atomic::Ordering::SeqCst);
+        let again = tauri::async_runtime::block_on(desktop_move::move_kept_back(
+            shell.handle().clone(),
+        ));
+        let after_again = (state(), kept_runs(&running));
+        end_kept_stand_in(&running, &source);
+        println!(
+            "Back {back:?}: {after_back:?}; Quit {quit}: {after_quit:?}; again {again:?}: \
+             {after_again:?}"
+        );
+        assert_eq!(back, Err(desktop_move::KEPT_NOT_STOPPED.to_owned()));
+        assert_eq!(after_back, ((true, true, true), true));
+        assert!(quit.contains(desktop_move::KEPT_NOT_STOPPED), "{quit}");
+        assert_eq!(after_quit, (true, true, true));
+        assert!(again.is_ok());
+        assert_eq!(after_again, ((false, false, false), false));
+    }
+
+    /**
+    The window closed while Start was starting the earlier OpenBot: the session ends, stopping
+    what ran then, and Start's server, up only after that, is stopped as Start ends, never left
+    running. While the session is open, Start's server stays.
+    */
+    #[test]
+    fn a_kept_source_started_after_its_window_closed_is_stopped() {
+        let running = Arc::new(Mutex::new(None));
+        let fails = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let (shell, source) = kept_here(&running, &fails);
+        tauri::async_runtime::block_on(desktop_move::move_kept_open(shell.handle().clone()))
+            .unwrap();
+        start_kept(&running);
+        let while_open = desktop_move::kept_start_ended(shell.handle(), &source).is_ok();
+        let runs_open = kept_runs(&running);
+        // Start begins again, and the window closes before its server is up.
+        let _ = desktop_move::end_kept_session(shell.handle());
+        start_kept(&running);
+        let ended =
+            desktop_move::kept_start_ended(shell.handle(), &source).map_err(|problem| problem.said);
+        let runs_after = kept_runs(&running);
+        end_kept_stand_in(&running, &source);
+        assert!(while_open && runs_open, "Start stopped an open session");
+        assert!(!runs_after, "left running after its window closed");
+        assert_eq!(ended, Err(desktop_move::KEPT_AFTER_MOVE.to_owned()));
     }
 
     include!("window_ipc_tests.rs");

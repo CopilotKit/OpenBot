@@ -4,7 +4,7 @@
 import * as zod from "zod";
 
 /**
- * Return one page of the components the organization's Bots draw in conversations: charts, cards and the ones an admin wrote in Playground. Each organization has its own: what a component tells the model, whether it is published, which Bots may draw it and which data it may read are decided in one organization and change nothing in another. An admin of the organization sees every component with its draft, the Bots held back from it and the data it may read. Anybody else sees the published ones only, and those fields are null. kind=playground lists only the components written in Playground, each published one with the source a conversation draws it from. view says how much of each to send: a screen that lists components without drawing or editing them asks for summary, and a conversation that only draws them asks for published. Ordered by kind, then title, then name. A missing cursor starts at the first page and nextCursor null ends the list. The page carries an ETag: a request naming it in If-None-Match is answered 304 with no body while the page is unchanged, so a client reading it again costs little.
+ * Return one page of the components the organization's Bots draw in conversations: charts, cards and the ones an admin wrote. Each organization has its own: what a component tells the model, whether it is published, which Bots may draw it and which data it may read are decided in one organization and change nothing in another. An admin of the organization sees every component with its draft, the Bots held back from it and the data it may read. Anybody else sees the published ones only, and those fields are null. kind=playground lists only the components an admin wrote, each published one with the source a conversation draws it from. view says how much of each to send: a screen that lists components without drawing or editing them asks for summary, and a conversation that only draws them asks for published. Ordered by kind, then title, then name. A missing cursor starts at the first page and nextCursor null ends the list. The page carries an ETag: a request naming it in If-None-Match is answered 304 with no body while the page is unchanged, so a client reading it again costs little.
  * @summary List components
  */
 export const listComponentsPathOrganizationIdMin = 1;
@@ -38,7 +38,7 @@ export const ListComponentsQueryParams = zod.object({
     .regex(listComponentsQueryKindRegExp)
     .optional()
     .describe(
-      "List only components of this kind: chart, card and so on, or playground for the ones an admin wrote in Playground.",
+      "List only components of this kind: chart, card and so on, or playground for the ones an admin wrote.",
     ),
   view: zod
     .enum(["full", "summary", "published"])
@@ -84,14 +84,14 @@ export const ListComponentsResponse = zod.object({
             .string()
             .min(listComponentsResponseComponentsItemNameMin)
             .describe(
-              "The tool name a Bot draws it by, and its address. custom_ and a name for one written in Playground.",
+              "The tool name a Bot draws it by, and its address. custom_ and a name for one an admin wrote.",
             ),
           title: zod.string().describe("What people call it."),
           kind: zod
             .string()
             .min(listComponentsResponseComponentsItemKindMin)
             .describe(
-              "How the Components page groups it: chart, card and so on, or playground for one written in Playground.",
+              "How the Components page groups it: chart, card and so on, or playground for one an admin wrote.",
             ),
           published: zod
             .boolean()
@@ -132,7 +132,7 @@ export const ListComponentsResponse = zod.object({
                     .describe("How many times it has been published."),
                 })
                 .describe(
-                  "The published source of a component written in Playground. It runs in an isolated frame and reaches nothing but the arguments it is drawn with.",
+                  "The published source of a component an admin wrote. It runs in an isolated frame and reaches nothing but the arguments it is drawn with.",
                 ),
               zod.null(),
             ])
@@ -166,9 +166,7 @@ export const ListComponentsResponse = zod.object({
                           ),
                         sampleArguments: zod
                           .record(zod.string(), zod.unknown())
-                          .describe(
-                            "The arguments Playground previews it with.",
-                          ),
+                          .describe("The arguments its preview is drawn with."),
                       })
                       .describe(
                         "A Playground component's source, as an admin edits it.",
@@ -211,7 +209,7 @@ export const ListComponentsResponse = zod.object({
           updatedAt: zod.iso.datetime({ offset: true }),
         })
         .describe(
-          "Something a Bot draws in a conversation instead of answering in text: a chart, a card, or one an admin wrote in Playground. draft, hasUnpublishedChanges, withheldFrom, functions and updatedBy are for an admin, and null for anybody else.",
+          "Something a Bot draws in a conversation instead of answering in text: a chart, a card, or one an admin wrote. draft, hasUnpublishedChanges, withheldFrom, functions and updatedBy are for an admin, and null for anybody else.",
         ),
     )
     .describe("By kind, then title, then name."),
@@ -333,7 +331,7 @@ export const GetComponentParams = zod.object({
     .min(getComponentPathComponentIdMin)
     .regex(getComponentPathComponentIdRegExp)
     .describe(
-      "The component's name: the tool name a Bot draws it by, such as showBarChart, or custom_ and a name for one written in Playground.",
+      "The component's name: the tool name a Bot draws it by, such as showBarChart, or custom_ and a name for one an admin wrote.",
     ),
 });
 
@@ -349,14 +347,14 @@ export const GetComponentResponse = zod
       .string()
       .min(getComponentResponseNameMin)
       .describe(
-        "The tool name a Bot draws it by, and its address. custom_ and a name for one written in Playground.",
+        "The tool name a Bot draws it by, and its address. custom_ and a name for one an admin wrote.",
       ),
     title: zod.string().describe("What people call it."),
     kind: zod
       .string()
       .min(getComponentResponseKindMin)
       .describe(
-        "How the Components page groups it: chart, card and so on, or playground for one written in Playground.",
+        "How the Components page groups it: chart, card and so on, or playground for one an admin wrote.",
       ),
     published: zod
       .boolean()
@@ -393,7 +391,7 @@ export const GetComponentResponse = zod
               .describe("How many times it has been published."),
           })
           .describe(
-            "The published source of a component written in Playground. It runs in an isolated frame and reaches nothing but the arguments it is drawn with.",
+            "The published source of a component an admin wrote. It runs in an isolated frame and reaches nothing but the arguments it is drawn with.",
           ),
         zod.null(),
       ])
@@ -427,7 +425,7 @@ export const GetComponentResponse = zod
                     ),
                   sampleArguments: zod
                     .record(zod.string(), zod.unknown())
-                    .describe("The arguments Playground previews it with."),
+                    .describe("The arguments its preview is drawn with."),
                 })
                 .describe(
                   "A Playground component's source, as an admin edits it.",
@@ -468,11 +466,11 @@ export const GetComponentResponse = zod
     updatedAt: zod.iso.datetime({ offset: true }),
   })
   .describe(
-    "Something a Bot draws in a conversation instead of answering in text: a chart, a card, or one an admin wrote in Playground. draft, hasUnpublishedChanges, withheldFrom, functions and updatedBy are for an admin, and null for anybody else.",
+    "Something a Bot draws in a conversation instead of answering in text: a chart, a card, or one an admin wrote. draft, hasUnpublishedChanges, withheldFrom, functions and updatedBy are for an admin, and null for anybody else.",
   );
 
 /**
- * Delete a component an admin wrote in Playground: its source, its draft, and every Bot's permission to draw it. Conversations stop drawing it. A component that comes with OpenBot can't be deleted; unpublish it instead. Recorded on the audit trail. Only an admin may delete one.
+ * Delete a component an admin wrote: its source, its draft, and every Bot's permission to draw it. Conversations stop drawing it. A component that comes with OpenBot can't be deleted; unpublish it instead. Recorded on the audit trail. Only an admin may delete one.
  * @summary Delete a Playground component
  */
 export const deleteComponentPathOrganizationIdMin = 1;
@@ -493,7 +491,7 @@ export const DeleteComponentParams = zod.object({
     .min(deleteComponentPathComponentIdMin)
     .regex(deleteComponentPathComponentIdRegExp)
     .describe(
-      "The component's name: the tool name a Bot draws it by, such as showBarChart, or custom_ and a name for one written in Playground.",
+      "The component's name: the tool name a Bot draws it by, such as showBarChart, or custom_ and a name for one an admin wrote.",
     ),
 });
 
@@ -534,7 +532,7 @@ export const ReplaceComponentDraftParams = zod.object({
     .min(replaceComponentDraftPathComponentIdMin)
     .regex(replaceComponentDraftPathComponentIdRegExp)
     .describe(
-      "The component's name: the tool name a Bot draws it by, such as showBarChart, or custom_ and a name for one written in Playground.",
+      "The component's name: the tool name a Bot draws it by, such as showBarChart, or custom_ and a name for one an admin wrote.",
     ),
 });
 
@@ -582,7 +580,7 @@ export const ReplaceComponentDraftBody = zod
               .describe("The arguments the model fills in, as JSON Schema."),
             sampleArguments: zod
               .record(zod.string(), zod.unknown())
-              .describe("The arguments Playground previews it with."),
+              .describe("The arguments its preview is drawn with."),
           })
           .describe("A Playground component's source, as an admin edits it."),
         zod.null(),
@@ -605,14 +603,14 @@ export const ReplaceComponentDraftResponse = zod
       .string()
       .min(replaceComponentDraftResponseNameMin)
       .describe(
-        "The tool name a Bot draws it by, and its address. custom_ and a name for one written in Playground.",
+        "The tool name a Bot draws it by, and its address. custom_ and a name for one an admin wrote.",
       ),
     title: zod.string().describe("What people call it."),
     kind: zod
       .string()
       .min(replaceComponentDraftResponseKindMin)
       .describe(
-        "How the Components page groups it: chart, card and so on, or playground for one written in Playground.",
+        "How the Components page groups it: chart, card and so on, or playground for one an admin wrote.",
       ),
     published: zod
       .boolean()
@@ -649,7 +647,7 @@ export const ReplaceComponentDraftResponse = zod
               .describe("How many times it has been published."),
           })
           .describe(
-            "The published source of a component written in Playground. It runs in an isolated frame and reaches nothing but the arguments it is drawn with.",
+            "The published source of a component an admin wrote. It runs in an isolated frame and reaches nothing but the arguments it is drawn with.",
           ),
         zod.null(),
       ])
@@ -683,7 +681,7 @@ export const ReplaceComponentDraftResponse = zod
                     ),
                   sampleArguments: zod
                     .record(zod.string(), zod.unknown())
-                    .describe("The arguments Playground previews it with."),
+                    .describe("The arguments its preview is drawn with."),
                 })
                 .describe(
                   "A Playground component's source, as an admin edits it.",
@@ -724,7 +722,7 @@ export const ReplaceComponentDraftResponse = zod
     updatedAt: zod.iso.datetime({ offset: true }),
   })
   .describe(
-    "Something a Bot draws in a conversation instead of answering in text: a chart, a card, or one an admin wrote in Playground. draft, hasUnpublishedChanges, withheldFrom, functions and updatedBy are for an admin, and null for anybody else.",
+    "Something a Bot draws in a conversation instead of answering in text: a chart, a card, or one an admin wrote. draft, hasUnpublishedChanges, withheldFrom, functions and updatedBy are for an admin, and null for anybody else.",
   );
 
 /**
@@ -749,7 +747,7 @@ export const UpdateComponentDraftParams = zod.object({
     .min(updateComponentDraftPathComponentIdMin)
     .regex(updateComponentDraftPathComponentIdRegExp)
     .describe(
-      "The component's name: the tool name a Bot draws it by, such as showBarChart, or custom_ and a name for one written in Playground.",
+      "The component's name: the tool name a Bot draws it by, such as showBarChart, or custom_ and a name for one an admin wrote.",
     ),
 });
 
@@ -796,7 +794,7 @@ export const UpdateComponentDraftBody = zod
           .describe("The arguments the model fills in, as JSON Schema."),
         sampleArguments: zod
           .record(zod.string(), zod.unknown())
-          .describe("The arguments Playground previews it with."),
+          .describe("The arguments its preview is drawn with."),
       })
       .describe("A Playground component's source, as an admin edits it.")
       .optional()
@@ -820,14 +818,14 @@ export const UpdateComponentDraftResponse = zod
       .string()
       .min(updateComponentDraftResponseNameMin)
       .describe(
-        "The tool name a Bot draws it by, and its address. custom_ and a name for one written in Playground.",
+        "The tool name a Bot draws it by, and its address. custom_ and a name for one an admin wrote.",
       ),
     title: zod.string().describe("What people call it."),
     kind: zod
       .string()
       .min(updateComponentDraftResponseKindMin)
       .describe(
-        "How the Components page groups it: chart, card and so on, or playground for one written in Playground.",
+        "How the Components page groups it: chart, card and so on, or playground for one an admin wrote.",
       ),
     published: zod
       .boolean()
@@ -864,7 +862,7 @@ export const UpdateComponentDraftResponse = zod
               .describe("How many times it has been published."),
           })
           .describe(
-            "The published source of a component written in Playground. It runs in an isolated frame and reaches nothing but the arguments it is drawn with.",
+            "The published source of a component an admin wrote. It runs in an isolated frame and reaches nothing but the arguments it is drawn with.",
           ),
         zod.null(),
       ])
@@ -898,7 +896,7 @@ export const UpdateComponentDraftResponse = zod
                     ),
                   sampleArguments: zod
                     .record(zod.string(), zod.unknown())
-                    .describe("The arguments Playground previews it with."),
+                    .describe("The arguments its preview is drawn with."),
                 })
                 .describe(
                   "A Playground component's source, as an admin edits it.",
@@ -939,7 +937,7 @@ export const UpdateComponentDraftResponse = zod
     updatedAt: zod.iso.datetime({ offset: true }),
   })
   .describe(
-    "Something a Bot draws in a conversation instead of answering in text: a chart, a card, or one an admin wrote in Playground. draft, hasUnpublishedChanges, withheldFrom, functions and updatedBy are for an admin, and null for anybody else.",
+    "Something a Bot draws in a conversation instead of answering in text: a chart, a card, or one an admin wrote. draft, hasUnpublishedChanges, withheldFrom, functions and updatedBy are for an admin, and null for anybody else.",
   );
 
 /**
@@ -964,7 +962,7 @@ export const PublishComponentParams = zod.object({
     .min(publishComponentPathComponentIdMin)
     .regex(publishComponentPathComponentIdRegExp)
     .describe(
-      "The component's name: the tool name a Bot draws it by, such as showBarChart, or custom_ and a name for one written in Playground.",
+      "The component's name: the tool name a Bot draws it by, such as showBarChart, or custom_ and a name for one an admin wrote.",
     ),
 });
 
@@ -993,14 +991,14 @@ export const PublishComponentResponse = zod
       .string()
       .min(publishComponentResponseNameMin)
       .describe(
-        "The tool name a Bot draws it by, and its address. custom_ and a name for one written in Playground.",
+        "The tool name a Bot draws it by, and its address. custom_ and a name for one an admin wrote.",
       ),
     title: zod.string().describe("What people call it."),
     kind: zod
       .string()
       .min(publishComponentResponseKindMin)
       .describe(
-        "How the Components page groups it: chart, card and so on, or playground for one written in Playground.",
+        "How the Components page groups it: chart, card and so on, or playground for one an admin wrote.",
       ),
     published: zod
       .boolean()
@@ -1037,7 +1035,7 @@ export const PublishComponentResponse = zod
               .describe("How many times it has been published."),
           })
           .describe(
-            "The published source of a component written in Playground. It runs in an isolated frame and reaches nothing but the arguments it is drawn with.",
+            "The published source of a component an admin wrote. It runs in an isolated frame and reaches nothing but the arguments it is drawn with.",
           ),
         zod.null(),
       ])
@@ -1071,7 +1069,7 @@ export const PublishComponentResponse = zod
                     ),
                   sampleArguments: zod
                     .record(zod.string(), zod.unknown())
-                    .describe("The arguments Playground previews it with."),
+                    .describe("The arguments its preview is drawn with."),
                 })
                 .describe(
                   "A Playground component's source, as an admin edits it.",
@@ -1112,7 +1110,7 @@ export const PublishComponentResponse = zod
     updatedAt: zod.iso.datetime({ offset: true }),
   })
   .describe(
-    "Something a Bot draws in a conversation instead of answering in text: a chart, a card, or one an admin wrote in Playground. draft, hasUnpublishedChanges, withheldFrom, functions and updatedBy are for an admin, and null for anybody else.",
+    "Something a Bot draws in a conversation instead of answering in text: a chart, a card, or one an admin wrote. draft, hasUnpublishedChanges, withheldFrom, functions and updatedBy are for an admin, and null for anybody else.",
   );
 
 /**
@@ -1137,7 +1135,7 @@ export const UnpublishComponentParams = zod.object({
     .min(unpublishComponentPathComponentIdMin)
     .regex(unpublishComponentPathComponentIdRegExp)
     .describe(
-      "The component's name: the tool name a Bot draws it by, such as showBarChart, or custom_ and a name for one written in Playground.",
+      "The component's name: the tool name a Bot draws it by, such as showBarChart, or custom_ and a name for one an admin wrote.",
     ),
 });
 
@@ -1166,14 +1164,14 @@ export const UnpublishComponentResponse = zod
       .string()
       .min(unpublishComponentResponseNameMin)
       .describe(
-        "The tool name a Bot draws it by, and its address. custom_ and a name for one written in Playground.",
+        "The tool name a Bot draws it by, and its address. custom_ and a name for one an admin wrote.",
       ),
     title: zod.string().describe("What people call it."),
     kind: zod
       .string()
       .min(unpublishComponentResponseKindMin)
       .describe(
-        "How the Components page groups it: chart, card and so on, or playground for one written in Playground.",
+        "How the Components page groups it: chart, card and so on, or playground for one an admin wrote.",
       ),
     published: zod
       .boolean()
@@ -1210,7 +1208,7 @@ export const UnpublishComponentResponse = zod
               .describe("How many times it has been published."),
           })
           .describe(
-            "The published source of a component written in Playground. It runs in an isolated frame and reaches nothing but the arguments it is drawn with.",
+            "The published source of a component an admin wrote. It runs in an isolated frame and reaches nothing but the arguments it is drawn with.",
           ),
         zod.null(),
       ])
@@ -1244,7 +1242,7 @@ export const UnpublishComponentResponse = zod
                     ),
                   sampleArguments: zod
                     .record(zod.string(), zod.unknown())
-                    .describe("The arguments Playground previews it with."),
+                    .describe("The arguments its preview is drawn with."),
                 })
                 .describe(
                   "A Playground component's source, as an admin edits it.",
@@ -1285,7 +1283,7 @@ export const UnpublishComponentResponse = zod
     updatedAt: zod.iso.datetime({ offset: true }),
   })
   .describe(
-    "Something a Bot draws in a conversation instead of answering in text: a chart, a card, or one an admin wrote in Playground. draft, hasUnpublishedChanges, withheldFrom, functions and updatedBy are for an admin, and null for anybody else.",
+    "Something a Bot draws in a conversation instead of answering in text: a chart, a card, or one an admin wrote. draft, hasUnpublishedChanges, withheldFrom, functions and updatedBy are for an admin, and null for anybody else.",
   );
 
 /**
@@ -1310,7 +1308,7 @@ export const ListComponentFunctionsParams = zod.object({
     .min(listComponentFunctionsPathComponentIdMin)
     .regex(listComponentFunctionsPathComponentIdRegExp)
     .describe(
-      "The component's name: the tool name a Bot draws it by, such as showBarChart, or custom_ and a name for one written in Playground.",
+      "The component's name: the tool name a Bot draws it by, such as showBarChart, or custom_ and a name for one an admin wrote.",
     ),
 });
 
@@ -1409,7 +1407,7 @@ export const GrantComponentFunctionParams = zod.object({
     .min(grantComponentFunctionPathComponentIdMin)
     .regex(grantComponentFunctionPathComponentIdRegExp)
     .describe(
-      "The component's name: the tool name a Bot draws it by, such as showBarChart, or custom_ and a name for one written in Playground.",
+      "The component's name: the tool name a Bot draws it by, such as showBarChart, or custom_ and a name for one an admin wrote.",
     ),
   functionId: zod
     .string()
@@ -1471,7 +1469,7 @@ export const RevokeComponentFunctionParams = zod.object({
     .min(revokeComponentFunctionPathComponentIdMin)
     .regex(revokeComponentFunctionPathComponentIdRegExp)
     .describe(
-      "The component's name: the tool name a Bot draws it by, such as showBarChart, or custom_ and a name for one written in Playground.",
+      "The component's name: the tool name a Bot draws it by, such as showBarChart, or custom_ and a name for one an admin wrote.",
     ),
   functionId: zod
     .string()
@@ -1615,7 +1613,7 @@ export const AllowBotComponentParams = zod.object({
     .min(allowBotComponentPathComponentIdMin)
     .regex(allowBotComponentPathComponentIdRegExp)
     .describe(
-      "The component's name: the tool name a Bot draws it by, such as showBarChart, or custom_ and a name for one written in Playground.",
+      "The component's name: the tool name a Bot draws it by, such as showBarChart, or custom_ and a name for one an admin wrote.",
     ),
 });
 
@@ -1664,7 +1662,7 @@ export const WithholdBotComponentParams = zod.object({
     .min(withholdBotComponentPathComponentIdMin)
     .regex(withholdBotComponentPathComponentIdRegExp)
     .describe(
-      "The component's name: the tool name a Bot draws it by, such as showBarChart, or custom_ and a name for one written in Playground.",
+      "The component's name: the tool name a Bot draws it by, such as showBarChart, or custom_ and a name for one an admin wrote.",
     ),
 });
 
@@ -1713,7 +1711,7 @@ export const CheckBotComponentParams = zod.object({
     .min(checkBotComponentPathComponentIdMin)
     .regex(checkBotComponentPathComponentIdRegExp)
     .describe(
-      "The component's name: the tool name a Bot draws it by, such as showBarChart, or custom_ and a name for one written in Playground.",
+      "The component's name: the tool name a Bot draws it by, such as showBarChart, or custom_ and a name for one an admin wrote.",
     ),
 });
 
@@ -1788,7 +1786,7 @@ export const CallComponentFunctionParams = zod.object({
     .min(callComponentFunctionPathComponentIdMin)
     .regex(callComponentFunctionPathComponentIdRegExp)
     .describe(
-      "The component's name: the tool name a Bot draws it by, such as showBarChart, or custom_ and a name for one written in Playground.",
+      "The component's name: the tool name a Bot draws it by, such as showBarChart, or custom_ and a name for one an admin wrote.",
     ),
 });
 

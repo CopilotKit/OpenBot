@@ -252,7 +252,7 @@ test.each([
     /AI Model and Agent Framework/,
     "/channel/models",
   ],
-  ["Plugins", "link", /^Plugins$/, "/skills"],
+  ["Plugins", "link", /^Plugins$/, "/connections"],
   ["New conversation", "button", /^New conversation$/, "/channel/new"],
 ] as const)(
   "picking %s in the narrow sheet closes it and opens the page",
@@ -269,25 +269,25 @@ test.each([
  * Bots opens the Bots page, as every page the sheet opens does, and the sheet closes on it. Opened
  * again, the sheet is on the Bots panel, so the quick list is still a press away.
  */
-test("Plugins opens Skills and stays current when switching to Apps", async () => {
+test("Plugins opens Connectors and stays current when switching to Skills", async () => {
   const app = renderNarrowApp();
   const sheet = await app.openSheet();
   await app.user.click(
     await within(sheet).findByRole("link", { name: "Plugins" }),
   );
   await app.sheetCloses();
-  expect(app.router.state.location.pathname).toBe("/skills");
+  expect(app.router.state.location.pathname).toBe("/connections");
   const tabs = app.view.getByRole("navigation", { name: "Plugins" });
   expect(
     within(tabs)
-      .getByRole("tab", { name: "Skills" })
+      .getByRole("tab", { name: "Connectors" })
       .getAttribute("aria-selected"),
   ).toBe("true");
-  await app.user.click(within(tabs).getByRole("tab", { name: "Connectors" }));
-  expect(app.router.state.location.pathname).toBe("/connections");
+  await app.user.click(within(tabs).getByRole("tab", { name: "Skills" }));
+  expect(app.router.state.location.pathname).toBe("/skills");
   expect(
     within(tabs)
-      .getByRole("tab", { name: "Connectors" })
+      .getByRole("tab", { name: "Skills" })
       .getAttribute("aria-selected"),
   ).toBe("true");
   const again = await app.openSheet();

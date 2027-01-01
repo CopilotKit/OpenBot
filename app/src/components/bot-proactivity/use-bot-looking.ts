@@ -2,6 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useProactivityOff } from "@/components/suggestions/proactive-panel";
 import { type BotLooking, botLooking } from "@/lib/bot-proactivity/looking";
 import { botChecks, isProactive } from "@/lib/bot-proactivity/queries";
+import { useReadOnly } from "@/lib/licence/read-only";
 import {
   proactiveSettingsQueryOptions,
   proactivityPauseQueryOptions,
@@ -18,6 +19,7 @@ import {
 export function useBotLooking(botId: string): BotLooking | null {
   const settings = useQuery(proactiveSettingsQueryOptions());
   const off = useProactivityOff();
+  const readOnly = useReadOnly();
   const checks = botChecks(settings.data, botId);
   const asks = settings.isSuccess && isProactive(checks) && off === null;
   const pause = useQuery({
@@ -26,5 +28,5 @@ export function useBotLooking(botId: string): BotLooking | null {
   });
   if (!settings.isSuccess) return null;
   if (asks && pause.isPending && pause.failureCount === 0) return null;
-  return botLooking({ checks, off, pause: pause.data ?? null });
+  return botLooking({ checks, off, pause: pause.data ?? null, readOnly });
 }

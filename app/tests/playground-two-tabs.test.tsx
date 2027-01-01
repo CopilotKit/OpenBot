@@ -19,7 +19,7 @@ import userEvent from "@testing-library/user-event";
 import { componentKeys } from "@/lib/components/queries";
 import { deploymentKeys } from "@/lib/deployment/queries";
 import { queryClient } from "@/query-client";
-import { Route as PlaygroundRoute } from "@/routes/_authed/admin/playground";
+import { Route as PlaygroundRoute } from "@/routes/_authed/admin/components/new";
 import {
   COMPONENTS_PATH,
   componentBody,

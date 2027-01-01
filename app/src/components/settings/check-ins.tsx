@@ -13,6 +13,7 @@ import {
 } from "@/components/ui/item";
 import { Switch } from "@/components/ui/switch";
 import { chiefOfStaffQueryOptions } from "@/lib/chief-of-staff/queries";
+import { useReadOnly } from "@/lib/licence/read-only";
 import { failureSaid, unavailableSaid } from "@/lib/load-failure";
 import { proactiveAllowedQueryOptions } from "@/lib/proactive";
 import {
@@ -42,6 +43,7 @@ export function CheckInsSection() {
    * 4 hours (found on the test box, Proactivity 2).
    */
   const chief = useQuery(chiefOfStaffQueryOptions());
+  const readOnly = useReadOnly();
   const interval =
     chief.data?.chiefOfStaff?.intervalMinutes ??
     CHIEF_OF_STAFF_DEFAULT.intervalMinutes;
@@ -76,9 +78,11 @@ export function CheckInsSection() {
               <ItemDescription>
                 {byAdmin
                   ? "Turned off by your admin."
-                  : on
-                    ? `On. Your Chief of Staff looks ${scheduleWords(interval)} and tells you when something needs you.`
-                    : "Off. None of your Bots look for what needs you."}
+                  : on && readOnly
+                    ? "On, but none of your Bots look while OpenBot is read-only."
+                    : on
+                      ? `On. Your Chief of Staff looks ${scheduleWords(interval)} and tells you when something needs you.`
+                      : "Off. None of your Bots look for what needs you."}
               </ItemDescription>
             </ItemContent>
             <ItemActions>

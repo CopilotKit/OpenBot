@@ -24,7 +24,7 @@ import { test } from "./renderer-crash";
  * - Admin, Computers: the sentence sat in a red box under "Folders on this computer", above "No
  *   Bots yet" (three Bots existed) and "The desktop app is offline".
  * - Settings, Setup: said "Couldn't check your setup. Check again." in red instead.
- * - Admin, Playground: said nothing, and "Saved here" said "Nothing saved yet".
+ * - Admin, New UI component: said nothing, and "Saved here" said "Nothing saved yet".
  * - Skills: said it three times.
  * - Admin, Automatic learning: said it in a larger font than every other page.
  * - Admin, Approvals: said "No organization rules" beside it.
@@ -56,7 +56,7 @@ const MISLEADING = [
 const PAGES = [
   { path: "/admin/computers", name: "computers", once: false },
   { path: "/settings/setup", name: "setup", once: true },
-  { path: "/admin/playground", name: "playground", once: true },
+  { path: "/admin/components/new", name: "new-ui-component", once: true },
   { path: "/skills", name: "skills", once: true },
   { path: "/admin/learning", name: "learning", once: false },
   { path: "/admin/approvals", name: "approvals", once: true },

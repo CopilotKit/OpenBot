@@ -12,16 +12,16 @@ import { SandboxedFrame } from "@/lib/copilot/sandboxed-frame";
 import { deploymentKeys } from "@/lib/deployment/queries";
 import { setCurrentOrganization } from "@/lib/organizations/current";
 import { queryClient } from "@/query-client";
-import { PAGE_MARKUP, PAGE_SCRIPTS } from "./bot-page-focus-browser.data";
+import { PAGE_MARKUP, pageScript } from "./bot-page-focus-browser.data";
 
 /**
  * A page a Bot wrote above a conversation's message box, for bot-page-focus-browser.test.tsx.
  * `?kind=drawn` is an interface drawn in the conversation (`SandboxedFrame`); `?kind=artifact` a page
  * artifact, framed as the viewer frames one, which the test serves with the real page runtime.
- * `&page=<name>` picks what its script does (`PAGE_SCRIPTS`).
+ * `&page=<name>` picks what its script does (`pageScript`).
  */
 const params = new URLSearchParams(location.search);
-const name = params.get("page") as keyof typeof PAGE_SCRIPTS;
+const name = params.get("page") ?? "";
 queryClient.setQueryData(deploymentKeys.capabilities(), {
   generativeUi: true,
   transcription: false,
@@ -48,7 +48,7 @@ if (root)
                 content={{
                   html: [`<head></head><body>${PAGE_MARKUP}</body>`],
                   htmlComplete: true,
-                  jsFunctions: PAGE_SCRIPTS[name],
+                  jsFunctions: pageScript(name),
                   jsFunctionsComplete: true,
                   generating: false,
                   initialHeight: 180,

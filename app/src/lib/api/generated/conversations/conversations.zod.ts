@@ -162,6 +162,111 @@ export const CreateConversationJoinTokenResponse = zod
   );
 
 /**
+ * Say whether a Bot's run is going in the conversation now, and how its last run ended, as createConversationJoinToken says them, without making a join token. A conversation no Bot has run in yet answers runId null and lastRun null. In a shared conversation, botId names the Bot whose thread to look at; without it a shared conversation answers CONVERSATION_NOT_JOINABLE, as a group does. Only a person in the conversation may ask, about the thread they see there.
+ * @summary See whether a Bot is working in a conversation
+ */
+export const getConversationRunStatusPathOrganizationIdMin = 1;
+
+export const getConversationRunStatusPathConversationIdMin = 1;
+
+export const getConversationRunStatusPathConversationIdRegExp = new RegExp(
+  "\\S",
+);
+
+export const GetConversationRunStatusParams = zod.object({
+  organizationId: zod
+    .string()
+    .min(getConversationRunStatusPathOrganizationIdMin)
+    .describe(
+      "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
+    ),
+  conversationId: zod
+    .string()
+    .min(getConversationRunStatusPathConversationIdMin)
+    .regex(getConversationRunStatusPathConversationIdRegExp)
+    .describe("The conversation's id."),
+});
+
+export const getConversationRunStatusQueryBotIdMin = 1;
+export const getConversationRunStatusQueryBotIdMax = 200;
+
+export const getConversationRunStatusQueryBotIdRegExp = new RegExp("\\S");
+
+export const GetConversationRunStatusQueryParams = zod.object({
+  botId: zod
+    .string()
+    .min(getConversationRunStatusQueryBotIdMin)
+    .max(getConversationRunStatusQueryBotIdMax)
+    .regex(getConversationRunStatusQueryBotIdRegExp)
+    .optional()
+    .describe("In a shared conversation, the Bot whose thread to look at."),
+});
+
+export const getConversationRunStatusResponseLastRunOneIdMin = 1;
+
+export const getConversationRunStatusResponseLastRunOneFailureMessageMin = 1;
+
+export const GetConversationRunStatusResponse = zod
+  .object({
+    runId: zod
+      .string()
+      .nullable()
+      .describe(
+        "The run in progress in the thread, or null when the Bot is not working.",
+      ),
+    lastRun: zod
+      .union([
+        zod
+          .object({
+            id: zod
+              .string()
+              .min(getConversationRunStatusResponseLastRunOneIdMin)
+              .describe("The run's id, as its events carry it."),
+            outcome: zod
+              .string()
+              .nullable()
+              .describe(
+                "How the run ended, as its own last event said. succeeded: it finished. interrupted: it stopped to ask a person (an approval, a missing value). cancelled: it was stopped. failed: it ended with an error, or its stream failed, or its server ended it on the way down. Null while the run is going, and for a run that ended without saying how.",
+              ),
+            endedAt: zod.iso
+              .datetime({ offset: true })
+              .nullable()
+              .describe("When the run ended, or null while outcome is null."),
+            failure: zod
+              .object({
+                message: zod
+                  .string()
+                  .min(
+                    getConversationRunStatusResponseLastRunOneFailureMessageMin,
+                  )
+                  .describe(
+                    "The sentence the run ended with, as everybody in the conversation was shown it. Never more than they were shown: what a Bot itself said as it failed is not here.",
+                  ),
+                code: zod
+                  .string()
+                  .nullable()
+                  .describe(
+                    "What kind of failure it was, in one word: the kind of refusal where a model or its provider refused the run (declined, usage_limit, malformed_request), otherwise the code its RUN_ERROR carried (BOT_KEY_REFUSED). Null where the run named neither. More words may come: read one you don't know as null.",
+                  ),
+              })
+              .optional()
+              .describe(
+                "Why a run failed, as the conversation said it when it did: for a client that opens the conversation without hearing the run's RUN_ERROR. getConversationRun gives it for a run whose outcome is failed. Absent for any other run, where the reason can't be read, from createConversationJoinToken's lastRun and stopConversationRun, and from a server before it said this: say then only that the run stopped before it finished.",
+              ),
+          })
+          .describe("One of a Bot's runs in a conversation, and how it ended."),
+        zod.null(),
+      ])
+      .optional()
+      .describe(
+        "The Bot's most recent run in the thread, and how it ended: the run in progress, while one is (its outcome null), and otherwise the last one. Null when this server keeps no record of a run in the thread. Absent when that record can't be read.",
+      ),
+  })
+  .describe(
+    "Whether a Bot's run is going in the conversation's thread, and its last run.",
+  );
+
+/**
  * Return one page of the caller's conversations: pinned ones first, then the most recently used. Each says what was last said in it, whether the caller has read it, and what a Bot is still working on there. With q the page holds only the conversations whose name or words match, for a search of the whole list; a search page holds at most 50. With botId it holds only the conversations that Bot takes part in, in the same order. A shared conversation is listed marked shared for a request that names the shared-conversations capability. For any other request one with two or more Bots is listed as the group conversation it would be, unmarked, so a member on an older app keeps it, and one with a single Bot is not listed. A missing cursor starts at the first page and nextCursor null ends the list.
  * @summary List conversations
  */
@@ -289,6 +394,12 @@ export const ListConversationsResponse = zod.object({
           .string()
           .nullable()
           .describe("The Bot that said it, or null when a person did."),
+        lastMessageIsNotice: zod
+          .boolean()
+          .optional()
+          .describe(
+            "True when lastMessage is a notice and not a message in the conversation: a routine that failed, a step that was skipped, work waiting for an answer. The conversation's messages hold no message that says it, so an app doesn't look for one. Absent when it is a message, and when the server can't say, which includes a server that predates this field. An app reads absence and false alike: as a message.",
+          ),
         lastTurnInitiator: zod
           .string()
           .nullish()
@@ -1524,6 +1635,20 @@ export const DecideConversationApprovalBody = zod.object({
 
 export const decideConversationApprovalResponseIdMin = 1;
 
+export const decideConversationApprovalResponseActionPicturesItemIdMin = 1;
+
+export const decideConversationApprovalResponseActionPicturesItemNameMin = 1;
+
+export const decideConversationApprovalResponseActionPicturesItemMimeTypeMin = 1;
+
+export const decideConversationApprovalResponseActionPicturesItemSizeBytesMin = 1;
+
+export const decideConversationApprovalResponseActionPicturesItemWidthMin = 1;
+
+export const decideConversationApprovalResponseActionPicturesItemHeightMin = 1;
+
+export const decideConversationApprovalResponseActionPicturesMax = 10;
+
 export const decideConversationApprovalResponseActionPolicySourceMin = 1;
 
 export const decideConversationApprovalResponseActionPolicySiteMin = 1;
@@ -1624,6 +1749,54 @@ export const DecideConversationApprovalResponse = zod
           .optional()
           .describe(
             "Which of the person's accounts at the app, where they hold several.",
+          ),
+        pictures: zod
+          .array(
+            zod
+              .object({
+                id: zod
+                  .string()
+                  .min(
+                    decideConversationApprovalResponseActionPicturesItemIdMin,
+                  ),
+                name: zod
+                  .string()
+                  .min(
+                    decideConversationApprovalResponseActionPicturesItemNameMin,
+                  )
+                  .describe("The file name it is sent under."),
+                mimeType: zod
+                  .string()
+                  .min(
+                    decideConversationApprovalResponseActionPicturesItemMimeTypeMin,
+                  )
+                  .describe("image/jpeg or image/png."),
+                sizeBytes: zod
+                  .int()
+                  .min(
+                    decideConversationApprovalResponseActionPicturesItemSizeBytesMin,
+                  ),
+                width: zod
+                  .int()
+                  .min(
+                    decideConversationApprovalResponseActionPicturesItemWidthMin,
+                  )
+                  .describe("In pixels."),
+                height: zod
+                  .int()
+                  .min(
+                    decideConversationApprovalResponseActionPicturesItemHeightMin,
+                  )
+                  .describe("In pixels."),
+              })
+              .describe(
+                "A screenshot a Bot took that an action would send. Read with getApprovalPicture while the approval waits.",
+              ),
+          )
+          .max(decideConversationApprovalResponseActionPicturesMax)
+          .optional()
+          .describe(
+            "The screenshots the action would send, in the order it names them. Still listed once the approval is over, when the pictures themselves are gone. Absent when it sends none.",
           ),
         policy: zod
           .object({
@@ -2071,6 +2244,20 @@ export const listConversationWaitsResponseWaitsItemQuestionIdMin = 1;
 
 export const listConversationWaitsResponseWaitsItemApprovalIdMin = 1;
 
+export const listConversationWaitsResponseWaitsItemApprovalActionPicturesItemIdMin = 1;
+
+export const listConversationWaitsResponseWaitsItemApprovalActionPicturesItemNameMin = 1;
+
+export const listConversationWaitsResponseWaitsItemApprovalActionPicturesItemMimeTypeMin = 1;
+
+export const listConversationWaitsResponseWaitsItemApprovalActionPicturesItemSizeBytesMin = 1;
+
+export const listConversationWaitsResponseWaitsItemApprovalActionPicturesItemWidthMin = 1;
+
+export const listConversationWaitsResponseWaitsItemApprovalActionPicturesItemHeightMin = 1;
+
+export const listConversationWaitsResponseWaitsItemApprovalActionPicturesMax = 10;
+
 export const listConversationWaitsResponseWaitsItemApprovalActionPolicySourceMin = 1;
 
 export const listConversationWaitsResponseWaitsItemApprovalActionPolicySiteMin = 1;
@@ -2255,6 +2442,56 @@ export const ListConversationWaitsResponse = zod.object({
                     .optional()
                     .describe(
                       "Which of the person's accounts at the app, where they hold several.",
+                    ),
+                  pictures: zod
+                    .array(
+                      zod
+                        .object({
+                          id: zod
+                            .string()
+                            .min(
+                              listConversationWaitsResponseWaitsItemApprovalActionPicturesItemIdMin,
+                            ),
+                          name: zod
+                            .string()
+                            .min(
+                              listConversationWaitsResponseWaitsItemApprovalActionPicturesItemNameMin,
+                            )
+                            .describe("The file name it is sent under."),
+                          mimeType: zod
+                            .string()
+                            .min(
+                              listConversationWaitsResponseWaitsItemApprovalActionPicturesItemMimeTypeMin,
+                            )
+                            .describe("image/jpeg or image/png."),
+                          sizeBytes: zod
+                            .int()
+                            .min(
+                              listConversationWaitsResponseWaitsItemApprovalActionPicturesItemSizeBytesMin,
+                            ),
+                          width: zod
+                            .int()
+                            .min(
+                              listConversationWaitsResponseWaitsItemApprovalActionPicturesItemWidthMin,
+                            )
+                            .describe("In pixels."),
+                          height: zod
+                            .int()
+                            .min(
+                              listConversationWaitsResponseWaitsItemApprovalActionPicturesItemHeightMin,
+                            )
+                            .describe("In pixels."),
+                        })
+                        .describe(
+                          "A screenshot a Bot took that an action would send. Read with getApprovalPicture while the approval waits.",
+                        ),
+                    )
+                    .max(
+                      listConversationWaitsResponseWaitsItemApprovalActionPicturesMax,
+                    )
+                    .optional()
+                    .describe(
+                      "The screenshots the action would send, in the order it names them. Still listed once the approval is over, when the pictures themselves are gone. Absent when it sends none.",
                     ),
                   policy: zod
                     .object({
@@ -3327,7 +3564,7 @@ export const ListConversationMessagesResponse = zod.object({
 });
 
 /**
- * Send the caller's message and have the server run the Bots that answer it, with no window left open. In a group conversation every Bot answers in turn, or only the ones the message names, or the one given as botId. A group conversation keeps this whether or not shared conversations are offered. In a shared conversation only the Bots the message names answer, in botIds or with @ in its text, each when it is free, side by side; a message that names none is for the people in it, and no Bot answers it. In any other conversation botId says which of its Bots answers. The message's id is the caller's own, so the same id sent again is the same message, not a second one. Where getDeployment says attachmentsSentWithMessage, the files the caller holds for their next message in the conversation (uploadConversationAttachment, or an upload in parts, sent with no uploadGroup) go with this message to every Bot that answers it, up to 8, in the order they were uploaded. A file sent with an uploadGroup belongs to the message that group names and stays held.
+ * Send the caller's message and have the server run the Bots that answer it, with no window left open. In a group conversation every Bot answers in turn, or only the ones the message names, or the one given as botId. A group conversation keeps this whether or not shared conversations are offered. In a shared conversation only the Bots the message names answer, in botIds or with @ in its text, each when it is free, side by side. A message that names none is for the people in it, and no Bot answers it, unless the caller is the only person in the conversation and it has one Bot: then that Bot answers. In any other conversation botId says which of its Bots answers. The message's id is the caller's own, so the same id sent again is the same message, not a second one. Where getDeployment says attachmentsSentWithMessage, the files the caller holds for their next message in the conversation (uploadConversationAttachment, or an upload in parts, sent with no uploadGroup) go with this message to every Bot that answers it, up to 8, in the order they were uploaded. A file sent with an uploadGroup belongs to the message that group names and stays held.
  * @summary Send a message for the server to answer
  */
 export const sendConversationMessagePathOrganizationIdMin = 1;
@@ -3422,7 +3659,7 @@ export const SendConversationMessageBody = zod.object({
     .max(sendConversationMessageBodyBotIdsMax)
     .optional()
     .describe(
-      "In a shared conversation, the Bots the message names. They answer, together with any Bot its text names with @. A message that names no Bot either way is for the people in it, and no Bot answers it. Not read in any other conversation.",
+      "In a shared conversation, the Bots the message names. They answer, together with any Bot its text names with @. A message that names no Bot either way is for the people in it, and no Bot answers it, unless its sender is the only person in the conversation and it has one Bot: then that Bot answers. Not read in any other conversation.",
     ),
   mentions: zod
     .array(
@@ -3444,7 +3681,7 @@ export const SendConversationMessageResponse = zod.object({
   queued: zod
     .boolean()
     .describe(
-      "True when the message is waiting for its answer. False when the same message was already accepted, and in a shared conversation when the message named no Bot, so no Bot answers it.",
+      "True when the message is waiting for its answer. False when the same message was already accepted, and in a shared conversation when no Bot answers it: it named no Bot, and the conversation is not one person's alone with one Bot.",
     ),
 });
 
@@ -3510,6 +3747,8 @@ export const ListRefusedTurnsQueryParams = zod.object({
 
 export const listRefusedTurnsResponseRefusedTurnsItemAfterMessageIdsMax = 50;
 
+export const listRefusedTurnsResponseRefusedTurnsItemBeforeMessageIdsMax = 10;
+
 export const listRefusedTurnsResponseNextCursorMax = 4096;
 
 export const listRefusedTurnsResponseNextCursorRegExp = new RegExp(
@@ -3530,14 +3769,21 @@ export const ListRefusedTurnsResponse = zod.object({
             .string()
             .nullable()
             .describe(
-              "The id of the thread's message the turn came after, as the app that sent it held the thread; for a routine's or a task's turn, the last message of the thread's newest run before it, from the server's own record of its runs. Null where nothing before the turn is known (the first turn of a thread, or one whose earlier runs were never recorded): draw it after the thread's messages.",
+              "The id of the thread's message the turn came after, as the app that sent it held the thread; for a routine's or a task's turn, the last message of the thread's newest run before it, from the server's own record of its runs. Null where nothing before the turn is known (the first turn of a thread, or one whose earlier runs were never recorded): draw it where beforeMessageIds says, or after the thread's messages where that is absent or empty.",
             ),
           afterMessageIds: zod
             .array(zod.string())
             .max(listRefusedTurnsResponseRefusedTurnsItemAfterMessageIdsMax)
             .optional()
             .describe(
-              "The ids of the messages the turn came after, newest first, at most 50: afterMessageId, then the one before it as the app that sent it held the thread, and so on; then, from the server's own record of the thread's runs that started before the turn was refused, the last message each run left and the person's message it answered, newest run first. So a turn no app sent (a routine's or a task's) and a turn kept before this list existed are placed too, wherever a run before them was recorded. A message the app held may never have reached the thread (one whose own run failed before it started), and a reply's id may differ from the one the thread keeps, so a client draws the turn after the newest of these its thread holds: right after it where it is afterMessageId, otherwise at the end of that message's turn, before the next message the person sent. Only where the thread holds none of them is the turn drawn after the thread's messages. Empty where nothing before the turn is known. Absent from a server that keeps only afterMessageId.",
+              "The ids of the messages the turn came after, newest first, at most 50: afterMessageId, then the one before it as the app that sent it held the thread, and so on; then, from the server's own record of the thread's runs that started before the turn was refused, the last message each run left and the person's message it answered, newest run first. So a turn no app sent (a routine's or a task's) and a turn kept before this list existed are placed too, wherever a run before them was recorded. A message the app held may never have reached the thread (one whose own run failed before it started), and a reply's id may differ from the one the thread keeps, so a client draws the turn after the newest of these its thread holds: right after it where it is afterMessageId, otherwise at the end of that message's turn, before the next turn starts. Where the thread holds none of them, beforeMessageIds says where the turn goes; only where that is absent or empty is it drawn after the thread's messages. Empty where nothing before the turn is known. Absent from a server that keeps only afterMessageId.",
+            ),
+          beforeMessageIds: zod
+            .array(zod.string())
+            .max(listRefusedTurnsResponseRefusedTurnsItemBeforeMessageIdsMax)
+            .optional()
+            .describe(
+              "The ids of messages that came after the turn, oldest first, at most 10: from the server's own record of the thread's runs, for each of the first five runs that started after the turn was refused and are known to have left a message, the person's message it answered (none for a run nobody typed, such as a routine's) and the last message it left. Read when the list is, so a run that starts later is in the next answer. A client whose thread doesn't hold afterMessageId draws the turn before the run of the first of these it holds. Where it holds none of them and has older messages still to load, the turn belongs among those, and is drawn once they are loaded. Empty where no such run is known: the turn is the newest thing in its thread. Absent from a server that doesn't say, which means nothing about what came after.",
             ),
           message: zod
             .union([
@@ -3842,7 +4088,7 @@ export const ListConversationFilesResponse = zod.object({
 });
 
 /**
- * Upload one file to send with the caller's next message in the conversation. The file is held until that message is sent, or removed, or a day has passed. OpenBot refuses a file no Bot could read, and says what the file was. A message takes up to 8 files.
+ * Upload one file to send with the caller's next message in the conversation. The file is held until that message is sent, or removed, or a day has passed. Any file can be attached but these, which are refused: an empty file (400); a picture OpenBot can't show: AVIF, BMP, HEIC, HEIF, ICO, JPEG 2000, SVG or TIFF (415); a file named as a picture OpenBot shows (PNG, JPEG, GIF or WebP) or as a PDF that isn't one (415); a file named .docx, .xlsx or .pptx that OpenBot can't open as one, such as an older Office file renamed, one with a password or macros, a template or a slide show (415), or one too large once it's unpacked (413); and a file larger than the deployment's attachmentLimits take for its kind (413). A file no Bot reads, also one some programs call an image, such as a DWG drawing or a Photoshop file, is kept as a download, and a Bot is told its name, type and size; one whose contents are text, such as a DXF drawing, is read as text. A message takes up to 8 files.
  * @summary Attach a file to the next message
  */
 export const uploadConversationAttachmentPathOrganizationIdMin = 1;
@@ -4672,7 +4918,7 @@ export const UploadAttachmentPartResponse = zod
   .describe("A part that arrived.");
 
 /**
- * Put an upload's parts together into one file, held for the caller's next message in the conversation exactly as uploadConversationAttachment holds one, and refused for the same reasons. A part that has not arrived is refused (409, naming it); send it and complete again. Completing an upload that was already completed answers the same file again. A refusal for the file itself (its type or its size) ends the upload and removes its parts.
+ * Put an upload's parts together into one file, held for the caller's next message in the conversation exactly as uploadConversationAttachment holds one, and refused for the same reasons. A part that has not arrived is refused (409, naming it); send it and complete again. Completing an upload that was already completed answers the same file again. A refusal for the file itself (it is empty, or of a type or a size OpenBot refuses) ends the upload and removes its parts. An empty file is answered 400 and a refusal for its type 415, as uploadConversationAttachment answers them; one for its size, also once it's unpacked, is answered 422 (ATTACHMENT_TOO_LARGE) where uploadConversationAttachment answers 413.
  * @summary Finish an upload
  */
 export const completeAttachmentUploadPathOrganizationIdMin = 1;

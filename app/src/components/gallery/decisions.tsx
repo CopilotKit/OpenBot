@@ -1,15 +1,17 @@
 import type { DecisionToolName } from "@openbot/shared/decision-tools";
-import { useState } from "react";
 import { z } from "zod";
 import { DecisionCard, OTHER } from "@/components/decisions/decision-card";
 import type { GalleryComponent } from "@/lib/copilot/gallery-registry";
+import { answerObject, unanswered } from "@/lib/copilot/unanswered";
+import { useSendAnswer } from "@/lib/copilot/use-send-answer";
 import { GalleryFrame } from "./frame";
 import { GalleryMarkdown } from "./markdown";
 import { byPosition } from "./positions";
 
 /**
  * Human-in-the-loop gallery components. `respond` resolves the suspended Bot run, and completed
- * cards render the recorded answer rather than active controls.
+ * cards render the recorded answer rather than active controls. A completed call whose result isn't
+ * the person's answer ended without one, and says so (`unanswered`).
  */
 
 /** What the render props carry. Narrowed here so each component reads as its own small contract. */
@@ -53,7 +55,7 @@ type ApprovalArgs = z.infer<typeof ApprovalCardProps>;
 
 export function ApprovalCard(props: Waiting<ApprovalArgs> & { name?: string }) {
   const { args, status, respond } = props;
-  const [sending, setSending] = useState(false);
+  const { sending, error, send } = useSendAnswer(respond);
 
   if (status === "inProgress") {
     return (
@@ -82,18 +84,20 @@ export function ApprovalCard(props: Waiting<ApprovalArgs> & { name?: string }) {
             : decided.decision === "declined"
               ? { label: "Declined", choice: decline, tone: "negative" }
               : { label: "Answered", note: decided.note, tone: "neutral" }
-          : undefined
+          : status === "complete"
+            ? unanswered(sending)
+            : undefined
       }
-      onSubmit={async (value, text) => {
-        if (!respond) return;
-        setSending(true);
-        // Words instead of a yes or no go back as the answer itself; the Bot reads `note`.
-        await respond(
+      disabled={!respond}
+      error={error}
+      // Words instead of a yes or no go back as the answer itself; the Bot reads `note`.
+      onSubmit={(value, text) =>
+        void send(
           value === OTHER
             ? { decision: "other", note: text }
             : { decision: value },
-        );
-      }}
+        )
+      }
       options={[
         {
           value: "approved",
@@ -107,7 +111,7 @@ export function ApprovalCard(props: Waiting<ApprovalArgs> & { name?: string }) {
         },
       ]}
       other={{ placeholder: "Tell the Bot something else…" }}
-      submitting={sending || !respond}
+      submitting={sending}
       title={args.title}
     >
       <GalleryMarkdown className="text-sm">{args.summary}</GalleryMarkdown>
@@ -158,7 +162,7 @@ type ChoiceArgs = z.infer<typeof ChoiceCardProps>;
 
 export function ChoiceCard(props: Waiting<ChoiceArgs>) {
   const { args, status, respond } = props;
-  const [sending, setSending] = useState(false);
+  const { sending, error, send } = useSendAnswer(respond);
 
   if (status === "inProgress") {
     return (
@@ -183,27 +187,29 @@ export function ChoiceCard(props: Waiting<ChoiceArgs>) {
           ? chosenLabel !== undefined
             ? { label: "Answered", choice: chosenLabel, tone: "positive" }
             : { label: "Answered", note: chosen.answer, tone: "positive" }
-          : undefined
+          : status === "complete"
+            ? unanswered(sending)
+            : undefined
       }
-      onSubmit={async (value, text) => {
-        if (!respond) return;
-        setSending(true);
-        await respond(
+      disabled={!respond}
+      error={error}
+      onSubmit={(value, text) =>
+        void send(
           value === OTHER
             ? { answer: text }
             : {
                 choice: value,
                 label: options.find((option) => option.id === value)?.label,
               },
-        );
-      }}
+        )
+      }
       options={options.map((option) => ({
         value: option.id,
         label: option.label,
         ...(option.description ? { description: option.description } : {}),
       }))}
       other={{ placeholder: "Answer something else…" }}
-      submitting={sending || !respond}
+      submitting={sending}
       title={args.title}
     >
       {/* Drawn as the approval's summary is: a Bot writes it in markdown, which a caption shows raw. */}
@@ -214,27 +220,11 @@ export function ChoiceCard(props: Waiting<ChoiceArgs>) {
   );
 }
 
-/**
- * Read completed answers defensively from the runtime's serialized tool result.
- */
-function readResult(
-  result: string | undefined,
-): Record<string, unknown> | undefined {
-  if (!result) return undefined;
-  try {
-    const parsed = JSON.parse(result);
-    return typeof parsed === "object" && parsed !== null
-      ? (parsed as Record<string, unknown>)
-      : undefined;
-  } catch {
-    return undefined;
-  }
-}
-
+/** The decision a completed call recorded, or undefined when its result isn't one. */
 function readDecision(
   result: string | undefined,
 ): { decision: "approved" | "declined" | "other"; note?: string } | undefined {
-  const read = readResult(result);
+  const read = answerObject(result);
   const value = read?.decision;
   const note = typeof read?.note === "string" ? read.note : undefined;
   return value === "approved" || value === "declined" || value === "other"
@@ -246,7 +236,7 @@ function readDecision(
 function readChoice(
   result: string | undefined,
 ): { choice?: string; answer?: string } | undefined {
-  const read = readResult(result);
+  const read = answerObject(result);
   if (typeof read?.choice === "string") return { choice: read.choice };
   if (typeof read?.answer === "string") return { answer: read.answer };
   return undefined;

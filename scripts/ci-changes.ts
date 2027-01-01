@@ -15,11 +15,14 @@
  *   with any test that names one of them, in `tests (changed files)`; `format, lint, types` still
  *   runs, since it formats, lints and type checks the tests. A test file that drives a real browser
  *   runs in one there.
- * - Docs only. Nothing runs but the tests that name a changed document. CHANGELOG.md runs nothing at
+ * - Docs only. Nothing runs but the tests that read a changed document. CHANGELOG.md runs nothing at
  *   all, not even the tests that name it.
  * And code: the suite and the real-browser jobs run only the tests the pull request's own diff
  * reaches by the import graph (narrowPullRequest), as Google's TAP and Meta select tests before a
  * change lands.
+ *
+ * In all three, a test that lists a folder and does not declare which (`ci-reads`,
+ * scripts/ci-affected.ts) runs whatever changed: nothing else can tell that it reads the change.
  *
  * A pull request merges once its own checks pass, with no merge queue, so main's own run of each push
  * is the first run of the merged tree and runs everything, and a red one is reverted
@@ -798,7 +801,7 @@ const isModule = (path: string) => /\.(?:[cm]?[jt]sx?)$/.test(path);
 /**
  * What a narrowed pull request may run in `tests (changed files)`, by the files' recorded durations
  * one after another (scripts/test-timings.json, scripts/browser-timings/). The suite's files there run
- * side by side on 16 cores (scripts/ci-run-tests.ts, SUITE_PARALLEL), so up to one shard's share of
+ * side by side on 16 cores (scripts/ci-run-tests.ts, suiteParallel), so up to one shard's share of
  * the whole suite (about 2,500 s over 5 shards) finishes no later than the sharded run; more, and
  * the shards are the faster way, so they run instead. The browser files there run side by side as a
  * shard runs them (scripts/ci-run-tests.ts, browserParallel), where a shard's recorded file-minutes
@@ -924,6 +927,13 @@ export function narrowPullRequest(
     for (const test of reached) selected.add(test);
     for (const test of graph.testsReachingByImports(path)) byImports.add(test);
   }
+  // A changed test or doc, and a removed file, is read by tests too: a guard over the tests names
+  // them or lists their folder. OpenBot #4732 (1 January 2027) changed a browser test, was green, and
+  // turned main red on a guard that names that test, since only changed code was looked up here.
+  for (const { path } of changed) {
+    for (const test of graph.testsReaching(path))
+      if (isBunTest(test)) selected.add(test);
+  }
   const timings = (path: string) => {
     try {
       return (
@@ -954,13 +964,19 @@ export function narrowPullRequest(
       );
     } else {
       run.suite = false;
-      lists.tests.push(...unit);
+      // The folder readers run beside what the changes reach, and count for nothing in the budget
+      // above: it weighs the change against the sharded run, and they are the same for every change.
+      const readers = folderReaders(graph, deps).filter(
+        (file) => !selected.has(file),
+      );
+      lists.tests.push(...unit, ...readers);
       // `tests (changed files)` runs Bun's own `bun test --changed=<base>` for the import graph, then
       // the files only the additions reach (scripts/ci-run-tests.ts).
       decision.changedBase = base;
       const added = unit.filter((file) => !byImports.has(file)).sort();
       reasons.push(
         `Fast path: the suite runs only the ${unit.length} files the changes reach, in tests (changed files): ${unit.length - added.length} by Bun's import graph (bun test --changed), ${added.length} only by what it cannot see${added.length ? `: ${added.join(", ")}` : ""}.`,
+        `Fast path: ${readers.length} more tests list a folder without saying which, so they run for any change.`,
       );
     }
   }
@@ -1237,12 +1253,22 @@ function testsNamedBy(
   ].filter(isBunTest);
 }
 
+/**
+ * The suite's tests that list a folder and do not declare which (TestGraph.folderReaders). A
+ * real-browser test is left to what its own imports and names reach: it lists the app's source for
+ * the styles it draws with, and every one of them on every pull request is the whole browser run.
+ */
+const folderReaders = (graph: TestGraph, deps: Pick<Deps, "read">) =>
+  graph.folderReaders.filter(
+    (file) => isBunTest(file) && !isBrowserTest(file, deps),
+  );
+
 /** The suite, and the test files that run on their own when it does not. */
 function decideSuite(
   decision: Decision,
   suiteChanges: Change[] | undefined,
   changesFor: (rule: Rule) => Change[] | undefined,
-  deps: Pick<Deps, "read" | "mentions">,
+  deps: Pick<Deps, "read" | "mentions" | "graph">,
   currentChanges?: () => Change[],
   webkitRuns = true,
 ) {
@@ -1307,7 +1333,30 @@ function decideSuite(
       }
     }
   };
-  if (!run.suite) add(suiteChanges, false);
+  if (!run.suite) {
+    add(suiteChanges, false);
+    // And each test that reads a changed test or doc from disk, as for changed code
+    // (narrowPullRequest). Where the graph cannot be read, the suite runs whole.
+    const own = ownOnly(suiteChanges ?? []).filter(
+      (change) => !manualOnly(change.path),
+    );
+    try {
+      const graph = own.length > 0 ? deps.graph?.() : undefined;
+      if (graph) {
+        for (const file of [
+          ...folderReaders(graph, deps),
+          ...own.flatMap((change) => graph.testsReaching(change.path)),
+        ])
+          if (isBunTest(file) && !isBrowserTest(file, deps))
+            candidates.add(file);
+      }
+    } catch (error) {
+      run.suite = true;
+      reasons.push(
+        `suite: runs, the module graph could not be read: ${String(error)}.`,
+      );
+    }
+  }
   // A job that runs its full list covers the changed files in that list, whichever rule's changes
   // name them: running them again in `tests (changed files)` repeats work (the desktop setup
   // window's file alone is 12 minutes).
@@ -1835,6 +1884,7 @@ function liveDeps(
     ).flatMap((rule) => rule.checks),
   );
   let harness: Set<string> | undefined;
+  let graph: TestGraph | undefined;
   const records = new Map<string, Map<string, Set<string>>>();
   const recordsAt = (sha: string): Map<string, Set<string>> => {
     const cached = records.get(sha);
@@ -2031,6 +2081,8 @@ function liveDeps(
       return releaseFileViolations(changedFiles(mergeBase, head));
     },
     graph: () => {
+      if (graph) return graph;
+      // ci-reads: none (the checkout this run decides for, never read by a test that imports a rule)
       const listed = (...patterns: string[]) =>
         exec(["git", "ls-files", "-z", "--", ...patterns])
           .split("\0")
@@ -2043,7 +2095,7 @@ function liveDeps(
           return undefined;
         }
       };
-      return buildTestGraph(
+      graph = buildTestGraph(
         root,
         listed("*.test.ts", "*.test.tsx").filter(isBunTest),
         read,
@@ -2053,6 +2105,7 @@ function liveDeps(
           read,
         ),
       );
+      return graph;
     },
     harness: () =>
       (harness ??= testHarness(process.cwd(), BUNFIGS, CI_TEST_ENTRIES)),

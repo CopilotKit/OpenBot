@@ -1,0 +1,1130 @@
+{
+  "about": "Every table of OpenBot's database, as the move from a Regular install on the same computer reads it. exported: the Regular install's own export writes its rows. read-here: OpenBot Desktop reads its rows from the Regular install's own database, read only, and adds them to the bundle. kind: carried as another kind of record. desktop: Desktop carries it itself before the move. reconnect: named on the list of apps to connect again. history: system history, runtime state or deployment rows, never a person's work. blocks: what a person made that no move carries yet; any such row keeps the Regular install. person: which rows a person made, as a SQL condition (all rows when absent). why: for every table that isn't exported or read-here, why the move doesn't carry it as rows of its own. This file is the same in OpenBot's server and in OpenBot Desktop.",
+  "tables": {
+    "account_deletion_pauses": {
+      "class": "history",
+      "why": "Retired: an account deletion's own bookkeeping, kept only until the next release drops it."
+    },
+    "account_deletion_receipts": {
+      "class": "history",
+      "why": "Receipts of accounts deleted on the earlier OpenBot: its own record of deletions."
+    },
+    "account_deletions": {
+      "class": "history",
+      "why": "Retired: an account deletion's own bookkeeping, kept only until the next release drops it."
+    },
+    "account_purges": {
+      "class": "history",
+      "why": "Purges of deleted accounts: the earlier OpenBot's own record of deletions."
+    },
+    "accounts": {
+      "class": "history",
+      "why": "A sign-in, its token or its one-time code, issued by the earlier OpenBot and good only there. The person signs in to this OpenBot on their own."
+    },
+    "action_policy": {
+      "class": "read-here",
+      "said": "the limits you set on what Bots may do",
+      "person": "coalesce(updated_by, '') <> '' and updated_by not like 'openbot:%'"
+    },
+    "action_records": {
+      "class": "history",
+      "why": "Shell commands Bots ran, recorded only while Action Recording was on and kept 90 days: an audit record, not anything a person made."
+    },
+    "additional_ai_connections": {
+      "class": "read-here",
+      "said": "your other AI connections"
+    },
+    "agent_preferences": {
+      "class": "exported",
+      "said": "how you pinned, hid or paused your Bots"
+    },
+    "agent_profiles": {
+      "class": "exported",
+      "said": "your Bots' settings"
+    },
+    "agents": {
+      "class": "exported",
+      "said": "your Bots"
+    },
+    "ai_connections": {
+      "class": "read-here",
+      "said": "the AI connection you changed in Settings",
+      "person": "changed_by is not null"
+    },
+    "api_deprecated_use": {
+      "class": "history",
+      "why": "Usage counts by model or vendor: telemetry and billing history."
+    },
+    "api_idempotency_keys": {
+      "class": "history",
+      "why": "Runtime state of the running server: locks, presence, queues or caches, made again as this OpenBot runs."
+    },
+    "api_keys": {
+      "class": "read-here",
+      "said": "your API keys"
+    },
+    "api_servers": {
+      "class": "history",
+      "why": "Runtime state of the running server: locks, presence, queues or caches, made again as this OpenBot runs."
+    },
+    "app_access_requests": {
+      "class": "history",
+      "why": "A team feature for sharing with other people or publishing to them. The move runs only when the earlier OpenBot has one person, and the personal edition has no team."
+    },
+    "app_call_ledger": {
+      "class": "history",
+      "why": "Runtime state of the running server: locks, presence, queues or caches, made again as this OpenBot runs."
+    },
+    "app_call_reads": {
+      "class": "history",
+      "why": "Runtime state of the running server: locks, presence, queues or caches, made again as this OpenBot runs."
+    },
+    "app_connections": {
+      "class": "history",
+      "why": "Runtime state of the running server: locks, presence, queues or caches, made again as this OpenBot runs."
+    },
+    "app_conversation_views": {
+      "class": "history",
+      "why": "Runtime state of the running server: locks, presence, queues or caches, made again as this OpenBot runs."
+    },
+    "app_made_items": {
+      "class": "history",
+      "why": "Runtime state of the running server: locks, presence, queues or caches, made again as this OpenBot runs."
+    },
+    "app_request_notices": {
+      "class": "history",
+      "why": "History of what already happened (runs, usage, deliveries). Nothing in it is set by a person, and nothing reads it to decide what happens next."
+    },
+    "approval_bot_skips": {
+      "class": "read-here",
+      "said": "the Bots you let skip approvals"
+    },
+    "approval_conversation_grants": {
+      "class": "history",
+      "why": "\"Allow for this conversation\" answers. Not carried, so a moved Bot asks again in that conversation: the stricter way."
+    },
+    "approval_conversation_skips": {
+      "class": "read-here",
+      "said": "the conversations where you skip approvals"
+    },
+    "approval_preferences": {
+      "class": "history",
+      "why": "Retired: folded into person_settings by migrations 0096 and 0145, which keep every id and stop the release unless every row arrived. The server no longer writes it, and person_settings is carried."
+    },
+    "approval_pictures": {
+      "class": "history",
+      "why": "The screenshots a waiting approval would send, held only until it is over. The approval stays behind as history, and its action is asked again when its run goes on."
+    },
+    "approval_requests": {
+      "class": "history",
+      "why": "Approval cards already asked: history. One still waiting is asked again when its run goes on."
+    },
+    "approval_rules": {
+      "class": "read-here",
+      "said": "your approval rules",
+      "person": "revoked_at is null"
+    },
+    "approval_team_rules": {
+      "class": "blocks",
+      "said": "your team's approval rules",
+      "person": "id not in (select approval_rules.id from approval_rules where approval_rules.owner_user_id is null)",
+      "why": "Retired: copied into approval_rules, as rules for everybody, by migrations 0096 and 0145, and approval_rules is carried. A row not found there keeps the earlier OpenBot."
+    },
+    "approval_team_settings": {
+      "class": "read-here",
+      "said": "your approval settings"
+    },
+    "approval_team_tool_permissions": {
+      "class": "read-here",
+      "said": "the app actions you set to ask or blocked for everyone"
+    },
+    "approval_tool_permissions": {
+      "class": "read-here",
+      "said": "the app actions you set to always allow, always ask or blocked"
+    },
+    "artifact_access_requests": {
+      "class": "history",
+      "why": "A team feature for sharing with other people or publishing to them. The move runs only when the earlier OpenBot has one person, and the personal edition has no team."
+    },
+    "artifact_comment_threads": {
+      "class": "read-here",
+      "said": "comments on artifacts"
+    },
+    "artifact_comments": {
+      "class": "read-here",
+      "said": "comments on artifacts"
+    },
+    "artifact_grants": {
+      "class": "read-here",
+      "said": "who you shared artifacts with"
+    },
+    "artifact_invites": {
+      "class": "history",
+      "why": "One-time invitations for someone outside the organization to view an artifact: bearer codes good only on the earlier OpenBot."
+    },
+    "artifact_page_documents": {
+      "class": "read-here",
+      "said": "what your artifact pages saved"
+    },
+    "artifact_page_permissions": {
+      "class": "read-here",
+      "said": "what you let your artifact pages do"
+    },
+    "artifact_policies": {
+      "class": "read-here",
+      "said": "your artifact policy"
+    },
+    "artifact_presence": {
+      "class": "history",
+      "why": "Runtime state of the running server: locks, presence, queues or caches, made again as this OpenBot runs."
+    },
+    "artifacts": {
+      "class": "kind",
+      "kind": "artifacts",
+      "said": "your artifacts",
+      "why": "Carried as artifacts, a kind the check counts."
+    },
+    "assistant_import_parts": {
+      "class": "history",
+      "why": "The upload of an import from another assistant, while it is imported. What was imported is carried (import_id_map and the conversations)."
+    },
+    "assistant_imports": {
+      "class": "history",
+      "why": "An import from another assistant, while it is imported. What was imported is carried (import_id_map and the conversations)."
+    },
+    "attachment_upload_parts": {
+      "class": "history",
+      "why": "An upload in progress. A finished attachment is carried (attachments)."
+    },
+    "attachment_uploads": {
+      "class": "history",
+      "why": "An upload in progress. A finished attachment is carried (attachments)."
+    },
+    "attachments": {
+      "class": "exported",
+      "said": "files sent in conversations"
+    },
+    "attribution_first_touches": {
+      "class": "history",
+      "why": "The deployment's own bookkeeping, not anything a person made. This OpenBot keeps its own."
+    },
+    "audit_events": {
+      "class": "history",
+      "why": "The earlier OpenBot's audit trail: its own record of what happened there. A move doesn't rewrite one OpenBot's audit into another's."
+    },
+    "audit_intents": {
+      "class": "history",
+      "why": "The earlier OpenBot's audit trail: its own record of what happened there. A move doesn't rewrite one OpenBot's audit into another's."
+    },
+    "billing_notice_views": {
+      "class": "history",
+      "why": "When each person was last shown that this OpenBot's payment failed, so it is shown once a day. The bill is this OpenBot's own."
+    },
+    "billing_notices_shown": {
+      "class": "history",
+      "why": "When each person last closed the notice that this OpenBot's payment failed, in each organization, so it comes back at a sign-in and a day later. The bill is this OpenBot's own."
+    },
+    "bot_access_grants": {
+      "class": "exported",
+      "said": "who your Bots are shared with"
+    },
+    "bot_agent_choices": {
+      "class": "exported",
+      "said": "which agents your Bots hand work to"
+    },
+    "bot_agents": {
+      "class": "exported",
+      "said": "the agents your Bots hand work to"
+    },
+    "bot_app_defaults": {
+      "class": "exported",
+      "said": "the apps you took off your Bots"
+    },
+    "bot_browser_sign_ins": {
+      "class": "read-here",
+      "said": "the list of sites your Bots are signed in to"
+    },
+    "bot_folder_places": {
+      "class": "exported",
+      "said": "where your Bots sit in your folders"
+    },
+    "bot_folders": {
+      "class": "exported",
+      "said": "your Bot folders"
+    },
+    "bot_instructions_files": {
+      "class": "exported",
+      "said": "your Bots' instructions"
+    },
+    "bot_learned_changes": {
+      "class": "read-here",
+      "said": "what you changed in skills your Bots learned"
+    },
+    "bot_lifecycle": {
+      "class": "history",
+      "why": "Retired: folded into agent_preferences by migrations 0096 and 0145, which keep every id and stop the release unless every row arrived. The server no longer writes it, and agent_preferences is carried."
+    },
+    "bot_runs": {
+      "class": "history",
+      "why": "History of what already happened (runs, usage, deliveries). Nothing in it is set by a person, and nothing reads it to decide what happens next."
+    },
+    "bot_sharing": {
+      "class": "exported",
+      "said": "how your Bots share"
+    },
+    "bot_sharing_levels": {
+      "class": "exported",
+      "said": "how your Bots share"
+    },
+    "bot_spend_limits": {
+      "class": "exported",
+      "said": "your Bots' spend limits"
+    },
+    "bot_switch_offs": {
+      "class": "read-here",
+      "said": "which Bots may ask each other"
+    },
+    "bot_task_runs": {
+      "class": "exported",
+      "said": "your tasks"
+    },
+    "bot_tasks": {
+      "class": "exported",
+      "said": "your tasks"
+    },
+    "bot_tool_permissions": {
+      "class": "exported",
+      "said": "the action levels on your Bots"
+    },
+    "brokered_accounts": {
+      "class": "reconnect",
+      "why": "A connection to an app, held for the earlier OpenBot by the vault or a broker. Its tokens can't be used from another OpenBot, so the move names the app on the list to connect again."
+    },
+    "brokered_connect_starts": {
+      "class": "history",
+      "why": "A sign-in, its token or its one-time code, issued by the earlier OpenBot and good only there. The person signs in to this OpenBot on their own."
+    },
+    "brokered_connections": {
+      "class": "reconnect",
+      "why": "A connection to an app, held for the earlier OpenBot by the vault or a broker. Its tokens can't be used from another OpenBot, so the move names the app on the list to connect again."
+    },
+    "brokered_identities": {
+      "class": "history",
+      "why": "The name a person's accounts are filed under at a broker for the earlier OpenBot. It is made again when the app is connected here."
+    },
+    "bug_report_attachments": {
+      "class": "read-here",
+      "said": "your bug reports"
+    },
+    "bug_reports": {
+      "class": "read-here",
+      "said": "your bug reports"
+    },
+    "capability_settings": {
+      "class": "read-here",
+      "said": "the features you switched on or off",
+      "person": "coalesce(updated_by, '') not like 'openbot:%'"
+    },
+    "channel_agents": {
+      "class": "exported",
+      "said": "the Bots in your conversations"
+    },
+    "channel_memberships": {
+      "class": "exported",
+      "said": "your conversations"
+    },
+    "channels": {
+      "class": "exported",
+      "said": "your conversations"
+    },
+    "chief_of_staff_apps": {
+      "class": "read-here",
+      "said": "your Chief of Staff",
+      "person": "enabled = false"
+    },
+    "chief_of_staff_coverage": {
+      "class": "read-here",
+      "said": "your Chief of Staff",
+      "person": "enabled = false or route <> 'reports'"
+    },
+    "chief_of_staff_holders": {
+      "class": "history",
+      "why": "Which Bot held the Chief of Staff role, and when: history. The role as it is set now is carried (chiefs_of_staff)."
+    },
+    "chief_of_staff_instructions": {
+      "class": "read-here",
+      "said": "your Chief of Staff",
+      "person": "source = 'edited'"
+    },
+    "chiefs_of_staff": {
+      "class": "read-here",
+      "said": "your Chief of Staff",
+      "person": "schedule_chosen_at is not null or (built_in_agent_id is not null and agent_id <> built_in_agent_id)"
+    },
+    "clock_notes": {
+      "class": "history",
+      "why": "Runtime state of the running server: locks, presence, queues or caches, made again as this OpenBot runs."
+    },
+    "component_exclusions": {
+      "class": "read-here",
+      "said": "the components you held back from a Bot"
+    },
+    "component_functions": {
+      "class": "read-here",
+      "said": "what you let components read",
+      "person": "coalesce(granted_by, '') not like 'openbot:%'"
+    },
+    "components": {
+      "class": "read-here",
+      "said": "the components you changed",
+      "person": "coalesce(updated_by, '') <> 'the build'"
+    },
+    "composio_connections": {
+      "class": "reconnect",
+      "why": "Retired: replaced by brokered_connections, and never written."
+    },
+    "composio_trigger_instances": {
+      "class": "history",
+      "why": "A webhook OpenBot set up at Composio for the earlier OpenBot. It is set up again here when a routine waits on that event."
+    },
+    "composio_webhook_subscriptions": {
+      "class": "history",
+      "why": "The earlier OpenBot's webhook subscription at Composio, with its signing secret. This OpenBot makes its own."
+    },
+    "plan_holds": {
+      "class": "history",
+      "why": "OpenBot Cloud's own count of who its plan held back. Only OpenBot Cloud writes it, and this OpenBot keeps its own."
+    },
+    "computer_holds": {
+      "class": "history",
+      "why": "State of the Bots' computers on the earlier OpenBot (holds, restores, screens). The computers' files move in the computer step, and their state is made again here."
+    },
+    "computer_page_frame": {
+      "class": "history",
+      "why": "State of the Bots' computers on the earlier OpenBot (holds, restores, screens). The computers' files move in the computer step, and their state is made again here."
+    },
+    "computer_restores": {
+      "class": "history",
+      "why": "State of the Bots' computers on the earlier OpenBot (holds, restores, screens). The computers' files move in the computer step, and their state is made again here."
+    },
+    "computer_snapshot": {
+      "class": "history",
+      "why": "State of the Bots' computers on the earlier OpenBot (holds, restores, screens). The computers' files move in the computer step, and their state is made again here."
+    },
+    "context_rooms": {
+      "class": "history",
+      "why": "Working state a conversation's run keeps while it runs, made again as the conversation goes on here."
+    },
+    "conversation_bot_audiences": {
+      "class": "history",
+      "why": "A team feature for sharing with other people or publishing to them. The move runs only when the earlier OpenBot has one person, and the personal edition has no team."
+    },
+    "conversation_links": {
+      "class": "history",
+      "why": "Links found in a conversation's messages, listed beside it. The messages are carried."
+    },
+    "conversation_source_pages": {
+      "class": "history",
+      "why": "Pages a Bot read with a web tool in a conversation, listed beside it. The messages are carried."
+    },
+    "credentials": {
+      "class": "read-here",
+      "said": "the keys and sign-ins your AI connections and linked chat accounts use"
+    },
+    "default_opt_outs": {
+      "class": "read-here",
+      "said": "defaults you turned off for a Bot"
+    },
+    "delivery_bindings": {
+      "class": "read-here",
+      "said": "the phone numbers and chat accounts you connected"
+    },
+    "delivery_challenges": {
+      "class": "history",
+      "why": "A sign-in, its token or its one-time code, issued by the earlier OpenBot and good only there. The person signs in to this OpenBot on their own."
+    },
+    "delivery_inbox": {
+      "class": "history",
+      "why": "Runtime state of the running server: locks, presence, queues or caches, made again as this OpenBot runs."
+    },
+    "delivery_outbox": {
+      "class": "history",
+      "why": "Runtime state of the running server: locks, presence, queues or caches, made again as this OpenBot runs."
+    },
+    "demonstrations": {
+      "class": "history",
+      "why": "Retired: recordings from a panel that no longer exists. Nothing reads or writes it."
+    },
+    "deployment_audit_events": {
+      "class": "history",
+      "why": "The earlier OpenBot's audit trail: its own record of what happened there. A move doesn't rewrite one OpenBot's audit into another's."
+    },
+    "deployment_packages": {
+      "class": "history",
+      "why": "The deployment's own bookkeeping, not anything a person made. This OpenBot keeps its own."
+    },
+    "embed_organizations": {
+      "class": "history",
+      "why": "The deployment's own bookkeeping, not anything a person made. This OpenBot keeps its own."
+    },
+    "enterprise_settings": {
+      "class": "read-here",
+      "said": "the settings you changed for your OpenBot",
+      "person": "coalesce(updated_by, '') not like 'openbot:%' and key not in ('learning', 'personal_default_apps', 'start_up_passes_release', 'start_up_passes_claim', 'own_starters', 'organization_starting_set', 'analytics_backfill', 'data_model_copy', 'data_model_recopy') and key not like 'start_up_%' and key not like 'personal_skills_given:%'"
+    },
+    "file_deletions": {
+      "class": "history",
+      "why": "Runtime state of the running server: locks, presence, queues or caches, made again as this OpenBot runs."
+    },
+    "files_gate_opened": {
+      "class": "history",
+      "why": "The deployment's own bookkeeping, not anything a person made. This OpenBot keeps its own."
+    },
+    "free_run_takes": {
+      "class": "history",
+      "why": "Hosted OpenBot Cloud's accounting or sign-in: never set on an OpenBot that runs on the person's computer."
+    },
+    "free_runs": {
+      "class": "history",
+      "why": "Hosted OpenBot Cloud's accounting or sign-in: never set on an OpenBot that runs on the person's computer."
+    },
+    "group_bot_threads": {
+      "class": "history",
+      "why": "The thread each person, conversation and Bot of a group conversation runs in, made again when the conversation is used here. The messages are carried."
+    },
+    "group_messages": {
+      "class": "read-here",
+      "said": "group conversations"
+    },
+    "hosted_subjects": {
+      "class": "history",
+      "why": "Hosted OpenBot Cloud's accounting or sign-in: never set on an OpenBot that runs on the person's computer."
+    },
+    "identity_link_challenges": {
+      "class": "history",
+      "why": "A sign-in, its token or its one-time code, issued by the earlier OpenBot and good only there. The person signs in to this OpenBot on their own."
+    },
+    "identity_links": {
+      "class": "read-here",
+      "said": "the chat accounts you linked"
+    },
+    "import_id_map": {
+      "class": "read-here",
+      "said": "what you imported from other assistants"
+    },
+    "import_reminders": {
+      "class": "read-here",
+      "said": "your import reminders"
+    },
+    "import_sync_chatgpt_messages": {
+      "class": "history",
+      "why": "An organization's sync with ChatGPT Enterprise, set up by an administrator with an administrator's key: a team feature. What it brought in is carried."
+    },
+    "import_sync_connections": {
+      "class": "reconnect",
+      "said": "your ChatGPT or Claude sync",
+      "why": "A sync with Claude or ChatGPT Enterprise, set up with an administrator's key. What it brought in is carried (import_id_map); the sync itself is named on the list to connect again."
+    },
+    "intelligence_channel_mappings": {
+      "class": "history",
+      "why": "Which Intelligence thread each conversation is on. The import files it afresh for every conversation it carries."
+    },
+    "intelligence_organization_holders": {
+      "class": "history",
+      "why": "The deployment's own bookkeeping, not anything a person made. This OpenBot keeps its own."
+    },
+    "intelligence_thread_names": {
+      "class": "history",
+      "why": "Retired: nothing reads or writes it."
+    },
+    "invitations": {
+      "class": "history",
+      "why": "Other people and how the organization is run: invitations, membership and roles. The move runs only when the earlier OpenBot has one person (scv1_tables::others), and this OpenBot has its own organization."
+    },
+    "kept_tool_results": {
+      "class": "history",
+      "why": "Runtime state of the running server: locks, presence, queues or caches, made again as this OpenBot runs."
+    },
+    "learning_open_skills": {
+      "class": "read-here",
+      "said": "the learned skills you opened to every Bot"
+    },
+    "learning_person_spaces": {
+      "class": "read-here",
+      "said": "your own Learning space"
+    },
+    "learning_settings": {
+      "class": "history",
+      "why": "Retired: folded into enterprise_settings by migrations 0096 and 0145, which keep every id and stop the release unless every row arrived. The server no longer writes it, and enterprise_settings is carried."
+    },
+    "learning_skill_approvals": {
+      "class": "read-here",
+      "said": "the learned skills you approved"
+    },
+    "learning_skill_sharing": {
+      "class": "history",
+      "why": "Retired: folded into person_settings by migrations 0096 and 0145, which keep every id and stop the release unless every row arrived. The server no longer writes it, and person_settings is carried."
+    },
+    "learning_thread_bindings": {
+      "class": "read-here",
+      "said": "the conversations your Bots learn from"
+    },
+    "leases": {
+      "class": "history",
+      "why": "Runtime state of the running server: locks, presence, queues or caches, made again as this OpenBot runs."
+    },
+    "billing_usage_reports": {
+      "class": "history",
+      "why": "What this OpenBot last reported for its own monthly bill. Another OpenBot reports its own."
+    },
+    "licence_billing": {
+      "class": "history",
+      "why": "Where this OpenBot's own license stands with CopilotKit's billing, as CopilotKit last said it. Another OpenBot has its own license."
+    },
+    "licence_renewals": {
+      "class": "history",
+      "why": "Licence renewal bookkeeping. OpenBot Desktop moves the licence itself, before the move."
+    },
+    "management_enrollment": {
+      "class": "history",
+      "why": "The deployment's own bookkeeping, not anything a person made. This OpenBot keeps its own."
+    },
+    "mcp_servers": {
+      "class": "reconnect",
+      "why": "A connection to an app, held for the earlier OpenBot by the vault or a broker. Its tokens can't be used from another OpenBot, so the move names the app on the list to connect again."
+    },
+    "mcp_tools": {
+      "class": "history",
+      "why": "A cache of the tools an app's server says it offers, listed again from the app here."
+    },
+    "mcp_user_credentials": {
+      "class": "reconnect",
+      "why": "A connection to an app, held for the earlier OpenBot by the vault or a broker. Its tokens can't be used from another OpenBot, so the move names the app on the list to connect again."
+    },
+    "members": {
+      "class": "history",
+      "why": "Other people and how the organization is run: invitations, membership and roles. The move runs only when the earlier OpenBot has one person (scv1_tables::others), and this OpenBot has its own organization."
+    },
+    "memory_sources": {
+      "class": "read-here",
+      "said": "what Bots keep in memory from your apps",
+      "person": "coalesce(added_by, '') <> 'openbot'"
+    },
+    "message_reactions": {
+      "class": "history",
+      "why": "Reactions Bots once left on messages, no longer made. The messages are carried."
+    },
+    "model_token_usage": {
+      "class": "history",
+      "why": "Usage counts by model or vendor: telemetry and billing history."
+    },
+    "model_usage": {
+      "class": "history",
+      "why": "Usage counts by model or vendor: telemetry and billing history."
+    },
+    "morning_brief_settings": {
+      "class": "read-here",
+      "said": "your morning brief"
+    },
+    "morning_briefs": {
+      "class": "history",
+      "why": "Each morning brief already sent: history. The brief's settings are carried (morning_brief_settings)."
+    },
+    "move_export_parts": {
+      "class": "history",
+      "why": "Moves made into or out of the earlier OpenBot: their own bookkeeping. This move files its own."
+    },
+    "move_exports": {
+      "class": "history",
+      "why": "Moves made into or out of the earlier OpenBot: their own bookkeeping. This move files its own."
+    },
+    "move_id_map": {
+      "class": "history",
+      "why": "Moves made into or out of the earlier OpenBot: their own bookkeeping. This move files its own."
+    },
+    "move_import_parts": {
+      "class": "history",
+      "why": "Moves made into or out of the earlier OpenBot: their own bookkeeping. This move files its own."
+    },
+    "move_imports": {
+      "class": "history",
+      "why": "Moves made into or out of the earlier OpenBot: their own bookkeeping. This move files its own."
+    },
+    "network_policies": {
+      "class": "read-here",
+      "said": "where your Bots' computers may connect",
+      "person": "coalesce(updated_by, '') not like 'openbot:%'"
+    },
+    "oauth_access_tokens": {
+      "class": "history",
+      "why": "A sign-in, its token or its one-time code, issued by the earlier OpenBot and good only there. The person signs in to this OpenBot on their own."
+    },
+    "oauth_client_assertions": {
+      "class": "history",
+      "why": "A sign-in, its token or its one-time code, issued by the earlier OpenBot and good only there. The person signs in to this OpenBot on their own."
+    },
+    "oauth_client_resources": {
+      "class": "history",
+      "why": "A sign-in, its token or its one-time code, issued by the earlier OpenBot and good only there. The person signs in to this OpenBot on their own."
+    },
+    "oauth_clients": {
+      "class": "history",
+      "why": "The app clients OpenBot makes for itself at start. This OpenBot makes its own."
+    },
+    "oauth_consents": {
+      "class": "history",
+      "why": "A sign-in, its token or its one-time code, issued by the earlier OpenBot and good only there. The person signs in to this OpenBot on their own."
+    },
+    "oauth_refresh_tokens": {
+      "class": "history",
+      "why": "A sign-in, its token or its one-time code, issued by the earlier OpenBot and good only there. The person signs in to this OpenBot on their own."
+    },
+    "oauth_resources": {
+      "class": "history",
+      "why": "A sign-in, its token or its one-time code, issued by the earlier OpenBot and good only there. The person signs in to this OpenBot on their own."
+    },
+    "organization_ai_sign_in_credentials": {
+      "class": "reconnect",
+      "said": "the AI sign-in you made in Settings",
+      "person": "revoked_at is null",
+      "why": "A plan or provider sign-in made in Settings, sealed with the earlier OpenBot's key. Named on the list to connect again."
+    },
+    "organization_changes": {
+      "class": "history",
+      "why": "The deployment's own bookkeeping, not anything a person made. This OpenBot keeps its own."
+    },
+    "organization_intelligence": {
+      "class": "history",
+      "why": "The deployment's own bookkeeping, not anything a person made. This OpenBot keeps its own."
+    },
+    "organization_moves": {
+      "class": "history",
+      "why": "The deployment's own bookkeeping, not anything a person made. This OpenBot keeps its own."
+    },
+    "organization_shards": {
+      "class": "history",
+      "why": "The deployment's own bookkeeping, not anything a person made. This OpenBot keeps its own."
+    },
+    "organizations": {
+      "class": "history",
+      "why": "The earlier OpenBot's organization. This OpenBot has its own, and the person's things land in it."
+    },
+    "pending_authorizations": {
+      "class": "history",
+      "why": "A sign-in, its token or its one-time code, issued by the earlier OpenBot and good only there. The person signs in to this OpenBot on their own."
+    },
+    "person_settings": {
+      "class": "exported",
+      "said": "your settings"
+    },
+    "personal_additional_ai_connections": {
+      "class": "reconnect",
+      "said": "your own other AI connections",
+      "why": "A person's own AI connections beside the organization's. Named on the list to connect again."
+    },
+    "personal_ai_connections": {
+      "class": "reconnect",
+      "said": "your own AI connection (until you connect it again, your Bots run on this OpenBot's AI connection, which may be another account)",
+      "why": "The connection a person's runs used ahead of the organization's. Not carried: named on the list to connect again, saying the Bots run on this OpenBot's own connection until then."
+    },
+    "personal_ai_keys": {
+      "class": "reconnect",
+      "said": "your own AI keys",
+      "person": "revoked_at is null",
+      "why": "A person's own AI keys, sealed with the earlier OpenBot's key. Named on the list to connect again."
+    },
+    "personal_ai_sign_ins": {
+      "class": "reconnect",
+      "said": "your own AI sign-ins",
+      "why": "A person's own AI provider sign-ins, good only on the earlier OpenBot. Named on the list to connect again."
+    },
+    "personal_memories": {
+      "class": "exported",
+      "said": "your memories"
+    },
+    "plugin_grants": {
+      "class": "exported",
+      "said": "the skills, apps and Bots your Bots may use"
+    },
+    "proactive_notes": {
+      "class": "read-here",
+      "said": "what Bots noted to raise with you",
+      "person": "content <> ''"
+    },
+    "proactive_pauses": {
+      "class": "read-here",
+      "said": "the check-ins that are paused",
+      "person": "paused_at is not null"
+    },
+    "proactive_people": {
+      "class": "history",
+      "why": "Check-in runtime: pauses, the hourly slot, pings sent, suggestions raised and events checked. The check-ins themselves are carried (schedules)."
+    },
+    "proactive_pings": {
+      "class": "history",
+      "why": "Check-in runtime: pauses, the hourly slot, pings sent, suggestions raised and events checked. The check-ins themselves are carried (schedules)."
+    },
+    "proactive_runs": {
+      "class": "history",
+      "why": "Retired: folded into schedule_runs by migrations 0096 and 0145. Run history: nothing in it is set by a person, and nothing reads it to decide what happens next."
+    },
+    "proactive_settings": {
+      "class": "history",
+      "why": "Retired: folded into schedules by migrations 0096 and 0145, which keep every id and stop the release unless every row arrived. The server no longer writes it, and schedules is carried."
+    },
+    "proactive_suggestions": {
+      "class": "history",
+      "why": "Check-in runtime: pauses, the hourly slot, pings sent, suggestions raised and events checked. The check-ins themselves are carried (schedules)."
+    },
+    "proactive_wake_checks": {
+      "class": "history",
+      "why": "Check-in runtime: pauses, the hourly slot, pings sent, suggestions raised and events checked. The check-ins themselves are carried (schedules)."
+    },
+    "push_device_organizations": {
+      "class": "history",
+      "why": "Which organizations a phone is registered in. The phones are carried (push_devices) and land in this OpenBot's organization."
+    },
+    "push_devices": {
+      "class": "read-here",
+      "said": "the phones you registered"
+    },
+    "recorder_browser_tasks": {
+      "class": "history",
+      "why": "The OpenBot Recorder browser extension's link to the earlier OpenBot: its codes, passes, tasks and connections. The person connects the Recorder to this OpenBot."
+    },
+    "recorder_capture_passes": {
+      "class": "history",
+      "why": "The OpenBot Recorder browser extension's link to the earlier OpenBot: its codes, passes, tasks and connections. The person connects the Recorder to this OpenBot."
+    },
+    "recorder_connect_codes": {
+      "class": "history",
+      "why": "The OpenBot Recorder browser extension's link to the earlier OpenBot: its codes, passes, tasks and connections. The person connects the Recorder to this OpenBot."
+    },
+    "recorder_connections": {
+      "class": "reconnect",
+      "said": "the OpenBot Recorder in your browser",
+      "person": "revoked_at is null",
+      "why": "The OpenBot Recorder's link to the earlier OpenBot, by a credential only that OpenBot knows. Named on the list to connect again."
+    },
+    "recorder_trajectory_bindings": {
+      "class": "history",
+      "why": "The OpenBot Recorder browser extension's link to the earlier OpenBot: its codes, passes, tasks and connections. The person connects the Recorder to this OpenBot."
+    },
+    "refused_turns": {
+      "class": "history",
+      "why": "History of what already happened (runs, usage, deliveries). Nothing in it is set by a person, and nothing reads it to decide what happens next."
+    },
+    "removed_members": {
+      "class": "history",
+      "why": "Other people and how the organization is run: invitations, membership and roles. The move runs only when the earlier OpenBot has one person (scv1_tables::others), and this OpenBot has its own organization."
+    },
+    "responsibilities": {
+      "class": "history",
+      "why": "Retired: folded into schedules by migrations 0096 and 0145, which keep every id and stop the release unless every row arrived. The server no longer writes it, and schedules is carried."
+    },
+    "responsibility_events": {
+      "class": "history",
+      "why": "History of what already happened (runs, usage, deliveries). Nothing in it is set by a person, and nothing reads it to decide what happens next."
+    },
+    "responsibility_runs": {
+      "class": "history",
+      "why": "Retired: folded into schedule_runs by migrations 0096 and 0145. Run history: nothing in it is set by a person, and nothing reads it to decide what happens next."
+    },
+    "responsibility_source_bindings": {
+      "class": "read-here",
+      "said": "what starts your routines"
+    },
+    "responsibility_triggers": {
+      "class": "read-here",
+      "said": "what starts your routines"
+    },
+    "revoked_access": {
+      "class": "history",
+      "why": "Other people and how the organization is run: invitations, membership and roles. The move runs only when the earlier OpenBot has one person (scv1_tables::others), and this OpenBot has its own organization."
+    },
+    "routine_conversations": {
+      "class": "history",
+      "why": "The conversation a routine posts in for one event, begun again on its next run."
+    },
+    "routine_runs": {
+      "class": "history",
+      "why": "Retired: folded into schedule_runs by migrations 0096 and 0145. Run history: nothing in it is set by a person, and nothing reads it to decide what happens next."
+    },
+    "routine_sweeps": {
+      "class": "history",
+      "why": "Retired: kept for one release and used by nothing."
+    },
+    "routine_tests": {
+      "class": "history",
+      "why": "History of what already happened (runs, usage, deliveries). Nothing in it is set by a person, and nothing reads it to decide what happens next."
+    },
+    "routines": {
+      "class": "history",
+      "why": "Retired: folded into schedules by migrations 0096 and 0145, which keep every id and stop the release unless every row arrived. The server no longer writes it, and schedules is carried."
+    },
+    "run_renewals": {
+      "class": "history",
+      "why": "Runtime state of the running server: locks, presence, queues or caches, made again as this OpenBot runs."
+    },
+    "sandboxed_components": {
+      "class": "read-here",
+      "said": "the components you wrote"
+    },
+    "saved_logins": {
+      "class": "read-here",
+      "said": "your saved site logins"
+    },
+    "schedule_runs": {
+      "class": "history",
+      "why": "History of what already happened (runs, usage, deliveries). Nothing in it is set by a person, and nothing reads it to decide what happens next."
+    },
+    "schedules": {
+      "class": "exported",
+      "said": "your routines, goals and check-ins"
+    },
+    "scim_connection_bindings": {
+      "class": "history",
+      "why": "Directory sync (SCIM) from a company's identity provider: a team edition's. The personal edition has no directory."
+    },
+    "scim_group_members": {
+      "class": "history",
+      "why": "Directory sync (SCIM) from a company's identity provider: a team edition's. The personal edition has no directory."
+    },
+    "scim_groups": {
+      "class": "history",
+      "why": "Directory sync (SCIM) from a company's identity provider: a team edition's. The personal edition has no directory."
+    },
+    "scim_identity_tombstones": {
+      "class": "history",
+      "why": "Directory sync (SCIM) from a company's identity provider: a team edition's. The personal edition has no directory."
+    },
+    "scim_managed_connection_events": {
+      "class": "history",
+      "why": "Directory sync (SCIM) from a company's identity provider: a team edition's. The personal edition has no directory."
+    },
+    "scim_managed_connections": {
+      "class": "history",
+      "why": "Directory sync (SCIM) from a company's identity provider: a team edition's. The personal edition has no directory."
+    },
+    "scim_managed_credentials": {
+      "class": "history",
+      "why": "Directory sync (SCIM) from a company's identity provider: a team edition's. The personal edition has no directory."
+    },
+    "scim_projection_grants": {
+      "class": "history",
+      "why": "Directory sync (SCIM) from a company's identity provider: a team edition's. The personal edition has no directory."
+    },
+    "scim_subjects": {
+      "class": "history",
+      "why": "Directory sync (SCIM) from a company's identity provider: a team edition's. The personal edition has no directory."
+    },
+    "scim_users": {
+      "class": "history",
+      "why": "Directory sync (SCIM) from a company's identity provider: a team edition's. The personal edition has no directory."
+    },
+    "service_terms_acceptances": {
+      "class": "history",
+      "why": "That the person accepted the service terms on the earlier OpenBot. This OpenBot asks on its own."
+    },
+    "sessions": {
+      "class": "history",
+      "why": "A sign-in, its token or its one-time code, issued by the earlier OpenBot and good only there. The person signs in to this OpenBot on their own."
+    },
+    "settings_changes": {
+      "class": "history",
+      "why": "The earlier OpenBot's audit trail: its own record of what happened there. A move doesn't rewrite one OpenBot's audit into another's."
+    },
+    "shard_outbox": {
+      "class": "history",
+      "why": "Runtime state of the running server: locks, presence, queues or caches, made again as this OpenBot runs."
+    },
+    "shared_conversation_presence": {
+      "class": "history",
+      "why": "Runtime state of the running server: locks, presence, queues or caches, made again as this OpenBot runs."
+    },
+    "shared_conversation_threads": {
+      "class": "history",
+      "why": "A team feature for sharing with other people or publishing to them. The move runs only when the earlier OpenBot has one person, and the personal edition has no team."
+    },
+    "shared_private_threads": {
+      "class": "history",
+      "why": "A team feature for sharing with other people or publishing to them. The move runs only when the earlier OpenBot has one person, and the personal edition has no team."
+    },
+    "shared_use_approval_members": {
+      "class": "history",
+      "why": "A team feature for sharing with other people or publishing to them. The move runs only when the earlier OpenBot has one person, and the personal edition has no team."
+    },
+    "shared_use_approvals": {
+      "class": "history",
+      "why": "A team feature for sharing with other people or publishing to them. The move runs only when the earlier OpenBot has one person, and the personal edition has no team."
+    },
+    "shared_use_requests": {
+      "class": "history",
+      "why": "A team feature for sharing with other people or publishing to them. The move runs only when the earlier OpenBot has one person, and the personal edition has no team."
+    },
+    "sign_in_requests": {
+      "class": "history",
+      "why": "A Bot asking its owner to sign it in to a website. It holds no credential, and the Bot asks again here when it needs to."
+    },
+    "sign_up_switch": {
+      "class": "history",
+      "why": "The deployment's own bookkeeping, not anything a person made. This OpenBot keeps its own."
+    },
+    "skill_files": {
+      "class": "exported",
+      "said": "your skills' files"
+    },
+    "skill_tools": {
+      "class": "history",
+      "why": "Retired: folded into skills by migrations 0096 and 0145, which keep every id and stop the release unless every row arrived. The server no longer writes it, and skills is carried."
+    },
+    "skills": {
+      "class": "exported",
+      "said": "your skills"
+    },
+    "sso_providers": {
+      "class": "history",
+      "why": "A company identity provider set up for a team OpenBot. The personal edition signs in on its own."
+    },
+    "support_entries": {
+      "class": "history",
+      "why": "Support access given to CopilotKit staff, for a limited time: the deployment's own."
+    },
+    "support_entry_tickets": {
+      "class": "history",
+      "why": "Support access given to CopilotKit staff, for a limited time: the deployment's own."
+    },
+    "support_grants": {
+      "class": "history",
+      "why": "Support access given to CopilotKit staff, for a limited time: the deployment's own."
+    },
+    "suspended_members": {
+      "class": "history",
+      "why": "Other people and how the organization is run: invitations, membership and roles. The move runs only when the earlier OpenBot has one person (scv1_tables::others), and this OpenBot has its own organization."
+    },
+    "team_bot_assignments": {
+      "class": "history",
+      "why": "A team feature for sharing with other people or publishing to them. The move runs only when the earlier OpenBot has one person, and the personal edition has no team."
+    },
+    "team_bot_audience": {
+      "class": "history",
+      "why": "A team feature for sharing with other people or publishing to them. The move runs only when the earlier OpenBot has one person, and the personal edition has no team."
+    },
+    "team_bot_consent_defaults": {
+      "class": "history",
+      "why": "A team feature for sharing with other people or publishing to them. The move runs only when the earlier OpenBot has one person, and the personal edition has no team."
+    },
+    "team_bot_consents": {
+      "class": "history",
+      "why": "A team feature for sharing with other people or publishing to them. The move runs only when the earlier OpenBot has one person, and the personal edition has no team."
+    },
+    "team_bot_publications": {
+      "class": "history",
+      "why": "A team feature for sharing with other people or publishing to them. The move runs only when the earlier OpenBot has one person, and the personal edition has no team."
+    },
+    "team_grants": {
+      "class": "history",
+      "why": "A team feature for sharing with other people or publishing to them. The move runs only when the earlier OpenBot has one person, and the personal edition has no team."
+    },
+    "team_members": {
+      "class": "history",
+      "why": "Other people and how the organization is run: invitations, membership and roles. The move runs only when the earlier OpenBot has one person (scv1_tables::others), and this OpenBot has its own organization."
+    },
+    "team_models": {
+      "class": "history",
+      "why": "A team feature for sharing with other people or publishing to them. The move runs only when the earlier OpenBot has one person, and the personal edition has no team."
+    },
+    "teams": {
+      "class": "history",
+      "why": "Other people and how the organization is run: invitations, membership and roles. The move runs only when the earlier OpenBot has one person (scv1_tables::others), and this OpenBot has its own organization."
+    },
+    "thread_reasoning": {
+      "class": "history",
+      "why": "Runtime state of the running server: locks, presence, queues or caches, made again as this OpenBot runs."
+    },
+    "tool_catalog_tools": {
+      "class": "history",
+      "why": "A cache of the tools an app's server says it offers, listed again from the app here."
+    },
+    "tool_catalogs": {
+      "class": "history",
+      "why": "A cache of the tools an app's server says it offers, listed again from the app here."
+    },
+    "tracking_withdrawals": {
+      "class": "history",
+      "why": "The deployment's own bookkeeping, not anything a person made. This OpenBot keeps its own."
+    },
+    "turn_model_use": {
+      "class": "history",
+      "why": "Usage counts by model or vendor: telemetry and billing history."
+    },
+    "update_routing_preferences": {
+      "class": "read-here",
+      "said": "where your updates go"
+    },
+    "user_instructions": {
+      "class": "blocks",
+      "said": "your own instructions to your Bots",
+      "person": "user_id not in (select person_settings.user_id from person_settings where person_settings.updated_at >= user_instructions.updated_at)",
+      "why": "Retired: copied into person_settings, which is carried, by migrations 0096 and 0145. A row newer than the person's settings keeps the earlier OpenBot."
+    },
+    "user_roles": {
+      "class": "history",
+      "why": "Other people and how the organization is run: invitations, membership and roles. The move runs only when the earlier OpenBot has one person (scv1_tables::others), and this OpenBot has its own organization."
+    },
+    "users": {
+      "class": "history",
+      "why": "The people of the earlier OpenBot. The move runs only when there is one, and carries what they made to the person here."
+    },
+    "vendor_usage": {
+      "class": "history",
+      "why": "Usage counts by model or vendor: telemetry and billing history."
+    },
+    "verifications": {
+      "class": "history",
+      "why": "A sign-in, its token or its one-time code, issued by the earlier OpenBot and good only there. The person signs in to this OpenBot on their own."
+    },
+    "voice_sessions": {
+      "class": "read-here",
+      "said": "your spoken conversations"
+    },
+    "web_push_keys": {
+      "class": "history",
+      "why": "The deployment's own bookkeeping, not anything a person made. This OpenBot keeps its own."
+    },
+    "web_push_subscriptions": {
+      "class": "reconnect",
+      "said": "the browsers you turned notifications on in",
+      "why": "A browser's push subscription, bound to the earlier OpenBot's key. The move names it on the list to turn on again."
+    },
+    "windows_computer_enrollment_codes": {
+      "class": "reconnect",
+      "said": "your Windows computer",
+      "why": "A Windows computer linked to the earlier OpenBot by a credential only that OpenBot knows, or the cloud machine made for it. Named on the list to connect again."
+    },
+    "windows_computer_machines": {
+      "class": "reconnect",
+      "said": "your Windows computer",
+      "why": "A Windows computer linked to the earlier OpenBot by a credential only that OpenBot knows, or the cloud machine made for it. Named on the list to connect again."
+    },
+    "windows_computer_relay": {
+      "class": "history",
+      "why": "Runtime state of the running server: locks, presence, queues or caches, made again as this OpenBot runs."
+    },
+    "windows_computer_vms": {
+      "class": "reconnect",
+      "said": "your Windows computer",
+      "why": "A Windows computer linked to the earlier OpenBot by a credential only that OpenBot knows, or the cloud machine made for it. Named on the list to connect again."
+    },
+    "windows_computers": {
+      "class": "reconnect",
+      "said": "your Windows computer",
+      "person": "revoked_at is null",
+      "why": "A Windows computer linked to the earlier OpenBot by a credential only that OpenBot knows, or the cloud machine made for it. Named on the list to connect again."
+    },
+    "work_items": {
+      "class": "exported",
+      "said": "your tasks"
+    }
+  }
+}

@@ -2,7 +2,7 @@ import type { Attachment, AttachmentsConfig } from "@copilotkit/react-core/v2";
 import { deleteAttachment } from "@/lib/api/generated/conversations/conversations";
 import { idempotencyKey, organizationId } from "@/lib/api/request";
 import {
-  ACCEPTED_FILE_TYPES,
+  ACCEPTED_IMAGE_MIME,
   type AttachmentLimits,
   attachmentUrl,
   classifyAttachment,
@@ -57,6 +57,12 @@ type UploadedAttachment = {
 export function uploadToChannel(
   channelId: string,
   uploadGroup: string,
+  /**
+   * What a file that never got through is to be done with: attached again, as the SDK takes a
+   * failed chip off the strip; or sent again, as a held composer keeps it on the draft
+   * (`uploadHeldFiles`), where attaching it again would send it twice.
+   */
+  again: "attach" | "send" = "attach",
 ): (file: File) => Promise<AttachmentUploadResult> {
   return async (file: File): Promise<AttachmentUploadResult> => {
     // Named after the file rather than left empty, for every way this can go wrong. It is the only
@@ -84,16 +90,29 @@ export function uploadToChannel(
        */
       if (mayPass(error))
         throw new Error(
-          `'${file.name}' couldn't be uploaded. Check your connection, then attach it again.`,
+          `'${file.name}' couldn't be uploaded. Check your connection, then ${
+            again === "send" ? "send it again" : "attach it again"
+          }.`,
+          { cause: error },
         );
-      // The server phrases refusals in the product's voice — naming the mime type or the limit
-      // that was actually hit — so its sentence is preferred whenever it has really sent one.
-      throw (
-        (error instanceof ClientError &&
-          error.status < 500 &&
-          refusalIn({ error: error.message })) ||
-        couldNotUpload
-      );
+      /*
+       * The server phrases refusals in the product's voice — naming the mime type or the limit
+       * that was actually hit — so its sentence is preferred whenever it has really sent one:
+       * `said`, never `message`, which is the fallback above when it sent none (a proxy's page).
+       * Only a refusal in its words under a code that names the file's size or kind is the file's
+       * own (`FILE_REFUSAL_CODES`); any other refusal is of the person or the request (a lapsed
+       * session, the cap, a conversation left), and the file is worth sending again once that is
+       * put right.
+       */
+      const said =
+        error instanceof ClientError && error.status < 500
+          ? refusalIn({ error: error.said })
+          : undefined;
+      if (said && FILE_REFUSAL_CODES.has((error as ClientError).code ?? ""))
+        throw new UploadRefused(said.message, { cause: error });
+      throw new Error(said?.message ?? couldNotUpload.message, {
+        cause: error,
+      });
     }
 
     if (!isUploadedAttachment(body)) {
@@ -108,6 +127,29 @@ export function uploadToChannel(
     };
   };
 }
+
+/**
+ * THE SERVER REFUSED THE FILE ITSELF, IN ITS OWN SENTENCE: its kind, its size, or its contents, the
+ * same answer however often it is sent. Any other failure (the connection, the server's own error, a
+ * refusal of the person or the request) may pass, so the file is worth sending again; this one is not. `uploadHeldFiles` reads the
+ * difference to leave a refused file off the draft it gives back.
+ */
+export class UploadRefused extends Error {}
+
+/**
+ * The problem codes the upload routes refuse a file itself with, read by code rather than status
+ * because the two routes answer its size with different statuses. A file sent in one request is
+ * refused for its size 413 `PAYLOAD_TOO_LARGE` (server channels/attachments.ts
+ * `stageReceivedFile`); one sent in parts 422 `ATTACHMENT_TOO_LARGE`, when it is started or put
+ * together (attachment-uploads.ts). Both refuse its kind or its contents 415
+ * `UNSUPPORTED_MEDIA_TYPE`. Their 400 refuses an empty file, which the composer never sends
+ * (`screenPickedFiles`), and otherwise a request, as their 401, 403, 404 and 409 refuse the person.
+ */
+const FILE_REFUSAL_CODES: ReadonlySet<string> = new Set([
+  "PAYLOAD_TOO_LARGE",
+  "ATTACHMENT_TOO_LARGE",
+  "UNSUPPORTED_MEDIA_TYPE",
+]);
 
 /**
  * The server's own sentence, when it has actually sent one.
@@ -149,27 +191,32 @@ function isUploadedAttachment(body: unknown): body is UploadedAttachment {
 }
 
 /**
- * WHAT THE `+` BUTTON'S FILE DIALOG OFFERS — A HINT, AND THE ONLY PLACE `accept` IS STILL SPENT.
+ * WHAT THE `+` BUTTON'S FILE DIALOG IS GIVEN AS `accept`: NOTHING, BUT ON AN IPHONE OR AN IPAD.
  *
- * This is NOT a gate. A file dialog's `accept` greys files out; it refuses nothing, every desktop
- * browser offers a way past it, and drag and paste never see it at all. So it may be as narrow as
- * is useful, where the SDK's `accept` (see `attachmentsConfigFor`) may not be narrow at all.
+ * Everywhere else the dialog has no filter, so it offers every file: any file but a picture OpenBot
+ * can't show can be attached, and a filtered dialog greys out a zip.
  *
- * THE EXTENSIONS ARE HERE FOR THE SAME REASON THE `unnamed` BRANCH EXISTS IN `picked-files.ts`. A
- * MIME-only list is matched against what the browser CLAIMS a file is, and the whole point of that
- * branch is that for a `.txt` dragged out of an editor — or anything with an extension the
- * platform has no mapping for — the browser claims `application/octet-stream` or nothing. Listing
- * the media types alone therefore greys out, in the dialog, exactly the files this composer went
- * to some trouble to accept everywhere else. `matchesAcceptFilter` and every browser's dialog both
- * read a leading-dot entry as a filename suffix, so the two doors now agree.
- *
- * Built from the one list of files OpenBot takes (`ACCEPTED_FILE_TYPES`): every type and every
- * extension that claims it, so a type added there is offered here with nothing else to change.
+ * ON iOS AND iPadOS THE FILTER IS WHAT MAKES A HEIC PHOTO ARRIVE AS A JPEG. Safari's file picker
+ * (WebKit's `WKFileUploadPanel`) asks the photo library for the "compatible" form of a photo, which
+ * converts HEIC to JPEG, only when `accept` names image types and none of them is the generic one.
+ * With no `accept`, with `*\/*` (which WebKit reads as no filter) or with `image/*` (the generic image
+ * type), it asks for the "current" form and a HEIC photo arrives as HEIC, which OpenBot refuses
+ * (WebKit commit 275726@main, March 2024: "only transcode when accept restricts image types"; bugs
+ * 273444 and 292350). And the photo is converted to the FIRST type listed (bug 303803), so JPEG
+ * comes first. So `image/*,*\/*` would not convert anything. `application/octet-stream` is
+ * `public.data` to iOS, which every file conforms to, so the Files picker still offers every file.
+ * Not verified on a device: worked out from WebKit's source and those bugs.
  */
-export const FILE_PICKER_ACCEPT = ACCEPTED_FILE_TYPES.flatMap((type) => [
-  type.mimeType,
-  ...type.extensions.map((extension) => `.${extension}`),
-]).join(",");
+export const APPLE_MOBILE_FILE_PICKER_ACCEPT = [
+  "image/jpeg",
+  ...ACCEPTED_IMAGE_MIME.filter((type) => type !== "image/jpeg"),
+  "application/octet-stream",
+].join(",");
+
+/** The file dialog's `accept`: undefined (every file) but on an iPhone or iPad. */
+export function filePickerAccept(appleMobile: boolean): string | undefined {
+  return appleMobile ? APPLE_MOBILE_FILE_PICKER_ACCEPT : undefined;
+}
 
 /**
  * `AttachmentsConfig` for one channel's composer.
@@ -198,14 +245,16 @@ export const FILE_PICKER_ACCEPT = ACCEPTED_FILE_TYPES.flatMap((type) => [
  * used — and the hook's own `document` paste listener is inert here, because it is scoped by a
  * `containerRef` this composer deliberately never hands it (see `containerRef` in `composer.tsx`).
  * So every file that reaches `processFiles` has already been through `screenPickedFiles`, which
- * enforces kind, BOTH size ceilings and the per-message cap — all of which the SDK's filter does
- * not — and phrases its refusals for a person. The narrow list is kept where it is honest about
- * being a hint: `FILE_PICKER_ACCEPT`, above, on the file dialog.
+ * refuses an empty file, a picture OpenBot can't show, a file over the largest limit and one past
+ * the per-message cap, and phrases its refusals for a person. The `+` button's file dialog has no filter either
+ * (`filePickerAccept`, which gives one only on an iPhone or iPad, to keep HEIC photos converting):
+ * any file but a picture OpenBot can't show can be attached, and a dialog that greyed out a zip or
+ * a molecule file would turn away a file the server keeps.
  *
  * `maxSize` is the largest of the server's limits (`largestAttachmentBytes`): the SDK config has
- * only one number for every kind of file. A tighter limit for one kind (text, on a server that keeps
- * 1MB for it) is enforced by our own pre-check ahead of upload, and again by the server on arrival,
- * which is the authority either way, so letting a text file past this one number costs nothing. It
+ * only one number for every kind of file, and so has the screen. A tighter limit for one kind (text,
+ * on a server that keeps 1MB for it) is enforced by the server on arrival, which reads the bytes
+ * and is the authority on the kind, and its refusal is shown in its words (`uploadToChannel`). It
  * is left in place, unlike `accept`, because it can only ever agree with the screen: the loosest
  * thing `screenPickedFiles` passes is a file of exactly that size, given the same limits, so this
  * backstop cannot fire on a file we accepted.
@@ -249,9 +298,12 @@ export function attachmentsConfigFor(
   return {
     enabled: true,
     accept: "*/*",
-    // Read when the SDK checks a pick, not when this was made: see `limits`.
+    // Read when the SDK checks a pick, not when this was made: see `limits`. None for the files a
+    // saved draft puts back, which the server already took (`putBackStoredFiles`).
     get maxSize() {
-      return largestAttachmentBytes(limitsNow());
+      return puttingBack
+        ? Number.POSITIVE_INFINITY
+        : largestAttachmentBytes(limitsNow());
     },
     onUpload: async (file) => {
       /*
@@ -339,12 +391,13 @@ export function heldAttachmentsConfig(
       return largestAttachmentBytes(limitsNow());
     },
     onUpload: async (file) => {
+      const readsAsText = await isTextFile(file);
       const previewUrl = URL.createObjectURL(file);
       onHeld(previewUrl);
       return {
         type: "url",
         value: previewUrl,
-        metadata: { heldFile: file, filename: file.name },
+        metadata: { heldFile: file, filename: file.name, readsAsText },
       };
     },
     onUploadFailed,
@@ -392,6 +445,32 @@ export function restoringFile(saved: {
   return stand;
 }
 
+/** Whether `putBackStoredFiles` is handing stand-ins to the SDK, for `maxSize` to ask nothing of them. */
+let puttingBack = false;
+
+/**
+ * PUT A SAVED DRAFT'S STORED FILES BACK ON THE STRIP, WITH NO LIMIT ASKED OF THEM AGAIN.
+ *
+ * The server took each of these, under this OpenBot's limits. Held to `maxSize` again, a file over
+ * the limits the composer has right now (the defaults, while the deployment's are on their way or
+ * when reading them failed) was refused by the SDK in its own words, its row left staged with no chip
+ * to remove it by, and the draft saved without it. The SDK reads `maxSize` once, as `processFiles`
+ * starts and before it waits on anything, so it is lifted for that synchronous start only: no other
+ * pick can reach the SDK in between.
+ */
+export function putBackStoredFiles(
+  process: (files: File[]) => Promise<void>,
+  saved: readonly Parameters<typeof restoringFile>[0][],
+): Promise<void> {
+  const stands = saved.map(restoringFile);
+  puttingBack = true;
+  try {
+    return process(stands);
+  } finally {
+    puttingBack = false;
+  }
+}
+
 /** What the first upload answered for a stand-in made by `restoringFile`, if `file` is one. */
 function restoredUploadOf(file: File): AttachmentUploadResult | undefined {
   return restoredUploads.get(file);
@@ -416,6 +495,57 @@ export function heldFileOf(
 }
 
 /**
+ * Whether a held file is text, as the server will judge it once it has the file: read for the "may
+ * be cut" hint, which bytes that aren't text rule out whatever the file's name or type claims, as
+ * the server keeps such a file as an unread download (`mayBeReadAsText` in composer.tsx). Undefined
+ * for a file this tab doesn't hold, or whose bytes it couldn't read.
+ */
+export function heldReadsAsText(
+  carrier: { metadata?: unknown } | undefined,
+): boolean | undefined {
+  const metadata = carrier?.metadata as { readsAsText?: unknown } | undefined;
+  return typeof metadata?.readsAsText === "boolean"
+    ? metadata.readsAsText
+    : undefined;
+}
+
+/**
+ * Whether a file is text by the server's rule (`isText`, server attachment-mime.ts, which the upload
+ * stream asks of every byte past the first: upload-stream.ts `inspectUpload`): UTF-8 throughout,
+ * its last character whole, and no NUL. Read to its end, as the server reads it, and no further
+ * than its first byte that isn't text. Undefined when the bytes can't be read: the hint then says
+ * "may", which is never false.
+ */
+async function isTextFile(file: File): Promise<boolean | undefined> {
+  if (file.size === 0) return false;
+  const decoder = new TextDecoder("utf-8", { fatal: true });
+  let reader: ReadableStreamDefaultReader<Uint8Array>;
+  try {
+    reader = file.stream().getReader();
+  } catch {
+    return undefined;
+  }
+  try {
+    for (;;) {
+      const read = await reader.read().catch(() => undefined);
+      if (read === undefined) return undefined;
+      if (read.done) {
+        // A character cut off at the very end is not text, as the server's last decode says.
+        decoder.decode();
+        return true;
+      }
+      if (read.value.includes(0)) return false;
+      // `stream` carries a character split between two chunks to the next, so it is judged whole.
+      decoder.decode(read.value, { stream: true });
+    }
+  } catch {
+    return false;
+  } finally {
+    void reader.cancel().catch(() => undefined);
+  }
+}
+
+/**
  * Send the files a held composer kept, now that the first message has created the conversation.
  *
  * Each comes back as the conversation's own composer would have made it: a `url` source naming the
@@ -423,18 +553,20 @@ export function heldFileOf(
  * message is sent, stamped and drawn exactly like every later one (`toMessageContent` in
  * `channel-chat.tsx`). An attachment that already names a stored row is passed through untouched.
  *
- * ALL OR NOTHING. When one file is refused, the rows that did land are deleted before the refusal
- * is thrown, and the deletes are awaited: the caller discards the conversation next, and a row
- * whose conversation has gone can no longer be deleted by anybody but the sweeper. The draft goes
- * back to the composer with its files, and the reason is the server's own sentence naming the file
- * (`uploadToChannel`).
+ * ALL OR NOTHING. When one file fails, the rows that did land are deleted before the failure is
+ * thrown, and the deletes are awaited: the caller discards the conversation next, and a row whose
+ * conversation has gone can no longer be deleted by anybody but the sweeper. The draft goes back to
+ * the composer with its words and its files, and the reason is the server's own sentence naming
+ * each file it refused (`uploadToChannel`), as one {@link HeldFilesFailed}. A file the server
+ * refused is named by it (`refused`) and left off the draft given back: on the strip, the next Send
+ * would only be refused again for it, and the person would have to find which chip to take off.
  */
 export async function uploadHeldFiles(
   channelId: string,
   attachments: readonly Attachment[],
 ): Promise<Attachment[]> {
   // One group for one message: the set the server's per-message cap counts.
-  const upload = uploadToChannel(channelId, newId());
+  const upload = uploadToChannel(channelId, newId(), "send");
   const created: string[] = [];
   const settled = await Promise.allSettled(
     attachments.map(async (attachment): Promise<Attachment> => {
@@ -447,14 +579,47 @@ export async function uploadHeldFiles(
       return sent;
     }),
   );
-  const refused = settled.find((outcome) => outcome.status === "rejected");
-  if (refused) {
+  const failed = attachments.flatMap((attachment, index) => {
+    const outcome = settled[index];
+    return outcome?.status === "rejected"
+      ? [{ attachment, reason: outcome.reason as unknown }]
+      : [];
+  });
+  if (failed.length > 0) {
     await Promise.all(created.map(discardStagedAttachment));
-    throw refused.reason;
+    throw new HeldFilesFailed(
+      failed.map(({ reason }) =>
+        reason instanceof Error ? reason.message : String(reason),
+      ),
+      new Set(
+        failed
+          .filter(({ reason }) => reason instanceof UploadRefused)
+          .map(({ attachment }) => attachment.id),
+      ),
+    );
   }
   return settled.map(
     (outcome) => (outcome as PromiseFulfilledResult<Attachment>).value,
   );
+}
+
+/**
+ * Why the files a held composer kept could not go with the first message: each failure's own
+ * sentence, one after another, and the attachments the server refused (by their ids on the strip),
+ * which the draft given back leaves off. A file that failed any other way (the connection) stays on
+ * the draft, to be sent again.
+ */
+export class HeldFilesFailed extends Error {
+  readonly refused: ReadonlySet<string>;
+  constructor(reasons: readonly string[], refused: ReadonlySet<string>) {
+    super(reasons.join(" "));
+    this.refused = refused;
+  }
+}
+
+/** The ids of the attachments the server refused, when `error` says a held composer's send failed. */
+export function refusedHeldAttachments(error: unknown): ReadonlySet<string> {
+  return error instanceof HeldFilesFailed ? error.refused : new Set();
 }
 
 /**

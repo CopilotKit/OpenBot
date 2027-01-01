@@ -120,7 +120,7 @@ type Scene = {
   requests: Request[];
   /** Bumped when the person's approvals change, as the socket's hint says. */
   approvals: number;
-  /** The run going on the thread, as a join token names it. */
+  /** The run going on the thread, as the conversation's run status names it. */
   going: string | null;
   /** Every answer sent, in order. */
   decided: string[];
@@ -412,17 +412,11 @@ async function answer(
     return json({ sessions: [], nextCursor: null });
   if (/\/conversations\/[^/]+\/refused-turns$/.test(path))
     return json({ refusedTurns: [], nextCursor: null });
-  if (path === `${ORGANIZATION}/conversations/${CONVERSATION}/join-tokens`)
-    return json(
-      {
-        joinToken: "jt",
-        expiresAt: "2026-12-05T06:20:30.000Z",
-        threadId: THREAD,
-        runId: scene.going,
-        realtime: { clientUrl: "ws://127.0.0.1/client", topic: "thread" },
-      },
-      201,
-    );
+  if (
+    request.method === "GET" &&
+    path === `${ORGANIZATION}/conversations/${CONVERSATION}/run-status`
+  )
+    return json({ runId: scene.going });
   const ran = path.match(
     new RegExp(`^${ORGANIZATION}/conversations/[^/]+/runs/([^/]+)$`),
   );

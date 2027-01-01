@@ -22,7 +22,7 @@ import { Route as AppRoute } from "@/routes/_authed/_app";
 import { Route as ApprovalsRoute } from "@/routes/_authed/admin/approvals";
 import { Route as ComputersRoute } from "@/routes/_authed/admin/computers";
 import { Route as LearningRoute } from "@/routes/_authed/admin/learning";
-import { Route as PlaygroundRoute } from "@/routes/_authed/admin/playground";
+import { Route as PlaygroundRoute } from "@/routes/_authed/admin/components/new";
 import { Route as ProactiveRoute } from "@/routes/_authed/admin/proactive";
 import { Route as SettingsApprovalsRoute } from "@/routes/_authed/settings/approvals";
 import { Route as NotificationsRoute } from "@/routes/_authed/settings/notifications";
@@ -83,7 +83,7 @@ const router = createRouter({
     appRoute.addChildren([
       homeRoute,
       adminRoute("/admin/computers", ComputersRoute.options.component),
-      adminRoute("/admin/playground", PlaygroundRoute.options.component),
+      adminRoute("/admin/components/new", PlaygroundRoute.options.component),
       adminRoute("/admin/learning", LearningRoute.options.component),
       adminRoute("/admin/approvals", ApprovalsRoute.options.component),
       adminRoute("/admin/proactive", ProactiveRoute.options.component),

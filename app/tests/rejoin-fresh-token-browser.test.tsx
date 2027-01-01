@@ -129,14 +129,13 @@ type Scene = {
 };
 /**
  * A join token handed out: when, where it came in the server's order, which address handed it out
- * (the runtime's run or connect, or the API's join-token operation the page asks about its run
- * with), and whether a socket has opened with it.
+ * (the runtime's run or connect), and whether a socket has opened with it.
  */
 type Minted = {
   at: number;
   used: boolean;
   step: number;
-  via: "run" | "connect" | "join-tokens";
+  via: "run" | "connect";
 };
 let scene: Scene;
 const freshScene = (): Scene => ({
@@ -265,7 +264,7 @@ const json = (body: unknown, status = 200) =>
 
 let origin = "";
 let minted = 0;
-/** A fresh join token, as the runtime hands one out on every run, connect and join-token ask. */
+/** A fresh join token, as the runtime hands one out on every run and connect. */
 const credentials = (via: Minted["via"]) => {
   minted += 1;
   const joinToken = `join-token-${minted}`;
@@ -353,15 +352,11 @@ async function answer(request: Request): Promise<Response | undefined> {
   if (/\/conversations\/[^/]+\/refused-turns$/.test(path))
     return json({ refusedTurns: [], nextCursor: null });
   // Whether the conversation has a run going: the run, until the Bot has written its last piece.
-  if (path === `${ORGANIZATION}/conversations/${CONVERSATION}/join-tokens`)
-    return json(
-      {
-        ...credentials("join-tokens"),
-        expiresAt: new Date(Date.now() + 30_000).toISOString(),
-        runId: scene.finished ? null : scene.runId,
-      },
-      201,
-    );
+  if (
+    request.method === "GET" &&
+    path === `${ORGANIZATION}/conversations/${CONVERSATION}/run-status`
+  )
+    return json({ runId: scene.finished ? null : scene.runId });
   // How the run ended, as getConversationRun answers.
   const ran = path.match(
     new RegExp(`^${ORGANIZATION}/conversations/${CONVERSATION}/runs/([^/]+)$`),
@@ -787,17 +782,8 @@ describe.skipIf(!asked)("a reply whose socket drops part way", () => {
           const fresh = scene.tokens.get(rejoin.token);
           expect(fresh?.via).toBe("connect");
           expect(fresh?.step ?? 0).toBeGreaterThan(stepAtDrop);
-          // ...of the page's own doing: it asked the API about its run after the socket went, and
-          // joined again on that answer, where CopilotKit's agent asks the runtime for a token
-          // only after refusals of its own and never asks the API.
-          expect(
-            [...scene.tokens.values()].some(
-              (one) =>
-                one.via === "join-tokens" &&
-                one.step > stepAtDrop &&
-                one.step < (fresh?.step ?? 0),
-            ),
-          ).toBe(true);
+          // Since @copilotkit/core 1.93.1 the agent asks the runtime for that token itself, before
+          // its first reconnect, so the join may come from it rather than from the page's own ask.
           // And the reply read whole, which with the quiet watch out of reach only that rejoin can do.
           expect(wholeMs).not.toBeNull();
           // The reply, whole and once, with no notice under it.

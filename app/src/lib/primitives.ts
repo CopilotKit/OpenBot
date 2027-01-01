@@ -140,4 +140,5 @@ export const RETIRED_PAGE_NAMES: readonly { name: string; now: string }[] = [
   { name: "Audit", now: "Activity" },
   { name: "Apps", now: "Connectors" },
   { name: "Connections", now: "Connectors" },
+  { name: "Playground", now: "New UI component, from UI components" },
 ];

@@ -22,11 +22,20 @@ added just for them. This is how Claude, ChatGPT, Cursor and Gemini Enterprise w
 add a custom connector for themselves, and only an admin publishes one to the whole organization. The
 personal edition has one person, so it asks nothing.
 
+The **Add custom MCP connector** button waits until the form knows who you are and what it can offer,
+so it can't add the server for more people than you chose. In OpenBot Mobile the form offers no
+choice: it adds the server just for you, and an admin can make it everyone's from its page in the
+web app. **Reconnect**, for an app you used in another assistant on your own, adds it just for you
+too.
+
 The server's page has a **Who it's for** row, and the right people can change it there:
 
 - **Everyone → Just me**: the person who added it can, and so can any admin. While the organization's
   connectors are locked down, only an admin can. It asks first, because everyone else loses it: their
-  connections to it end, and it's taken from every Bot you don't own. You and your Bots keep it.
+  connections to it end, and it's taken from every Bot you don't own, an admin's included. You and
+  your Bots keep it. The question says how many Bots lose it, such as "3 Bots lose access to
+  connectors made just yours: RevOps data (3).", and **Make it just mine** waits until the count is
+  there. Making it everyone's again later doesn't give it back to their Bots.
 - **Just me → Everyone**: only an admin.
 
 Changing who it's for never deletes the server.

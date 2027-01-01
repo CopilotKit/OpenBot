@@ -1,7 +1,12 @@
 import { LINK_ORGANIZATION_PARAM } from "@openbot/shared/bot-link";
 import { equalJitter } from "@openbot/shared/retry-wait";
 import type { QueryClient } from "@tanstack/react-query";
-import { createFileRoute, Outlet, redirect } from "@tanstack/react-router";
+import {
+  createFileRoute,
+  isRedirect,
+  Outlet,
+  redirect,
+} from "@tanstack/react-router";
 import type { ReactNode } from "react";
 import { LastConversationProvider } from "@/lib/sections";
 import { BotLookProvider } from "../components/agents/bot-look";
@@ -16,6 +21,7 @@ import { TeamFeaturesDialog } from "../components/edition/team-features-dialog";
 import { AppFrameSkeleton } from "../components/layout/app-frame-skeleton";
 import { ConnectionBanner } from "../components/layout/connection-banner";
 import { SupportSessionLayer } from "../components/layout/support-session-banner";
+import { BillingLayer } from "../components/licence/billing-bar";
 import { CommandMenu } from "../components/navigation/command-menu";
 import { NewOrganizationDialog } from "../components/organizations/new-organization-dialog";
 import { OrganizationBoundary } from "../components/organizations/organization-boundary";
@@ -42,6 +48,7 @@ import {
   type AuthenticatedUser,
   authKeys,
   authProvidersQueryOptions,
+  currentUserQueryOptions,
   needsOnboarding,
   refusedForNotBeingItsApp,
   signedInUser,
@@ -49,6 +56,7 @@ import {
 import { resumeUrlFor, signInReturnPath } from "../lib/auth/resume";
 import { fittedReturnPath } from "../lib/auth/return-address";
 import { forgetSignedIn, rememberSignedIn } from "../lib/auth/was-signed-in";
+import { keepPressAcross } from "../lib/connections/connect-press";
 import { CopilotProvider } from "../lib/copilot/provider";
 import { whenConnectionBack } from "../lib/desktop/connection-lost";
 import { noteUnreachable } from "../lib/desktop/reachability";
@@ -64,6 +72,7 @@ import {
 import { ReportedErrorComponent } from "../lib/error-reporting";
 import { AppHotkeys } from "../lib/hotkeys/app-hotkeys";
 import { standingInWhileLoadingAgain } from "../lib/load-again";
+import { firstBillingAnswer } from "../lib/licence/billing";
 import { PickerModeAccountSync } from "../lib/models/picker-mode-account-sync";
 import { onboardingDestination } from "../lib/onboarding/destination";
 import {
@@ -113,6 +122,8 @@ type GuardArgs = {
     href: string;
     /** The router always hands it; a test that calls the gate by itself may not. */
     search?: Record<string, unknown>;
+    /** The visit's router state: a press that goes on to this page carries it. */
+    state?: { connectPressed?: boolean };
   };
   preload: boolean;
 };
@@ -124,9 +135,11 @@ export const Route = createFileRoute("/_authed")({
    * Embedded, that includes renewing the session: no request renews while a hover's reads run.
    */
   beforeLoad: (args) =>
-    args.preload && embedConfig()
-      ? withoutEmbedRenewal(() => guard(args))
-      : guard(args),
+    keepingPress(args, () =>
+      args.preload && embedConfig()
+        ? withoutEmbedRenewal(() => guard(args))
+        : guard(args),
+    ),
   /*
    * Somebody who was signed in sees the app's frame from the main script's arrival, not a blank page, while the
    * checks above run. It draws nothing for a visitor who never signed in (the skeleton reads the flag itself).
@@ -164,12 +177,40 @@ export const Route = createFileRoute("/_authed")({
       <BeingDeletedGate>
         {/* The held page in place of all of it, the moment the organization holds the person out while it is open. */}
         <HeldOutGate>
-          <AuthedApp />
+          {/* A failed payment on every page under here, and OpenBot read-only while its plan is locked. */}
+          <BillingLayer>
+            <AuthedApp />
+          </BillingLayer>
         </HeldOutGate>
       </BeingDeletedGate>
     </SupportSessionLayer>
   ),
 });
+
+/**
+ * A PRESS THE GATES SEND ELSEWHERE FIRST IS KEPT. A Connect or Reconnect goes on to its page in
+ * router state (lib/connections/connect-press.ts), which no redirect carries: a session that lapsed
+ * sends the visit to sign-in, and new terms or onboarding send it there first, each bringing the
+ * person back to the page with the press gone, so they had to press again. Whichever gate redirects
+ * a pressed visit, the press is kept for that page and the person who pressed, taken once on arrival.
+ * A hover keeps nothing, and neither does a press nobody is known to have made.
+ */
+async function keepingPress<T>(
+  { context, location, preload }: GuardArgs,
+  run: () => Promise<T>,
+): Promise<T> {
+  const pressedBy =
+    !preload && location.state?.connectPressed === true
+      ? context.queryClient.getQueryData(currentUserQueryOptions().queryKey)?.id
+      : undefined;
+  try {
+    return await run();
+  } catch (thrown) {
+    if (pressedBy !== undefined && isRedirect(thrown))
+      keepPressAcross(location.pathname, pressedBy);
+    throw thrown;
+  }
+}
 
 async function guard({ context, location, preload }: GuardArgs) {
   /*
@@ -314,7 +355,7 @@ async function guard({ context, location, preload }: GuardArgs) {
   /*
    * The questions the gates below decide on go out together, so the wait is the slowest one and
    * not the sum of them. They are decided in the order they always were: an unfinished deletion,
-   * terms, onboarding, the AI connection, then the shortened tool names. A question an earlier gate
+   * the billing state, terms, onboarding, the AI connection, then the shortened tool names. A question an earlier gate
    * never reads, because it returned or redirected, must not become an unhandled rejection, so each
    * keeps a handler on a side reference; a failure is still thrown where its gate awaits it.
    */
@@ -325,9 +366,12 @@ async function guard({ context, location, preload }: GuardArgs) {
       ? aiConnectionRequired(context.queryClient)
       : null;
   const toolNames = learnShortenedToolNames(context.queryClient);
+  // The visit's to wait for: a hover draws nothing.
+  const billing = preload ? null : firstBillingAnswer(context.queryClient);
   terms.catch(() => undefined);
   ai?.catch(() => undefined);
   toolNames.catch(() => undefined);
+  billing?.catch(() => undefined);
   /*
    * An account still being deleted (a deletion that stopped partway), before everything else: the
    * app is only the page that says so and offers to finish it (`BeingDeletedGate`). A server that
@@ -344,6 +388,11 @@ async function guard({ context, location, preload }: GuardArgs) {
     }
     return;
   }
+  /*
+   * An OpenBot locked until its company pays (`BillingLayer`): waited for here, for a short fixed time,
+   * so it is read-only from the first thing drawn, and a message box is never taken from under somebody.
+   */
+  await billing;
   /*
    * Terms to agree to (OpenBot Cloud), before onboarding and everything else: from anywhere to
    * the terms screen, which remembers where they were headed. The terms screen itself is let

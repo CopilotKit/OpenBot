@@ -21,6 +21,7 @@ import {
   statusLine,
   summary,
 } from "@/lib/bot-routines/words";
+import { useReadOnly } from "@/lib/licence/read-only";
 import { relativeTime } from "@/lib/relative-time";
 import { cn } from "@/lib/utils";
 import { CardRows, ChangeRows } from "./admin-card-parts";
@@ -128,6 +129,7 @@ function runsOf(value: unknown): BotRoutineRunRecord[] {
 /** One item, as its row on Routines & triggers says it. */
 export function BotRoutineRow({ item }: { item: BotRoutineRecord }) {
   const viewerId = useViewerId();
+  const readOnly = useReadOnly();
   return (
     <Item
       data-item-kind={item.kind}
@@ -149,7 +151,7 @@ export function BotRoutineRow({ item }: { item: BotRoutineRecord }) {
             lastRunNeedsLook(item) ? "text-warning" : "text-muted-foreground",
           )}
         >
-          {`${statusLine(item)} · Set up by ${setUpByWords(item, viewerId)}`}
+          {`${statusLine(item, undefined, readOnly)} · Set up by ${setUpByWords(item, viewerId)}`}
         </p>
       </ItemContent>
     </Item>

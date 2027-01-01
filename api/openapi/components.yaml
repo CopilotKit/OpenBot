@@ -12,15 +12,15 @@ paths:
       summary: List components
       description: >-
         Return one page of the components the organization's Bots draw in
-        conversations: charts, cards and the ones an admin wrote in
-        Playground. Each organization has its own: what a component tells the
+        conversations: charts, cards and the ones an admin wrote.
+        Each organization has its own: what a component tells the
         model, whether it is published, which Bots may draw it and which data
         it may read are decided in one organization and change nothing in
         another. An admin of the organization sees every
         component with its draft, the Bots held back from it and the data it
         may read. Anybody else sees the published ones only, and those fields
-        are null. kind=playground lists only the components written in
-        Playground, each published one with the source a conversation draws
+        are null. kind=playground lists only the components an admin
+        wrote, each published one with the source a conversation draws
         it from. view says how much of each to send: a screen that lists
         components without drawing or editing them asks for summary, and a
         conversation that only draws them asks for published. Ordered by
@@ -201,7 +201,7 @@ paths:
       operationId: deleteComponent
       summary: Delete a Playground component
       description: >-
-        Delete a component an admin wrote in Playground: its source, its
+        Delete a component an admin wrote: its source, its
         draft, and every Bot's permission to draw it. Conversations stop
         drawing it. A component that comes with OpenBot can't be deleted;
         unpublish it instead. Recorded on the audit trail. Only an admin may
@@ -910,7 +910,7 @@ components:
       required: true
       description: >-
         The component's name: the tool name a Bot draws it by, such as
-        showBarChart, or custom_ and a name for one written in Playground.
+        showBarChart, or custom_ and a name for one an admin wrote.
       schema:
         type: string
         minLength: 1
@@ -921,7 +921,7 @@ components:
       in: query
       description: >-
         List only components of this kind: chart, card and so on, or
-        playground for the ones an admin wrote in Playground.
+        playground for the ones an admin wrote.
       schema:
         type: string
         minLength: 1
@@ -980,7 +980,7 @@ components:
       type: object
       description: >-
         Something a Bot draws in a conversation instead of answering in text:
-        a chart, a card, or one an admin wrote in Playground. draft,
+        a chart, a card, or one an admin wrote. draft,
         hasUnpublishedChanges, withheldFrom, functions and updatedBy are for an
         admin, and null for anybody else.
       required:
@@ -1003,7 +1003,7 @@ components:
           minLength: 1
           description: >-
             The tool name a Bot draws it by, and its address. custom_ and a
-            name for one written in Playground.
+            name for one an admin wrote.
         title:
           type: string
           description: What people call it.
@@ -1012,7 +1012,7 @@ components:
           minLength: 1
           description: >-
             How the Components page groups it: chart, card and so on, or
-            playground for one written in Playground.
+            playground for one an admin wrote.
         published:
           type: boolean
           description: >-
@@ -1068,7 +1068,7 @@ components:
     PlaygroundSource:
       type: object
       description: >-
-        The published source of a component written in Playground. It runs in
+        The published source of a component an admin wrote. It runs in
         an isolated frame and reaches nothing but the arguments it is drawn
         with.
       required: [html, css, jsFunctions, argumentSchema, revision]
@@ -1109,7 +1109,7 @@ components:
           additionalProperties: true
         sampleArguments:
           type: object
-          description: The arguments Playground previews it with.
+          description: The arguments its preview is drawn with.
           additionalProperties: true
     ComponentDraft:
       type: object
@@ -1463,7 +1463,7 @@ components:
       description: >-
         A Playground component needs a description and HTML before it can be
         published, a component that comes with OpenBot can't be deleted or
-        written in Playground, or the Idempotency-Key was used for a
+        given a source of its own, or the Idempotency-Key was used for a
         different request.
       headers:
         X-Request-Id:
@@ -1478,7 +1478,7 @@ components:
                 type: https://open.bot/errors/conflict
                 title: The request conflicts with the current state.
                 status: 409
-                detail: Weather card needs HTML before it can be published. Add it in Playground.
+                detail: Weather card needs HTML before it can be published. Add it in Admin, under UI components, New UI component.
                 code: CONFLICT
                 category: conflict
                 retryable: false

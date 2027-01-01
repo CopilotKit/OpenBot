@@ -139,6 +139,14 @@ const STEPS = new Map<string, string>([
     "The sign-in took too long or was already used, so nothing was saved. Connect again.",
   ],
   [
+    "other-person",
+    "The browser is signed in to a different OpenBot account than this one, so nothing was saved. Switch accounts in the browser, then connect again.",
+  ],
+  [
+    "other-organization",
+    "You can't connect this in the organization where you started, so nothing was saved. Ask an admin of that organization.",
+  ],
+  [
     "wrong-issuer",
     "The sign-in came back from an unexpected service, so OpenBot didn't save it. Ask an admin to check the connector.",
   ],

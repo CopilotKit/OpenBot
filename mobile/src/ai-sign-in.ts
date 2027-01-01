@@ -97,5 +97,17 @@ export async function copyAndContinue(
   steps.open(signIn.url);
 }
 
+/**
+ * Whether a failed read of a waiting sign-in may succeed sent again: no answer at all (the phone lost its connection,
+ * so the error names no status), a timeout, too many requests, or a server error. Never a refusal. As the web app's
+ * `mayPass`.
+ */
+export function readMayPass(error: unknown): boolean {
+  const status =
+    error instanceof Error && "status" in error ? error.status : undefined;
+  if (typeof status !== "number") return true;
+  return status === 408 || status === 429 || status >= 500;
+}
+
 /** What a sign-in that ended without an approval says, where the server gave no reason. */
 export const SIGN_IN_DIDNT_FINISH = "The sign-in didn't finish. Try again.";

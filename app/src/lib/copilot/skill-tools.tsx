@@ -1,4 +1,4 @@
-import { useFrontendTool, useHumanInTheLoop } from "@copilotkit/react-core/v2";
+import { useFrontendTool } from "@copilotkit/react-core/v2";
 import { heldToolNamed, wrongDoorAnswer } from "@openbot/shared/right-call";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { z } from "zod";
@@ -6,6 +6,7 @@ import { ProposedSkillCard } from "@/components/skills/proposed-skill";
 import { appsQueryOptions } from "@/lib/apps/queries";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
 import { type OfferRule, useOfferedTo } from "@/lib/copilot/bot-offer";
+import { usePersonTool } from "@/lib/copilot/person-waits";
 import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
 import type { SkillFormValues } from "@/lib/skills/form";
 import { saveSkillMutationOptions } from "@/lib/skills/mutations";
@@ -135,7 +136,7 @@ export function SkillTools() {
       describeToolRefs(await queryClient.ensureQueryData(appsQueryOptions())),
   });
 
-  useHumanInTheLoop({
+  usePersonTool({
     name: "save_skill",
     description:
       "Put a finished skill in front of the person to save. They see the command, the title and the whole instruction, and nothing is written unless they press the button. Call this once, at the end, after they have agreed to what the skill says — not to check your draft.",

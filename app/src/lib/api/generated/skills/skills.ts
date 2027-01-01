@@ -1272,7 +1272,7 @@ export const getReplaceSkillTeamGrantsUrl = (
 };
 
 /**
- * Grant the skill to exactly these teams of the organization, taking it from any team left out. An empty list takes it from every team. A person in one of those teams, or in a team beneath one, may put the skill on a Bot they own, and the Bot is offered it only while they stay in such a team. A team of another organization is not found. Only an admin of the organization may do this. Recorded on the audit trail.
+ * Grant the skill to exactly these teams of the organization, taking it from any team left out. An empty list takes it from every team. A person in one of those teams, or in a team beneath one, may put the skill on a Bot they own, and the Bot is offered it only while they stay in such a team. A team of another organization is not found. Only an admin of the organization may do this. Recorded on the audit trail. Where getDeployment says skillsNarrowingPreview, a team left out takes the skill off Bots as updateSkillTeamGrants does, and previewAppsNarrowing says first how many.
  * @summary Grant a skill to teams
  */
 export const replaceSkillTeamGrants = async (
@@ -1373,7 +1373,7 @@ export type ReplaceSkillTeamGrantsMutationVariables = {
 };
 
 /**
- * Grant the skill to exactly these teams of the organization, taking it from any team left out. An empty list takes it from every team. A person in one of those teams, or in a team beneath one, may put the skill on a Bot they own, and the Bot is offered it only while they stay in such a team. A team of another organization is not found. Only an admin of the organization may do this. Recorded on the audit trail.
+ * Grant the skill to exactly these teams of the organization, taking it from any team left out. An empty list takes it from every team. A person in one of those teams, or in a team beneath one, may put the skill on a Bot they own, and the Bot is offered it only while they stay in such a team. A team of another organization is not found. Only an admin of the organization may do this. Recorded on the audit trail. Where getDeployment says skillsNarrowingPreview, a team left out takes the skill off Bots as updateSkillTeamGrants does, and previewAppsNarrowing says first how many.
  * @summary Grant a skill to teams
  */
 export const useReplaceSkillTeamGrants = <
@@ -1417,7 +1417,7 @@ export const getUpdateSkillTeamGrantsUrl = (
 };
 
 /**
- * Grant the skill to the teams named in addTeams and take it from the ones named in removeTeams, and leave every other team as it is, so a team another admin granted or took it from since the caller read the list stays as they left it. A team already granted it, or one taken from that wasn't, changes nothing. A team added that is not one of this organization is not found. Only an admin of the organization may do this. Recorded on the audit trail. getDeployment says listEntryChanges where this is served.
+ * Grant the skill to the teams named in addTeams and take it from the ones named in removeTeams, and leave every other team as it is, so a team another admin granted or took it from since the caller read the list stays as they left it. A team already granted it, or one taken from that wasn't, changes nothing. A team added that is not one of this organization is not found. Only an admin of the organization may do this. Recorded on the audit trail. getDeployment says listEntryChanges where this is served. Where getDeployment says skillsNarrowingPreview, taking teams off takes the skill at once off each Bot whose owner put it there under a team they are in and in none left with it, apart from a Bot an admin owns, and granting it again gives none of it back; previewAppsNarrowing with skill and removeTeams says first how many Bots lose it.
  * @summary Grant a skill to some teams, or take it from some
  */
 export const updateSkillTeamGrants = async (
@@ -1518,7 +1518,7 @@ export type UpdateSkillTeamGrantsMutationVariables = {
 };
 
 /**
- * Grant the skill to the teams named in addTeams and take it from the ones named in removeTeams, and leave every other team as it is, so a team another admin granted or took it from since the caller read the list stays as they left it. A team already granted it, or one taken from that wasn't, changes nothing. A team added that is not one of this organization is not found. Only an admin of the organization may do this. Recorded on the audit trail. getDeployment says listEntryChanges where this is served.
+ * Grant the skill to the teams named in addTeams and take it from the ones named in removeTeams, and leave every other team as it is, so a team another admin granted or took it from since the caller read the list stays as they left it. A team already granted it, or one taken from that wasn't, changes nothing. A team added that is not one of this organization is not found. Only an admin of the organization may do this. Recorded on the audit trail. getDeployment says listEntryChanges where this is served. Where getDeployment says skillsNarrowingPreview, taking teams off takes the skill at once off each Bot whose owner put it there under a team they are in and in none left with it, apart from a Bot an admin owns, and granting it again gives none of it back; previewAppsNarrowing with skill and removeTeams says first how many Bots lose it.
  * @summary Grant a skill to some teams, or take it from some
  */
 export const useUpdateSkillTeamGrants = <

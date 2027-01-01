@@ -3,11 +3,11 @@ import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Browser, BrowserType, Page } from "playwright-core";
 import { compile } from "tailwindcss";
+import { expectSettled } from "../../tests/support/settled-read";
+import { browserBuild } from "./browser-bundle";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
-import { expectSettled } from "../../tests/support/settled-read";
-import { browserBuild } from "./browser-bundle";
 
 /**
  * Reported from OpenBot Desktop with OpenBot on this computer: the account menu said
@@ -47,12 +47,23 @@ const THEMES = ["light", "dark"] as const;
 type Theme = (typeof THEMES)[number];
 const STAND_IN = "dev@openbot.local";
 
+/** What the desktop app says of the earlier OpenBot kept after its move into this one (`earlier_openbot`). */
+const KEPT_HERE = {
+  said: "Your earlier OpenBot is still on this computer, with its routines off.",
+  warning: "Routines are off.",
+  question: "Your files are in OpenBot on this computer.",
+  stopping: false,
+  problem: null,
+  openable: false,
+};
+
 /**
  * OpenBot Desktop, as the page meets it (`__TAURI_INTERNALS__`): OpenBot runs on this computer, in
  * a build that can connect elsewhere and offers OpenBot Cloud. A command it has no answer for is
- * refused the way Tauri refuses one it doesn't have.
+ * refused the way Tauri refuses one it doesn't have. `earlier` is what it says of an earlier OpenBot
+ * kept on this computer, until Remove; every command it was asked is in `window.askedOfDesktop`.
  */
-function desktopApp() {
+function desktopApp(earlier: typeof KEPT_HERE | null) {
   const status = {
     openbotRunning: true,
     openbotHeld: true,
@@ -72,11 +83,18 @@ function desktopApp() {
     status,
     update_offer: { version: null, current: "1.2.8", installing: null },
     usage_data: { shared: true, offByEnvironment: false },
+    earlier_openbot: earlier,
+    remove_earlier: [],
   };
-  (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__ = {
+  const askedOfDesktop: string[] = [];
+  const page = window as unknown as Record<string, unknown>;
+  page.askedOfDesktop = askedOfDesktop;
+  page.__TAURI_INTERNALS__ = {
     transformCallback: () => 0,
     invoke: async (command: string) => {
       const name = command.replace("plugin:openbot-desktop|", "");
+      askedOfDesktop.push(name);
+      if (name === "remove_earlier") answers.earlier_openbot = null;
       if (name in answers) return answers[name];
       throw `Command ${command} not found`;
     },
@@ -205,7 +223,11 @@ afterAll(async () => {
   for (const browser of browsers.values()) await browser.close();
 }, BROWSER_TEARDOWN_MS);
 
-async function open(engine: string, theme: Theme): Promise<Page> {
+async function open(
+  engine: string,
+  theme: Theme,
+  { at = "/", earlier = null as typeof KEPT_HERE | null } = {},
+): Promise<Page> {
   const browser = browsers.get(engine);
   if (!browser) throw new Error(`no ${engine}`);
   const page = await browser.newPage({
@@ -214,7 +236,7 @@ async function open(engine: string, theme: Theme): Promise<Page> {
     reducedMotion: "reduce",
   });
   page.on("pageerror", (error) => console.error(error));
-  await page.addInitScript(desktopApp);
+  await page.addInitScript(desktopApp, earlier);
   const inter = join(packageDir("@fontsource-variable/inter"), "files");
   await page.route(`${ORIGIN}/**`, (route) => {
     const where = new URL(route.request().url()).pathname;
@@ -231,7 +253,7 @@ async function open(engine: string, theme: Theme): Promise<Page> {
       body: `<!doctype html><html lang="en" class="${theme}" style="color-scheme: ${theme}"><head><meta charset="utf-8"><link rel="stylesheet" href="/app.css"></head><body><div id="root"></div><script type="module" src="/app.js"></script></body></html>`,
     });
   });
-  await page.goto(`${ORIGIN}/`, { waitUntil: "domcontentloaded" });
+  await page.goto(`${ORIGIN}${at}`, { waitUntil: "domcontentloaded" });
   return page;
 }
 
@@ -326,5 +348,80 @@ describe.skipIf(!asked)(
             await page.close();
           }
         }, 120_000);
+  },
+);
+
+/**
+ * An earlier OpenBot can stay after its move into OpenBot on this computer. The move's screen is
+ * done then, so Settings → Computer is where the person removes it later.
+ */
+describe.skipIf(!asked)(
+  "Settings → Computer with OpenBot on this computer",
+  () => {
+    const askedOf = (page: Page) =>
+      page.evaluate(
+        () =>
+          (window as unknown as { askedOfDesktop: string[] }).askedOfDesktop,
+      );
+    const section = (page: Page) =>
+      page.getByRole("heading", { name: "Earlier OpenBot on this computer" });
+
+    for (const engine of engines) {
+      test(`an earlier OpenBot kept after its move here is shown, and Remove asks the desktop app, in ${engine}`, async () => {
+        const page = await open(engine, "light", {
+          at: "/settings/computer",
+          earlier: KEPT_HERE,
+        });
+        try {
+          // Below where the section goes, so the picture has it in view.
+          await page
+            .getByRole("button", { name: "Connect to an OpenBot" })
+            .scrollIntoViewIfNeeded();
+          await settled(page);
+          // Before anything is asserted, so the code before the change is pictured too.
+          await shoot(page, "earlier", engine, "light");
+          await expectSettled(() => section(page).count()).toBe(1);
+          await page.getByText(KEPT_HERE.said).waitFor();
+          // Its files are in this OpenBot, not in OpenBot Cloud, and nothing of it opens here.
+          await expectSettled(() =>
+            page.getByText("once your files are in OpenBot Cloud").count(),
+          ).toBe(0);
+          await expectSettled(() =>
+            page.getByRole("button", { name: "Open earlier OpenBot" }).count(),
+          ).toBe(0);
+          await page
+            .getByRole("button", { name: "Remove earlier OpenBot" })
+            .click();
+          await expectSettled(() => askedOf(page)).toContain("remove_earlier");
+          await expectSettled(() => section(page).count()).toBe(0);
+        } finally {
+          await page.close();
+        }
+      }, 120_000);
+
+      // `openable`: this window is on the earlier OpenBot itself, open for a look.
+      for (const [name, earlier] of [
+        ["with none kept", null],
+        ["in the earlier OpenBot itself", { ...KEPT_HERE, openable: true }],
+      ] as const)
+        test(`${name}, no such section is shown, in ${engine}`, async () => {
+          const page = await open(engine, "light", {
+            at: "/settings/computer",
+            earlier,
+          });
+          try {
+            await page
+              .getByRole("button", { name: "Connect to an OpenBot" })
+              .waitFor();
+            await expectSettled(() => askedOf(page)).toContain(
+              "earlier_openbot",
+            );
+            await settled(page);
+            await expectSettled(() => section(page).count()).toBe(0);
+          } finally {
+            await page.close();
+          }
+        }, 120_000);
+    }
   },
 );

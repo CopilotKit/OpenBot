@@ -53,6 +53,11 @@ export default function AddServer() {
   if (!session && !isPending) return <Redirect href="/" />;
   const mayGiveKey = about.data?.mayGiveKey ?? false;
   const mayAdd = about.data?.mayAdd ?? true;
+  /*
+   * What the form depends on (whether they may add, whether a key is theirs to give) not read yet:
+   * Add waits for it, as the web app's form does. One that failed to load no longer holds it.
+   */
+  const loading = !about.data && !about.error;
   const problems = serverFormProblems(form);
   const shown = tried ? problems : {};
   const change = (part: Partial<ServerForm>) =>
@@ -169,7 +174,14 @@ export default function AddServer() {
             <FieldError>{shown.tokenHeader}</FieldError>
           </TextField>
         ) : null}
-        <Button isDisabled={busy || !mayAdd} onPress={add}>
+        <Text tone="muted">
+          It's added just for you. Only you and your Bots can use it.
+        </Text>
+        <Button
+          isDisabled={loading || busy || !mayAdd}
+          accessibilityState={{ busy: loading || busy }}
+          onPress={add}
+        >
           {busy ? "Adding…" : TITLE}
         </Button>
       </ScrollScreen>

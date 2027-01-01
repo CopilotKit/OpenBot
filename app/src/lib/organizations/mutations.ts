@@ -27,6 +27,7 @@ import {
   inEveryList,
   optimisticallyAcross,
 } from "@/lib/optimistic-lists";
+import { planKeys } from "@/lib/plan/queries";
 import { currentOrganizationId, setCurrentOrganization } from "./current";
 import {
   type OrganizationMemberSummary,
@@ -50,9 +51,15 @@ const ACCEPT_FALLBACK = "Couldn't accept the invitation. Try again.";
 const DECLINE_FALLBACK = "Couldn't decline the invitation. Try again.";
 const DELETE_FALLBACK = "Couldn't delete the organization. Try again.";
 
-/** Everything read about organizations is read again: the list, members and invitations alike. */
+/**
+ * Everything read about organizations is read again: the list, members and invitations alike, and
+ * what the seats cost, which follows how many people are in or invited.
+ */
 function invalidateOrganizations(queryClient: QueryClient) {
-  return queryClient.invalidateQueries({ queryKey: organizationKeys.all });
+  return Promise.all([
+    queryClient.invalidateQueries({ queryKey: organizationKeys.all }),
+    queryClient.invalidateQueries({ queryKey: planKeys.price() }),
+  ]);
 }
 
 /**

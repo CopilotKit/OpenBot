@@ -61,30 +61,30 @@
 
 /* The first-screen reference gives the choices room and separates the detail with one rule. */
 @media (min-width: 861px) {
-  main:has(> .sheet.welcome):not(:has(.booking-step)) {
+  main:has(> .sheet.welcome) {
     --rail-width: 464px;
   }
 
-  main:has(> .sheet.welcome):not(:has(.booking-step)) > .rail {
+  main:has(> .sheet.welcome) > .rail {
     padding: 72px 40px 32px 48px;
   }
 
-  main:has(> .sheet.welcome):not(:has(.booking-step)) > .rail > .lockup {
+  main:has(> .sheet.welcome) > .rail > .lockup {
     margin: 0 0 40px;
   }
 
-  main:has(> .sheet.welcome):not(:has(.booking-step)) > .rail > .rail-title {
+  main:has(> .sheet.welcome) > .rail > .rail-title {
     margin: 0 0 28px;
     font-size: var(--text-3xl);
     line-height: 36px;
   }
 
-  main:has(> .sheet.welcome):not(:has(.booking-step)) .rail .tile-name {
+  main:has(> .sheet.welcome) .rail .tile-name {
     font-size: var(--text-base);
     line-height: 22px;
   }
 
-  main > .rail + .sheet.welcome:not(:has(.booking-step)) {
+  main > .rail + .sheet.welcome {
     margin: 72px 0 40px;
     padding: 72px 56px 0;
     border: 0;

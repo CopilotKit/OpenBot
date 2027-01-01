@@ -189,7 +189,7 @@ fn holds_openbot_with(connection: &str, run: &dyn Fn(&[&str]) -> Result<String, 
 }
 
 /// The machine a connection belongs to, by the naming `connection_for` describes.
-pub(crate) fn machine_of(connection: &str) -> &str {
+pub fn machine_of(connection: &str) -> &str {
     connection.strip_suffix("-root").unwrap_or(connection)
 }
 
@@ -290,6 +290,40 @@ pub(crate) fn podman_as_is(args: &[&str]) -> Result<String, String> {
         || crate::engine::podman_command(args).output(),
         key_shared,
     )
+}
+
+/// `podman_as_is`, its answer as podman printed it: nothing trimmed, so a listing that printed only
+/// spaces or line ends isn't read as empty.
+pub(crate) fn podman_untrimmed(args: &[&str]) -> Result<String, String> {
+    podman_untrimmed_with(
+        args,
+        |limit| crate::quiet::output_within(&mut crate::engine::podman_command(args), limit),
+        || crate::engine::podman_command(args).output(),
+        key_shared,
+    )
+}
+
+/// `podman_untrimmed` with how it runs podman passed in, as `podman_as_is_with`.
+pub(crate) fn podman_untrimmed_with(
+    args: &[&str],
+    within: impl FnOnce(Duration) -> std::io::Result<std::process::Output>,
+    unlimited: impl FnOnce() -> std::io::Result<std::process::Output>,
+    shared: impl FnOnce(&str) -> Option<String>,
+) -> Result<String, String> {
+    let printed = std::cell::RefCell::new(Vec::new());
+    let keep = |output: std::io::Result<std::process::Output>| {
+        if let Ok(output) = &output {
+            printed.replace(output.stdout.clone());
+        }
+        output
+    };
+    podman_as_is_with(
+        args,
+        |limit| keep(within(limit)),
+        || keep(unlimited()),
+        shared,
+    )?;
+    Ok(String::from_utf8_lossy(&printed.into_inner()).into_owned())
 }
 
 /// `podman_as_is` with how it runs podman passed in: `within` for a `machine ssh`, which gets
@@ -1663,6 +1697,514 @@ pub(crate) fn remove_machine_with(
     run(&["machine", "rm", "--force", name]).map(|_| ())
 }
 
+/// Every volume in the running machine `name`, by name, in both of its engines (`connection_for`):
+/// what goes with the machine when it is removed. Err when either engine can't be asked.
+pub fn volumes_in_machine(name: &str) -> Result<Vec<String>, String> {
+    volumes_in_machine_with(name, podman)
+}
+
+pub(crate) fn volumes_in_machine_with(
+    name: &str,
+    run: impl FnMut(&[&str]) -> Result<String, String>,
+) -> Result<Vec<String>, String> {
+    listed_in_machine_with(name, &["volume", "ls", "--format", "{{.Name}}"], run)
+}
+
+/// The containers in the machine `name`, running or not, through both of its connections (rootless
+/// and rootful), by name, with those podman didn't create (`--external`, a build's working
+/// container). Only while it runs.
+pub fn containers_in_machine(name: &str) -> Result<Vec<String>, String> {
+    containers_in_machine_with(name, podman)
+}
+
+pub(crate) fn containers_in_machine_with(
+    name: &str,
+    run: impl FnMut(&[&str]) -> Result<String, String>,
+) -> Result<Vec<String>, String> {
+    listed_in_machine_with(
+        name,
+        &["ps", "--all", "--external", "--format", "{{.Names}}"],
+        run,
+    )
+}
+
+/// One image in a machine, as `podman images --format json` lists it.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
+pub struct MachineImage {
+    #[serde(rename = "Id")]
+    pub id: String,
+    #[serde(rename = "RepoTags", default, deserialize_with = "null_as_empty")]
+    pub tags: Vec<String>,
+    #[serde(rename = "RepoDigests", default, deserialize_with = "null_as_empty")]
+    pub digests: Vec<String>,
+}
+
+fn null_as_empty<'de, D: serde::Deserializer<'de>>(into: D) -> Result<Vec<String>, D::Error> {
+    Ok(Option::<Vec<String>>::deserialize(into)?.unwrap_or_default())
+}
+
+/**
+Every repository OpenBot downloads images from into an engine, in full (`registry/path`), as
+`repository_of` reads a name. A last part `*` stands for any one part that starts as written. The
+same repositories at OpenBot's mirror (`image_mirror::Mirror::mirrored`) count too: a mirrored
+image keeps the mirror's name when the ghcr.io name doesn't answer. Every image a release's
+`desktop-images.json` names is in one of them (the test against its fixtures).
+*/
+pub const OPENBOT_REPOSITORIES: &[&str] = &[
+    // OpenBot's own, and the Bots it installs.
+    "ghcr.io/copilotkit/openbot",
+    "ghcr.io/copilotkit/openbot-*",
+    // The back end the bundled CLI installs.
+    "ghcr.io/copilotkit/intelligence/*",
+    // The database, and the stand-in Compose names for a Bot not picked.
+    "docker.io/pgvector/pgvector",
+    "docker.io/library/busybox",
+    // The local cluster's node, proxy and tools, and what the CLI pulls into it.
+    "docker.io/rancher/k3s",
+    "ghcr.io/k3d-io/k3d-proxy",
+    "ghcr.io/k3d-io/k3d-tools",
+    "docker.io/bitnamilegacy/redis",
+    "docker.io/rancher/klipper-helm",
+    "docker.io/rancher/klipper-lb",
+    "docker.io/rancher/local-path-provisioner",
+    "docker.io/rancher/mirrored-coredns-coredns",
+    "docker.io/rancher/mirrored-library-busybox",
+    "docker.io/rancher/mirrored-library-traefik",
+    "docker.io/rancher/mirrored-metrics-server",
+    "docker.io/rancher/mirrored-pause",
+    // Workload identity, in releases whose Compose file ran it.
+    "ghcr.io/spiffe/spire-server",
+    "ghcr.io/spiffe/spire-agent",
+];
+
+/**
+The repository of the image name `name` (a tag, a digest reference, or both), in full, as an engine
+reads it: no registry is Docker Hub (`docker.io`, also for `index.docker.io`), and an official
+image's single name is under `library/`. `busybox:1.37` is `docker.io/library/busybox`.
+*/
+pub fn repository_of(name: &str) -> String {
+    let name = name.split_once('@').map_or(name, |(name, _)| name);
+    let last = name.rfind('/').map_or(0, |slash| slash + 1);
+    let name = name[last..]
+        .find(':')
+        .map_or(name, |colon| &name[..last + colon]);
+    let (registry, path) = match name.split_once('/') {
+        Some((first, rest)) if first.contains(['.', ':']) || first == "localhost" => (first, rest),
+        _ => ("docker.io", name),
+    };
+    let registry = if registry == "index.docker.io" {
+        "docker.io"
+    } else {
+        registry
+    };
+    if registry == "docker.io" && !path.contains('/') {
+        format!("docker.io/library/{path}")
+    } else {
+        format!("{registry}/{path}")
+    }
+}
+
+/// Whether `repository` (`repository_of`) is one OpenBot downloads from (`OPENBOT_REPOSITORIES`),
+/// at its registry or at OpenBot's mirror.
+pub fn openbot_repository(repository: &str) -> bool {
+    let fits = |pattern: &str| match pattern.strip_suffix('*') {
+        Some(start) => repository
+            .strip_prefix(start)
+            .is_some_and(|rest| !rest.contains('/')),
+        None => repository == pattern,
+    };
+    let mirror = crate::image_mirror::Mirror::openbot();
+    OPENBOT_REPOSITORIES.iter().any(|pattern| {
+        fits(pattern)
+            || mirror
+                .mirrored(pattern)
+                .is_some_and(|mirrored| fits(&mirrored))
+    })
+}
+
+impl MachineImage {
+    /**
+    Whether it is OpenBot's own download: it has a name, and every name it has, each tag
+    (`RepoTags`) and each digest (`RepoDigests`), is in a repository OpenBot downloads from
+    (`openbot_repository`). One name anywhere else, a build's (`localhost/...`, or
+    `docker.io/library/my-app` from `docker build` through Docker's API) or a registry's that a
+    `podman load` gave back, says it isn't.
+    */
+    pub fn openbot_download(&self) -> bool {
+        !self.nameless()
+            && self
+                .tags
+                .iter()
+                .chain(&self.digests)
+                .all(|name| openbot_repository(&repository_of(name)))
+    }
+
+    /// Whether it has no name at all, no tag and no digest: a build's step, or an image whose
+    /// tag went to a newer download.
+    pub fn nameless(&self) -> bool {
+        self.tags.is_empty() && self.digests.is_empty()
+    }
+
+    /// What it is called: its first tag in a repository OpenBot doesn't download from, else its
+    /// first tag, else its short ID.
+    pub fn called(&self) -> String {
+        self.tags
+            .iter()
+            .find(|tag| !openbot_repository(&repository_of(tag)))
+            .or(self.tags.first())
+            .cloned()
+            .unwrap_or_else(|| self.id.chars().take(12).collect())
+    }
+}
+
+/// Every image in the running machine `name`, through both of its connections, the ones builds
+/// leave between steps too (`--all`). Err when either can't be asked or its answer can't be read.
+pub fn images_in_machine(name: &str) -> Result<Vec<MachineImage>, String> {
+    images_in_machine_with(name, podman)
+}
+
+pub(crate) fn images_in_machine_with(
+    name: &str,
+    mut run: impl FnMut(&[&str]) -> Result<String, String>,
+) -> Result<Vec<MachineImage>, String> {
+    let mut images = Vec::new();
+    for rootful in [false, true] {
+        images.extend(images_on_with(name, rootful, &mut run)?);
+    }
+    Ok(images)
+}
+
+/// Every image on one connection of the running machine `name` (`rootful` or not), the ones builds
+/// leave between steps too (`--all`). Err when it can't be asked or its answer can't be read.
+pub fn images_on(name: &str, rootful: bool) -> Result<Vec<MachineImage>, String> {
+    images_on_with(name, rootful, podman)
+}
+
+fn images_on_with(
+    name: &str,
+    rootful: bool,
+    mut run: impl FnMut(&[&str]) -> Result<String, String>,
+) -> Result<Vec<MachineImage>, String> {
+    let connection = connection_for(name, rootful);
+    let said = run(&[
+        "--connection",
+        connection.as_str(),
+        "images",
+        "--all",
+        "--no-trunc",
+        "--format",
+        "json",
+    ])?;
+    let listed: Option<Vec<MachineImage>> = serde_json::from_str(&said)
+        .map_err(|error| format!("could not read the images in {connection}: {error}"))?;
+    Ok(listed.unwrap_or_default())
+}
+
+/// What one connection of the machine `name` (`rootful` or not) lists with `listing`, one name a
+/// line. Only while it runs.
+fn listed_on_with(
+    name: &str,
+    rootful: bool,
+    listing: &[&str],
+    mut run: impl FnMut(&[&str]) -> Result<String, String>,
+) -> Result<Vec<String>, String> {
+    let connection = connection_for(name, rootful);
+    let mut args = vec!["--connection", connection.as_str()];
+    args.extend_from_slice(listing);
+    Ok(run(&args)?
+        .lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty())
+        .map(str::to_owned)
+        .collect())
+}
+
+/// The containers on one connection of the machine `name`, running or not, by name, with those
+/// podman didn't create (`--external`, a build's working container).
+pub fn containers_on(name: &str, rootful: bool) -> Result<Vec<String>, String> {
+    listed_on_with(
+        name,
+        rootful,
+        &["ps", "--all", "--external", "--format", "{{.Names}}"],
+        podman,
+    )
+}
+
+/// The volumes on one connection of the machine `name`, by name.
+pub fn volumes_on(name: &str, rootful: bool) -> Result<Vec<String>, String> {
+    listed_on_with(
+        name,
+        rootful,
+        &["volume", "ls", "--format", "{{.Name}}"],
+        podman,
+    )
+}
+
+/// The Compose project label `inspect` (`container` or `volume`) reads at `path` of `thing` on one
+/// connection of the machine `name`, or None.
+fn project_on(
+    name: &str,
+    rootful: bool,
+    inspect: &str,
+    path: &str,
+    thing: &str,
+) -> Result<Option<String>, String> {
+    label_on(
+        name,
+        rootful,
+        inspect,
+        path,
+        thing,
+        "com.docker.compose.project",
+    )
+}
+
+/// The label `label` `inspect` reads at `path` of `thing` on one connection of the machine `name`,
+/// or None.
+fn label_on(
+    name: &str,
+    rootful: bool,
+    inspect: &str,
+    path: &str,
+    thing: &str,
+    label: &str,
+) -> Result<Option<String>, String> {
+    let connection = connection_for(name, rootful);
+    let format = format!("{{{{index {path} \"{label}\"}}}}");
+    let said = podman(&[
+        "--connection",
+        connection.as_str(),
+        inspect,
+        "inspect",
+        "--format",
+        &format,
+        thing,
+    ])?;
+    let project = said.trim();
+    Ok((!project.is_empty() && project != "<no value>").then(|| project.to_owned()))
+}
+
+/// The Compose project label of the container `container` on one connection, or None.
+pub fn container_project_on(
+    name: &str,
+    rootful: bool,
+    container: &str,
+) -> Result<Option<String>, String> {
+    project_on(name, rootful, "container", ".Config.Labels", container)
+}
+
+/**
+Whether both of the machine `name`'s connections, `name` (its user) and `name-root` (root), reach
+exactly that machine, as `podman machine init` makes them: on this computer, at the machine's own
+SSH port, with its own key (`podman machine inspect`'s `SSHConfig`). Err when either can't be read.
+*/
+pub fn connections_fit(name: &str) -> Result<bool, String> {
+    let inspect = podman(&["machine", "inspect", name])?;
+    let connections = podman(&crate::podman_default::LIST)?;
+    connections_fit_in(&inspect, &connections, name)
+}
+
+/// `connections_fit`, read from `podman machine inspect`'s answer and the connection list's.
+pub fn connections_fit_in(inspect: &str, connections: &str, name: &str) -> Result<bool, String> {
+    let machines: Vec<Value> = serde_json::from_str(inspect)
+        .map_err(|error| format!("could not read podman machine inspect JSON: {error}"))?;
+    let machine = machines
+        .iter()
+        .find(|entry| entry.get("Name").and_then(Value::as_str) == Some(name))
+        .ok_or_else(|| format!("podman machine inspect did not return {name}"))?;
+    let ssh = |key: &str| machine.pointer(&format!("/SSHConfig/{key}")).cloned();
+    let (Some(port), Some(Value::String(key)), Some(Value::String(user))) = (
+        ssh("Port").and_then(|port| port.as_u64()),
+        ssh("IdentityPath"),
+        ssh("RemoteUsername"),
+    ) else {
+        return Err(format!(
+            "podman machine inspect did not say how {name} is reached"
+        ));
+    };
+    let listed: Vec<Value> = serde_json::from_str(connections)
+        .map_err(|error| format!("could not read podman system connection list JSON: {error}"))?;
+    let fits = |connection: &str, as_user: &str| {
+        listed
+            .iter()
+            .find(|entry| entry.get("Name").and_then(Value::as_str) == Some(connection))
+            .is_some_and(|entry| {
+                let uri = entry.get("URI").and_then(Value::as_str).unwrap_or_default();
+                let identity = entry
+                    .get("Identity")
+                    .and_then(Value::as_str)
+                    .unwrap_or_default();
+                identity == key && ssh_target(uri) == Some((as_user, port))
+            })
+    };
+    Ok(fits(&connection_for(name, false), &user) && fits(&connection_for(name, true), "root"))
+}
+
+/// The user and port of an `ssh://user@127.0.0.1:port/...` connection on this computer.
+fn ssh_target(uri: &str) -> Option<(&str, u64)> {
+    let rest = uri.strip_prefix("ssh://")?;
+    let (user, rest) = rest.split_once('@')?;
+    let address = rest.split('/').next()?;
+    let (host, port) = address.rsplit_once(':')?;
+    if !matches!(host, "127.0.0.1" | "localhost" | "[::1]") {
+        return None;
+    }
+    Some((user, port.parse().ok()?))
+}
+
+/// The local cluster label (`k3d.cluster`) of the container `container` on one
+/// connection, or None.
+pub fn container_cluster_on(
+    name: &str,
+    rootful: bool,
+    container: &str,
+) -> Result<Option<String>, String> {
+    label_on(
+        name,
+        rootful,
+        "container",
+        ".Config.Labels",
+        container,
+        "k3d.cluster",
+    )
+}
+
+/// The Compose project label of the volume `volume` on one connection, or None.
+pub fn volume_project_on(
+    name: &str,
+    rootful: bool,
+    volume: &str,
+) -> Result<Option<String>, String> {
+    project_on(name, rootful, "volume", ".Labels", volume)
+}
+
+/// Whether the volume `volume` on one connection of the running machine `name` holds nothing,
+/// hidden entries included: its folder in the machine listed right now (`ls -A`, as root, within
+/// the limit a `machine ssh` gets). True only for a `local` volume with no options whose listing
+/// succeeded and printed nothing at all. A volume with another driver, or with options, may keep
+/// its files anywhere, so it holds files without being read.
+pub fn volume_empty_on(name: &str, rootful: bool, volume: &str) -> Result<bool, String> {
+    volume_empty_on_with(name, rootful, volume, podman_untrimmed)
+}
+
+pub(crate) fn volume_empty_on_with(
+    name: &str,
+    rootful: bool,
+    volume: &str,
+    mut run: impl FnMut(&[&str]) -> Result<String, String>,
+) -> Result<bool, String> {
+    let connection = connection_for(name, rootful);
+    let said = run(&[
+        "--connection",
+        connection.as_str(),
+        "volume",
+        "inspect",
+        "--format",
+        "{{.Driver}}|{{json .Options}}|{{.Mountpoint}}",
+        volume,
+    ])?;
+    let mut parts = said.trim().splitn(3, '|');
+    let (driver, options, folder) = (
+        parts.next().unwrap_or_default(),
+        parts.next().unwrap_or_default(),
+        parts.next().unwrap_or_default(),
+    );
+    if driver != "local" || !matches!(options, "{}" | "null" | "") {
+        log::info!("[uninstall] the volume {volume} has the driver {driver:?} or options, so it holds files");
+        return Ok(false);
+    }
+    let plain = folder.starts_with('/')
+        && !folder.contains("..")
+        && folder
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || b"/._-".contains(&byte));
+    if !plain {
+        return Err(format!(
+            "{volume}'s folder in {name} isn't one OpenBot reads: {folder:?}"
+        ));
+    }
+    let listed = run(&["machine", "ssh", name, "sudo", "ls", "-A", "--", folder])?;
+    Ok(listed.is_empty())
+}
+
+/**
+Whether the volume `volume` in the running machine `name` holds anything: Ok(true) when any
+connection that lists it gives it a label or finds an entry in it (`volume_empty_on`), Ok(false)
+only when every one of those reads succeeded with no label and no entry. Err when a read failed, or
+no connection lists it: an empty answer from a read that failed never counts as empty.
+*/
+pub fn volume_held_in_machine(name: &str, volume: &str) -> Result<bool, String> {
+    volume_held_in_machine_with(name, volume, podman_untrimmed)
+}
+
+pub(crate) fn volume_held_in_machine_with(
+    name: &str,
+    volume: &str,
+    mut run: impl FnMut(&[&str]) -> Result<String, String>,
+) -> Result<bool, String> {
+    let mut read = false;
+    for rootful in [false, true] {
+        if !listed_on_with(
+            name,
+            rootful,
+            &["volume", "ls", "--format", "{{.Name}}"],
+            &mut run,
+        )?
+        .iter()
+        .any(|listed| listed == volume)
+        {
+            continue;
+        }
+        let connection = connection_for(name, rootful);
+        let labels = run(&[
+            "--connection",
+            connection.as_str(),
+            "volume",
+            "inspect",
+            "--format",
+            "{{json .Labels}}",
+            volume,
+        ])?;
+        if !matches!(labels.trim(), "{}" | "null") {
+            return Ok(true);
+        }
+        if !volume_empty_on_with(name, rootful, volume, &mut run)? {
+            return Ok(true);
+        }
+        read = true;
+    }
+    if read {
+        Ok(false)
+    } else {
+        Err(format!("no connection of {name} lists the volume"))
+    }
+}
+
+/// What `listing` lists in the machine `name`, through both of its connections, one name a line,
+/// sorted and without repeats.
+fn listed_in_machine_with(
+    name: &str,
+    listing: &[&str],
+    mut run: impl FnMut(&[&str]) -> Result<String, String>,
+) -> Result<Vec<String>, String> {
+    let mut volumes = Vec::new();
+    for connection in [connection_for(name, false), connection_for(name, true)] {
+        let mut args = vec!["--connection", connection.as_str()];
+        args.extend_from_slice(listing);
+        let listing = run(&args)?;
+        volumes.extend(
+            listing
+                .lines()
+                .map(str::trim)
+                .filter(|line| !line.is_empty())
+                .map(str::to_owned),
+        );
+    }
+    volumes.sort();
+    volumes.dedup();
+    Ok(volumes)
+}
+
 /// Start the machine `name`, then the containers that were running in it.
 ///
 /// OpenBot's own machine starts as `start_machine` starts it, which also sets up its networking. A
@@ -1919,6 +2461,349 @@ mod tests {
     use super::*;
     #[cfg(unix)]
     use crate::test_support::temp_root;
+
+    /**
+    What goes with OpenBot's own machine is listed in both of its engines. Storage only in its
+    rootless engine is listed, so it keeps the machine; a listing either engine refuses keeps it
+    too, since nothing then says what is in it.
+    */
+    #[test]
+    fn storage_in_either_engine_of_the_machine_is_listed_and_a_refused_listing_fails() {
+        let rootless = connection_for(MACHINE, false);
+        let listed = volumes_in_machine_with(MACHINE, |args| {
+            Ok(if args[1] == rootless {
+                "my-photos\n".to_owned()
+            } else {
+                String::new()
+            })
+        });
+        let refused = volumes_in_machine_with(MACHINE, |args| {
+            if args[1] == rootless {
+                Err("Cannot connect to Podman".to_owned())
+            } else {
+                Ok(String::new())
+            }
+        });
+        println!("rootless only {listed:?}; rootless refused {refused:?}");
+        assert_eq!(listed, Ok(vec!["my-photos".to_owned()]));
+        assert!(refused.is_err());
+    }
+
+    /**
+    A volume named alike in both engines is read in each: one with files in the rootful engine
+    holds files though the rootless one is empty. A volume whose driver isn't `local`, or that has
+    any options, holds files without being read.
+    */
+    #[test]
+    fn a_volume_is_read_in_its_own_engine_and_a_driver_or_options_count_as_files() {
+        let rootless = connection_for(MACHINE, false);
+        let rootful = connection_for(MACHINE, true);
+        let folder = |engine: &str| format!("/var/lib/{engine}/volumes/data/_data");
+        let mut asked = Vec::new();
+        let mut run = |args: &[&str]| -> Result<String, String> {
+            asked.push(args.join(" "));
+            if args[0] == "--connection" {
+                return Ok(format!("local|{{}}|{}", folder(args[1])));
+            }
+            let listed = args.last().copied().unwrap_or_default();
+            Ok(if listed.contains(&rootful) {
+                "photo.jpg\n".to_owned()
+            } else {
+                String::new()
+            })
+        };
+        let rootless_empty = volume_empty_on_with(MACHINE, false, "data", &mut run);
+        let rootful_empty = volume_empty_on_with(MACHINE, true, "data", &mut run);
+        let driver = volume_empty_on_with(MACHINE, false, "data", |args: &[&str]| {
+            Ok(if args[0] == "--connection" {
+                "nfs|{}|/mnt/data".to_owned()
+            } else {
+                String::new()
+            })
+        });
+        let options = volume_empty_on_with(MACHINE, false, "data", |args: &[&str]| {
+            Ok(if args[0] == "--connection" {
+                format!("local|{{\"device\":\"/srv\"}}|{}", folder(&rootless))
+            } else {
+                String::new()
+            })
+        });
+        println!(
+            "rootless {rootless_empty:?} rootful {rootful_empty:?} driver {driver:?} options \
+             {options:?}; asked {asked:?}"
+        );
+        assert_eq!(rootless_empty, Ok(true));
+        assert_eq!(rootful_empty, Ok(false));
+        assert_eq!(driver, Ok(false));
+        assert_eq!(options, Ok(false));
+    }
+
+    /**
+    An unnamed volume holds nothing only when its listing in the machine succeeded and printed
+    nothing, and it has no label. A listing that failed, though it printed nothing, holds it; so
+    does a label, and a volume no connection lists can't be read.
+    */
+    #[test]
+    fn a_volume_holds_nothing_only_on_a_read_that_succeeded_empty_with_no_label() {
+        let rootful = connection_for(MACHINE, true);
+        let volume = "399bca59731d954ed857600380d6d48c156fea59cf707f0ccef937116fb2b371";
+        let read = |labels: &'static str, ls: Result<&'static str, &'static str>| {
+            let rootful = rootful.clone();
+            volume_held_in_machine_with(MACHINE, volume, move |args: &[&str]| match args {
+                ["--connection", connection, "volume", "ls", ..] => Ok(if *connection == rootful {
+                    volume.to_owned()
+                } else {
+                    String::new()
+                }),
+                [.., "{{json .Labels}}", _] => Ok(labels.to_owned()),
+                ["--connection", ..] => {
+                    Ok("local|{}|/var/lib/containers/storage/volumes/v/_data".to_owned())
+                }
+                _ => ls.map(str::to_owned).map_err(str::to_owned),
+            })
+        };
+        let empty = read("{}", Ok(""));
+        let failed = read(
+            "{}",
+            Err("podman machine ssh openbot sudo ls -A exited with status 1"),
+        );
+        let entry = read("null", Ok(".keep"));
+        let labelled = read("{\"com.docker.compose.project\":\"theirs\"}", Ok(""));
+        let unlisted = volume_held_in_machine_with(MACHINE, volume, |_: &[&str]| Ok(String::new()));
+        println!(
+            "empty {empty:?}; failed {failed:?}; entry {entry:?}; labelled {labelled:?}; \
+             unlisted {unlisted:?}"
+        );
+        assert_eq!(empty, Ok(false));
+        assert!(failed.is_err(), "{failed:?}");
+        assert_eq!(entry, Ok(true));
+        assert_eq!(labelled, Ok(true));
+        assert!(unlisted.is_err(), "{unlisted:?}");
+    }
+
+    /**
+    A volume whose only entry is a file named with spaces holds that file: its listing, read
+    through podman as the app runs it, is compared as printed, and only zero bytes is empty.
+    */
+    #[cfg(unix)]
+    #[test]
+    fn a_file_named_only_with_spaces_is_an_entry() {
+        use std::os::unix::process::ExitStatusExt;
+        let answer = |args: &[&str]| {
+            let said = if args[0] == "--connection" {
+                "local|{}|/var/lib/containers/storage/volumes/data/_data\n"
+            } else {
+                "   \n"
+            };
+            Ok(std::process::Output {
+                status: std::process::ExitStatus::from_raw(0),
+                stdout: said.as_bytes().to_vec(),
+                stderr: Vec::new(),
+            })
+        };
+        let empty = volume_empty_on_with(MACHINE, false, "data", |args: &[&str]| {
+            podman_untrimmed_with(args, |_| answer(args), || answer(args), |_| None)
+        });
+        println!("a volume holding a file named \"   \": empty {empty:?}");
+        assert_eq!(empty, Ok(false));
+    }
+
+    /// Containers in the machine are listed with those podman didn't create (`--external`), such
+    /// as a build's working container, so one of them keeps the machine.
+    #[test]
+    fn a_builds_working_container_is_listed_in_the_machine() {
+        let rootful = connection_for(MACHINE, true);
+        let mut asked = Vec::new();
+        let listed = containers_in_machine_with(MACHINE, |args: &[&str]| {
+            asked.push(args.join(" "));
+            Ok(if args[1] == rootful && args.contains(&"--external") {
+                "my-app-working-container\n".to_owned()
+            } else {
+                String::new()
+            })
+        });
+        println!("listed {listed:?}; asked {asked:?}");
+        assert_eq!(listed, Ok(vec!["my-app-working-container".to_owned()]));
+    }
+
+    /**
+    The images in the machine, read from `podman images --format json` on both connections. An
+    image is OpenBot's own download only when every name it has, tag and digest, is in a
+    repository OpenBot downloads from, at its registry or at OpenBot's mirror. One name of a
+    build's (`localhost/`, or `docker.io/library/my-app` through Docker's API) or of another
+    registry's (a `podman load`) says it isn't, and so does no name at all. A listing that can't
+    be read is an error.
+    */
+    #[test]
+    fn only_an_image_named_only_in_openbots_repositories_is_openbots_download() {
+        let rootful = connection_for(MACHINE, true);
+        let listed = images_in_machine_with(MACHINE, |args: &[&str]| {
+            Ok(if args[1] == rootful {
+                r#"[
+                    {"Id":"ea13b11ee2fd81cce3b04327f626a29ba8bb21e98b81a1660d5d93d989ef17a3","RepoTags":null,
+                     "RepoDigests":["docker.io/rancher/k3s@sha256:53cf744fe2fabf140cee240d2db70d13a4f2d98f1a13c98f58f457f423096917"]},
+                    {"Id":"c5f237d9901d28ee60f1619eda8f0546c26e7d2429933d14364becee78eae9b9",
+                     "RepoTags":["docker.io/pgvector/pgvector:1.0.0-pg17-trixie"],
+                     "RepoDigests":["docker.io/pgvector/pgvector@sha256:5b07d56d9dff59b4dcfa6bb385f1870c9c4a2f30389bab4444e8d361e0739061"]},
+                    {"Id":"b1b1","RepoTags":["localhost/my-app:latest"],
+                     "RepoDigests":["localhost/my-app@sha256:b2b2"]},
+                    {"Id":"b3b3b3b3b3b3b3","RepoTags":[],"RepoDigests":[]},
+                    {"Id":"d1d1","RepoTags":["docker.io/library/my-app:latest"],
+                     "RepoDigests":["docker.io/library/my-app@sha256:d2d2"]},
+                    {"Id":"d3d3","RepoTags":["ghcr.io/someone/tool:1.2"],
+                     "RepoDigests":["ghcr.io/someone/tool@sha256:d4d4"]},
+                    {"Id":"d5d5","RepoTags":["docker.io/pgvector/pgvector:pg17","docker.io/library/my-db:latest"],
+                     "RepoDigests":["docker.io/pgvector/pgvector@sha256:d6d6"]},
+                    {"Id":"e3e3","RepoTags":["downloads.copilotkit.ai/copilotkit/openbot-server:sha256-e4"],
+                     "RepoDigests":["downloads.copilotkit.ai/copilotkit/openbot-server@sha256:e4e4"]},
+                    {"Id":"e5e5","RepoTags":["ghcr.io/copilotkit/openbot-server.other.example/x:1"],
+                     "RepoDigests":[]}
+                ]"#
+                .to_owned()
+            } else {
+                "[]".to_owned()
+            })
+        })
+        .unwrap();
+        let own: Vec<(String, bool)> = listed
+            .iter()
+            .map(|image| (image.called(), image.openbot_download()))
+            .collect();
+        let unreadable = images_in_machine_with(MACHINE, |_: &[&str]| Ok("not json".to_owned()));
+        let refused = images_in_machine_with(MACHINE, |_: &[&str]| Err("exited 125".to_owned()));
+        println!("{own:?}; unreadable {unreadable:?}; refused {refused:?}");
+        assert_eq!(
+            own,
+            vec![
+                ("ea13b11ee2fd".to_owned(), true),
+                (
+                    "docker.io/pgvector/pgvector:1.0.0-pg17-trixie".to_owned(),
+                    true
+                ),
+                ("localhost/my-app:latest".to_owned(), false),
+                ("b3b3b3b3b3b3".to_owned(), false),
+                ("docker.io/library/my-app:latest".to_owned(), false),
+                ("ghcr.io/someone/tool:1.2".to_owned(), false),
+                ("docker.io/library/my-db:latest".to_owned(), false),
+                (
+                    "downloads.copilotkit.ai/copilotkit/openbot-server:sha256-e4".to_owned(),
+                    true
+                ),
+                (
+                    "ghcr.io/copilotkit/openbot-server.other.example/x:1".to_owned(),
+                    false
+                ),
+            ]
+        );
+        assert!(unreadable.is_err() && refused.is_err());
+    }
+
+    /**
+    Every image a published `desktop-images.json` names, and every image the Compose files and the
+    mirror name, is in a repository OpenBot downloads from (`OPENBOT_REPOSITORIES`), and every
+    repository there is named by one of them. A newly pinned image fails here until it is added.
+    */
+    #[test]
+    fn openbots_repositories_are_the_ones_its_releases_download_from() {
+        let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("test-fixtures");
+        let mut named: Vec<String> = Vec::new();
+        for release in ["v0.3.4", "v1.0.0"] {
+            let text = std::fs::read_to_string(
+                fixtures.join(format!("update-ready/desktop-images-{release}.json")),
+            )
+            .unwrap();
+            let published: serde_json::Value = serde_json::from_str(&text).unwrap();
+            named.extend(
+                published["images"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .map(|image| image.as_str().unwrap().to_owned()),
+            );
+        }
+        // Pulled by name in the Compose files this tree and its releases ran (`image:` without a
+        // build of OpenBot's own), and by the mirror's names for them.
+        for compose in [
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docker-compose.yml"),
+            fixtures.join("compose/docker-compose-v1.0.2.yml"),
+            fixtures.join("compose/docker-compose-v1.0.3.yml"),
+        ] {
+            let text = std::fs::read_to_string(&compose).unwrap();
+            for line in text.lines() {
+                let Some(image) = line.trim().strip_prefix("image:") else {
+                    continue;
+                };
+                let image = image.trim();
+                // `&anchor image`: the image. `*anchor`: named above.
+                let image = match image.strip_prefix('&') {
+                    Some(anchored) => anchored.split_once(' ').map_or("", |(_, image)| image),
+                    None => image,
+                };
+                // `${NAME:-default}`: the default.
+                let image = image
+                    .strip_prefix("${")
+                    .and_then(|rest| rest.split_once(":-"))
+                    .map_or(image, |(_, default)| default.trim_end_matches('}'));
+                // A name with no registry and no path is a build of OpenBot's own when the
+                // variable isn't set (`openbot-server:latest`), never pulled; busybox is pulled.
+                let pulled = image.contains('/') || image.starts_with("busybox");
+                if image.starts_with('*')
+                    || !pulled
+                    || repository_of(image).contains(['$', '{', '}'])
+                {
+                    continue;
+                }
+                named.push(image.to_owned());
+            }
+        }
+        let repositories: std::collections::BTreeSet<String> =
+            named.iter().map(|image| repository_of(image)).collect();
+        let missing: Vec<&String> = repositories
+            .iter()
+            .filter(|repository| !openbot_repository(repository))
+            .collect();
+        let mirror = crate::image_mirror::Mirror::openbot();
+        let mirrored_missing: Vec<String> = named
+            .iter()
+            .filter_map(|image| mirror.mirrored(image))
+            .filter(|image| !openbot_repository(&repository_of(image)))
+            .collect();
+        let unsourced: Vec<&&str> = OPENBOT_REPOSITORIES
+            .iter()
+            .filter(|pattern| {
+                !repositories
+                    .iter()
+                    .any(|repository| match pattern.strip_suffix('*') {
+                        Some(start) => repository.starts_with(start),
+                        None => repository == *pattern,
+                    })
+            })
+            .collect();
+        println!(
+            "repositories {repositories:#?}\nmissing {missing:?}\nmirrored missing \
+             {mirrored_missing:?}\nunsourced {unsourced:?}"
+        );
+        assert!(missing.is_empty(), "{missing:?}");
+        assert!(mirrored_missing.is_empty(), "{mirrored_missing:?}");
+        assert!(unsourced.is_empty(), "{unsourced:?}");
+    }
+
+    /// A podman command that exited non-zero with nothing on its output is a failure, never an
+    /// empty answer.
+    #[cfg(unix)]
+    #[test]
+    fn a_command_that_failed_with_no_output_is_an_error() {
+        use std::os::unix::process::ExitStatusExt;
+        let said = podman_with(&["machine", "ssh", MACHINE, "sudo", "ls", "-A"], || {
+            Ok(std::process::Output {
+                status: std::process::ExitStatus::from_raw(1 << 8),
+                stdout: Vec::new(),
+                stderr: Vec::new(),
+            })
+        });
+        println!("{said:?}");
+        assert!(said.is_err(), "{said:?}");
+    }
 
     /// Whatever platform the tests run on, the sentence must not send somebody to a tool that
     /// platform does not have. Windows measured this the hard way: the generic wording named a
@@ -4370,6 +5255,58 @@ table ip nat { # handle 5
         );
         assert!(machine_facts(&bare, "somebody-else").is_err());
         assert!(machine_facts("not json", "openbot").is_err());
+    }
+
+    /**
+    A machine named openbot is OpenBot's, with no record of making it, only when both its
+    connections reach exactly it, as `podman machine init` makes them (Podman 5's answers, as a Mac
+    gives them): its port, its key, its user and root. One that differs in any of them, or a
+    connection missing, isn't; answers that can't be read are Err.
+    */
+    #[test]
+    fn a_machine_is_openbots_by_both_its_connections() {
+        let inspect = serde_json::json!([{
+            "Name": "openbot",
+            "SSHConfig": {
+                "IdentityPath": "/Users/me/.local/share/containers/podman/machine/machine",
+                "Port": 54321,
+                "RemoteUsername": "core"
+            }
+        }])
+        .to_string();
+        let key = "/Users/me/.local/share/containers/podman/machine/machine";
+        let listed = |user_port: &str, root_port: &str, identity: &str, with_root: bool| {
+            let mut connections = vec![serde_json::json!({
+                "Name": "openbot",
+                "URI": format!("ssh://core@127.0.0.1:{user_port}/run/user/501/podman/podman.sock"),
+                "Identity": identity,
+                "IsMachine": true,
+                "Default": false
+            })];
+            if with_root {
+                connections.push(serde_json::json!({
+                    "Name": "openbot-root",
+                    "URI": format!("ssh://root@127.0.0.1:{root_port}/run/podman/podman.sock"),
+                    "Identity": identity,
+                    "IsMachine": true,
+                    "Default": true
+                }));
+            }
+            serde_json::Value::Array(connections).to_string()
+        };
+        let fit = |connections: String| connections_fit_in(&inspect, &connections, "openbot");
+        assert_eq!(fit(listed("54321", "54321", key, true)), Ok(true));
+        assert_eq!(fit(listed("54322", "54321", key, true)), Ok(false));
+        assert_eq!(fit(listed("54321", "54322", key, true)), Ok(false));
+        assert_eq!(
+            fit(listed("54321", "54321", "/Users/me/.ssh/id_ed25519", true)),
+            Ok(false)
+        );
+        assert_eq!(fit(listed("54321", "54321", key, false)), Ok(false));
+        let elsewhere = listed("54321", "54321", key, true).replace("127.0.0.1", "10.0.0.9");
+        assert_eq!(fit(elsewhere), Ok(false));
+        assert!(fit("not json".to_owned()).is_err());
+        assert!(connections_fit_in("[]", &listed("54321", "54321", key, true), "openbot").is_err());
     }
 
     #[test]

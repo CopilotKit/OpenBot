@@ -22,6 +22,13 @@ export type BotAccessRow = {
   role: "user" | "bot_admin";
 };
 
+/** One it is published or assigned to by name, who uses it as a User. */
+export type BotPublishedRow = {
+  type: "user" | "team" | "group";
+  id: string;
+  name: string;
+};
+
 export type BotAccessSourceRow = {
   source: string;
   role: string;
@@ -41,6 +48,8 @@ export type BotAccessResult = {
   owner: { id: string; name: string } | null;
   sharedWith: BotAccessRow[];
   openToEveryone: boolean;
+  /** Empty from a server that doesn't name them yet. */
+  publishedTo: BotPublishedRow[];
   check: BotAccessCheckResult | null;
   screen: { label: string; path: string };
 };
@@ -73,6 +82,31 @@ function rowsOf(value: unknown): BotAccessRow[] {
         ...named,
         type: row.type === "team" ? "team" : "user",
         role: row.role === "bot_admin" ? "bot_admin" : "user",
+      },
+    ];
+  });
+}
+
+const UNNAMED = { user: "Someone", team: "A team", group: "A group" } as const;
+
+function publishedOf(value: unknown): BotPublishedRow[] {
+  if (!Array.isArray(value)) return [];
+  return value.flatMap((row): BotPublishedRow[] => {
+    if (!isRecord(row)) return [];
+    const id = text(row.id);
+    if (!id) return [];
+    const type =
+      row.type === "team" ? "team" : row.type === "group" ? "group" : "user";
+    const name = text(row.name);
+    return [
+      {
+        type,
+        id,
+        name: name
+          ? type === "group"
+            ? `Group ${name}`
+            : name
+          : UNNAMED[type],
       },
     ];
   });
@@ -123,6 +157,7 @@ export function botAccessResultOf(value: unknown): BotAccessResult | undefined {
     owner: namedOf(value.owner),
     sharedWith: rowsOf(value.sharedWith),
     openToEveryone: value.openToEveryone === true,
+    publishedTo: publishedOf(value.publishedTo),
     check: checkOf(value.check),
     screen: screenOf(value.screen, bot.id),
   };

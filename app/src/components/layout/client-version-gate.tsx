@@ -11,7 +11,7 @@ import {
 } from "@openbot/shared/desktop-updates";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { type ReactNode, useSyncExternalStore } from "react";
-import AgentOrb from "@/components/agents/orb/agent-orb";
+import { OpenBotOrb } from "@/components/agents/openbot-orb";
 import { describe } from "@/components/layout/update-banner";
 import { Button } from "@/components/ui/button";
 import {
@@ -110,7 +110,7 @@ export function UpdateScreen({ verdict }: { verdict: UpdateVerdict }) {
   return (
     <main className="flex min-h-dvh w-full flex-col items-center justify-center bg-background text-foreground">
       <div className="-mt-12 flex w-full max-w-82 flex-col items-center p-4 text-center">
-        <AgentOrb size="56px" />
+        <OpenBotOrb size="56px" />
         {verdict.update === "server" ? (
           <ServerUpdate />
         ) : verdict.update === "desktop" ? (

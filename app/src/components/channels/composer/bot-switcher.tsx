@@ -29,6 +29,8 @@ import { channelListQueryOptions } from "@/lib/channels/queries";
 import { useChangesConversationBots } from "@/lib/deployment/queries";
 import { failureSaid } from "@/lib/load-failure";
 import { useOnePress } from "@/lib/one-press";
+import { cn } from "@/lib/utils";
+import { CONTROL_CHEVRON, NAMED_CONTROL } from "./frame";
 
 /**
  * Whether the person may change this conversation's Bot here: where the server offers it, for a
@@ -107,7 +109,10 @@ export function BotSwitcher({
           render={
             <PopoverTrigger
               aria-label={`Bot: ${name}. Continue with another Bot`}
-              className="h-8 min-w-0 shrink gap-1 px-2 font-normal text-muted-foreground"
+              className={cn(
+                NAMED_CONTROL,
+                "h-8 gap-1 px-2 font-normal text-muted-foreground",
+              )}
               data-slot="composer-bot"
               disabled={disabled || !bot}
               ref={trigger}
@@ -127,7 +132,7 @@ export function BotSwitcher({
               <span className="min-w-0 max-w-32 truncate text-left">
                 {name}
               </span>
-              <IconChevronDown aria-hidden className="size-3.5 shrink-0" />
+              <IconChevronDown aria-hidden className={CONTROL_CHEVRON} />
             </PopoverTrigger>
           }
         />

@@ -21,6 +21,7 @@ window's store and sends it with the window's `Origin` (`WindowCredentials`). No
 logs a cookie, a code or a verifier.
 */
 
+use super::address::Issuer;
 use super::sign_in::{self, Attempt, Ending, CALLBACK_PATH};
 use super::{host_of, http, transport, Kind};
 use crate::move_to_cloud::{CredentialFailure, Credentials};
@@ -144,9 +145,14 @@ Sign the window in, in the person's browser: a PKCE verifier (S256), a `state`, 
 the address to open. The wait ends when the browser comes back with a code or a refusal, when
 `attempt` is cancelled, or after `wait`: a sign-in OpenBot refuses on its own page never comes back.
 The browser tab is told it can go back to the app.
+
+An answer that names another OpenBot than `issuer` is refused, as this app's own sign-in refuses it.
+Whether an answer always carries a name is said in the metadata of this app's own sign-in only, so
+it is not asked for here.
 */
 pub fn sign_in_with_browser(
     window: &WindowSignIn,
+    issuer: &Issuer,
     host: &str,
     attempt: &Attempt,
     wait: Duration,
@@ -173,7 +179,11 @@ pub fn sign_in_with_browser(
     ]);
     open(address.as_str())
         .map_err(|error| failed(format!("could not open the browser: {error}")))?;
-    let (code, mut tab) = sign_in::wait_for_code(&listener, &state, attempt, wait, host)?;
+    let issuer = Issuer {
+        always_named: false,
+        ..issuer.clone()
+    };
+    let (code, mut tab) = sign_in::wait_for_code(&listener, &state, &issuer, attempt, wait, host)?;
     drop(listener);
     sign_in::page(&mut tab, "200 OK", Ending::SignedIn);
     log::info!("[connect] the browser signed the window in at {host}");
@@ -630,6 +640,7 @@ mod tests {
         let (open, tab) = browser("approve");
         let code = sign_in_with_browser(
             &window,
+            &metadata.issuer,
             &host_of(&address),
             &Attempt::default(),
             Duration::from_secs(20),
@@ -701,12 +712,14 @@ mod tests {
     fn a_window_sign_in_that_does_not_finish_says_why_and_a_browser_that_never_comes_back_is_waited_out(
     ) {
         let openbot = FakeOpenBot::start(Shape::Window);
-        let window = openbot.metadata().window.unwrap();
+        let metadata = openbot.metadata();
+        let window = metadata.window.unwrap();
         let host = host_of(&openbot.address());
         for (person, kind) in [("deny", Kind::SignInCancelled), ("busy", Kind::Busy)] {
             let (open, _tab) = browser(person);
             let problem = sign_in_with_browser(
                 &window,
+                &metadata.issuer,
                 &host,
                 &Attempt::default(),
                 Duration::from_secs(20),
@@ -720,6 +733,7 @@ mod tests {
         let started = std::time::Instant::now();
         let problem = sign_in_with_browser(
             &window,
+            &metadata.issuer,
             &host,
             &Attempt::default(),
             Duration::from_millis(800),
@@ -728,6 +742,39 @@ mod tests {
         .expect_err("never came back");
         assert_eq!(kind_of(&problem), Some(Kind::SignInCancelled));
         assert!(started.elapsed() < Duration::from_secs(10));
+    }
+
+    /// A window sign-in answered by an OpenBot that names itself there is taken from the one the app
+    /// asked, and from no other: a code or an error, and the app has nothing to send on.
+    #[test]
+    fn a_window_sign_in_answered_by_another_openbot_is_not_finished() {
+        let openbot = FakeOpenBot::start(Shape::Window);
+        let another = FakeOpenBot::start(Shape::Window);
+        for each in [&openbot, &another] {
+            each.names_itself_to_the_window();
+        }
+        let metadata = openbot.metadata();
+        let window = metadata.window.unwrap();
+        let sign_in = |person| {
+            let (open, _tab) = browser(person);
+            sign_in_with_browser(
+                &window,
+                &metadata.issuer,
+                &host_of(&openbot.address()),
+                &Attempt::default(),
+                Duration::from_secs(20),
+                open,
+            )
+        };
+        openbot.sign_in_leads_to(Some(&another));
+        for person in ["approve", "deny"] {
+            let problem = sign_in(person).expect_err("answered by another");
+            assert_eq!(kind_of(&problem), Some(Kind::SignInFailed), "{person}");
+        }
+        assert_eq!(another.window_asked().len(), 2);
+        openbot.sign_in_leads_to(None);
+        let code = sign_in("approve").unwrap();
+        assert_eq!(redeem(&openbot, &window.origin, &code).0, 200);
     }
 
     /// An OpenBot from before window sign-in publishes neither field: the app signs in as it

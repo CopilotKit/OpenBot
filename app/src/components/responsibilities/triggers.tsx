@@ -48,6 +48,7 @@ import {
 import { Separator } from "@/components/ui/separator";
 import { Switch } from "@/components/ui/switch";
 import { useFeatureGate } from "@/lib/feature-gates/use-feature-gate";
+import { stopIfReadOnly, useReadOnly } from "@/lib/licence/read-only";
 import { failureSaid } from "@/lib/load-failure";
 import { addressForOutside, usePublicAppAddress } from "@/lib/public-address";
 import {
@@ -178,18 +179,22 @@ function describeFilter(config: TriggerConfig) {
  * the list refetching after the write that produced it.
  */
 /**
- * Why a goal's triggers won't start it, while it is paused or completed. Nothing for a state a newer
- * server sends that this app doesn't know.
+ * Why a goal's triggers won't start it, while it is paused or completed, or OpenBot is read-only.
+ * Nothing for a state a newer server sends that this app doesn't know.
  */
-export function triggersNote(status: string): string | null {
-  return status === "paused" || status === "completed"
-    ? `This goal is ${status}. Its triggers won't start it.`
+export function triggersNote(status: string, readOnly = false): string | null {
+  if (status === "paused" || status === "completed")
+    return `This goal is ${status}. Its triggers won't start it.`;
+  return status === "active" && readOnly
+    ? "Its triggers won't start it while OpenBot is read-only."
     : null;
 }
 
 export function Triggers({ goal }: { goal: ResponsibilityRecord }) {
   const triggers = useGoalTriggers(goal.id);
   const [adding, setAdding] = useState(false);
+  const readOnly = useReadOnly();
+  const note = triggersNote(goal.status, readOnly);
   const [freshSecret, setFreshSecret] = useState<{
     id: string;
     secret: string;
@@ -209,11 +214,7 @@ export function Triggers({ goal }: { goal: ResponsibilityRecord }) {
       }
       title="Triggers"
     >
-      {triggersNote(goal.status) && (
-        <p className="mt-1 text-muted-foreground text-sm">
-          {triggersNote(goal.status)}
-        </p>
-      )}
+      {note && <p className="mt-1 text-muted-foreground text-sm">{note}</p>}
       {triggers.error && (
         <p role="alert" className="mt-4 text-destructive text-sm">
           {failureSaid(triggers.error)}
@@ -221,8 +222,9 @@ export function Triggers({ goal }: { goal: ResponsibilityRecord }) {
       )}
       {triggers.data?.length === 0 && (
         <p className="mt-4 text-muted-foreground text-sm">
-          No triggers. It runs when you press Run now, or on its schedules and
-          events.
+          {readOnly
+            ? "No triggers."
+            : "No triggers. It runs when you press Run now, or on its schedules and events."}
         </p>
       )}
       {triggers.data?.length ? (
@@ -356,9 +358,11 @@ function TriggerRow({
               aria-label={`Run on this ${KIND_LABEL[trigger.kind]} trigger`}
               checked={trigger.enabled}
               disabled={toggle.isPending}
-              onCheckedChange={() =>
-                toggle.mutate({ trigger, enabled: !trigger.enabled })
-              }
+              onCheckedChange={(enabled) => {
+                // Turning it off is always open; on, it would start work that can't run.
+                if (enabled && stopIfReadOnly()) return;
+                toggle.mutate({ trigger, enabled });
+              }}
             />
           </>
         )}

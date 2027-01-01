@@ -17,10 +17,13 @@ import {
   showBeingDeleted,
 } from "@/lib/account-deletion/being-deleted";
 import {
+  askedElsewhere,
   HELD_OUT_NOW,
   heldOutBySso,
   holdOut,
   releaseHold,
+  SUSPENDED_NOW,
+  suspendedHere,
 } from "@/lib/auth/held-out";
 import {
   askWhetherOpenBotAnswers,
@@ -271,6 +274,7 @@ class OpenBotQueryClient extends QueryClient {
           if (
             inNoOrganization(error) ||
             heldOutBySso(error) ||
+            suspendedHere(error) ||
             beingDeletedRefusal(error) ||
             refusedInOrganization(error) ||
             askAgainAfterMs(error) !== undefined
@@ -362,10 +366,17 @@ function answeredOrRefusedTooMany(
 }
 
 /**
- * A refusal for being held out, from any read or write while the app is open: the hold began since the page loaded,
- * and the app gives way to the held page at once (lib/auth/held-out.ts). In the server's own sentence.
+ * A refusal for being held out or suspended, from any read or write while the app is open: it began since the page
+ * loaded, and the app gives way to the held page at once (lib/auth/held-out.ts). In the server's own sentence.
  */
 function holdOutWhenRefusedForIt(error: unknown): void {
+  if (suspendedHere(error)) {
+    holdOut(
+      error instanceof Error ? error.message : SUSPENDED_NOW,
+      "suspended",
+    );
+    return;
+  }
   if (!heldOutBySso(error)) return;
   holdOut(error instanceof Error ? error.message : HELD_OUT_NOW);
 }
@@ -455,7 +466,9 @@ function askAgainWhetherBotAdminWhenRefused(
 export const queryClient = new OpenBotQueryClient({
   queryCache: new QueryCache({
     onError: (error, query) => {
-      holdOutWhenRefusedForIt(error);
+      // A hold is the organization's that refused: another one's leaves the app open in this one.
+      if (!askedElsewhere(query.meta, currentOrganizationId()))
+        holdOutWhenRefusedForIt(error);
       showBeingDeletedWhenRefusedForIt(error);
       askAgainWhenTold(error, query);
       askWhetherStillMemberWhenRefused(error, query.queryKey);

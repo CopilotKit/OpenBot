@@ -1269,7 +1269,7 @@ test("a task that needs the person can be stopped from its card too, and a finis
   expect(done.queryByRole("button", { name: "Stop" })).toBeNull();
 });
 
-test("a task handed to an agent names it on its card and in its thread, and a task the Bot does itself names none", async () => {
+test("a task handed to an agent names it on its card, never as the one its thread's brief went to, and a task the Bot does itself names none", async () => {
   // Handed to an agent: who is on it while it works, then who did it.
   task = {
     ...task,
@@ -1294,11 +1294,17 @@ test("a task handed to an agent names it on its card and in its thread, and a ta
   await done.findByText("Done by Pipeline analyst");
   cleanup();
 
-  // The thread's brief says who sent it and to which agent.
+  /*
+   * The thread's brief says only which Bot sent it: the Bot sent the work to itself, and its agent is
+   * never named there as if another Bot had been sent it (staging, candidate 290: "sent by General
+   * Assistant to OpenBot" under "General Assistant is driving").
+   */
   const brief = draw(
     <SentFromBot brief="Forecast Q4." threadId="thread_task" />,
   );
-  await brief.findByText("to Pipeline analyst");
+  await brief.findByText(/^Sent from/);
+  expect(brief.container.textContent).not.toContain("Pipeline analyst");
+  expect(brief.container.querySelector("[data-slot=task-agent]")).toBeNull();
   cleanup();
 
   // The Bot did it itself: the card names no agent, and the brief says only who sent it.

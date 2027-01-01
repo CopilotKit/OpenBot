@@ -1,3 +1,4 @@
+import { WorkRow } from "@/components/licence/work-button";
 import { scheduleZoneNamed } from "@openbot/shared/scheduled-time";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Link, type LinkProps, useNavigate } from "@tanstack/react-router";
@@ -45,6 +46,8 @@ import { Separator } from "@/components/ui/separator";
 import { Switch } from "@/components/ui/switch";
 import { agentListQueryOptions, agentQueryOptions } from "@/lib/agents/queries";
 import { deleteQuestion } from "@/lib/delete-question";
+import { stopIfReadOnly, useReadOnly } from "@/lib/licence/read-only";
+import { NOT_WHILE_READ_ONLY } from "@/lib/licence/read-only-words";
 import { failureSaid, loadFailure } from "@/lib/load-failure";
 import { stopIfNeedsCard } from "@/lib/plan/queries";
 import { relativeTime } from "@/lib/relative-time";
@@ -83,13 +86,18 @@ export {
 /**
  * When it runs next. Enabled only: the store recomputes nextRunAt on a schedule change or
  * re-enable, so a paused routine's stamp is frozen in the past. A stamp in the past is a firing the
- * sweep has not picked up, and "Next 5 hours ago" is nonsense, so it is said as Due.
+ * sweep has not picked up, and "Next 5 hours ago" is nonsense, so it is said as Due. None while OpenBot
+ * is read-only: nothing starts by itself then, whatever the stamp says.
  */
-function nextRunWords(routine: RoutineRecord): {
+function nextRunWords(
+  routine: RoutineRecord,
+  readOnly: boolean,
+): {
   text: string;
   className?: string;
 } {
   if (!routine.enabled) return { text: "Paused" };
+  if (readOnly) return { text: NOT_WHILE_READ_ONLY };
   if (startsOnEvent(routine)) return { text: WHEN_AN_EVENT_ARRIVES };
   if (new Date(routine.nextRunAt).getTime() <= Date.now())
     return { text: "Due", className: "text-warning" };
@@ -284,7 +292,8 @@ export function RoutinePage({
   const remove = useMutation(deleteRoutineMutationOptions(queryClient));
   const [confirming, setConfirming] = useState(false);
   const lastRun = lastRunLabel(routine.lastRun);
-  const next = nextRunWords(routine);
+  const readOnly = useReadOnly();
+  const next = nextRunWords(routine, readOnly);
   const does = routineDoes(routine);
   // What the page's heading and the Routines list call it.
   const named = routine.title ?? does;
@@ -373,13 +382,15 @@ export function RoutinePage({
             <ItemContent>
               <ItemTitle>On</ItemTitle>
               <ItemDescription>
-                {startsOnEvent(routine)
-                  ? routine.enabled
-                    ? "It runs when its event arrives."
-                    : "Paused. It won't run when its event arrives."
-                  : routine.enabled
-                    ? "It runs on its schedule."
-                    : "Paused. It won't run on its schedule."}
+                {routine.enabled && readOnly
+                  ? "On, but it doesn't run while OpenBot is read-only."
+                  : startsOnEvent(routine)
+                    ? routine.enabled
+                      ? "It runs when its event arrives."
+                      : "Paused. It won't run when its event arrives."
+                    : routine.enabled
+                      ? "It runs on its schedule."
+                      : "Paused. It won't run on its schedule."}
               </ItemDescription>
             </ItemContent>
             <ItemActions>
@@ -388,16 +399,18 @@ export function RoutinePage({
                 aria-label={`Turn on the routine scheduled ${routine.schedule}`}
                 checked={routine.enabled}
                 disabled={setEnabled.isPending}
-                onCheckedChange={(enabled) =>
-                  setEnabled.mutate({ id: routine.id, enabled })
-                }
+                onCheckedChange={(enabled) => {
+                  // Turning it off is always open; on, it would start work that can't run.
+                  if (enabled && stopIfReadOnly()) return;
+                  setEnabled.mutate({ id: routine.id, enabled });
+                }}
               />
             </ItemActions>
           </Item>
           <Separator />
           <Item
             render={
-              <button
+              <WorkRow
                 aria-label={`Run the routine scheduled ${routine.schedule} now`}
                 disabled={!routine.enabled || runNow.isPending}
                 onClick={() => {

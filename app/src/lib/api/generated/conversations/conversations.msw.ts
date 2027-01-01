@@ -28,6 +28,7 @@ import type {
   ConversationPresencePage,
   ConversationResponse,
   ConversationRunResponse,
+  ConversationRunStatus,
   ConversationThread,
   ConversationThreadStatus,
   ConversationWaitPage,
@@ -66,6 +67,16 @@ export const getCreateConversationJoinTokenResponseMock =
     realtime: {
       clientUrl: "wss://realtime.example.com/client",
       topic: "thread:6f3d6b1f-6f10-8a53-9d51-5f0d6c0e2f1a",
+    },
+  });
+
+export const getGetConversationRunStatusResponseMock =
+  (): ConversationRunStatus => ({
+    runId: "0b1c6f0e-7f0e-4c1e-9d55-2f4a8c1b6e21",
+    lastRun: {
+      id: "0b1c6f0e-7f0e-4c1e-9d55-2f4a8c1b6e21",
+      outcome: null,
+      endedAt: null,
     },
   });
 
@@ -482,6 +493,39 @@ export const getCreateConversationJoinTokenMockHandler = (
             : overrideResponse
           : getCreateConversationJoinTokenResponseMock(),
         { status: 201 },
+      );
+    },
+    options,
+  );
+};
+
+export const getGetConversationRunStatusMockHandler = (
+  overrideResponse?:
+    | ConversationRunStatus
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{
+            organizationId: string;
+            conversationId: string;
+          }>
+        >[0],
+      ) => Promise<ConversationRunStatus> | ConversationRunStatus),
+  options?: RequestHandlerOptions,
+) => {
+  return http.get<{ organizationId: string; conversationId: string }>(
+    "*/api/v2/organizations/:organizationId/conversations/:conversationId/run-status",
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ organizationId: string; conversationId: string }>
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === "function"
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getGetConversationRunStatusResponseMock(),
+        { status: 200 },
       );
     },
     options,
@@ -1971,6 +2015,7 @@ export const getCompleteAttachmentUploadMockHandler = (
 };
 export const getConversationsMock = () => [
   getCreateConversationJoinTokenMockHandler(),
+  getGetConversationRunStatusMockHandler(),
   getListConversationsMockHandler(),
   getCreateConversationMockHandler(),
   getRouteConversationMessageMockHandler(),

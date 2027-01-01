@@ -3,7 +3,9 @@ import {
   approvalDetails,
   approvalItemOf,
 } from "@openbot/shared/tool-name";
+import { withoutPictureNames } from "@/components/approvals/approval-pictures";
 import { ShareText } from "@/components/approvals/share-details";
+import type { ApprovalRequest } from "@/lib/approvals";
 
 /**
  * The command a computer's action would run, on the Bot's own computer or in a folder on the
@@ -55,20 +57,26 @@ export function CommandPreview({ command }: { command: string }) {
 export function ActionDetails({
   args,
   item,
+  pictures,
 }: {
   args: unknown;
   item?: Record<string, unknown>;
+  /** The screenshots it sends, drawn beside this (`ApprovalPictures`). */
+  pictures?: ApprovalRequest["action"]["pictures"];
 }) {
   const described = actionSummary(item);
   const called = actionSummary(args);
-  const lines = [
-    ...described.where,
-    ...described.title,
-    ...described.rest,
-    ...called.where,
-    ...called.title,
-    ...called.rest,
-  ].filter(
+  const lines = withoutPictureNames(
+    [
+      ...described.where,
+      ...described.title,
+      ...described.rest,
+      ...called.where,
+      ...called.title,
+      ...called.rest,
+    ],
+    pictures,
+  ).filter(
     // A row the item and the arguments both give (a subject) is shown once, as the app has it.
     (line, index, all) =>
       all.findIndex((other) => other.label === line.label) === index,

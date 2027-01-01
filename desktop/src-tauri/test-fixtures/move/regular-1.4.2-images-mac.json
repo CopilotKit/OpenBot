@@ -1,0 +1,26 @@
+[
+  {
+    "Id": "c5f237d9901d28ee60f1619eda8f0546c26e7d2429933d14364becee78eae9b9",
+    "RepoTags": ["docker.io/pgvector/pgvector:1.0.0-pg17-trixie"],
+    "RepoDigests": [
+      "docker.io/pgvector/pgvector@sha256:2594b17e7968e52a205d0a733836d10046cc217128a36a78e66ac38584cc1f32",
+      "docker.io/pgvector/pgvector@sha256:5b07d56d9dff59b4dcfa6bb385f1870c9c4a2f30389bab4444e8d361e0739061"
+    ]
+  },
+  {
+    "Id": "bff9734c3d65f270acd39f596e24e88f3108112e7736fad7fb59661cb79ae380",
+    "RepoTags": null,
+    "RepoDigests": [
+      "ghcr.io/k3d-io/k3d-tools@sha256:321831189890bebd04a7c53c02b3348904821d19b3346cef765f9e1163d9bd30",
+      "ghcr.io/k3d-io/k3d-tools@sha256:c5ceb2b9e8ff2cf55917b0bee8bc9c54fe1483a16366b734117e2cfac1417bed"
+    ]
+  },
+  {
+    "Id": "ea13b11ee2fd81cce3b04327f626a29ba8bb21e98b81a1660d5d93d989ef17a3",
+    "RepoTags": null,
+    "RepoDigests": [
+      "docker.io/rancher/k3s@sha256:53cf744fe2fabf140cee240d2db70d13a4f2d98f1a13c98f58f457f423096917",
+      "docker.io/rancher/k3s@sha256:6d1dd8e9b86d17632b0ef8e661e77ddfc04ce89a67644df84c884ba842a3da97"
+    ]
+  }
+]

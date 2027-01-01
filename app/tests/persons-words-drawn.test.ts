@@ -66,3 +66,50 @@ test("a person who writes the tag themselves keeps their words", () => {
     [written],
   );
 });
+
+/*
+ * FOUND BY A PERSON (1 Jan 2027): a grey bubble in their own name for each screenshot the Bot took.
+ * The server keeps these out now; this is the app against an older server, or an older conversation.
+ */
+test("a message made for the Bot's model is never drawn as the person's", () => {
+  const picture =
+    '<system-reminder>\nThe image "screenshot.jpg" returned by tool call call_1 (not a message from the person):\n</system-reminder>';
+  expect(
+    drawnWords([
+      { id: "asked", role: "user", content: ASKED },
+      { id: "result-1-images", role: "user", content: picture },
+      {
+        id: "result-2-images",
+        role: "user",
+        content: [
+          { type: "text", text: picture },
+          {
+            type: "image",
+            source: {
+              type: "data",
+              value: "iVBORw0KGgo=",
+              mimeType: "image/png",
+            },
+          },
+        ],
+      },
+      {
+        id: "openbot:working-rules:1",
+        role: "user",
+        content: "Work steadily.",
+      },
+      {
+        id: "openbot-send-back:progress:1",
+        role: "user",
+        content: "Say a line.",
+      },
+      {
+        id: "openbot-silent-ending:1",
+        role: "user",
+        content: "You said nothing.",
+      },
+      // Somebody who types the tags wrote this, and sees it.
+      { id: "typed", role: "user", content: picture },
+    ] as Message[]),
+  ).toEqual([ASKED, picture]);
+});

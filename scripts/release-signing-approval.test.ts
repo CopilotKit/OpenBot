@@ -40,7 +40,20 @@ type Job = {
   steps?: Step[];
 };
 type Workflow = {
-  on: Record<string, { inputs?: Record<string, { type?: string }> } | null>;
+  on: Record<
+    string,
+    {
+      inputs?: Record<
+        string,
+        {
+          description?: string;
+          type?: string;
+          default?: unknown;
+          required?: boolean;
+        }
+      >;
+    } | null
+  >;
   jobs: Record<string, Job>;
 };
 const workflow = (name: string) =>
@@ -70,19 +83,65 @@ test("every job of the release's signing run that waits for an approval waits fr
     environment(job),
   );
   // The Mac builds, the Windows build, and the Windows updater signature, each in the environment
-  // that holds its keys.
+  // that holds its keys; and the same for the native run (`native`), which is a run of its own.
   expect(gated.map(([id, job]) => `${id} ${environment(job)}`).sort()).toEqual([
+    "mac-native/sign macos-signing",
     "mac/sign macos-signing",
+    "windows-native/sign windows-signing",
+    "windows-native/sign-update macos-signing",
     "windows/sign windows-signing",
     "windows/sign-update macos-signing",
   ]);
   for (const [id, job] of gated) {
     expect({ id, needs: needs(job) }).toEqual({ id, needs: [] });
   }
-  // The calls themselves wait for nothing either.
+  // The stock calls wait for nothing either. The native calls both wait for the one guest test, so
+  // all their approvals are still asked for at one moment, together.
   for (const id of ["mac", "windows"]) {
     expect(needs(workflow("release-signing.yml").jobs[id] as Job)).toEqual([]);
   }
+  for (const id of ["mac-native", "windows-native"]) {
+    expect(needs(workflow("release-signing.yml").jobs[id] as Job)).toEqual([
+      "guest",
+    ]);
+  }
+});
+
+// The test is the gate: the native Desktop is signed only once the guest it ships, exactly the one
+// guest-image/pinned.json pins, passed against this release's server. Red, skipped or cancelled,
+// the native calls are skipped; and each signing job checks again inside itself, so a signing run
+// that never ran the test (a direct dispatch) fails rather than signs.
+test("the native Desktop is signed only after the pinned guest passed against the release's server", () => {
+  const signing = workflow("release-signing.yml");
+  const guest = signing.jobs.guest as Job;
+  expect(guest.uses).toBe("$/.github/workflows/release-guest-test.yml");
+  expect(guest.if).toBe("inputs.native == true");
+  expect(needs(guest)).toEqual(["native-ref"]);
+  expect(guest.with).toEqual({ version: expression("inputs.version") });
+  expect(guest.permissions).toEqual({ contents: "read" });
+  for (const id of ["mac-native", "windows-native"]) {
+    expect(oneLine(signing.jobs[id]?.if), id).toContain(
+      "needs.guest.result == 'success'",
+    );
+  }
+  const test = workflow("release-guest-test.yml").jobs.test as Job & {
+    strategy?: { matrix?: { include?: { arch: string }[] } };
+  };
+  expect(test.name).toBe(
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: the workflow's own expression, unexpanded.
+    "Release guest against its server (${{ matrix.arch }})",
+  );
+  expect(test.strategy?.matrix?.include?.map((entry) => entry.arch)).toEqual([
+    "arm64",
+    "amd64",
+  ]);
+  expect(environment(test)).toBeUndefined();
+  const run = oneLine(test.steps?.at(-1)?.run);
+  expect(run).toContain(
+    'ruby desktop/native-vnext/guest-image/release-guest-test.rb --arch "$ARCH" --server "$VERSION" --images "$RUNNER_TEMP/container-images.json"',
+  );
+  expect(run).not.toContain("--image ");
+  expect(test.env?.VERSION).toBe(expression("inputs.version"));
 });
 
 test("the signing run signs the release PR's branch, and attaches nothing", () => {
@@ -106,6 +165,62 @@ test("the signing run signs the release PR's branch, and attaches nothing", () =
       workflow(name).on.workflow_call?.inputs?.["signing-mode"]?.type,
     ).toBe("string");
   }
+});
+
+// The native Self-Contained Desktop is signed in a run of its own, on the published release's tag:
+// it compiles in that release's container-images.json, which does not exist at the cut. A run at
+// the cut signs nothing native and a native run signs nothing stock, so a native failure never
+// holds back the stock installers (release-signed-at-cut.ts takes the cut run's artifacts).
+test("the native Desktop is signed only from the release's tag, in a run that signs nothing stock", () => {
+  const signing = workflow("release-signing.yml");
+  const inputs = signing.on.workflow_dispatch?.inputs ?? {};
+  expect(inputs.native).toEqual({
+    description: expect.any(String),
+    type: "boolean",
+    default: false,
+    required: false,
+  });
+  for (const id of ["ref", "mac", "windows"]) {
+    expect(oneLine(signing.jobs[id]?.if), id).toContain(
+      "inputs.native != true",
+    );
+  }
+  for (const [id, called, mode] of [
+    ["mac-native", "desktop-macos-signing.yml", "developer-id"],
+    ["windows-native", "desktop-signing.yml", "keyvault"],
+  ] as const) {
+    const job = signing.jobs[id] as Job;
+    expect(job.uses).toBe(`$/.github/workflows/${called}`);
+    expect(job.with).toEqual({
+      "signing-mode": mode,
+      native: true,
+      "release-tag": expression("inputs.version"),
+    });
+    const condition = oneLine(job.if);
+    expect(condition).toContain("inputs.native == true");
+    expect(condition).toContain(
+      "github.ref == format('refs/tags/{0}', inputs.version)",
+    );
+    expect(condition).toContain("!contains(inputs.version, '-')");
+    // The same secrets as the stock call, by name, and nothing more.
+    const stock = signing.jobs[id.replace("-native", "")] as Job & {
+      secrets?: Record<string, string>;
+    };
+    expect((job as typeof stock).secrets).toEqual(stock.secrets);
+    expect(job.permissions).toEqual(stock.permissions);
+  }
+  const ref = signing.jobs["native-ref"] as Job;
+  expect(ref.if).toBe("inputs.native == true");
+  expect(ref.permissions).toEqual({});
+  expect(ref.steps?.[0]?.run).toContain('"refs/tags/$VERSION"');
+  // A native Mac run builds the Apple silicon app alone.
+  const matrix = (
+    workflow("desktop-macos-signing.yml").jobs.sign as Job & {
+      strategy?: { matrix?: { exclude?: string } };
+    }
+  ).strategy?.matrix;
+  expect(matrix?.exclude).toContain("inputs.native == true");
+  expect(matrix?.exclude).toContain('"target":"darwin-x86_64"');
 });
 
 test("nothing signed is attached before its regressions passed", () => {

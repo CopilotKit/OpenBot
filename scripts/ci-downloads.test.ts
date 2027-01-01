@@ -41,6 +41,7 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   rmSync,
   writeFileSync,
@@ -49,6 +50,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fetchWithRetry } from "./fetch-retry";
 import { fetchRefs, fileAt, gitIn } from "./git-file";
+import { atTestEnd, waitUntil } from "../tests/support/wait-until";
 
 // Each test starts processes (scripts/test-timeouts.test.ts): a loaded runner's spawns take longer than bun's 5 s.
 setDefaultTimeout(30_000);
@@ -132,8 +134,6 @@ export const ACTIONS: Record<string, string> = {
     "downloads nothing; retries its STS call",
   "docker/setup-buildx-action":
     "BuildKit's image through @docker/actions-toolkit pullWithRetry: 5 tries",
-  "docker/build-push-action":
-    "BuildKit retries a base image's transient errors (util/resolver/retryhandler)",
   "docker/login-action": "downloads nothing (signs in to a registry)",
   "sigstore/cosign-installer":
     "curl --retry 6 --retry-all-errors --retry-max-time 120 from v4.1.4 (v4.1.2 had --retry alone, which a DNS failure does not trigger)",
@@ -150,8 +150,10 @@ export const ACTIONS: Record<string, string> = {
     "GitHub's API through @octokit/plugin-retry (4 tries) and plugin-throttling; its git fetch and push run once (src/git-command-manager.ts)",
 };
 
-/** Actions that call an API once, with nothing to try it again: what to use instead. */
+/** Actions that ask once, with nothing to try it again: what to use instead. */
 const REFUSED: Record<string, string> = {
+  "docker/build-push-action":
+    "has no limit on a push the registry never answers (14 minutes of nothing, 26 Dec 2026); use $/.github/actions/push-image",
   "zizmorcore/zizmor-action":
     "runs zizmor once, so one refused call to GitHub's API fails the check; run scripts/zizmor.sh",
 };
@@ -1447,7 +1449,7 @@ echo '{"ok":true}'`,
 });
 
 /**
- * A checkout actions/checkout cannot retry by itself is tried once more.
+ * Every checkout has a limit of its own and is tried once more when it fails or reaches it.
  *
  * actions/checkout v7.0.1 retries its fetch (3 tries, 10 to 20 s apart) and nothing else: its
  * `git checkout` and `git submodule update` run once (src/git-command-manager.ts; its own fix,
@@ -1458,12 +1460,29 @@ echo '{"ok":true}'`,
  * same single try, and a step limit shorter than one stall stops even the retried fetch before its
  * retry. So each such checkout is followed by the same checkout again, run only when the first
  * failed, as GitLab (GET_SOURCES_ATTEMPTS) and Buildkite (the agent's checkout retries) try a whole
- * source step again. Between the two, a step clears the first try's `.git`: a try cut off mid-fetch
+ * source step again. Between the two, a step stops the first try's git if any is still
+ * running (the last describe here), then clears its `.git`: a try cut off mid-fetch
  * can leave a half-made repository, which actions/checkout would reuse (on 19 Dec 2026 a second try
  * stopped at once on "Unable to find current revision in submodule path"); with no `.git` it empties
  * the folder and starts clean, as Buildkite's agent wipes a failed checkout before it tries again. A
  * first try that runs after a failure needs a status function in what follows it, or the failed job
  * skips them.
+ *
+ * FOUND ON MAIN, 28 Dec 2026: a second try that never started. A first checkout with no limit of its own
+ * stalled for its job's whole 20 minutes; another took 6.5 of its job's 10, and the tests after it were
+ * cut off. So every checkout has a limit, and room for its second try within its job's. A good one took
+ * 29 s at the most (6,000 of them, every kind and runner) and a stalled one 70 s or more, so 2 minutes;
+ * 1 in a job of 2.
+ *
+ * FOUND THE SAME DAY: a stall the second try met too (an upgrade check: its fetch silent for 2 minutes, stopped,
+ * and silent for the second try's 2), which turned a stall that ends by itself, after 1 to 6.5 minutes,
+ * into a red run. actions/checkout tries a failed fetch 3 times, but a silent one never fails. So:
+ * - git's own limit (http.lowSpeedLimit and http.lowSpeedTime, which actions/checkout hands on to git)
+ *   ends a transfer after 20 s under 1,000 bytes a second, and actions/checkout tries it again on a new
+ *   connection. A whole fetch of every branch and tag was never silent for more than 5 s.
+ *   Bazel's CI sets the same two.
+ * - That limit doesn't cover the TLS handshake, which curl gives 300 s (the "SSL connection timeout" of
+ *   18 Dec). So the second try has 6 minutes: one such wait, and the fetch after it.
  */
 type CheckoutStep = {
   id?: string;
@@ -1490,7 +1509,36 @@ const afterFirst = (step: CheckoutStep | undefined, id: string | undefined) =>
 // $GITHUB_WORKSPACE: tests run workflow steps' scripts with the job's environment, and in CI that
 // names this very checkout. Anywhere else the folder is empty or unset, and `:?` stops the command.
 const WORKSPACE = ["$", "{{ github.workspace }}"].join("");
-const CLEAR = ['rm -rf "$', '{FIRST_TRY:?}/.git"'].join("");
+const CLEAR = `# A step stopped at its limit leaves its git running: GitHub's runner signals the action, not the
+# git it started, and that git would check out over the second try. So the first try's git, known
+# by the folder it works in, is stopped before its .git goes.
+[ -d "\${FIRST_TRY:?}" ] || exit 0
+folder="$(cd "$FIRST_TRY" && pwd -P)"
+working_folders() {
+  if [ -d /proc/self ]; then
+    find /proc/[0-9]*/cwd -maxdepth 0 -printf '%h %l\\n' 2>/dev/null | sed 's|^/proc/||'
+  else
+    lsof -a -u "$(id -u)" -d cwd -Fpn 2>/dev/null | sed -n 's/^p//p; s/^n//p' | paste -d ' ' - -
+  fi || true
+}
+first_git() {
+  working_folders | while read -r pid at; do
+    case "$at/" in "$folder"/*) ;; *) continue ;; esac
+    if ps -o args= -p "$pid" | grep -E '^([^ ]*/)?git(-[^ ]*)?( |$)|^[^ ]*sh [^ ]*/git-[^ ]*( |$)' >/dev/null; then
+      echo "$pid"
+    fi
+  done
+}
+for _ in $(seq 200); do
+  left="$(first_git)"
+  if [ -z "$left" ]; then break; fi
+  echo "Stopping the first try's git: $(tr '\\n' ' ' <<<"$left")"
+  xargs kill -9 <<<"$left" 2>/dev/null || true
+done
+if [ -n "$left" ]; then echo "::error::The first try's git is still running: $left"; exit 1; fi
+rm -rf "$FIRST_TRY/.git"`;
+/** The script as one YAML string, for the workflows written out below. */
+const CLEAR_YAML = JSON.stringify(CLEAR);
 const clearing = (first: CheckoutStep) =>
   `${WORKSPACE}${first.with?.path ? `/${String(first.with.path)}` : ""}`;
 const clears = (
@@ -1503,30 +1551,39 @@ const clears = (
   step?.env?.FIRST_TRY === clearing(first);
 const secondTry = (step: CheckoutStep | undefined, id: string | undefined) =>
   isCheckout(step) && afterFirst(step, id);
-function needsSecondTry(step: CheckoutStep): string | undefined {
+/** Longer than curl's 300 s for a handshake, with the wait and the fetch that follow it. */
+const SECOND_TRY_MINUTES = 6;
+/** What a checkout with no `timeout-minutes` is told. */
+const UNLIMITED =
+  "without timeout-minutes, so a stall takes the job's whole time and the second try never starts";
+
+/** What kind of checkout a step is, or undefined: every kind needs a limit and a second try. */
+function checkoutKind(step: CheckoutStep): string | undefined {
   if (!isCheckout(step)) return undefined;
   if (step.with?.["sparse-checkout"] || step.with?.filter)
     return "a partial checkout";
   if (["true", "recursive"].includes(String(step.with?.submodules ?? false)))
     return "a checkout with submodules";
-  if (step["timeout-minutes"] !== undefined)
-    return "a checkout with a step limit";
-  return undefined;
+  return "a checkout";
 }
 
 export function checkoutProblems(where: string, text: string): string[] {
   const doc = (Bun.YAML.parse(text) ?? {}) as {
-    jobs?: Record<string, { steps?: CheckoutStep[] }>;
+    jobs?: Record<
+      string,
+      { steps?: CheckoutStep[]; "timeout-minutes"?: unknown }
+    >;
     runs?: { steps?: CheckoutStep[] };
   };
-  const lists: [string, CheckoutStep[]][] = Object.entries(doc.jobs ?? {}).map(
-    ([name, job]) => [name, job?.steps ?? []],
-  );
-  if (Array.isArray(doc.runs?.steps)) lists.push(["runs", doc.runs.steps]);
+  const lists: [string, CheckoutStep[], unknown][] = Object.entries(
+    doc.jobs ?? {},
+  ).map(([name, job]) => [name, job?.steps ?? [], job?.["timeout-minutes"]]);
+  if (Array.isArray(doc.runs?.steps))
+    lists.push(["runs", doc.runs.steps, undefined]);
   const found: string[] = [];
-  for (const [job, steps] of lists)
+  for (const [job, steps, minutes] of lists)
     steps.forEach((step, i) => {
-      const what = needsSecondTry(step);
+      const what = checkoutKind(step);
       if (!what) return;
       // The second try itself, after the first and the step that clears it.
       const before = steps[i - 2];
@@ -1537,6 +1594,16 @@ export function checkoutProblems(where: string, text: string): string[] {
       )
         return;
       const at = `${where} ${job} step ${i + 1}`;
+      const limit = step["timeout-minutes"];
+      if (limit === undefined) found.push(`${at}: ${what} ${UNLIMITED}`);
+      else if (
+        typeof limit === "number" &&
+        typeof minutes === "number" &&
+        limit + SECOND_TRY_MINUTES + 1 > minutes
+      )
+        found.push(
+          `${at}: ${what} may take ${limit} of its job's ${minutes} minutes, which leaves no room for its second try's ${SECOND_TRY_MINUTES} and a minute more`,
+        );
       const id = step.id ?? "<id>";
       if (!step.id) found.push(`${at}: ${what} has no id`);
       if (step["continue-on-error"] !== true)
@@ -1563,14 +1630,19 @@ export function checkoutProblems(where: string, text: string): string[] {
         found.push(`${at}: the second try is another version (${next?.uses})`);
       if (JSON.stringify(next?.with) !== JSON.stringify(step.with))
         found.push(`${at}: the second try's inputs differ from the first's`);
-      if (next?.["timeout-minutes"] !== step["timeout-minutes"])
-        found.push(`${at}: the second try's timeout differs from the first's`);
+      if (
+        limit !== undefined &&
+        !(Number(next?.["timeout-minutes"]) >= SECOND_TRY_MINUTES)
+      )
+        found.push(
+          `${at}: the second try has under ${SECOND_TRY_MINUTES} minutes, less than one stalled handshake`,
+        );
     });
   return found;
 }
 
-describe("a checkout actions/checkout cannot retry is tried again", () => {
-  test("every partial or submodule checkout, and every checkout with a step limit, in every workflow and composite action, has its second try", () => {
+describe("a checkout is stopped at its limit and tried again", () => {
+  test("every checkout, in every workflow and composite action, has a limit and its second try", () => {
     const files = tracked().filter((path) =>
       /^\.github\/(workflows|actions)\/.+\.ya?ml$/.test(path),
     );
@@ -1640,6 +1712,60 @@ describe("a checkout actions/checkout cannot retry is tried again", () => {
     }
   });
 
+  test("the rule catches a checkout with no limit, whose stall took its job's whole time (28 Dec 2026), and one whose limit leaves the second try no room", () => {
+    const job = (
+      minutes: number,
+      limit: string,
+      second = limit && "\n        timeout-minutes: 6",
+    ) => `
+jobs:
+  proof:
+    timeout-minutes: ${minutes}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        id: checkout
+        continue-on-error: true${limit}
+        with: &c
+          persist-credentials: false
+      - if: steps.checkout.outcome == 'failure'
+        env:
+          FIRST_TRY: \${{ github.workspace }}
+        run: ${CLEAR_YAML}
+      - if: steps.checkout.outcome == 'failure'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1${second}
+        with: *c
+`;
+    const minutes = (limit: number) => `\n        timeout-minutes: ${limit}`;
+    expect(checkoutProblems("images.yml", job(20, ""))).toEqual([
+      "images.yml proof step 1: a checkout without timeout-minutes, so a stall takes the job's whole time and the second try never starts",
+    ]);
+    expect(checkoutProblems("images.yml", job(20, minutes(2)))).toEqual([]);
+    expect(checkoutProblems("images.yml", job(2, minutes(2)))).toEqual([
+      "images.yml proof step 1: a checkout may take 2 of its job's 2 minutes, which leaves no room for its second try's 6 and a minute more",
+    ]);
+    // Cut off in its second try's last seconds, as the job's start and the clearing take time too.
+    expect(checkoutProblems("images.yml", job(8, minutes(2)))).toHaveLength(1);
+    expect(checkoutProblems("images.yml", job(9, minutes(2)))).toEqual([]);
+    // The one both tries of which stalled: 2 minutes each.
+    expect(
+      checkoutProblems("api.yml", job(20, minutes(2), minutes(2))),
+    ).toEqual([
+      "api.yml proof step 1: the second try has under 6 minutes, less than one stalled handshake",
+    ]);
+    // The plain checkout as it was: no limit, and nothing to try it again.
+    expect(
+      checkoutProblems(
+        "ci.yml",
+        "jobs:\n  test:\n    steps:\n      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1\n",
+      ),
+    ).toEqual([
+      "ci.yml test step 1: a checkout without timeout-minutes, so a stall takes the job's whole time and the second try never starts",
+      "ci.yml test step 1: a checkout has no id",
+      "ci.yml test step 1: a checkout without continue-on-error: true",
+      "ci.yml test step 1: not followed by a step clearing it for the second try (if: steps.<id>.outcome == 'failure', FIRST_TRY: <workspace>)",
+    ]);
+  });
+
   test("the rule catches the checkout that failed watched workflows (#4330), and its kin", () => {
     const watched = `
 jobs:
@@ -1653,6 +1779,7 @@ jobs:
           sparse-checkout-cone-mode: false
 `;
     expect(checkoutProblems("ci.yml", watched)).toEqual([
+      `ci.yml watched step 1: a partial checkout ${UNLIMITED}`,
       "ci.yml watched step 1: a partial checkout has no id",
       "ci.yml watched step 1: a partial checkout without continue-on-error: true",
       "ci.yml watched step 1: not followed by a step clearing it for the second try (if: steps.<id>.outcome == 'failure', FIRST_TRY: <workspace>)",
@@ -1665,14 +1792,16 @@ jobs:
         id: checkout
         continue-on-error: true
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 3
         with: &v
           sparse-checkout: scripts/cancelled-by.ts
       - if: always() && steps.checkout.outcome == 'failure'
         env:
           FIRST_TRY: \${{ github.workspace }}
-        run: rm -rf "\${FIRST_TRY:?}/.git"
+        run: ${CLEAR_YAML}
       - if: steps.checkout.outcome == 'failure'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 6
         with: *v
       - id: sub
         continue-on-error: true
@@ -1683,7 +1812,7 @@ jobs:
       - if: steps.sub.outcome == 'failure'
         env:
           FIRST_TRY: \${{ github.workspace }}
-        run: rm -rf "\${FIRST_TRY:?}/.git"
+        run: ${CLEAR_YAML}
       - if: steps.sub.outcome == 'failure'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -1694,29 +1823,33 @@ jobs:
       - id: bare
         continue-on-error: true
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 3
         with: &b
           submodules: true
       - if: steps.bare.outcome == 'failure'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 6
         with: *b
       - id: pipeline
         continue-on-error: true
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 3
         with: &p
           path: pipeline
           sparse-checkout: scripts/gh.sh
       - if: steps.pipeline.outcome == 'failure'
         env:
           FIRST_TRY: \${{ github.workspace }}
-        run: rm -rf "\${FIRST_TRY:?}/.git"
+        run: ${CLEAR_YAML}
       - if: steps.pipeline.outcome == 'failure'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 6
         with: *p
 `;
     expect(checkoutProblems("ci.yml", kin)).toEqual([
       "ci.yml verify step 1: runs after a failure, but its second try's if has no status function, so a failed job skips it",
       "ci.yml verify step 4: the second try's inputs differ from the first's",
-      "ci.yml verify step 4: the second try's timeout differs from the first's",
+      "ci.yml verify step 4: the second try has under 6 minutes, less than one stalled handshake",
       "ci.yml verify step 7: not followed by a step clearing it for the second try (if: steps.bare.outcome == 'failure', FIRST_TRY: <workspace>)",
       "ci.yml verify step 8: a checkout with submodules has no id",
       "ci.yml verify step 8: a checkout with submodules without continue-on-error: true",
@@ -1731,6 +1864,7 @@ jobs:
   watched:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 3
         id: checkout
         continue-on-error: true
         with: &watched-checkout
@@ -1740,12 +1874,711 @@ jobs:
         shell: bash
         env:
           FIRST_TRY: \${{ github.workspace }}
-        run: rm -rf "\${FIRST_TRY:?}/.git"
+        run: ${CLEAR_YAML}
       - name: Check out again, the first try having failed
         if: steps.checkout.outcome == 'failure'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 6
         with: *watched-checkout
 `;
     expect(checkoutProblems("ci.yml", fixed)).toEqual([]);
+  });
+});
+
+/** A workflow whose git would wait on a silent connection: no limit at its top, or one too slow to help. */
+function silentGitProblems(where: string, text: string): string[] {
+  const doc = (Bun.YAML.parse(text) ?? {}) as {
+    env?: Record<string, unknown>;
+    jobs?: Record<string, { steps?: { uses?: string; run?: string }[] }>;
+  };
+  const steps = Object.values(doc.jobs ?? {}).flatMap(
+    (job) => job?.steps ?? [],
+  );
+  const fetches = steps.some(
+    (step) =>
+      String(step.uses ?? "").startsWith("actions/checkout@") ||
+      /\bgit (-\S+ \S+ )*(fetch|clone|ls-remote|submodule update)\b/.test(
+        String(step.run ?? ""),
+      ),
+  );
+  if (!fetches) return [];
+  const bytes = Number(doc.env?.GIT_HTTP_LOW_SPEED_LIMIT);
+  const seconds = Number(doc.env?.GIT_HTTP_LOW_SPEED_TIME);
+  return bytes > 0 && seconds > 0 && seconds <= 30
+    ? []
+    : [
+        `${where}: its env needs GIT_HTTP_LOW_SPEED_LIMIT: 1000 and GIT_HTTP_LOW_SPEED_TIME: 20, or git waits on a silent connection until the step is stopped`,
+      ];
+}
+
+describe("git on a connection that goes silent (28 Dec 2026)", () => {
+  test("every workflow that fetches gives git its limit", () => {
+    const paths = tracked().filter((path) =>
+      /^\.github\/(workflows|actions)\/.+\.ya?ml$/.test(path),
+    );
+    expect(
+      paths.flatMap((path) =>
+        silentGitProblems(path, readFileSync(join(ROOT, path), "utf8")),
+      ),
+    ).toEqual([]);
+    const flow = (env: string, step: string) =>
+      silentGitProblems(
+        "x.yml",
+        `${env}jobs:\n  a:\n    steps:\n      - ${step}\n`,
+      ).length;
+    const limit = (time: number) =>
+      `env:\n  GIT_HTTP_LOW_SPEED_LIMIT: 1000\n  GIT_HTTP_LOW_SPEED_TIME: ${time}\n`;
+    expect(flow("", "uses: actions/checkout@abc")).toBe(1);
+    expect(
+      flow("", "run: bash scripts/retry.sh git -C x fetch -q origin"),
+    ).toBe(1);
+    expect(flow(limit(600), "uses: actions/checkout@abc")).toBe(1);
+    expect(flow(limit(20), "uses: actions/checkout@abc")).toBe(0);
+    expect(flow("", "run: git status")).toBe(0);
+  });
+
+  // Real git over HTTP, from a server that accepts one request and never answers it.
+  const stages = [
+    ["before its first answer", "GET"],
+    ["when asked for the files", "POST"],
+  ] as const;
+  for (const [stage, silent] of stages)
+    test(`silent ${stage}: git fails at its limit, and the next try gets the commit; without the limit it waits`, async () => {
+      const dir = mkdtempSync(join(tmpdir(), "silent-git-"));
+      const clean: Record<string, string | undefined> = {
+        ...process.env,
+        GIT_TERMINAL_PROMPT: "0",
+        NO_PROXY: "127.0.0.1",
+        no_proxy: "127.0.0.1",
+        GIT_HTTP_LOW_SPEED_LIMIT: undefined,
+        GIT_HTTP_LOW_SPEED_TIME: undefined,
+      };
+      const git = (cwd: string, ...args: string[]) => {
+        const ran = Bun.spawnSync(["git", ...args], {
+          cwd,
+          env: clean,
+          stdout: "pipe",
+          stderr: "pipe",
+        });
+        if (ran.exitCode !== 0) throw new Error(ran.stderr.toString());
+        return ran.stdout.toString().trim();
+      };
+      const source = join(dir, "source");
+      git(dir, "init", "--quiet", source);
+      const who = ["-c", "user.name=test", "-c", "user.email=test@example.com"];
+      git(
+        source,
+        ...who,
+        ...["-c", "commit.gpgsign=false", "commit", "--quiet", "--allow-empty"],
+        ...["-m", "main"],
+      );
+      const sha = git(source, "rev-parse", "HEAD");
+      // How many more requests of the silent kind go unanswered, by the repository's name in the address.
+      const unanswered: Record<string, number> = { limited: 1, unlimited: 1 };
+      const server = Bun.serve({
+        hostname: "127.0.0.1",
+        port: 0,
+        idleTimeout: 0,
+        async fetch(request) {
+          const name = new URL(request.url).pathname.split("/")[1] ?? "";
+          if (request.method === silent && (unanswered[name] ?? 0) > 0) {
+            unanswered[name] = (unanswered[name] ?? 0) - 1;
+            return new Promise<Response>(() => {});
+          }
+          const advertise = request.method === "GET";
+          const pack = Bun.spawn(
+            [
+              ...["git", "upload-pack", "--stateless-rpc"],
+              ...(advertise ? ["--advertise-refs"] : []),
+              source,
+            ],
+            {
+              env: {
+                ...clean,
+                GIT_PROTOCOL: request.headers.get("git-protocol") ?? "",
+              },
+              stdin: advertise ? "ignore" : await request.blob(),
+              stdout: "pipe",
+              stderr: "ignore",
+            },
+          );
+          const body = await new Response(pack.stdout).bytes();
+          const head = advertise ? "001e# service=git-upload-pack\n0000" : "";
+          return new Response(Buffer.concat([Buffer.from(head), body]), {
+            headers: {
+              "content-type": `application/x-git-upload-pack-${advertise ? "advertisement" : "result"}`,
+            },
+          });
+        },
+      });
+      const fetching = (name: string, limit: Record<string, string>) => {
+        const into = join(dir, name);
+        git(dir, "init", "--quiet", into);
+        return Bun.spawn(
+          [
+            ...["git", "-c", "protocol.version=2", "fetch", "--no-tags"],
+            ...["--depth=1", `http://127.0.0.1:${server.port}/${name}`, "HEAD"],
+          ],
+          {
+            cwd: into,
+            env: { ...clean, ...limit },
+            stdout: "ignore",
+            stderr: "pipe",
+          },
+        );
+      };
+      const unlimited = fetching("unlimited", {});
+      try {
+        // The workflows' limit, in 2 seconds instead of 20.
+        const limit = {
+          GIT_HTTP_LOW_SPEED_LIMIT: "1000",
+          GIT_HTTP_LOW_SPEED_TIME: "2",
+        };
+        const first = fetching("limited", limit);
+        expect(await new Response(first.stderr).text()).toContain(
+          "Operation too slow",
+        );
+        expect(await first.exited).not.toBe(0);
+        // The healthy try has the workflows' own 20 seconds: a slow machine takes over 2 to answer.
+        const second = fetching("limited", {
+          ...limit,
+          GIT_HTTP_LOW_SPEED_TIME: "20",
+        });
+        expect(await second.exited).toBe(0);
+        expect(git(join(dir, "limited"), "rev-parse", "FETCH_HEAD")).toBe(sha);
+        // The same silence with no limit, begun before both: still waiting.
+        expect(unanswered.unlimited).toBe(0);
+        expect(unlimited.exitCode).toBe(null);
+      } finally {
+        unlimited.kill("SIGKILL");
+        await server.stop(true);
+        rmSync(dir, { recursive: true, force: true });
+      }
+    });
+});
+
+/**
+ * FOUND TWICE, 25 and 28 Dec 2026, on a checkout with a submodule: a first try stopped at its step
+ * limit was still at work under the second. GitHub's runner signals the action's own process and
+ * nothing it started (actions/runner, ProcessInvoker: what is left over is stopped only at the job's
+ * end), and actions/checkout gives its git no limit of its own, so the stalled git lived on. When its
+ * connection failed at last, `git clone` deleted the submodule's folder, by then the second try's,
+ * and `git submodule update` cloned it again: files missing mid-job, or a green job on another
+ * commit. GitLab's runner and Buildkite's agent stop a command's whole process group; here the clear
+ * step stops the first try's git before the second try starts.
+ *
+ * Real git, stalled inside the submodule's clone by a stand-in for the connection to github.com, and
+ * the clear step as the workflows have it.
+ */
+describe("a first try stopped at its limit, its git still running", () => {
+  const root = mkdtempSync(join(tmpdir(), "first-try-left-running-"));
+  afterAll(() => rmSync(root, { recursive: true, force: true }));
+  // The connection: with `stall` there, the first one hangs until it is killed, as a dropped one ends.
+  const connection = join(root, "connection.sh");
+  writeFileSync(
+    connection,
+    [
+      "#!/usr/bin/env bash",
+      `echo connection >> "$STALL_DIR/connections"`,
+      `if [ -e "$STALL_DIR/stall" ] && [ "$(wc -l < "$STALL_DIR/connections" | tr -d ' ')" = 1 ]; then`,
+      '  echo $$ > "$STALL_DIR/stalled"',
+      "  exec sleep 600",
+      "fi",
+      "shift",
+      'exec sh -c "$*"',
+      "",
+    ].join("\n"),
+  );
+  chmodSync(connection, 0o755);
+  // The action: starts git with its output piped, as @actions/exec does, and dies of SIGINT alone.
+  const action = join(root, "action.ts");
+  writeFileSync(
+    action,
+    [
+      `import { spawn } from "node:child_process";`,
+      `import { writeFileSync } from "node:fs";`,
+      `const git = spawn("git", process.argv.slice(3), { stdio: "pipe" });`,
+      `writeFileSync(process.argv[2], String(git.pid));`,
+      `git.stdout.resume();`,
+      `git.stderr.resume();`,
+      `git.on("exit", (code) => process.exit(code ?? 1));`,
+      "",
+    ].join("\n"),
+  );
+  const env = (stall: string) => ({
+    ...process.env,
+    GIT_TERMINAL_PROMPT: "0",
+    // Only the stand-in below and folders on this disk: no test reaches a real host.
+    GIT_ALLOW_PROTOCOL: "file:ssh",
+    GIT_SSH_COMMAND: connection,
+    GIT_SSH_VARIANT: "simple",
+    STALL_DIR: stall,
+  });
+  const run = (args: string[], stall = root) => {
+    const result = Bun.spawnSync(
+      [
+        "git",
+        "-c",
+        "user.name=test",
+        "-c",
+        "user.email=test@example.com",
+        "-c",
+        "commit.gpgsign=false",
+        "-c",
+        "init.defaultBranch=main",
+        ...args,
+      ],
+      { stdout: "pipe", stderr: "pipe", env: env(stall) },
+    );
+    if (result.exitCode !== 0)
+      throw new Error(`git ${args.join(" ")}: ${result.stderr.toString()}`);
+    return result.stdout.toString().trim();
+  };
+  const alive = (pid: number) => {
+    try {
+      process.kill(pid, 0);
+      return true;
+    } catch {
+      return false;
+    }
+  };
+
+  const library = join(root, "library-source");
+  run(["init", "--quiet", library]);
+  run(["-C", library, "config", "uploadpack.allowAnySHA1InWant", "true"]);
+  mkdirSync(join(library, "scripts"));
+  writeFileSync(join(library, "scripts", "start.sh"), "pinned\n");
+  run(["-C", library, "add", "--all"]);
+  run(["-C", library, "commit", "--quiet", "-m", "pinned"]);
+  const pin = run(["-C", library, "rev-parse", "HEAD"]);
+  writeFileSync(join(library, "scripts", "start.sh"), "moved on\n");
+  run(["-C", library, "commit", "--quiet", "-am", "later"]);
+  const candidate = run(["-C", library, "rev-parse", "HEAD"]);
+  const source = join(root, "source");
+  run(["init", "--quiet", source]);
+  const url = `ssh://github.test${library}`;
+  run(["-C", source, "submodule", "add", "--quiet", url, "library"]);
+  run(["-C", join(source, "library"), "checkout", "--quiet", pin]);
+  run(["-C", source, "add", "--all"]);
+  run(["-C", source, "commit", "--quiet", "-m", "pin library"]);
+
+  /** The job: a first try stopped mid-clone, `clear`, the second try, then the submodule at `candidate`. */
+  async function job(name: string, clear: string) {
+    const stall = join(root, name);
+    const workspace = join(stall, "workspace");
+    mkdirSync(workspace, { recursive: true });
+    const repository = () => {
+      run(["init", "--quiet", workspace]);
+      run(["-C", workspace, "fetch", "--quiet", "--depth=1", source, "main"]);
+      run(["-C", workspace, "checkout", "--quiet", "--force", "FETCH_HEAD"]);
+    };
+    const update = "submodule update --init --force --depth=1".split(" ");
+    // Work that is not the first try's: git in another folder, and another program in this one.
+    const others = [
+      Bun.spawn(["git", "cat-file", "--batch"], { cwd: source, stdin: "pipe" }),
+      Bun.spawn(["sleep", "60"], { cwd: workspace }),
+    ];
+    atTestEnd(() => {
+      for (const other of others) other.kill("SIGKILL");
+    });
+    repository();
+    writeFileSync(join(stall, "stall"), "");
+    const pidFile = join(stall, "git.pid");
+    const first = Bun.spawn([process.execPath, action, pidFile, ...update], {
+      cwd: workspace,
+      env: env(stall),
+      stdout: "ignore",
+      stderr: "ignore",
+    });
+    const stalled = await waitUntil(
+      () =>
+        existsSync(join(stall, "stalled")) &&
+        Number(readFileSync(join(stall, "stalled"), "utf8")),
+      "the first try's clone stalled",
+    );
+    atTestEnd(() => alive(stalled) && process.kill(stalled, "SIGKILL"));
+    const left = Number(readFileSync(pidFile, "utf8"));
+    // The step's limit, as the runner applies it.
+    first.kill("SIGINT");
+    await first.exited;
+    expect(alive(left)).toBe(true);
+
+    const cleared = Bun.spawnSync(["bash", "-eo", "pipefail", "-c", clear], {
+      cwd: workspace,
+      env: { ...process.env, FIRST_TRY: workspace },
+      stdout: "pipe",
+      stderr: "pipe",
+    });
+    expect(cleared.stderr.toString()).toBe("");
+    expect(cleared.exitCode).toBe(0);
+    const leftAfterClear = alive(left);
+    expect(others.map((other) => alive(other.pid))).toEqual([true, true]);
+
+    // The second try: actions/checkout empties a folder with no .git, and starts again.
+    for (const entry of readdirSync(workspace))
+      rmSync(join(workspace, entry), { recursive: true, force: true });
+    repository();
+    run(["-C", workspace, ...update], stall);
+    const checkout = join(workspace, "library");
+    run(["-C", checkout, "fetch", "--quiet", "origin", candidate], stall);
+    run(["-C", checkout, "checkout", "--quiet", "--detach", candidate]);
+
+    // The first try's connection fails at last, while the job runs.
+    process.kill(stalled, "SIGKILL");
+    await waitUntil(() => !alive(left), "what the first try left ended");
+    return {
+      leftAfterClear,
+      commit: run(["-C", checkout, "rev-parse", "HEAD"]),
+      changes: run(["-C", checkout, "status", "--porcelain"]),
+      file: readFileSync(join(checkout, "scripts", "start.sh"), "utf8"),
+    };
+  }
+
+  test("clearing only its .git, the first try's git moves the submodule back under the job (28 Dec 2026)", async () => {
+    expect(
+      await job("before", ['rm -rf "$', '{FIRST_TRY:?}/.git"'].join("")),
+    ).toEqual({
+      leftAfterClear: true,
+      commit: pin,
+      changes: "",
+      file: "pinned\n",
+    });
+  });
+
+  test("the clear step stops the first try's git, and no other work: the submodule stays whole, at the job's commit", async () => {
+    expect(await job("after", CLEAR)).toEqual({
+      leftAfterClear: false,
+      commit: candidate,
+      changes: "",
+      file: "moved on\n",
+    });
+  });
+});
+
+/**
+ * EVERY TRY HAS A TIME LIMIT. FOUND 28 Dec 2026: the backend's "The window's releases" (a release
+ * list and a git fetch, usually 10 s) printed nothing for 4 min 27 s, then passed, its job's 5
+ * minutes gone. A call that stalls never fails, so a retry with no limit on a try never starts.
+ * curl, fetchWithRetry and scripts/registry-retry.sh had one; scripts/gh.sh and scripts/retry.sh,
+ * which nearly every other call goes through, did not. So:
+ * - both stop each try at a limit (one_try, the same lines in each);
+ * - no caller turns that limit off;
+ * - a workflow's step has a minute left after one try at its limit, or the second never gets to run
+ *   (OpenBot candidate's plan, the same day: a git fetch in a step of 3 minutes);
+ * - a git call to the network that goes around them, which its mark excuses, says its limit there.
+ */
+const GIT_ALONE = /^\s*["'](fetch|clone|ls-remote)["'],?\s*$/;
+const GIT_INLINE =
+  /\b(git|at)\(.*["'](fetch|clone|ls-remote)["']\s*,|["']git["'].*["'](fetch|clone|ls-remote)["']\s*,/;
+const SAYS_LIMIT =
+  /\blimit\b|time budget|on this runner|through scripts\/retry\.sh/;
+
+/** The seconds one try of a command may take: scripts/retry.sh's and scripts/gh.sh's own. */
+function trySeconds(line: string, env: Record<string, unknown>): number {
+  const name = /gh\.sh\b/.test(line) ? "GH_TRY_SECONDS" : "RETRY_TRY_SECONDS";
+  const own =
+    new RegExp(`\\b${name}=(\\d+)`).exec(line)?.[1] ??
+    /retry\.sh"? g?timeout (?:-\S+ )*(\d+)\b/.exec(line)?.[1] ??
+    env[name];
+  if (own !== undefined) return Number(own);
+  if (
+    /release (?!list|view|edit)\w+ |run download |\/(zip|logs)\b| docker .* ?pull | --unshallow/.test(
+      line,
+    )
+  )
+    return 600;
+  if (name === "GH_TRY_SECONDS") return 60;
+  if (/ --depth| git ls-remote | release list | helm /.test(line)) return 60;
+  return / git (clone|submodule update) /.test(line) ? 600 : 120;
+}
+
+/** Steps too short for a try that stalls and a second one. */
+function shortSteps(path: string, text: string): string[] {
+  if (!/^\.github\/workflows\/.+\.ya?ml$/.test(path)) return [];
+  type Timed = Step & { "timeout-minutes"?: unknown };
+  const { jobs = {}, env = {} } = (Bun.YAML.parse(text) ?? {}) as {
+    env?: Record<string, unknown>;
+    jobs?: Record<
+      string,
+      {
+        "timeout-minutes"?: unknown;
+        env?: Record<string, unknown>;
+        steps?: Timed[];
+      }
+    >;
+  };
+  return Object.entries(jobs).flatMap(([id, job]) =>
+    (job.steps ?? []).flatMap((step) => {
+      const minutes = Number(step["timeout-minutes"] ?? job["timeout-minutes"]);
+      if (typeof step.run !== "string" || !minutes) return [];
+      return (
+        commands(step.run)
+          .filter(({ text: line }) => !comment(line))
+          .filter(({ text: line }) => /(^|[^-\w])(gh|retry)\.sh\b/.test(line))
+          .map(({ text: line }) => ({
+            line,
+            takes: trySeconds(line, { ...env, ...job.env, ...step.env }),
+          }))
+          // Half a minute is left in a step of one, a whole minute in any longer.
+          .filter(
+            ({ takes }) => takes + Math.min(60, minutes * 30) > minutes * 60,
+          )
+          .map(
+            ({ line, takes }) =>
+              `${path} ${id}: a try may take ${takes} s of its step's ${minutes} minutes, which leaves no room for a second: ${line.trim().slice(0, 90)}`,
+          )
+      );
+    }),
+  );
+}
+
+export function unlimitedProblems(path: string, text: string): string[] {
+  const found: string[] = shortSteps(path, text);
+  for (const { text: line, at, before, lead } of commands(text)) {
+    if (comment(line)) continue;
+    const where = `${path}:${at}`;
+    if (/\b(GH|RETRY|REGISTRY_RETRY)_TRY_SECONDS\b["'\s:=]*0\b/.test(line))
+      found.push(`${where}: turns off the limit on each try`);
+    if (!path.endsWith(".ts")) continue;
+    const alone = GIT_ALONE.test(line) && splitGitFetch(line, lead);
+    if (!alone && !GIT_INLINE.test(line)) continue;
+    if (RETRIED.test(line) || (alone && /retry\.sh|\bRETRY\b/.test(lead)))
+      continue;
+    if (
+      !SAYS_LIMIT.test(before) ||
+      !(MARK.test(before) || RETRY_MARK.test(before))
+    )
+      found.push(
+        `${where}: a git call to the network with no limit; run it through scripts/retry.sh, or give it a timeout and say so on the line before`,
+      );
+  }
+  return found;
+}
+
+describe("a try that stalls", () => {
+  const shared = (file: string) =>
+    /# One try, stopped after[\s\S]*?# \(one try ends\)\n/.exec(
+      readFileSync(join(ROOT, file), "utf8"),
+    )?.[0];
+  const inside = async (body: (dir: string) => void | Promise<void>) => {
+    const dir = mkdtempSync(join(tmpdir(), "stall-"));
+    try {
+      await body(dir);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  };
+  const alive = (pid: string) =>
+    Bun.spawnSync(["kill", "-0", pid.trim()], { stderr: "ignore" }).exitCode ===
+    0;
+  /** Stalls on its first run as a dead connection does, with a child of its own; then answers. */
+  const STALLS = `if [ ! -s "$w/runs" ]; then
+  sleep 60 &
+  echo $! > "$w/child"
+  echo run >> "$w/runs"
+  wait
+fi
+echo run >> "$w/runs"
+echo '{"ok":true}'`;
+
+  test("scripts/retry.sh and scripts/gh.sh stop it at the limit, with what it started, and try again", () =>
+    inside((dir) => {
+      fake(dir, "gh", STALLS);
+      const env = {
+        ...process.env,
+        PATH: `${dir}:${process.env.PATH}`,
+        RETRY_FIRST_DELAY: "0",
+        GH_FIRST_DELAY: "0",
+        // Timed on purpose: the limit under test. A slow machine only gets another try, which changes nothing.
+        RETRY_TRY_SECONDS: "1",
+        // Timed on purpose: the limit under test. A slow machine only gets another try, which changes nothing.
+        GH_TRY_SECONDS: "1",
+      };
+      for (const command of [
+        ["scripts/retry.sh", "gh", "release", "list"],
+        ["scripts/gh.sh", "api", "repos/x/y"],
+      ]) {
+        rmSync(join(dir, "runs"), { force: true });
+        const [script, ...args] = command as [string, ...string[]];
+        const done = Bun.spawnSync(["bash", join(ROOT, script), ...args], {
+          env,
+          stdout: "pipe",
+          stderr: "pipe",
+        });
+        expect(done.exitCode).toBe(0);
+        expect(done.stdout.toString()).toBe('{"ok":true}\n');
+        expect(done.stderr.toString()).toMatch(/no answer/);
+        expect(readFileSync(join(dir, "runs"), "utf8")).toMatch(
+          /^run\n(run\n)+$/,
+        );
+        expect(alive(readFileSync(join(dir, "child"), "utf8"))).toBe(false);
+      }
+    }));
+
+  test("stopping the script stops its command, not only the script", () =>
+    inside(async (dir) => {
+      fake(dir, "gh", STALLS);
+      const running = Bun.spawn(
+        ["bash", join(ROOT, "scripts/retry.sh"), join(dir, "gh")],
+        { stdout: "ignore", stderr: "ignore" },
+      );
+      const child = await waitUntil(
+        () =>
+          existsSync(join(dir, "child")) &&
+          readFileSync(join(dir, "child"), "utf8").trim(),
+        "the command to start its child",
+      );
+      running.kill("SIGTERM");
+      expect(await running.exited).toBe(143);
+      await waitUntil(() => !alive(child), "the child to be stopped too");
+    }));
+
+  test("a command something else killed fails at once: that is not a stall", () =>
+    inside((dir) => {
+      fake(dir, "gh", 'echo run >> "$w/runs"; kill -KILL $$');
+      const done = Bun.spawnSync(
+        ["bash", join(ROOT, "scripts/gh.sh"), "api", "repos/x/y"],
+        {
+          env: { ...process.env, PATH: `${dir}:${process.env.PATH}` },
+          stderr: "pipe",
+        },
+      );
+      expect(done.exitCode).toBe(137);
+      expect(done.stderr.toString()).not.toContain("timed out");
+      expect(readFileSync(join(dir, "runs"), "utf8")).toBe("run\n");
+    }));
+
+  test("a call reads its body from stdin on every try, the stalled one included", () =>
+    inside((dir) => {
+      fake(dir, "gh", `cat > "$w/body"\n${STALLS}`);
+      const done = Bun.spawnSync(
+        [
+          "bash",
+          join(ROOT, "scripts/gh.sh"),
+          "api",
+          "repos/x/y",
+          "--input",
+          "-",
+        ],
+        {
+          env: {
+            ...process.env,
+            PATH: `${dir}:${process.env.PATH}`,
+            GH_FIRST_DELAY: "0",
+            // Timed on purpose: the limit under test. A slow machine only gets another try, which changes nothing.
+            GH_TRY_SECONDS: "1",
+          },
+          stdin: Buffer.from("the body"),
+          stdout: "pipe",
+          stderr: "pipe",
+        },
+      );
+      expect(done.exitCode).toBe(0);
+      expect(readFileSync(join(dir, "body"), "utf8")).toBe("the body");
+    }));
+
+  test("the limit is a minute or two, ten for what moves a lot, and the command's own when it brings one", () =>
+    inside((dir) => {
+      fake(dir, "timeout", `echo "$2" >> "$w/limits"\nshift 2\nexec "$@"`);
+      for (const name of ["gh", "git", "docker"]) fake(dir, name, "exit 0");
+      const limit = (script: string, ...args: string[]) => {
+        rmSync(join(dir, "limits"), { force: true });
+        const done = Bun.spawnSync(["bash", join(ROOT, script), ...args], {
+          env: { ...process.env, PATH: `${dir}:${process.env.PATH}` },
+          stdout: "pipe",
+          stderr: "pipe",
+        });
+        expect(done.exitCode).toBe(0);
+        return readFileSync(join(dir, "limits"), "utf8")
+          .trim()
+          .split("\n")
+          .slice(1);
+      };
+      const retry = "scripts/retry.sh";
+      expect(limit(retry, "gh", "release", "list")).toEqual(["60s"]);
+      expect(limit(retry, "git", "clone", "--depth", "1", "x")).toEqual([
+        "60s",
+      ]);
+      expect(limit(retry, "git", "ls-remote", "x")).toEqual(["60s"]);
+      expect(limit(retry, "git", "fetch", "origin", "x")).toEqual(["120s"]);
+      expect(limit(retry, "git", "clone", "x")).toEqual(["600s"]);
+      expect(limit(retry, "git", "fetch", "--unshallow", "origin")).toEqual([
+        "600s",
+      ]);
+      expect(limit(retry, "gh", "release", "download", "v1")).toEqual(["600s"]);
+      expect(
+        limit(retry, "docker", "compose", "-p", "x", "pull", "db"),
+      ).toEqual(["600s"]);
+      expect(limit(retry, "timeout", "-k5s", "30s", "git", "fetch")).toEqual([
+        "30s",
+      ]);
+      expect(limit("scripts/gh.sh", "api", "repos/x/y")).toEqual(["60s"]);
+      expect(limit("scripts/gh.sh", "release", "view", "v1")).toEqual(["60s"]);
+      expect(limit("scripts/gh.sh", "release", "upload", "v1", "file")).toEqual(
+        ["600s"],
+      );
+      expect(
+        limit("scripts/gh.sh", "api", "repos/x/y/actions/jobs/1/logs"),
+      ).toEqual(["600s"]);
+    }));
+
+  test("every script stops its tries: the same lines in both, never turned off, and no git call around them without a limit", () => {
+    expect(shared("scripts/retry.sh")).toBeTruthy();
+    expect(shared("scripts/gh.sh")).toBe(shared("scripts/retry.sh") as string);
+    const files = tracked().filter(
+      (path) => SCANNED.test(path) && !NOT_SCANNED.test(path) && path !== SELF,
+    );
+    expect(files.length).toBeGreaterThan(50);
+    expect(
+      files.flatMap((path) =>
+        unlimitedProblems(path, readFileSync(join(ROOT, path), "utf8")),
+      ),
+    ).toEqual([]);
+  });
+
+  test("the rule catches a git call with no limit, and a limit turned off", () => {
+    const bad = (text: string, path = "scripts/x.ts") =>
+      unlimitedProblems(path, text).length;
+    expect(bad('  at(["fetch", "--quiet", "origin", sha]);')).toBe(1);
+    expect(bad('  git(dir, "fetch", "--quiet", "origin", pin);')).toBe(1);
+    expect(
+      bad('  git([\n    // retried: up to five tries below\n    "fetch",\n'),
+    ).toBe(1);
+    expect(
+      bad(
+        '  git([\n    // retried: five tries, each with its limit\n    "fetch",\n',
+      ),
+    ).toBe(0);
+    expect(
+      bad(
+        '  run([\n    "bash",\n    join(dir, "retry.sh"),\n    "git",\n    "fetch",\n',
+      ),
+    ).toBe(0);
+    expect(
+      bad(
+        "RETRY_TRY_SECONDS=0 bash scripts/retry.sh git fetch origin",
+        "scripts/x.sh",
+      ),
+    ).toBe(1);
+    expect(bad("          GH_TRY_SECONDS: 0", ".github/workflows/x.yml")).toBe(
+      1,
+    );
+    const step = (minutes: number, run: string) =>
+      bad(
+        `jobs:\n  plan:\n    timeout-minutes: 5\n    steps:\n      - timeout-minutes: ${minutes}\n        run: ${run}\n`,
+        ".github/workflows/x.yml",
+      );
+    // The step of 28 Dec 2026, at the 2 minutes of any other command, and at its own.
+    expect(step(2, "bash scripts/retry.sh git fetch -q origin main")).toBe(1);
+    expect(
+      step(3, "bash scripts/retry.sh git fetch -q --unshallow origin main"),
+    ).toBe(1);
+    expect(
+      step(3, "bash scripts/retry.sh git fetch -q --depth=256 origin main"),
+    ).toBe(0);
+    expect(step(1, "bash scripts/gh.sh workflow run batch.yml")).toBe(1);
+    expect(
+      step(1, "GH_TRY_SECONDS=20 bash scripts/gh.sh workflow run batch.yml"),
+    ).toBe(0);
   });
 });

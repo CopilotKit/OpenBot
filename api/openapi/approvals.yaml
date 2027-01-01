@@ -124,6 +124,58 @@ paths:
           $ref: './common.yaml#/components/responses/ServerError'
         default:
           $ref: './common.yaml#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/people/{personId}/approvals/{approvalId}/pictures/{pictureId}:
+    parameters:
+      - $ref: './common.yaml#/components/parameters/OrganizationId'
+      - $ref: './common.yaml#/components/parameters/PersonId'
+      - $ref: '#/components/parameters/ApprovalId'
+      - $ref: '#/components/parameters/ApprovalPictureId'
+    get:
+      tags: [Approvals]
+      operationId: getApprovalPicture
+      summary: See a picture an approval would send
+      description: >-
+        Return one picture the action would send, as the picture's own bytes:
+        exactly what goes out if the person allows it. An approval lists its
+        pictures in action.pictures. A picture is kept only until the approval
+        is over (sent, denied or closed), and is not found after that. Only the
+        person the approval waits on may see it: an administrator can't, nor
+        can another member of a shared conversation.
+      security:
+        - webSession: []
+        - appOAuth: [approvals:read]
+        - apiKey: []
+      responses:
+        '200':
+          description: The picture.
+          headers:
+            Cache-Control:
+              $ref: './common.yaml#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+          content:
+            image/jpeg:
+              schema:
+                type: string
+                format: binary
+            image/png:
+              schema:
+                type: string
+                format: binary
+        '400':
+          $ref: './common.yaml#/components/responses/InvalidRequest'
+        '401':
+          $ref: './common.yaml#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/ApprovalsOwnOnly'
+        '404':
+          $ref: '#/components/responses/ApprovalNotFound'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
+        '500':
+          $ref: './common.yaml#/components/responses/ServerError'
+        default:
+          $ref: './common.yaml#/components/responses/UnexpectedError'
   /api/v2/organizations/{organizationId}/people/{personId}/questions:
     parameters:
       - $ref: './common.yaml#/components/parameters/OrganizationId'
@@ -3437,6 +3489,17 @@ components:
         maxLength: 200
         pattern: \S
       example: 6f1d2c3b-4a5e-4f60-8a7b-9c0d1e2f3a4b
+    ApprovalPictureId:
+      name: pictureId
+      in: path
+      required: true
+      description: The picture's id, from the approval's action.pictures.
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 200
+        pattern: \S
+      example: screenshot-3fa94c1e07b2
     QuestionId:
       name: questionId
       in: path
@@ -3702,6 +3765,35 @@ components:
             allow_conversation; never allow_always. Missing where an
             administrator or the person set the tool to ask every time, or
             switched people's own rules off: then only allow_once and deny.
+    ApprovalPicture:
+      type: object
+      description: >-
+        A screenshot a Bot took that an action would send. Read with
+        getApprovalPicture while the approval waits.
+      required: [id, name, mimeType, sizeBytes, width, height]
+      properties:
+        id:
+          type: string
+          minLength: 1
+        name:
+          type: string
+          minLength: 1
+          description: The file name it is sent under.
+        mimeType:
+          type: string
+          minLength: 1
+          description: image/jpeg or image/png.
+        sizeBytes:
+          type: integer
+          minimum: 1
+        width:
+          type: integer
+          minimum: 1
+          description: In pixels.
+        height:
+          type: integer
+          minimum: 1
+          description: In pixels.
     ApprovalAction:
       type: object
       description: The action an approval is about.
@@ -3735,6 +3827,15 @@ components:
         account:
           type: string
           description: Which of the person's accounts at the app, where they hold several.
+        pictures:
+          type: array
+          maxItems: 10
+          items:
+            $ref: '#/components/schemas/ApprovalPicture'
+          description: >-
+            The screenshots the action would send, in the order it names them.
+            Still listed once the approval is over, when the pictures
+            themselves are gone. Absent when it sends none.
         policy:
           $ref: '#/components/schemas/ApprovalPolicyOutcome'
     ApprovalResult:
@@ -4235,6 +4336,11 @@ components:
         createdAt:
           type: string
           format: date-time
+        moveHold:
+          type: boolean
+          description: >-
+            This rule holds the Bot until the move is confirmed. It can be
+            removed when custom rules are off.
     PersonApprovalRulePage:
       type: object
       required: [approvalRules, nextCursor]
@@ -4275,6 +4381,11 @@ components:
         createdAt:
           type: string
           format: date-time
+        moveHold:
+          type: boolean
+          description: >-
+            This rule holds the Bot until an admin removes it. It can't be
+            changed, only removed.
     ApprovalRulePage:
       type: object
       required: [approvalRules, nextCursor]

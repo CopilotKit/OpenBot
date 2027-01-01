@@ -61,6 +61,7 @@ const label = (step: Step) =>
 function workflowFiles(): string[] {
   const files: string[] = [];
   const workflows = join(ROOT, ".github", "workflows");
+  // ci-reads: .github/workflows/** .github/actions/**
   for (const file of readdirSync(workflows))
     if (/\.ya?ml$/.test(file)) files.push(join(".github", "workflows", file));
   const actions = join(ROOT, ".github", "actions");
@@ -149,6 +150,32 @@ const REQUIRED: Record<string, string> = {
     "the image manifest the app is built against",
   ".github/workflows/desktop-macos-signing.yml | publish | actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333":
     "the signed disk images it publishes",
+  ".github/workflows/native-part-publish.yml | runtime-mac | Prepare approved native runtime input":
+    "the approved native input the runtime is built from",
+  ".github/workflows/native-part-publish.yml | runtime-windows-stage | Prepare approved native runtime input":
+    "the approved Windows input the unsigned runtime is built from",
+  ".github/workflows/native-part-publish.yml | runtime-windows | Prepare approved native runtime input":
+    "the approved Windows input the signed runtime is built from",
+  ".github/workflows/native-part-publish.yml | runtime-windows-sign | actions/download-artifact native-runtime-unsigned-pe-${{ github.run_id }}-${{ github.run_attempt }}":
+    "the unsigned PE files it signs",
+  ".github/workflows/native-part-publish.yml | runtime-windows | actions/download-artifact native-runtime-signed-pe-${{ github.run_id }}-${{ github.run_attempt }}":
+    "the signed PE files the runtime's manifest is written over",
+  ".github/workflows/native-input-build.yml | windows | actions/download-artifact native-windows-pgvector":
+    "the pgvector the Windows input is built with",
+  ".github/workflows/native-live.yml | proof | Prepare approved native runtime input":
+    "the approved native input the live proof's runtime is built from",
+  ".github/workflows/native-part-publish.yml | sign | actions/download-artifact native-runtime-${{ inputs.host_target }}-${{ github.run_id }}-${{ github.run_attempt }}":
+    "the signed, notarized runtime archive it signs a descriptor for",
+  ".github/workflows/native-part-publish.yml | sign | actions/download-artifact guest-image-${{ env.GUEST_ARCH }}":
+    "the pinned guest image it signs a descriptor for",
+  ".github/workflows/native-part-publish.yml | guest-test | actions/download-artifact guest-image-${{ env.GUEST_ARCH }}":
+    "the guest image it tests against the last published server before it is signed",
+  ".github/workflows/native-part-publish.yml | publish | actions/download-artifact native-${{ inputs.part }}-${{ inputs.host_target }}-${{ inputs.channel }}-${{ inputs.sequence }}":
+    "the signed part and descriptors it publishes",
+  ".github/workflows/native-part-publish.yml | desktop-feed | Download the native signing run's updater archive":
+    "the native Desktop's updater archive the feed names",
+  ".github/workflows/native-part-publish.yml | publish-desktop | actions/download-artifact native-desktop-${{ inputs.host_target }}-${{ inputs.desktop_version }}":
+    "the updater archive and feed it publishes",
   ".github/workflows/desktop-signing.yml | sign-update | actions/download-artifact openbot-windows-signed-${{ github.run_id }}-${{ github.run_attempt }}":
     "the signed installers the update is signed from",
   ".github/workflows/publish-release.yml | signed-installers | Find the signing run of this tree at the cut":
@@ -187,7 +214,9 @@ const REQUIRED: Record<string, string> = {
     "the CI budget's gate: a pull request that costs more than its budget fails here",
   ".github/workflows/date-bomb.yml | tests | actions/upload-artifact date-bomb-${{ matrix.when.id }}-tests-${{ matrix.shard }}":
     "the leg's result, which the date-bomb issue is written from: a leg without one keeps the night red",
-  ".github/workflows/date-bomb.yml | browser | actions/upload-artifact date-bomb-${{ matrix.days }}-browser":
+  ".github/workflows/date-bomb.yml | others | actions/upload-artifact date-bomb-${{ matrix.days }}-others":
+    "the legs' results, which the date-bomb issue is written from: a leg without one keeps the night red",
+  ".github/workflows/date-bomb.yml | browser | actions/upload-artifact date-bomb-${{ matrix.days }}-browser-${{ matrix.shard }}":
     "the leg's result, which the date-bomb issue is written from: a leg without one keeps the night red",
   ".github/workflows/date-bomb.yml | issue | actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333":
     "the legs' results the date-bomb issue is written from",

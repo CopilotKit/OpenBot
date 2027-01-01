@@ -7,6 +7,7 @@ import {
   type ComposerDraft,
   toAgentOptions,
 } from "@/components/channels/composer";
+import { WorkButton } from "@/components/licence/work-button";
 import { BoxLineView } from "@/components/routines/box-line";
 import { Unfold } from "@/components/routines/unfold";
 import { Button } from "@/components/ui/button";
@@ -215,6 +216,7 @@ export function RoutineBox({
         // One line, with Send beside the words, growing as they wrap.
         oneLine
         onSubmit={send}
+        offWords="You can't make a routine right now."
         placeholder={exampleSentence(fallbackBot(bots)?.name)}
         spinsWhileSending
         // Sending waits for the check-ins read, which the rules for a check-in need.
@@ -242,7 +244,7 @@ export function RoutineBox({
       {examples?.length ? (
         <div className="mt-3 flex flex-wrap gap-2">
           {examples.map((example) => (
-            <Button
+            <WorkButton
               className="h-auto max-w-full whitespace-normal py-1 text-left"
               key={example}
               onClick={() =>
@@ -256,7 +258,7 @@ export function RoutineBox({
               variant="outline"
             >
               {example}
-            </Button>
+            </WorkButton>
           ))}
         </div>
       ) : null}
