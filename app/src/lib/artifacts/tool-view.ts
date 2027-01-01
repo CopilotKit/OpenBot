@@ -7,6 +7,7 @@ import {
   type ArtifactAccessAsked,
   type ArtifactAccessRequestEntry,
   type ArtifactBuildWarning,
+  type ArtifactDrawing,
   type ArtifactCopiedFrom,
   type ArtifactDeleted,
   type ArtifactExportedFile,
@@ -56,6 +57,8 @@ export type ArtifactToolView =
       view: "card";
       artifact: ArtifactSnapshot;
       warnings?: ArtifactBuildWarning[];
+      /** A create: the drawing it was made from, whose canvas now opens it. */
+      madeFrom?: ArtifactDrawing;
     }
   /** An artifact renamed: the name it had and the one it has now, at the version it was already at. */
   | { view: "rename"; artifact: ArtifactRef; from: string }
@@ -356,9 +359,13 @@ export function artifactToolView({
         : null,
   };
   const warnings = "warnings" in answer ? (answer.warnings ?? []) : [];
-  return warnings.length > 0
-    ? { view: "card", artifact, warnings }
-    : { view: "card", artifact };
+  const madeFrom = "madeFrom" in answer ? answer.madeFrom : undefined;
+  return {
+    view: "card",
+    artifact,
+    ...(warnings.length > 0 ? { warnings } : {}),
+    ...(madeFrom ? { madeFrom } : {}),
+  };
 }
 
 /**

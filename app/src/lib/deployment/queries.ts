@@ -128,6 +128,12 @@ export type DeploymentCapabilities = {
    */
   listFilters?: boolean;
   /**
+   * Whether an artifact keeps the drawing it was made from (its source's `surfaceId`) and
+   * listArtifacts finds it by `conversationId` and `surfaceId`: the canvas's Open artifact. Absent
+   * from a server older than it, which keeps no drawing and lists every artifact for them.
+   */
+  artifactsFromDrawings?: boolean;
+  /**
    * Whether searchConversationFiles answers: the files and artifacts of every conversation the
    * caller is in, found by their names (the search menu's Files and artifacts). Absent from a server
    * older than it, which is never asked.
@@ -980,6 +986,7 @@ export function deploymentCapabilitiesQueryOptions() {
         itemConversations: body.itemConversations === true,
         mainConversations: body.mainConversations === true,
         listFilters: body.listFilters === true,
+        artifactsFromDrawings: body.artifactsFromDrawings === true,
         fileSearch: body.fileSearch === true,
         auditSearch: body.auditSearch === true,
         auditFacets: body.auditFacets === true,

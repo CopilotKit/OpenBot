@@ -585,6 +585,27 @@ and Goals lists,
 **Proactivity** opens the Bot's Proactivity, and **Routines for all Bots** lists every Bot's routines
 and goals, under the box that writes a routine from a sentence.
 
+#### Work panels beside your chat with a Bot
+
+In your chat with a Bot, **Show work panels** at the top of the chat puts three short summaries beside
+it: the Bot's **Tasks**, **Routines** and **Goals**. **Hide work panels** puts them away. They start
+hidden, and this browser remembers your choice for every Bot. While they show, the heading's Tasks,
+Routines and Goals step aside, since each summary's title opens the same panel on its tab.
+
+- **Tasks** shows up to three things the Bot holds: what waits on you first, then what it is working
+  on. Something the Bot found opens for you to review, and a task it is working on opens where it
+  works. Anything else opens the Bot's Tasks with that task brought forward and its answer open.
+- **Routines** shows up to three of the Bot's routines with when each runs, and **Run now** on one
+  that can start now.
+- **Goals** shows up to two of the Bot's goals, with their numbers and a bar when the Bot has recorded
+  them.
+
+Each summary's **+** gives the Bot a task, schedules a routine or sets a goal, the same as in the
+panel, and **View all** opens the whole list when there are more. While the panel shows one of them,
+it stands in for the summaries. They show only where the chat has room: on a narrow window and on a
+phone, use the heading's Tasks, Routines and Goals instead. Your Bot can read the same lists for you:
+ask it what's on its Tasks list, or which routines and goals it has.
+
 ## Your chat with a Bot, and its subthreads
 
 Where your organization has the new design, each Bot has one chat with you: **Chat with** the Bot.
@@ -704,6 +725,20 @@ message box stays **Send**. While the call is on, the bar shows what the call is
 it has run, with **Show captions**, **Mute** and **End voice call**. Call waits while you dictate
 ("Finish dictation to call"), and the message box's microphone waits while you're on a call ("End
 the call to dictate a message").
+
+### Dictate a message
+
+Press the microphone in the message box (**Dictate a message**) and talk. While you talk, the box
+shows a line with the time, and either your sound or the words heard so far, and three ways out:
+
+- **Cancel dictation** (the cross) stops and drops what was said. The box is left as it was.
+- **Stop and transcribe** (the tick) stops and adds the words to the box where your caret was, so
+  you can read and change them before you send. Nothing is sent.
+- **Transcribe and send** (the arrow) stops, waits for the last words, and sends the message, once.
+
+If something goes wrong (the microphone is blocked, nothing was heard, or the recording couldn't be
+turned into text), the line says so inside the message box. **Retry** tries the same recording
+again, **Record again** starts a new one, and the cross closes it with your draft as it was.
 
 ## Write to a Bot while it works
 
@@ -1186,6 +1221,10 @@ In the new design the canvas opens in the side panel, with two buttons under its
 
 - **Make this an artifact** asks the Bot to keep the answer as an artifact, as the same button under
   a drawn answer does. It's there while you can write in the conversation.
+- **Open artifact** takes its place once the Bot has made that answer into an artifact, and opens
+  the artifact beside the conversation. The Bot tells OpenBot which drawing the artifact came from
+  when it makes it, so the canvas knows. An artifact you can no longer open doesn't count, and
+  **Make this an artifact** comes back.
 - **Show in conversation** takes you to the answer's card in the conversation.
 
 ## Make the canvas wider or narrower

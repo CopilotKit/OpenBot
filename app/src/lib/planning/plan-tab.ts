@@ -47,6 +47,31 @@ export function setDoneOpen(botId: string, open: boolean): void {
   changed();
 }
 
+/**
+ * A row the Bot's Tasks tab should bring forward when it draws, as a press on a task in the work
+ * panels asks (the design's "open the scoped list, focus the matching row and expand its pending
+ * input"): the entry's id, taken by the row once it has done so.
+ */
+const rowAsked = new Map<string, string>();
+
+export function askForPlanRow(botId: string, entryId: string): void {
+  rowAsked.set(botId, entryId);
+  changed();
+}
+
+/** Whether this row was asked for; asking again after it is taken does nothing. */
+export function takePlanRow(botId: string, entryId: string): boolean {
+  if (rowAsked.get(botId) !== entryId) return false;
+  rowAsked.delete(botId);
+  return true;
+}
+
+/** The entry the Bot's Tasks tab was asked to bring forward, if any. */
+export function usePlanRowAsked(botId: string): string | null {
+  useSyncExternalStore(subscribe, () => version);
+  return rowAsked.get(botId) ?? null;
+}
+
 /** The tab the Bot's panel shows, Tasks until another is chosen, and whether Done is unfolded. */
 export function usePlanTab(botId: string): { tab: PlanTab; doneOpen: boolean } {
   useSyncExternalStore(subscribe, () => version);
