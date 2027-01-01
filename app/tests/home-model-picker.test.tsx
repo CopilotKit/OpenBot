@@ -47,6 +47,7 @@ import {
   catalogueView,
   modelChoiceConversation,
 } from "./models-api";
+import { answerNewDesignReads } from "./new-design-api";
 import { settleReactWork } from "./settle-react-work";
 
 /**
@@ -227,11 +228,9 @@ beforeAll(() => {
           canManage: true,
         });
       // getDeployment, read only for its `redesign` here; today's design unless a test turns it on.
-      if (
-        url.pathname === "/api/v2/organizations/default/deployment" &&
-        redesign
-      )
-        return NativeResponse.json({ redesign: true });
+      // On, the reads the new design adds are answered as the server answers them.
+      const newDesign = answerNewDesignReads(url, redesign);
+      if (newDesign) return newDesign;
       if (url.pathname === botGrantsPath(BOT)) return botGrantsResponse();
       if (url.pathname === botComponentsPath(BOT))
         return botComponentsResponse();
