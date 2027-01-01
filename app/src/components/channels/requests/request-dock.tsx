@@ -1,3 +1,4 @@
+import { heldAnnouncement } from "@openbot/shared/affirmation-words";
 import { useMutation, useQueries, useQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { segmentsToPlainText } from "prompt-area/helpers";
@@ -179,22 +180,32 @@ export type RequestDock = {
   /** Save one request for Later, as its Later does (a work item's menu). */
   later: (requestId: string) => void;
   /**
-   * The person sent an ordinary message here (never a reply to a request). An approval still waiting
-   * comes forward in the dock, open and lit, so a "yes" typed in the box takes them to the decision;
-   * the message is only a message, and only the approval's own control gives permission (R50).
+   * The person sent a message here (never a reply to a request). An approval still waiting comes
+   * forward in the dock, open and lit, so a "yes" typed in the box takes them to the decision; the
+   * message is only a message, and only the approval's own control gives permission (R50).
+   *
+   * `heldFor`: the server held the message for this request, a question as much as an approval
+   * (lib/requests/held-for.ts): it comes forward instead, and a screen reader hears that it still
+   * waits, again on every held message, the same words or not.
    */
-  messageSent: () => void;
+  messageSent: (heldFor?: string) => void;
 };
 
 /**
- * The approval a message sent in this conversation points the person to: one they can decide now and
- * didn't save for Later, raised in this conversation first, else the newest (the server lists newest
- * first). Null when none waits.
+ * The request a message sent in this conversation points the person to. The one the server held the
+ * message for (`heldFor`), when it is listed, whatever its kind. Else an approval they can decide now
+ * and didn't save for Later, raised in this conversation first, else the newest (the server lists
+ * newest first). Null when none waits.
  */
-export function approvalToBringForward(
+export function requestToBringForward(
   requests: readonly BotRequest[],
   conversationId: string,
+  heldFor?: string,
 ): BotRequest | null {
+  const held = heldFor
+    ? requests.find((request) => request.id === heldFor)
+    : undefined;
+  if (held) return held;
   const waiting = requests.filter(
     (request) =>
       request.kind === "approval" &&
@@ -282,6 +293,26 @@ export function useRequestDock(options: RequestDockOptions): RequestDock {
   const [state, dispatch] = useReducer(dockReducer, EMPTY_DOCK);
   const [orphan, setOrphan] = useState<Orphan | null>(null);
   const [news, setNews] = useState("");
+  /*
+   * Said again even when it is the same words: the region is emptied first and filled on the next
+   * frame, so a second "yes" held for the same request is heard again, where setting the same text
+   * twice changes nothing a screen reader hears.
+   */
+  const announcing = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const announce = (words: string) => {
+    if (announcing.current !== null) clearTimeout(announcing.current);
+    setNews("");
+    announcing.current = setTimeout(() => {
+      announcing.current = null;
+      setNews(words);
+    }, 50);
+  };
+  useEffect(
+    () => () => {
+      if (announcing.current !== null) clearTimeout(announcing.current);
+    },
+    [],
+  );
   // Each Review lights the request again: counted, so the same one asked twice lights twice.
   const [spotlit, setSpotlit] = useState(0);
   const replyRef = useRef<{ id: string; version: number } | null>(null);
@@ -708,14 +739,14 @@ export function useRequestDock(options: RequestDockOptions): RequestDock {
    * keyboard stays in the message box, where the person was writing: the box is never taken from
    * them for a decision (the design's "a decision never disables unrelated communication").
    */
-  const messageSent = () => {
+  const messageSent = (heldFor?: string) => {
     if (!on || state.view === "reply") return;
-    const approval = approvalToBringForward(requests, conversationId);
-    if (!approval || !state.order.includes(approval.id)) return;
-    if (state.view !== "focus" || state.selectedId !== approval.id)
-      dispatch({ type: "select", id: approval.id });
+    const waiting = requestToBringForward(requests, conversationId, heldFor);
+    if (!waiting || !state.order.includes(waiting.id)) return;
+    if (state.view !== "focus" || state.selectedId !== waiting.id)
+      dispatch({ type: "select", id: waiting.id });
     setSpotlit((count) => count + 1);
-    setNews(`${approval.subject} still needs your decision.`);
+    announce(heldAnnouncement(waiting.subject, waiting.kind));
   };
 
   const startReply = (requestId: string) => {

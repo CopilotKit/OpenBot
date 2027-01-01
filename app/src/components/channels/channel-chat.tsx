@@ -65,6 +65,11 @@ import {
 } from "@/components/channels/composer/kept-first-message";
 import { ModelPicker } from "@/components/channels/composer/model-picker";
 import { StillWorkingError } from "@/components/channels/composer/queue";
+import {
+  type HeldFor,
+  HeldForRequestError,
+  heldForRun,
+} from "@/lib/requests/held-for";
 import { conversationQueueKey } from "@/components/channels/composer/queue-store";
 import { conversationDraftKey } from "@/components/channels/composer/saved-draft";
 import { sendBoxAgain } from "@/components/channels/composer/send-on-open";
@@ -2759,6 +2764,14 @@ export function ChannelChat({
    */
   const lockRefused = useRef(false);
   /**
+   * THE TURN'S FIRST RUN WAS HELD FOR A REQUEST (`REQUEST_WAITING`, lib/requests/held-for.ts): a
+   * message that only agrees, sent while the Bot waits on the person. Nothing ran and nothing was
+   * posted, so nothing is said as a failure and nothing is kept: `deliver` takes the message off the
+   * screen and throws `HeldForRequestError`, the words go back in the box, and the request comes
+   * forward in the dock (`requestDock.messageSent`). Only the card answers or grants (R50).
+   */
+  const heldRun = useRef<HeldFor | null>(null);
+  /**
    * Ask the server whether a run is still going before the next turn is sent: after a Stop, and
    * after a run was refused because one was. A run still going is waited for with the message
    * queued, and the message is never drawn as sent in between.
@@ -3540,6 +3553,7 @@ export function ChannelChat({
     turnFailure.current = null;
     turnRefused.current = false;
     lockRefused.current = false;
+    heldRun.current = null;
     stoppedHere.current = false;
     // A Stop from here on is this turn's: it ends any run of the server's the turn follows.
     const stops = stopEpoch.current;
