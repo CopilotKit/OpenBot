@@ -13,6 +13,7 @@ import { IconFolderPlus, IconPlus, IconRobot } from "../icons";
 import { openConversationWith } from "../open-conversation";
 import { queries } from "../queries";
 import type { RedesignOffer } from "../redesign";
+import { useListedBots } from "../use-listed-bots";
 import { useLoad } from "../use-load";
 import { usePull } from "../use-pull";
 import type { RowBot } from "./bot-row";
@@ -61,10 +62,9 @@ export function RedesignedBots({ offer }: { offer: RedesignOffer }) {
   const [sheet, setSheet] = useState<GroupSheetFor | null>(null);
   const [chatError, setChatError] = useState<string | null>(null);
 
-  const listed = useMemo(
-    () => (bots.data ?? []).filter((bot) => !bot.hidden),
-    [bots.data],
-  );
+  // The person's Bots less any they hid and the coordinator's (../coordinator.ts), which is Checks across Bots now.
+  const shown = useListedBots(bots.data, offer.on, signedIn);
+  const listed = useMemo(() => shown ?? [], [shown]);
   const byId = useMemo(
     () =>
       new Map<string, RowBot & { assignedToMe: boolean }>(
@@ -291,7 +291,7 @@ export function RedesignedBots({ offer }: { offer: RedesignOffer }) {
           ) : undefined
         }
         empty={
-          bots.data && !searching ? (
+          shown && !searching ? (
             <EmptyState
               icon={IconRobot}
               title="No Bots yet"
