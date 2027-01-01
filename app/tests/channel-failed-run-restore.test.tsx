@@ -33,6 +33,7 @@ import {
   BOT_CANNOT_RUN_MESSAGE_NOT_SENT,
   CONNECTION_CUT_OFF,
   RUN_NOT_STARTED,
+  SENDS_AGAIN,
   TURN_CUT_OFF,
   TURN_INTERRUPTED,
   UNREADABLE_REPLY,
@@ -648,20 +649,12 @@ beforeAll(() => {
         return NativeResponse.json({ sessions: [], nextCursor: null });
       // Whether the conversation has a run going, as a quiet run asks: none, here.
       if (
-        /^\/api\/v2\/organizations\/default\/conversations\/[^/]+\/join-tokens$/.test(
+        request().method === "GET" &&
+        /^\/api\/v2\/organizations\/default\/conversations\/[^/]+\/run-status$/.test(
           url.pathname,
         )
       )
-        return NativeResponse.json(
-          {
-            joinToken: "jt",
-            expiresAt: "2026-11-20T00:00:30.000Z",
-            threadId: channel.threadId,
-            runId: null,
-            realtime: { clientUrl: "ws://localhost/client", topic: "thread" },
-          },
-          { status: 201 },
-        );
+        return NativeResponse.json({ runId: null });
       /*
        * How a run in this conversation ended (getConversationRun, api/openapi/conversations.yaml):
        * the run with its outcome and when it ended, or the API's 404 for a run it keeps no ending of.
@@ -1223,7 +1216,11 @@ test.each([
     const live = open();
     await send(live, "Summarise my inbox");
     const shown = await live.findByTestId("transcript-stopped");
-    expect(shown.textContent).toBe(sentence);
+    expect(within(shown).getByRole("alert").textContent).toBe(sentence);
+    // A message that never reached the Bot is sent again with one press, where that can fix it.
+    expect(
+      within(shown).queryByRole("button", { name: "Try again" }) !== null,
+    ).toBe(SENDS_AGAIN.has(sentence));
     if (kind !== "unreachable")
       expect(live.queryByText(/couldn't reach|quit and reopen/)).toBeNull();
   },

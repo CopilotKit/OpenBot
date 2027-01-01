@@ -31,6 +31,7 @@ import {
   shareForBot,
 } from "../src/approval-words";
 import { ShareText } from "../src/approval-lines";
+import { ApprovalPictures } from "../src/approval-pictures";
 import { authClient } from "../src/auth";
 import { SwipeItemRow, TaskRow } from "../src/check-ins";
 import {
@@ -300,7 +301,11 @@ export default function TasksScreen() {
       const details =
         change || isShare(request.action)
           ? []
-          : actionDetails(request.action.target, request.action.args);
+          : actionDetails(
+              request.action.target,
+              request.action.args,
+              request.action.pictures,
+            );
       // Exactly the answers the server takes on it, where it says (`allowedDecisions`).
       const choices = approvalChoices(request.action, request.allowedDecisions);
       // Allow once and Deny side by side (I did it myself and Don't do it for a hand-off); the standing answers,
@@ -325,6 +330,10 @@ export default function TasksScreen() {
             </Text>
           ) : null}
           {change ? <ChangeRows change={change} /> : null}
+          <ApprovalPictures
+            approvalId={request.id}
+            pictures={request.action.pictures}
+          />
           {shared ? (
             <ShareText text={shared} forBot={shareForBot(request.action)} />
           ) : null}

@@ -1,5 +1,5 @@
 import type { Attachment } from "@copilotkit/react-core/v2";
-import { localStore } from "@openbot/shared/browser-storage";
+import { localStore, sessionStore } from "@openbot/shared/browser-storage";
 import { type Segment, segmentsToPlainText } from "prompt-area/helpers";
 import type { PersonRecipient } from "@/components/channels/compose-state";
 import { signedInPersonId } from "@/lib/auth/signed-in-person";
@@ -156,6 +156,35 @@ export function writeSavedDraft(key: string, draft: SavedDraft | undefined) {
     forgetOldDrafts();
   } catch {
     /* Storage can be full or turned off; the draft then lasts as long as the composer does. */
+  }
+}
+
+/**
+ * A draft kept in this tab only (`sessionStorage`): it outlives a reload of the tab and no other tab
+ * reads it. Read as `readSavedDraft` reads one.
+ */
+export function readTabDraft(key: string): SavedDraft | undefined {
+  try {
+    const raw = sessionStore().getItem(key);
+    if (!raw) return undefined;
+    const draft = parseDraft(JSON.parse(raw));
+    if (!draft || Date.now() - draft.savedAt > FORGOTTEN_AFTER_MS) {
+      sessionStore().removeItem(key);
+      return undefined;
+    }
+    return draft;
+  } catch {
+    return undefined;
+  }
+}
+
+/** Keep `draft` under `key` in this tab only, or forget it when there is nothing in it. */
+export function writeTabDraft(key: string, draft: SavedDraft | undefined) {
+  try {
+    if (!draft || isEmptyDraft(draft)) sessionStore().removeItem(key);
+    else sessionStore().setItem(key, JSON.stringify(draft));
+  } catch {
+    /* Storage can be full or turned off; the draft then lasts as long as the page does. */
   }
 }
 

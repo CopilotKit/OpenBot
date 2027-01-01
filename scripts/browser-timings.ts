@@ -131,6 +131,7 @@ export function engineRecord(
   engine: Engine,
   count = WEBKIT_SHARDS,
 ): string {
+  // ci-reads: none (the folder of artifacts a run downloaded)
   const shards = readdirSync(folder)
     .filter((name) => name.startsWith(`browser-timings-${engine}-`))
     .sort();
