@@ -37,6 +37,7 @@
   --glass-base: var(--popover);
   --glass-light: transparent;
   --glass-edge: var(--border);
+  --glass-under-dock: black;
   --maker-face: var(--popover);
   --draft-edge: var(--border);
   --float-tint: var(--card);
@@ -72,6 +73,8 @@
   --elevation-dialog: 0 14px 55px #0002;
   --elevation-desk: 0 6px 18px -4px #0001, 0 26px 88px -10px #10101640;
   --elevation-dock: 0 -3px 14px -9px #0002;
+  --elevation-reply-tools: 0 4px 16px #0002;
+  --elevation-reply-tray: 0 5px 18px #0002;
   --elevation-thumb: 0 1px 2px #0001;
   --elevation-set-tabs: 0 1px 4px #0001, 0 0 1px #0001;
   --elevation-call-detail: 0 6px 22px -6px #14152030;
@@ -127,6 +130,7 @@
   --glass-base: #FFFFFF;
   --glass-light: #FFFFFFDE;
   --glass-edge: #2022370B;
+  --glass-under-dock: #00000008;
   --maker-face: #FFFFFFF6;
   --draft-edge: #25273726;
   --float-tint: color-mix(in srgb, #101116 1.75%, #FFFFFF);
@@ -162,6 +166,8 @@
   --elevation-dialog: 0 14px 55px #0002;
   --elevation-desk: 0 6px 18px -4px #0001, 0 26px 88px -10px #10101640;
   --elevation-dock: 0 -3px 14px -9px #0002;
+  --elevation-reply-tools: 0 4px 16px #0002;
+  --elevation-reply-tray: 0 5px 18px #0002;
   --elevation-thumb: 0 1px 2px #0001;
   --elevation-set-tabs: 0 1px 4px #0001, 0 0 1px #0001;
   --elevation-call-detail: 0 6px 22px -6px #14152030;
@@ -209,6 +215,7 @@
   --glass-base: #242428;
   --glass-light: #FFFFFF19;
   --glass-edge: #FFFFFF08;
+  --glass-under-dock: #00000008;
   --maker-face: #1D1D1FF5;
   --draft-edge: #FFFFFF19;
   --float-tint: color-mix(in srgb, white 3.1%, #171719);
@@ -244,6 +251,8 @@
   --elevation-dialog: 0 14px 55px #0002;
   --elevation-desk: 0 6px 18px -4px #0001, 0 26px 88px -10px #10101640;
   --elevation-dock: 0 -3px 14px -9px #0002;
+  --elevation-reply-tools: 0 4px 16px #0002;
+  --elevation-reply-tray: 0 5px 18px #0002;
   --elevation-thumb: 0 1px 2px #0001;
   --elevation-set-tabs: 0 1px 4px #0001, 0 0 1px #0001;
   --elevation-call-detail: 0 6px 22px -6px #14152030;
@@ -958,6 +967,7 @@
   --color-glass-base: var(--glass-base);
   --color-glass-light: var(--glass-light);
   --color-glass-edge: var(--glass-edge);
+  --color-glass-under-dock: var(--glass-under-dock);
   --color-maker-face: var(--maker-face);
   --color-draft-edge: var(--draft-edge);
   --color-float-tint: var(--float-tint);
@@ -992,6 +1002,8 @@
   --shadow-dialog: var(--elevation-dialog);
   --shadow-desk: var(--elevation-desk);
   --shadow-dock: var(--elevation-dock);
+  --shadow-reply-tools: var(--elevation-reply-tools);
+  --shadow-reply-tray: var(--elevation-reply-tray);
   --shadow-thumb: var(--elevation-thumb);
   --shadow-set-tabs: var(--elevation-set-tabs);
   --shadow-call-detail: var(--elevation-call-detail);

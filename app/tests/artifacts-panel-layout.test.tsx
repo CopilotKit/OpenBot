@@ -3,12 +3,14 @@ import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import type { Browser, Page } from "playwright-core";
 import { expectSettled } from "../../tests/support/settled-read";
-import { bundle, stylesheet } from "./artifacts-screens.harness";
+import { bundle } from "./artifacts-screens.harness";
 import { ownBrowsersAsked } from "./browser-engines";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
-import { still } from "./page-still";
+import { styler } from "./page-style";
 // A WebKit renderer crash under CI's load runs the test again (renderer-crash.ts).
 import { test } from "./renderer-crash";
+
+const style = styler({ settle: "still" });
 
 /**
  * Artifacts in the new design's side panel, in a real Chromium and WebKit, light and dark, on a
@@ -37,17 +39,6 @@ afterAll(async () => {
     [...launched.values()].map(async (browser) => (await browser).close()),
   );
 }, BROWSER_TEARDOWN_MS);
-
-/** Style the page for every class it has drawn so far. */
-async function style(page: Page) {
-  const classes = await page.evaluate(() =>
-    [...document.querySelectorAll("[class]")].flatMap((element) => [
-      ...element.classList,
-    ]),
-  );
-  await page.addStyleTag({ content: await stylesheet([...new Set(classes)]) });
-  await still(page);
-}
 
 type Engine = "chromium" | "webkit";
 type Theme = "light" | "dark";

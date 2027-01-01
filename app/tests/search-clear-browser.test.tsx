@@ -1,12 +1,12 @@
 import { afterAll, beforeAll, describe, expect } from "bun:test";
-import { existsSync, mkdirSync, readFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { existsSync, mkdirSync } from "node:fs";
+import { join } from "node:path";
 import type { Browser, BrowserType, Page } from "playwright-core";
-import { compile } from "tailwindcss";
-import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
-import { test } from "./renderer-crash";
 import { expectSettled } from "../../tests/support/settled-read";
 import { browserBuild } from "./browser-bundle";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
+import { stylesheet as appStylesheet } from "./page-style";
+import { test } from "./renderer-crash";
 
 /**
  * A search box clears with one press of its ×, and with Escape, in a real browser: the × shows only
@@ -65,61 +65,6 @@ function packageDir(name: string): string {
   return dir;
 }
 
-/** Where `@import "<package>[/<file>]"` lands, by the package's `style` export as Vite reads it. */
-function packageStylesheet(id: string): string {
-  const parts = id.split("/");
-  const name = id.startsWith("@") ? parts.slice(0, 2).join("/") : parts[0];
-  const dir = packageDir(name);
-  const pkg = JSON.parse(readFileSync(join(dir, "package.json"), "utf8"));
-  const subpath = `.${id.slice(name.length)}`;
-  const entry = pkg.exports?.[subpath];
-  const file =
-    typeof entry === "string"
-      ? entry
-      : (entry?.style ?? entry?.default ?? pkg.main ?? "index.css");
-  return join(dir, file);
-}
-
-/** The app's stylesheet, built by Tailwind for these classes, as the app's build does. */
-async function stylesheet(classes: string[]): Promise<string> {
-  const tailwind = dirname(Bun.resolveSync("tailwindcss/package.json", APP));
-  const entry = join(APP, "src", "styles.css");
-  const compiler = await compile(readFileSync(entry, "utf8"), {
-    base: dirname(entry),
-    loadStylesheet: async (id, base) => {
-      const path =
-        id === "tailwindcss"
-          ? join(tailwind, "index.css")
-          : id.startsWith(".")
-            ? join(base, id)
-            : packageStylesheet(id);
-      return { path, base: dirname(path), content: readFileSync(path, "utf8") };
-    },
-  });
-  return compiler.build(classes);
-}
-
-/**
- * Every class the primitives draw a search box, a dialog and a picker with, read from their source:
- * the dialog's and the picker's parts are drawn only once open, so the screen alone doesn't show
- * them all.
- */
-function primitiveClasses(): string[] {
-  const ui = join(APP, "src", "components", "ui");
-  return [
-    "search-input.tsx",
-    "input-group.tsx",
-    "input.tsx",
-    "button.tsx",
-    "dialog.tsx",
-    "combobox.tsx",
-  ].flatMap((file) =>
-    [...readFileSync(join(ui, file), "utf8").matchAll(/"([^"\n]*)"/g)].flatMap(
-      (match) => (match[1] ?? "").split(/\s+/),
-    ),
-  );
-}
-
 const browsers = new Map<string, Browser>();
 let script: string;
 let css: string;
@@ -164,16 +109,8 @@ async function open(engine: string, theme: "light" | "dark"): Promise<Page> {
       body: `<!doctype html><html lang="en" class="${theme}" style="color-scheme: ${theme}"><head><meta charset="utf-8">${css ? `<style>${css}</style>` : ""}</head><body><div id="root"></div><script type="module" src="/screens.js"></script></body></html>`,
     });
   });
-  if (!css) {
-    await page.goto(`${ORIGIN}/`);
-    await page.getByRole("searchbox", { name: "Search Bots" }).waitFor();
-    const classes = await page.evaluate(() =>
-      [...document.querySelectorAll("[class]")].flatMap((element) => [
-        ...element.classList,
-      ]),
-    );
-    css = await stylesheet([...new Set([...classes, ...primitiveClasses()])]);
-  }
+  // The app's whole stylesheet, served with the page so it is styled from its first frame.
+  css ||= await appStylesheet();
   await page.goto(`${ORIGIN}/`);
   await page.getByRole("searchbox", { name: "Search Bots" }).waitFor();
   await page.evaluate(() => document.fonts.ready);

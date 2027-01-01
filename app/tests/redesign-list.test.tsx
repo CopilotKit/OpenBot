@@ -1,14 +1,14 @@
 import { afterAll, beforeAll, describe, expect } from "bun:test";
-import { existsSync, mkdirSync, readFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { mkdirSync } from "node:fs";
+import { join } from "node:path";
 import type { Browser, Page } from "playwright-core";
-import { compile } from "tailwindcss";
 import { expectSettled } from "../../tests/support/settled-read";
 import { steadyBox } from "../../tests/support/steady-box";
 import { browserBuild } from "./browser-bundle";
 import { ownBrowsersAsked } from "./browser-engines";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
+import { style } from "./page-style";
 import { test } from "./renderer-crash";
 
 /**
@@ -30,7 +30,6 @@ import { test } from "./renderer-crash";
 const asked = ownBrowsersAsked();
 const shots = process.env.OPENBOT_APP_SHOTS;
 
-const APP = join(import.meta.dir, "..");
 const ORIGIN = "http://openbot.test";
 const ATLAS = "/bot?agent=bot_atlas";
 const JUNO = "/bot?agent=bot_juno";
@@ -69,47 +68,6 @@ async function bundle(): Promise<string> {
   return script.text();
 }
 
-function packageDir(name: string): string {
-  const dir = [
-    join(APP, "node_modules", name),
-    join(APP, "..", "node_modules", name),
-  ].find(existsSync);
-  if (!dir) throw new Error(`no package ${name}`);
-  return dir;
-}
-
-function packageStylesheet(id: string): string {
-  const parts = id.split("/");
-  const name = id.startsWith("@") ? parts.slice(0, 2).join("/") : parts[0];
-  const dir = packageDir(name);
-  const pkg = JSON.parse(readFileSync(join(dir, "package.json"), "utf8"));
-  const subpath = `.${id.slice(name.length)}`;
-  const entry = pkg.exports?.[subpath];
-  const file =
-    typeof entry === "string"
-      ? entry
-      : (entry?.style ?? entry?.default ?? pkg.main ?? "index.css");
-  return join(dir, file);
-}
-
-async function stylesheet(classes: string[]): Promise<string> {
-  const tailwind = dirname(Bun.resolveSync("tailwindcss/package.json", APP));
-  const entry = join(APP, "src", "styles.css");
-  const compiler = await compile(readFileSync(entry, "utf8"), {
-    base: dirname(entry),
-    loadStylesheet: async (id, base) => {
-      const path =
-        id === "tailwindcss"
-          ? join(tailwind, "index.css")
-          : id.startsWith(".")
-            ? join(base, id)
-            : packageStylesheet(id);
-      return { path, base: dirname(path), content: readFileSync(path, "utf8") };
-    },
-  });
-  return compiler.build(classes);
-}
-
 let script: string;
 const browsers: Browser[] = [];
 
@@ -121,15 +79,6 @@ beforeAll(async () => {
 afterAll(async () => {
   await Promise.all(browsers.map((browser) => browser.close()));
 }, BROWSER_TEARDOWN_MS);
-
-async function style(page: Page) {
-  const classes = await page.evaluate(() =>
-    [...document.querySelectorAll("[class]")].flatMap((element) => [
-      ...element.classList,
-    ]),
-  );
-  await page.addStyleTag({ content: await stylesheet([...new Set(classes)]) });
-}
 
 /** The page's clock: a weekday's midday, so no fixture time crosses into another day. */
 const AT = new Date("2026-12-16T12:00:00Z");

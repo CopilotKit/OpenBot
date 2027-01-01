@@ -415,9 +415,9 @@ Every change either. A folder on your own computer is different: the OpenBot des
 asks before every edit or command in it, and **Commands on your computer** in Settings → Approvals
 can refuse commands there altogether. Settings → Approvals says this above its switches.
 
-## When a Bot asks by itself
+## When a Bot asks by itself to allow a tool
 
-A Bot you connect can stop its own run to ask you to allow a tool before it uses it, as an agent
+A Bot you connect can stop its own run to ask your permission for a tool before it uses it, as an agent
 harness's own approval gate does. It isn't one of OpenBot's cards. The conversation says the Bot
 **asks before it goes on**, with the tool it wants to use and what it would give it:
 

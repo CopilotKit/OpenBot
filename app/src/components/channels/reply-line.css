@@ -6,10 +6,15 @@
  *
  * - With a mouse: beside the bubble, 6px from it and 8px down, each tool 27 by 29 with a 15px glyph.
  *   The bubble gives up its room to them, never they to it. In a column 500px or narrower, they float
- *   at the line's right edge over the bubble's top instead, on the page's own paper.
+ *   at the line's right edge over the bubble's top instead, on the page's own paper (over its foot
+ *   where its top sits too near the transcript's top for them to fit).
  * - On a touch screen: floating 8px over the bubble from its left edge, on frosted glass with a point
- *   down to the bubble, each tool 44px with a 17px glyph. A tap on the bubble brings them out; the
+ *   down to the bubble, each tool 44px with a 17px glyph; under it, 6px down, where the bubble sits
+ *   too near the transcript's top for them to fit above. A tap on the bubble brings them out; the
  *   tapped bubble has a fine ring, and the other messages step back to half strength.
+ *
+ * Every transcript's reply draws this one line: a Bot's chat and its subthreads, a group and a shared
+ * conversation alike.
  *
  * Unlayered, so it sits over the row's own utilities (its margins under a bubble-less reply).
  */
@@ -80,7 +85,15 @@
       background: var(--background);
       box-shadow:
         inset 0 0 0 1px var(--border),
-        0 4px 16px #0002;
+        var(--elevation-reply-tools);
+    }
+    /* Over the bubble's foot instead where its top is too near the transcript's (`data-tools-below`). */
+    :root:where([data-redesign])
+      [data-tools-below]
+      [data-slot="reply-line"]
+      > [data-reply-actions] {
+      top: calc(100% - 3px);
+      bottom: auto;
     }
   }
 }
@@ -92,6 +105,8 @@
   }
   :root:where([data-redesign]) [data-slot="reply-line"] > [data-reply-actions] {
     --reply-tool: 44px;
+    /* The design's 17px glyph to a finger, through the tool's own size (`MESSAGE_TOOL`). */
+    --tool-glyph: 17px;
     position: absolute;
     bottom: calc(100% + 8px);
     left: 0;
@@ -106,7 +121,7 @@
     backdrop-filter: blur(24px) saturate(1.12);
     box-shadow:
       inset 0 0 0 1px var(--border),
-      0 5px 18px #0002;
+      var(--elevation-reply-tray);
   }
   /* Its point, down to the bubble it belongs to. */
   :root:where([data-redesign])
@@ -125,9 +140,24 @@
     background: color-mix(in srgb, var(--foreground) 6%, var(--background));
     pointer-events: none;
   }
-  /* The design's 17px glyph to a finger, through the tool's own size (`MESSAGE_TOOL`). */
-  :root:where([data-redesign]) [data-slot="reply-line"] > [data-reply-actions] {
-    --tool-glyph: 17px;
+  /*
+   * Under the bubble instead, its point up to it, where the bubble's top is too near the top of what
+   * the transcript shows for them to fit above (`data-tools-below`, `placeTools` in
+   * message-tools.tsx; the design's `data-actions-below`).
+   */
+  :root:where([data-redesign])
+    [data-tools-below]
+    [data-slot="reply-line"]
+    > [data-reply-actions] {
+    top: calc(100% + 6px);
+    bottom: auto;
+  }
+  :root:where([data-redesign])
+    [data-tools-below]
+    [data-slot="reply-line"]
+    > [data-reply-actions]::after {
+    top: -4px;
+    transform: rotate(225deg);
   }
   /* The tapped reply: over its neighbours, its bubble ringed, the rest of the transcript quieter. */
   :root:where([data-redesign]) [data-tools-open]:has([data-slot="reply-line"]) {

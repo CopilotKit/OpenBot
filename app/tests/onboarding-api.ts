@@ -1,4 +1,7 @@
-import type { AiConnectionEntry } from "@/lib/api/generated/model";
+import type {
+  AiConnectionEntry,
+  AiConnectionPage,
+} from "@/lib/api/generated/model";
 import { RecordOnboardingEventBody } from "@/lib/api/generated/product-events/product-events.zod";
 import {
   ME_PATH,
@@ -489,6 +492,36 @@ export function serveOnboarding(
         if (state.user.role === "member")
           return NativeResponse.json({ code: "ADMIN_ONLY" }, { status: 403 });
         return NativeResponse.json(aiConnectionBody(state.organizationAi));
+      }
+      /*
+       * The organization's AI connections (listAiConnections), as the server lists them: only to an
+       * administrator, one page, the one connection getAiConnection describes when it is set (the
+       * default), none when it isn't. Left to the catch-all's `{}`, the page had no connections and
+       * Your AI said it couldn't load them.
+       */
+      if (path === `${ORGANIZATION_AI_PATH}s` && method === "GET") {
+        if (state.user.role === "member")
+          return NativeResponse.json({ code: "ADMIN_ONLY" }, { status: 403 });
+        const page: AiConnectionPage = {
+          connections: state.organizationAi.ready
+            ? [
+                {
+                  id: "openai",
+                  provider: "openai",
+                  login: "api-key",
+                  ready: true,
+                  isDefault: true,
+                  problem: null,
+                  model: null,
+                  endpointHost: null,
+                  connectedAt: "2026-12-16T00:00:00Z",
+                },
+              ]
+            : [],
+          signIns: [],
+          nextCursor: null,
+        };
+        return NativeResponse.json(page);
       }
       const organization = () => ({
         personal: state.organizationPersonal ?? false,
