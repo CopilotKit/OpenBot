@@ -131,7 +131,7 @@
   height: 44px;
   flex: none;
   border-radius: 50%;
-  background: var(--profile-initials);
+  background: var(--initials);
   color: var(--foreground);
   font-size: 15px;
   font-weight: 585;

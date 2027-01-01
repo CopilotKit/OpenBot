@@ -1,10 +1,12 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link, useRouter } from "@tanstack/react-router";
 import { Fragment, type ReactNode } from "react";
+import { useSignOut } from "@/components/app-sidebar/use-sign-out";
 import {
   type Icon,
   IconAdjustments,
   IconAnalytics,
+  IconArrowsExchange,
   IconBell,
   IconCanvas,
   IconChevronRight,
@@ -13,6 +15,7 @@ import {
   IconHelpCircle,
   IconLayoutGrid,
   IconListCheck,
+  IconLogout,
   IconOrganization,
   IconPlug,
   IconShield,
@@ -21,7 +24,20 @@ import {
 } from "@/components/icons";
 import { PageRows, PageSection } from "@/components/layout/page-parts";
 import { routeExists } from "@/components/layout/redesign-page";
+import { OrganizationAvatar } from "@/components/organizations/organization-avatar";
+import {
+  accountSubmenuClassName,
+  organizationLabel,
+} from "@/components/organizations/organization-menu";
+import { useSwitchOrganization } from "@/components/organizations/use-switch-organization";
 import { ThemeRow } from "@/components/settings/theme-row";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import {
   Item,
   ItemContent,
@@ -31,7 +47,12 @@ import {
 } from "@/components/ui/item";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
 import { isOrganizationAdmin } from "@/lib/auth/roles";
-import { useCurrentOrganizationName } from "@/lib/organizations/queries";
+import { useSignOutOffered } from "@/lib/auth/sign-out-offered";
+import { embedConfig } from "@/lib/embed/config";
+import {
+  useCurrentOrganizationName,
+  useOrganizationChoices,
+} from "@/lib/organizations/queries";
 import { initialsOf } from "@/lib/organizations/words";
 import { InvitationCount } from "./invitation-count";
 import {
@@ -211,6 +232,94 @@ export function GeneralRows() {
       <PageSection title={organizationName ?? "Organization"}>
         {draw(organization)}
       </PageSection>
+      <AccountEnd />
     </>
+  );
+}
+
+/**
+ * THE LIST'S END ON A PHONE, where there is no rail and so no account menu: Switch organization and
+ * Sign out, the design's last rows (`organizations` and `rail-signout`). Switch organization opens
+ * the person's organizations, the current one checked, as the rail's menu lists them; it is left out
+ * where there is no list to switch in (embedded, or while it loads). Sign out is left out where there
+ * is no sign-in to end (`useSignOutOffered`). Nothing at all when neither is there.
+ */
+function AccountEnd() {
+  const choices = useOrganizationChoices();
+  const switching = useSwitchOrganization();
+  const signOut = useSignOut();
+  const signOutOffered = useSignOutOffered();
+  const canSwitch = choices !== undefined && embedConfig() === undefined;
+  if (!canSwitch && !signOutOffered) return null;
+  return (
+    <PageSection className="hidden phone:block">
+      <PageRows>
+        {canSwitch ? (
+          <DropdownMenu modal={false}>
+            <Item
+              data-pref="switch-organization"
+              // A row of the list, drawn as one, not the menu's own trigger slot.
+              data-slot="item"
+              render={<DropdownMenuTrigger />}
+              size="sm"
+            >
+              <ItemMedia variant="icon">
+                <IconArrowsExchange />
+              </ItemMedia>
+              <ItemContent>
+                <ItemTitle>Switch organization</ItemTitle>
+              </ItemContent>
+              <IconChevronRight className="icon-chevron-right" />
+            </Item>
+            {/* Above the row, clear of the phone's tab bar at the foot. */}
+            <DropdownMenuContent
+              align="end"
+              className={accountSubmenuClassName}
+              side="top"
+            >
+              <DropdownMenuRadioGroup
+                onValueChange={(organizationId: string) =>
+                  switching.run(organizationId)
+                }
+                value={choices.currentId}
+              >
+                {choices.organizations.map((organization) => (
+                  <DropdownMenuRadioItem
+                    // The rail's account menu's rows (organization-menu.tsx), room on the right for the check.
+                    className="gap-2 px-2 py-1.5 pr-8"
+                    closeOnClick
+                    disabled={switching.pending}
+                    key={organization.id}
+                    value={organization.id}
+                  >
+                    <OrganizationAvatar organization={organization} />
+                    <span className="min-w-0 truncate">
+                      {organizationLabel(organization)}
+                    </span>
+                  </DropdownMenuRadioItem>
+                ))}
+              </DropdownMenuRadioGroup>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        ) : null}
+        {signOutOffered ? (
+          <Item
+            data-pref="sign-out"
+            onClick={signOut.run}
+            render={<button disabled={signOut.pending} type="button" />}
+            size="sm"
+          >
+            <ItemMedia variant="icon">
+              <IconLogout />
+            </ItemMedia>
+            <ItemContent>
+              <ItemTitle>
+                {signOut.pending ? "Signing out…" : "Sign out"}
+              </ItemTitle>
+            </ItemContent>
+          </Item>
+        ) : null}
+      </PageRows>
+    </PageSection>
   );
 }

@@ -1460,7 +1460,8 @@ organization's.
 Where your organization has the new design, Settings opens beside the Bot rail with its own list:
 **General**, **Notifications**, **Every Bot** and **Connectors** for you, then, under your
 organization's name, **Organization**, **Billing**, **Usage** and, for an admin, **Admin settings**.
-On a phone, General is the whole list. **Admin settings** has a search at the top that finds a page
+On a phone, General is the whole list, and it ends with **Switch organization** (tap it, then the
+organization to work in; the one you're in is checked) and **Sign out**. **Admin settings** has a search at the top that finds a page
 by its name or by what it's about: "sso" finds Identity providers, "mcp" finds Connectors.
 
 **Usage** shows how many runs your Bots started over the last **7 days** or **30 days**: the total,

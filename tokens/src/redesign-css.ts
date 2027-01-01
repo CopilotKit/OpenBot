@@ -5,11 +5,11 @@ import {
   FINISH_ROLES,
   PHONE,
   RADII,
-  TAP,
-  TOUCH,
   SHADOWS,
   SIZES,
   SURFACES,
+  TAP,
+  TOUCH,
   TYPE,
 } from "./redesign";
 import type { Mode } from "./scheme";
@@ -138,6 +138,8 @@ export function redesignStylesheet() {
   --page-line: var(--border);
   --page-field: var(--input);
   --switch-thumb: var(--background);
+  --switch-off: color-mix(in srgb, var(--muted-foreground) 64%, var(--background));
+  --initials: color-mix(in srgb, var(--ring) 18%, var(--background));
   --sweep: var(--muted);
   --chosen: var(--sidebar-accent);
   --chosen-named: var(--sidebar-accent);

@@ -29,7 +29,8 @@ import { AdminSettingsIndex } from "@/components/settings-frame/admin-index";
 import { GeneralRows } from "@/components/settings-frame/general-rows";
 import { SettingsFrame } from "@/components/settings-frame/settings-frame";
 import { ThemeProvider } from "@/components/theme-provider";
-import { Field, FieldLabel } from "@/components/ui/field";
+import { Button } from "@/components/ui/button";
+import { Field, FieldError, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import {
   Item,
@@ -39,7 +40,9 @@ import {
   ItemTitle,
 } from "@/components/ui/item";
 import { Switch } from "@/components/ui/switch";
+import { Textarea } from "@/components/ui/textarea";
 import { TooltipProvider } from "@/components/ui/tooltip";
+import { UsagePage } from "@/components/usage/usage-report";
 import { authKeys } from "@/lib/auth/queries";
 import { deploymentKeys } from "@/lib/deployment/queries";
 import { setCurrentOrganization } from "@/lib/organizations/current";
@@ -48,6 +51,7 @@ import {
   type ReceivedInvitation,
 } from "@/lib/organizations/queries";
 import { useSettingsLauncher } from "@/lib/settings-launcher";
+import { usageSearch } from "@/lib/token-usage/view";
 import { queryClient } from "@/query-client";
 
 /**
@@ -64,7 +68,8 @@ queryClient.setQueryData(deploymentKeys.redesign("default"), true);
 queryClient.setQueryData(deploymentKeys.capabilities(), {
   generativeUi: true,
   selfHostBanner: false,
-  localEvaluation: true,
+  // A sign-in to end, so Sign out is offered.
+  localEvaluation: false,
   edition: "team",
 });
 queryClient.setQueryData(authKeys.currentUser(), {
@@ -75,7 +80,10 @@ queryClient.setQueryData(authKeys.currentUser(), {
 });
 queryClient.setQueryData(organizationKeys.mine(), {
   currentId: "default",
-  organizations: [{ id: "default", name: "Northstar" }],
+  organizations: [
+    { id: "default", name: "Northstar" },
+    { id: "own", name: "Avery's organization", personal: true },
+  ],
 });
 
 // Invitations to the person: one waiting for an answer, one that ran out. Only the waiting one counts.
@@ -179,6 +187,15 @@ function General() {
           <Input defaultValue="Avery Chen" id="name" />
         </Field>
       </PageSection>
+      {/* A text box with what went wrong under it, and a delete: today's primitives, as pages draw them. */}
+      <PageSection title="Standing instructions">
+        <Field data-invalid>
+          <FieldLabel htmlFor="instructions">Instructions</FieldLabel>
+          <Textarea aria-invalid id="instructions" />
+          <FieldError>Say what your Bots should always do.</FieldError>
+        </Field>
+        <Button variant="destructive">Delete instructions</Button>
+      </PageSection>
     </PageShell>
   );
 }
@@ -226,6 +243,13 @@ function NoticeFirst() {
 const Titled = (title: string) => () => (
   <PageShell title={title}>{null}</PageShell>
 );
+
+/** Usage as the app draws it: a page whose head has an action, Export CSV. */
+function UsageWithAction() {
+  return (
+    <UsagePage onSearch={() => {}} scope="mine" search={usageSearch({})} />
+  );
+}
 
 /**
  * Home, where Settings is opened from: its launcher, an inert box focus must skip, and the message
@@ -290,7 +314,7 @@ const router = createRouter({
       page("/settings/help", Titled("Help")),
       page("/settings/vault"),
       page("/settings/organization"),
-      page("/settings/usage"),
+      page("/settings/usage", UsageWithAction),
       page("/admin/plugins"),
       page("/admin/people"),
       page("/admin/permissions"),

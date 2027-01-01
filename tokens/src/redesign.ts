@@ -112,6 +112,16 @@ export const ADDED: Record<string, Pair> = {
   },
   /** A switch's thumb: the canvas, so in dark it is dark on the light track that is on. */
   "switch-thumb": { light: "#FFFFFF", dark: "#171719" },
+  /** A switch's track when it is off: the muted text colour at 64% over the canvas. */
+  "switch-off": {
+    light: "color-mix(in srgb, #56585D 64%, #FFFFFF)",
+    dark: "color-mix(in srgb, #B7B7BC 64%, #171719)",
+  },
+  /** The disc behind a person's initials (their own row on General): the focus colour at 18% over the canvas. */
+  initials: {
+    light: "color-mix(in srgb, #5E6AD2 18%, #FFFFFF)",
+    dark: "color-mix(in srgb, #9DA5F9 18%, #171719)",
+  },
   /** The fill behind a row's revealed swipe action (Pin, Archive): the text colour at 9% over the canvas. */
   sweep: {
     light: "color-mix(in srgb, #101116 9%, #FFFFFF)",
