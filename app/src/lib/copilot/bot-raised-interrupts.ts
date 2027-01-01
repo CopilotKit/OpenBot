@@ -1,4 +1,8 @@
 import type { Message } from "@ag-ui/core";
+import {
+  INTERRUPT_VERSIONS_PROP,
+  interruptVersion,
+} from "@openbot/shared/interrupt-version";
 import { serverOwnedInterrupt } from "@/lib/copilot/server-owned-interrupts";
 
 /** An AG-UI interrupt as the agent holds it, as much of it as this reads. */
@@ -97,6 +101,58 @@ export function expired(interrupt: HeldInterrupt, now = new Date()): boolean {
  * the server, and is let go of on the agent before this is sent (`releaseServerOwnedInterrupts`), as
  * before any message: the agent refuses a run that leaves one it still holds unaddressed.
  */
+/** What the run that answers a Bot's own waits is given: its `resume`, and its forwarded props. */
+export type InterruptRunInput = {
+  resume: InterruptAnswer[];
+  forwardedProps: { [INTERRUPT_VERSIONS_PROP]: Record<string, string> };
+};
+
+/**
+ * The run that answers the waits the Bot raised: `answersFor`'s `resume`, and beside it, in the run's
+ * forwarded props (`INTERRUPT_VERSIONS_PROP`), the version of each wait answered as the card showed
+ * it (`interruptVersion`, shared/interrupt-version.ts).
+ *
+ * ALLOW ONCE IS THIS VERSION. A Bot can raise the same id again asking something else (other words,
+ * another call, another expiry). The server keeps the version of each wait it saved and refuses an
+ * answer for any other, and one to a wait already answered, so an Allow given to what the card showed
+ * never answers what the Bot asks now.
+ *
+ * Null when what waits now is not what was shown: a wait the card never drew, or one that changed
+ * since. The card draws again instead of sending, and the person answers what they see.
+ */
+export function interruptRunInput(
+  shown: readonly HeldInterrupt[],
+  pending: readonly HeldInterrupt[],
+  approved: boolean,
+  now = new Date(),
+): InterruptRunInput | null {
+  const drawn = new Map(
+    botRaisedInterrupts(shown).map((interrupt) => [
+      interrupt.id,
+      interruptVersion(interrupt),
+    ]),
+  );
+  const waiting = botRaisedInterrupts(pending);
+  if (
+    waiting.some(
+      (interrupt) => drawn.get(interrupt.id) !== interruptVersion(interrupt),
+    )
+  )
+    return null;
+  const resume = answersFor(waiting, approved, now);
+  return {
+    resume,
+    forwardedProps: {
+      [INTERRUPT_VERSIONS_PROP]: Object.fromEntries(
+        resume.map((answer) => [
+          answer.interruptId,
+          drawn.get(answer.interruptId) ?? "",
+        ]),
+      ),
+    },
+  };
+}
+
 export function answersFor(
   pending: readonly HeldInterrupt[],
   approved: boolean,

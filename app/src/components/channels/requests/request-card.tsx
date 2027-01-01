@@ -23,6 +23,7 @@ import {
 import { noteAnswered } from "@/lib/computers/activity";
 import { stopIfReadOnly } from "@/lib/licence/read-only";
 import { failureSaid } from "@/lib/load-failure";
+import { noteAnsweredHere, requestNames } from "@/lib/requests/answered-here";
 import {
   type LiveCard,
   liveCardKey,
@@ -283,6 +284,7 @@ function RequestCardDrawn({
                     picked: option.value,
                     options: live.options,
                   });
+                  noteAnsweredHere(...requestNames(request));
                   live.submit({ value: option.value });
                 };
                 const busy = sentToCard?.picked === option.value || undefined;

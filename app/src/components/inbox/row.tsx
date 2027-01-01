@@ -1,6 +1,7 @@
 import { Link } from "@tanstack/react-router";
 import { type ReactNode, useId } from "react";
 import { BotOrb } from "@/components/agents/bot-orb";
+import { RequestReceipt } from "@/components/channels/requests/request-receipt";
 import {
   IconAlertTriangle,
   IconArrowUpRight,
@@ -74,12 +75,18 @@ export function InboxRow({
   onDismiss,
   onCollapse,
   request,
+  closed,
   frame,
   day,
   act,
 }: {
   /** The request behind the row, where the server serves requests: what a question is answered by. */
   request?: BotRequest | undefined;
+  /**
+   * The request behind the row once it no longer waits, with the receipt the server wrote: the row
+   * says who answered, where, when and what came of it (`RequestReceipt`).
+   */
+  closed?: BotRequest | undefined;
   /**
    * What the row takes on its own line, in place of its button: Reopen on a task done, Stop on one
    * worked on, Bring back to review on one dismissed. Its title still opens where it is worked on.
@@ -259,12 +266,21 @@ export function InboxRow({
       data-dismissable={onDismiss ? "" : undefined}
       data-speed={entry.speed}
       data-state={entry.state}
+      data-closed={closed ? "" : undefined}
     >
       {/* One grid, as the design's row: the title, then dismiss and the action on its line, what
           opens under it across the row, then (on a phone, under an open row) dismiss in words. The
           order is the reading order: title, action, what opened, dismiss. */}
       {main}
       <div className="inbox-row-actions">{act ?? toggle}</div>
+      {closed && !expanded ? (
+        // How it closed, under its title: the row's own line says what it was.
+        <RequestReceipt
+          className="inbox-receipt"
+          request={closed}
+          variant="line"
+        />
+      ) : null}
       {expanded ? (
         // biome-ignore lint/a11y/useSemanticElements: what opens under a row is a named group of its answers, not a form's fieldset; Escape here closes it.
         <div
@@ -283,7 +299,7 @@ export function InboxRow({
           role="group"
         >
           {/* Later is the dock's alone (settled): here a request is answered or dismissed. */}
-          <InboxAnswer entry={entry} request={request} />
+          <InboxAnswer closed={closed} entry={entry} request={request} />
         </div>
       ) : null}
       {onDismiss ? (

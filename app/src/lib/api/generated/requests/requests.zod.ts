@@ -449,6 +449,42 @@ export const ListRequestsResponse = zod.object({
                     .describe(
                       "The sentence that says what came of it, in the person's words, or null when there is nothing more to say than the outcome.",
                     ),
+                  organizationId: zod
+                    .string()
+                    .optional()
+                    .describe(
+                      "The organization the request was raised in. Absent on a receipt from a server from before it said.",
+                    ),
+                  botId: zod
+                    .string()
+                    .optional()
+                    .describe(
+                      "The Bot whose request it was (the same as the request's botId). Absent on a receipt from a server from before it said.",
+                    ),
+                  taskId: zod
+                    .string()
+                    .nullish()
+                    .describe(
+                      "The job that asked (getTask), or null when it was asked outside one. Absent on a receipt from a server from before it said.",
+                    ),
+                  runId: zod
+                    .string()
+                    .nullish()
+                    .describe(
+                      "The run that asked, or null when no run is known. Absent on a receipt from a server from before it said.",
+                    ),
+                  actionId: zod
+                    .string()
+                    .nullish()
+                    .describe(
+                      "On an approval, OpenBot's own id for the action the answer let go out (the same id on every retry of it), or null when nothing went out. Absent otherwise.",
+                    ),
+                  correctedAt: zod.iso
+                    .datetime({ offset: true })
+                    .nullish()
+                    .describe(
+                      "When a later result from the app changed the outcome (an action whose outcome was unknown turned out to have gone out, or not), or null when the outcome is as first recorded. The outcome and message already say the corrected result. Absent on a receipt from a server from before it said.",
+                    ),
                 })
                 .describe(
                   "How a closed request closed, as the server recorded it. Written by the server when it closes, never by a client, and the same wherever it is read. Null while the request is open.",
@@ -1219,6 +1255,42 @@ export const GetRequestResponse = zod
               .nullish()
               .describe(
                 "The sentence that says what came of it, in the person's words, or null when there is nothing more to say than the outcome.",
+              ),
+            organizationId: zod
+              .string()
+              .optional()
+              .describe(
+                "The organization the request was raised in. Absent on a receipt from a server from before it said.",
+              ),
+            botId: zod
+              .string()
+              .optional()
+              .describe(
+                "The Bot whose request it was (the same as the request's botId). Absent on a receipt from a server from before it said.",
+              ),
+            taskId: zod
+              .string()
+              .nullish()
+              .describe(
+                "The job that asked (getTask), or null when it was asked outside one. Absent on a receipt from a server from before it said.",
+              ),
+            runId: zod
+              .string()
+              .nullish()
+              .describe(
+                "The run that asked, or null when no run is known. Absent on a receipt from a server from before it said.",
+              ),
+            actionId: zod
+              .string()
+              .nullish()
+              .describe(
+                "On an approval, OpenBot's own id for the action the answer let go out (the same id on every retry of it), or null when nothing went out. Absent otherwise.",
+              ),
+            correctedAt: zod.iso
+              .datetime({ offset: true })
+              .nullish()
+              .describe(
+                "When a later result from the app changed the outcome (an action whose outcome was unknown turned out to have gone out, or not), or null when the outcome is as first recorded. The outcome and message already say the corrected result. Absent on a receipt from a server from before it said.",
               ),
           })
           .describe(
@@ -1998,6 +2070,42 @@ export const AnswerRequestResponse = zod
               .describe(
                 "The sentence that says what came of it, in the person's words, or null when there is nothing more to say than the outcome.",
               ),
+            organizationId: zod
+              .string()
+              .optional()
+              .describe(
+                "The organization the request was raised in. Absent on a receipt from a server from before it said.",
+              ),
+            botId: zod
+              .string()
+              .optional()
+              .describe(
+                "The Bot whose request it was (the same as the request's botId). Absent on a receipt from a server from before it said.",
+              ),
+            taskId: zod
+              .string()
+              .nullish()
+              .describe(
+                "The job that asked (getTask), or null when it was asked outside one. Absent on a receipt from a server from before it said.",
+              ),
+            runId: zod
+              .string()
+              .nullish()
+              .describe(
+                "The run that asked, or null when no run is known. Absent on a receipt from a server from before it said.",
+              ),
+            actionId: zod
+              .string()
+              .nullish()
+              .describe(
+                "On an approval, OpenBot's own id for the action the answer let go out (the same id on every retry of it), or null when nothing went out. Absent otherwise.",
+              ),
+            correctedAt: zod.iso
+              .datetime({ offset: true })
+              .nullish()
+              .describe(
+                "When a later result from the app changed the outcome (an action whose outcome was unknown turned out to have gone out, or not), or null when the outcome is as first recorded. The outcome and message already say the corrected result. Absent on a receipt from a server from before it said.",
+              ),
           })
           .describe(
             "How a closed request closed, as the server recorded it. Written by the server when it closes, never by a client, and the same wherever it is read. Null while the request is open.",
@@ -2740,6 +2848,42 @@ export const DeferRequestResponse = zod
               .describe(
                 "The sentence that says what came of it, in the person's words, or null when there is nothing more to say than the outcome.",
               ),
+            organizationId: zod
+              .string()
+              .optional()
+              .describe(
+                "The organization the request was raised in. Absent on a receipt from a server from before it said.",
+              ),
+            botId: zod
+              .string()
+              .optional()
+              .describe(
+                "The Bot whose request it was (the same as the request's botId). Absent on a receipt from a server from before it said.",
+              ),
+            taskId: zod
+              .string()
+              .nullish()
+              .describe(
+                "The job that asked (getTask), or null when it was asked outside one. Absent on a receipt from a server from before it said.",
+              ),
+            runId: zod
+              .string()
+              .nullish()
+              .describe(
+                "The run that asked, or null when no run is known. Absent on a receipt from a server from before it said.",
+              ),
+            actionId: zod
+              .string()
+              .nullish()
+              .describe(
+                "On an approval, OpenBot's own id for the action the answer let go out (the same id on every retry of it), or null when nothing went out. Absent otherwise.",
+              ),
+            correctedAt: zod.iso
+              .datetime({ offset: true })
+              .nullish()
+              .describe(
+                "When a later result from the app changed the outcome (an action whose outcome was unknown turned out to have gone out, or not), or null when the outcome is as first recorded. The outcome and message already say the corrected result. Absent on a receipt from a server from before it said.",
+              ),
           })
           .describe(
             "How a closed request closed, as the server recorded it. Written by the server when it closes, never by a client, and the same wherever it is read. Null while the request is open.",
@@ -3472,6 +3616,42 @@ export const BringBackRequestResponse = zod
               .nullish()
               .describe(
                 "The sentence that says what came of it, in the person's words, or null when there is nothing more to say than the outcome.",
+              ),
+            organizationId: zod
+              .string()
+              .optional()
+              .describe(
+                "The organization the request was raised in. Absent on a receipt from a server from before it said.",
+              ),
+            botId: zod
+              .string()
+              .optional()
+              .describe(
+                "The Bot whose request it was (the same as the request's botId). Absent on a receipt from a server from before it said.",
+              ),
+            taskId: zod
+              .string()
+              .nullish()
+              .describe(
+                "The job that asked (getTask), or null when it was asked outside one. Absent on a receipt from a server from before it said.",
+              ),
+            runId: zod
+              .string()
+              .nullish()
+              .describe(
+                "The run that asked, or null when no run is known. Absent on a receipt from a server from before it said.",
+              ),
+            actionId: zod
+              .string()
+              .nullish()
+              .describe(
+                "On an approval, OpenBot's own id for the action the answer let go out (the same id on every retry of it), or null when nothing went out. Absent otherwise.",
+              ),
+            correctedAt: zod.iso
+              .datetime({ offset: true })
+              .nullish()
+              .describe(
+                "When a later result from the app changed the outcome (an action whose outcome was unknown turned out to have gone out, or not), or null when the outcome is as first recorded. The outcome and message already say the corrected result. Absent on a receipt from a server from before it said.",
               ),
           })
           .describe(

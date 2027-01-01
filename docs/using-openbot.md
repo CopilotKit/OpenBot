@@ -3286,6 +3286,15 @@ deciding anything, and **Bring back** returns it. The dock folds to one line whi
 was answered elsewhere before your answer arrived, it says so and shows it as it is now; what you wrote can be copied
 or discarded, and is never sent to the changed request.
 
+**When a request closes somewhere else**, it leaves the dock with a short line that says how it closed: what was
+decided ("Allowed once", "Denied", or that it ran out of time or closed when its work was stopped), who answered and
+where ("By you in Slack", "By someone else in Teams", "By a standing rule"), when, and what came of it: **Done**,
+**Not done**, **Nothing was done**, **Still in progress** or **Outcome unknown**. Press the **×** beside it to put it
+away. Inbox shows the same line under a row that closed, and, opened, says so and offers no answer. An approval's card
+in a subthread shows it under its answer. When the work was stopped while an allowed action ran, and the app that ran
+it later said what happened, the line says the outcome was corrected and when. A request you answer in this window
+folds away on its own, without a line.
+
 **Subthreads** lists your subthreads in three parts: **Pinned**, **For review** (where a Bot waits on you) and
 **Subthreads**, with **You're driving**, **Bots are driving** or **All subthreads** at its heading. That choice never
 hides **For review**: a subthread that waits on you is there whoever drives it. Pins keep your own
