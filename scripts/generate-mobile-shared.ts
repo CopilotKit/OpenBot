@@ -44,6 +44,9 @@
  *   one sentence, which went stale the day the sentence changed.
  * - approval-settings-words.ts: shared/approval-settings-words.ts, word for word, so Skip approvals means and still
  *   asks about the same things on the phone as it does in the web app.
+ * - bot-text.ts: shared/bot-text.ts, word for word, so a Bot's name, title, what it does and instructions are held
+ *   on the phone to the server's limits, counted as the server counts them, in the web app's words. The phone kept
+ *   its own limits, which held What it does to 1000 characters after the web and the server took 5000.
  * - feature-gates.ts: shared/feature-gates.ts, word for word, so a feature this OpenBot doesn't have set up
  *   reads on the phone as it does in the web app ("Slack isn't available on this OpenBot yet."), never sending
  *   anybody to an admin who can't turn it on. The phone kept its own sentence, which did.
@@ -96,6 +99,7 @@ export const COPIED = [
   "approval-choices.ts",
   "approval-outcomes.ts",
   "approval-settings-words.ts",
+  "bot-text.ts",
   "feature-gates.ts",
   "inbox-words.ts",
   "membership-words.ts",
