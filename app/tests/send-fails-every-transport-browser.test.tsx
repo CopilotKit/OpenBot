@@ -424,16 +424,23 @@ describe.skipIf(!asked)("a send that fails, whichever way it travels", () => {
       await expectSettled(() => new URL(page.url()).pathname).toBe(
         `/group/${CONVERSATION}`,
       );
-      expect(writes.filter((made) => made === MESSAGES)).toHaveLength(1);
+      // Read to settle it (and again by the group screen it opens).
+      expect(
+        writes.filter((made) => made === MESSAGES).length,
+      ).toBeGreaterThanOrEqual(1);
       expect(writes.filter((made) => made === ADD)).toHaveLength(1);
       expect(writes.filter((made) => made === MESSAGE)).toHaveLength(1);
       expect(held).toHaveLength(1);
+      // Back in the subthread: its words were not handed back, and nothing says it wasn't sent.
+      await page.goto(`${server.origin}/channel/${CONVERSATION}?theme=light`);
+      await box(page).waitFor({ timeout: 30_000 });
       await expectSettled(async () => (await typed(page)).trim()).toBe("");
-      // at once: settled above; nothing says it wasn't sent, and nothing offers to send it again.
+      // at once: the box is drawn and settled above, with the conversation under it.
       expect(await notice(page).count()).toBe(0);
       expect(
         await page.getByRole("button", { name: "Try again" }).count(),
       ).toBe(0);
+      expect(writes.filter((made) => made === MESSAGE)).toHaveLength(1);
     });
 
     /*
