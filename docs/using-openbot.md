@@ -1347,6 +1347,22 @@ OpenBot has no page for takes you to Home.
 When a page fails to show, the same place says so, with **Reload**, **Report a bug**, **Copy
 details** and, in OpenBot Desktop, **Open log folder**.
 
+### When you don't have access
+
+Where your OpenBot has the new design, opening something you aren't allowed to open shows a page
+titled "No access" that says "You don't have access to this Bot" (or this conversation, routine,
+goal, proactive check, Inbox item, file or page), in the same place, with your Bots and subthreads
+beside it. It never shows
+the thing's name or anything in it. It says who can let you in: for a Bot, its owner or an admin;
+for a conversation, someone in it or an admin; for a file, whoever sent it. There's no request to
+send from OpenBot, so ask them directly. The back link at the top takes you to the page you came
+from, and **Home** takes you home.
+
+The same words show in the side panel when a Bot's settings or a file beside a conversation can't
+be opened, and for a shared conversation you were taken out of, whether it was open at the time or
+you open it later. Anything else that was deleted, or that OpenBot can't find for you, shows
+"isn't available" instead, because OpenBot doesn't say whether it exists.
+
 Notices about your organization, your plan, a new version and the like sit in one strip above the
 page in the new design. Each one works as before.
 

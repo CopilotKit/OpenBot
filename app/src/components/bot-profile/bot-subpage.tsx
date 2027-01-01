@@ -1,8 +1,11 @@
 import { useQuery } from "@tanstack/react-query";
 import type * as React from "react";
+import { NoAccessState } from "@/components/layout/frame-state";
 import { PageShell } from "@/components/layout/page-shell";
 import { type AgentProfile, agentQueryOptions } from "@/lib/agents/queries";
+import { useRedesign } from "@/lib/deployment/queries";
 import { loadFailure } from "@/lib/load-failure";
+import { refusedAccess } from "@/lib/no-access";
 import type { BotTab } from "./bot-tabs";
 
 /** Each tab's address, as `BotTabs` links to it. */
@@ -42,6 +45,10 @@ export function BotSubpage({
   children: (agent: AgentProfile) => React.ReactNode;
 }) {
   const agent = useQuery(agentQueryOptions(agentId));
+  const redesign = useRedesign();
+  // In the new design one the server refused this person is the frame's denied state, as `BotPage`.
+  if (redesign && refusedAccess(agent.error))
+    return <NoAccessState thing="bot" />;
   return (
     <PageShell
       action={action}

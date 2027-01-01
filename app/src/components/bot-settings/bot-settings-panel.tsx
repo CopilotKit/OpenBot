@@ -34,6 +34,7 @@ import {
   IconUserAccount,
   IconUsers,
 } from "@/components/icons";
+import { NoAccessNotice } from "@/components/layout/frame-state";
 import { usePlanPanel } from "@/components/planning/openers";
 import {
   type SidePanel,
@@ -63,6 +64,7 @@ import {
 import { botFinish } from "@/lib/finish";
 import { failureSaid } from "@/lib/load-failure";
 import { memoriesQueryOptions } from "@/lib/memory";
+import { refusedAccess } from "@/lib/no-access";
 import {
   proactiveAllowedQueryOptions,
   proactiveSettingsQueryOptions,
@@ -155,6 +157,7 @@ function BotPage({
   const panel = useSidePanel();
   const read = useBot(at.botId);
   if (read.isPending) return null;
+  if (refusedAccess(read.error)) return <NoAccessNotice thing="bot" />;
   if (read.error)
     return (
       <p className="bot-settings-refused" role="alert">
@@ -314,6 +317,7 @@ export function BotSettingsPanel({
 }) {
   const read = useBot(botId);
   if (read.isPending) return null;
+  if (refusedAccess(read.error)) return <NoAccessNotice thing="bot" />;
   if (read.error)
     return (
       <p className="bot-settings-refused" role="alert">

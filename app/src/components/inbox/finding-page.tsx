@@ -16,6 +16,7 @@ import {
   IconChevronRight,
   IconSettings,
 } from "@/components/icons";
+import { NoAccessState } from "@/components/layout/frame-state";
 import {
   ItemFeedback,
   useItemFeedback,
@@ -26,6 +27,7 @@ import {
   checkInItemKeys,
   checkInItemQueryOptions,
 } from "@/lib/check-in-items/queries";
+import { useRedesign } from "@/lib/deployment/queries";
 import { finishAttributes } from "@/lib/finish";
 import { useBackTo } from "@/lib/history-trail";
 import { pressedKey } from "@/lib/hotkeys/hotkeys";
@@ -38,6 +40,7 @@ import {
 } from "@/lib/inbox/queries";
 import { failureSaid } from "@/lib/load-failure";
 import { BotMarkdown } from "@/lib/markdown";
+import { refusedAccess } from "@/lib/no-access";
 import { stopIfNeedsCard } from "@/lib/plan/queries";
 import {
   type ItemConversation,
@@ -101,7 +104,11 @@ export function FindingPage({ itemId }: { itemId: string }) {
   const offers = useQuery(inboxOffersQueryOptions()).data;
   const give = useItemFeedback();
   const sending = useRef(false);
+  const redesign = useRedesign();
 
+  // One the server refused this person is the frame's denied state: nothing of the finding is drawn.
+  if (redesign && refusedAccess(read.error))
+    return <NoAccessState thing="item" />;
   if (read.error)
     return (
       <Frame>

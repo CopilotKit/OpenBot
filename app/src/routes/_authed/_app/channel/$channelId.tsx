@@ -61,6 +61,7 @@ import {
   DetailPanel,
   detailFitsBeside,
 } from "@/components/layout/detail-panel";
+import { NoAccessState } from "@/components/layout/frame-state";
 import { SidebarToggle } from "@/components/layout/sidebar-toggle";
 import { MainChatHeading } from "@/components/main-chat/main-chat-heading";
 import { chatPlaceOf } from "@/components/main-chat/use-main-chat-view";
@@ -95,6 +96,7 @@ import { useConnectionLost } from "@/lib/desktop/connection-lost";
 import { useOpensFromHere } from "@/lib/history-trail";
 import { loadFailure } from "@/lib/load-failure";
 import { EASE_OUT } from "@/lib/motion";
+import { refusedAccess } from "@/lib/no-access";
 import { useOrganizationChoices } from "@/lib/organizations/queries";
 import {
   TranscriptScrollerReport,
@@ -366,6 +368,9 @@ function RouteComponent() {
   // In the new design a conversation that is gone is the frame's unavailable state, in place of the
   // whole page: no header over it naming a conversation that isn't there.
   if (redesign && notHere === "gone") return <ConversationGone />;
+  // One the server refused this person is the frame's denied state: no header naming it, no transcript.
+  if (redesign && refusedAccess(channel.error))
+    return <NoAccessState thing="conversation" />;
 
   return (
     <CanvasContext.Provider value={canvasControls}>

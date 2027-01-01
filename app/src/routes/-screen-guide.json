@@ -8,7 +8,7 @@
       "notAScreen": "The signed-in gate, which sends anybody not signed in to sign in."
     },
     "_authed/_app.tsx": {
-      "notAScreen": "The frame every page with the sidebar is drawn in: today's sidebar, or, where the new design is on, the Bot rail, the subthread list and the side panel (their jobs are in the sidebar topic of the screen guide)."
+      "notAScreen": "The frame every page with the sidebar is drawn in: today's sidebar, or, where the new design is on, the Bot rail, the subthread list and the side panel (their jobs are in the sidebar topic of the screen guide). In the new design, a Bot, conversation, routine, Inbox item, file or page the person isn't allowed to open is drawn in it as the one no-access state (who to ask, Back and Home; docs/using-openbot.md \"When you don't have access\"), with no job of its own."
     },
     "_authed/_app/$.tsx": {
       "notAScreen": "An address the app has no page for: where the new design is on, it says nothing is there, with the way back; today's design goes home. Nobody is sent here for a job."

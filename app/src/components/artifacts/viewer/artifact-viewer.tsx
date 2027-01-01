@@ -26,6 +26,7 @@ import {
   IconShieldCheck,
   IconTrash,
 } from "@/components/icons";
+import { NoAccessNotice } from "@/components/layout/frame-state";
 import { copyText } from "@/components/settings/linked-accounts";
 import { Button } from "@/components/ui/button";
 import {
@@ -62,6 +63,7 @@ import {
   artifactVersionsQueryOptions,
 } from "@/lib/artifacts/queries";
 import {
+  artifactAccessRefused,
   artifactReadRefused,
   SIGN_IN_CANT_SEE_ARTIFACTS,
 } from "@/lib/artifacts/refusal";
@@ -69,6 +71,7 @@ import { sourceFiles } from "@/lib/artifacts/source";
 import { kindName, sourceTabName, visibilityName } from "@/lib/artifacts/words";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
 import { ClientError } from "@/lib/client";
+import { useRedesign } from "@/lib/deployment/queries";
 import { failureSaid, loadFailure } from "@/lib/load-failure";
 import { cn } from "@/lib/utils";
 import { queryClient } from "@/query-client";
@@ -161,6 +164,8 @@ export function ArtifactViewer(props: ArtifactViewerProps) {
     refetchInterval: VIEWER_REFRESH_MS,
   });
   const ended = useArtifactEvents(artifactId);
+  // The app's new frame, not the artifacts host, which is no part of the app.
+  const inFrame = useRedesign() && props.inApp !== false;
   if (ended)
     return (
       <div
@@ -172,6 +177,9 @@ export function ArtifactViewer(props: ArtifactViewerProps) {
       </div>
     );
   if (artifact.isPending) return null;
+  // In the new design's frame, one the server refused this person is the frame's denied state.
+  if (inFrame && artifactAccessRefused(artifact.error))
+    return <NoAccessNotice thing="file" />;
   if (artifact.error)
     return (
       <p className="p-6 text-destructive text-sm" role="alert">

@@ -1,10 +1,13 @@
 import { type MutationKey, useMutationState } from "@tanstack/react-query";
 import { type LinkProps, Navigate } from "@tanstack/react-router";
 import type { Icon } from "@/components/icons";
+import { NoAccessState } from "@/components/layout/frame-state";
 import { LoadingRows } from "@/components/layout/loading-rows";
 import { PageEmpty, PageShell } from "@/components/layout/page-shell";
 import { Button } from "@/components/ui/button";
+import { useRedesign } from "@/lib/deployment/queries";
 import { loadFailure } from "@/lib/load-failure";
+import { refusedAccess } from "@/lib/no-access";
 
 const WORDS = {
   goal: { title: "Goal", noun: "goal" },
@@ -72,7 +75,11 @@ export function RoutineDetailMissing({
   };
 }) {
   const words = WORDS[kind];
+  const redesign = useRedesign();
   if (deleted) return <Navigate {...back} replace />;
+  // In the new design, a read the server refused this person is the frame's denied state.
+  if (redesign && refusedAccess(read.error))
+    return <NoAccessState thing={kind} />;
   return (
     <PageShell
       backButton={{ label: backLabel, linkProps: back }}

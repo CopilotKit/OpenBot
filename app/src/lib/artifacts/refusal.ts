@@ -1,4 +1,5 @@
 import { ClientError } from "@/lib/client";
+import { refusedAccess } from "@/lib/no-access";
 
 /**
  * WHY A READ OF AN ARTIFACT FAILED, as a person is told it.
@@ -16,6 +17,17 @@ import { ClientError } from "@/lib/client";
 /** What a person reads when their sign-in may not see artifacts. */
 export const SIGN_IN_CANT_SEE_ARTIFACTS =
   "This sign-in can't see your artifacts. Sign in again.";
+
+/**
+ * Whether the server refused this person the artifact itself (`refusedAccess`), as opposed to the
+ * sign-in being refused before the artifact was asked about: the new design's denied state.
+ */
+export function artifactAccessRefused(error: unknown): boolean {
+  return (
+    refusedAccess(error) &&
+    artifactReadRefused(error) !== SIGN_IN_CANT_SEE_ARTIFACTS
+  );
+}
 
 /** Whether `error` says the artifact isn't there, or isn't the person's to open. */
 export function artifactGone(error: unknown): boolean {

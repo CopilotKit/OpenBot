@@ -1,6 +1,8 @@
+import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { type Ref, useEffect, useRef } from "react";
 import { IconChevronLeft } from "@/components/icons";
+import { NoAccessState } from "@/components/layout/frame-state";
 import { SidebarToggle } from "@/components/layout/sidebar-toggle";
 import { Button } from "@/components/ui/button";
 import {
@@ -8,6 +10,9 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@/components/ui/tooltip";
+import { artifactQueryOptions } from "@/lib/artifacts/queries";
+import { artifactAccessRefused } from "@/lib/artifacts/refusal";
+import { useRedesign } from "@/lib/deployment/queries";
 import {
   ArtifactViewer,
   type ArtifactViewerProps,
@@ -64,6 +69,12 @@ export function ArtifactFullPage({
   focusBack?: boolean;
 }) {
   const back = useRef<HTMLButtonElement | HTMLAnchorElement>(null);
+  const redesign = useRedesign();
+  // The viewer's own read (the same key): only whether the server refused it is looked at here.
+  const read = useQuery({
+    ...artifactQueryOptions(viewer.artifactId),
+    enabled: redesign,
+  });
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (!escapeIsOurs(event)) return;
@@ -114,6 +125,13 @@ export function ArtifactFullPage({
       <TooltipContent side="bottom">{backLabel}</TooltipContent>
     </Tooltip>
   );
+
+  /*
+   * In the new design, a file the server refused this person is the frame's denied state, in place
+   * of the whole page, with Back (the viewer draws no header, and so no Back, over a read that failed).
+   */
+  if (redesign && artifactAccessRefused(read.error))
+    return <NoAccessState thing="file" />;
 
   return (
     <div className="flex h-full min-h-0 flex-col">

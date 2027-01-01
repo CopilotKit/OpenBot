@@ -11,6 +11,7 @@ import {
   DetailPanel,
   detailFitsBeside,
 } from "@/components/layout/detail-panel";
+import { NoAccessState } from "@/components/layout/frame-state";
 import { SidebarToggleBar } from "@/components/layout/sidebar-toggle";
 import { AddCardButton } from "@/components/plan/add-card-button";
 import { StarPrompt } from "@/components/star-prompt/star-prompt";
@@ -32,8 +33,9 @@ import { useBotAgentReady } from "@/lib/copilot/bot-agent";
 import { useBotThread } from "@/lib/copilot/bot-thread";
 import { LiveThreadUpdates } from "@/lib/copilot/live-thread-updates";
 import { useStoppedTurn } from "@/lib/copilot/stopped-turn";
-import { useNoBotComputers } from "@/lib/deployment/queries";
+import { useNoBotComputers, useRedesign } from "@/lib/deployment/queries";
 import { failureSaid, isHeld, loadFailure } from "@/lib/load-failure";
+import { refusedAccess } from "@/lib/no-access";
 import { searchTextEntry } from "@/lib/search-text";
 
 export const Route = createFileRoute("/_authed/_app/bot")({
@@ -110,6 +112,7 @@ function RouteComponent() {
   const bot =
     listedBot ?? (detail?.status === "found" ? detail.bot : undefined);
   const known = bot !== undefined;
+  const redesign = useRedesign();
 
   if (isPending || (shouldLoadExplicitBot && isDetailPending)) return null;
   if (isError && agents === undefined) {
@@ -125,6 +128,9 @@ function RouteComponent() {
     );
   }
   if (shouldLoadExplicitBot && isDetailError) {
+    // In the new design, a Bot the server refused this person is the frame's denied state.
+    if (redesign && refusedAccess(detailError))
+      return <NoAccessState thing="bot" />;
     return (
       <div className="flex h-screen items-center justify-center p-6">
         <p className="text-destructive text-sm" role="alert">

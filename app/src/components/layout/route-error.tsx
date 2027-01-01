@@ -3,7 +3,7 @@ import { type ErrorComponentProps, Link } from "@tanstack/react-router";
 import type * as React from "react";
 import { useEffect, useRef, useState } from "react";
 import { OpenBotOrb } from "@/components/agents/openbot-orb";
-import { FrameState } from "@/components/layout/frame-state";
+import { FrameState, NoAccessState } from "@/components/layout/frame-state";
 import { useOptionalShell } from "@/components/redesign-shell/shell-state";
 import { Button } from "@/components/ui/button";
 import {
@@ -16,6 +16,7 @@ import { openLogFolderMutationOptions } from "@/lib/desktop/mutations";
 import { desktopStatusQueryOptions } from "@/lib/desktop/queries";
 import { desktopShell } from "@/lib/desktop/shell";
 import { errorDetails } from "@/lib/error-details";
+import { refusedAccess } from "@/lib/no-access";
 import { queryClient } from "@/query-client";
 
 /**
@@ -51,10 +52,12 @@ export function RouteError({
   const [stuck, setStuck] = useState(() => !chunk);
   const shown = useRef(onShown);
   shown.current = onShown;
+  // A refusal drawn as the frame's denied state is no error screen: nothing is told of it.
+  const denied = useOptionalShell() !== null && refusedAccess(error);
 
   useEffect(() => {
-    if (stuck) shown.current?.();
-  }, [stuck]);
+    if (stuck && !denied) shown.current?.();
+  }, [stuck, denied]);
 
   useEffect(() => {
     if (stuck) return;
@@ -129,6 +132,12 @@ function RouteErrorScreen({
    * In the new design's frame the failed page's lane says it, in the design's page: the rails, the
    * list and the banners stay, with Back to where the person was, and the same presses and details.
    */
+  /*
+   * A page whose read the server refused this person, thrown to here from its loader or its
+   * component, is the frame's denied state, not an error: nothing broke, and there is nothing to
+   * report. Every page is covered, not only those that check their own reads.
+   */
+  if (inShell && refusedAccess(error)) return <NoAccessState thing="page" />;
   if (inShell)
     return (
       <FrameState said={said} state="error" title={title}>

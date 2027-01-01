@@ -31,6 +31,7 @@ import { useDraftPicks } from "@/components/channels/composer/use-draft-picks";
 import { ConversationView } from "@/components/channels/conversation-view";
 import { ToField } from "@/components/channels/to-field";
 import { seedMessage } from "@/components/channels/transcript-messages";
+import { NoAccessState } from "@/components/layout/frame-state";
 import { SidebarToggle } from "@/components/layout/sidebar-toggle";
 import { StarterSuggestions } from "@/components/starter-tour/starter-suggestions";
 import {
@@ -47,6 +48,7 @@ import { fallbackBot, useStartChannel } from "@/lib/channels/start";
 import { useStartedFrom } from "@/lib/channels/started-from";
 import {
   useAttachmentLimits,
+  useRedesign,
   useSharedConversations,
 } from "@/lib/deployment/queries";
 import {
@@ -60,6 +62,7 @@ import {
   usePickedBotModel,
   usePickerCatalogue,
 } from "@/lib/models/run-model";
+import { refusedAccess } from "@/lib/no-access";
 import { findBotOrganization } from "@/lib/organizations/link-organization";
 import {
   useAnyBotSkillCommands,
@@ -254,6 +257,7 @@ function NewConversation({ composition }: { composition: string }) {
   const waitingForUrlAgent =
     needsUrlAgentDetail && detailPending && !detailError;
   const urlAgentDetailFailed = needsUrlAgentDetail && detailError && !fetched;
+  const redesign = useRedesign();
   const loadError =
     rosterError && profiles === undefined
       ? loadFailure(
@@ -578,6 +582,12 @@ function NewConversation({ composition }: { composition: string }) {
   };
 
   if (profiles === undefined && !rosterError) return null;
+  /*
+   * In the new design, a Bot the link names that the server refused this person is the frame's
+   * denied state, in place of a box to message it in: nothing of the Bot is drawn.
+   */
+  if (redesign && urlAgentDetailFailed && refusedAccess(detailFailure))
+    return <NoAccessState thing="bot" />;
 
   return (
     <div className="flex h-full flex-col">

@@ -1,6 +1,6 @@
 import { Link } from "@tanstack/react-router";
 import type * as React from "react";
-import { FrameState } from "@/components/layout/frame-state";
+import { FrameState, NoAccessState } from "@/components/layout/frame-state";
 import { PageShell } from "@/components/layout/page-shell";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import type { AgentProfile } from "@/lib/agents/queries";
@@ -8,6 +8,7 @@ import { useBotAdmin } from "@/lib/bot-admin/use-bot-admin";
 import { ClientError } from "@/lib/client";
 import { useRedesign } from "@/lib/deployment/queries";
 import { loadFailure } from "@/lib/load-failure";
+import { refusedAccess } from "@/lib/no-access";
 import { useBot } from "./use-bot-reads";
 
 /**
@@ -130,6 +131,9 @@ export function BotPage({
         title="This Bot isn't available"
       />
     );
+  // One the server refused this person is the frame's denied state: nothing of the Bot is drawn.
+  if (redesign && refusedAccess(agent.error))
+    return <NoAccessState thing="bot" />;
   return (
     // No description: the Bot's own role, under its orb on Overview, says what this page is about.
     <PageShell title={agent.data?.name ?? "Bot"} {...(width ? { width } : {})}>

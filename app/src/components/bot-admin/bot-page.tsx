@@ -3,6 +3,7 @@ import { Link } from "@tanstack/react-router";
 import type * as React from "react";
 import { AbstractAvatar } from "@/components/agents/abstract-avatar";
 import { useBot } from "@/components/bot-profile/use-bot-reads";
+import { NoAccessState } from "@/components/layout/frame-state";
 import { PageShell } from "@/components/layout/page-shell";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -10,7 +11,9 @@ import type { AgentProfile } from "@/lib/agents/queries";
 import { SHARED_BOT_LINE } from "@/lib/app-access/restriction";
 import { seesActivity } from "@/lib/bot-admin/access";
 import { botAdminSummaryQueryOptions } from "@/lib/bot-admin/queries";
+import { useRedesign } from "@/lib/deployment/queries";
 import { loadFailure } from "@/lib/load-failure";
+import { refusedAccess } from "@/lib/no-access";
 
 /**
  * The six tabs of a Bot in Bot Admin, each a page with an address of its own, as the prototype
@@ -54,6 +57,10 @@ export function BotAdminBotPage({
 }) {
   const agent = useBot(botId);
   const bot = agent.data;
+  const redesign = useRedesign();
+  // The design: hide the management surface on denied access. The frame's denied state instead.
+  if (redesign && refusedAccess(agent.error))
+    return <NoAccessState thing="bot" />;
   return (
     <PageShell
       width={width}

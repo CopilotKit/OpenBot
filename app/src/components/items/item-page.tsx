@@ -1,5 +1,3 @@
-import { WorkButton } from "@/components/licence/work-button";
-import { stopIfNeedsCard } from "@/lib/plan/queries";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Navigate, useNavigate } from "@tanstack/react-router";
 import { type ReactNode, useEffect, useRef } from "react";
@@ -12,7 +10,9 @@ import {
 import { stashFirstMessage } from "@/components/channels/transcript-messages";
 import { IconArrowUpRight, IconChevronRight } from "@/components/icons";
 import { WaitPanelContent } from "@/components/items/wait-panel";
+import { NoAccessNotice } from "@/components/layout/frame-state";
 import { SidebarToggle } from "@/components/layout/sidebar-toggle";
+import { WorkButton } from "@/components/licence/work-button";
 import {
   ItemFeedback,
   useItemFeedback,
@@ -31,9 +31,12 @@ import {
 import { agentListQueryOptions } from "@/lib/agents/queries";
 import type { CheckInItem } from "@/lib/api/generated/model";
 import { checkInItemQueryOptions } from "@/lib/check-in-items/queries";
+import { useRedesign } from "@/lib/deployment/queries";
 import { openItemDialog, useItemDialog } from "@/lib/item-dialog";
 import { failureSaid } from "@/lib/load-failure";
 import { BotMarkdown } from "@/lib/markdown";
+import { refusedAccess } from "@/lib/no-access";
+import { stopIfNeedsCard } from "@/lib/plan/queries";
 import {
   replyToItemMutationOptions,
   resolveSuggestionMutationOptions,
@@ -229,6 +232,7 @@ function ItemDialogContent({
   const opened = useOpenedItem(itemId, close);
   const { read, item } = opened;
   const navigate = useNavigate();
+  const redesign = useRedesign();
   const conversationId =
     item?.status === "started" ? item.conversationId : null;
   // Worked on already: its conversation is where it is now.
@@ -261,7 +265,10 @@ function ItemDialogContent({
         )}
       </DialogHeader>
       <DialogBody className="mt-4 overflow-y-auto">
-        {read.error ? (
+        {redesign && refusedAccess(read.error) ? (
+          // In the new design, the frame's denied state, as the item's own page says it.
+          <NoAccessNotice thing="item" />
+        ) : read.error ? (
           <p className="text-destructive text-sm" role="alert">
             {failureSaid(read.error)}
           </p>

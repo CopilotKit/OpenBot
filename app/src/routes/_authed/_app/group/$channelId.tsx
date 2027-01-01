@@ -29,6 +29,7 @@ import {
   DetailPanel,
   detailFitsBeside,
 } from "@/components/layout/detail-panel";
+import { NoAccessState } from "@/components/layout/frame-state";
 import { SidebarToggle } from "@/components/layout/sidebar-toggle";
 import { SharedHeading } from "@/components/shared-chat/shared-heading";
 import { PeopleLineOpener } from "@/components/shared-conversation/people-line-opener";
@@ -41,6 +42,7 @@ import { type ChatPlace, showInChat } from "@/lib/channels/show-in-chat";
 import { useRedesign, useSharedConversations } from "@/lib/deployment/queries";
 import { groupQueryOptions } from "@/lib/groups";
 import { useOpensFromHere } from "@/lib/history-trail";
+import { refusedAccess } from "@/lib/no-access";
 import { loadFirstScreen } from "@/lib/route-data";
 
 /** A conversation with several Bots. The channel is an ordinary channel with more than one Bot. */
@@ -104,6 +106,17 @@ function RouteComponent() {
   // In the new design a conversation that is gone is the frame's unavailable state, in place of the
   // whole page. Someone offered shared conversations is told they no longer have access (`GroupBody`).
   if (redesign && !offered && notHere === "gone") return <ConversationGone />;
+  /*
+   * The frame's denied state, in place of the whole page: one the server refused this person, and,
+   * for someone offered shared conversations, one it no longer finds for them (taken out, or deleted:
+   * the server says not found alike, so it is the access-lost page that covers both).
+   */
+  if (
+    redesign &&
+    (refusedAccess(channel.error) ||
+      (offered && (notHere === "gone" || notHere === "unknown")))
+  )
+    return <NoAccessState thing="conversation" />;
   // An artifact a Bot made here opens beside the transcript, as in a conversation with one Bot.
   return (
     // A page opened by a press in here goes back to it (lib/history-trail.ts). No box, no layout.

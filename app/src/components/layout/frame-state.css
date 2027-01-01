@@ -34,6 +34,42 @@
   overflow-wrap: anywhere;
 }
 
+/*
+ * THE DENIED STATE IN A PART OF THE FRAME (`NoAccessNotice`): the side panel, or a conversation whose
+ * access ended while open. The design's empty note in a panel (prototype `.emptyWork`: 13.5px,
+ * line-height 1.65, muted, margin 8px 10px 14px, 12px block padding; 15px on a phone), with its first
+ * line in the text colour, as the design's notes lead with what happened.
+ */
+[data-slot="no-access-notice"] {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 8px 10px 14px;
+  padding-block: 12px;
+  font-size: 13.5px;
+  line-height: 1.65;
+  overflow-wrap: anywhere;
+}
+
+[data-slot="no-access-notice"] p {
+  margin: 0;
+}
+
+[data-slot="no-access-title"] {
+  color: var(--foreground);
+  font-weight: 560;
+}
+
+[data-slot="no-access-said"] {
+  color: var(--muted-foreground);
+}
+
+@media (max-width: 820px), (pointer: coarse) {
+  [data-slot="no-access-notice"] {
+    font-size: 15px;
+  }
+}
+
 .redesign-page [data-slot="frame-state-body"] [role="alert"] {
   color: var(--alert);
   font-size: 13px;
