@@ -601,7 +601,9 @@ send the draft". The Bot shows who drives the subthread now on a card.
 
 In the new design, your own messages sit in the Bot's color. A message's tools show when you point
 at it or move to it with the keyboard, the latest answer's too. On a phone or a tablet, tap the
-message to show them; tap somewhere else to hide them.
+message to show them; tap somewhere else to hide them. The tools and the day labels are the same in
+a shared conversation and a group. There, **Quote reply** is only there when you can write: not if
+you can only read the conversation.
 
 - **Copy reply**, under a Bot's answer, copies its words. **Copy your message**, beside your own
   message, copies what you wrote. The time beside them shows the whole date when you point at it.
