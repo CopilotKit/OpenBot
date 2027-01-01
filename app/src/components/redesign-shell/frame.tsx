@@ -198,7 +198,8 @@ function Shell({ list }: { list?: ReactNode }) {
         />
       ) : null}
       <div className="shell-main" inert={overlay}>
-        <RailsToggle />
+        {/* The page's head draws it in its own row where it has one (`SidebarToggle`). */}
+        {shell.toggleInHead ? null : <RailsToggle />}
         <SupportSessionBanner />
         <BillingBanner />
         <ConnectionBanner />
