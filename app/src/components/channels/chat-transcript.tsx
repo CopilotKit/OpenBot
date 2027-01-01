@@ -56,7 +56,9 @@ import {
   useSyncExternalStore,
 } from "react";
 import { InlineApproval } from "@/components/approvals/inline-approval";
+import { useOpenArtifact } from "@/components/artifacts/artifact-tool-cards";
 import { AddModelKeyLink } from "@/components/channels/add-model-key-link";
+import { useArtifactFromDrawing } from "@/lib/artifacts/from-drawing";
 import {
   BrowserWaitContext,
   BrowserWaitFor,
@@ -269,7 +271,7 @@ import { splitChatOrigin } from "./chat-origin";
 import { ChatReportAction } from "./chat-report-action";
 import type { QueuedMessage } from "./composer";
 import { transcriptColumn } from "./conversation-columns";
-import { makeArtifactAsks } from "./drawn-answers";
+import { drawnSurfaceIds, makeArtifactAsks } from "./drawn-answers";
 import { FileTypeIcon } from "./file-icon";
 import { FileViewer } from "./file-viewer";
 import { FollowScroll, RESUME_PX, useFollowIntent } from "./follow-intent";
@@ -602,6 +604,7 @@ function NewerMessagesRow({ newer }: { newer: NewerMessages }) {
 const EMPTY_QUEUE: readonly QueuedMessage[] = [];
 const NO_REFUSALS: ReadonlyMap<string, string> = new Map();
 const NO_ARTIFACT_ASKS: ReadonlyMap<string, string> = new Map();
+const NO_SURFACES: ReadonlyMap<string, string> = new Map();
 
 /**
  * The design's `#newUpdate`: a 44px target, transparent, with a 34px disc of the message box's glass
@@ -2392,16 +2395,27 @@ const TranscriptMessage = memo(function TranscriptMessage({
  */
 const MakeArtifactAction = memo(function MakeArtifactAction({
   ask,
+  conversationId,
   newest,
   onMakeArtifact,
   settled,
+  surfaceId,
 }: {
   ask: string;
+  conversationId: string | undefined;
   newest: boolean;
   onMakeArtifact: (ask: string) => void;
   /** The drawn answer's turn is over. */
   settled: boolean;
+  /** The id the answer was drawn under, where it has one. */
+  surfaceId: string | undefined;
 }) {
+  /*
+   * Open artifact, once the drawing was made into one: the canvas's read of the same drawing, so the
+   * two change together (`useArtifactFromDrawing`).
+   */
+  const made = useArtifactFromDrawing(conversationId, surfaceId);
+  const openArtifact = useOpenArtifact();
   return (
     <div
       aria-hidden={settled ? undefined : true}
@@ -2413,7 +2427,11 @@ const MakeArtifactAction = memo(function MakeArtifactAction({
       data-drawn-actions=""
       inert={!settled}
     >
-      <MakeArtifactToolbar onPress={() => onMakeArtifact(ask)} />
+      {made ? (
+        <MakeArtifactToolbar onPress={() => openArtifact(made.id)} opens />
+      ) : (
+        <MakeArtifactToolbar onPress={() => onMakeArtifact(ask)} />
+      )}
     </div>
   );
 });
@@ -4138,6 +4156,8 @@ export function ChatTranscript({
     ? makeArtifactAsks(items)
     : NO_ARTIFACT_ASKS;
   const newestDrawn = [...artifactAsks.keys()].at(-1);
+  // The id each drawn answer was drawn under, where it has one: how its row finds the artifact it became.
+  const drawnSurfaces = onMakeArtifact ? drawnSurfaceIds(items) : NO_SURFACES;
   /*
    * The folders this conversation's "Check your folders" steps named, for its other folder steps.
    * The same map while the names are the same: a new one on every render is a new context value,
@@ -5141,7 +5161,9 @@ export function ChatTranscript({
         {offersArtifact ? (
           <MakeArtifactAction
             ask={ask}
+            conversationId={conversationId}
             newest={item.id === newestDrawn}
+            surfaceId={drawnSurfaces.get(item.id)}
             onMakeArtifact={onMakeArtifact}
             settled={!busy || index < turnStart}
           />
