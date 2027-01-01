@@ -257,6 +257,51 @@ async function broken(page: Page) {
   });
 }
 
+/**
+ * Every tab strip on the page, by its name (its own label, else its nav's), held to the one rule
+ * every strip keeps on a phone (redesign-page.css, lib/tab-strip.ts): the strip stays inside the
+ * window, the picked tab is in view as the page opens, and scrolling the strip reaches its last
+ * tab. `scrolls` says whether its tabs didn't fit, so the test knows it went down the scroll path.
+ */
+async function strips(page: Page) {
+  return page.evaluate(() => {
+    const inside = (inner: DOMRect, outer: DOMRect) =>
+      inner.width > 0 &&
+      inner.left >= outer.left - 1 &&
+      inner.right <= outer.right + 1;
+    const view = new DOMRect(0, 0, innerWidth, innerHeight);
+    return [...document.querySelectorAll<HTMLElement>("[role=tablist]")]
+      .filter((list) => list.getAttribute("aria-orientation") !== "vertical")
+      .map((list) => {
+        const name =
+          list.getAttribute("aria-label") ??
+          list.closest("nav")?.getAttribute("aria-label") ??
+          "";
+        const tabs = [...list.querySelectorAll<HTMLElement>("[role=tab]")];
+        const picked = list.querySelector<HTMLElement>(
+          "[aria-current=page], [aria-selected=true]",
+        );
+        const strip = list.getBoundingClientRect();
+        const seen = (tab: HTMLElement | null | undefined) =>
+          !!tab &&
+          inside(tab.getBoundingClientRect(), strip) &&
+          inside(tab.getBoundingClientRect(), view);
+        const result = {
+          name,
+          inWindow: inside(strip, view),
+          scrolls: list.scrollWidth > list.clientWidth + 1,
+          picked: seen(picked),
+          last: false,
+        };
+        const was = list.scrollLeft;
+        list.scrollLeft = list.scrollWidth;
+        result.last = seen(tabs.at(-1));
+        list.scrollLeft = was;
+        return result;
+      });
+  });
+}
+
 describe.skipIf(!asked)("Bot admin in the new design", () => {
   for (const who of WHO)
     for (const theme of THEMES)
@@ -471,8 +516,9 @@ describe.skipIf(!asked)("Bot admin in the new design", () => {
                     page,
                     ".bot-admin-tabs [data-slot=tabs-trigger][aria-current=page]",
                   );
+                  // 12px on a phone, as the design's phone tabs (prototype line 1811).
                   expect([tab.size, tab.weight]).toEqual([
-                    TAB.size,
+                    phone ? "12px" : TAB.size,
                     TAB.weight,
                   ]);
                   expect(tab.height).toBeGreaterThanOrEqual(
@@ -483,7 +529,8 @@ describe.skipIf(!asked)("Bot admin in the new design", () => {
                     ".bot-admin-tabs [data-slot=tabs-list]",
                   );
                   expect(track.padding).toBe(`${TAB.track} ${TAB.track}`);
-                  // The track starts with the page's words, and its first tab is in sight.
+                  // The track starts with the page's words. Where its tabs fit, the first is in
+                  // sight; on a phone they don't, and the strip holds the phone rule instead.
                   const first = await look(
                     page,
                     ".bot-admin-tabs [data-slot=tabs-trigger]",
@@ -493,7 +540,27 @@ describe.skipIf(!asked)("Bot admin in the new design", () => {
                     phone ? 21.25 : wide ? TITLE_X : body.x,
                     0,
                   );
-                  expect(first.x).toBeCloseTo(track.x + 3, 0);
+                  if (!phone) expect(first.x).toBeCloseTo(track.x + 3, 0);
+                  else
+                    await expectSettled(async () => ({
+                      name,
+                      page: await page.evaluate(
+                        () => document.documentElement.scrollWidth,
+                      ),
+                      strips: await strips(page),
+                    })).toEqual({
+                      name,
+                      page: PHONE.width,
+                      strips: [
+                        {
+                          name: "Bot pages",
+                          inWindow: true,
+                          scrolls: true,
+                          picked: true,
+                          last: true,
+                        },
+                      ],
+                    });
                   // Its one way out: the X back to Bot admin.
                   await expectSettled(() =>
                     page

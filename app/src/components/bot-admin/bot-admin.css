@@ -260,9 +260,11 @@
 
 /*
  * A BOT'S TABS: the design's settings tabs (`.setTabs`), a pale track 3px in with the current tab
- * on the page's paper, 29px, 12.5px at 540, the others muted. They scroll sideways on a phone. Flat,
- * with no shadow: Settings' frame draws its tabs' pressed pill without one (prototype line 5176),
- * where the Bot settings panel lifts it (`--elevation-set-tabs`, bot-settings.css).
+ * on the page's paper, 29px, 12.5px at 540, the others muted. On a phone they are 12px, 9px in
+ * (7px under 380px), as the design's phone tabs are (prototype lines 1811 and 1816), and when they
+ * still don't fit they scroll sideways by the one rule every tab strip keeps (redesign-page.css).
+ * Flat, with no shadow: Settings' frame draws its tabs' pressed pill without one (prototype line
+ * 5176), where the Bot settings panel lifts it (`--elevation-set-tabs`, bot-settings.css).
  */
 .redesign-page .bot-admin-tabs {
   margin-inline: 0;
@@ -272,10 +274,7 @@
 .redesign-page .bot-admin-tabs [data-slot="tabs-list"] {
   display: inline-flex;
   align-items: center;
-  /* From the start, as wide as its tabs: a centred track cuts its first tabs off when it scrolls. */
-  justify-content: flex-start;
   gap: 3px;
-  width: max-content;
   height: auto;
   padding: 3px;
   border: 0;
@@ -315,5 +314,18 @@
 @media (max-width: 820px), (pointer: coarse) {
   .redesign-page .bot-admin-tabs [data-slot="tabs-trigger"] {
     min-height: 38px;
+  }
+}
+
+@media (max-width: 820px), (max-width: 950px) and (max-height: 500px) {
+  .redesign-page .bot-admin-tabs [data-slot="tabs-trigger"] {
+    padding: 5px 9px;
+    font-size: 12px;
+  }
+}
+
+@media (max-width: 380px) {
+  .redesign-page .bot-admin-tabs [data-slot="tabs-trigger"] {
+    padding-inline: 7px;
   }
 }
