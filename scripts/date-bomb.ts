@@ -84,6 +84,7 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import {
+  formatOffset,
   type FileStart,
   legRealNow,
   readOffset,
@@ -377,7 +378,7 @@ export function clockEnv(
           FAKETIME:
             offsetMs === days * DAY
               ? `+${days}d`
-              : `+${Math.round(offsetMs / 1000)}s`,
+              : formatOffset(offsetMs).trim(),
           FAKETIME_TIMESTAMP_FILE: "",
           BUN_OPTIONS: options.join(" "),
           DATE_BOMB_AT: "",
