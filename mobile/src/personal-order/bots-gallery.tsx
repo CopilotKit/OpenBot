@@ -55,18 +55,51 @@ const SAMPLE_BOTS: RowBot[] = [
     id: "research",
     name: "Research",
     title: "Finds things out and writes them up",
+    avatarSeed: "seed-sky",
+    finish: "sky",
   },
   {
     id: "analyst",
     name: "Analyst",
     title: "Reads the numbers",
+    // No saved finish: the orb is worked out from the seed, as an older Bot's is.
     avatarSeed: "analyst",
   },
-  { id: "editor", name: "Editor", title: "Tightens every draft" },
-  { id: "writer", name: "Writer", title: "" },
-  { id: "contracts", name: "Contracts", title: "Reads the fine print" },
-  { id: "privacy", name: "Privacy", title: "Keeps data where it belongs" },
-  { id: "policy", name: "Policy", title: "Knows the rules" },
+  {
+    id: "editor",
+    name: "Editor",
+    title: "Tightens every draft",
+    avatarSeed: "seed-lilac",
+    finish: "lilac",
+  },
+  {
+    id: "writer",
+    name: "Writer",
+    title: "",
+    avatarSeed: "seed-mint",
+    finish: "mint",
+  },
+  {
+    id: "contracts",
+    name: "Contracts",
+    title: "Reads the fine print",
+    avatarSeed: "seed-cobalt",
+    finish: "cobalt",
+  },
+  {
+    id: "privacy",
+    name: "Privacy",
+    title: "Keeps data where it belongs",
+    avatarSeed: "seed-teal",
+    finish: "teal",
+  },
+  {
+    id: "policy",
+    name: "Policy",
+    title: "Knows the rules",
+    avatarSeed: "seed-orange",
+    finish: "orange",
+  },
 ];
 
 /** The list's height in the gallery: its rows, its top inset and its bottom room. */
