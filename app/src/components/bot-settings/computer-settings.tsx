@@ -223,7 +223,7 @@ export function ComputerSettingsPage({
           sub={
             paused
               ? `${bot.name} does nothing on it for you until you resume it.`
-              : "Close its browser. It does nothing for you until you resume it."
+              : "Its browser closes until you resume it."
           }
           title={paused ? "Resume computer" : "Pause computer"}
         />
