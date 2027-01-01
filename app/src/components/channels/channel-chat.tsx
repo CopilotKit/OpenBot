@@ -73,7 +73,10 @@ import {
   takeFirstMessage,
   transcriptMessages,
 } from "@/components/channels/transcript-messages";
-import { VoiceCallSlot } from "@/components/channels/voice-call-slot";
+import {
+  usePublishCall,
+  VoiceCallSlot,
+} from "@/components/channels/voice-call-slot";
 import { VoiceCallWidget } from "@/components/channels/voice-call-widget";
 import { HandoffResumeNotice } from "@/components/computer/handoff-resume-notice";
 import { useDockTakeOver } from "@/components/main-chat/use-dock-take-over";
@@ -5155,34 +5158,12 @@ export function ChannelChat({
   const callSeed = callBot?.avatarSeed ?? null;
   const callFinish = callBot?.finish;
   const callTaskRunning = agent.isRunning || runsInFlight > 0;
-  const openCall = useRef(call.open);
-  openCall.current = call.open;
-  useEffect(() => {
-    if (!callSlot) return;
-    callSlot.publish(
-      call.available
-        ? {
-            session: call.session,
-            supported: call.supported,
-            open: () => openCall.current(),
-            name: callName,
-            seed: callSeed,
-            finish: callFinish,
-            taskRunning: callTaskRunning,
-          }
-        : null,
-    );
-  }, [
-    callSlot,
-    call.available,
-    call.session,
-    call.supported,
-    callName,
-    callSeed,
-    callFinish,
-    callTaskRunning,
-  ]);
-  useEffect(() => () => callSlot?.publish(null), [callSlot]);
+  usePublishCall(callSlot, call, {
+    name: callName,
+    seed: callSeed,
+    finish: callFinish,
+    taskRunning: callTaskRunning,
+  });
 
   return (
     // Activity renderers resolve their agent through this SDK context. It must match useAgent's

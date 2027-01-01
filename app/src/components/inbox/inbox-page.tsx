@@ -14,6 +14,7 @@ import { InboxOrigin } from "@/components/planning/inbox-origin";
 import { useProactivityOff } from "@/components/suggestions/proactive-panel";
 import { agentListQueryOptions } from "@/lib/agents/queries";
 import type { TaskListEntry } from "@/lib/api/generated/model";
+import { showInChat } from "@/lib/channels/show-in-chat";
 import { HISTORY_VIEWS, type HistoryView } from "@/lib/inbox/history";
 import {
   dismissable,
@@ -216,11 +217,22 @@ export function InboxPage({
         });
       else {
         const place = entryPlace(entry);
-        if (place?.kind === "conversation")
+        if (place?.kind === "conversation") {
+          /*
+           * Its conversation, taken to the card it is about and marked, as the entry's link does
+           * everywhere else it is listed (`PlaceLink`): before, a press on the row opened the
+           * conversation at its end, wherever the approval's card was.
+           */
+          if (place.approvalId)
+            showInChat(place.channelId, {
+              messageId: null,
+              approvalId: place.approvalId,
+            });
           void navigate({
             to: "/channel/$channelId",
             params: { channelId: place.channelId },
           });
+        }
       }
       return;
     }

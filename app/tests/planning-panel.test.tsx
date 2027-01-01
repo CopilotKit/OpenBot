@@ -33,6 +33,8 @@ const shots = process.env.OPENBOT_APP_SHOTS;
 
 const APP = join(import.meta.dir, "..");
 const ORIGIN = "http://openbot.test";
+/** The moment the page is drawn at, on its own clock (browser-clock-pinned.test.ts says why). */
+const DRAWN_AT = "2026-12-10T12:00:00Z";
 
 /** geometry.js, scene `taskList`, desktop-light. */
 const TASK_LIST = {
@@ -41,6 +43,20 @@ const TASK_LIST = {
   row: { h: 60.3, size: 13.5, weight: 400, pad: 10, gap: 10, radius: 3 },
   // #work .pTask 1084.4,210 pad 2px 0 9px.
   task: { padTop: 2, padBottom: 9, aboveRow: 212 - 210 },
+};
+
+/**
+ * Routines for all Bots' sentence box, scene `routines` (geometry.js measures only the frame, so
+ * prototype.html's CSS): `.pRoutineBox` 1px edge and 5px padding round a 34px row (`.pPage
+ * .pRoutineBox textarea` min-height 34px, Send `.pPage .iconBtn` min-height 34px), 46px; on a phone
+ * (`#chatApp`) the words are 16px with 10px above and below, a 44px row, 56px, and Send 44px.
+ * `margin: 4px 10px 20px` puts it 10px in from the rows under it. Its example (`.pExample`) is one
+ * line, `white-space: nowrap; text-overflow: ellipsis`.
+ */
+const ROUTINE_BOX = {
+  desktop: { h: 46, send: 34 },
+  phone: { h: 56, send: 44 },
+  inset: 10,
 };
 
 /** geometry.js, scene `goals`, desktop-light: a goal's row with its progress strip, 75.3px tall. */
@@ -182,6 +198,9 @@ async function open(
     colorScheme: theme,
     reducedMotion: "reduce",
   });
+  // The fixture's times are made off the page's clock, so the page's Date says one stated moment
+  // (a weekday's midday), never the real one; its timers run as usual.
+  await page.clock.setFixedTime(DRAWN_AT);
   page.on("pageerror", (error) => console.error(error));
   await page.route(`${ORIGIN}/**`, (route) => {
     const url = new URL(route.request().url());
@@ -234,18 +253,15 @@ async function save(page: Page, name: string) {
   await page.screenshot({ path: join(shots, `${name}.png`) });
 }
 
-/** Wait until the stand-in server was sent a write that matches, and fail with what it was sent. */
+/** Wait until the stand-in server was sent a write that matches, within the test's own limit. */
 async function sentOne(page: Page, write: RegExp) {
-  await page
-    .waitForFunction(
-      (source) =>
-        (window as unknown as { sent: string[] }).sent.some((one) =>
-          new RegExp(source).test(one),
-        ),
-      write.source,
-      { timeout: 5_000 },
-    )
-    .catch(() => undefined);
+  await page.waitForFunction(
+    (source) =>
+      (window as unknown as { sent: string[] }).sent.some((one) =>
+        new RegExp(source).test(one),
+      ),
+    write.source,
+  );
   const sent = await page.evaluate(
     () => (window as unknown as { sent: string[] }).sent,
   );
@@ -942,6 +958,69 @@ describe.skipIf(!asked)("a Bot's plan in the side panel", () => {
             }
           },
         );
+
+  for (const engine of engines)
+    for (const [size, viewport] of [
+      ["desktop", DESKTOP],
+      ["phone", PHONE],
+    ] as const)
+      test(`Routines for all Bots: the sentence box is one row and its example one line, cut with an ellipsis, on a ${size}, in ${engine}`, async () => {
+        const page = await open(engine, "light", viewport);
+        try {
+          await page.locator("#open-all").click();
+          const view = page.locator('[data-plan-view="all-routines"]');
+          await view.locator("#plan-all-growth").waitFor();
+          await style(page);
+          const box = await measure(
+            page,
+            '[data-plan-view="all-routines"] [data-slot="composer"]',
+          );
+          const send = await measure(
+            page,
+            '[data-plan-view="all-routines"] [data-slot="composer-send"]',
+          );
+          const group = await measure(page, "#plan-all-growth");
+          const example = await view
+            .locator(
+              '[data-slot="composer-input"] .prompt-area-editor ~ div[aria-hidden="true"]',
+            )
+            .last()
+            .evaluate((element) => {
+              const row = element.parentElement
+                ?.querySelector(".prompt-area-editor")
+                ?.getBoundingClientRect();
+              const drawn = element.getBoundingClientRect();
+              const words = document.createRange();
+              words.selectNodeContents(element);
+              const lines = new Set(
+                [...words.getClientRects()].map((line) => Math.round(line.top)),
+              );
+              return {
+                text: element.textContent ?? "",
+                lines: lines.size,
+                inside: row ? drawn.right <= row.right + 0.5 : false,
+                cut: element.scrollWidth > element.clientWidth + 0.5,
+                ellipsis: getComputedStyle(element).textOverflow,
+              };
+            });
+          const spec =
+            size === "desktop" ? ROUTINE_BOX.desktop : ROUTINE_BOX.phone;
+          near(box.h, spec.h);
+          near(send.w, spec.send);
+          near(send.h, spec.send);
+          // 10px in from the rows under it: .pRoutineBox's margin inside .pPage.
+          near(box.x - group.x, ROUTINE_BOX.inset);
+          // The example names the Bot and is longer than the row: one line, cut, inside the box.
+          expect(example.text).toContain("@Growth Analyst");
+          expect(example.lines).toBe(1);
+          expect(example.inside).toBe(true);
+          expect(example.cut).toBe(true);
+          expect(example.ellipsis).toBe("ellipsis");
+          await save(page, `all-routines-box-${size}-light-${engine}`);
+        } finally {
+          await page.close();
+        }
+      });
 
   for (const engine of engines)
     for (const theme of ["light", "dark"] as const)

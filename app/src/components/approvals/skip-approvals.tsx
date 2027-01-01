@@ -31,6 +31,7 @@ import {
 } from "@/components/ui/item";
 import { statusFill, statusInk } from "@/components/ui/status-tint";
 import { Switch } from "@/components/ui/switch";
+import type { ConversationSkipApprovals } from "@/lib/api/generated/model";
 import {
   type ApprovalMode,
   approvalSettingsOptions,
@@ -40,11 +41,15 @@ import {
   conversationSkipQueryOptions,
 } from "@/lib/approvals";
 import { failureSaid } from "@/lib/load-failure";
+import { useRedesignDrawn } from "@/lib/redesign-drawn";
 import { cn } from "@/lib/utils";
 import { queryClient } from "@/query-client";
 import {
   MODE_LABELS,
   SKIP_APPROVALS_MEANS,
+  SKIP_APPROVALS_NOT_HERE,
+  SKIP_APPROVALS_NOT_SHARED,
+  SKIP_APPROVALS_NOT_TASK,
   SKIP_APPROVALS_OFF,
   SKIP_APPROVALS_STILL_ASKS,
   SKIP_APPROVALS_TITLE,
@@ -77,6 +82,7 @@ function SkipApprovalsMenu({
   disabled,
   onChange,
   openRequest = 0,
+  unavailable,
 }: {
   on: boolean;
   mode: ApprovalMode;
@@ -84,6 +90,11 @@ function SkipApprovalsMenu({
   onChange: (on: boolean) => void;
   /** Changed to open the menu from elsewhere: a narrow Home's message options (`ModelPicker`'s too). */
   openRequest?: number;
+  /**
+   * Why Skip approvals can't be on here, said in its place: the new design's box keeps its shield in
+   * every conversation (prototype `approvals()`, "Skip approvals is unavailable here.").
+   */
+  unavailable?: string;
 }) {
   const now = on ? SKIP_APPROVALS_TITLE : MODE_LABELS[mode];
   const [open, setOpen] = useState(false);
@@ -130,13 +141,23 @@ function SkipApprovalsMenu({
           <DropdownMenuRadioItem closeOnClick value="mode">
             <Choice says={MODE_SAYS[mode]} title={MODE_LABELS[mode]} />
           </DropdownMenuRadioItem>
-          <DropdownMenuRadioItem closeOnClick value="skip">
-            <Choice
-              says={`${SKIP_APPROVALS_MEANS} ${SKIP_APPROVALS_STILL_ASKS}`}
-              title={SKIP_APPROVALS_TITLE}
-            />
-          </DropdownMenuRadioItem>
+          {unavailable === undefined ? (
+            <DropdownMenuRadioItem closeOnClick value="skip">
+              <Choice
+                says={`${SKIP_APPROVALS_MEANS} ${SKIP_APPROVALS_STILL_ASKS}`}
+                title={SKIP_APPROVALS_TITLE}
+              />
+            </DropdownMenuRadioItem>
+          ) : null}
         </DropdownMenuRadioGroup>
+        {unavailable === undefined ? null : (
+          <p
+            className="px-2 py-1.5 text-muted-foreground text-xs"
+            data-slot="skip-approvals-unavailable"
+          >
+            {unavailable}
+          </p>
+        )}
         <DropdownMenuSeparator />
         <DropdownMenuGroup>
           <DropdownMenuItem render={<Link to="/settings/approvals" />}>
@@ -174,12 +195,31 @@ export function ConversationApprovals({
   threadId: string;
   disabled?: boolean;
 }) {
-  const skip = useQuery(conversationSkipQueryOptions(threadId)).data;
+  const read = useQuery(conversationSkipQueryOptions(threadId));
+  const skip = read.data;
   const mode = useApprovalMode();
   const change = useMutation(
     conversationSkipMutationOptions(queryClient, threadId),
   );
-  if (!skip?.available) return null;
+  /*
+   * THE NEW DESIGN KEEPS THE SHIELD IN EVERY CONVERSATION'S BOX (prototype `#approvalMenu`, drawn
+   * wherever the person can write, and its `approvals()`): the mode the Bots work in and the way to
+   * change it, with Skip approvals where it can be on and why not where it can't. Today's box offers
+   * it only where Skip approvals can be on, and stays so.
+   */
+  const everywhere = useRedesignDrawn();
+  if (!skip?.available) {
+    if (!everywhere || !read.isSuccess) return null;
+    return (
+      <SkipApprovalsMenu
+        disabled={disabled}
+        mode={mode}
+        on={false}
+        onChange={() => undefined}
+        unavailable={skipUnavailableSaid(skip ?? null)}
+      />
+    );
+  }
   return (
     <SkipApprovalsMenu
       disabled={disabled || change.isPending}
@@ -191,6 +231,21 @@ export function ConversationApprovals({
       }}
     />
   );
+}
+
+/** Why Skip approvals can't be on in this conversation, in its menu's place for it. */
+function skipUnavailableSaid(skip: ConversationSkipApprovals | null): string {
+  // A server without it: nobody in the organization can turn it on.
+  if (!skip) return SKIP_APPROVALS_NOT_HERE;
+  switch (skip.unavailableReason) {
+    case "shared":
+      return SKIP_APPROVALS_NOT_SHARED;
+    case "task":
+      return SKIP_APPROVALS_NOT_TASK;
+    default:
+      // An app reads a reason it doesn't know as the organization's (the API's own rule).
+      return SKIP_APPROVALS_OFF;
+  }
 }
 
 /**
@@ -256,6 +311,9 @@ export function useDraftSkipApprovals(
   const settings = useQuery(approvalSettingsOptions()).data;
   const available = settings?.team?.skipApprovalsAvailable === true;
   const mode = useApprovalMode();
+  // The new design's box keeps its shield here too, saying why Skip approvals can't be on (see
+  // `ConversationApprovals`); today's offers it only where it can.
+  const everywhere = useRedesignDrawn();
   const botSkips = useQueries({
     queries: botIds.map((id) => ({
       ...botSkipQueryOptions(id),
@@ -276,6 +334,18 @@ export function useDraftSkipApprovals(
         on={choice ?? botSkips}
         onChange={keep}
         openRequest={openRequest}
+      />
+    ) : everywhere && settings ? (
+      <SkipApprovalsMenu
+        mode={mode}
+        on={false}
+        onChange={() => undefined}
+        openRequest={openRequest}
+        unavailable={
+          settings.team?.skipApprovalsAvailable === false
+            ? SKIP_APPROVALS_OFF
+            : SKIP_APPROVALS_NOT_HERE
+        }
       />
     ) : null,
   };

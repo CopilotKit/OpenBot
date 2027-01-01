@@ -823,6 +823,22 @@ export function applyToLists(
   noteUnreadChange(queryClient, activity.channelId, before);
 }
 
+/**
+ * A conversation's read with the name an event gives it (a summary written, or first words): what
+ * every list's row is patched with, so the heading over it says what its row says.
+ */
+export function withEventTitle<T extends AgentChannel>(
+  channel: T,
+  activity: Pick<ChannelActivityEvent, "summary" | "opening">,
+): T {
+  const summary =
+    activity.summary !== undefined ? activity.summary : channel.summary;
+  const opening = activity.opening ?? channel.opening;
+  if (summary === channel.summary && opening === channel.opening)
+    return channel;
+  return { ...channel, summary, opening };
+}
+
 const FIRST_RETRY_MS = 500;
 const MAX_RETRY_MS = 30_000;
 
@@ -1097,6 +1113,20 @@ export function useChannelEvents() {
             channelKeys.detail(activity.channelId),
             (channel: AgentChannel | undefined) =>
               applyChannelWork(channel, activity),
+          );
+        }
+
+        /*
+         * Named, or its first words written: on its read too, as on every list, so a screen open on
+         * it is headed by the name its row shows. FOUND ON STAGING (2026-12-31): a subthread a Bot
+         * started, named after it was opened, stayed headed "New subthread" over its subject; a
+         * task's thread is on no roster page, so nothing but its read could name it.
+         */
+        if (activity.summary !== undefined || activity.opening !== undefined) {
+          queryClient.setQueryData(
+            channelKeys.detail(activity.channelId),
+            (channel: AgentChannel | undefined) =>
+              channel ? withEventTitle(channel, activity) : channel,
           );
         }
 
