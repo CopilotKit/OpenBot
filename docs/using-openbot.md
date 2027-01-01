@@ -2274,9 +2274,27 @@ is told to keep answers concise and to ask you before making changes or sharing 
 none of your Bots has; tap it to pick from the sixteen finishes, and tap the one it has to close them. **Create Bot**
 is drawn in the colour you picked. The new Bot shows "Powered by OpenBot" under its name.
 
-**A Bot's colour.** On a Bot's page, if you may change the Bot (you own it, or you're an admin for a Bot everyone can
-use), its orb has a small arrow: tap it for the sixteen finishes. Picking one saves it at once, for everybody who sees
-the Bot; tap the one it has to close them. Anyone else sees the orb alone.
+Under the fields, as on the web:
+
+- **Templates**, at the top, fills New Bot in from a template: its name, its instructions and its colour (unless you
+  picked one). The template's name then sits beside Instructions; tap its **×** to take the template's words out again.
+  Once the Bot is made, the template's skills are added to it, each as your own skill; one whose name somebody else's
+  skill already has is added under the next free name, and theirs stays as it is.
+- **Model** picks the model it starts new conversations on: **OpenBot's default**, or one of the models your OpenBot
+  offers, grouped by who makes them. Connecting an agent you run yourself is on the web and OpenBot Desktop.
+- **Connectors & computer** picks the accounts it can use, each with a switch (its routines start on, everything else
+  off), and, where your OpenBot offers one, **Isolated computer**, a computer of its own at extra cost. In the personal
+  edition every connector you turn on is every Bot's, so the row says **All** and lists them.
+- **Private**, at the bottom, is who can use it: **Private**, only you, or **Organization**, everyone in your
+  organization. Not in the personal edition, where every Bot is yours alone.
+
+**A Bot's colour.** At the top of a Bot's page, its orb sits small beside its name and the line under it. If you may
+change the Bot (you own it, or you're an admin for a Bot everyone can use), the orb has a small arrow: tap it for the
+sixteen finishes, under the name. Picking one saves it at once, for everybody who sees the Bot; tap the one it has to
+close them. Anyone else sees the orb alone.
+
+With the new design off, New Bot asks **Name**, **What it does** (the line under its name) and **Instructions**. The
+Bot works from the Instructions you write there; left empty, it works from what it does.
 
 **Setup** takes the same lengths as the web: a name up to 80 characters, a title up to 120, and what it does up to
 5,000, counted as OpenBot counts them, so a Bot written on the web saves from the phone whole.

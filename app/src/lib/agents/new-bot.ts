@@ -96,22 +96,12 @@ export {
   NAME_MISSING,
   NAME_TAKEN,
   nameIssue,
+  templateName,
   tidyName,
 } from "@openbot/shared/new-bot";
 
 const taken = (name: string, bots: readonly { name: string }[]) =>
   nameTaken(name, bots);
-
-/** A template's name for a new Bot: its own, else "Name 2", "Name 3"… where it is taken. */
-export function templateName(
-  name: string,
-  bots: readonly { name: string }[],
-): string {
-  if (!taken(name, bots)) return name;
-  let number = 2;
-  while (taken(`${name} ${number}`, bots)) number += 1;
-  return `${name} ${number}`;
-}
 
 /**
  * A duplicate's name: the source's first 65 characters and " copy", then " copy 2", " copy 3"…

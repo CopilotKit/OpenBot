@@ -32,6 +32,7 @@ import {
 } from "../src/bot-settings";
 import { ItemRow } from "../src/check-ins";
 import {
+  BotOrb,
   CardRow,
   EmptyState,
   Notice,
@@ -46,7 +47,7 @@ import {
   Text,
   Toggle,
 } from "../src/components";
-import { BotFinishChooser } from "../src/components/bot-finish-chooser";
+import { BotIntro } from "../src/components/bot-finish-chooser";
 import { headerActions } from "../src/header";
 import {
   IconBell,
@@ -332,25 +333,32 @@ export default function BotScreen() {
         keyExtractor={(item) => item.id}
         ListHeaderComponent={
           <View className="gap-6 pt-2 pb-6">
-            <View className="items-center gap-3">
-              {/* In the new design, whoever may change the Bot picks its finish from its orb. */}
-              <BotFinishChooser
+            {redesign ? (
+              // The new design: the orb small, beside the name; whoever may change the Bot picks its finish from it.
+              <BotIntro
                 bot={profile}
-                redesign={redesign}
                 partial={context.partialBotChanges}
-                size={72}
                 run={action.run}
                 onSaved={bot.refresh}
               />
-              <View className="items-center gap-0.5">
-                <Text variant="title">{name || " "}</Text>
-                {bot.data?.bot.title ? (
-                  <Text tone="muted" className="text-center">
-                    {bot.data.bot.title}
-                  </Text>
-                ) : null}
+            ) : (
+              <View className="items-center gap-3">
+                <BotOrb
+                  seed={bot.data?.bot.avatarSeed ?? null}
+                  finish={bot.data?.bot.finish}
+                  name={name || "Bot"}
+                  size={72}
+                />
+                <View className="items-center gap-0.5">
+                  <Text variant="title">{name || " "}</Text>
+                  {bot.data?.bot.title ? (
+                    <Text tone="muted" className="text-center">
+                      {bot.data.bot.title}
+                    </Text>
+                  ) : null}
+                </View>
               </View>
-            </View>
+            )}
             <Segmented
               label={`${name || "Bot"}: what to show`}
               options={[

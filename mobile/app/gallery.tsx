@@ -100,7 +100,11 @@ import {
   IconTrash,
 } from "../src/icons";
 import { MainChatGallery } from "../src/main-chat/gallery";
-import { BotColorGallery, NewBotGallery } from "../src/new-bot-gallery";
+import {
+  BotColorGallery,
+  NewBotGallery,
+  NewBotResourcesGallery,
+} from "../src/new-bot-gallery";
 import { BotsTabGallery } from "../src/personal-order/bots-gallery";
 import { PHONE_PROVIDERS, startingForm } from "../src/setup";
 // The new design's shared conversation (M7).
@@ -452,6 +456,15 @@ export default function Gallery() {
         <Part only={params.only} title="New Bot (new design)">
           <RedesignPreview offer={NEW_DESIGN}>
             <NewBotGallery />
+          </RedesignPreview>
+        </Part>
+
+        <Part
+          only={params.only}
+          title="New Bot's Connectors & computer (new design)"
+        >
+          <RedesignPreview offer={NEW_DESIGN}>
+            <NewBotResourcesGallery />
           </RedesignPreview>
         </Part>
 
