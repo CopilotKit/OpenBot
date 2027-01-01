@@ -5,8 +5,8 @@ import type { BotTask } from "./queries";
  * WHO SENT THE REQUEST THAT OPENS A SUBTHREAD, AND WHO DOES THE WORK IN IT. Every line that names
  * them reads it here: the "sent by {Bot}" under a helper's brief, the old design's "Sent from {Bot}",
  * and a worked finding's ask (the phone app's `sentFrom` says the same). The doer is the Bot the
- * server's single driver rule gives the subthread (openbot-backend server/src/channels/drivers.ts,
- * `subthreadDriverSql`): a task's conversation is its Bot's, and so is a routine's.
+ * server's single driver rule gives the subthread: a task's conversation is its Bot's, and so is a
+ * routine's.
  *
  * - A helper (a task a Bot handed out of its conversation with the person): sent by that Bot, done by
  *   that same Bot, in a conversation of its own with it (tasks/runner.ts `delegate`). Which of the

@@ -93,6 +93,27 @@ export const openRequestsQueryOptions = (
   });
 
 /**
+ * The person's requests that closed most recently, newest closed first: one page, the newest hundred.
+ * A card drawn again for a call that asked (a Bot's request for a file, after a reload) finds how it
+ * closed here: given, answered in words, or withdrawn. Read again on the server's word that requests
+ * changed.
+ */
+export const recentlyClosedRequestsQueryOptions = () =>
+  queryOptions({
+    queryKey: ["requests", "closed", "recent"] as const,
+    queryFn: async ({ signal }): Promise<BotRequest[]> =>
+      (
+        await listRequests(
+          organizationId(),
+          ME,
+          { state: "closed", limit: 100 },
+          { signal, fallback: "Couldn't load what your Bots asked you." },
+        )
+      ).requests,
+    ...hinted(["requests"]),
+  });
+
+/**
  * One request as it stands now. A read changes nothing: it is how the dock checks whether an answer
  * whose connection dropped arrived, before it offers another.
  */

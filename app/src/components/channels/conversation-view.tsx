@@ -123,6 +123,7 @@ export function ConversationView({
   stoppedNotice,
   carryOn,
   onSendUnsent,
+  stoppedWay,
   onStopResume,
   continueStopped,
   stoppedDismissed,
@@ -270,6 +271,8 @@ export function ConversationView({
   carryOn?: string;
   /** Try again beside `stopped`, for a message that never reached the server (the transcript's). */
   onSendUnsent?: () => void;
+  /** The way on beside `stopped`, for a message refused for good (the transcript's `stoppedWay`). */
+  stoppedWay?: ReactNode;
   /**
    * Stops a turn that goes on by itself at a usage limit's reset, before it does (the transcript's
    * `onStopResume`), given when it would have.
@@ -1163,6 +1166,9 @@ export function ConversationView({
               {...(stopped && onSendUnsent && !disabled && !readOnly
                 ? { onSendUnsent }
                 : {})}
+              {...(stopped && stoppedWay && !disabled && !readOnly
+                ? { stoppedWay }
+                : {})}
               {...(pressContinueStopped && !disabled && !readOnly
                 ? { onContinueStopped: pressContinueStopped }
                 : {})}
@@ -1313,6 +1319,35 @@ export function ConversationView({
         )}
       </ComposerColumn>
     </div>
+  );
+}
+
+/**
+ * A PRESS THAT SPEAKS FOR THE PERSON (a button a Bot drew) WHILE THE BOT STILL HAS THE TURN WAITS AS
+ * QUEUED, exactly as a message typed then does: drawn as Queued, with Send now and Remove, and sent
+ * once the turn is over. Claude Code queues what is sent while it works ("Queue messages while Claude
+ * works", code.claude.com/docs/en/interactive-mode), and ChatGPT's Work and Codex queue while a run
+ * goes. It used to go in the box with "Your message wasn't sent", which was false: nothing failed.
+ * Pressed again while the same words wait, it changes nothing. `key` is the conversation's queue
+ * (`conversationQueueKey`), kept where a reload finds it, as a typed message's is.
+ */
+export function queueBehindTurn(key: string, text: string): void {
+  if (queuedIn(key).some((message) => message.text === text)) return;
+  applyToQueue(
+    key,
+    {
+      type: "submit",
+      id: newId(),
+      draft: {
+        agentId: null,
+        attachments: [],
+        commandIds: [],
+        isEmpty: false,
+        text,
+      },
+      busy: true,
+    },
+    true,
   );
 }
 
