@@ -80,6 +80,9 @@ afterEach(() => {
 
 type Sent = { method: string; url: string; body: unknown };
 
+/** What the stand-in app page adds to its address when the press came with it in router state. */
+const PRESS_CARRIED = " (press carried)";
+
 const SHARED_USE_PATH = `${botPath("expenses")}/shared-use`;
 const SHARED_USE_REQUESTS_PATH =
   "/api/v2/organizations/default/shared-use-requests";
@@ -242,10 +245,21 @@ function mounted(
   const settings = createRoute({
     getParentRoute: () => root,
     path: "/connections/$key",
-    // Where a press that ends at a key form lands, read back by the test as the address it reached.
+    /*
+     * Where a press that ends at a key form lands, read back by the test as the address it reached,
+     * and whether the press came with it in router state (never in the address).
+     */
     component: function AppPage() {
       const at = useRouterState({ select: (state) => state.location.href });
-      return <p data-testid="app-page">{at}</p>;
+      const pressed = useRouterState({
+        select: (state) => state.location.state.connectPressed === true,
+      });
+      return (
+        <p data-testid="app-page">
+          {at}
+          {pressed ? PRESS_CARRIED : ""}
+        </p>
+      );
     },
   });
   const directory = createRoute({
@@ -486,7 +500,7 @@ test("apps open: on somebody else's Bot, Connect adds a catalogue app and goes o
   );
   await waitFor(() =>
     expect(view.getByTestId("app-page").textContent).toBe(
-      "/connections/fireflies?connect=true",
+      `/connections/fireflies${PRESS_CARRIED}`,
     ),
   );
   const posts = sent.filter((call) => call.method === "POST");
@@ -523,7 +537,7 @@ test("an app connected with a typed key goes to its page in Settings, with the k
   );
   fireEvent.click(await view.findByRole("button", { name: "Connect Gmail" }));
   expect((await view.findByTestId("app-page")).textContent).toBe(
-    "/connections/composio-gmail?connect=true",
+    `/connections/composio-gmail${PRESS_CARRIED}`,
   );
 });
 
@@ -611,7 +625,7 @@ test.each([
       await view.findByRole("button", { name: `Reconnect ${name}` }),
     );
     expect((await view.findByTestId("app-page")).textContent).toBe(
-      `/connections/${key}?connect=true`,
+      `/connections/${key}${PRESS_CARRIED}`,
     );
     expect(opened).toEqual([]);
   },
@@ -642,7 +656,7 @@ test("Reconnect stays on the screen it was pressed on, saying so, until the app'
   expect(view.getByText(/account needs reconnecting/)).toBeTruthy();
   release();
   expect((await view.findByTestId("app-page")).textContent).toBe(
-    "/connections/composio-fireflies?connect=true",
+    `/connections/composio-fireflies${PRESS_CARRIED}`,
   );
 });
 
@@ -1284,16 +1298,19 @@ test("an admin already signed in to Notion gives it in one press, with no sign-i
 });
 
 test.each([
-  // The shared account's sign-in starts as its page opens: one press.
+  /*
+   * The shared account's sign-in starts as its page opens: one press. The press is left for the new
+   * tab (`noteConnectPressForNewTab`, below), never in the address, which a copied link carries.
+   */
   [
     { state: "shared_not_connected", requestKind: "connect_shared" },
     "Connect the shared Gmail account",
-    "/admin/plugins/composio-gmail?connect=true",
+    "/admin/plugins/composio-gmail",
   ],
   [
     { state: "shared_not_connected", requestKind: null },
     "Reconnect the shared Gmail account",
-    "/admin/plugins/composio-gmail?connect=true",
+    "/admin/plugins/composio-gmail",
   ],
   [
     { state: "disabled", unavailable: "token_missing", requestKind: "enable" },
@@ -1318,6 +1335,26 @@ test.each([
     expect(link.getAttribute("target")).toBe("_blank");
   },
 );
+
+test("Connect the shared account leaves its press for the tab it opens, for that app only", async () => {
+  localStorage.clear();
+  const { view } = mounted(
+    appAccess({ state: "shared_not_connected", requestKind: "connect_shared" }),
+    undefined,
+    { admin: true },
+  );
+  const link = await view.findByRole("button", {
+    name: "Connect the shared Gmail account",
+  });
+  // Nothing is left before the press.
+  expect(localStorage.getItem("openbot:connect-pressed")).toBeNull();
+  fireEvent.click(link);
+  const note = JSON.parse(
+    localStorage.getItem("openbot:connect-pressed") ?? "{}",
+  );
+  expect(note.key).toBe("composio-gmail");
+  localStorage.clear();
+});
 
 test("an admin on an OpenBot whose directory is Arcade's is sent to Arcade's page to set it up", async () => {
   const { view } = mounted(
@@ -1519,7 +1556,7 @@ test.each(
 
   if (expected.ends === "key form") {
     const page = await view.findByTestId("app-page");
-    expect(page.textContent).toBe(`/connections/${kind.key}?connect=true`);
+    expect(page.textContent).toBe(`/connections/${kind.key}${PRESS_CARRIED}`);
   }
   if (expected.ends === "sign-in" || expected.ends === "signed in, then given")
     await waitFor(() => expect(opened).toEqual(["https://gmail.test/consent"]));
@@ -1657,7 +1694,7 @@ test.each([
       release();
       if (connect === "key")
         expect((await view.findByTestId("app-page")).textContent).toBe(
-          "/connections/composio-fireflies?connect=true",
+          `/connections/composio-fireflies${PRESS_CARRIED}`,
         );
       else
         await waitFor(() =>
