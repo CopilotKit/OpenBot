@@ -78,6 +78,6 @@ export function heldForRun(reported: unknown): HeldFor | null {
     code?: unknown;
     heldFor?: { requestId?: unknown; kind?: unknown } | null;
   } | null;
-  if (!problem || problem.code !== "REQUEST_WAITING") return null;
+  if (problem?.code !== "REQUEST_WAITING") return null;
   return heldForSent(problem);
 }

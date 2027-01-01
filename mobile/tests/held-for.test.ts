@@ -3,13 +3,13 @@
  * request, and the dock of that conversation alone hears it, every time, so it brings the request forward and says so.
  */
 import { expect, test } from "bun:test";
-import { CAPABILITIES } from "../src/release";
 import {
   bringHeldForward,
   type HeldFor,
   heldForSent,
   onHeldHere,
 } from "../src/dock/held-for";
+import { CAPABILITIES } from "../src/release";
 
 test("the phone names request-held, so the server holds a bare yes for it", () => {
   expect(CAPABILITIES).toContain("request-held");

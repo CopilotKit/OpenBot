@@ -60,6 +60,7 @@ import {
 import type { Approval, Task } from "../src/api/generated/model";
 import { appPromptOf } from "../src/app-access";
 import { ApprovalLines } from "../src/approval-lines";
+import { ApprovalPictures } from "../src/approval-pictures";
 import {
   approvalCard,
   approvalChoices,
@@ -68,7 +69,6 @@ import {
   decisionLabel,
   type PhoneDecision,
 } from "../src/approval-words";
-import { ApprovalPictures } from "../src/approval-pictures";
 import { authClient } from "../src/auth";
 import { type BrowserWait, waitStepsOf } from "../src/browser-wait";
 import { CarryOnGroup } from "../src/carry-on";
@@ -101,6 +101,7 @@ import {
   AppCardsContext,
   TeamBotConsentCard,
 } from "../src/components/app-access-card";
+import { MentionableContext } from "../src/components/mention-words";
 import { formerIn, namedBots, namedPeople } from "../src/conversation-names";
 import { readConversation } from "../src/conversation-read";
 import {
@@ -157,7 +158,6 @@ import { type LiveStore, liveStore, useLive } from "../src/live-store";
 import { sendTagged } from "../src/main-chat/api";
 import { withoutHidden } from "../src/main-chat/hidden-messages";
 import { SentLine, SentLook } from "../src/main-chat/sent-bubble";
-import { MentionableContext } from "../src/components/mention-words";
 import { BelowUnreadLine } from "../src/main-chat/unread-line";
 import { useMainChat } from "../src/main-chat/use-main-chat";
 import { joined, moved, type Seam } from "../src/message-pages";

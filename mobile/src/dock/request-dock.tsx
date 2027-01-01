@@ -67,6 +67,7 @@ import { takeOver as takeOverSubthread } from "../main-chat/api";
 import { offersTakeOver } from "../main-chat/driver";
 import { KINDS, queries } from "../queries";
 import { readAgain } from "../query-client";
+import { heldAnnouncement } from "../shared-copy/affirmation-words";
 import { INBOX_WORDS } from "../shared-copy/inbox-words";
 import { useLoad } from "../use-load";
 import { useRedesign } from "../use-redesign";
@@ -82,7 +83,6 @@ import {
 import { type DockReply, dockMemory, showDockReply } from "./dock-reply";
 import { countNews, countWords, loadFailedWords, rowTitle } from "./dock-words";
 import { onHeldHere } from "./held-for";
-import { heldAnnouncement } from "../shared-copy/affirmation-words";
 import {
   AccentIcon,
   ChoiceButton,

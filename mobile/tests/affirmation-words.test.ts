@@ -12,7 +12,10 @@ import * as copy from "../src/shared-copy/affirmation-words";
 const root = join(import.meta.dir, "..", "..");
 
 test("the copy is the original, word for word, under its header", () => {
-  const shared = readFileSync(join(root, "shared/affirmation-words.ts"), "utf8");
+  const shared = readFileSync(
+    join(root, "shared/affirmation-words.ts"),
+    "utf8",
+  );
   const copied = readFileSync(
     join(root, "mobile/src/shared-copy/affirmation-words.ts"),
     "utf8",
