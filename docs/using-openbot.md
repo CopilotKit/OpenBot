@@ -54,11 +54,14 @@ at work on it. On a phone the card fills the screen.
 
 To leave setup from any screen, press **Close setup** (the X at the card's top right). What you've
 set up so far is kept, setup counts as done, and OpenBot opens Home (or the page a link was taking
-you to), so it doesn't come back the next time you open OpenBot. On your first task, that skips
-the task: nothing is sent. You can set up the rest later: your AI and apps in Settings and
-Connectors, and your approvals and notifications in Settings. On OpenBot Cloud, the X isn't there
-until an AI is connected, since OpenBot needs one to work. **Sign out** is at the foot of the card,
-under OpenBot on the left (at the left of the buttons on a phone).
+you to), so it doesn't come back the next time you open OpenBot. If you hadn't chosen a name yet,
+you keep the one from the account you signed in with, or the part of your email before the @; you
+can change it in Settings. On your first task, closing skips the task: nothing is sent. You can set
+up the rest later: your AI and apps in Settings and Connectors, and your approvals and
+notifications in Settings. On OpenBot Cloud, OpenBot needs an AI to work: until one is connected,
+closing takes you to **Choose your AI** as the one step left, and that screen has no X. **Sign
+out** is at the foot of the card, under OpenBot on the left (at the left of the buttons on a
+phone).
 
 Where your OpenBot offers the new design to everyone, the pages you see before you're in follow the
 same card: signing in, an invitation's link, the page OpenBot Desktop's sign-in comes back to, and
