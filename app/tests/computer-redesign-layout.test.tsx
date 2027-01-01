@@ -333,6 +333,17 @@ describe.skipIf(!asked)("the computer in the new design", () => {
                 await expect(
                   page.locator(".computer-request-meta").textContent(),
                 ).resolves.toContain("folio.example");
+                // The card's View the computer opens the computer panel beside the conversation
+                // (expand-controls-guard.test.ts); on a phone it opens a sheet of its own.
+                if (scene === "computer" && !phone) {
+                  await page
+                    .locator(".computer-request")
+                    .getByRole("button", { name: "View the computer" })
+                    .click();
+                  await page
+                    .getByRole("complementary", { name: "Computer" })
+                    .waitFor();
+                }
               }
 
               if ((scene === "computerView" || scene === "term") && !phone) {
@@ -366,6 +377,26 @@ describe.skipIf(!asked)("the computer in the new design", () => {
                     .locator(".computer-panel [role=tab][aria-selected=true]")
                     .textContent(),
                 ).resolves.toBe(scene === "term" ? "Terminal" : "Screen");
+              }
+
+              if (scene === "computerView" && !phone) {
+                // The panel's Expand computer opens the Bot's screen full size, and its Close closes it
+                // (expand-controls-guard.test.ts). On a phone the panel is a sheet with its own head.
+                await page
+                  .getByRole("complementary", { name: "Computer" })
+                  .getByRole("button", { name: "Expand computer" })
+                  .click();
+                const screen = page.getByRole("dialog", {
+                  name: "The Bot's screen",
+                });
+                await screen.waitFor();
+                // The screen's classes, built before pressing in it: unbuilt, it sits unstyled.
+                await style(page);
+                await still(page);
+                await page
+                  .getByRole("button", { name: "Close the Bot's screen" })
+                  .click();
+                await screen.waitFor({ state: "detached" });
               }
 
               if (scene === "computerView") {
