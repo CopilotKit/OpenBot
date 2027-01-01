@@ -14,6 +14,7 @@ import {
 } from "@/components/ui/item";
 import { Separator } from "@/components/ui/separator";
 import { agentListQueryOptions } from "@/lib/agents/queries";
+import { useListedBot } from "@/lib/chief-of-staff/coordinator";
 import {
   type BotLooking,
   OFF_FOR_ALL_LABEL,
@@ -30,7 +31,8 @@ import { proactiveSettingsQueryOptions } from "@/lib/proactive";
  * checks live on its Proactivity tab and Routines keeps a row pointing there.
  *
  * On a Bot's Routines page, one row to that Bot's tab, whether or not it is proactive, since the tab
- * is where it is turned on. On Routines, one row for each Bot that has proactive checks.
+ * is where it is turned on. On Routines, one row for each Bot that has proactive checks, less the
+ * coordinator's in the new design, which no list shows (lib/chief-of-staff/coordinator.ts).
  */
 export function ProactivityPointer({ agentId }: { agentId?: string }) {
   const settings = useQuery(proactiveSettingsQueryOptions());
@@ -38,10 +40,15 @@ export function ProactivityPointer({ agentId }: { agentId?: string }) {
     ...agentListQueryOptions(),
     enabled: agentId === undefined,
   });
+  // Every Bot's rows are a list of Bots: the one rule drops the coordinator's in the new design.
+  const listed = useListedBot();
   if (settings.isPending || settings.error) return null;
+  if (agentId === undefined && !listed.ready) return null;
   const botIds = agentId
     ? [agentId]
-    : [...new Set(settings.data.map((setting) => setting.botId))];
+    : [...new Set(settings.data.map((setting) => setting.botId))].filter(
+        listed.shows,
+      );
   if (botIds.length === 0) return null;
   return (
     <PageRows>

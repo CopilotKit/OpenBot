@@ -46,7 +46,10 @@ import { setChannelPinnedMutationOptions } from "@/lib/channels/mutations";
 import { ownsConversation } from "@/lib/channels/owner";
 import { channelKeys, channelQueryOptions } from "@/lib/channels/queries";
 import { isUnread, mentionCount } from "@/lib/channels/unread";
-import { useChangesConversationBots } from "@/lib/deployment/queries";
+import {
+  useChangesConversationBots,
+  useMainChats,
+} from "@/lib/deployment/queries";
 import {
   dismissEntriesMutationOptions,
   restoreEntriesMutationOptions,
@@ -71,8 +74,9 @@ import {
 } from "@/lib/sidebar-layout/subthread-sections";
 import { delegatingConversationsQueryOptions } from "@/lib/tasks/queries";
 import { queryClient } from "@/query-client";
-import { type ShellScope, useShell } from "../shell-state";
+import { FROM_HOME, type ShellScope, useShell } from "../shell-state";
 import { useSidePanel } from "../side-panel/side-panel";
+import { BotChoices, useBotsInRailOrder } from "./bot-choices";
 import { ListIcon } from "./icons";
 import { lastPressWasKey } from "./modality";
 import {
@@ -131,13 +135,21 @@ function useMainChatOpen(botId: string): boolean {
   );
 }
 
-/** Whether a new subthread's draft for this Bot is the page open (`/new-subthread`). */
-function useDraftOpen(botId: string | undefined): boolean {
+/**
+ * The Bot whose new subthread's draft is the page open (`/new-subthread`) and belongs in this list:
+ * a Bot's list shows its own Bot's draft; Home's shows the draft started from it, whichever Bot it
+ * is for. Undefined when no draft of this list is open.
+ */
+function useDraftOpen(scope: ShellScope): string | undefined {
   return useRouterState({
-    select: (state) =>
-      botId !== undefined &&
-      state.location.pathname === "/new-subthread" &&
-      (state.location.search as { agent?: unknown }).agent === botId,
+    select: (state) => {
+      if (state.location.pathname !== "/new-subthread") return undefined;
+      const agent = (state.location.search as { agent?: unknown }).agent;
+      if (typeof agent !== "string") return undefined;
+      if (scope.kind === "bot")
+        return agent === scope.botId ? agent : undefined;
+      return state.location.state.list === "home" ? agent : undefined;
+    },
   });
 }
 
@@ -177,6 +189,26 @@ function DraftRow({
         <span className="topic-title">New Subthread</span>
       </button>
     </div>
+  );
+}
+
+/** Home's New Subthread: which Bot it is with, the person's Bots in their own order. */
+function HomeBotChoices({
+  onOpenChange,
+  pick,
+}: {
+  onOpenChange: (open: boolean) => void;
+  pick: (botId: string | undefined) => void;
+}) {
+  const bots = useBotsInRailOrder();
+  return (
+    <BotChoices
+      bots={bots}
+      onOpenChange={onOpenChange}
+      open
+      pick={pick}
+      title="New Subthread"
+    />
   );
 }
 
@@ -288,6 +320,7 @@ export function ScopedList({
   const navigate = useNavigate();
   const openMain = useOpenMainChat();
   const newSubthread = useStartSubthread();
+  const mainChats = useMainChats();
   const bots = useQuery(agentListQueryOptions()).data;
   const bot =
     scope.kind === "bot"
@@ -298,9 +331,9 @@ export function ScopedList({
   const { personalOrder } = subthreads;
   const shownFilter: DriverFilter = personalOrder ? filter : "all";
   const openId = useOpenSubthread();
-  const draftOpen = useDraftOpen(
-    scope.kind === "bot" ? scope.botId : undefined,
-  );
+  const draftBotId = useDraftOpen(scope);
+  const draftOpen = draftBotId !== undefined;
+  const draftBot = bots?.find((one) => one.id === draftBotId);
   const delegating =
     useQuery(delegatingConversationsQueryOptions()).data ?? NONE_DELEGATING;
   const list = useRef<HTMLDivElement>(null);
@@ -454,6 +487,8 @@ export function ScopedList({
   const [deleting, setDeleting] = useState<ListRow | null>(null);
   const [moving, setMoving] = useState<ListRow | null>(null);
   const [leaving, setLeaving] = useState<ListRow | null>(null);
+  // Said once the server has deleted it, as the design's list says it (its `remove`).
+  const deleted = () => shell.announce("Subthread deleted.");
 
   const open = (row: ListRow) => {
     void navigate({
@@ -461,6 +496,13 @@ export function ScopedList({
         ? "/group/$channelId"
         : "/channel/$channelId",
       params: { channelId: row.id },
+      /*
+       * Opened from Home's list, a subthread keeps Home's list and Home chosen in the rail, as the
+       * design's `enter` keeps the global list; a Bot's main chat is its Bot's, and opens there.
+       */
+      ...(scope.kind === "home" && !row.channel.main
+        ? { state: FROM_HOME }
+        : {}),
     });
     leave();
   };
@@ -635,9 +677,24 @@ export function ScopedList({
           },
         }
       : null;
-  // A subthread of the Bot's main chat, where OpenBot keeps them; New chat otherwise (`useStartSubthread`).
+  /*
+   * A subthread of the Bot's main chat, where OpenBot keeps them; New chat otherwise
+   * (`useStartSubthread`). In Home's list of every Bot it asks which Bot first, as the design's Home
+   * does ("On Home, require the choice of a recipient"), and the draft stays in Home's list.
+   */
+  const [choosingBot, setChoosingBot] = useState(false);
   const startSubthread = () => {
+    if (scope.kind === "home" && mainChats) {
+      setChoosingBot(true);
+      return;
+    }
     void newSubthread.start(scope.kind === "bot" ? scope.botId : null);
+    leave();
+  };
+  const startWith = (botId: string | undefined) => {
+    setChoosingBot(false);
+    if (!botId) return;
+    void newSubthread.start(botId, { fromHome: true });
     leave();
   };
 
@@ -700,7 +757,7 @@ export function ScopedList({
         title="Subthreads"
       >
         {draftOpen ? (
-          <DraftRow finish={bot?.finish} seed={bot?.avatarSeed} />
+          <DraftRow finish={draftBot?.finish} seed={draftBot?.avatarSeed} />
         ) : null}
         {sections.rest.length > 0 ? (
           <VirtualRows
@@ -753,6 +810,9 @@ export function ScopedList({
         </>
       )}
       {toaster}
+      {choosingBot ? (
+        <HomeBotChoices onOpenChange={setChoosingBot} pick={startWith} />
+      ) : null}
       {renaming ? (
         <RenameConversationDialog
           channelId={renaming.id}
@@ -781,6 +841,7 @@ export function ScopedList({
       {deleting?.channel.shared === true ? (
         <DeleteForEveryoneDialog
           channelId={deleting.id}
+          onDeleted={deleted}
           leave={
             deleting.id === openId
               ? () =>
@@ -801,6 +862,7 @@ export function ScopedList({
       ) : deleting && mayDeleteConversation(deleting.channel) ? (
         <DeleteConversationDialog
           channelId={deleting.id}
+          onDeleted={deleted}
           leave={
             deleting.id === openId
               ? () =>

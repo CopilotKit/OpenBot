@@ -106,4 +106,8 @@ export const SHADOW_NAMES = [
   "desk",
   "dock",
   "thumb",
+  "set-tabs",
+  "call-detail",
+  "pop-desk",
+  "skip",
 ] as const;

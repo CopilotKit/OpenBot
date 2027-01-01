@@ -318,7 +318,9 @@ test("a notice's badge says what its tone means, never the tone's own name", () 
     <NoticeCard body="Nothing to flag." title="Noted" tone="neutral" />,
   );
   expect(plain.queryByText("neutral")).toBeNull();
-  expect(plain.container.querySelectorAll("figcaption span")).toHaveLength(0);
+  expect(
+    plain.container.querySelectorAll("figcaption [data-badge]"),
+  ).toHaveLength(0);
   plain.unmount();
   // A tone still arriving while the card draws is no badge yet, never its first letters.
   const arriving = render(

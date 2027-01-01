@@ -45,9 +45,12 @@ export function DeleteConversationDialog({
   open,
   title,
   subthread = false,
+  onDeleted,
 }: {
   /** The new design's subthread list: the design's words ("Delete subthread?"). */
   subthread?: boolean;
+  /** Runs once the server has deleted it, before the dialog closes: the list says so. */
+  onDeleted?: () => void;
   channelId: string;
   /** Navigates away from the conversation. Only passed where it is the one on screen. */
   leave?: () => Promise<unknown>;
@@ -74,6 +77,7 @@ export function DeleteConversationDialog({
       // The error is on the mutation and rendered below; leaving it open says "not done".
       return;
     }
+    onDeleted?.();
     onOpenChange(false);
   };
 

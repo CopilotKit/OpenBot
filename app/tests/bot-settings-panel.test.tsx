@@ -30,6 +30,7 @@ import {
   SidePanelProvider,
   useSidePanel,
 } from "@/components/redesign-shell/side-panel/side-panel";
+import { Toaster } from "@/components/ui/toast";
 import type { AgentProfile } from "@/lib/agents/queries";
 import { closeBotMaker } from "@/lib/bot-maker";
 import { queryClient } from "@/query-client";
@@ -179,6 +180,15 @@ function serving(
       writes.push(sent);
       return noContent();
     }
+    if (
+      (path === botOperationPath(bot.id, "hide") ||
+        path === botOperationPath(bot.id, "unhide")) &&
+      sent.method === "POST"
+    ) {
+      writes.push(sent);
+      current = { ...current, hidden: path.endsWith("/hide") };
+      return noContent();
+    }
     if (path === botOperationPath(bot.id, "lifecycle"))
       return lifecycleResponse(lifecycleOf(bot.id));
     if (path === botOperationPath(bot.id, "pin")) {
@@ -294,6 +304,41 @@ test("Bot settings lists the Bot's rows, in the design's order, with Pin beside 
     expect(writes.map((w) => w.path)).toContain(
       botOperationPath(BOT.id, "pin"),
     ),
+  );
+});
+
+test("Hide from my list hides the Bot and says its work continues; Show in my list says it is back", async () => {
+  const writes: SentRequest[] = [];
+  serving(BOT, writes);
+  const view = draw(BOT.id);
+  // The app's toasts, as _app.tsx mounts them once for every page.
+  render(<Toaster />);
+  const panel = await openPanel(view);
+  const toasts = () =>
+    [...document.querySelectorAll("[data-slot=toast]")].map(
+      (toast) => toast.textContent,
+    );
+
+  fireEvent.click(
+    within(panel).getByRole("button", { name: /Hide from my list/ }),
+  );
+  await waitFor(() =>
+    expect(writes.map((w) => w.path)).toContain(
+      botOperationPath(BOT.id, "hide"),
+    ),
+  );
+  // The design's words (`hideBot`): hiding takes it off the list and stops none of its work.
+  await waitFor(() =>
+    expect(toasts().join(" ")).toContain(
+      "Hidden from your list. Your work continues.",
+    ),
+  );
+
+  fireEvent.click(
+    await within(panel).findByRole("button", { name: /Show in my list/ }),
+  );
+  await waitFor(() =>
+    expect(toasts().join(" ")).toContain("Back on your Bots list."),
   );
 });
 
@@ -1387,7 +1432,11 @@ test("Files and links opens the conversation's list in the side panel, with Back
   const files = await view.findByRole("complementary", {
     name: "Files and links",
   });
-  await within(files).findByText("No files or links yet");
+  // Nothing in it yet: the list says so, and the rows after it still offer a way on.
+  await waitFor(() =>
+    expect(files.querySelector("[data-slot=files-empty]")).not.toBeNull(),
+  );
+  within(files).getByRole("link", { name: "All artifacts" });
   expect(shownRouter?.state.location.pathname).toBe("/");
   fireEvent.click(within(files).getByRole("button", { name: "Back" }));
   await view.findByRole("complementary", { name: "Computer settings" });
