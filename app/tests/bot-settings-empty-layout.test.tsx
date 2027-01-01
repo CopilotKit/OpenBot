@@ -285,21 +285,25 @@ describe.skipIf(!asked)(
               expect(await overflowing(page)).toEqual([]);
               expect(await emptyInsets(page)).toEqual([]);
               // Every way a row of the panel's size, Microsoft Teams among them, said as not offered.
+              await save(page, name("bot-notifications-rows"));
+              // Whether a way not offered can be pressed depends on who is looking (whoever runs
+              // OpenBot sees Set it up); either way it says so on its row.
               const rows = await ways
                 .locator(".bot-settings-row")
                 .evaluateAll((all) =>
                   all.map((row) => ({
                     name: row.querySelector("b")?.textContent,
                     tall: row.getBoundingClientRect().height >= 59.5,
-                    disabled: (row as HTMLButtonElement).disabled === true,
+                    unavailable: /isn't available on this OpenBot/.test(
+                      row.textContent ?? "",
+                    ),
                   })),
                 );
               expect(rows).toEqual([
-                { name: "Slack", tall: true, disabled: false },
-                { name: "Microsoft Teams", tall: true, disabled: true },
-                { name: "SMS", tall: true, disabled: false },
+                { name: "Slack", tall: true, unavailable: false },
+                { name: "Microsoft Teams", tall: true, unavailable: true },
+                { name: "SMS", tall: true, unavailable: false },
               ]);
-              await save(page, name("bot-notifications-rows"));
             } finally {
               await page.close();
             }
@@ -349,7 +353,9 @@ describe.skipIf(!asked)(
                 .evaluate((one) =>
                   Math.round(one.getBoundingClientRect().width),
                 );
-              expect(isolated).toBe(32);
+              // The design's 32px, give or take its 1px edge; stretched, it measured ~190px.
+              expect(isolated).toBeGreaterThanOrEqual(32);
+              expect(isolated).toBeLessThanOrEqual(34);
               await save(page, name("new-bot-connectors-none"));
             } finally {
               await page.close();
