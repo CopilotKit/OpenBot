@@ -98,9 +98,16 @@ export type SignInOptions = {
   redesign: boolean;
 };
 
-async function signInOptions(): Promise<SignInOptions> {
+async function signInOptions({
+  signal,
+}: {
+  signal: AbortSignal;
+}): Promise<SignInOptions> {
   // The API's `deployment`, which answers before anybody has signed in, and after in their own.
-  const body = await readDeployment({ fallback: "Could not load sign-in" });
+  const body = await readDeployment({
+    signal,
+    fallback: "Could not load sign-in",
+  });
   return {
     providers: body.authProviders.filter(drawnProvider),
     hosted: body.hostedSignIn === true,

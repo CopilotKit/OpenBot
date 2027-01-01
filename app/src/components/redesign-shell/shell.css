@@ -58,8 +58,14 @@
  * toggle: a shared conversation's title was cut off beneath it. On a small screen the 44px toggle
  * sits 8px in and `#location` starts at 52px, in a 54px band; in focus mode the gear beside the
  * toggle takes its place too.
+ *
+ * A head that draws the toggle in its own row (`data-in-head`, panel.css) keeps no room for it
+ * here: the toggle already takes its place in the row, and room kept for it as well left a blank
+ * 44px before it on a phone, squeezing the Bot's name to nothing.
  */
-.redesign-shell .shell-main [data-slot="conversation-header"] {
+.redesign-shell
+  .shell-main
+  [data-slot="conversation-header"]:not(:has([data-in-head])) {
   padding-inline-start: 54px;
 }
 
@@ -72,6 +78,11 @@
 .redesign-shell[data-small] .shell-main [data-slot="conversation-header"] {
   min-height: 54px;
   padding-block: 5px;
+}
+
+.redesign-shell[data-small]
+  .shell-main
+  [data-slot="conversation-header"]:not(:has([data-in-head])) {
   padding-inline-start: 52px;
 }
 

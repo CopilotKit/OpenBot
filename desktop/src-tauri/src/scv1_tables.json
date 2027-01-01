@@ -111,6 +111,10 @@
       "class": "history",
       "why": "Retired: folded into person_settings by migrations 0096 and 0145, which keep every id and stop the release unless every row arrived. The server no longer writes it, and person_settings is carried."
     },
+    "approval_pictures": {
+      "class": "history",
+      "why": "The screenshots a waiting approval would send, held only until it is over. The approval stays behind as history, and its action is asked again when its run goes on."
+    },
     "approval_requests": {
       "class": "history",
       "why": "Approval cards already asked: history. One still waiting is asked again when its run goes on."

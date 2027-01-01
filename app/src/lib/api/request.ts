@@ -132,7 +132,13 @@ function waitFor(ms: number, signal: AbortSignal | null | undefined) {
  * Sends a request, and while the server says the same write (its Idempotency-Key) is still being
  * made by an earlier press (409 `IDEMPOTENCY_IN_PROGRESS`), asks again with the same key after the
  * `Retry-After` it gave, so this press gets the first press's answer, as the IETF draft has a client
- * do. Any other answer is the answer.
+ * do and as Stripe tells its clients to (docs.stripe.com/api/idempotent_requests: a 409 for a key
+ * still in flight means wait and retry with the same key). Any other answer is the answer.
+ *
+ * JITTERED. Seen on staging, 1 Jan 2027: one write reached the server twice with one key 15 ms apart
+ * (the app's opening report; the page sent it once), and the second was answered 409 while the first
+ * was made. Copies that arrive together are retried apart: never sooner than the server asked, and up
+ * to half as long again, so they never come back in step.
  */
 async function sendOnce(
   url: string,
@@ -154,10 +160,8 @@ async function sendOnce(
         Date.now() >= until
       )
         throw error;
-      await waitFor(
-        Math.min(Math.max(error.retryAfterMs ?? 1000, 250), 5000),
-        init.signal,
-      );
+      const wait = Math.min(Math.max(error.retryAfterMs ?? 1000, 250), 5000);
+      await waitFor(wait + Math.random() * (wait / 2), init.signal);
     }
   }
 }
