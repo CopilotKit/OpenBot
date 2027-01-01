@@ -59,8 +59,9 @@ import { WatchedQueryClient } from "./watched-query-client";
  *   `window.__carry()`, as a join does until it finds the Bot still answering in it. Its asks count
  *   as sent elsewhere.
  *
- * `?pending`: the screen counts a run going from the moment it opens, as the conversation screen
- * does while a question the Bot asked waits, or a turn left running on an earlier visit goes on.
+ * `?pending`: a run of the Bot is going from the moment the page opens, and never ends, not sent from
+ * the page: as a question the Bot asked still waits, or a turn left running on an earlier visit, a
+ * routine's or another person's goes on.
  */
 type Entry =
   | Record<string, unknown>
@@ -137,6 +138,11 @@ const bot = new StockBot({
   threadId: THREAD,
   initialMessages: page.__seed ?? [],
 });
+// A run of the Bot's already going as the page opens, not sent from it: held open for good.
+if (PENDING) {
+  page.__turns.push([{ gate: true }]);
+  void bot.runAgent();
+}
 page.__messages = () => JSON.parse(JSON.stringify(bot.messages));
 page.__running = () => bot.isRunning;
 
@@ -152,10 +158,7 @@ function Conversation() {
   // `replaying` as of now, as the conversation screen keeps it, for the canvas to ask at any moment.
   const replaying = useRef(query.has("carried"));
   const [, setReplaying] = useState(replaying.current);
-  const live = useCallback(
-    () => PENDING || (bot.isRunning && !replaying.current),
-    [],
-  );
+  const live = useCallback(() => bot.isRunning && !replaying.current, []);
   // The person's messages sent from this page, as the conversation screen keeps them. A carried
   // conversation's turn was sent elsewhere: the join finds it going.
   const sentHere = useRef(new Set<string>());

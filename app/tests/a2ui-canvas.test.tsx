@@ -863,10 +863,12 @@ describe.skipIf(!asked)("the canvas beside the conversation", () => {
     }, 120_000);
 
     /*
-     * A join replays the conversation as history, and only then finds the Bot still answering in it:
-     * the surface it is drawing was already streaming when the screen first counted the run live.
+     * Arriving while a run this screen didn't send is drawing (a turn sent on an earlier visit, a
+     * routine's, another person's): the join replays it as history, then finds the Bot still drawing.
+     * The canvas stays shut as it draws on, the whole screen on a phone being the same fault as build
+     * 282's; the card and its Open are there.
      */
-    test(`a surface already drawing when the run turns out to be live opens the canvas, in ${engine}`, async () => {
+    test(`arriving while a run not sent from here is drawing leaves the canvas shut, its card's Open there, in ${engine}`, async () => {
       const page = await open(engine, { query: "carried" });
       try {
         await play(
@@ -898,15 +900,18 @@ describe.skipIf(!asked)("the canvas beside the conversation", () => {
         // Still history to the screen: a replayed drawing opens nothing.
         await expectSettled(() => canvas(page).count()).toBe(0);
 
-        // The join finds the Bot answering, and the surface goes on drawing: the canvas opens.
+        // The join finds the Bot answering, and the surface goes on drawing: still shut.
         await page.evaluate(() =>
           (window as unknown as { __carry: () => void }).__carry(),
         );
         await go(page);
-        await canvas(page).getByText("Bookings by region, Q3 2026").waitFor();
-        await canvas(page).getByText("$4,100,000").waitFor();
         await idle(page);
+        await page.getByText("EMEA led the rise.").waitFor();
+        await expectSettled(() => canvas(page).count()).toBe(0);
         await expectSettled(() => cards(page).count()).toBe(1);
+        // Its card opens it.
+        await cards(page).getByRole("button", { name: /^Open / }).click();
+        await canvas(page).getByText("$4,100,000").waitFor();
       } finally {
         await page.close();
       }
