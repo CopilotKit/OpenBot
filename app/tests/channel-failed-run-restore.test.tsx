@@ -648,20 +648,12 @@ beforeAll(() => {
         return NativeResponse.json({ sessions: [], nextCursor: null });
       // Whether the conversation has a run going, as a quiet run asks: none, here.
       if (
-        /^\/api\/v2\/organizations\/default\/conversations\/[^/]+\/join-tokens$/.test(
+        request().method === "GET" &&
+        /^\/api\/v2\/organizations\/default\/conversations\/[^/]+\/run-status$/.test(
           url.pathname,
         )
       )
-        return NativeResponse.json(
-          {
-            joinToken: "jt",
-            expiresAt: "2026-11-20T00:00:30.000Z",
-            threadId: channel.threadId,
-            runId: null,
-            realtime: { clientUrl: "ws://localhost/client", topic: "thread" },
-          },
-          { status: 201 },
-        );
+        return NativeResponse.json({ runId: null });
       /*
        * How a run in this conversation ended (getConversationRun, api/openapi/conversations.yaml):
        * the run with its outcome and when it ended, or the API's 404 for a run it keeps no ending of.

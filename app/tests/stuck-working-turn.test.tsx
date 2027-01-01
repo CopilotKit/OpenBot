@@ -242,17 +242,8 @@ beforeAll(() => {
           },
         });
       }
-      if (path === `${CONVERSATIONS}/${CHANNEL}/join-tokens`)
-        return NativeResponse.json(
-          {
-            joinToken: "jt",
-            expiresAt: "2026-12-11T00:30:00.000Z",
-            threadId: THREAD,
-            runId: live?.runId ?? null,
-            realtime: { clientUrl: "ws://localhost/client", topic: "thread" },
-          },
-          { status: 201 },
-        );
+      if (path === `${CONVERSATIONS}/${CHANNEL}/run-status` && method === "GET")
+        return NativeResponse.json({ runId: live?.runId ?? null });
       const ran = path.match(
         new RegExp(`^${CONVERSATIONS}/${CHANNEL}/runs/([^/]+)$`),
       );
