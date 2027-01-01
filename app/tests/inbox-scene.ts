@@ -76,7 +76,7 @@ export const FINDING: CheckInItem = {
   detail:
     "The trial link in today's 2 PM email opens a missing page. I checked the published pricing page and it works. There's still time to update the draft.",
   sourceApp: "Google Drive",
-  sourceRef: "Launch email · Test send",
+  sourceRef: "googledrive/find_file",
   sourceLink: "https://drive.google.com/file/d/launch-email-test-send",
   status: "open",
   pingId: null,
@@ -614,6 +614,78 @@ export const WORK: CheckInItemWork = {
   conversation: { id: "conv_fix_link", message: FINDING.title, started: true },
 };
 
+/**
+ * WORK ON IT WHERE THE SERVER RUNS TASKS IN CONVERSATIONS OF THEIR OWN (`world.work`): the answer
+ * names the task and its subthread, and the finding, started, names them from then on
+ * (`CheckInItem.task`). Its turn is working, or was refused by the AI provider with a 400 (staging,
+ * E2E 297), in the provider's words as the server keeps them.
+ */
+export const WORK_TASK = {
+  id: "task_fix_link",
+  conversationId: "conv_fix_link",
+};
+export const WORK_FAILURE =
+  "your AI provider refused the request: messages.0.content: text content blocks must be non-empty";
+const STARTED: CheckInItem = {
+  ...FINDING,
+  status: "started",
+  conversationId: null,
+  task: WORK_TASK,
+};
+export const TASK_WORK: CheckInItemWork = {
+  checkInItem: STARTED,
+  task: WORK_TASK,
+  conversation: null,
+};
+
+/** The task Work on it made, as getTask answers it, as the world has it now. */
+function workTask(world: World) {
+  const task = getGetTaskResponseMock().task;
+  const failed = world.work === "failed" && !world.retried;
+  return {
+    task: {
+      ...task,
+      id: WORK_TASK.id,
+      botId: BOT.campaign.id,
+      conversationId: WORK_TASK.conversationId,
+      originConversationId: null,
+      title: FINDING.title,
+      origin: "check_in" as const,
+      suggestionId: FINDING_ID,
+      status: failed ? ("failed" as const) : ("working" as const),
+      failure: failed ? WORK_FAILURE : null,
+      failedAt: failed ? at("10:53") : null,
+      stoppedAt: null,
+      stopReason: null,
+      canTryAgain: true,
+      resolvedAt: null,
+    },
+  };
+}
+
+/** The subthread Work on it made, as the person's conversations list it: a Bot's, under it. */
+function workConversationSummary() {
+  return {
+    id: WORK_TASK.conversationId,
+    name: BOT.campaign.name,
+    botIds: [BOT.campaign.id],
+    threadId: "thread_fix_link",
+    active: true,
+    lastMessageAt: at("10:52"),
+    summary: FINDING.title,
+    opening: null,
+    lastMessage: null,
+    lastMessageBotId: null,
+    createdAt: at("10:52"),
+    pinned: false,
+    lastReadAt: null,
+    canRename: true,
+    task: true,
+    work: [],
+    driver: "bot",
+  };
+}
+
 /** One request the page made, as the server saw it. */
 export type Asked = {
   method: string;
@@ -729,6 +801,20 @@ export type World = {
   /** What each answer sent, by request id, as the server took it. */
   answers?: Record<string, unknown>;
   /**
+   * Work on it makes a task in a subthread of its own (`TASK_WORK`), whose turn is working, or
+   * couldn't finish (`failed`). Unset: it answers a conversation, as a server without task threads.
+   */
+  work?: "working" | "failed";
+  /** Work on it was pressed: the finding is started, and names its task. */
+  worked?: boolean;
+  /** Try again was pressed on the task: it is working again. */
+  retried?: boolean;
+  /**
+   * The started item names no task (`CheckInItem.task` absent, as a server from before answers it):
+   * the task is found on the person's task list (listTasks), by its link to the finding.
+   */
+  unnamed?: boolean;
+  /**
    * The conversations the rows are answered in are listed (listConversations), and found by their
    * words (`q`), as the server finds them. None are listed by default.
    */
@@ -767,7 +853,11 @@ function rowConversations(scene: Scene) {
  * server narrows it (every word in the conversation's name or summary, in any case).
  */
 function conversationsPage(world: World, url: URL) {
-  const all = world.conversations ? rowConversations(world.scene) : [];
+  // The rows' conversations, where listed, and Work on it's subthread once made.
+  const all = [
+    ...(world.conversations ? rowConversations(world.scene) : []),
+    ...(world.worked ? [workConversationSummary()] : []),
+  ];
   const words = (url.searchParams.get("q") ?? "")
     .toLowerCase()
     .split(/\s+/)
@@ -866,6 +956,19 @@ export function answerInbox(
     /^\/api\/v2\/organizations\/default\/tasks\/([^/]+)(?:\/(reopen|retry|stop))?$/.exec(
       path,
     );
+  // The person's tasks (listTasks): Work on it's, once made.
+  if (path === `${ORGANIZATION}/tasks` && method === "GET")
+    return Response.json({
+      tasks: world.worked ? [workTask(world).task] : [],
+      nextCursor: null,
+    });
+  if (taskPath && taskPath[1] === WORK_TASK.id && world.worked) {
+    if (!taskPath[2] && method === "GET") return Response.json(workTask(world));
+    if (taskPath[2] === "retry" && method === "POST") {
+      world.retried = true;
+      return Response.json(workTask(world));
+    }
+  }
   if (taskPath) {
     const [, id = "", write] = taskPath;
     const task = taskOf(id);
@@ -899,9 +1002,13 @@ export function answerInbox(
     method === "GET"
   )
     return Response.json({
-      checkInItem: world.served
-        ? { ...FINDING, excerpt: FINDING_EXCERPT, openedAt: null }
-        : FINDING,
+      checkInItem: world.worked
+        ? world.unnamed
+          ? { ...FINDING, status: "started", conversationId: null }
+          : STARTED
+        : world.served
+          ? { ...FINDING, excerpt: FINDING_EXCERPT, openedAt: null }
+          : FINDING,
     });
   // The finding's page says it was opened (markCheckInItemOpened): once, kept by the server.
   if (
@@ -929,8 +1036,11 @@ export function answerInbox(
   if (
     path === `${ORGANIZATION}/check-in-items/${FINDING_ID}/work-on` &&
     method === "POST"
-  )
-    return Response.json(WORK);
+  ) {
+    if (!world.work) return Response.json(WORK);
+    world.worked = true;
+    return Response.json(TASK_WORK);
+  }
   if (path === `${ORGANIZATION}/plan` && method === "GET")
     return Response.json(planOf(world.usedUp));
   // Whether an admin lets the person's Bots check in (`allowed`), read for the notice when it is off.
@@ -1065,6 +1175,12 @@ export function answerFrame(
     });
   if (path === `${ORGANIZATION}/shortened-tool-names`)
     return Response.json({ names: {} });
+  if (
+    world.worked &&
+    path === `${ORGANIZATION}/conversations/${WORK_TASK.conversationId}` &&
+    method === "GET"
+  )
+    return Response.json({ conversation: workConversationSummary() });
   if (path === `${ORGANIZATION}/conversations` && method === "GET")
     return Response.json(conversationsPage(world, url));
   return (

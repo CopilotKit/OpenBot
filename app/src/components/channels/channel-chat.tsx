@@ -63,11 +63,11 @@ import {
   sentUnderOf,
   takeBackDelivered,
 } from "@/components/channels/composer/kept-first-message";
-import { sendBoxAgain } from "@/components/channels/composer/send-on-open";
 import { ModelPicker } from "@/components/channels/composer/model-picker";
 import { StillWorkingError } from "@/components/channels/composer/queue";
 import { conversationQueueKey } from "@/components/channels/composer/queue-store";
 import { conversationDraftKey } from "@/components/channels/composer/saved-draft";
+import { sendBoxAgain } from "@/components/channels/composer/send-on-open";
 import { ConversationIntro } from "@/components/channels/conversation-intro";
 import {
   ConversationView,
@@ -77,6 +77,7 @@ import { LostBotNotice } from "@/components/channels/lost-bot-notice";
 import { ProgressRow } from "@/components/channels/progress-row";
 import { useRequestDock } from "@/components/channels/requests/request-dock";
 import { useRunStatus } from "@/components/channels/run-status";
+import { StartElsewhereButton } from "@/components/channels/start-elsewhere-button";
 import {
   openComposerModelPicker,
   StoppedConnectionNotice,
@@ -92,7 +93,6 @@ import {
   VoiceCallSlot,
 } from "@/components/channels/voice-call-slot";
 import { VoiceCallWidget } from "@/components/channels/voice-call-widget";
-import { StartElsewhereButton } from "@/components/channels/start-elsewhere-button";
 import { HandoffResumeNotice } from "@/components/computer/handoff-resume-notice";
 import { SubthreadFirstView } from "@/components/main-chat/subthread-first-view";
 import { useDockTakeOver } from "@/components/main-chat/use-dock-take-over";
@@ -5519,12 +5519,13 @@ export function ChannelChat({
    * headed by the finding all the same, from its task's own link to it, never by a new subthread's
    * starter (`FindingHead`). Found on staging (1.5, E2E 277).
    */
-  const findingHead = useFindingHead(
+  const finding = useFindingHead(
     channel.id,
     transcript,
     redesign && chatPlace?.kind === "subthread",
     historyLoading,
   );
+  const findingHead = finding.head;
   const introduces =
     findingHead === null && (head === "bot-intro" || head === "bot-first-view");
   // A new subthread's first view opens the Bot's pages in the side panel, where the new design has one.
@@ -5873,6 +5874,8 @@ export function ChannelChat({
                  * it — and they are independent, so neither is an `else` for the other.
                  */
                 <>
+                  {/* A finding's task that couldn't finish, with Try again, read from the task itself. */}
+                  {finding.failure}
                   {/*
                    * The new design says a paused Bot here, first in the notice zone, with Resume;
                    * the old one has its banner under the header (channel route).

@@ -789,7 +789,10 @@ started that has nothing in it yet opens as its draft does (see **Start a subthr
   above the message box, never again as a line in the chat.
 - **Follow a piece of work.** The line under the Bot's reply shows both Bots' pictures and the
   work's title, with three dots while it's working; point at it to see who's on it and where it
-  stands. Press the title to open its subthread. Once the work is done or stopped, the line turns
+  stands. Work you stopped reads **Stopped**. Where the Bot said what the work should achieve when it
+  handed it out, a line starting **Goal:** says it. Work OpenBot holds to a limit shows it beside its
+  title, and on that line: **Draft only** work may read and draft, but never sends, shares,
+  publishes or pays, and **Read only** work changes nothing. Press the title to open its subthread. Once the work is done or stopped, the line turns
   quiet and has no menu. When the work made an artifact, the artifact's card shows with the result
   in your chat, as well as in the work's subthread.
 - **Answer a Bot that's driving.** In a subthread the Bot drives, the message box is locked, but you
