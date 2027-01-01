@@ -1,5 +1,5 @@
 import { Redirect, router, Stack, useLocalSearchParams } from "expo-router";
-import { useState } from "react";
+import { type ReactNode, useState } from "react";
 import { View } from "react-native";
 import { ME, ORGANIZATION_ID } from "../src/api";
 import {
@@ -306,9 +306,12 @@ function useSwitchSave() {
 function MorningBrief({
   off,
   section,
+  lead,
 }: {
   off: string | null;
   section?: string;
+  /** A row drawn first in the brief's group: the new design's Check frequency, one group with it. */
+  lead?: ReactNode;
 }) {
   const { action, pressed, save } = useSwitchSave();
   const briefLoad = useLoad(queries.morningBrief());
@@ -317,9 +320,11 @@ function MorningBrief({
   const parts = (
     <>
       <Notice message={briefLoad.error} />
+      {brief ? null : lead ? <Rows>{lead}</Rows> : null}
       {brief ? (
         <>
           <Rows>
+            {lead}
             <Row
               icon={IconSunrise}
               title="Morning brief"
@@ -612,18 +617,20 @@ export function Overview({
         </Text>
         <ProactivityOffNotice off={off} />
         <Section title={CHECKS_PARTS.schedule}>
-          {schedule === undefined ? null : (
-            <Rows>
-              <ScheduleRow
-                icon={IconClock}
-                title={CHECKS_PARTS.frequency}
-                minutes={schedule}
-                disabled={locked}
-                onPick={changeSchedule}
-              />
-            </Rows>
-          )}
-          <MorningBrief off={off} />
+          <MorningBrief
+            off={off}
+            lead={
+              schedule === undefined ? null : (
+                <ScheduleRow
+                  icon={IconClock}
+                  title={CHECKS_PARTS.frequency}
+                  minutes={schedule}
+                  disabled={locked}
+                  onPick={changeSchedule}
+                />
+              )
+            }
+          />
         </Section>
         <Section title={CHECKS_PARTS.whatToCheck}>
           <Rows>
