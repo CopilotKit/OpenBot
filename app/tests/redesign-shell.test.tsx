@@ -169,6 +169,36 @@ async function save(page: Page, name: string) {
   await page.screenshot({ path: join(shots, `${name}.png`) });
 }
 
+/**
+ * The page's main landmarks as drawn, read in the page: how many, whether one is inside another,
+ * whether it is exposed to a screen reader, and, when it isn't, whether a named modal dialog is what
+ * hides it.
+ */
+function landmarks() {
+  const mains = [...document.querySelectorAll("main, [role=main]")];
+  const main = mains[0];
+  const hidden = !!main?.closest("[inert], [aria-hidden=true]");
+  const modal = document.querySelector<HTMLElement>(
+    "[role=dialog][aria-modal=true], [role=alertdialog][aria-modal=true]",
+  );
+  const named = !!(
+    modal?.getAttribute("aria-label")?.trim() ||
+    modal
+      ?.getAttribute("aria-labelledby")
+      ?.split(/\s+/)
+      .some((id) => document.getElementById(id)?.textContent?.trim())
+  );
+  return {
+    mains: mains.length,
+    nested: mains.some((one) =>
+      mains.some((other) => other !== one && one.contains(other)),
+    ),
+    exposed: !!main && !hidden,
+    underModal: !!main && hidden && !!modal && !modal.contains(main),
+    modalNamed: named,
+  };
+}
+
 const toggle = (page: Page) => page.locator("#shell-rails-toggle");
 const isMac = (page: Page) =>
   page.evaluate(() => /Mac|iPhone|iPad/.test(navigator.platform));
@@ -534,7 +564,10 @@ describe.skipIf(!asked)("the new design's frame", () => {
   /*
    * One main landmark on every page, in both designs: the content column, never nested, never the
    * rails, a panel or the phone's tab bar. The new design's frame drew none, so a screen reader's
-   * "main" jump found nothing (WCAG 1.3.1, ARIA landmarks: one main per page).
+   * "main" jump found nothing (WCAG 1.3.1, ARIA landmarks: one main per page). A page whose
+   * address opens a panel (Bots, Routines) keeps Home's main under it; on a phone the panel is a
+   * modal sheet, so the main is there, hidden behind a named modal dialog, as the APG's modal
+   * dialog pattern has it.
    */
   for (const redesign of [true, false])
     for (const size of [HEAD_SIZES[0], PHONE])
@@ -555,9 +588,15 @@ describe.skipIf(!asked)("the new design's frame", () => {
               .first()
               .waitFor();
             await still(page);
-            // at once: the page is still, and the count is the finding, with its page named.
-            const count = await page.getByRole("main").count();
-            if (count !== 1) found.push(`${path}: ${count}`);
+            // at once: the page is still, and what it drew is the finding, with its page named.
+            const drawn = await page.evaluate(landmarks);
+            const fine =
+              drawn.mains === 1 &&
+              !drawn.nested &&
+              // Under a modal sheet (a phone's panel over Home), the page's main stays, hidden
+              // from a screen reader behind a named modal dialog.
+              (drawn.exposed || (drawn.underModal && drawn.modalNamed));
+            if (!fine) found.push(`${path}: ${JSON.stringify(drawn)}`);
           } finally {
             await page.close();
           }
