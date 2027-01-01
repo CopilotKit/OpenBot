@@ -287,24 +287,57 @@ describe.skipIf(!asked)("Bot admin in the new design", () => {
                     .allTextContents(),
                 })).toEqual({ name, failed: [] });
 
-                // The settings page's frame: #settingsScroll and the title.
+                // The settings page's frame: #settingsScroll and the title. Home's head is the
+                // admin scene's; a Bot's head carries its orb and Open chat, so the frame sets it.
                 const scroll = await look(page, "[data-slot=page-scroll]");
                 const title = await look(page, "[data-slot=page-title]");
                 if (phone) {
-                  expect([scroll.x, scroll.y, scroll.width]).toEqual([
+                  expect([scroll.x, scroll.width]).toEqual([
                     SCROLL_PHONE.x,
-                    SCROLL_PHONE.y,
                     SCROLL_PHONE.width,
                   ]);
+                  if (name === "home") expect(scroll.y).toBe(SCROLL_PHONE.y);
                   expect(title.size).toBe("20px");
                 } else {
                   expect(scroll.x).toBe(SCROLL_WIDE.x);
-                  expect(scroll.y).toBeCloseTo(SCROLL_WIDE.y, 0);
                   expect(scroll.width).toBe(SCROLL_WIDE.width);
                   expect(scroll.padding).toBe(SCROLL_WIDE.padding);
-                  expect([title.size, title.x]).toEqual(["28px", TITLE_X]);
+                  expect(title.size).toBe("28px");
+                  if (name === "home") {
+                    expect(scroll.y).toBeCloseTo(SCROLL_WIDE.y, 0);
+                    expect(title.x).toBe(TITLE_X);
+                  }
                 }
                 expect(title.weight).toBe("615");
+
+                // Every row starts where the page's words start: no row drawn by another look.
+                const starts = await page.evaluate(() => {
+                  const body = document.querySelector("[data-slot=page-body]");
+                  const left = body
+                    ? Math.round(
+                        body.getBoundingClientRect().left +
+                          Number.parseFloat(getComputedStyle(body).paddingLeft),
+                      )
+                    : 0;
+                  return [
+                    ...document.querySelectorAll(
+                      "[data-slot=page-body] .group\\/item:not(.group\\/item .group\\/item)",
+                    ),
+                  ]
+                    .filter((row) => row.getBoundingClientRect().width > 0)
+                    .map((row) => {
+                      const words = row.querySelector("[data-slot=item-title]");
+                      const media = row.querySelector("[data-slot=item-media]");
+                      const first = (media ?? words)?.getBoundingClientRect();
+                      return {
+                        row: words?.textContent?.trim() ?? "",
+                        slot: row.getAttribute("data-slot"),
+                        off: first ? Math.round(first.left) - left : 0,
+                      };
+                    })
+                    .filter((row) => row.off !== 0);
+                });
+                expect({ name, starts }).toEqual({ name, starts: [] });
 
                 // The second column: Settings' navigation with Admin settings current for an
                 // admin; the folder tree, its rows as the navigation's, for anybody else.
@@ -323,9 +356,10 @@ describe.skipIf(!asked)("Bot admin in the new design", () => {
                       .getByRole("navigation", { name: "Bot admin" })
                       .count(),
                   ).toBe(1);
+                  // An entry that isn't the current one (that one is 555 on page-active).
                   const entry = await look(
                     page,
-                    ".bot-admin-nav .bot-tree-row",
+                    ".bot-admin-nav li.bot-tree-row:not(:has([aria-current=page]))",
                   );
                   expect([entry.height, entry.size, entry.weight]).toEqual([
                     NAV_ENTRY.height,
@@ -336,48 +370,50 @@ describe.skipIf(!asked)("Bot admin in the new design", () => {
 
                 if (name === "home") {
                   // Every Bot is a row, not a table; the ones the reader looks after open.
-                  expect(
-                    await page.locator("[data-slot=page-body] table").count(),
+                  await expectSettled(() =>
+                    page.locator("[data-slot=page-body] table").count(),
                   ).toBe(0);
                   const row = await look(
                     page,
-                    "[data-slot=page-body] [data-bot=support]",
+                    "[data-slot=page-body] [data-slot=item][data-bot=support]",
                   );
                   expect(row.height).toBeGreaterThanOrEqual(
                     phone ? ROW.phoneMinHeight : ROW.minHeight,
                   );
                   const rowTitle = await look(
                     page,
-                    "[data-slot=page-body] [data-bot=support] [data-slot=item-title]",
+                    "[data-slot=page-body] [data-slot=item][data-bot=support] [data-slot=item-title]",
                   );
                   expect([rowTitle.size, rowTitle.weight]).toEqual([
                     ROW.size,
                     ROW.weight,
                   ]);
-                  expect(
-                    await page
-                      .locator("[data-slot=page-body] a[data-bot=support]")
+                  await expectSettled(() =>
+                    page
+                      .locator(
+                        "[data-slot=page-body] a[data-slot=item][data-bot=support]",
+                      )
                       .getAttribute("href"),
                   ).toBe("/bot-admin/support");
                   // Somebody else's private Bot is listed and opens nothing.
-                  expect(
-                    await page
-                      .locator("[data-slot=page-body] a[data-bot=payroll]")
+                  await expectSettled(async () => ({
+                    links: await page
+                      .locator(
+                        "[data-slot=page-body] a[data-slot=item][data-bot=payroll]",
+                      )
                       .count(),
-                  ).toBe(0);
-                  expect(
-                    await page
-                      .locator("[data-slot=page-body] [data-bot=payroll]")
+                    rows: await page
+                      .locator(
+                        "[data-slot=page-body] [data-slot=item][data-bot=payroll]",
+                      )
                       .count(),
-                  ).toBe(
-                    1,
-                  );
+                  })).toEqual({ links: 0, rows: 1 });
                   // An admin sees each Bot's spend, from the organization's usage.
                   if (who === "admin")
                     await expectSettled(() =>
                       page
                         .locator(
-                          "[data-slot=page-body] [data-bot=support] [data-cell=spend]",
+                          "[data-slot=page-body] [data-slot=item][data-bot=support] [data-cell=spend]",
                         )
                         .textContent(),
                     ).toBe("$412.50");
@@ -391,8 +427,8 @@ describe.skipIf(!asked)("Bot admin in the new design", () => {
                   }).toEqual({ who, phone, shown: who === "admin" || phone });
                   // An admin goes back to Admin settings.
                   if (who === "admin")
-                    expect(
-                      await page
+                    await expectSettled(() =>
+                      page
                         .locator(".settings-back")
                         .first()
                         .getAttribute("href"),
@@ -415,9 +451,16 @@ describe.skipIf(!asked)("Bot admin in the new design", () => {
                     ".bot-admin-tabs [data-slot=tabs-list]",
                   );
                   expect(track.padding).toBe(`${TAB.track} ${TAB.track}`);
+                  // The track starts with the page's words, and its first tab is in sight.
+                  const first = await look(
+                    page,
+                    ".bot-admin-tabs [data-slot=tabs-trigger]",
+                  );
+                  expect(track.x).toBeCloseTo(phone ? 21.25 : TITLE_X, 0);
+                  expect(first.x).toBeCloseTo(track.x + 3, 0);
                   // Its one way out: the X back to Bot admin.
-                  expect(
-                    await page
+                  await expectSettled(() =>
+                    page
                       .getByRole("button", {
                         name: "Close this Bot and go back to Bot admin",
                       })

@@ -270,8 +270,10 @@
 .redesign-page .bot-admin-tabs [data-slot="tabs-list"] {
   display: inline-flex;
   align-items: center;
+  /* From the start, as wide as its tabs: a centred track cuts its first tabs off when it scrolls. */
+  justify-content: flex-start;
   gap: 3px;
-  width: auto;
+  width: max-content;
   height: auto;
   padding: 3px;
   border: 0;
