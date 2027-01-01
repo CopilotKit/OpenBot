@@ -53,7 +53,7 @@ import {
 import { useAppsOpen } from "@/lib/enterprise/apps-open";
 import { appsNarrowingPreviewQueryOptions } from "@/lib/enterprise/queries";
 import { type Failure, failureSaid } from "@/lib/load-failure";
-import { useCurrentOrganizationName } from "@/lib/organizations/queries";
+import { useCurrentOrganizationInWords } from "@/lib/organizations/queries";
 
 /**
  * A SERVER ADDED BY ITS ADDRESS, ON ITS OWN PAGE: who it is for, and Delete. Rows for a `PageRows`,
@@ -96,7 +96,8 @@ function useAddedServer(server: App) {
     useQuery(deploymentCapabilitiesQueryOptions()).data?.edition === "personal";
   const me = useQuery(currentUserQueryOptions()).data;
   const appsOpen = useAppsOpen();
-  const organizationName = useCurrentOrganizationName();
+  // Said as "Everyone in …" and "Everyone else in …", never the label "Personal".
+  const organizationName = useCurrentOrganizationInWords();
   const audience = audienceOf(server);
   const admin = isOrganizationAdmin(me?.role);
   const controls = personal
