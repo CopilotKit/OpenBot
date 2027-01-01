@@ -338,6 +338,12 @@ export type ComposerProps = {
    */
   mentionButton?: boolean;
   /**
+   * What the @ button is called where it is (`mentionLabel` in lib/channels/message-box-words.ts):
+   * "Mention someone" in a group, the default; "Work with another Bot" in a main chat; "Mention a
+   * Bot" elsewhere.
+   */
+  mentionLabel?: string;
+  /**
    * Why this box takes no files, where the screen would otherwise offer them: said in the + menu in
    * place of Attach a file, and for each file dropped or pasted on it. Absent, a box with no files
    * says nothing in the menu and refuses a dropped file in its usual words.
@@ -726,6 +732,7 @@ function MessageBox({
   modelPicker,
   menuRows = NO_MENU_ROWS,
   mentionButton = false,
+  mentionLabel = "Mention someone",
   noFilesReason,
   onTaggedChange,
   agents = [],
@@ -2810,6 +2817,18 @@ function MessageBox({
       editor.setCursorToEnd();
       return true;
     },
+    /*
+     * ATTACH A FILE from the Files panel or a file's preview opens this box's own file picker, as its
+     * + does: where the box takes files now.
+     */
+    canAttach
+      ? () => {
+          const input = fileInputRef.current;
+          if (!input) return false;
+          input.click();
+          return true;
+        }
+      : undefined,
   );
   /*
    * MENTION SOMEONE writes `@` at the caret, as typing it does, so the mention menu opens on the
@@ -2825,7 +2844,7 @@ function MessageBox({
         ...menuRows,
         {
           id: "mention",
-          label: "Mention someone",
+          label: mentionLabel,
           icon: <IconAt />,
           onSelect: writeMention,
         },
@@ -3129,17 +3148,18 @@ function MessageBox({
                     onAttach={() => fileInputRef.current?.click()}
                   />
                   {/*
-                   * @ BESIDE +, as the design's box draws it (`#tagBot`): in a group, "Mention
-                   * someone", which writes `@` at the caret so the one mention list opens.
+                   * @ BESIDE +, as the design's box draws it (`#tagBot`), named for where it is
+                   * (`mentionLabel`): it writes `@` at the caret so the one mention list opens. Not
+                   * while a recording is drawn in the box's place (`#tagBot` is off in dictation).
                    */}
                   {mentionButton ? (
                     <Button
-                      aria-label="Mention someone"
+                      aria-label={mentionLabel}
                       data-slot="composer-mention"
-                      disabled={disabled}
+                      disabled={disabled || dictation.busy}
                       onClick={writeMention}
                       size="icon"
-                      title="Mention someone"
+                      title={mentionLabel}
                       type="button"
                       variant="ghost"
                     >
@@ -3287,12 +3307,12 @@ function MessageBox({
                     explained nothing read as broken. */}
                 {mentionButton ? (
                   <Button
-                    aria-label="Mention someone"
+                    aria-label={mentionLabel}
                     data-slot="composer-mention"
                     disabled={disabled}
                     onClick={writeMention}
                     size="icon"
-                    title="Mention someone"
+                    title={mentionLabel}
                     type="button"
                     variant="ghost"
                   >

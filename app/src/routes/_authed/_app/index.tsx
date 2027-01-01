@@ -25,6 +25,7 @@ import {
   heldFileOf,
   refusedHeldAttachments,
 } from "@/components/channels/composer/attachments";
+import type { ComposerMenuRow } from "@/components/channels/composer/message-options";
 import { ModelPicker } from "@/components/channels/composer/model-picker";
 import {
   handDraftOn,
@@ -35,9 +36,11 @@ import { useDraftPicks } from "@/components/channels/composer/use-draft-picks";
 import { WorkingNow } from "@/components/channels/working-now";
 import { BusinessLink } from "@/components/edition/business-link";
 import { HomeField, useHomeIntro } from "@/components/home/home-field";
+import { IconChip, IconShieldCheck } from "@/components/icons";
 import { SidebarToggleBar } from "@/components/layout/sidebar-toggle";
 import { HomeRecipient } from "@/components/main-chat/home-recipient";
 import { useHomeMainChat } from "@/components/main-chat/use-home-main-chat";
+import { useNarrowHomeBox } from "@/components/main-chat/use-narrow-home-box";
 import { StarterSuggestions } from "@/components/starter-tour/starter-suggestions";
 import { buttonVariants } from "@/components/ui/button";
 import { Empty, EmptyHeader, EmptyTitle } from "@/components/ui/empty";
@@ -47,6 +50,7 @@ import { agentListQueryOptions, isSharedWithYou } from "@/lib/agents/queries";
 import { firstConversationGreeting, wroteInAny } from "@/lib/auth/greeting";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
 import { addressedByName } from "@/lib/channels/addressed-by-name";
+import { mentionLabel } from "@/lib/channels/message-box-words";
 import {
   beginPendingStart,
   endPendingStart,
@@ -59,7 +63,7 @@ import {
 } from "@/lib/channels/pending-start";
 import { channelListQueryOptions } from "@/lib/channels/queries";
 import { fallbackBot, useStartChannel } from "@/lib/channels/start";
-import { useListedBot } from "@/lib/chief-of-staff/coordinator";
+import { useListedBot, useListedBots } from "@/lib/chief-of-staff/coordinator";
 import { chiefOfStaffQueryOptions } from "@/lib/chief-of-staff/queries";
 import {
   deploymentCapabilitiesQueryOptions,
@@ -77,6 +81,7 @@ import {
   loadFailure,
   unavailableSaid,
 } from "@/lib/load-failure";
+import { canChoose } from "@/lib/models/connections";
 import { usePickedBotModel, usePickerCatalogue } from "@/lib/models/run-model";
 import { newId } from "@/lib/new-id";
 import {
@@ -218,6 +223,8 @@ function RouteComponent() {
   const explore = agents?.filter(
     (agent) => isSharedWithYou(agent) && listed.shows(agent.id),
   );
+  // What the box offers with `@` and sends to by default: the same rule.
+  const offered = useListedBots(agents);
   const capabilities = useQuery(deploymentCapabilitiesQueryOptions());
   const attachmentLimits = useAttachmentLimits();
   /*
@@ -266,7 +273,7 @@ function RouteComponent() {
   /** The Bots tagged with `@` in the box, in the new design where a tag starts a subthread. */
   const [tagged, setTagged] = useState<readonly string[]>([]);
   /** The default Bot: who a message with no `@` goes to. */
-  const fallback = fallbackBot(agents);
+  const fallback = fallbackBot(offered);
   /*
    * In the new design, where OpenBot keeps main chats, Home sends into the picked Bot's main chat,
    * and the box says who that is (`useHomeMainChat`). Off, Home is today's.
@@ -293,9 +300,15 @@ function RouteComponent() {
   const readOnly = useReadOnly();
   // How the conversation will ask, picked before it exists and saved before its first message runs.
   const goesTo = (addressed ?? fallback)?.id;
+  /*
+   * A narrow Home's model and approvals, opened from the message options (+): each press asks its
+   * picker to open (`openRequest`), since their own buttons have left the row (`useNarrowHomeBox`).
+   */
+  const [optionOpens, setOptionOpens] = useState({ model: 0, approvals: 0 });
   const skipApprovals = useDraftSkipApprovals(
     goesTo ? [goesTo] : [],
     kept("skipApprovals"),
+    optionOpens.approvals,
   );
   // The box's message is kept in its draft until its conversation has it; a suggestion has no draft.
   const typedStart = useStartChannel(draftKey, skipApprovals.choice);
@@ -376,6 +389,47 @@ function RouteComponent() {
     kept("model"),
   );
   const { pickFor } = draftModel;
+  /*
+   * THE DESIGN'S NARROW HOME: the pill takes the row, and the model and approvals leave it for the
+   * message options, where "options that no longer fit move" (prototype, its `extras` menu and
+   * `@container (max-width:588px)`). Their buttons stay in the box, unseen, for their menus to open
+   * from (message-box.css `home-pickers`).
+   */
+  const narrow = useNarrowHomeBox(area, main.on);
+  const modelOffered =
+    addressed?.runsOnOpenBotModel !== false &&
+    models.data !== undefined &&
+    canChoose(models.data);
+  const openPicker = (picker: "model" | "approvals") =>
+    // After the options menu has closed and handed focus back, so the picker's menu keeps it.
+    window.setTimeout(() =>
+      setOptionOpens((opens) => ({ ...opens, [picker]: opens[picker] + 1 })),
+    );
+  const narrowRows: ComposerMenuRow[] =
+    main.on && narrow
+      ? [
+          ...(modelOffered
+            ? [
+                {
+                  id: "model",
+                  label: "Model",
+                  icon: <IconChip />,
+                  onSelect: () => openPicker("model"),
+                },
+              ]
+            : []),
+          ...(skipApprovals.picker
+            ? [
+                {
+                  id: "approvals",
+                  label: "Approvals",
+                  icon: <IconShieldCheck />,
+                  onSelect: () => openPicker("approvals"),
+                },
+              ]
+            : []),
+        ]
+      : [];
 
   /**
    * Pick the Bot and make the channel behind the placeholder `pendingId`.
@@ -680,10 +734,12 @@ function RouteComponent() {
                 // subthread of that Bot's main chat, so it offers every Bot but that one.
                 agents={toAgentOptions(
                   main.on
-                    ? agents?.filter((agent) => agent.id !== main.recipient?.id)
+                    ? offered?.filter(
+                        (agent) => agent.id !== main.recipient?.id,
+                      )
                     : lockedBot
                       ? [lockedBot]
-                      : agents,
+                      : offered,
                 )}
                 lockedAgent={
                   lockedBot && !main.on
@@ -694,8 +750,12 @@ function RouteComponent() {
                   ? {
                       severalAgents: true,
                       onTaggedChange: setTagged,
+                      // The design's @ beside + (`#tagBot`), named as it is off a chat: Mention a Bot.
+                      mentionButton: true,
+                      mentionLabel: mentionLabel("other"),
                       header: main.scopeLine,
                       spinsWhileSending: true,
+                      menuRows: narrowRows,
                       ...(main.recipient
                         ? {
                             recipient: (
@@ -734,7 +794,12 @@ function RouteComponent() {
                 onAddressedChange={setMentioned}
                 {...(lockedBot ? {} : { addressedByWords: namedByWords })}
                 modelPicker={
-                  <>
+                  // Unseen on a narrow Home, where the message options open them (`narrowRows`).
+                  <span
+                    className="contents"
+                    data-narrow={narrow ? "" : undefined}
+                    data-slot="home-pickers"
+                  >
                     <ModelPicker
                       // A Bot connected from outside OpenBot picks its own model: nothing to pick here.
                       catalogue={
@@ -746,10 +811,11 @@ function RouteComponent() {
                       defaultPick={draftModel.defaultPick}
                       disabled={!fallback}
                       onChange={draftModel.choose}
+                      openRequest={optionOpens.model}
                       value={draftModel.value}
                     />
                     {skipApprovals.picker}
-                  </>
+                  </span>
                 }
                 {...(restored
                   ? {

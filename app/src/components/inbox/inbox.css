@@ -356,6 +356,11 @@
     color: var(--alert);
     font-size: 13px;
   }
+  /* Reconnect starts the row's actions, where the person reads, not at the far edge the app's own
+     button takes in a Bot's Apps row. */
+  & .inbox-reconnect > div {
+    justify-content: flex-start;
+  }
 
   & .inbox-act {
     display: inline-flex;
@@ -764,6 +769,89 @@
   /* The first section's heading sits right under the tabs. */
   & .inbox-tabs ~ section:first-of-type > .inbox-subhead {
     margin-top: 0;
+  }
+
+  /* The inbox slice's parts: history, a row's own answer, what else a row says, empty states. */
+  & .inbox-note a {
+    color: var(--foreground);
+    text-decoration: underline;
+    text-underline-offset: 2px;
+  }
+  /* An empty tab's line, then its one way on (New Bot, Check now), under it. */
+  & div.inbox-empty {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 10px;
+  }
+  & div.inbox-empty p {
+    margin: 0;
+  }
+
+  /* The history, under Done today: each part a subhead that folds it open, then its days. */
+  & .inbox-history {
+    margin-top: 18px;
+  }
+  & .inbox-history-toggle {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-height: 32px;
+    border-radius: var(--radius-md);
+    font: inherit;
+    color: inherit;
+  }
+  & .inbox-history-toggle:hover {
+    color: var(--foreground);
+  }
+  & .inbox-history-mark {
+    width: 14px;
+    height: 14px;
+    rotate: -90deg;
+  }
+  & [aria-expanded="true"] > .inbox-history-mark {
+    rotate: 0deg;
+  }
+  & .inbox-day-head {
+    margin-block: 10px 2px;
+    font-size: 12px;
+  }
+  & .inbox-history-more {
+    margin: 10px var(--row-inset);
+  }
+  /* A row's own answer on its line, in words wider than the button's lane (Bring back to review). */
+  & .inbox-row-actions .inbox-act {
+    white-space: nowrap;
+  }
+  & .inbox-row-actions {
+    align-items: center;
+    gap: 8px;
+  }
+  & .inbox-act-error {
+    max-width: 24ch;
+    color: var(--alert);
+    font-size: 12px;
+    line-height: 1.4;
+  }
+  /* What else the list says of an entry, under what opened: its ask, its app, its Bots, its page. */
+  & .inbox-answer-facts {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 12px;
+    margin: 10px 0 0;
+    font-size: 12.5px;
+    color: var(--muted-foreground);
+  }
+  & .inbox-answer-facts a {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    color: var(--foreground);
+  }
+  & .inbox-facts-mark {
+    width: 12px;
+    height: 12px;
   }
 }
 

@@ -12,6 +12,7 @@ import { parse } from "yaml";
 import * as shared from "../../shared/bot-text";
 import type { Bot } from "../src/api/generated/model";
 import { checkSetup, setupDraftOf, setupRequest } from "../src/bot-settings";
+import { NEW_BOT_MOST, newBotRequest } from "../src/new-bot-form";
 import {
   BOT_TEXT_MOST,
   BOT_TEXT_WORDS,
@@ -131,4 +132,47 @@ test("a Bot written on the web to 5000 characters is renamed on the phone, its t
   expect(
     setupRequest(longer, { ...setupDraftOf(longer), name: "Grace" }).errors,
   ).toEqual({});
+});
+
+/** The `maxLength` the web app's New Bot gives the field with this id, read from its own source. */
+function webNewBotMost(id: string): number {
+  const sheet = readFileSync(
+    join(
+      import.meta.dir,
+      "..",
+      "..",
+      "app",
+      "src",
+      "components",
+      "agents",
+      "new-bot-sheet.tsx",
+    ),
+    "utf8",
+  );
+  const found = sheet.match(
+    new RegExp(`id="${id}"[\\s\\S]*?maxLength=\\{(\\d+)\\}`),
+  );
+  if (!found?.[1]) throw new Error(`the web app's ${id} has no maxLength`);
+  return Number(found[1]);
+}
+
+test("New Bot stops typing where the web app's New Bot does, and everything typed up to there is taken", () => {
+  // Seen in the 1.5 sweep: the phone let a person type past the limit and refused it on Create; the web stops the
+  // typing at the limit.
+  expect(NEW_BOT_MOST).toEqual({
+    name: webNewBotMost("new-bot-name"),
+    instructions: webNewBotMost("new-bot-instructions"),
+  });
+  expect(NEW_BOT_MOST.name).toBe(BOT_TEXT_MOST.name);
+  expect(NEW_BOT_MOST.instructions).toBe(BOT_TEXT_MOST.roleDescription);
+  // Typed to the stop, in plain letters and in emoji (two UTF-16 units each, as a text field counts them): taken.
+  for (const unit of ["a", "🤖"]) {
+    const name = unit.repeat(Math.floor(NEW_BOT_MOST.name / unit.length));
+    const instructions = unit.repeat(
+      Math.floor(NEW_BOT_MOST.instructions / unit.length),
+    );
+    const made = newBotRequest({ name, instructions, finish: "sky" }, []);
+    expect(made.errors).toEqual({});
+    expect(made.request?.roleDescription).toBe(instructions);
+  }
 });

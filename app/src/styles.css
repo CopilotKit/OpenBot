@@ -45,10 +45,16 @@
 @import "./components/settings-frame/settings-frame.css";
 /* The organization's pages, Billing, Usage, Monthly spend and the run limit card, in the new design. */
 @import "./components/org-pages/org-pages.css";
-/* Admin settings' delete and error colour in the new design, on Admin's pages only. */
-@import "./components/admin/admin-danger.css";
+/* A Bot's monthly spend limit, its page in Admin settings and its bar, in the new design. */
+@import "./components/org-pages/bot-spend-limit.css";
+/* Bot admin in the new design: its frame, tree, rows, figures and tabs (bot-admin/layout.tsx). */
+@import "./components/bot-admin/bot-admin.css";
 /* The new design's first visit: onboarding's card, drawn only where the new design is offered. */
 @import "./components/onboarding/first-visit.css";
+/* The new design's search menu (Cmd/Ctrl+K), drawn only where the new design is offered. */
+@import "./components/navigation/search-menu.css";
+/* Artifacts in the new design: the side panel's list and artifact, and the Artifacts page's rows. */
+@import "./components/artifacts/panel/artifacts-panel.css";
 
 /*
  * Streamdown draws a Bot's prose, and Tailwind only ships classes it can see used. Its markup lives

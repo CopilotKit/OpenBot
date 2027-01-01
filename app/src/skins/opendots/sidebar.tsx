@@ -53,6 +53,7 @@ import { opensAsGroup } from "@/lib/channels/kind";
 import { conversationTitle, untitledLine } from "@/lib/channels/label";
 import { mayMoveConversation } from "@/lib/channels/move";
 import { setChannelPinnedMutationOptions } from "@/lib/channels/mutations";
+import { ownsConversation } from "@/lib/channels/owner";
 import {
   type ChannelSummary,
   channelListQueryOptions,
@@ -336,7 +337,7 @@ function ThreadRow({
   const movable = mayMoveConversation({
     offered: useChangesConversationBots(),
     botCount: channel.agentIds.length,
-    startedByYou: channel.canRename,
+    startedByYou: ownsConversation(channel),
     task: channel.task,
     main: channel.main,
   });

@@ -241,6 +241,42 @@
   }
 }
 
+/*
+ * A NARROW HOME (the design's `@container (max-width:588px)` on its box): the pill takes the row, and
+ * the model and approvals leave it for the message options (+), which open them (index.tsx
+ * `narrowRows`). Their buttons stay in the box, unseen and out of the row, at the + end, so the menus
+ * they open rise from there. `data-narrow` is set from the same measure (use-narrow-home-box.ts).
+ */
+:root:where([data-redesign]:not([data-skin]))
+  [data-slot="home-pickers"][data-narrow] {
+  position: absolute;
+  inset-inline-start: 10px;
+  bottom: 10px;
+  display: flex;
+  visibility: hidden;
+  pointer-events: none;
+}
+
+/*
+ * A NEW SUBTHREAD'S DRAFT: the pill beside the model, as tall as the controls there (the design's
+ * `#changeBot`). A phone's draft has none: its Bot is the one it was opened from.
+ */
+:root:where([data-redesign]:not([data-skin]))
+  .home-recipient[data-in-conversation] {
+  height: 32px;
+  min-height: 32px;
+  gap: 7px;
+  padding-inline: 8px 9px;
+  font-weight: 500;
+}
+
+@media (max-width: 820px), (max-width: 950px) and (max-height: 500px) {
+  :root:where([data-redesign]:not([data-skin]))
+    .home-recipient[data-in-conversation] {
+    display: none;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   :root:where([data-redesign]) [data-slot="composer"][data-glass] {
     transition: none;
@@ -692,6 +728,17 @@
     content: "";
     display: block;
     height: var(--underlap);
+  }
+  /*
+   * The content fills what the spacer leaves, not the whole pane: filling it all, a conversation
+   * shorter than the pane still scrolled by the spacer's height and opened with its top under the
+   * head (the person's first message hidden in a skin with no intro above it, the Bot's orb cut flat
+   * in OpenBot's own).
+   */
+  :root:where([data-redesign]:not([data-reduce-transparency]))
+    [data-slot="conversation"][data-underlap="on"]
+    [data-slot="message-scroller-content"] {
+    min-height: calc(100% - var(--underlap));
   }
   :root:where([data-redesign]:not([data-reduce-transparency]))
     [data-slot="conversation"][data-underlap="on"]

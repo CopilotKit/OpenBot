@@ -119,6 +119,12 @@ async function style(page: Page) {
 
 type Theme = "light" | "dark";
 
+/**
+ * The moment the page's clock is pinned to, in the page's UTC: midday, so every time the fixture
+ * makes is today's.
+ */
+const MIDDAY = new Date("2026-12-16T12:00:00Z");
+
 async function open(
   theme: Theme,
   viewport: { width: number; height: number },
@@ -129,8 +135,12 @@ async function open(
     viewport,
     colorScheme: theme,
     reducedMotion: "reduce",
+    timezoneId: "UTC",
   });
   page.on("pageerror", (error) => console.error(error));
+  // The fixture makes its times off the page's clock, so the page draws them at a stated moment
+  // (browser-clock-pinned.test.ts), not whatever hour the test happens to run.
+  await page.clock.setFixedTime(MIDDAY);
   await page.route(`${ORIGIN}/**`, (route) => {
     const url = new URL(route.request().url());
     if (url.pathname === "/app.js")
@@ -252,8 +262,17 @@ describe.skipIf(!asked)("A Bot's files in Bot settings", () => {
           await page.getByRole("button", { name: "Back" }).click();
           await page.getByRole("button", { name: /^channels\.csv/ }).click();
           await page.getByRole("button", { name: /^Delete file/ }).waitFor();
+          // Its text is read after the page draws: styled once it is there.
+          await page.locator("[data-file-text]").waitFor();
           await style(page);
           await noSideways(page);
+          // A text file that isn't markdown, as the design's `.sampleFile`: 13px monospace, padded 14px
+          // on the inset fill, its corner the design's 3px.
+          const sample = await measure(page, "[data-file-text]");
+          near(sample.padTop, 14);
+          near(sample.padLeft, 14);
+          near(sample.size, 13);
+          near(sample.radius, 3);
           await save(page, `files-reference-${at}`);
           await page.getByRole("button", { name: /^Delete file/ }).click();
           await page

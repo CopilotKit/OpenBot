@@ -15,6 +15,7 @@ import { agentListQueryOptions } from "@/lib/agents/queries";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
 import { useBotAdmin } from "@/lib/bot-admin/use-bot-admin";
 import { useSharedConversationsStart } from "@/lib/deployment/queries";
+import { useListedBots } from "@/lib/chief-of-staff/coordinator";
 import {
   addGroupBotMutationOptions,
   addGroupMemberMutationOptions,
@@ -102,7 +103,10 @@ export function SharedPeoplePanel({
   });
   const adding = useAdding(channelId);
   const me = useQuery(currentUserQueryOptions()).data;
-  const mine = useQuery(agentListQueryOptions()).data ?? [];
+  const all = useQuery(agentListQueryOptions()).data;
+  const mine = all ?? [];
+  // The Bots that may be added: never the coordinator's, in the new design (the one rule).
+  const addable = useListedBots(all) ?? [];
   const add = useMutation(
     addGroupMemberMutationOptions(queryClient, channelId),
   );
@@ -142,7 +146,7 @@ export function SharedPeoplePanel({
   const full = people.length >= SHARED_PEOPLE_MAX;
   const botsIn = new Set(bots.map((bot) => bot.id));
   // A plain group's Bots are the ones it was started with: only a shared conversation takes more.
-  const invitable = shared ? mine.filter((bot) => !botsIn.has(bot.id)) : [];
+  const invitable = shared ? addable.filter((bot) => !botsIn.has(bot.id)) : [];
   /*
    * The person's own record of a Bot, else what the members list says it is drawn from, the same for
    * everyone in it: a Bot somebody else brought in (their private one) is drawn in its own colours.

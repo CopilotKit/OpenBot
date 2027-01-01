@@ -1,14 +1,14 @@
 import { useMutation, useQueries, useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { useId } from "react";
+import { useEffect, useId, useState } from "react";
+import { CONTROL_CHEVRON } from "@/components/channels/composer/frame";
+import type { KeptPick } from "@/components/channels/composer/use-draft-picks";
 import {
   IconChevronDown,
   IconSettings,
   IconShieldCheck,
   IconShieldExclamation,
 } from "@/components/icons";
-import { CONTROL_CHEVRON } from "@/components/channels/composer/frame";
-import type { KeptPick } from "@/components/channels/composer/use-draft-picks";
 import { PageRows } from "@/components/layout/page-shell";
 import { Button } from "@/components/ui/button";
 import {
@@ -76,15 +76,22 @@ function SkipApprovalsMenu({
   mode,
   disabled,
   onChange,
+  openRequest = 0,
 }: {
   on: boolean;
   mode: ApprovalMode;
   disabled?: boolean;
   onChange: (on: boolean) => void;
+  /** Changed to open the menu from elsewhere: a narrow Home's message options (`ModelPicker`'s too). */
+  openRequest?: number;
 }) {
   const now = on ? SKIP_APPROVALS_TITLE : MODE_LABELS[mode];
+  const [open, setOpen] = useState(false);
+  useEffect(() => {
+    if (openRequest) setOpen(true);
+  }, [openRequest]);
   return (
-    <DropdownMenu>
+    <DropdownMenu onOpenChange={setOpen} open={open}>
       <DropdownMenuTrigger
         aria-label={`Approvals: ${now}`}
         className={cn(
@@ -242,6 +249,8 @@ export function SkipApprovalsLine({ threadId }: { threadId: string }) {
 export function useDraftSkipApprovals(
   botIds: readonly string[],
   [kept, keep]: KeptPick<boolean>,
+  /** Changed to open the choice from elsewhere (`SkipApprovalsMenu`). */
+  openRequest = 0,
 ) {
   const choice = kept ?? null;
   const settings = useQuery(approvalSettingsOptions()).data;
@@ -262,7 +271,12 @@ export function useDraftSkipApprovals(
      */
     choice: available || !settings ? choice : null,
     picker: available ? (
-      <SkipApprovalsMenu mode={mode} on={choice ?? botSkips} onChange={keep} />
+      <SkipApprovalsMenu
+        mode={mode}
+        on={choice ?? botSkips}
+        onChange={keep}
+        openRequest={openRequest}
+      />
     ) : null,
   };
 }

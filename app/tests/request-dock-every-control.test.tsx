@@ -112,6 +112,25 @@ const interrupt = (id: string, conversationId: string) =>
     source: { kind: "interrupt", id: `thread:run:interrupt-${id}` },
   });
 
+/** A run paused at its limit, with the run the Tasks list gives (`pausedRun`). */
+const limitWithRun = () =>
+  request({
+    id: "rr",
+    kind: "run_limit",
+    subject: "Keep reading the invoices?",
+    message: "Read 40 of 120 invoices.",
+    allowedChoices: ["keep_going", "stop"],
+    source: { kind: "paused_run", id: "interrupt-rr" },
+    pausedRun: {
+      id: "0123456789abcdef0123456789abcdef",
+      reason: "step_limit",
+      verdict: "progressing",
+      steps: 25,
+      host: { kind: "conversation", title: null },
+      summary: "Read 40 of the 120 invoices and matched 38 of them.",
+    },
+  });
+
 /** Each kind of request the server lists, as the dock is given it. */
 const KINDS: Record<string, () => Served[]> = {
   "a question answered here": () => [
@@ -136,6 +155,8 @@ const KINDS: Record<string, () => Served[]> = {
       source: { kind: "paused_run", id: "interrupt-r" },
     }),
   ],
+  // As the server lists it today: with its run, answered on the Keep going? card.
+  "a run at its limit, with its run": () => [limitWithRun()],
   "a card drawn in this conversation, on screen": () => [card("c", HERE)],
   "a card drawn in this conversation, not drawn yet": () => [
     card("c-unseen", HERE),
@@ -401,6 +422,46 @@ test("a connected Bot's interrupt here is answered by a reply, sent as the conve
   expect((await view.findByTestId("reply")).textContent).toBe(
     "Reply to Go ahead with the migration? · Write your answer",
   );
+});
+
+/*
+ * A run paused at its limit is answered in the dock on the same Keep going? card its conversation and
+ * the Tasks list draw: how far it got, the answers as a radio group saying what each does, and one
+ * button named for the one picked. Its heading takes the dock's focus, as any request's title does.
+ */
+test("a run at its limit is answered on the Keep going? card, and the one picked is sent", async () => {
+  const { dock } = await drawn("a run at its limit, with its run");
+  const heading = within(dock).getByRole("heading", { name: "Keep going?" });
+  expect(heading.id).toBe("request-title-rr");
+  expect(within(dock).getByText("25 steps")).toBeTruthy();
+  expect(
+    within(dock).getByText(
+      "Read 40 of the 120 invoices and matched 38 of them.",
+    ),
+  ).toBeTruthy();
+  const answers = within(dock).getAllByRole("radio");
+  expect(answers.map((one) => (one as HTMLInputElement).value)).toEqual([
+    "keep_going",
+    "stop",
+  ]);
+  // No plain two-button row beside it.
+  expect(
+    within(dock).queryByRole("button", { name: "Keep going" }),
+  ).not.toBeNull();
+  expect(within(dock).queryByRole("button", { name: "Stop" })).toBeNull();
+
+  const user = userEvent.setup({ document });
+  await user.click(within(dock).getByRole("radio", { name: /Stop here/ }));
+  const send = within(dock).getByRole("button", { name: "Stop here" });
+  await user.click(send);
+  await act(() => settleReactWork());
+  expect(writes).toEqual([
+    {
+      method: "POST",
+      path: `${REQUESTS}/rr/answer`,
+      body: expect.objectContaining({ choice: "stop" }),
+    },
+  ]);
 });
 
 test("one saved for Later comes back with Bring back, and the server is told", async () => {

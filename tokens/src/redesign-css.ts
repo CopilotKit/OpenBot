@@ -5,11 +5,11 @@ import {
   FINISH_ROLES,
   PHONE,
   RADII,
-  TAP,
-  TOUCH,
   SHADOWS,
   SIZES,
   SURFACES,
+  TAP,
+  TOUCH,
   TYPE,
 } from "./redesign";
 import type { Mode } from "./scheme";
@@ -123,6 +123,7 @@ export function redesignStylesheet() {
   --soft: var(--muted-foreground);
   --rail: var(--sidebar);
   --enabled: var(--primary);
+  --hero: var(--primary);
   --alert: var(--destructive);
   --page-danger: var(--destructive);
   --composer-face: var(--card);
@@ -131,6 +132,7 @@ export function redesignStylesheet() {
   --glass-base: var(--popover);
   --glass-light: transparent;
   --glass-edge: var(--border);
+  --maker-face: var(--popover);
   --draft-edge: var(--border);
   --float-tint: var(--card);
   --float-rim: transparent;
@@ -138,7 +140,23 @@ export function redesignStylesheet() {
   --page-pale: var(--muted);
   --page-line: var(--border);
   --page-field: var(--input);
+  --page-accent: var(--primary);
+  --meter-empty: var(--muted);
+  --run-gauge-glow: transparent;
+  --bill-hero-cyan: transparent;
+  --bill-hero-violet: transparent;
+  --bill-hero-from: var(--card);
+  --bill-hero-mid: var(--card);
+  --bill-hero-to: var(--card);
+  --day-column: var(--primary);
+  --day-column-end: var(--primary);
+  --day-column-picked: var(--primary);
+  --day-column-picked-end: var(--primary);
+  --near-limit: var(--warning);
+  --end-call: var(--destructive);
   --switch-thumb: var(--background);
+  --switch-off: color-mix(in srgb, var(--muted-foreground) 64%, var(--background));
+  --initials: color-mix(in srgb, var(--ring) 18%, var(--background));
   --sweep: var(--muted);
   --chosen: var(--sidebar-accent);
   --chosen-named: var(--sidebar-accent);

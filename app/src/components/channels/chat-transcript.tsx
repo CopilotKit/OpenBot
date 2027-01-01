@@ -210,7 +210,7 @@ import {
   replyRemarkPluginsFor,
   SentFilesContext,
 } from "@/lib/markdown";
-import { dayStarts, messageTime, messageTimeInFull } from "@/lib/message-time";
+import { messageTime, messageTimeInFull } from "@/lib/message-time";
 import { EASE_OUT, ENTRANCE_SECONDS } from "@/lib/motion";
 import { TranscriptScrollerReport } from "@/lib/phone/conversation-reading";
 import { ownStepBody } from "@/lib/plugins/own-step-words";
@@ -274,7 +274,14 @@ import { FollowScroll, RESUME_PX, useFollowIntent } from "./follow-intent";
 import { useLandingMessage } from "./landing-message";
 import { LateRenderersContext, LateRenderersWatch } from "./late-renderers";
 import { mendedSends } from "./mended-sends";
-import { DayLabel, OwnMessageTools, ReplyTools } from "./message-tools";
+import {
+  DayLabel,
+  OwnToolsRow,
+  ReplyToolsRow,
+  SENT_BUBBLE,
+  useDayLabels,
+  useTapShowsTools,
+} from "./message-tools";
 import {
   firstUnreadAfter,
   newestAnswerStart,
@@ -593,15 +600,20 @@ function NewerMessagesRow({ newer }: { newer: NewerMessages }) {
 const EMPTY_QUEUE: readonly QueuedMessage[] = [];
 const NO_REFUSALS: ReadonlyMap<string, string> = new Map();
 const NO_ARTIFACT_ASKS: ReadonlyMap<string, string> = new Map();
-const NO_DAY_LABELS: ReadonlyMap<string, string> = new Map();
 
 /**
  * The design's `#newUpdate`: a 44px target, transparent, with a 34px disc of the message box's glass
  * inside it (its edge, face, top light and shadow), a 17px arrow, and the inset face under the
  * pointer or the keyboard. In forced colours the disc keeps an edge.
+ *
+ * The glass is the design's tokens: its top light an inset 1px in `glass-light`, its shadow the
+ * message box's (`shadow-draft`). The inset face is `card` in the new design (the text colour at
+ * 3.2% over the page, tokens/src/redesign.ts), kept apart as what the disc turns to when pressed.
  */
-const JUMP_TO_LATEST =
-  "size-11 rounded-full border-0 bg-transparent p-0 text-foreground outline-none hover:bg-transparent before:absolute before:inset-[5px] before:rounded-full before:border before:border-draft-edge before:bg-glass-base before:shadow-[inset_0_1px_var(--glass-light),var(--elevation-draft)] before:content-[''] hover:before:bg-card focus-visible:before:bg-card focus-visible:ring-2 focus-visible:ring-ring forced-colors:before:border-[ButtonText] [&_svg]:relative [&_svg]:size-[17px]";
+const JUMP_DISC =
+  "size-11 rounded-full border-0 bg-transparent p-0 text-foreground outline-none hover:bg-transparent before:absolute before:inset-[5px] before:rounded-full before:border before:border-draft-edge before:bg-glass-base before:shadow-draft before:inset-shadow-2xs before:inset-shadow-glass-light before:content-[''] focus-visible:ring-2 focus-visible:ring-ring forced-colors:before:border-[ButtonText] [&_svg]:relative [&_svg]:size-[17px]";
+const JUMP_DISC_PRESSED = "hover:before:bg-card focus-visible:before:bg-card";
+const JUMP_TO_LATEST = `${JUMP_DISC} ${JUMP_DISC_PRESSED}`;
 
 /*
  * HELD, NOT INERT, AND PER ROW. A read-only row has to stop every press in it, including ones no
@@ -1227,6 +1239,7 @@ function Queued({
    * pictures above the words — because this IS their message, just not yet run.
    */
   const files = parkedTiles(attachments);
+  const redesign = useRedesign();
 
   return (
     <MessageRow align="end">
@@ -1240,8 +1253,22 @@ function Queued({
          * message sent by mistake rather than as a file waiting its turn.
          */}
         {text ? (
-          <Bubble align="end" className="opacity-60" variant="muted">
-            <BubbleContent>
+          // The new design's sent bubble, as a sent message is drawn, faded until it goes.
+          <Bubble
+            align="end"
+            className={cn("opacity-60", redesign && SENT_BUBBLE.wrap)}
+            variant={redesign ? null : "muted"}
+          >
+            <BubbleContent
+              className={
+                redesign
+                  ? cn(
+                      "text-(length:--text-conversation)/(--text-conversation--line-height)",
+                      SENT_BUBBLE.content,
+                    )
+                  : undefined
+              }
+            >
               {/* Shown exactly as typed, for the same reason a sent message is. */}
               <span className="whitespace-pre-wrap">{text}</span>
             </BubbleContent>
@@ -1966,8 +1993,9 @@ function ResponsibilityFiring({
  * It is also what keeps the entrance honest — no remount means no replay of the fade.
  */
 /**
- * Shown when the pointer is over the message, or the keyboard is in it. A screen with no hover (a
- * phone, a tablet) shows it always: there is no pointer to bring it out with.
+ * Today's design: shown when the pointer is over the message, or the keyboard is in it. A screen
+ * with no hover (a phone, a tablet) shows it always: there is no pointer to bring it out with. The
+ * new design's tools show as its own do instead (`ReplyToolsRow`, message-tools.tsx).
  */
 const ON_HOVER =
   "transition-opacity focus-within:opacity-100 motion-reduce:transition-none [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover/message:opacity-100";
@@ -1994,29 +2022,35 @@ function ReplyActions({
   /** When the reply was written (`useWrittenAt`), beside its Copy. */
   writtenAt?: Date;
 }) {
-  // The new design's reply tools (`message-tools.tsx`): Copy reply, Quote reply, More reply options.
+  /*
+   * The new design: the row every transcript draws under a reply (`ReplyToolsRow`, message-tools.tsx):
+   * Copy reply, Quote reply, More reply options, the newest reply's shown as the rest are.
+   */
   const redesign = useRedesign();
+  if (redesign)
+    return (
+      <ReplyToolsRow
+        copy={copy}
+        messageId={messageId}
+        settled={settled}
+        threadId={threadId}
+      >
+        {writtenAt ? <WrittenAt at={writtenAt} className="ms-2" /> : null}
+      </ReplyToolsRow>
+    );
   return (
     <div
       aria-hidden={settled ? undefined : true}
       className={cn(
-        redesign
-          ? "mt-2 -ms-[5px] flex items-center gap-px"
-          : "mt-3 flex items-center gap-2.5",
+        "mt-3 flex items-center gap-2.5",
         !settled && "invisible",
         !newestReply && ON_HOVER,
       )}
       data-reply-actions=""
       inert={!settled}
     >
-      {redesign ? (
-        <ReplyTools copy={copy} messageId={messageId} threadId={threadId} />
-      ) : (
-        <ReplyToolbar messageId={messageId} text={copy} threadId={threadId} />
-      )}
-      {writtenAt ? (
-        <WrittenAt at={writtenAt} className={redesign ? "ms-2" : undefined} />
-      ) : null}
+      <ReplyToolbar messageId={messageId} text={copy} threadId={threadId} />
+      {writtenAt ? <WrittenAt at={writtenAt} /> : null}
     </div>
   );
 }
@@ -2035,7 +2069,7 @@ function useWrittenAt(createdAt: string | undefined, live: boolean) {
 /**
  * A message's time, beside its Copy, shown on hover as T3 Code shows one: "2:34 PM" today, the day
  * too before that, the whole date in its tooltip. On hover of its own even under the newest reply,
- * whose Copy always shows, so a conversation is not a column of times.
+ * whose Copy always shows in today's design, so a conversation is not a column of times.
  */
 function WrittenAt({ at, className }: { at: Date; className?: string }) {
   return (
@@ -2193,13 +2227,17 @@ const TranscriptMessage = memo(function TranscriptMessage({
           */}
           <Bubble
             align={align}
-            variant={isUser ? "muted" : "ghost"}
-            className={isUser ? undefined : "w-full"}
+            // The new design's sent bubble draws its own surface, in the Bot's finish (SENT_BUBBLE).
+            variant={isUser ? (redesign ? null : "muted") : "ghost"}
+            className={
+              isUser ? (redesign ? SENT_BUBBLE.wrap : undefined) : "w-full"
+            }
           >
             <BubbleContent
               className={cn(
                 "text-(length:--text-conversation)/(--text-conversation--line-height)",
                 !isUser && "w-full",
+                isUser && redesign && SENT_BUBBLE.content,
               )}
             >
               {isUser ? (
@@ -2288,22 +2326,24 @@ const TranscriptMessage = memo(function TranscriptMessage({
            * copying their own words is not counted as copying an answer.
            */}
           {isUser && said.trim() !== "" ? (
-            <div
-              // As wide as its button and pushed right: the SDK's toolbar fills what it is given.
-              className={cn(
-                "mt-1 ml-auto flex w-fit items-center",
-                redesign ? "-me-px gap-2" : "gap-2.5",
-                ON_HOVER,
-              )}
-              data-slot="own-message-copy"
-            >
-              {writtenAt ? <WrittenAt at={writtenAt} /> : null}
-              {redesign ? (
-                <OwnMessageTools text={said} />
-              ) : (
+            redesign ? (
+              // The row every transcript draws beside the person's own message (message-tools.tsx).
+              <OwnToolsRow text={said}>
+                {writtenAt ? <WrittenAt at={writtenAt} /> : null}
+              </OwnToolsRow>
+            ) : (
+              <div
+                // As wide as its button and pushed right: the SDK's toolbar fills what it is given.
+                className={cn(
+                  "mt-1 ml-auto flex w-fit items-center gap-2.5",
+                  ON_HOVER,
+                )}
+                data-slot="own-message-copy"
+              >
+                {writtenAt ? <WrittenAt at={writtenAt} /> : null}
                 <ReplyToolbar messageId={messageId} text={said} />
-              )}
-            </div>
+              </div>
+            )
           ) : null}
           {/*
            * The Bot chat page's own toolbar, under a finished reply: Copy, as it has there, and as
@@ -4232,6 +4272,8 @@ export function ChatTranscript({
       ? (retryingWords ?? "Thinking")
       : undefined;
   const viewportRef = useRef<HTMLDivElement | null>(null);
+  // The new design, on a touch screen: a tap on a message shows its tools (message-tools.tsx).
+  useTapShowsTools(viewportRef, redesign);
   // A screen whose header steps aside while reading on a phone is told the scroller (`useConversationReading`).
   const reportScroller = useContext(TranscriptScrollerReport);
   const viewportElement = useCallback(
@@ -4671,6 +4713,25 @@ export function ChatTranscript({
   }, [shownThrough, onReadThrough]);
 
   /*
+   * DAY LABELS, in the new design: "Today", "Yesterday" or the date, over the first message written
+   * on each day (`dayStarts`), as the design's `.dayLabel` and Slack draw them. Counted over every
+   * message drawn as a row of its own, older pages included, so a day starts where it truly starts.
+   * Read here, above the placeholder's return, since it keeps what arrived while open (a hook).
+   */
+  const dayLabels = useDayLabels(
+    items.flatMap((item) =>
+      item.kind === "text" &&
+      !taskWork.folds.inside.has(item.id) &&
+      !taskWork.folds.at.has(item.id) &&
+      !inSubtaskList.has(item.id)
+        ? [{ id: item.id, createdAt: item.createdAt }]
+        : [],
+    ),
+    redesign,
+    !restoring,
+  );
+
+  /*
    * NOTHING BUT THE PLACEHOLDER UNTIL HISTORY IS COMPLETE, AND THE SCROLLER MOUNTED FRESH AFTER IT.
    *
    * History arrives in pieces: the gateway snapshot, then the stored thread merged into it, then
@@ -4889,23 +4950,6 @@ export function ChatTranscript({
    * inside that row.
    */
   const rowGuard = readOnly ? READ_ONLY_ROW : LIVE_ROW;
-  /*
-   * DAY LABELS, in the new design: "Today", "Yesterday" or the date, over the first message written
-   * on each day (`dayStarts`), as the design's `.dayLabel` and Slack draw them. Counted over every
-   * message drawn as a row of its own, older pages included, so a day starts where it truly starts.
-   */
-  const dayLabels = redesign
-    ? dayStarts(
-        items.flatMap((item) =>
-          item.kind === "text" &&
-          !taskWork.folds.inside.has(item.id) &&
-          !taskWork.folds.at.has(item.id) &&
-          !inSubtaskList.has(item.id)
-            ? [{ id: item.id, createdAt: item.createdAt }]
-            : [],
-        ),
-      )
-    : NO_DAY_LABELS;
   const firstDay = dayLabels.keys().next().value;
   const renderRow = (item: TranscriptItem, index: number) => {
     const work = taskWork.folds.at.get(item.id);

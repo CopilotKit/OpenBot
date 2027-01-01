@@ -3,7 +3,7 @@ import { type ReactNode, useEffect, useRef } from "react";
 import { HandoffPanel } from "@/components/agents/handoff-panel";
 import { BotApprovalRules } from "@/components/approvals/bot-rules";
 import { allowedModelsSummary } from "@/components/bot-admin/allowed-models";
-import { AppsSections, SkillsSections } from "@/components/bot-profile/access";
+import { SkillsSections } from "@/components/bot-profile/access";
 import { BotActivitySections } from "@/components/bot-profile/activity";
 import {
   DefaultModelFields,
@@ -38,7 +38,6 @@ import { failureSaid } from "@/lib/load-failure";
 import { queryClient } from "@/query-client";
 import {
   AddFactPage,
-  BotChanges,
   BotConversations,
   BotFacts,
   BotLibrary,
@@ -47,6 +46,7 @@ import {
   SharingChoices,
 } from "./bot-page-lists";
 import { BotPluginsSections } from "./bot-plugins";
+import { BotUsageGroup, BotUsagePage } from "./bot-usage";
 import { InstructionsFilePage } from "./instructions-files";
 import { ButtonRow, LinkRow, useFollow } from "./rows";
 import {
@@ -82,6 +82,7 @@ export const BOT_PAGE_TITLES = {
   grants: "People and teams",
   fact: "Add fact",
   library: "Artifacts",
+  usage: "Usage",
   // Setup's pages for what today's Bot page has and the design doesn't draw (setup-pages.tsx).
   handoffs: "Bots it can ask",
   allowedModels: "Allowed models",
@@ -199,7 +200,7 @@ function PageContent({
       return (
         <>
           <BotConversations bot={bot} />
-          <BotChanges bot={bot} />
+          <BotUsageGroup bot={bot} open={open} />
           <After>
             <Section>
               <BotActivitySections agentId={bot.id} />
@@ -209,6 +210,8 @@ function PageContent({
       );
     case "library":
       return <BotLibrary bot={bot} />;
+    case "usage":
+      return <BotUsagePage bot={bot} />;
     case "approvals":
       return (
         <>
@@ -233,14 +236,16 @@ function PageContent({
         </>
       );
     case "sharing":
-      // The design's three choices; then today's page, for its link, its assignments and Bot Admin.
+      // The design's three choices, which with People and teams and Copy link publish and unpublish
+      // it; then what today's page has beyond them: Bot Admin's Shared with and Check access, its
+      // assignments and whose accounts its apps use. Not its Published and Publish sections.
       return (
         <>
           <SharingChoices bot={bot} open={open} />
           <ConversationSharing bot={bot} />
           <After>
             <Section>
-              <SharingSections agent={bot} />
+              <SharingSections agent={bot} withPublishing={false} />
             </Section>
           </After>
         </>

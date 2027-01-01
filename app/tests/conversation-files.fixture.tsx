@@ -11,6 +11,7 @@ import {
 import { createRoot } from "react-dom/client";
 import { AppSidebar } from "@/components/app-sidebar/app-sidebar";
 import { SidebarShell } from "@/components/layout/sidebar-shell";
+import { RedesignFrame } from "@/components/redesign-shell/frame";
 import { SidebarInset } from "@/components/ui/sidebar";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import {
@@ -28,8 +29,8 @@ import { Route as ChannelRoute } from "@/routes/_authed/_app/channel/$channelId"
 /**
  * A conversation with a Bot as its route draws it, for conversation-files-browser.test.tsx to bundle
  * and load in a browser: the app's frame, the conversation's own route with its header (Files and
- * links among its buttons) and the pane its panels share. What the server and the Bot answer comes
- * from the test.
+ * links among its buttons) and the pane its panels share; with `?redesign`, the new design's frame
+ * and side panel in place of today's. What the server and the Bot answer comes from the test.
  */
 setCurrentOrganization("default");
 
@@ -67,20 +68,30 @@ queryClient.setQueryData<InfiniteData<ChannelPage>>(channelKeys.list(), {
   pageParams: [""],
 });
 
+/** Whether the page draws the new design's frame (`?redesign`), as the app does where it is offered. */
+const redesign = new URLSearchParams(location.search).has("redesign");
+
 const rootRoute = createRootRoute({
-  component: () => (
-    <SidebarShell className="h-svh overflow-hidden">
-      <AppSidebar />
-      <SidebarInset className="min-h-0 overflow-hidden">
-        <ActiveBotProvider>
-          <BotOffers />
-          {/* The computer's tools, as the app's provider registers them: a Bot's sent file is their card. */}
-          <ComputerTools />
-          <Outlet />
-        </ActiveBotProvider>
-      </SidebarInset>
-    </SidebarShell>
-  ),
+  component: () =>
+    redesign ? (
+      <ActiveBotProvider>
+        <BotOffers />
+        <ComputerTools />
+        <RedesignFrame />
+      </ActiveBotProvider>
+    ) : (
+      <SidebarShell className="h-svh overflow-hidden">
+        <AppSidebar />
+        <SidebarInset className="min-h-0 overflow-hidden">
+          <ActiveBotProvider>
+            <BotOffers />
+            {/* The computer's tools, as the app's provider registers them: a Bot's sent file is their card. */}
+            <ComputerTools />
+            <Outlet />
+          </ActiveBotProvider>
+        </SidebarInset>
+      </SidebarShell>
+    ),
 });
 
 /*

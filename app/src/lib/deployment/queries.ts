@@ -128,6 +128,12 @@ export type DeploymentCapabilities = {
    */
   listFilters?: boolean;
   /**
+   * Whether searchConversationFiles answers: the files and artifacts of every conversation the
+   * caller is in, found by their names (the search menu's Files and artifacts). Absent from a server
+   * older than it, which is never asked.
+   */
+  fileSearch?: boolean;
+  /**
    * Whether the audit trail's list and export take `search`, so the Activity page's search box asks
    * the server over the whole trail and Export CSV holds what the table shows. Absent from a server
    * older than it, which ignores `search`: there the box narrows only the rows already loaded.
@@ -290,6 +296,11 @@ export type DeploymentCapabilities = {
    * there saves the whole skill with `replaceSkill`, as before.
    */
   partialSkillChanges?: boolean;
+  /**
+   * Whether a goal's trigger runs a sample (`triggerSamples`, `runGoalTriggerSample`). False from a
+   * server that doesn't say, which doesn't serve it: a trigger there offers no Run sample.
+   */
+  triggerSamples?: boolean;
   /**
    * Whether a person's own skills reach the Bots they own by themselves, and a switch off on one Bot
    * holds in their own conversations with it too (`skillsReachEveryBot`). False from a server that
@@ -969,6 +980,7 @@ export function deploymentCapabilitiesQueryOptions() {
         itemConversations: body.itemConversations === true,
         mainConversations: body.mainConversations === true,
         listFilters: body.listFilters === true,
+        fileSearch: body.fileSearch === true,
         auditSearch: body.auditSearch === true,
         auditFacets: body.auditFacets === true,
         tokenUsage: body.tokenUsage === true,
@@ -979,6 +991,7 @@ export function deploymentCapabilitiesQueryOptions() {
         listEntryChanges: body.listEntryChanges === true,
         partialBotChanges: body.partialBotChanges === true,
         partialSkillChanges: body.partialSkillChanges === true,
+        triggerSamples: body.triggerSamples === true,
         skillsReachEveryBot: body.skillsReachEveryBot === true,
         partialAppChanges: body.partialAppChanges === true,
         partialNetworkPolicyChanges: body.partialNetworkPolicyChanges === true,
@@ -1119,6 +1132,15 @@ export function useOffersBugReports(
     client,
   );
   return capabilities.data?.bugReports !== false;
+}
+
+/**
+ * Whether a goal's trigger offers Run sample: true only once the server has said it serves
+ * `runGoalTriggerSample`, so an older server is never asked for one.
+ */
+export function useOffersTriggerSamples(): boolean {
+  const capabilities = useQuery(deploymentCapabilitiesQueryOptions());
+  return capabilities.data?.triggerSamples === true;
 }
 
 /**

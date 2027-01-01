@@ -6,6 +6,7 @@ import {
 } from "@/components/bot-settings/duplicate-bot";
 import { NeedsYouPanel } from "@/components/chief-of-staff/needs-you-panel";
 import { ItemDialog } from "@/components/items/item-page";
+import { SearchMenuBridge } from "@/components/navigation/search-menu-bridge";
 import { PageArrival } from "@/components/layout/page-arrival";
 import { TopBanners } from "@/components/layout/top-banners";
 import {
@@ -68,6 +69,7 @@ export function RedesignFrame({
             <UndoProvider>
               <Shell list={list} />
             </UndoProvider>
+            <SearchMenuBridge />
           </SidePanelProvider>
         </ShellProvider>
       </DuplicateBotProvider>
@@ -193,6 +195,8 @@ function Shell({ list }: { list?: ReactNode }) {
       data-small={shell.small ? "" : undefined}
       data-skin-variant={variant ? skin.id : undefined}
       data-skin-column={column}
+      data-skin-top={Top ? "" : undefined}
+      data-skin-names={variant?.names}
       data-rails-hidden={railsHidden ? "" : undefined}
     >
       <SkipLinks settings={list !== undefined} />

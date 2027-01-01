@@ -26,7 +26,7 @@ import {
   render,
   waitFor,
 } from "@testing-library/react";
-import type { ReactNode } from "react";
+import { type ReactNode, useState } from "react";
 import { ChatTranscript } from "@/components/channels/chat-transcript";
 import { Composer } from "@/components/channels/composer/composer";
 import { type AgentProfile, agentListQueryOptions } from "@/lib/agents/queries";
@@ -35,7 +35,7 @@ import {
   deploymentKeys,
 } from "@/lib/deployment/queries";
 import { quoted } from "@/lib/hotkeys/type-to-focus";
-import { dayStarts } from "@/lib/message-time";
+import { dayStarts, withArrivalTimes } from "@/lib/message-time";
 import { setCurrentOrganization } from "@/lib/organizations/current";
 import { type BotTask, taskListQueryOptions } from "@/lib/tasks/queries";
 import { queryClient } from "@/query-client";
@@ -171,17 +171,32 @@ describe("a message's tools", () => {
     expect(view.queryByRole("button", { name: "Copy" })).toBeNull();
     expect(view.queryByRole("button", { name: "Response options" })).toBeNull();
 
-    // An earlier reply's tools show on hover, or when the keyboard is in them, and keep their room.
-    const earlier = copyReply[0]?.closest("[data-reply-actions]");
-    expect(earlier?.className).toContain("group-hover/message:opacity-100");
-    expect(earlier?.className).toContain("focus-within:opacity-100");
-    // The newest reply's stay shown (Atai, 2026-11-25).
-    const latest = copyReply[1]?.closest("[data-reply-actions]");
-    expect(latest?.className).not.toContain("group-hover/message:opacity-100");
+    /*
+     * As the design shows them: every reply's tools, the newest's too, show under a mouse, for the
+     * keyboard, or after a tap on a touch screen, and keep their room while hidden. The browser test
+     * (message-tools-layout.test.tsx) shows each one happening.
+     */
+    const rows = copyReply.map((button) =>
+      button.closest("[data-reply-actions]"),
+    );
+    for (const row of rows) {
+      expect(row?.className).toContain("opacity-0");
+      expect(row?.className).toContain(
+        "[@media(hover:hover)_and_(pointer:fine)]:group-hover/message:opacity-100",
+      );
+      expect(row?.className).toContain(
+        "group-data-[tools-open]/message:opacity-100",
+      );
+      expect(row?.className).toContain("has-focus-visible:opacity-100");
+    }
+    expect(rows[1]?.className).toBe(rows[0]?.className);
     const own = view
       .getAllByRole("button", { name: "Copy your message" })[0]
       ?.closest('[data-slot="own-message-copy"]');
-    expect(own?.className).toContain("group-hover/message:opacity-100");
+    expect(own?.className).toContain("opacity-0");
+    expect(own?.className).toContain(
+      "group-data-[tools-open]/message:opacity-100",
+    );
     expect(own?.className).toContain("focus-within:opacity-100");
 
     // More reply options holds the report, as Response options did.
@@ -225,7 +240,7 @@ describe("a message's tools", () => {
     expect(events).toHaveLength(1);
   });
 
-  test("Quote reply puts the reply in the message box as a quote, the caret after it", async () => {
+  test("Quote reply puts the reply's first line in the message box as a quote, the caret after it", async () => {
     const view = render(
       inApp(
         <>
@@ -239,20 +254,16 @@ describe("a message's tools", () => {
     fireEvent.click(quote[0] as HTMLElement);
     await flush();
     const written = box(view.container);
-    // Every line of the reply is quoted, the blank line between its paragraphs too.
-    for (const line of [
-      "> You have nothing booked today.",
-      ">",
-      "> Enjoy the quiet.",
-    ])
-      expect(written.textContent).toContain(line);
+    // The reply's first line, as the design quotes it; the rest stays in the conversation.
+    expect(written.textContent).toContain("> You have nothing booked today.");
+    expect(written.textContent).not.toContain("Enjoy the quiet.");
     expect(document.activeElement).toBe(written);
     // A second quote goes after what is there, on its own line.
     fireEvent.click(quote[1] as HTMLElement);
     await flush();
     const text = written.textContent ?? "";
     expect(text.indexOf("> Tomorrow is free.")).toBeGreaterThan(
-      text.indexOf("> Enjoy the quiet."),
+      text.indexOf("> You have nothing booked today."),
     );
   });
 
@@ -278,8 +289,10 @@ describe("a message's tools", () => {
     expect(driven.queryByRole("button", { name: "Quote reply" })).toBeNull();
   });
 
-  test("a quote marks every line of what it quotes, and leaves a line for the answer", () => {
-    expect(quoted("One.\n\nTwo.\n")).toBe("> One.\n>\n> Two.\n\n");
+  test("a quote is the first line with words, marked, and leaves a line for the answer", () => {
+    expect(quoted("One.\nMore.\n\nTwo.\n")).toBe("> One.\n\n");
+    expect(quoted("\n\n  Here it is.  \nAnd more.")).toBe("> Here it is.\n\n");
+    expect(quoted("Just this.")).toBe("> Just this.\n\n");
   });
 });
 
@@ -425,6 +438,61 @@ describe("day labels", () => {
     const rowOf = (label: HTMLElement) =>
       label.closest("[data-message-id]")?.getAttribute("data-message-id");
     expect(labels.map(rowOf)).toEqual(["a", "c", "e"]);
+  });
+
+  test("a new one-Bot chat starts Today over its first message, sent while it is open, though nothing has a stored time yet", async () => {
+    /*
+     * FOUND ON STAGING (1.5, candidate 237): no "Today" over anything, even in a new one-Bot chat.
+     * What lands while the chat is open has no stored time until the store is read again, and the
+     * day label started no day before a row with one.
+     */
+    setSystemTime(NOW);
+    // The open chat: its messages arrive as the person sends and the Bot answers.
+    let arrive: (messages: Message[]) => void = () => {};
+    function OpenChat() {
+      const [messages, setMessages] = useState<Message[]>([]);
+      arrive = setMessages;
+      return <ChatTranscript messages={messages} threadId={THREAD} />;
+    }
+    const view = render(inApp(<OpenChat />));
+    await flush();
+    act(() =>
+      arrive([{ id: "first", role: "user", content: "Plan the offsite" }]),
+    );
+    await view.findByText("Plan the offsite");
+    act(() =>
+      arrive([
+        { id: "first", role: "user", content: "Plan the offsite" },
+        { id: "answer", role: "assistant", content: "Here is a plan." },
+      ]),
+    );
+    await view.findByText("Here is a plan.");
+    const labels = view.getAllByRole("separator");
+    expect(labels.map((label) => label.getAttribute("aria-label"))).toEqual([
+      "Today",
+    ]);
+    expect(
+      labels[0]?.closest("[data-message-id]")?.getAttribute("data-message-id"),
+    ).toBe("first");
+  });
+
+  test("a row that arrives at the end while open is timed now; one read in above, and history with no time, stay untimed", () => {
+    const opened = withArrivalTimes(
+      [{ id: "old" }, { id: "older" }],
+      null,
+      NOW,
+    );
+    const later = withArrivalTimes<{ id: string; createdAt?: string }>(
+      [{ id: "earlier-page" }, { id: "old" }, { id: "older" }, { id: "new" }],
+      opened.arrivals,
+      NOW,
+    );
+    expect(later.rows.map((row) => [row.id, row.createdAt])).toEqual([
+      ["earlier-page", undefined],
+      ["old", undefined],
+      ["older", undefined],
+      ["new", NOW.toISOString()],
+    ]);
   });
 
   test("a message with no time of its own after one with a time was written now; before any, it starts nothing", () => {

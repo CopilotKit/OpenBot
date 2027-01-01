@@ -1,15 +1,20 @@
 import type { Page } from "playwright-core";
 
 /**
- * Each button or link at the top of a region whose box covers the words of a title there, as
- * `"<button>" over "<title>"`: empty when every head's title shows clear of its buttons.
+ * What is wrong with the heads at the top of a region, empty when nothing is:
+ * - `"<button>" over "<title>"`: a button or link whose box covers the words of a title there.
+ * - `"<title>" out of its column (x 496 against 564)`: a title whose words start left of, or run
+ *   past, the column the page under it is set in (`column`, the page's body), as a head's action
+ *   once pushed a Settings page's title out of it.
  *
  * A title is measured by its own words as drawn, not its box: a title's box can run the whole row,
  * and a truncated title's hidden words are cut to what its clipping boxes show (an ellipsis's). A
  * button inside the title, or the title inside a button, is the title's own, not over it.
  *
  * Point it at any head: `scope` is the region (the new design's page column by default; the
- * Settings frame, a side panel, a dialog), and `band` how far down from its top a head reaches.
+ * Settings frame, a side panel, a dialog), `band` how far down from its top a head reaches, and
+ * `column` the element whose content box is the page's column (a region with none is not held to
+ * one: a conversation, Inbox).
  */
 export function headOverlaps(
   page: Page,
@@ -17,10 +22,11 @@ export function headOverlaps(
     scope = ".shell-main",
     band = 80,
     titles = "h1, h2, #pageHeading, [data-slot=page-title]",
-  }: { scope?: string; band?: number; titles?: string } = {},
+    column = "[data-slot=page-body]",
+  }: { scope?: string; band?: number; titles?: string; column?: string } = {},
 ): Promise<string[]> {
   return page.evaluate(
-    ({ scope, band, titles: titleSelector }) => {
+    ({ scope, band, titles: titleSelector, column: columnSelector }) => {
       const region = document.querySelector(scope);
       if (!region) return [`no ${scope}`];
       const bottom = region.getBoundingClientRect().top + band;
@@ -71,6 +77,18 @@ export function headOverlaps(
             : [];
         });
       };
+      /** The page's column: its body's content box, where the region has one drawn. */
+      const body = region.querySelector(columnSelector);
+      const columnBox = (() => {
+        if (!body) return null;
+        const box = body.getBoundingClientRect();
+        if (box.width <= 0) return null;
+        const css = getComputedStyle(body);
+        return {
+          left: box.left + Number.parseFloat(css.paddingLeft),
+          right: box.right - Number.parseFloat(css.paddingRight),
+        };
+      })();
       const out: string[] = [];
       for (const title of titles) {
         const texts: Text[] = [];
@@ -78,6 +96,14 @@ export function headOverlaps(
         for (let node = walk.nextNode(); node; node = walk.nextNode())
           texts.push(node as Text);
         const boxes = texts.flatMap(shown);
+        if (columnBox && boxes.length > 0) {
+          const left = Math.min(...boxes.map((box) => box.left));
+          const right = Math.max(...boxes.map((box) => box.right));
+          if (left < columnBox.left - 1 || right > columnBox.right + 1)
+            out.push(
+              `"${named(title)}" out of its column (x ${Math.round(left)} against ${Math.round(columnBox.left)})`,
+            );
+        }
         for (const button of buttons) {
           if (button.contains(title) || title.contains(button)) continue;
           const by = button.getBoundingClientRect();
@@ -92,6 +118,6 @@ export function headOverlaps(
       }
       return out;
     },
-    { scope, band, titles },
+    { scope, band, titles, column },
   );
 }

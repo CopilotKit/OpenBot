@@ -159,7 +159,13 @@ function panelPlace(at: BotAt, screen: string, arg?: string) {
   };
 }
 
-function openSkill(panel: SidePanel, at: BotAt, slug: string, title: string) {
+/** A skill's page, listing its files. Its address is one of its files' (from-address.tsx). */
+export function openSkill(
+  panel: SidePanel,
+  at: BotAt,
+  slug: string,
+  title: string,
+) {
   panel.open(
     panelPlace(at, "botSkill", slug),
     title,
@@ -167,7 +173,8 @@ function openSkill(panel: SidePanel, at: BotAt, slug: string, title: string) {
   );
 }
 
-function openSkillFile(
+/** One file of a skill, with the skill's page behind it; opened from its address too (`botFilePath`). */
+export function openSkillFile(
   panel: SidePanel,
   at: BotAt,
   slug: string,
@@ -275,6 +282,24 @@ function FileBody({ children }: { children: ReactNode }) {
     <div className="mx-[10px] mb-3 min-w-0" data-file-body="">
       {children}
     </div>
+  );
+}
+
+/**
+ * A text file that isn't markdown (a CSV, a script, a template), as the design shows a file's text
+ * (`.sampleFile`): monospaced 13px on 1.6, wrapped, padded 14px on the inset fill with the design's
+ * corner, scrolling within 60% of the screen's height.
+ */
+function FileText({ text }: { text: string }) {
+  if (text.trim() === "")
+    return <p className="text-muted-foreground text-sm">This file is empty.</p>;
+  return (
+    <pre
+      className="bot-file-text m-0 max-h-[60dvh] overflow-auto whitespace-pre-wrap break-words p-[14px] font-mono text-foreground leading-[1.6]"
+      data-file-text=""
+    >
+      {text}
+    </pre>
   );
 }
 
@@ -651,7 +676,11 @@ function SkillFileView({
             {failureSaid(content.error)}
           </p>
         ) : text !== null ? (
-          <TextBody path={file.path} text={text} />
+          isMarkdown(file.path) ? (
+            <TextBody path={file.path} text={text} />
+          ) : (
+            <FileText text={text} />
+          )
         ) : bytes && shape === "pdf" && !unreadable ? (
           <PdfPages
             bytes={bytes}

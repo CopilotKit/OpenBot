@@ -109,6 +109,15 @@ const AT_LIMIT = raised("p-limit", 7, {
   kind: "run_limit",
   subject: "Keep going on the pricing page?",
   allowedChoices: ["keep_going", "stop"],
+  // Answered in the dock on the Keep going? card, whose heading takes the focus.
+  pausedRun: {
+    id: "0123456789abcdef0123456789abcdef",
+    reason: "step_limit",
+    verdict: "progressing",
+    steps: 25,
+    host: { kind: "conversation", title: null },
+    summary: "Compared 4 of the 6 plans on the pricing page.",
+  },
 });
 const YOURS_TO_DO = raised("a-sign-in", 6, {
   kind: "approval",
@@ -259,7 +268,7 @@ describe.skipIf(!asked)("a Bot's main chat, above the message box", () => {
           const words = await edges(page, '[data-slot="send-scope"] .truncate');
           const typing = await edges(
             page,
-            '[contenteditable="true"][aria-label="Message"]',
+            '[contenteditable="true"][aria-label^="Message"]',
           );
           // The dock, then the box; inside the box, its scope line above the words typed.
           expect(docked.bottom).toBeLessThanOrEqual(frame.top + 0.5);
