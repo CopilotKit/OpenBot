@@ -33,6 +33,8 @@ const shots = process.env.OPENBOT_APP_SHOTS;
 
 const APP = join(import.meta.dir, "..");
 const ORIGIN = "http://openbot.test";
+/** The moment the page is drawn at, on its own clock (browser-clock-pinned.test.ts says why). */
+const DRAWN_AT = "2026-12-10T12:00:00Z";
 
 /** geometry.js, scene `taskList`, desktop-light. */
 const TASK_LIST = {
@@ -196,6 +198,9 @@ async function open(
     colorScheme: theme,
     reducedMotion: "reduce",
   });
+  // The fixture's times are made off the page's clock, so the page's Date says one stated moment
+  // (a weekday's midday), never the real one; its timers run as usual.
+  await page.clock.setFixedTime(DRAWN_AT);
   page.on("pageerror", (error) => console.error(error));
   await page.route(`${ORIGIN}/**`, (route) => {
     const url = new URL(route.request().url());
@@ -248,18 +253,15 @@ async function save(page: Page, name: string) {
   await page.screenshot({ path: join(shots, `${name}.png`) });
 }
 
-/** Wait until the stand-in server was sent a write that matches, and fail with what it was sent. */
+/** Wait until the stand-in server was sent a write that matches, within the test's own limit. */
 async function sentOne(page: Page, write: RegExp) {
-  await page
-    .waitForFunction(
-      (source) =>
-        (window as unknown as { sent: string[] }).sent.some((one) =>
-          new RegExp(source).test(one),
-        ),
-      write.source,
-      { timeout: 5_000 },
-    )
-    .catch(() => undefined);
+  await page.waitForFunction(
+    (source) =>
+      (window as unknown as { sent: string[] }).sent.some((one) =>
+        new RegExp(source).test(one),
+      ),
+    write.source,
+  );
   const sent = await page.evaluate(
     () => (window as unknown as { sent: string[] }).sent,
   );
