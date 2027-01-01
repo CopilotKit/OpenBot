@@ -2,6 +2,7 @@ import { type AbstractAgent, useAgent } from "@copilotkit/react-core/v2";
 import { useEffect, useState } from "react";
 import { botNoLongerUsable } from "@/lib/agents/queries";
 import { refusedForGood } from "@/lib/channels/send-refused";
+import { UNREACHED_NOT_SENT, unsentSaid } from "@/lib/channels/unsent";
 import { ClientError } from "@/lib/client";
 import { startedRunId, TURN_STOPPED } from "@/lib/copilot/quiet-run";
 import { resumesAtOf } from "@/lib/copilot/reconnecting";
@@ -49,6 +50,8 @@ export function stoppedReason(reported: unknown): string {
   if (busy) return busy.message;
   const refused = refusalForPerson(reported);
   if (refused) return refused;
+  const server = runUnsent(reported);
+  if (server) return server.message;
   const notStarted = backEndRefused(reported);
   if (notStarted) return notStarted;
   const unreachable = backEndUnreachable(reported);
@@ -502,6 +505,51 @@ function agentNotFound(reported: unknown): boolean {
 }
 
 /**
+ * A FIRST RUN THE SERVER REFUSED WITH A SENTENCE FOR THE PERSON, said as every other send says it
+ * (`unsentSaid`, lib/channels/unsent.ts): the server's sentence, or its refusal for good by its code.
+ * Undefined where the answer carries no problem with a `detail` (the runtime's own `{ "error": … }`, a
+ * proxy's page, no answer), which `backEndRefused` and `backEndUnreachable` say, and for a refusal
+ * for the person (`refusalForPerson`), said under the message it refused.
+ *
+ * The run's request goes through the runtime's client, not the app's, so its refusal is rebuilt as
+ * the app's client would have thrown it: the status AG-UI's HTTP agent keeps, or the problem's own
+ * through Intelligence's, its code, and the problem itself.
+ *
+ * FOUND ON STAGING E2E (build 328): a Bot's main chat whose run the server refused 503 with its own
+ * sentence said "OpenBot's backend couldn't start this turn..." in its place, while a group and Home,
+ * whose sends go through the app's client, said the sentence.
+ */
+function runUnsent(reported: unknown): RunFailure | undefined {
+  if (refusalForPerson(reported)) return undefined;
+  const body = refusedBody(reported);
+  if (!body || typeof body !== "object" || Array.isArray(body))
+    return undefined;
+  const problem = body as Record<string, unknown>;
+  const detail =
+    typeof problem.detail === "string" ? problem.detail.trim() : "";
+  const kept =
+    reported instanceof Error
+      ? (reported as Error & { status?: unknown }).status
+      : undefined;
+  const status =
+    typeof kept === "number"
+      ? kept
+      : typeof problem.status === "number"
+        ? problem.status
+        : undefined;
+  // A sign-in's refusal has its own way on, and words that aren't the server's aren't said.
+  if (!detail || status === undefined || status === 401) return undefined;
+  return unsentSaid(
+    new ClientError(
+      detail,
+      status,
+      typeof problem.code === "string" ? problem.code : undefined,
+      { ...problem, detail },
+    ),
+  ).ending;
+}
+
+/**
  * A REST failure the backend answered, said in the person's terms: it was reached, and it could not
  * start what was asked. The body goes to the console for whoever is debugging. Null when the backend
  * did not answer, which `backEndUnreachable` says.
@@ -513,9 +561,11 @@ function backEndRefused(reported: unknown): string | null {
   return failed.request === "run" ? RUN_NOT_STARTED : CONNECT_NOT_OPENED;
 }
 
-/** Said when a run's request never reached OpenBot's backend. */
-export const RUN_UNREACHED =
-  "OpenBot couldn't reach its backend, so your message wasn't sent. Try again, or quit and reopen OpenBot.";
+/**
+ * Said when a run's request never reached OpenBot's backend: what every send says when nothing
+ * answered it (shared/unsent-words.ts), Home's and a group's too.
+ */
+export const RUN_UNREACHED = UNREACHED_NOT_SENT;
 
 function backEndUnreachable(reported: unknown): string | null {
   const failed = failedRequestOf(reported);
@@ -588,7 +638,10 @@ export async function failedRunReason(
   // Too many requests for now: the server already said so, and asking it about the Bot is one more.
   const busy = tooManyRuns(reported);
   if (busy) return busy;
-  const said = { message: stoppedReason(reported) };
+  // The server's own sentence, with its code and whether sending again can pass, where it gave one.
+  const said: RunFailure = runUnsent(reported) ?? {
+    message: stoppedReason(reported),
+  };
   const request = refusedRequest(reported);
   if (!request) return said;
   const asked = await askAboutBot(botId, noLongerUsable);

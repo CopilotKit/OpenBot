@@ -87,6 +87,9 @@ const ada = {
 /** A picture's bytes: every value a byte can have, so a wrong turn into text shows. */
 const PICTURE = Uint8Array.from({ length: 1024 }, (_, at) => at % 256);
 
+/** How the server answers a message sent to the conversation `refused-send`. */
+let sendAnswer = { status: 503, body: "", type: "application/json" };
+
 /** The access token a request was sent with, as `Authorization: Bearer`. */
 const bearer = (request: Request) =>
   request.headers.get("authorization")?.replace(/^Bearer /, "") ?? null;
@@ -132,6 +135,15 @@ const server = Bun.serve({
         status: deploymentAnswer.status,
       });
     }
+    // A message sent to a conversation, answered as `sendAnswer` says.
+    if (
+      url.pathname === `${ORG}/conversations/refused-send/messages` &&
+      request.method === "POST"
+    )
+      return new Response(sendAnswer.body, {
+        status: sendAnswer.status,
+        headers: { "content-type": sendAnswer.type },
+      });
     // A picture, as the real server sends one: its own bytes, to be kept nowhere.
     if (url.pathname === `${ORG}/people/me/approvals/asked/pictures/shot`)
       return bearer(request)
@@ -668,6 +680,57 @@ test("a refusal arrives as ApiError with the server's sentence, status and code"
     status: 404,
     code: "DEVICE_NOT_FOUND",
   });
+});
+
+/*
+ * FOUND ON STAGING E2E (build 328): a Bot's main chat in the web app said a generic line for a send the server refused
+ * 503 with its own sentence, and Home and a chat said nothing answering in two different sentences. Every send on the
+ * phone says it through the same rule as the web app (src/unsent.ts, shared/unsent-words.ts): the server's sentence,
+ * one sentence for nothing answering, and never the platform's words or a status.
+ */
+test("a message that wasn't sent says the server's sentence, one sentence for no answer, and never a status", async () => {
+  const { sendConversationMessage } = await import(
+    "../src/api/generated/conversations/conversations"
+  );
+  const { unsentSaid } = await import("../src/unsent");
+  const { NOT_SENT, UNREACHED_NOT_SENT } = await import(
+    "../src/shared-copy/unsent-words"
+  );
+  const sent = () =>
+    sendConversationMessage(ORGANIZATION_ID, "refused-send", {
+      id: "m1",
+      text: "Summarise my inbox",
+    }).then(
+      () => {
+        throw new Error("the send was not refused");
+      },
+      (error: unknown) => unsentSaid(error),
+    );
+  const SAID = "Messages can't be sent right now. Try again in a moment.";
+  sendAnswer = {
+    status: 503,
+    type: "application/problem+json",
+    body: JSON.stringify({
+      type: "about:blank",
+      title: "Service Unavailable",
+      status: 503,
+      detail: SAID,
+    }),
+  };
+  expect(await sent()).toBe(SAID);
+  // Refused with nothing to say: not a status.
+  sendAnswer = { status: 503, type: "text/plain", body: "" };
+  expect(await sent()).toBe(NOT_SENT);
+  // Nothing answered: the platform's fetch fails ("Network request failed" in React Native).
+  const original = globalThis.fetch;
+  globalThis.fetch = (async () => {
+    throw new TypeError("Network request failed");
+  }) as unknown as typeof fetch;
+  try {
+    expect(await sent()).toBe(UNREACHED_NOT_SENT);
+  } finally {
+    globalThis.fetch = original;
+  }
 });
 
 test("a 204 answers nothing", async () => {

@@ -9,6 +9,7 @@ import {
   failedRunReason,
   laterRunFailure,
   RUN_NOT_STARTED,
+  RUN_UNREACHED,
   STOPPED_UNNAMED,
   stoppedReason,
   THREAD_BUSY,
@@ -215,10 +216,7 @@ describe("the reason a turn ended", () => {
       expect([
         failed,
         stoppedReason(`REST run request failed: ${failed}`),
-      ]).toEqual([
-        failed,
-        "OpenBot couldn't reach its backend, so your message wasn't sent. Try again, or quit and reopen OpenBot.",
-      ]);
+      ]).toEqual([failed, RUN_UNREACHED]);
       // The same failure on joining a thread, which sends nothing.
       expect([
         failed,
@@ -326,9 +324,7 @@ describe("the reason a turn ended", () => {
           here,
         )
       ).message,
-    ).toBe(
-      "OpenBot couldn't reach its backend, so your message wasn't sent. Try again, or quit and reopen OpenBot.",
-    );
+    ).toBe(RUN_UNREACHED);
     // A Bot's own words are never second-guessed, whatever the server would say of the Bot.
     expect(
       (await failedRunReason("invalid x-api-key", "pipeline-bot", gone))
@@ -378,7 +374,7 @@ describe("the reason a turn ended", () => {
         RUN_NOT_STARTED,
       );
     expect(stoppedReason("REST run request failed: not json at all")).toBe(
-      "OpenBot couldn't reach its backend, so your message wasn't sent. Try again, or quit and reopen OpenBot.",
+      RUN_UNREACHED,
     );
   });
 

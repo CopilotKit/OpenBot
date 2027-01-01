@@ -10,6 +10,7 @@ import type { Message, RunAgentInput } from "@ag-ui/core";
 import { RunAgentInputSchema } from "@ag-ui/core/schemas";
 import { CopilotKitProvider, useFrontendTool } from "@copilotkit/react-core/v2";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
+import { UNREACHED_NOT_SENT } from "@openbot/shared/unsent-words";
 import { type InfiniteData, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, render, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -106,6 +107,11 @@ type RunPlan =
   | { kind: "forbidden"; detail: string }
   /** The back end answers the run request with a server error. */
   | { kind: "breaks" }
+  /**
+   * OpenBot's server refuses the run for now with its own sentence for the person: 503 with a
+   * problem whose `detail` says it, or 429 with a problem and its wait (`Retry-After`).
+   */
+  | { kind: "said"; status: 503 | 429; detail: string }
   /** The run request never reaches a back end at all. */
   | { kind: "unreachable" }
   /** The run request is taken and nothing of it ever comes back: its server died under it. */
@@ -243,6 +249,23 @@ function run(input: RunAgentInput): Response {
   }
   if (plan.kind === "breaks")
     return NativeResponse.json({ error: "Bad gateway" }, { status: 502 });
+  if (plan.kind === "said")
+    return NativeResponse.json(
+      {
+        type: "about:blank",
+        title:
+          plan.status === 429 ? "Too Many Requests" : "Service Unavailable",
+        status: plan.status,
+        detail: plan.detail,
+      },
+      {
+        status: plan.status,
+        headers: {
+          "content-type": "application/problem+json",
+          ...(plan.status === 429 ? { "Retry-After": "30" } : {}),
+        },
+      },
+    );
   if (plan.kind === "unreachable") throw new TypeError("Failed to fetch");
   if (plan.kind === "silent")
     return new NativeResponse(new ReadableStream<Uint8Array>(), {
@@ -1143,8 +1166,44 @@ test("a usage limit whose time to go on has passed is said as the limit it was",
   expect(live.queryByRole("button", { name: "Stop" })).toBeNull();
 });
 
-const UNREACHABLE =
-  "OpenBot couldn't reach its backend, so your message wasn't sent. Try again, or quit and reopen OpenBot.";
+const UNREACHABLE = UNREACHED_NOT_SENT;
+
+/*
+ * FOUND ON STAGING E2E (build 328, Chromium and WebKit): a Bot's main chat whose run the server
+ * refused 503 with its own sentence said "OpenBot's backend couldn't start this turn..." in its place,
+ * while a group and Home said the sentence. A main chat, a subthread and a dock reply all send through
+ * this screen's run. Whichever way the run travels, the notice says the server's sentence.
+ */
+const SAID = "Messages can't be sent right now. Try again in a moment.";
+test.each(["intelligence", "sse"] as const)(
+  "runs over %s: a run the server refused with its own sentence says that sentence, with Try again",
+  async (how) => {
+    transport = how;
+    plans = [{ kind: "said", status: 503, detail: SAID }];
+    const live = open();
+    await send(live, "Summarise my inbox");
+    const shown = await live.findByTestId("transcript-stopped");
+    await waitFor(() =>
+      expect(within(shown).getByRole("alert").textContent).toBe(SAID),
+    );
+    within(shown).getByRole("button", { name: "Try again" });
+    expect(live.queryByText(/HTTP \d{3}/)).toBeNull();
+  },
+);
+
+// Too many for now is said calmly, in the server's words, with nothing to press while it waits.
+test("a run refused as too many for now is said calmly, in the server's words", async () => {
+  const BUSY_SAID = "You're sending messages too fast. Try again in a minute.";
+  plans = [{ kind: "said", status: 429, detail: BUSY_SAID }];
+  const live = open();
+  await send(live, "Summarise my inbox");
+  const shown = await live.findByTestId("transcript-stopped");
+  await waitFor(() =>
+    expect(within(shown).getByRole("status").textContent).toBe(BUSY_SAID),
+  );
+  expect(shown.getAttribute("data-ending")).toBe("held");
+  expect(within(shown).queryByRole("alert")).toBeNull();
+});
 
 test.each(["intelligence", "sse"] as const)(
   "a message to a Bot that was taken away from the person says the Bot isn't shared with them any more (runs over %s)",

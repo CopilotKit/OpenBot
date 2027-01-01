@@ -9,6 +9,7 @@ import { getGetBotResponseMock } from "@/lib/api/generated/bots/bots.msw";
 import {
   BOT_CANNOT_RUN_MESSAGE_NOT_SENT,
   RUN_NOT_STARTED,
+  RUN_UNREACHED,
 } from "@/lib/copilot/stopped-turn";
 import { expectSettled } from "../../tests/support/settled-read";
 import { personBody } from "./accounts-api";
@@ -60,8 +61,7 @@ const CONVERSATION = "launch-conversation";
 const BOT_PATH = `${ORGANIZATION}/bots/${BOT_ID}`;
 const ASKED = "Summarise last week's customer meetings for Nicky.";
 
-const UNREACHABLE =
-  "OpenBot couldn't reach its backend, so your message wasn't sent. Try again, or quit and reopen OpenBot.";
+const UNREACHABLE = RUN_UNREACHED;
 const MODEL_NOT_ALLOWED =
   "This Bot uses openai/gpt-6.1-terra, which isn't an allowed model. Ask an admin to allow it.";
 

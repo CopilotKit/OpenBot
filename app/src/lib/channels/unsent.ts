@@ -1,7 +1,14 @@
+import {
+  NOT_SENT,
+  UNREACHED_NOT_SENT,
+  unsentSentence,
+} from "@openbot/shared/unsent-words";
 import { CANT_SEND_HERE, sendRefused } from "@/lib/channels/send-refused";
-import { ClientError } from "@/lib/client";
+import { ClientError, NoAnswerError } from "@/lib/client";
 import type { RunFailure } from "@/lib/copilot/stopped-turn";
 import { isHeld } from "@/lib/load-failure";
+
+export { NOT_SENT, UNREACHED_NOT_SENT };
 
 /**
  * A MESSAGE THAT WASN'T SENT, SAID ONE WAY ON EVERY SCREEN THAT SENDS ONE.
@@ -19,8 +26,12 @@ import { isHeld } from "@/lib/load-failure";
  * notice with Try again. Each screen had its own way of saying it. Now there is one, and
  * app/tests/send-fails-one-way.test.ts fails on a screen that sends a message and says its failure
  * any other way.
+ *
+ * The sentences themselves, and the rule that picks one, are shared with OpenBot Mobile
+ * (shared/unsent-words.ts), and a Bot's run refused before it began is read through here too
+ * (`runUnsent` in lib/copilot/stopped-turn.ts), so a main chat, a subthread and a dock reply say what
+ * a group and Home say.
  */
-export const NOT_SENT = "Your message wasn't sent. Try again.";
 
 export type Unsent = {
   /** What the notice says, with the server's code where it refused. */
@@ -29,17 +40,12 @@ export type Unsent = {
   readonly sendsAgain: boolean;
   /** The way on that helps a refusal, in Try again's place: a new conversation carrying the words. */
   readonly way?: "new-conversation";
+  /**
+   * Nothing answered the send ({@link UNREACHED_NOT_SENT}): said in these words on every screen,
+   * never a screen's own (useUnsentNotice).
+   */
+  readonly unreached?: true;
 };
-
-/**
- * The sentence the server wrote for the person, where it refused with one (`said`: a problem's
- * `detail`). Never a status, nor a fallback of the caller's, nor the words of a page or a proxy in
- * OpenBot's place, which carry no problem. Not a sign-in's, which has its own way on.
- */
-function serverSentence(error: unknown): string | undefined {
-  if (!(error instanceof ClientError) || error.status === 401) return undefined;
-  return error.said?.trim() ? error.said : undefined;
-}
 
 /**
  * What a send that failed says:
@@ -47,7 +53,8 @@ function serverSentence(error: unknown): string | undefined {
  * - OpenBot holding off for now (too many requests, or a 503 that says when to come back): the
  *   refusal itself, which the notice says calmly with its wait, as every screen says a hold;
  * - any other refusal the server wrote a sentence for: that sentence, with Try again;
- * - anything else (no answer, a server error with nothing to say): not sent, with Try again.
+ * - no answer at all: OpenBot not reached, with Try again;
+ * - anything else (a server error with nothing to say): not sent, with Try again.
  *
  * FOUND ON #4793 (send-paints-at-once-browser.test.tsx): a group's send the server refused with 503
  * "Messages can't be sent right now." said only "Your message wasn't sent. Try again.": the server's
@@ -75,9 +82,22 @@ export function unsentSaid(
   }
   if (error instanceof Error && isHeld(error))
     return { ending: error, sendsAgain: true };
+  // Never a status, nor a fallback of the caller's, nor a page or a proxy's words in OpenBot's place.
+  const reached = !(error instanceof NoAnswerError);
   return {
-    ending: { message: serverSentence(error) ?? NOT_SENT },
+    ending: {
+      message: unsentSentence(
+        error instanceof ClientError
+          ? {
+              reached,
+              status: error.status,
+              ...(error.said ? { said: error.said } : {}),
+            }
+          : { reached },
+      ),
+    },
     sendsAgain: true,
+    ...(reached ? {} : { unreached: true as const }),
   };
 }
 

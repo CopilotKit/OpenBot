@@ -189,6 +189,7 @@ import { readLiveCheckIn } from "../src/shared-copy/tool-name";
 import { transcriptHead } from "../src/shared-copy/transcript-head";
 import { shownMessages } from "../src/shown-messages";
 import { useSkipApprovals } from "../src/skip-approvals";
+import { unsentSaid } from "../src/unsent";
 import { StepCard } from "../src/step-card";
 import { originLine, sentFrom } from "../src/turn-origin-line";
 import { useBrowserWaits } from "../src/use-browser-wait";
@@ -1498,11 +1499,8 @@ function PlainConversation({
     try {
       await replying.send(dockReply.draft);
     } catch (failure) {
-      setError(
-        failure instanceof Error && failure.message
-          ? failure.message
-          : "Couldn't send your answer. Try again.",
-      );
+      // Said as every send says it (src/unsent.ts): the server's sentence, never a status.
+      setError(unsentSaid(failure, "Couldn't send your answer. Try again."));
     } finally {
       setReplySending(false);
     }
@@ -1600,11 +1598,8 @@ function PlainConversation({
       // conversation as it was, its Bot in the middle of the page.
       if (given === undefined) setText(pendingText);
       if (!drawnAnything) setRevealed(false);
-      setError(
-        failure instanceof Error
-          ? failure.message
-          : "Couldn't send your message. Try again.",
-      );
+      // Said as every send says it (src/unsent.ts): the server's sentence, never a status.
+      setError(unsentSaid(failure));
     } finally {
       setSending(null);
     }

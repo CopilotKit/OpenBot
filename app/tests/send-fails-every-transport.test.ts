@@ -69,11 +69,20 @@ const overIntelligence = (body: string) =>
 /** A status, as a person must never read one. */
 const RAW_STATUS = /HTTP \d{3}/;
 
+/** The server's own sentence for a run it refused for now, as a person reads it. */
+const SAID_503 = "Messages can't be sent right now. Try again in a moment.";
 const PROBLEM_503 = JSON.stringify({
   type: "https://open.bot/errors/service-unavailable",
   title: "Service unavailable.",
   status: 503,
-  detail: "The runtime is unavailable.",
+  detail: SAID_503,
+});
+/** The same, as a problem that names no type of OpenBot's own (`about:blank`, RFC 9457). */
+const PLAIN_PROBLEM_503 = JSON.stringify({
+  type: "about:blank",
+  title: "Service Unavailable",
+  status: 503,
+  detail: SAID_503,
 });
 const PROBLEM_403 = JSON.stringify({
   type: "https://open.bot/errors/model-not-allowed",
@@ -83,9 +92,32 @@ const PROBLEM_403 = JSON.stringify({
 });
 
 describe("a first run the runtime refused", () => {
-  test("the backend answered: said as a message not sent, with Try again, as on Cloud", async () => {
+  /*
+   * FOUND ON STAGING E2E (build 328): a Bot's main chat whose run the server refused 503 with its own
+   * sentence said "OpenBot's backend couldn't start this turn..." in its place, while a group and Home
+   * said the sentence. Now every send says it (`unsentSaid`, lib/channels/unsent.ts).
+   */
+  test("the server refused it with a sentence for the person: that sentence, with Try again, whichever way it travelled", async () => {
+    for (const body of [PROBLEM_503, PLAIN_PROBLEM_503]) {
+      const refused = await refusedOverHttp(
+        503,
+        body,
+        "application/problem+json",
+      );
+      expect(stoppedReason(refused)).toBe(SAID_503);
+      expect(stoppedReason(overIntelligence(body))).toBe(SAID_503);
+      const reason = await failedRunReason(
+        refused,
+        "general-assistant",
+        async () => false,
+      );
+      expect(reason.message).toBe(SAID_503);
+      expect(sendsAgain(reason)).toBe(true);
+    }
+  });
+
+  test("the backend answered with nothing for the person: said as a message not sent, with Try again, as on Cloud", async () => {
     for (const [status, body] of [
-      [503, PROBLEM_503],
       [500, '{"error":"Failed to resolve Learning Container"}'],
       [502, '{"error":{"code":"RUNNER_UNAVAILABLE"}}'],
     ] as const) {
