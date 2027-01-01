@@ -594,11 +594,11 @@ start. Choose the first to send it as your first message, **Work with another Bo
   the Bot in the box, with them.
 - **The message box.** It says who your message goes to ("Message" and the Bot's name). The **@**
   beside **+** is named for what a tag does where you are: **Work with another Bot** in your chat
-  with a Bot, **Mention a Bot** in a subthread, and **Mention someone** in a group. In a subthread
-  you drive, the Bot's name in the box (**Move subthread to another Bot**) hands the subthread to
-  another of your Bots; it isn't in your chat with a Bot, a shared conversation or a subthread its
-  Bot drives, and it's off while a Bot works or a call is on. When you've paused the Bot, the box
-  says **Bot paused** with **Resume**.
+  with a Bot, **Mention a Bot** in a subthread and on Home, and **Mention someone** in a group. In
+  a subthread you drive, the Bot's name in the box (**Move subthread to another Bot**) hands the
+  subthread to another of your Bots; it isn't in your chat with a Bot, a shared conversation or a
+  subthread its Bot drives, and it's off while a Bot works or a call is on. When you've paused the
+  Bot, the box says **Bot paused** with **Resume**.
 - **Start a subthread.** Press **New Subthread** in a Bot's list of subthreads, and a new subthread
   of your chat with that Bot opens, with **Back to** the Bot at its top. You drive it, so **Take
   over** and **Hand back** work in it as in any subthread. From the list of every Bot's subthreads,

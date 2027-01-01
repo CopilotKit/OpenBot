@@ -47,6 +47,7 @@ import { agentListQueryOptions, isSharedWithYou } from "@/lib/agents/queries";
 import { firstConversationGreeting, wroteInAny } from "@/lib/auth/greeting";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
 import { addressedByName } from "@/lib/channels/addressed-by-name";
+import { mentionLabel } from "@/lib/channels/message-box-words";
 import {
   beginPendingStart,
   endPendingStart,
@@ -698,6 +699,9 @@ function RouteComponent() {
                   ? {
                       severalAgents: true,
                       onTaggedChange: setTagged,
+                      // The design's @ beside + (`#tagBot`), named as it is off a chat: Mention a Bot.
+                      mentionButton: true,
+                      mentionLabel: mentionLabel("other"),
                       header: main.scopeLine,
                       spinsWhileSending: true,
                       ...(main.recipient

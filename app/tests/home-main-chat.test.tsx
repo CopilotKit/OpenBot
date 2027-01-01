@@ -338,6 +338,25 @@ test("the pill picks the Bot, keeps the words, and Home remembers it", async () 
   ).toBeTruthy();
 });
 
+test("Home's @ beside + is Mention a Bot, and writes @ in the box, as the design's box does", async () => {
+  installServer([]);
+  const view = renderHome(clientWith([GENERAL, WRITER]));
+  const user = userEvent.setup({ document: view.container.ownerDocument });
+  await view.findByRole("combobox", {
+    name: "Send to General Assistant, choose a Bot",
+  });
+  const at = await view.findByRole("button", { name: "Mention a Bot" });
+  expect(at.getAttribute("data-slot")).toBe("composer-mention");
+  await user.click(at);
+  // It writes @ at the caret, as typing it does, so the one mention list opens (a real browser's
+  // opening of that list from @ is held by shared-chat-layout.test.tsx).
+  await waitFor(() =>
+    expect(view.getByRole("textbox", { name: "Message" }).textContent).toBe(
+      "@",
+    ),
+  );
+});
+
 test("?bot=chief-of-staff picks the person's own Chief of Staff, with ?ask='s words in the box, sent only when they send", async () => {
   const writes: Write[] = [];
   installServer(writes);
