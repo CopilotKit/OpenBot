@@ -475,7 +475,10 @@ test("a name mentioned in a message is drawn as the design's chip, and an addres
   await view.findByText(/plan the offsite/);
   const chips = [
     ...view.container.querySelectorAll("[data-slot=mention-chip]"),
-  ].map((chip) => [chip.getAttribute("data-mention"), chip.textContent]);
+  ].map((chip) => [
+    chip.getAttribute("data-mention"),
+    chip.querySelector("b")?.textContent,
+  ]);
   expect(chips).toEqual([
     ["courier", "@Courier"],
     ["morgan", "@Morgan Reyes"],
@@ -515,7 +518,9 @@ test("a question Courier asks me waits in the dock, and what I type in the box i
   const dock = await view.findByRole("region", { name: "Pending requests" });
   within(dock).getByRole("heading", { name: "Which quarter?" });
   // Asked once, in the dock: no second copy of it above the box.
-  expect(view.container.querySelector("[data-slot=composer-drawer]")).toBeNull();
+  expect(
+    view.container.querySelector("[data-slot=composer-drawer]"),
+  ).toBeNull();
 
   // What I type and send goes to the group as a message, even while the question waits.
   const user = userEvent.setup({ document });
@@ -578,12 +583,10 @@ test("an approval for me is decided in the dock, with no second card for it", as
   within(dock).getByRole("heading", { name: "Send the invite to Sam" });
   // One Allow once on the page: the dock's. A shared conversation offers no standing answer.
   await waitFor(() =>
-    expect(view.getAllByRole("button", { name: "Allow once" })).toHaveLength(
-      1,
-    ),
+    expect(view.getAllByRole("button", { name: "Allow once" })).toHaveLength(1),
   );
   expect(within(dock).getByRole("button", { name: "Allow once" })).toBeTruthy();
-  within(dock).getByRole("button", { name: "Don't allow" });
+  within(dock).getByRole("button", { name: "Deny" });
 
   await userEvent
     .setup({ document })
@@ -630,7 +633,9 @@ test("what another person's Bot waits on them for is said by whom, with nothing 
   });
   expect(line.getAttribute("data-waiting")).toBe("answer");
   expect(line.getAttribute("data-driver-id")).toBe(INES.userId);
-  expect(line.textContent).toContain("Courier is waiting on Ines Duarte to answer");
+  expect(line.textContent).toContain(
+    "Courier is waiting on Ines Duarte to answer",
+  );
   expect(line.querySelector("button")).toBeNull();
   // Said once: not also as "answering", and not what it asked.
   expect(

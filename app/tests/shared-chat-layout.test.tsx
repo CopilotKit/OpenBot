@@ -39,13 +39,38 @@ const PHONE = { width: 390, height: 844 };
 const THEMES = ["light", "dark"] as const;
 type Theme = (typeof THEMES)[number];
 type Window = { width: number; height: number };
-const SCENES = ["team", "empty"] as const;
+const SCENES = ["team", "asked", "empty"] as const;
+/** What each scene has drawn once it is ready. */
+const READY: Record<(typeof SCENES)[number], string> = {
+  team: "[data-slot=answering-line]",
+  asked: "[aria-label='Pending requests'] h3",
+  empty: "[data-slot=group-start]",
+};
 type Scene = (typeof SCENES)[number];
 
 async function bundle(): Promise<string> {
   const built = await browserBuild({
     entrypoints: [join(import.meta.dir, "shared-chat-layout.fixture.tsx")],
     target: "browser",
+    /*
+     * The decision dock reaches the brand marks, which Vite gathers with `import.meta.glob`; this
+     * bundler has no such thing, so a row here draws no mark, as shared-own-apps-browser does.
+     */
+    plugins: [
+      {
+        name: "no-marks",
+        setup(build) {
+          build.onResolve({ filter: /^@\/lib\/marks$/ }, () => ({
+            path: "marks",
+            namespace: "no-marks",
+          }));
+          build.onLoad({ filter: /.*/, namespace: "no-marks" }, () => ({
+            contents: "export const markFor = () => null;",
+            loader: "js",
+          }));
+        },
+      },
+    ],
     define: { "process.env.NODE_ENV": JSON.stringify("production") },
   });
   if (!built.success) throw new AggregateError(built.logs, "bundle failed");
@@ -147,13 +172,7 @@ async function open(
     });
   });
   await page.goto(`${ORIGIN}/scene/${scene}`);
-  await page
-    .locator(
-      scene === "team"
-        ? "[data-slot=answering-line]"
-        : "[data-slot=group-start]",
-    )
-    .waitFor();
+  await page.locator(READY[scene]).waitFor();
   const key = `${scene}-${window.width}`;
   let sheet = css.get(key);
   if (!sheet) {
@@ -198,6 +217,7 @@ async function look(page: Page, selector: string) {
       return {
         height: round(rect.height),
         width: round(rect.width),
+        left: round(rect.left),
         // The width inside its padding: the column its contents get.
         inner: round(
           rect.width -
@@ -247,6 +267,50 @@ describe.skipIf(!asked)("a shared conversation in the new design", () => {
               // #composeStack: the box's column 896px wide; 12px off each edge on a phone.
               const box = await look(page, "[data-slot=composer-column]");
               expect(box.inner).toBe(phone ? 366 : 896);
+
+              // #composer: the design's glass box, as a conversation with one Bot has it. One row,
+              // 54px tall with 28px corners, the column's full 896px; a phone's two rows, 103px, 26px.
+              const glass = await look(
+                page,
+                "[data-slot=composer][data-glass]",
+              );
+              expect([glass.width, glass.height, glass.radius]).toEqual(
+                phone ? [366, 103, 26] : [896, 54, 28],
+              );
+              // #attach then #tagBot at the bar's start: + 34px, 12px in from the box's edge, and @
+              // 29px a pixel after it; each 44px on a phone.
+              const plus = await look(
+                page,
+                "[data-glass] [data-slot=composer-attach]",
+              );
+              const mention = await look(
+                page,
+                "[data-glass] [data-slot=composer-mention]",
+              );
+              expect([plus.width, mention.width]).toEqual(
+                phone ? [44, 44] : [34, 29],
+              );
+              if (!phone) {
+                expect(plus.left - glass.left).toBe(12);
+                expect(mention.left - plus.left).toBe(35);
+              }
+
+              if (scene === "asked") {
+                // #requestDock: the question Courier asked me, above the box in its column, its
+                // choices to press; and the box is a message to the group, not its answer.
+                const dock = await look(
+                  page,
+                  "[aria-label='Pending requests']",
+                );
+                expect(dock.width).toBe(phone ? 366 : 896);
+                await page
+                  .getByRole("button", { name: "My address" })
+                  .waitFor();
+                await page
+                  .getByRole("textbox", { name: "Message the group" })
+                  .waitFor();
+                return;
+              }
 
               if (scene === "empty") {
                 // .groupStart: 15px muted words under the Bots' 28px orbs.
