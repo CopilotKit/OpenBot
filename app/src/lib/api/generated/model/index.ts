@@ -935,6 +935,7 @@ export * from "./checkInItemNotFoundResponse";
 export * from "./checkInItemOriginBot";
 export * from "./checkInItemPage";
 export * from "./checkInItemResponse";
+export * from "./checkInItemTask";
 export * from "./checkInItemWork";
 export * from "./checkInItemWorkConversation";
 export * from "./checkInItemWorkTask";
