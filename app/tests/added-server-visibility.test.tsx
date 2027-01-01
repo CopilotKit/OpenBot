@@ -380,8 +380,20 @@ describe("Add custom MCP waits for what decides who it's for", () => {
   });
 });
 
+/** Whether a button can't be pressed, as assistive technology reads it. */
+function blocked(button: HTMLElement): boolean {
+  return (
+    button.hasAttribute("disabled") ||
+    button.getAttribute("aria-disabled") === "true"
+  );
+}
+
 /** A server's page under Apps, in the team edition, with the Apps list behind it. */
-function drawPage(role: "owner" | "admin" | "member", appId = "revops") {
+function drawPage(
+  role: "owner" | "admin" | "member",
+  appId = "revops",
+  options: { capabilitiesKnown?: boolean } = {},
+) {
   const root = createRootRoute({ component: Outlet });
   const authed = createRoute({
     id: "/_authed",
@@ -415,7 +427,7 @@ function drawPage(role: "owner" | "admin" | "member", appId = "revops") {
     history,
   });
   const view = render(
-    <QueryClientProvider client={client("team", role)}>
+    <QueryClientProvider client={client("team", role, options)}>
       <RouterProvider router={router as never} />
     </QueryClientProvider>,
   );
@@ -513,6 +525,40 @@ describe("a server's page says who it's for, and Delete asks first", () => {
     );
     expect(previews).toEqual([]);
     expect(asked.textContent).not.toContain("Bots lose");
+  });
+
+  /*
+   * LOADING ISN'T "NOT OFFERED" (1 Jan 2027). While OpenBot hasn't yet said whether it gives the
+   * count, Just me's confirm waits, so it never goes through before the page knows whether a count is
+   * owed. Once OpenBot answers, it can be pressed.
+   */
+  test("while OpenBot hasn't said whether it gives the count, Make it just mine waits, then can be pressed", async () => {
+    let release = () => {};
+    capabilitiesHeld = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const { view, user } = drawPage("admin", "revops", {
+      capabilitiesKnown: false,
+    });
+    const row = await view.findByTestId("added-server-audience");
+    await user.click(within(row).getByRole("combobox"));
+    await user.click(await view.findByRole("option", { name: "Just me" }));
+    const asked = await view.findByRole("dialog");
+    const confirm = within(asked).getByRole("button", {
+      name: "Make it just mine",
+    });
+    expect(blocked(confirm)).toBe(true);
+    await user.click(confirm);
+    await settleReactWork();
+    expect(patches).toEqual([]);
+    release();
+    await waitFor(() => expect(blocked(confirm)).toBe(false));
+    await user.click(confirm);
+    await waitFor(() =>
+      expect(patches).toEqual([
+        { id: "revops", body: { visibility: "private" } },
+      ]),
+    );
   });
 
   test("Cancel changes nothing", async () => {

@@ -48,6 +48,17 @@ export function useBotsLoseAccess<TKey extends QueryKey>(
   return { offers, preview, takesAway, waiting };
 }
 
+/**
+ * WHETHER A NARROWING ASKS FIRST: every change that narrows goes through this, never its own
+ * `offers === true`. Only a server that has said it doesn't offer the count (`false`) gets the old
+ * behaviour. `undefined` is the capability still on its way, never "not offered": the change asks,
+ * and its dialog's confirm waits for the answer (`useBotsLoseAccess`'s `waiting`), so nothing
+ * narrows unasked while the page is still loading.
+ */
+export function asksFirst(offers: boolean | undefined): boolean {
+  return offers !== false;
+}
+
 /** "1 Bot loses", "3 Bots lose". */
 function botsLose(count: number): string {
   return count === 1 ? "1 Bot loses" : `${count} Bots lose`;

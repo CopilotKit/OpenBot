@@ -1046,7 +1046,8 @@ export function useOffersAppsLockDownPreview(): boolean | undefined {
 /**
  * Whether keeping an app to admins, taking teams off an app, or deleting a team says first how many
  * Bots lose which apps (`appsNarrowingPreview`): true once the server has said so, false from a
- * server that doesn't, and `undefined` while the answer is on its way.
+ * server that doesn't, and `undefined` while the answer is on its way. Whether a change asks is
+ * `asksFirst` (components/plugins/bots-lose-access.tsx), never `=== true`: loading isn't "no".
  */
 export function useOffersAppsNarrowingPreview(): boolean | undefined {
   const capabilities = useQuery(deploymentCapabilitiesQueryOptions());
@@ -1057,7 +1058,8 @@ export function useOffersAppsNarrowingPreview(): boolean | undefined {
 /**
  * Whether turning Every Bot off, or making a server just yours, says first how many Bots lose it
  * (`appsNarrowingPreviewAllChanges`): true once the server has said so, false from a server that
- * doesn't, and `undefined` while the answer is on its way.
+ * doesn't, and `undefined` while the answer is on its way. Whether a change asks is `asksFirst`
+ * (components/plugins/bots-lose-access.tsx), never `=== true`: loading isn't "no".
  */
 export function useOffersAppsNarrowingPreviewAllChanges(): boolean | undefined {
   const capabilities = useQuery(deploymentCapabilitiesQueryOptions());
