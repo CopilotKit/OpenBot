@@ -5107,6 +5107,18 @@ components:
         on anything else that carries a conversation. An app reads absence
         and a value it doesn't know alike: as nothing known, and draws no
         state.
+    ConversationDecision:
+      type: string
+      x-extensible-enum: [approved, declined]
+      description: >-
+        How the caller answered the newest approval asked of them in the
+        conversation: approved (any of the allow answers) or declined (deny).
+        Absent while that approval still waits (state says approval), when it
+        closed without an answer (it expired or was withdrawn), when the caller
+        handled the action themselves, and where no approval was ever asked.
+        Sent on each conversation a list or a search of listConversations
+        reads, beside state. Absent from a server that predates it. An app
+        reads absence and a value it doesn't know alike: as no decision.
     ConversationWork:
       type: object
       description: 'Something still owed an answer in a conversation: another Bot
@@ -5334,6 +5346,8 @@ components:
           description: Present and true while a Bot is working in it.
         state:
           $ref: '#/components/schemas/ConversationState'
+        decision:
+          $ref: '#/components/schemas/ConversationDecision'
         importedFrom:
           $ref: './imports.yaml#/components/schemas/ConversationImportedFrom'
         shared:
