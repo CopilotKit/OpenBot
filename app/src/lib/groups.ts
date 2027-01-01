@@ -305,9 +305,10 @@ function membersOf(members: ConversationMember[]) {
 
 /**
  * Whether the conversation holds the message `messageId`: a send whose answer was lost may have been
- * stored anyway, and is settled by its id before it is said as not sent (`settleUnsent`). A message
- * just sent is among the newest few lines, so one short page is read. A verdict about this moment, so
- * no cache: it throws when the read fails, and the caller decides.
+ * stored anyway, and is settled by its id before it is said as not sent (`settleUnsent`), or before a
+ * failed start is discarded (`startGroupWith`). A message just sent is among the newest few lines, so
+ * one short page is read. A verdict about this moment, so no cache: it throws when the read fails, and
+ * the caller decides.
  */
 export async function holdsMessage(
   channelId: string,
@@ -663,11 +664,17 @@ function membersChanged(queryClient: QueryClient, channelId: string) {
 /** Start a group; the Bots answer in the order given. */
 export function createGroupMutationOptions(queryClient: QueryClient) {
   return mutationOptions({
-    mutationFn: async (agentIds: string[]): Promise<AgentChannel> => {
+    mutationFn: async (
+      variables: string[] | { agentIds: string[]; key?: string },
+    ): Promise<AgentChannel> => {
+      // The write's own key, where a try again must get the group the first try made (`startTry`).
+      const { agentIds, key } = Array.isArray(variables)
+        ? { agentIds: variables, key: undefined }
+        : variables;
       const made = await createConversation(
         organizationId(),
         { botIds: agentIds, group: true },
-        once(),
+        key ? { "Idempotency-Key": key } : once(),
         { fallback: "The group could not be started." },
       );
       return channelOf(made.conversation);
@@ -822,6 +829,8 @@ export function createSharedConversationMutationOptions(
       agentIds: string[];
       people: string[];
       startedFrom?: string;
+      /** The write's own key, where a try again must get the conversation the first try made. */
+      key?: string;
     }): Promise<AgentChannel> => {
       const made = await createConversation(
         organizationId(),
@@ -831,7 +840,7 @@ export function createSharedConversationMutationOptions(
           people: input.people,
           ...(input.startedFrom ? { startedFrom: input.startedFrom } : {}),
         },
-        once(),
+        input.key ? { "Idempotency-Key": input.key } : once(),
         { fallback: "The shared conversation could not be started." },
       );
       return channelOf(made.conversation);

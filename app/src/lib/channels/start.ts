@@ -17,10 +17,10 @@ import {
   seedMessage,
   stashFirstMessage,
 } from "@/components/channels/transcript-messages";
+import { toast } from "@/components/ui/toast";
 import { newConversationBot } from "@/lib/agents/default-agent";
 import type { AgentProfile } from "@/lib/agents/queries";
 import { setConversationSkip } from "@/lib/approvals";
-import { ClientError } from "@/lib/client";
 import { factsFor } from "@/lib/copilot/bot-offer";
 import { buildFirstRun, holdFirstRunAnswer } from "@/lib/copilot/first-run";
 import {
@@ -41,7 +41,6 @@ import {
 } from "@/lib/groups";
 import { saveConversationModel } from "@/lib/models/mutations";
 import type { ConversationModelInput } from "@/lib/models/queries";
-import { newId } from "@/lib/new-id";
 import type { FirstTaskRun } from "@/lib/onboarding/first-task";
 import { sharesOnboardingData } from "@/lib/onboarding/telemetry";
 import { addressedByName, severalNamedSaid } from "./addressed-by-name";
@@ -56,6 +55,7 @@ import {
 } from "./pending-start";
 import { channelKeys } from "./queries";
 import { routeMessage } from "./route";
+import { outcomeUnknown, startTry } from "./start-try";
 import { noteStartedOpening } from "./started-openings";
 
 /**
@@ -201,16 +201,11 @@ export async function startGroupWith(input: {
  * Whether a request that failed is a refusal the server answered: a 4xx it sent back, so nothing of it
  * was done. A 408 is not one (the request timed out on its way and may have been carried out), nor is
  * a first request with the same key still being answered (`IDEMPOTENCY_IN_PROGRESS`). Anything else (no
- * answer at all, a 5xx) leaves the outcome unknown.
+ * answer at all, a 5xx) leaves the outcome unknown. The same rule keeps a start's key for Try again
+ * (`outcomeUnknown`).
  */
 export function answeredRefusal(error: unknown): boolean {
-  return (
-    error instanceof ClientError &&
-    error.status >= 400 &&
-    error.status < 500 &&
-    error.status !== 408 &&
-    error.code !== "IDEMPOTENCY_IN_PROGRESS"
-  );
+  return !outcomeUnknown(error);
 }
 
 /**
@@ -385,6 +380,25 @@ export function failedStart(queryClient: QueryClient, messageId: string) {
   };
 }
 
+/** Whether a pick asks for a model or an effort of its own. */
+function pickSays(pick: ConversationModelInput | null | undefined): boolean {
+  return pick != null && (pick.model !== null || pick.effort !== null);
+}
+
+/**
+ * Said when a first message's run went with an earlier try, before a model or approvals were picked.
+ * Its try again sends that first try's body under its key (`startTry`), which the server may have
+ * started already: the picks are saved for the conversation, and apply from the next message.
+ */
+function sayFirstRunWithoutPicks() {
+  toast.add({
+    id: "first-run-without-picks",
+    type: "info",
+    title:
+      "Your first message was already on its way, so its answer doesn't use what you picked since. Your next messages do.",
+  });
+}
+
 /**
  * Start a channel from a just-submitted first message, then navigate there.
  *
@@ -491,9 +505,11 @@ export function useStartChannel(
       )?.firstRunInCreate === true &&
       files.length === 0 &&
       skipApprovals === null &&
-      !(pick && (pick.model !== null || pick.effort !== null));
+      !pickSays(pick);
     /** The first message's id, once its run started with the conversation. */
     let firstId: string | undefined;
+    /** The first run went, with an earlier try, without a model or approvals picked since. */
+    let ranWithoutPicks = false;
     let threadId = "";
     /*
      * What the first run is offered is read about its Bot while the conversation is made, not after:
@@ -501,23 +517,53 @@ export function useStartChannel(
      * or more between the conversation opening and its run leaving (`factsFor`).
      */
     if (!withRun) void factsFor(queryClient, agentId);
+    // The same words to the same Bot from the same box, tried again, get the conversation the first
+    // try made (`startTry`).
+    const attempt = startTry(sentFrom ?? "", [
+      "one",
+      agentId,
+      text,
+      files.map((file) => file.id),
+    ]);
     return startWithModel({
       pick: pick ?? null,
       create: async () => {
-        const id = newId();
-        // A run that can't be built goes as before: the screen sends its own.
-        const first =
-          withRun && source
-            ? await firstRunFor(
-                source,
-                agentId,
-                seedMessage(text, id),
-                firstTaskRun,
-              ).catch(() => undefined)
-            : undefined;
-        const { firstRun, ...channel } = await createChannel.mutateAsync(
-          first ? { agentIds: [agentId], run: first.body } : [agentId],
-        );
+        const id = attempt.messageId;
+        /*
+         * Whether the first run goes with it is decided once, by the first try, and every try again
+         * sends that same body under its key (`startTry`): with the run, or without it. A run that
+         * can't be built goes as before: the screen sends its own.
+         */
+        // Decided by an earlier try: the same again. Else decided now, and kept for every try after.
+        const decided = attempt.decided<
+          Awaited<ReturnType<typeof firstRunFor>> | undefined
+        >();
+        const first = decided
+          ? decided.value
+          : withRun && source
+            ? await attempt.body(() =>
+                firstRunFor(
+                  source,
+                  agentId,
+                  seedMessage(text, id),
+                  firstTaskRun,
+                ).catch(() => undefined),
+              )
+            : attempt.decide(undefined);
+        // A model or approvals picked since the first try, which its run went without: saved for the
+        // conversation as it opens, and said.
+        if (first && !withRun && (pickSays(pick) || skipApprovals !== null))
+          ranWithoutPicks = true;
+        const { firstRun, ...channel } = await createChannel
+          .mutateAsync({
+            agentIds: [agentId],
+            ...(first ? { run: first.body } : {}),
+            key: attempt.key,
+          })
+          .catch((error: unknown) => {
+            attempt.failed(error);
+            throw error;
+          });
         if (first && firstRun) {
           holdFirstRunAnswer(channel.threadId, {
             ...firstRun,
@@ -544,8 +590,11 @@ export function useStartChannel(
         : {}),
       discard: async (channelId) => {
         await discardFailedStart.mutateAsync(channelId);
+        attempt.done();
       },
       open: async (channelId) => {
+        attempt.done();
+        if (ranWithoutPicks) sayFirstRunWithoutPicks();
         // Kept with its conversation from here until the server has it (`kept-first-message.ts`),
         // so the box it was typed in lets it go.
         stashFirstMessage(channelId, text, attachments, firstId, firstTaskRun);
@@ -575,13 +624,26 @@ export function useStartChannel(
     agentId: string | null = null,
   ) => {
     let threadId = "";
+    // Tried again, the same group and the same first message (`startTry`).
+    const attempt = startTry(sentFrom ?? "", [
+      "group",
+      agentIds,
+      text,
+      agentId,
+    ]);
     // The first message's own id, so a send whose answer was lost can be looked for by it.
-    const messageId = newId();
+    const messageId = attempt.messageId;
+    const failed = failedStart(queryClient, messageId);
     return startGroupWith({
       agentIds,
       text,
       create: async (ids) => {
-        const channel = await createGroup.mutateAsync(ids);
+        const channel = await createGroup
+          .mutateAsync({ agentIds: ids, key: attempt.key })
+          .catch((error: unknown) => {
+            attempt.failed(error);
+            throw error;
+          });
         queryClient.setQueryData(channelKeys.detail(channel.id), channel);
         threadId = channel.threadId;
         return channel;
@@ -597,8 +659,13 @@ export function useStartChannel(
           queryClient,
           sendGroupMessageMutationOptions(queryClient, channelId),
         ).mutate({ id: messageId, text: message, agentId }),
-      ...failedStart(queryClient, messageId),
+      arrived: failed.arrived,
+      discard: async (channelId) => {
+        await failed.discard(channelId);
+        attempt.done();
+      },
       open: async (channelId) => {
+        attempt.done();
         // The server has the group's first message: the box it was typed in lets it go.
         if (sentFrom) forgetSavedDraft(sentFrom);
         handOnWhatWasTyped(channelId, sentFrom);
@@ -625,8 +692,18 @@ export function useStartChannel(
     named: string[],
     startedFrom?: string,
   ) => {
+    // Tried again, the same conversation and the same first message (`startTry`).
+    const attempt = startTry(sentFrom ?? "", [
+      "shared",
+      agentIds,
+      people,
+      text,
+      named,
+      startedFrom ?? null,
+    ]);
     // The first message's own id, so a send whose answer was lost can be looked for by it.
-    const messageId = newId();
+    const messageId = attempt.messageId;
+    const failed = failedStart(queryClient, messageId);
     return startSharedWith({
       agentIds,
       people,
@@ -637,7 +714,12 @@ export function useStartChannel(
         const channel = await new MutationObserver(
           queryClient,
           createSharedConversationMutationOptions(queryClient),
-        ).mutate(input);
+        )
+          .mutate({ ...input, key: attempt.key })
+          .catch((error: unknown) => {
+            attempt.failed(error);
+            throw error;
+          });
         queryClient.setQueryData(channelKeys.detail(channel.id), channel);
         return channel;
       },
@@ -651,8 +733,13 @@ export function useStartChannel(
           agentId: null,
           ...(message.agentIds.length ? { agentIds: message.agentIds } : {}),
         }),
-      ...failedStart(queryClient, messageId),
+      arrived: failed.arrived,
+      discard: async (channelId) => {
+        await failed.discard(channelId);
+        attempt.done();
+      },
       open: async (channelId) => {
+        attempt.done();
         if (sentFrom) forgetSavedDraft(sentFrom);
         await queryClient.prefetchQuery(groupQueryOptions(channelId));
         return navigate({
