@@ -1,6 +1,7 @@
-import { afterAll, afterEach, beforeAll, expect, mock, test } from "bun:test";
+import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
+import { mockModuleForThisFile } from "./moduleMock";
 import type { FloorStatus } from "./SecurityFloor";
 import type { AppUpdate } from "./UpdateOffer";
 
@@ -29,7 +30,7 @@ async function handle(command: string) {
   throw new Error(`unexpected command ${command}`);
 }
 
-mock.module("@tauri-apps/api/core", () => ({
+await mockModuleForThisFile("@tauri-apps/api/core", () => ({
   invoke: (command: string) => handle(command),
 }));
 const { SecurityFloorGate, isSecurityFloorPage } = await import(

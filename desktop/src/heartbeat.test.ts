@@ -1,4 +1,5 @@
-import { afterEach, expect, mock, test } from "bun:test";
+import { afterEach, expect, test } from "bun:test";
+import { mockModuleForThisFile } from "./moduleMock";
 
 // The native side of this, and the stall it notices, are tested in src-tauri/src/stall.rs and
 // desktop_stall.rs. These cover the page's side: what it sends, when, and that it never waits.
@@ -10,14 +11,14 @@ let answer: () => Promise<unknown> = async () => undefined;
 const listeners = new Map<string, Set<Handler>>();
 let unlistened = 0;
 
-mock.module("@tauri-apps/api/core", () => ({
+await mockModuleForThisFile("@tauri-apps/api/core", () => ({
   invoke: (command: string, args?: unknown) => {
     calls.push({ command, args });
     return answer();
   },
 }));
 
-mock.module("@tauri-apps/api/event", () => ({
+await mockModuleForThisFile("@tauri-apps/api/event", () => ({
   listen: async (name: string, handler: Handler) => {
     const handlers = listeners.get(name) ?? new Set<Handler>();
     handlers.add(handler);
