@@ -59,8 +59,8 @@ export function ConnectorsToReadPage() {
     <PageShell
       backButton={BACK_TO_CHECKS}
       className={WHOLE_ROWS}
-      description="Only your accounts. These checks can read from the connectors you choose. They can’t change anything or share access with a Bot."
-      title="Connectors to read"
+      description="Only your accounts. These checks can read from the connections you choose. They can’t change anything or share access with a Bot."
+      title="Connections to read"
     >
       {settled && !known ? <SetUpSection /> : null}
       {known ? (
@@ -84,7 +84,7 @@ export function ConnectorsToReadPage() {
                 </Button>
               }
               icon={IconPlug}
-              title="No connectors yet"
+              title="No connections yet"
             >
               Connect an account to let these checks read from it.
             </PageEmpty>

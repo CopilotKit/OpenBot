@@ -5,6 +5,7 @@ import { type AgentProfile, agentListQueryOptions } from "@/lib/agents/queries";
 import { orderBots } from "@/lib/bots/order";
 import { channelListQueryOptions } from "@/lib/channels/queries";
 import { useBotAttention } from "@/lib/channels/unread";
+import { useListedBot } from "@/lib/chief-of-staff/coordinator";
 import { usePersonalOrder } from "@/lib/deployment/queries";
 import { botOrderQueryOptions } from "@/lib/sidebar-layout/queries";
 import { type RailSignal, railSignal } from "@/lib/sidebar-layout/rail-order";
@@ -48,16 +49,22 @@ export function useRailModel(): RailModel {
   }).data;
   const mine = useQuery(botOrderQueryOptions(personal)).data;
   const attention = useBotAttention();
+  // The one rule of which Bots a list shows (lib/chief-of-staff/coordinator.ts `useListedBot`).
+  // Until it is known which Bot that hides, none is drawn: never one drawn and then taken away.
+  const listed = useListedBot();
 
   return useMemo(() => {
-    const profiles = new Map((agents ?? []).map((bot) => [bot.id, bot]));
+    const shown = listed.ready
+      ? (agents ?? []).filter((bot) => listed.shows(bot.id))
+      : [];
+    const profiles = new Map(shown.map((bot) => [bot.id, bot]));
     const order: BotOrder =
       personal && mine
         ? known(mine, profiles)
         : personal
           ? { entries: [] }
           : {
-              entries: orderBots(agents ?? [], roster ?? []).map((bot) => ({
+              entries: orderBots(shown, roster ?? []).map((bot) => ({
                 kind: "bot",
                 bot: {
                   botId: bot.id,
@@ -82,5 +89,5 @@ export function useRailModel(): RailModel {
       forReview,
       nameOf: (botId: string) => profiles.get(botId)?.name ?? "",
     };
-  }, [agents, roster, mine, attention, personal]);
+  }, [agents, roster, mine, attention, personal, listed]);
 }

@@ -23,6 +23,7 @@ import {
 } from "@/components/ui/tooltip";
 import { setAgentHiddenMutationOptions } from "@/lib/agents/mutations";
 import { type AgentProfile, agentListQueryOptions } from "@/lib/agents/queries";
+import { useListedBot } from "@/lib/chief-of-staff/coordinator";
 import { finishAttributes } from "@/lib/finish";
 import { failureSaid } from "@/lib/load-failure";
 import { useOpenMainChat } from "@/lib/main-chat/mutations";
@@ -338,7 +339,9 @@ function PhoneBotRow({
  * list, and under Explore Bots in Bot settings (rows at the panel's 13.5px there, 15px on a phone).
  */
 export function HiddenBots({ onOpen }: { onOpen: (botId: string) => void }) {
-  const hidden = useQuery(agentListQueryOptions(true)).data ?? [];
+  const listed = useListedBot();
+  const all = useQuery(agentListQueryOptions(true)).data ?? [];
+  const hidden = listed.ready ? all.filter((bot) => listed.shows(bot.id)) : [];
   const show = useMutation(setAgentHiddenMutationOptions(queryClient));
   if (!hidden.length) return null;
   return (
