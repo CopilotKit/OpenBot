@@ -5,7 +5,6 @@ import {
   keepUnsent,
   putBackFirstMessage,
   putBackUnsent,
-  watchForLateArrival,
 } from "@/components/channels/composer/kept-first-message";
 import {
   readSavedDraft,
@@ -92,6 +91,10 @@ test("a first message whose run started with its conversation is kept under its 
 });
 
 test("a message said as not sent that turns up after all comes out of the box, unless the box changed", async () => {
+  // Read here, not at the top: the cases above stand on their own where this doesn't exist yet.
+  const { watchForLateArrival } = await import(
+    "@/components/channels/composer/kept-first-message"
+  );
   for (const typedSince of [false, true]) {
     signIn();
     keepUnsent(CHANNEL, WORDS, [], "message-1");
