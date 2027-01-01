@@ -213,6 +213,7 @@ describe.skipIf(!asked)("which model wrote a reply", () => {
                 name: "Report a problem with this response",
               })
               .waitFor();
+            // at once: the menu has drawn its items; a model line would have drawn with them.
             expect(
               await menu.locator('[data-slot="reply-model"]').count(),
             ).toBe(0);
@@ -250,6 +251,7 @@ describe.skipIf(!asked)("which model wrote a reply", () => {
               })
               .waitFor();
             // Quiet: not something to press.
+            // at once: the line has loaded and the menu's items are drawn.
             expect(
               await first.menu.getByRole("menuitem").allTextContents(),
             ).toEqual(["Report a problem with this response"]);
@@ -285,6 +287,7 @@ describe.skipIf(!asked)("which model wrote a reply", () => {
                 document.querySelector('[data-slot="reply-model"]')
                   ?.textContent === "Model: GPT-5.5",
             );
+            // at once: the line has loaded, so the menu is drawn whole.
             expect(await menu.getByRole("menuitem").count()).toBe(0);
           } finally {
             await quiet.page.close();
