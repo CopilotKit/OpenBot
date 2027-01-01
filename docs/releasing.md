@@ -379,8 +379,9 @@ or a release signed again by hand.
 
 `releases/latest`, the download links under it and the update feed all follow the release marked
 Latest. A stable release is created as a **draft**, not Latest, and stays a draft until the moment
-it becomes Latest (or its staged rollout starts, below): once both signing runs have attached their signed installers and listed them in
-`latest.json`: Desktop macOS signing its `.dmg` files and both Mac archives, and Desktop Windows
+it becomes Latest (or its staged rollout starts, below). One that carries the native app is published
+by a person, after a test ([The native app](#the-native-app)). Any other is published once both
+signing runs have attached their signed installers and listed them in `latest.json`: Desktop macOS signing its `.dmg` files and both Mac archives, and Desktop Windows
 signing its `-setup.exe`, each under its fixed download name too. Whichever finishes second
 publishes it and marks it Latest in one edit (`gh release edit <tag> --draft=false --latest`, in
 [`scripts/release-make-latest.sh`](../scripts/release-make-latest.sh)), then reads Latest back and
@@ -493,8 +494,9 @@ which runs the same step. The branch is read when the release would become Lates
 variable, which a run sees as it was when it was dispatched: on 11 December 2026 v1.2.17 was added
 to the variable while its signing ran, and still became Latest.
 
-If either signing run is never approved, or fails, the release stays a draft and not Latest. Sign it
-again from its tag with `make-latest` set, or publish it and mark it Latest by hand:
+If either signing run is never approved, or fails, the release stays a draft and not Latest. A
+release with the native app is signed again and published as in [The native app](#the-native-app).
+Any other: sign it again from its tag with `make-latest` set, or publish it and mark it Latest by hand:
 `gh release edit <tag> -R CopilotKit/OpenBot --draft=false --latest` (on its release page, **Set as
 the latest release** and **Publish release**, together).
 
@@ -509,6 +511,65 @@ the signature against the public key in `plugins.updater.pubkey` and refuses any
 match. That key pair is the Tauri updater key. It is not the Developer ID certificate, and it is
 not the Windows Key Vault certificate. Losing the private key means installed apps can never update
 again, so keep it in 1Password as well as in the environment.
+
+### The native app
+
+A stable release carries the native Self-Contained app for Apple silicon and Windows x64, and the
+regular app for Intel Macs: one version, one `latest.json`, the same download names and links. So
+the normal update takes an Apple silicon or Windows OpenBot to the native app, and an Intel Mac to
+the next regular one. [`desktop/release-app.json`](../desktop/release-app.json) decides it, in the
+release's own commit ([`scripts/release-app.sh`](../scripts/release-app.sh)). A candidate or beta
+carries the regular app.
+
+1. **At the cut** Release signing signs the regular builds, as above. Only the Intel one ships.
+2. **Publish release** builds the images and creates the draft. `signed installers` starts
+   [Release signing](../.github/workflows/release-signing.yml) on the tag with `native`, and attaches
+   the Intel files. A native build compiles in the release's `container-images.json`, which names the
+   image digests and the release commit, so it cannot be signed earlier.
+3. **The guest test** runs the pinned guest against this release's server. When it passed, the native
+   Mac and Windows builds ask for their approvals together: the second review of the release, in the
+   same environments.
+4. **`attach native`** puts both on the draft, or neither. It refuses a build whose compiled-in image
+   list is not the draft's own, byte for byte
+   ([`scripts/release-native-build.sh`](../scripts/release-native-build.sh)). If the guest test,
+   signing or this fails, the release stays a draft and nobody is offered anything. A regular build
+   never stands in for a native one.
+5. **Test the draft.** No workflow publishes a release with the native app. Save the sums, download
+   the files and check them, then install and update on real machines:
+
+   ```sh
+   export GITHUB_REPOSITORY=CopilotKit/OpenBot
+   scripts/release-sums.sh v1.5.0 > v1.5.0.sums
+   gh release download v1.5.0 -R CopilotKit/OpenBot -D v1.5.0
+   (cd v1.5.0 && shasum -a 256 -c ../v1.5.0.sums)
+   ```
+
+   An installed release reads only the public feeds, so its own in-app update to these files is seen
+   for real first in a [staged rollout](#staged-rollout).
+6. **Publish the tested files.** From the release's tag, with the sums you saved:
+
+   ```sh
+   RELEASE_TAG=v1.5.0 MAKE_LATEST=true RELEASE_SUMS=v1.5.0.sums scripts/release-make-latest.sh
+   ```
+
+   It publishes only while every file on the draft is still the one in the sums, and builds and
+   uploads nothing. Add `HOLD_LATEST=v1.5.0` to start a [staged rollout](#staged-rollout) instead.
+
+To sign the native builds again, run Release signing on the tag, while the release is a draft:
+
+```sh
+gh release download v1.5.0 -R CopilotKit/OpenBot -p container-images.json
+gh workflow run release-signing.yml -R CopilotKit/OpenBot --ref v1.5.0 -f version=v1.5.0 \
+  -f native=true -f images="$(base64 < container-images.json | tr -d '\n')"
+```
+
+**To ship the regular app to everybody again**, set `appleSiliconAndWindows` to `regular` in
+`desktop/release-app.json` in a pull request and cut the next version. It is signed at the cut and
+published like any release without the native app. A draft that carries the native app can stay where
+it is: a newer release does not touch it. While a rollout is running, put its percent to `0` first.
+
+Native part publish's separate Desktop feed (part `desktop`) is no longer how the native app
+reaches people.
 
 ### Windows updates
 
@@ -1097,7 +1158,8 @@ It has three parts:
   dispatched, so a tag added later is not seen. A rollout is only ever started on purpose, never by
   a hold: the branch `release-hold-latest/<tag>` holds a release for a check and starts nothing
   ([Hold for a check](#which-release-is-latest)), and while it exists it wins over the variable.
-- **Start a rollout by hand.** For a release whose signing already started, or one held for a
+- **Start a rollout by hand.** A release with the native app starts its rollout as it is published
+  ([The native app](#the-native-app)). For any other whose signing already started, or one held for a
   check whose rollout is now wanted, start it from your own shell once the release carries every
   signed installer and a full feed (and its hold branch, if any, is deleted). Publish it not Latest,
   then copy its rollout files:
@@ -1298,6 +1360,9 @@ Then, in order:
   Windows installer and its updater signature, then the Mac `.dmg` files and archives, lists them
   all in `latest.json`, and publishes the release as Latest when `verify` decided it becomes Latest. The
   steps below are for every other release
+- a stable release that carries the native app takes only its Intel Mac files from there. Its Apple
+  silicon and Windows builds are signed from the tag, and a person publishes it once they are tested
+  ([The native app](#the-native-app))
 - [Desktop macOS signing](#signed-mac-builds-and-the-updater) is dispatched on the tag straight
   away. It waits for a `macos-signing` reviewer, then builds both Macs and attaches the signed `.dmg`
   files to the release, under both names. For a stable release it also attaches the updater

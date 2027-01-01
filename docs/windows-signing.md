@@ -52,6 +52,10 @@ once the release commit is found to have the very tree it signed (see
 is asked for at its start, so one review approves the Windows build, its updater signature and
 the Mac builds together.
 
+That build is the regular app. A stable release ships the native app on Windows, signed by this same
+workflow from the release's tag and attached by Release signing's `attach native`
+(see [The native app](releasing.md#the-native-app)).
+
 Any other release (a candidate or beta, or a stable release whose tree changed after the cut)
 is signed from its tag: as soon as `publish-release.yml` has created the tag and the release, it
 dispatches this workflow on the tag with `signing-mode: keyvault` and `release-tag` set to that

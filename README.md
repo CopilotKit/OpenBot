@@ -42,7 +42,7 @@ https://github.com/user-attachments/assets/6a82c300-4be5-4866-99d1-4671ca165231
 
 ### On your laptop
 
-The easiest way to get started is with the fully self-contained app that runs on your laptop, combining the OpenBot frontend and Docker-based backend in one application.
+The easiest way to get started is with the fully self-contained app that runs on your laptop, combining the OpenBot frontend and backend in one application. On Apple silicon and Windows it needs no Docker. On an Intel Mac its backend runs in Docker or Podman.
 
 [Mac / Apple silicon](https://downloads.copilotkit.ai/latest/OpenBot-mac-arm64.dmg) · [Mac / Intel](https://downloads.copilotkit.ai/latest/OpenBot-mac-x64.dmg) · [Windows](https://downloads.copilotkit.ai/latest/OpenBot-windows-x64-setup.exe)
 

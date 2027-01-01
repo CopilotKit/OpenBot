@@ -92,7 +92,7 @@ native Desktop ships a guest built from an earlier published release. In order:
    is signed only when that passed.
 5. Cut release vN from main, so its branch carries that recipe and `pinned.json`. The release PR
    pins vN in `backend-images.env`.
-6. Once vN is published, Release signing's native run on vN's tag runs `release-guest-test.yml`:
+6. Once vN's draft release exists, Release signing's native run on vN's tag runs `release-guest-test.yml`:
    the image `pinned.json` pins, by its sha256, against vN's server (engine-prepare, engine-carried,
    every engine image of vN's `container-images.json`, and the Recorder relay). The native calls
    need it to pass, and each signing job checks again that it passed in the same run. The signing
