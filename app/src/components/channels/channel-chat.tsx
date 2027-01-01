@@ -110,7 +110,6 @@ import {
   withLeftAnswers,
 } from "@/lib/approvals";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
-import { useBotTakesModelChoice } from "@/lib/bot-agents/queries";
 import { askAgain, wordsOf } from "@/lib/channels/ask-again";
 import { attachmentUrl } from "@/lib/channels/attachments";
 import { useCatchUp } from "@/lib/channels/catch-up";
@@ -297,11 +296,9 @@ import { writeInMessageBox } from "@/lib/hotkeys/type-to-focus";
 import { stopIfReadOnly } from "@/lib/licence/read-only";
 import { type Failure, failureSaid, loadFailure } from "@/lib/load-failure";
 import { waitingFrom } from "@/lib/main-chat/driver";
+import { useBoxModelControl } from "@/lib/models/model-control";
 import { conversationModelQueryOptions } from "@/lib/models/queries";
-import {
-  useConversationModel,
-  usePickerCatalogue,
-} from "@/lib/models/run-model";
+import { useConversationModel } from "@/lib/models/run-model";
 import type { FirstTaskRun } from "@/lib/onboarding/first-task";
 import { sharesOnboardingData } from "@/lib/onboarding/telemetry";
 import { stopIfNeedsCard } from "@/lib/plan/queries";
@@ -2507,13 +2504,14 @@ export function ChannelChat({
    * Not a Bot that hands work out either (while that is offered at all): it answers on its own
    * model.
    */
-  const picksModel = useBotTakesModelChoice(botProfile);
-  // This conversation's list: only what its Bot allows, where Bot Admin narrows it.
-  const models = usePickerCatalogue({ conversationId: channel.id }, picksModel);
-  const runModel = useConversationModel(
-    channel.id,
-    picksModel ? models.data : undefined,
-  );
+  // This conversation's list: only what its Bot allows, where Bot Admin narrows it. The box's control
+  // is the one rule every box shares (`useBoxModelControl`): in the new design a Bot that hands work
+  // out says Auto, held on.
+  const modelControl = useBoxModelControl(botProfile, {
+    conversationId: channel.id,
+  });
+  const picksModel = modelControl.taking === "pick";
+  const runModel = useConversationModel(channel.id, modelControl.pickFrom);
   /*
    * History is the snapshot, the stored thread AND the voice archive. The transcript shows none of
    * it until all three are in, so it lands once at the bottom instead of drawing the conversation
@@ -5481,7 +5479,8 @@ export function ChannelChat({
                     />
                   ) : null}
                   <ModelPicker
-                    catalogue={picksModel ? models.data : undefined}
+                    autoOnly={modelControl.autoOnly}
+                    catalogue={modelControl.catalogue}
                     defaultModel={runModel.defaultModel}
                     defaultPick={runModel.defaultPick}
                     disabled={!channel.active}
