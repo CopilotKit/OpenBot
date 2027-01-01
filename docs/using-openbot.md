@@ -44,7 +44,15 @@ Where your OpenBot offers the new design, setup is one card: OpenBot and what yo
 on the left, the screen you're on at the right, with **Back** (the arrow) and the dashes at its top
 and the screen's buttons at its foot. **Welcome** shows the Bots already in your workspace and how
 many there are. **Sign out** is at the card's top right. The demo calendar for OpenBot for
-Business opens in the card, under the offer. On a phone the card fills the screen.
+Business opens in the card, under the offer. Your first task is the card's last screen, **Start
+your first task**: pick one of the suggested tasks, each with the Bot it goes to, or change the
+message under them, then press **Start task**. Setup is then done and OpenBot opens the
+conversation with the Bot at work. On a phone the card fills the screen.
+
+Where your OpenBot offers the new design to everyone, the pages you see before you're in follow the
+same card: signing in, an invitation's link, the page OpenBot Desktop's sign-in comes back to, and
+the page an app's sign-in comes back to. The ways to sign in are under the heading, and the card's
+buttons are at its foot. On a tablet the card keeps a readable width in the middle of the screen.
 
 ## Home
 
@@ -1545,6 +1553,21 @@ that conversation, and it takes you back there. A page with a close button, such
 admin, has that instead of a back link. In OpenBot Desktop, ⌘[ and ⌘] on a Mac, or Alt+← and Alt+→
 on Windows, go back and forward, and so do your mouse's back and forward buttons.
 
+### When a page isn't there
+
+Where your OpenBot has the new design, a link to something that isn't there opens on a page that
+says so, with your Bots and subthreads still beside it and a back link at the top. That's an
+address OpenBot has no page for ("This page isn't available"), a conversation that was deleted, or
+a Bot that was deleted or isn't shared with you. The back link takes you to the page you came from,
+or to Home when you opened the link from outside OpenBot. Without the new design, an address
+OpenBot has no page for takes you to Home.
+
+When a page fails to show, the same place says so, with **Reload**, **Report a bug**, **Copy
+details** and, in OpenBot Desktop, **Open log folder**.
+
+Notices about your organization, your plan, a new version and the like sit in one strip above the
+page in the new design. Each one works as before.
+
 ### Keyboard shortcuts
 
 Settings → **Help** lists every shortcut under **Keyboard shortcuts**, with its keys on your
@@ -1562,6 +1585,11 @@ instead, and ⌘/ opens it there.
 | Show or hide the sidebar | ⌘B or Ctrl+B. In the new design, this hides the subthread list and keeps your Bots. |
 | Focus mode | ⇧⌘B or Ctrl+Shift+B, in the new design: hide your Bots and subthreads, then bring them back. |
 | Keyboard shortcuts | ⌘/ or Ctrl+/. |
+
+In the new design, the first Tab on a screen shows a skip link at its top left, so you can jump past
+the Bot rail and the subthread list: **Skip to composer** on Home; **Skip to messages**, **Skip to
+requests** (when a Bot is waiting on you) and **Skip to composer** in a conversation; **Skip to
+settings** in Settings and **Skip to inbox** in Inbox. Press Enter to move there.
 
 On a Mac, OpenBot Desktop's menu bar has them too, as other Mac apps do: **File → New
 Subthread** (⌘N) and **Close Window** (⌘W), **OpenBot → Settings…** (⌘,) and **Hide** (⌘H),
@@ -1693,6 +1721,27 @@ On OpenBot Mobile, a notification from another of your organizations switches to
 from an organization you're no longer in opens nothing: the app stays where you are and says "You're not in that
 organization". If the app can't check (you're offline, say), it says "Couldn't open that notification", with **Try
 again**. It never opens a notification in an organization it didn't come from.
+
+In the new design, OpenBot doesn't switch while a message box still holds attached files you haven't
+sent, or while you're on a voice call. The menu says why under the list: send or remove the files,
+or end the call, then switch. Your words and files stay where they were, and the words you leave
+unsent in each organization are kept for when you come back.
+
+### A link to an organization you're not in
+
+A link to an organization you're not a member of opens a page that says so, and nothing of what
+the link points to. Ask whoever sent it to invite you. **Go home** takes you to your own home page.
+In the new design the page is a card: where you belong to more than one organization it lists
+yours, with the one you're working in marked, and choosing one switches to it and goes home.
+**Go back** returns to the page you came from, where there is one.
+
+### Accept an invitation
+
+When somebody invites you to an organization, open **Invitations** (from **Your invitations** in your
+organization's settings) and press **Accept** or **Decline**. On OpenBot Cloud, Accept also works when
+you already had an account before you were invited: it checks you're signed in, adds you to the
+organization and opens it. Elsewhere you keep working where you are, and the invitation then offers
+the switch. You can also accept from the invitation's email.
 
 ## Report a bug
 

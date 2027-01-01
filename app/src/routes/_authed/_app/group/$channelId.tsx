@@ -98,6 +98,7 @@ function RouteComponent() {
   useAccessReturns(channelId, out);
   // Back in, the transcript starts again from nothing: its live replies were left for good.
   const round = useRoundsBackIn(out);
+  const redesign = useRedesign();
   useMarkOpenChannelRead(channelId);
   const opensFromHere = useOpensFromHere();
   // The group's Files and links, beside it, as in a conversation with one Bot; an artifact wins.
@@ -127,6 +128,9 @@ function RouteComponent() {
       showInChat(channelId, place);
     },
   };
+  // In the new design a conversation that is gone is the frame's unavailable state, in place of the
+  // whole page. Someone offered shared conversations is told they no longer have access (`GroupBody`).
+  if (redesign && !offered && notHere === "gone") return <ConversationGone />;
   // An artifact a Bot made here opens beside the transcript, as in a conversation with one Bot.
   return (
     // A page opened by a press in here goes back to it (lib/history-trail.ts). No box, no layout.

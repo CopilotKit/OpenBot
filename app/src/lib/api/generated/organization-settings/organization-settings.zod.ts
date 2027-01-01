@@ -375,6 +375,12 @@ export const GetDeploymentResponse = zod
       .describe(
         "Whether the new design of the apps is offered to the caller: Bot finishes, the glass message box and the screens built on them. It is answered for the signed-in caller, in the organization the request names: the server offers it to the organizations its configuration names, and to nobody else. Read without signing in, it is absent. Absent or false, an app keeps the design it has today. An app shows the new design only when this is exactly true. Read it again after signing in as someone else or switching organization.",
       ),
+    redesignBeforeSignIn: zod
+      .boolean()
+      .optional()
+      .describe(
+        "Whether the pages an app shows before anybody is signed in to an organization draw the new design: sign-in, an invitation's link, and the pages a sign-in or a connection comes back to. It is true only where the server offers the new design in every organization, and it is answered the same whether or not the caller is signed in. Absent or false, an app draws those pages in the design it has today.",
+      ),
     attachmentLimits: zod
       .object({
         imageBytes: zod

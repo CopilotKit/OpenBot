@@ -76,6 +76,11 @@ export type ListWords = {
   input: string;
   /** The same, once the person has answered. */
   inputAnswered: string;
+  /**
+   * The chip on a card that waits on the person's answer (a question, an approval, a Bot or skill a
+   * Bot proposes, a Bot's call for help on its computer): the same one signal as a row's.
+   */
+  waiting: string;
 };
 
 export type ChecksWords = { [K in keyof typeof CHECKS_WORDS]: string };
@@ -89,6 +94,7 @@ export function listWords(newDesign: boolean): ListWords {
         doneToday: INBOX_WORDS.doneToday,
         input: INBOX_WORDS.input,
         inputAnswered: INBOX_WORDS.inputAnswered,
+        waiting: INBOX_WORDS.input,
       }
     : {
         review: OLD_INBOX_WORDS.needsYou,
@@ -96,6 +102,7 @@ export function listWords(newDesign: boolean): ListWords {
         doneToday: OLD_INBOX_WORDS.done,
         input: OLD_INBOX_WORDS.needsYou,
         inputAnswered: OLD_INBOX_WORDS.neededYou,
+        waiting: OLD_INBOX_WORDS.waitingOnYou,
       };
 }
 

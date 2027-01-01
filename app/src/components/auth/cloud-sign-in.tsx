@@ -5,6 +5,11 @@ import {
   openTeamFeatures,
   TeamFeaturesDialog,
 } from "@/components/edition/team-features-dialog";
+import {
+  FirstVisitActions,
+  FirstVisitFine,
+  useInFirstVisit,
+} from "@/components/onboarding/first-visit";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -110,6 +115,8 @@ export function CloudSignIn({
   // Why the sign-in in the person's browser didn't go through, as OpenBot Desktop said it.
   const [failed, setFailed] = useState<Failure | null>(null);
   const [goingElsewhere, setGoingElsewhere] = useState(false);
+  // Drawn in the new design's card (the sign-in gate's `GateCard`): OpenBot for Business goes to its foot.
+  const inCard = useInFirstVisit();
   // The ad click a visitor landed with goes to the hosted sign-in on its own, and they land back
   // without it (`withoutSignUpAttribution`).
   const fromAddress = withoutSignUpAttribution(resumeUrl);
@@ -237,25 +244,49 @@ export function CloudSignIn({
        * calendar. The calendar stays in the dialog, so the sign-in screen loads no scheduler for
        * the many who only came to sign in.
        */}
-      <section
-        aria-labelledby="sign-in-business"
-        className="mt-20 flex items-center justify-between gap-3 border-t pt-8"
-      >
-        <div className="flex flex-col gap-0.5">
-          <h2 className="font-medium text-sm" id="sign-in-business">
-            <Trademarked>{BUSINESS_TITLE}</Trademarked>
-          </h2>
-          <p className="text-muted-foreground text-sm">{BUSINESS_LINE}</p>
-        </div>
-        <Button
-          onClick={() => openTeamFeatures("sign_in")}
-          size="sm"
-          type="button"
-          variant="secondary"
+      {inCard ? (
+        /*
+         * In the new design's card, the card's foot: its line at the left, where fine print goes,
+         * and Book a demo at the right, where the card's button goes.
+         */
+        <>
+          <FirstVisitFine>
+            <strong className="font-[550] text-foreground">
+              <Trademarked>{BUSINESS_TITLE}</Trademarked>
+            </strong>{" "}
+            {BUSINESS_LINE}
+          </FirstVisitFine>
+          <FirstVisitActions>
+            <Button
+              onClick={() => openTeamFeatures("sign_in")}
+              type="button"
+              variant="outline"
+            >
+              {BOOK_A_DEMO}
+            </Button>
+          </FirstVisitActions>
+        </>
+      ) : (
+        <section
+          aria-labelledby="sign-in-business"
+          className="mt-20 flex items-center justify-between gap-3 border-t pt-8"
         >
-          {BOOK_A_DEMO}
-        </Button>
-      </section>
+          <div className="flex flex-col gap-0.5">
+            <h2 className="font-medium text-sm" id="sign-in-business">
+              <Trademarked>{BUSINESS_TITLE}</Trademarked>
+            </h2>
+            <p className="text-muted-foreground text-sm">{BUSINESS_LINE}</p>
+          </div>
+          <Button
+            onClick={() => openTeamFeatures("sign_in")}
+            size="sm"
+            type="button"
+            variant="secondary"
+          >
+            {BOOK_A_DEMO}
+          </Button>
+        </section>
+      )}
       <TeamFeaturesDialog />
     </div>
   );
