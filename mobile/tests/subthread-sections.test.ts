@@ -177,11 +177,19 @@ test("a conversation from the server reads as a row: its title, its place, archi
     botId: "agent_growth",
     updatedAt: Date.parse("2026-12-31T10:00:00.000Z"),
   });
-  // Until it is named: the person's first words, else its last message, else "New subthread".
+  // Until it is named: the person's first words, else "New subthread". Never its last message, which
+  // on a row the Bot waits in is its question (found on staging, 1.5 build 269).
   expect(listRow(summary("c2", { opening: " Renewals " })).title).toBe(
     "Renewals",
   );
-  expect(listRow(summary("c3", { lastMessage: "Done." })).title).toBe("Done.");
+  expect(
+    listRow(
+      summary("c3", {
+        lastMessage: "I've asked you which day to check the doors time for.",
+        state: "input",
+      }),
+    ).title,
+  ).toBe("New subthread");
   expect(listRow(summary("c4", { lastMessageAt: null })).title).toBe(
     "New subthread",
   );

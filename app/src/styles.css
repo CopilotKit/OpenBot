@@ -26,6 +26,8 @@
 @import "./components/redesign-shell/shell.css";
 /* The new design's decision dock above the message box, drawn only where it is offered. */
 @import "./components/channels/requests/request-dock.css";
+/* The new design's reply tools on the bubble's line: beside it with a mouse, over it to a finger. */
+@import "./components/channels/reply-line.css";
 /* A work item's Manage button, beside its title in the chat (its menu is conversation-head.css). */
 @import "./components/tasks/work-item-menu.css";
 @import "./components/tasks/hand-row.css";
@@ -1217,6 +1219,24 @@ html[data-from-setup] body {
   from {
     opacity: 0;
   }
+}
+
+/*
+ * THE COPILOTKIT BADGE'S ROOM. Where OpenBot runs without a CopilotKit license, CopilotKit's provider
+ * draws its badge ("Powered by CopilotKit · Get a license") fixed at the foot of the window, and
+ * while it shows it sets `--copilotkit-license-banner-offset` on <html>: the room a page keeps for
+ * it (@copilotkit/react-core, license-warning-banner). `--badge-room` is that room, 0 without the
+ * badge. Every frame one screen tall stops above it, today's (`screen-frame`) and the new design's
+ * (`redesign-shell`), so the message box, the last message and everything else in the frame sit
+ * above the badge, on every screen. What stands on the foot of the window by itself (a phone's tab
+ * bar, its sheets and notices) stands on the room instead (redesign-phone/*.css).
+ */
+:root {
+  --badge-room: var(--copilotkit-license-banner-offset, 0px);
+}
+:root :is(.screen-frame, .redesign-shell) {
+  height: calc(100svh - var(--badge-room));
+  min-height: 0;
 }
 
 /*

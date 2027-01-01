@@ -20,6 +20,7 @@ import {
 } from "@/components/bot-settings/bots-address";
 import { BotMakerHost } from "@/components/bots/bot-maker-host";
 import { ShellProvider } from "@/components/redesign-shell/shell-state";
+import { PANEL_ADDRESSES } from "@/components/redesign-shell/side-panel/panel-addresses";
 import {
   SidePanelHost,
   SidePanelProvider,
@@ -42,11 +43,13 @@ import { settleReactWork } from "./settle-react-work";
  *
  * - Home's Workspace button opens Workspace, and its Explore Bots row opens Explore Bots;
  * - a link inside the app to `/bots` (the search's Explore Bots, a row in Settings, a card in a
- *   conversation) opens Explore Bots over the screen the person is on, and the address doesn't move,
- *   so Back still leaves that screen;
+ *   conversation) opens Explore Bots over the screen the person is on, named in that screen's
+ *   address as any panel is (panel-address.ts), so Back closes it and stays on the screen;
  * - `/bots/templates` and `/bots?new` open New Bot, on Templates or blank, over the screen;
  * - an address opened from outside (a bookmark, an email) opens Home with Explore Bots over it, and
- *   the address becomes Home's, so a reload doesn't open it again.
+ *   the address becomes Home's with the panel in it, so a reload opens it again.
+ *
+ * The panel is the real frame's, with every panel's address (`PANEL_ADDRESSES`).
  */
 
 beforeAll(() => {
@@ -125,7 +128,7 @@ function draw(at: string) {
   const root = createRootRoute({
     component: () => (
       <ShellProvider>
-        <SidePanelProvider>
+        <SidePanelProvider addresses={PANEL_ADDRESSES}>
           <main>
             <Outlet />
           </main>
@@ -251,17 +254,29 @@ test("a link inside the app to the Bots page opens Explore Bots over the screen 
   const user = userEvent.setup({ document });
   const { view, router, history } = draw("/inbox");
   await view.findByRole("heading", { name: "Inbox" });
-  const before = history.length;
 
   await user.click(view.getByRole("link", { name: "See every Bot" }));
   const explore = await view.findByRole("complementary", {
     name: "Explore Bots",
   });
   await within(explore).findByText("Growth Analyst");
-  // The screen stays, and the address with it: nothing new for Back to go through.
+  // The screen stays, its address naming the panel as any open panel's does.
   expect(view.getByRole("heading", { name: "Inbox" })).toBeTruthy();
   expect(router.state.location.pathname).toBe("/inbox");
-  expect(history.length).toBe(before);
+  await waitFor(() =>
+    expect(router.state.location.search as Record<string, unknown>).toEqual({
+      panel: "explore-bots",
+    }),
+  );
+
+  // Back closes it and leaves the person on the Inbox.
+  history.back();
+  await waitFor(() =>
+    expect(
+      view.queryByRole("complementary", { name: "Explore Bots" }),
+    ).toBeNull(),
+  );
+  expect(router.state.location.pathname).toBe("/inbox");
 
   // The Bots page's ?new opens New Bot over the screen, as the design's + does.
   await user.click(view.getByRole("link", { name: "Make a Bot" }));
@@ -291,5 +306,8 @@ test("the Bots page's address opened from outside opens Home with Explore Bots o
   });
   await within(explore).findByText("Growth Analyst");
   await waitFor(() => expect(router.state.location.pathname).toBe("/"));
+  expect(router.state.location.search as Record<string, unknown>).toEqual({
+    panel: "explore-bots",
+  });
   expect(view.getByRole("heading", { name: "Home" })).toBeTruthy();
 });

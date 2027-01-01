@@ -58,7 +58,6 @@ import {
 import { InlineApproval } from "@/components/approvals/inline-approval";
 import { useOpenArtifact } from "@/components/artifacts/artifact-tool-cards";
 import { AddModelKeyLink } from "@/components/channels/add-model-key-link";
-import { useArtifactFromDrawing } from "@/lib/artifacts/from-drawing";
 import {
   BrowserWaitContext,
   BrowserWaitFor,
@@ -149,6 +148,7 @@ import {
 } from "@/components/ui/message-scroller";
 import { Skeleton } from "@/components/ui/skeleton";
 import { agentListQueryOptions } from "@/lib/agents/queries";
+import { useArtifactFromDrawing } from "@/lib/artifacts/from-drawing";
 import {
   attachmentAddress,
   attachmentUrl,
@@ -278,6 +278,7 @@ import { transcriptColumn } from "./conversation-columns";
 import { drawnSurfaceIds, makeArtifactAsks } from "./drawn-answers";
 import { FileTypeIcon } from "./file-icon";
 import { FileViewer } from "./file-viewer";
+import { FindingOrigin } from "./finding-origin";
 import { FollowScroll, RESUME_PX, useFollowIntent } from "./follow-intent";
 import { useLandingMessage } from "./landing-message";
 import { LateRenderersContext, LateRenderersWatch } from "./late-renderers";
@@ -1744,6 +1745,9 @@ function TurnOriginLine({ origin }: { origin: TurnOrigin }) {
    * under it, so it reads as the Bot's and never as the person's. Only where the task names its Bot.
    */
   const redesign = useRedesign();
+  // Something a Bot found, worked on: the design's finding subthread (`FindingOrigin`).
+  if (redesign && origin.kind === "item")
+    return <FindingOrigin origin={origin} />;
   if (
     redesign &&
     (origin.kind === "task" || origin.kind === "passed-on") &&
@@ -2286,6 +2290,32 @@ const TranscriptMessage = memo(function TranscriptMessage({
               // A task's report keeps its own card's frame; a reply not yet begun, no empty pill.
               bare={report !== null || revealed.trim() === ""}
               contentClassName="text-(length:--text-conversation)/(--text-conversation--line-height)"
+              /*
+               * The Bot chat page's own toolbar, under a finished reply: Copy, as it has there, and
+               * as far below the last line as it sits there (a paragraph's space). In the new
+               * design, on the bubble's line instead: beside it, or floating over it to a finger.
+               *
+               * Its room is kept while the reply is still being written, unseen and out of reach,
+               * so the reply does not move when its turn ends and the toolbar shows: the
+               * transcript holds a reply still at that moment (transcript-room.test.tsx).
+               *
+               * ONLY WHILE IT IS THE NEWEST ROW. A line the Bot says on the way, with a step drawn
+               * after it, is the last words of the reply so far too, and kept the room: the step
+               * under way sat about 80 pixels under it, three times the gap between any other two
+               * rows, until the Bot said its next line (step-rows-layout.test.tsx).
+               */
+              tools={
+                copy !== undefined && (settled || streaming) ? (
+                  <ReplyActions
+                    copy={copy}
+                    messageId={messageId}
+                    newestReply={newestReply}
+                    settled={settled}
+                    threadId={threadId}
+                    writtenAt={writtenAt}
+                  />
+                ) : undefined
+              }
             >
               {
                 /*
@@ -2361,29 +2391,6 @@ const TranscriptMessage = memo(function TranscriptMessage({
                 <ReplyToolbar messageId={messageId} text={said} />
               </div>
             )
-          ) : null}
-          {/*
-           * The Bot chat page's own toolbar, under a finished reply: Copy, as it has there, and as
-           * far below the last line as it sits there (a paragraph's space).
-           *
-           * Its room is kept while the reply is still being written, unseen and out of reach, so the
-           * reply does not move when its turn ends and the toolbar shows: the transcript holds a
-           * reply still at that moment (transcript-room.test.tsx).
-           *
-           * ONLY WHILE IT IS THE NEWEST ROW. A line the Bot says on the way, with a step drawn after
-           * it, is the last words of the reply so far too, and kept the room: the step under way sat
-           * about 80 pixels under it, three times the gap between any other two rows, until the
-           * Bot said its next line (step-rows-layout.test.tsx).
-           */}
-          {!isUser && copy !== undefined && (settled || streaming) ? (
-            <ReplyActions
-              copy={copy}
-              messageId={messageId}
-              newestReply={newestReply}
-              settled={settled}
-              threadId={threadId}
-              writtenAt={writtenAt}
-            />
           ) : null}
           {isUser && threadId ? (
             <MessageReactions messageId={messageId} threadId={threadId} />

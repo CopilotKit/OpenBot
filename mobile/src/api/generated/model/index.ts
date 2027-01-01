@@ -568,6 +568,7 @@ export * from "./conversationAudience";
 export * from "./conversationBotLimitResponse";
 export * from "./conversationBusy";
 export * from "./conversationConflictResponse";
+export * from "./conversationDecision";
 export * from "./conversationDriver";
 export * from "./conversationDriverChange";
 export * from "./conversationDriverCounts";

@@ -35,7 +35,8 @@
   position: fixed;
   z-index: 50;
   inset-inline: 0;
-  bottom: 0;
+  /* Above CopilotKit's badge where it shows (`--badge-room`, styles.css). */
+  bottom: var(--badge-room, 0px);
   box-sizing: border-box;
   width: min(
     640px,
