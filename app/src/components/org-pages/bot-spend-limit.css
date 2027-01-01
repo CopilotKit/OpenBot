@@ -5,8 +5,7 @@
  *
  * Values are the design's: `.costMeter` (prototype 3458-3459) and `.extraNumber` (3460, 3464). Its
  * `--hover` is our --accent and its `--rule` our --border (the same values, light and dark); the bar
- * is the ink colour, --near-limit from 85% (the design's own value, with no variable of its own
- * there) and --alert at the limit.
+ * is the ink colour, #d28d35 near the limit (the design gives it no token) and --alert at it.
  */
 
 /* `.costMeter`: 5 tall, 3 round, on the hover wash. */
@@ -24,7 +23,7 @@
 :root[data-redesign]
   [data-slot="spend-bar"][data-spend-state="near"]
   [data-slot="progress-indicator"] {
-  background: var(--near-limit);
+  background: #d28d35;
 }
 
 :root[data-redesign]

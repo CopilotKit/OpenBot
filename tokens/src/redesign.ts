@@ -64,11 +64,6 @@ export const ADDED: Record<string, Pair> = {
   alert: { light: "oklch(0.477 0.143 44)", dark: "oklch(0.783 0.156 60.7)" },
   /** A settings page's filled Delete button, and a settings field's error. */
   "page-danger": { light: "#B22636", dark: "#FF98A4" },
-  /**
-   * A meter close to its limit: a Bot's spend bar from 85% up to the limit, where it turns --alert.
-   * The design writes it out in its setBudget meter, one value in both modes, and names no variable.
-   */
-  "near-limit": { light: "#D28D35", dark: "#D28D35" },
   /** The message box's solid face, and what it shows where glass isn't drawn. */
   "composer-face": { light: "#FFFFFF", dark: "#262626" },
   /** The request dock above the message box: its fill, the canvas with a little text colour in it. */
