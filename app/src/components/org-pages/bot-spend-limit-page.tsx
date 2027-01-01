@@ -114,12 +114,15 @@ function BotSpendLimit({ botId }: { botId: string }) {
       <PageSection>
         <Item className="bot-spend-who" data-spend-state={state} size="sm">
           <ItemMedia>
-            <BotOrb
-              finish={bot.data?.finish ?? null}
-              name={name}
-              seed={bot.data?.avatarSeed ?? botId}
-              size={28}
-            />
+            {/* Drawn from the Bot's own record only, its saved finish with it, never from its id. */}
+            {bot.data ? (
+              <BotOrb
+                finish={bot.data.finish ?? null}
+                name={name}
+                seed={bot.data.avatarSeed}
+                size={28}
+              />
+            ) : null}
           </ItemMedia>
           <ItemContent>
             <ItemTitle>{name}</ItemTitle>
