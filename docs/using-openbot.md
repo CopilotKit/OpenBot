@@ -2506,6 +2506,11 @@ about a Bot or its subthreads. One Bot's list starts with **Chat with** the Bot,
 sliders button for its settings, and **New subthread**, which starts one with that Bot. If the Bot goes away (you hid
 it, or it was deleted or is no longer shared with you), the list shows All Bots again.
 
+**Peek at a subthread.** On an iPhone or iPad, press and hold a row in **Subthreads**: a preview shows its Bot, what
+it's waiting on you for (or "Working", or when it last changed), its title and the start of its last message ("You ·"
+first when you wrote it), with the row's menu under it. Tap **Open subthread** to open it, or tap outside to close
+the preview. On Android, holding a row opens its menu.
+
 **Inbox** is where your Bots bring you work, in three tabs: **For review** (what can't wait under **Now**, the rest
 under **Today**, and what you saved under **Later**), **In progress**, and **Done today**, with **Done before today**
 and **Dismissed** going back as far as you like, a page at a time. Tap **Review** or **Answer**, or swipe a row right,

@@ -137,6 +137,7 @@ import type { MembershipEvent } from "../src/shared-copy/membership-words";
 import { SubthreadsGallery } from "../src/subthreads/gallery";
 import { SubthreadScopeGallery } from "../src/subthreads/scope-gallery";
 import { SubthreadMenusGallery } from "../src/subthreads/menu-gallery";
+import { SubthreadPeekGallery } from "../src/subthreads/peek-gallery";
 import { RedesignPreview } from "../src/use-redesign";
 import { Overview } from "./chief-of-staff";
 
@@ -699,6 +700,13 @@ export default function Gallery() {
         </Part>
         <Part only={params.only} title="Chat menus">
           <SubthreadMenusGallery bars />
+        </Part>
+        <Part
+          only={params.only}
+          title="Subthread preview, in the new design"
+          redesign
+        >
+          <SubthreadPeekGallery />
         </Part>
         <Part only={params.only} title="A list's rows, to the screen's edges">
           <View className="-mx-4">
