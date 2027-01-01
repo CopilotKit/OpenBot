@@ -2,6 +2,7 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import { Link, Navigate, useNavigate } from "@tanstack/react-router";
 import { type ReactNode, useEffect, useRef } from "react";
 import { BotOrb } from "@/components/agents/bot-orb";
+import { FindingFailure } from "@/components/channels/finding-origin";
 import { stashFirstMessage } from "@/components/channels/transcript-messages";
 import { IconArrowLeft, IconSettings } from "@/components/icons";
 import {
@@ -9,6 +10,7 @@ import {
   useMarkOpened,
 } from "@/components/inbox/finding-source";
 import { ReplyPiece } from "@/components/inbox/reply-piece";
+import { HeadSearchButton } from "@/components/navigation/head-search-button";
 import {
   ItemFeedback,
   useItemFeedback,
@@ -36,7 +38,20 @@ import {
   type ItemConversation,
   replyToItemMutationOptions,
   resolveSuggestionMutationOptions,
+  workConversation,
 } from "@/lib/proactive";
+import {
+  type BotTask,
+  failureSentence,
+  stoppedByYou,
+  TASK_DONE_LABEL,
+  TASK_STOPPED,
+  TASK_STOPPED_LABEL,
+  TASK_STOPPED_SHORT,
+  taskListQueryOptions,
+  taskQueryOptions,
+  taskStateLabel,
+} from "@/lib/tasks/queries";
 import { queryClient } from "@/query-client";
 
 /**
@@ -55,6 +70,29 @@ export function FindingPage({ itemId }: { itemId: string }) {
   // The person's day, from the list Inbox already read: what "today" means beside the time.
   const day = useQuery(inboxCountQueryOptions()).data?.day;
   const item = read.data;
+  /*
+   * The task Work on it made of it, where the item doesn't name one (`task`: a server from before
+   * names none): the person's own task list, by the task's link to its finding, as its subthread
+   * finds it (`useFindingTask`). Staging, E2E 309-310: the finding said "This is done." while the
+   * Bot worked on it in a subthread the page never led to.
+   */
+  const unnamed = item?.status === "started" && !item.task;
+  const fromList = useQuery({
+    ...taskListQueryOptions(),
+    enabled: unnamed,
+    select: (tasks) =>
+      tasks.find(
+        (task) =>
+          task.suggestionId === itemId &&
+          task.origin === "check_in" &&
+          task.channelId !== null,
+      ) ?? null,
+  });
+  const link: NonNullable<CheckInItem["task"]> | null =
+    item?.task ??
+    (fromList.data?.channelId
+      ? { id: fromList.data.id, conversationId: fromList.data.channelId }
+      : null);
   const title = useRef<HTMLHeadingElement>(null);
   // Opened, for the Bot's Findings list: the first time this page shows it.
   useMarkOpened(item);
@@ -98,7 +136,8 @@ export function FindingPage({ itemId }: { itemId: string }) {
       </Frame>
     );
   if (!item) return <Frame />;
-  if (item.status === "started" && item.conversationId)
+  // Started where it became no task: its conversation is the work itself, so it opens there.
+  if (item.status === "started" && !link && item.conversationId)
     return (
       <Navigate
         params={{ channelId: item.conversationId }}
@@ -129,7 +168,8 @@ export function FindingPage({ itemId }: { itemId: string }) {
       { id: item.id, reply: words },
       {
         onSuccess: (done) => {
-          if (done.conversation) open(done.conversation, words);
+          const opened = workConversation(done);
+          if (opened) open(opened, words);
         },
         onSettled: () => {
           sending.current = false;
@@ -234,7 +274,9 @@ export function FindingPage({ itemId }: { itemId: string }) {
               />
             </div>
           </>
-        ) : (
+        ) : item.status === "started" && link ? (
+          <FindingWork botName={botName} task={link} />
+        ) : unnamed && fromList.isPending ? null : (
           <Ended
             dismissed={dismissed}
             item={item}
@@ -250,6 +292,72 @@ export function FindingPage({ itemId }: { itemId: string }) {
       </article>
     </Frame>
   );
+}
+
+/** A started finding whose work can't be read any more (its conversation deleted, a server from before). */
+const STARTED_WORDS = "You started work on this.";
+
+/**
+ * A STARTED FINDING, AS ITS TASK STANDS: read from the task itself (getTask), kept live while it
+ * works, with the way to the conversation where the work goes on. "Done" only once the task is; one
+ * that couldn't finish says so, why, and Try again, the same alert its conversation shows
+ * (`FindingFailure`). Never "This is done." for work still going or failed (staging, E2E 297).
+ */
+function FindingWork({
+  task: link,
+  botName,
+}: {
+  task: NonNullable<CheckInItem["task"]>;
+  botName: string;
+}) {
+  const read = useQuery(taskQueryOptions(link.id));
+  const task = read.data;
+  const said = task
+    ? workSaid(task, botName)
+    : read.isPending
+      ? null
+      : STARTED_WORDS;
+  return (
+    <div className="inbox-finding-work" data-finding-work={task?.status ?? ""}>
+      {task ? <FindingFailure task={task} /> : null}
+      {said ? (
+        <p className="inbox-note" role="status">
+          {said}
+        </p>
+      ) : null}
+      <div className="inbox-finding-buttons">
+        <Link
+          className="inbox-act"
+          data-primary=""
+          params={{ channelId: link.conversationId }}
+          to="/channel/$channelId"
+        >
+          Open conversation
+        </Link>
+      </div>
+    </div>
+  );
+}
+
+/** What a started finding says of its task, or null where its alert says it all (`FindingFailure`). */
+function workSaid(task: BotTask, botName: string): string | null {
+  if (stoppedByYou(task)) return TASK_STOPPED;
+  switch (task.status) {
+    case "failed":
+      return null;
+    case "working":
+      return `${botName} is working on this.`;
+    case "needs_input":
+      return `${botName} needs your answer to go on.`;
+    case "ready_for_review":
+      return `${botName} has answered. Check it in the conversation.`;
+    case "resolved":
+      return `${TASK_DONE_LABEL}.`;
+    case "stopped":
+      return `${taskStateLabel(task) ?? TASK_STOPPED_LABEL}. ${task.failure ? failureSentence(task.failure) : TASK_STOPPED_SHORT}`;
+    default:
+      return STARTED_WORDS;
+  }
 }
 
 function Ended({
@@ -270,7 +378,8 @@ function Ended({
           ? "You dismissed this."
           : item.status === "superseded"
             ? "Its Bot cleared this. It no longer needs you."
-            : "This is done."}
+            : // Started, with no task or conversation left to say how it went: never "done".
+              STARTED_WORDS}
       </p>
       {dismissed && onRestore ? (
         <button
@@ -313,16 +422,21 @@ function Frame({
         <Link
           aria-label="Back to Inbox"
           className="inbox-glyph"
+          data-page-back=""
           onClick={backTo}
           to="/inbox"
         >
           <IconArrowLeft aria-hidden="true" />
         </Link>
+        {/* Search at the bar's end, as the design's finding page has it (inbox.css). */}
+        <HeadSearchButton />
       </div>
       <header className="inbox-heading">
         <h1 id="inbox-title" tabIndex={-1}>
           Finding
         </h1>
+        {/* The gear at the heading's end, as the design's finding page has it. */}
+        <span className="inbox-heading-space" />
         {botId && !listed.shows(botId) ? (
           // The coordinator's Bot is no Bot a person opens in the new design: its checks are set in
           // Settings > Notifications > Checks across Bots.

@@ -1,6 +1,6 @@
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { Link, useNavigate, useRouterState } from "@tanstack/react-router";
-import { type ReactNode, useEffect } from "react";
+import { type ReactNode, useEffect, useLayoutEffect, useRef } from "react";
 import { BotOrb } from "@/components/agents/bot-orb";
 import { OpenBotOrb } from "@/components/agents/openbot-orb";
 import { waitingAcross } from "@/components/bot-profile/attention";
@@ -15,7 +15,7 @@ import {
   IconTriangleSquareCircle,
 } from "@/components/icons";
 import { SkinHeadSlot } from "@/components/redesign-shell/head-slot";
-import { useShell } from "@/components/redesign-shell/shell-state";
+import { useMedia, useShell } from "@/components/redesign-shell/shell-state";
 import { agentListQueryOptions } from "@/lib/agents/queries";
 import { botAttentionQueryOptions } from "@/lib/bot-lifecycle/queries";
 import { channelListQueryOptions } from "@/lib/channels/queries";
@@ -37,6 +37,35 @@ import { FuseMenu } from "./variant-menu";
 
 /** The deployment's own name, from its brand.yaml: the name OpenBot's sidebar shows. */
 const PRODUCT = appConfig.brand.productName;
+
+/** Wide enough for a conversation's row of tools beside OpenFuse's centred Bot. */
+const FUSE_ROOMY = "(min-width: 1200px)";
+
+/**
+ * THE BOT AT THE CENTRE, BETWEEN WHAT THE BAR HOLDS. The bar's right side (the page's tools and the
+ * bell) is measured, and both sides keep that much room (`--fuse-side`), so the Bot is centred and
+ * its name and status shorten to fit between them, as a phone's navigation bar shortens a title
+ * between its buttons rather than move it or run it under them.
+ */
+function useSideRoom() {
+  const header = useRef<HTMLElement>(null);
+  const side = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const bar = header.current;
+    const end = side.current;
+    if (!bar || !end) return;
+    const measure = () =>
+      bar.style.setProperty(
+        "--fuse-side",
+        `${end.getBoundingClientRect().width}px`,
+      );
+    measure();
+    const watch = new ResizeObserver(measure);
+    watch.observe(end);
+    return () => watch.disconnect();
+  }, []);
+  return { header, side };
+}
 
 const TABS: { id: FuseTab; label: string; icon: FuseIcon }[] = [
   { id: "chat", label: "Chat", icon: IconMessageCircle },
@@ -111,6 +140,13 @@ function FuseTop() {
   const mainChat = useOpenMainChat();
   const sheet = useFuseSheet();
   const { small } = useShell();
+  /*
+   * The Bot stays at the centre, so the page's tools have half the bar less the Bot's room. A
+   * conversation's row of tools fits there only on a wide screen; narrower, it keeps its own head
+   * under the bar (`few`, head-slot.tsx), as on a phone.
+   */
+  const roomy = useMedia(FUSE_ROOMY);
+  const room = useSideRoom();
 
   // Talking to a Bot puts it at the centre, and it stays there after the conversation closes.
   useEffect(() => {
@@ -156,12 +192,14 @@ function FuseTop() {
       {/* The window's title bar in OpenBot Desktop on macOS: a press on it outside its buttons
           moves the window (`data-desktop-drag`, read by the desktop on macOS only). */}
       {/*
-       * Three columns, so the page's tools in the bar (`SkinHeadSlot`, head-slot.tsx) never reach
-       * under the Bot at the centre: the menu, the Bot, then the page's tools and the bell.
+       * Three columns, the two sides always as wide as each other and never narrower than the
+       * right side's buttons (`useSideRoom`), so the Bot is at the centre whatever the page puts in
+       * the bar (`SkinHeadSlot`, head-slot.tsx): the menu, the Bot, then the page's tools and the bell.
        */}
       <header
-        className="relative mx-5 grid h-[122px] shrink-0 grid-cols-[1fr_auto_1fr] items-start min-[900px]:h-[146px]"
+        className="relative mx-5 grid h-[122px] shrink-0 grid-cols-[minmax(var(--fuse-side,0px),1fr)_minmax(0,auto)_minmax(var(--fuse-side,0px),1fr)] items-start min-[900px]:h-[146px]"
         data-desktop-drag="deep"
+        ref={room.header}
       >
         {/* The menu's room in the first column; the menu sits over it, placed from the header's edge. */}
         <span aria-hidden="true" className="w-11" />
@@ -223,13 +261,16 @@ function FuseTop() {
             </span>
           </button>
         </div>
-        <div className="relative top-4 flex items-center gap-2 justify-self-end">
+        <div
+          className="relative top-4 flex items-center gap-2 justify-self-end"
+          ref={room.side}
+        >
           {/*
            * The page's head tools (Home's Workspace and Search, a conversation's tools, Settings'
            * search). A phone's bar has room beside the centred Bot for a few only, so a
            * conversation's head keeps its row of tools there (head-slot.tsx).
            */}
-          <SkinHeadSlot className="gap-1" few={small} />
+          <SkinHeadSlot className="gap-1" few={small || !roomy} />
           <Link
             aria-current={pathname === "/inbox" ? "page" : undefined}
             aria-label={

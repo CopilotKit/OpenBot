@@ -409,6 +409,7 @@ export function ComputerPanelButton({
       aria-expanded={open}
       aria-label={open ? "Close computer" : "Open computer"}
       className="computer-heading-button"
+      data-computer-button=""
       onClick={() =>
         open ? panel.close() : openIn(panel, { botId, name, chat })
       }

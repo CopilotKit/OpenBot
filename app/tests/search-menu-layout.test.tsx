@@ -194,7 +194,7 @@ async function holdsTheFrame(page: Page, phone: boolean) {
   const lookup = await box(page, ".search-menu-lookup");
   expect(Math.round(lookup.height)).toBe(LOOKUP);
   // The box a person types in, whole and on the screen, at the desk's top.
-  const field = await box(page, "[data-search-menu] [role=combobox]");
+  const field = await box(page, "[data-search-menu] input[role=combobox]");
   const view = page.viewportSize() ?? WIDE;
   expect(field.y).toBeGreaterThanOrEqual(0);
   expect(field.x).toBeGreaterThanOrEqual(0);
@@ -262,7 +262,7 @@ describe.skipIf(!asked)("the new design's search menu", () => {
             const opened = await box(page, "[data-search-menu]");
             // Every choice inside the desk, none cut off at its edge.
             const cut = await page
-              .locator(".search-menu-facets :is(button, select, label)")
+              .locator(".search-menu-facets :is(button, label)")
               .evaluateAll(
                 (all, edge) =>
                   all
@@ -287,6 +287,63 @@ describe.skipIf(!asked)("the new design's search menu", () => {
             await page.close();
           }
         }, 60_000);
+
+  /*
+   * A FOUND MESSAGE OPENS WHERE IT WAS. The server names the message a search found in a
+   * conversation's first words or its last message (`matchedMessage`): the result quotes it, and
+   * Enter opens the conversation at it, its place in the address's hash (`conversationAt`), as Slack
+   * opens a search hit at the message. Before, every result opened at the conversation's end, the
+   * words nowhere in sight. One found by what it is called names no message: it quotes nothing and
+   * opens as it always has. Landing the message in view from that hash is the conversation's own
+   * (`useShowAddressedMessage`), held by its own tests.
+   */
+  test("a conversation found by a message opens at it; one found by its title opens as before", async () => {
+    // Each from Home: a search opened in a conversation is narrowed to its Bot.
+    const search = async (words: string, title: RegExp) => {
+      const page = await open(engines[0] ?? "chromium", "light", WIDE);
+      await openSearch(page, "keys");
+      const box = page.locator("[data-search-menu] [role=combobox]");
+      await box.fill(words);
+      const row = page.getByRole("option", { name: title });
+      await expectSettled(() => row.getAttribute("aria-selected")).toBe("true");
+      return { page, box, row };
+    };
+    const address = (page: Page) =>
+      page.evaluate(() => ({ path: location.pathname, hash: location.hash }));
+
+    const byMessage = await search(
+      "cohort",
+      /Signups after the pricing launch/,
+    );
+    try {
+      await expectSettled(() => byMessage.row.innerText()).toContain(
+        "Growth Analyst · Last message · The cohort numbers are in",
+      );
+      await byMessage.box.press("Enter");
+      await expectSettled(() => address(byMessage.page)).toEqual({
+        path: "/channel/c2",
+        hash: "#message-m-c2",
+      });
+    } finally {
+      await byMessage.page.close();
+    }
+
+    const byTitle = await search("pipeline", /Quarterly pipeline review/);
+    try {
+      // Its Bot's name alone: nothing quoted.
+      await expectSettled(async () =>
+        (await byTitle.row.innerText()).trim(),
+      ).toBe("Quarterly pipeline review\nSales");
+      await byTitle.box.press("Enter");
+      await expectSettled(() => address(byTitle.page)).toEqual({
+        path: "/channel/c3",
+        hash: "",
+      });
+    } finally {
+      await byTitle.page.close();
+    }
+    // Past a read's own minute, so a read that never holds fails with what it read.
+  }, 150_000);
 });
 
 const highlighted = (page: Page) =>
@@ -336,6 +393,93 @@ describe.skipIf(!asked)("the search finds what the sidebar lists", () => {
 });
 
 /*
+ * WORDS SEARCH EVERYTHING THE SIDEBAR LISTS, WHOEVER LEADS IT. The design opens its filters at "Led
+ * by: You", the sidebar's own default; typed words no longer keep it, as ChatGPT's and Gmail's
+ * search reach past the view they are typed from. Before, a thread its
+ * Bot leads, listed in the sidebar, was not found by its exact title. A Led by the person picks still
+ * narrows what the words find.
+ */
+describe.skipIf(!asked)("words find every leader's conversations", () => {
+  for (const engine of engines)
+    for (const size of [WIDE, PHONE])
+      test(`in ${engine}, ${size.width}px`, async () => {
+        const page = await open(engine, "light", size);
+        try {
+          await openSearch(page, "keys");
+          const box = page.locator("[data-search-menu] [role=combobox]");
+          /*
+           * Found end to end (1.5), typed exactly as the sidebar titles them: work a Bot handed out
+           * and a thread its routine began, both its to drive, said "No matches", with its chip or
+           * without.
+           */
+          const botDriven = [
+            "Rename the launch planning channel",
+            "E2E routine psct9: summarise yesterday's leads",
+          ];
+          for (const title of botDriven) {
+            await box.fill(title);
+            await expectSettled(() => conversationTitles(page)).toContain(
+              title,
+            );
+          }
+          await page
+            .getByRole("button", { name: "Filter conversations" })
+            .click();
+          const bot = page.getByRole("combobox", {
+            name: "Conversations with a Bot",
+          });
+          await bot.selectOption({ label: "Growth Analyst" });
+          for (const title of botDriven) {
+            await box.fill(title);
+            await expectSettled(() => conversationTitles(page)).toContain(
+              title,
+            );
+          }
+          await bot.selectOption({ label: "All Bots" });
+
+          await box.fill("venues");
+          // The thread its Bot leads, by its title, and one the person leads, by its last message.
+          await expectSettled(async () =>
+            (await conversationTitles(page)).sort(),
+          ).toEqual(["Compare the venues", "New subthread"]);
+          // Led by shows no choice: the default is not what the words searched.
+          const ledBy = page.getByRole("group", { name: "Led by" });
+          const leader = (name: string) =>
+            ledBy.getByRole("radio", { name, exact: true });
+          // at once: the filters are drawn with the words already settled above.
+          expect(
+            await Promise.all(
+              ["All", "You", "Bot"].map((name) => leader(name).isChecked()),
+            ),
+          ).toEqual([false, false, false]);
+          await still(page);
+          await holdsTheFrame(page, size === PHONE);
+          if (shots)
+            await page.screenshot({
+              path: join(
+                shots,
+                `searchEveryLeader-${engine}-${size.width}.png`,
+              ),
+            });
+
+          // The person picks who leads: the words find only those.
+          await leader("Bot").check();
+          await expectSettled(() => conversationTitles(page)).toEqual([
+            "Compare the venues",
+          ]);
+          await leader("You").check();
+          await expectSettled(() => conversationTitles(page)).toEqual([
+            "New subthread",
+          ]);
+          await expectSettled(() => leader("You").isChecked()).toBe(true);
+        } finally {
+          await page.close();
+        }
+        // Past a read's own minute, so a read that never holds fails with what it read.
+      }, 150_000);
+});
+
+/*
  * Back to the page a result was opened from brings its search back as it was left: the words, the
  * filters and the highlighted row. Opened from a Bot's conversation, the search starts narrowed to
  * that Bot, with its chip one press from every Bot. In the browser's own history, as a person's Back.
@@ -373,7 +517,9 @@ describe.skipIf(!asked)("the search through Back", () => {
           await page.goBack();
           await page.waitForURL(`${ORIGIN}/`);
           await expectSettled(() =>
-            page.locator("[data-search-menu] [role=combobox]").inputValue(),
+            page
+              .locator("[data-search-menu] input[role=combobox]")
+              .inputValue(),
           ).toBe("accounts");
           await expectSettled(() => highlighted(page)).toContain(
             "West Coast accounts",

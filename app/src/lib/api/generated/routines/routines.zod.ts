@@ -56,6 +56,8 @@ export const ListRoutinesQueryParams = zod.object({
     ),
 });
 
+export const listRoutinesResponseRoutinesItemWaitingSkippedRunsMin = 0;
+
 export const listRoutinesResponseNextCursorMax = 4096;
 
 export const listRoutinesResponseNextCursorRegExp = new RegExp(
@@ -159,6 +161,28 @@ export const ListRoutinesResponse = zod.object({
               zod.null(),
             ])
             .describe("Its newest run, or null when it has never run."),
+          waiting: zod
+            .object({
+              runId: zod.string().describe("The run that waits."),
+              conversationId: zod
+                .string()
+                .describe(
+                  "The conversation the question is in, where the caller answers it.",
+                ),
+              since: zod.iso
+                .datetime({ offset: true })
+                .describe("When that run started."),
+              skippedRuns: zod
+                .int()
+                .min(listRoutinesResponseRoutinesItemWaitingSkippedRunsMin)
+                .describe(
+                  "How many of the routine's scheduled times were skipped since, because it still waits.",
+                ),
+            })
+            .optional()
+            .describe(
+              "Present while a run of the routine waits on the caller: an approval, a question, a sign-in, or whether to carry on past its limit. Its newest run can be a later one, so this, not lastRun, says it waits. While it waits, the routine's scheduled times are skipped, and it runs as usual once they answer. Pausing or changing the routine leaves the question open to answer. Absent when nothing waits, and from a server from before it.",
+            ),
           goalId: zod
             .string()
             .nullable()
@@ -276,6 +300,8 @@ export const CreateRoutineBody = zod.object({
     .describe("The goal this routine runs, when it runs one."),
 });
 
+export const createRoutineResponseRoutineWaitingSkippedRunsMin = 0;
+
 export const CreateRoutineResponse = zod.object({
   routine: zod
     .object({
@@ -369,6 +395,28 @@ export const CreateRoutineResponse = zod.object({
           zod.null(),
         ])
         .describe("Its newest run, or null when it has never run."),
+      waiting: zod
+        .object({
+          runId: zod.string().describe("The run that waits."),
+          conversationId: zod
+            .string()
+            .describe(
+              "The conversation the question is in, where the caller answers it.",
+            ),
+          since: zod.iso
+            .datetime({ offset: true })
+            .describe("When that run started."),
+          skippedRuns: zod
+            .int()
+            .min(createRoutineResponseRoutineWaitingSkippedRunsMin)
+            .describe(
+              "How many of the routine's scheduled times were skipped since, because it still waits.",
+            ),
+        })
+        .optional()
+        .describe(
+          "Present while a run of the routine waits on the caller: an approval, a question, a sign-in, or whether to carry on past its limit. Its newest run can be a later one, so this, not lastRun, says it waits. While it waits, the routine's scheduled times are skipped, and it runs as usual once they answer. Pausing or changing the routine leaves the question open to answer. Absent when nothing waits, and from a server from before it.",
+        ),
       goalId: zod
         .string()
         .nullable()
@@ -612,6 +660,8 @@ export const GetRoutineParams = zod.object({
     .describe("The routine's id."),
 });
 
+export const getRoutineResponseRoutineWaitingSkippedRunsMin = 0;
+
 export const GetRoutineResponse = zod.object({
   routine: zod
     .object({
@@ -705,6 +755,28 @@ export const GetRoutineResponse = zod.object({
           zod.null(),
         ])
         .describe("Its newest run, or null when it has never run."),
+      waiting: zod
+        .object({
+          runId: zod.string().describe("The run that waits."),
+          conversationId: zod
+            .string()
+            .describe(
+              "The conversation the question is in, where the caller answers it.",
+            ),
+          since: zod.iso
+            .datetime({ offset: true })
+            .describe("When that run started."),
+          skippedRuns: zod
+            .int()
+            .min(getRoutineResponseRoutineWaitingSkippedRunsMin)
+            .describe(
+              "How many of the routine's scheduled times were skipped since, because it still waits.",
+            ),
+        })
+        .optional()
+        .describe(
+          "Present while a run of the routine waits on the caller: an approval, a question, a sign-in, or whether to carry on past its limit. Its newest run can be a later one, so this, not lastRun, says it waits. While it waits, the routine's scheduled times are skipped, and it runs as usual once they answer. Pausing or changing the routine leaves the question open to answer. Absent when nothing waits, and from a server from before it.",
+        ),
       goalId: zod
         .string()
         .nullable()
@@ -811,6 +883,8 @@ export const UpdateRoutineBody = zod
     "What to change. Only the fields sent change, and at least one must be sent.",
   );
 
+export const updateRoutineResponseRoutineWaitingSkippedRunsMin = 0;
+
 export const UpdateRoutineResponse = zod.object({
   routine: zod
     .object({
@@ -904,6 +978,28 @@ export const UpdateRoutineResponse = zod.object({
           zod.null(),
         ])
         .describe("Its newest run, or null when it has never run."),
+      waiting: zod
+        .object({
+          runId: zod.string().describe("The run that waits."),
+          conversationId: zod
+            .string()
+            .describe(
+              "The conversation the question is in, where the caller answers it.",
+            ),
+          since: zod.iso
+            .datetime({ offset: true })
+            .describe("When that run started."),
+          skippedRuns: zod
+            .int()
+            .min(updateRoutineResponseRoutineWaitingSkippedRunsMin)
+            .describe(
+              "How many of the routine's scheduled times were skipped since, because it still waits.",
+            ),
+        })
+        .optional()
+        .describe(
+          "Present while a run of the routine waits on the caller: an approval, a question, a sign-in, or whether to carry on past its limit. Its newest run can be a later one, so this, not lastRun, says it waits. While it waits, the routine's scheduled times are skipped, and it runs as usual once they answer. Pausing or changing the routine leaves the question open to answer. Absent when nothing waits, and from a server from before it.",
+        ),
       goalId: zod
         .string()
         .nullable()
