@@ -20,6 +20,7 @@ import {
   conversationAt,
   conversationAtPath,
 } from "@/lib/channels/conversation-at";
+import { showInChat } from "@/lib/channels/show-in-chat";
 import { readableTurns, withOlderPage } from "@/lib/copilot/thread-messages";
 import { deploymentKeys } from "@/lib/deployment/queries";
 import { setCurrentOrganization } from "@/lib/organizations/current";
@@ -33,6 +34,8 @@ import { ARTIFACT_CREATE_TOOL } from "../../shared/artifacts/tools";
  * address names (`conversationAt`), opened as the app's own link opens it. `window.addReply()` has
  * the Bot answer at the end, as a reply arriving while the person reads. `?from=artifact` opens on
  * an artifact's Show in conversation instead, for a task's subthread (`TaskConversation`).
+ * `?loaded` starts with all 600 held, as on return to a long conversation.
+ * `window.revealMessage(id)` jumps within it using the same Show in chat action.
  */
 setCurrentOrganization("default");
 
@@ -40,7 +43,7 @@ const search = new URLSearchParams(location.search);
 queryClient.setQueryData(deploymentKeys.redesign("default"), true);
 const at = search.get("at");
 const TOTAL = 600;
-const PAGE = 100;
+const PAGE = search.has("loaded") ? TOTAL : 100;
 const DELAY_MS = 250;
 
 const stored = readableTurns(
@@ -66,11 +69,13 @@ const stored = readableTurns(
 
 declare global {
   interface Window {
+    revealMessage: (messageId: string) => void;
     olderReads: number;
     addReply: () => void;
     growReply: () => void;
   }
 }
+window.revealMessage = (messageId) => showInChat("long", { messageId });
 window.olderReads = 0;
 window.addReply = () => {};
 

@@ -433,9 +433,11 @@ export function TranscriptWindow<T extends { id: string }>({
         return;
       elementScroll(offset, options, instance);
     },
-    // Applying row sizes changes the spacers the message scroller observes. Apply them
-    // on the next frame so WebKit never has to measure that spacer twice in one layout.
-    useAnimationFrameWithResizeObserver: true,
+    // Show in chat holds the focused message in place each frame. Waiting a
+    // frame to measure a neighbour can scroll it out before it is measured,
+    // then back in when its estimate replaces it, over and over.
+    // For ordinary prepends, defer so WebKit needn't measure a spacer twice.
+    useAnimationFrameWithResizeObserver: !pins.focus,
     // Fractional line heights add up over a page. A hand-off has a negative top margin.
     measureElement: (el, entry) =>
       (entry?.borderBoxSize[0]?.blockSize ??

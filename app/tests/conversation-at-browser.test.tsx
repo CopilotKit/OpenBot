@@ -296,6 +296,48 @@ describe.skipIf(!asked)("a conversation opened at a message", () => {
     }
   }, 60_000);
 
+  test("Show in chat settles between tall reports without scrolling back and forth", async () => {
+    const page = await open("light", 390, "", "&main&reports&loaded");
+    try {
+      await still(page);
+      const view = page.locator(VIEWPORT);
+      // Jump across unmeasured reports. The mark can stay perfectly centred
+      // even as the scroller adds and removes the same rows on every frame.
+      for (const id of ["m367", "m303", "m223", "m135", "m103"]) {
+        const loop = await view.evaluate(async (el, id) => {
+          window.revealMessage(id);
+          const mark = `[data-message-id="${id}"][data-shown-in-chat]`;
+          const offsets: number[] = [];
+          let quiet = 0;
+          while (quiet < 3) {
+            await new Promise<number>(requestAnimationFrame);
+            if (!el.querySelector(mark)) continue;
+            const top = Math.round(el.scrollTop);
+            if (offsets.at(-1) === top) {
+              quiet++;
+              continue;
+            }
+            quiet = 0;
+            offsets.push(top);
+            // Allow corrections as sizes arrive. A third visit to the
+            // same position without user input is a scroll loop.
+            if (offsets.filter((offset) => offset === top).length >= 3)
+              return offsets;
+          }
+          return [];
+        }, id);
+        expect(loop).toEqual([]);
+        await still(page);
+        await expectSettled(async () => (await placeOf(page, id))?.inView).toBe(
+          true,
+        );
+      }
+      await shoot(page, "show-in-chat-between-reports");
+    } finally {
+      await page.close();
+    }
+  }, 60_000);
+
   test("the long rail keeps keyboard focus, previews turns and jumps to an unmounted message", async () => {
     const page = await open("light", 1440, "m121", "&main");
     try {
