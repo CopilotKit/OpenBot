@@ -8,6 +8,7 @@ import { ownBrowsersAsked } from "./browser-engines";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { style } from "./page-style";
 import { still } from "./page-still";
+import { style as styled } from "./page-style";
 import { test } from "./renderer-crash";
 
 /**

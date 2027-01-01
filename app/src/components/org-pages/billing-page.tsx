@@ -45,7 +45,7 @@ import {
   planEnding,
   type SeatPrice,
   usePlan,
-  useSeatPrice,
+  useShownSeatPrice,
 } from "@/lib/plan/queries";
 import {
   ADDRESS_NEEDED,
@@ -149,7 +149,7 @@ const money = new Intl.NumberFormat("en-US", {
 function BillHero({ plan }: { plan: PlanStatus }) {
   const capabilities = useQuery(deploymentCapabilitiesQueryOptions()).data;
   const hosted = capabilities?.hostedSignIn === true;
-  const price = useSeatPrice(plan);
+  const price = useShownSeatPrice(plan);
   const trial = trialCount(plan);
   // Used up, the server sends only the allowance: every ray lit.
   const share = trial
@@ -256,7 +256,7 @@ function RunGauge({ share }: { share: number }) {
  * canceled one, Cancel plan for a running one.
  */
 function AdminBilling({ plan }: { plan: PlanStatus }) {
-  const price = useSeatPrice(plan);
+  const price = useShownSeatPrice(plan);
   const [noPage] = useState(() => noPaymentPage(window.location.search));
   const ending = planEnding(plan);
   const upgrade = upgradeAddress(plan);
@@ -466,7 +466,7 @@ function MemberBilling({
 }) {
   const ask = adminsToAsk(plan)[0];
   // The design's "Estimate your bill" row, where the server prices the plan for a member too.
-  const price = useSeatPrice(plan);
+  const price = useShownSeatPrice(plan);
   return (
     <>
       <PageSection className="mt-6">

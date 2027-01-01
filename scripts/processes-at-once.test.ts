@@ -17,6 +17,7 @@ import { guardsAtOnce } from "./guards-on-tip";
 import { LOCAL_AT_ONCE, processesAtOnce } from "./processes-at-once";
 import { laneSchedule } from "./test-ci-lanes";
 
+// It reads a directory tree and imports modules that start processes (scripts/test-timeouts.ts).
 setDefaultTimeout(15_000);
 
 const ROOT = join(import.meta.dir, "..");
