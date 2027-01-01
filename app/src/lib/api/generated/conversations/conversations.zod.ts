@@ -241,6 +241,12 @@ export const ListConversationsQueryParams = zod.object({
     .describe(
       "Only the conversations a person drives (person) or a Bot drives (bot), as each one's driver says. Absent, both. A client sends it only where getDeployment says personalOrder.",
     ),
+  withSubthreads: zod
+    .boolean()
+    .optional()
+    .describe(
+      "true to list subthreads beside the caller's other conversations: the ones they started from a main chat and the work Bots handed out for them, which the list leaves out otherwise. With botId, that Bot's; without, every Bot's. archived and driver narrow them as they narrow the rest. Read only without q and subthreadsOf. Absent or false, the list is as before. A client sends it only where getDeployment says mainConversations.",
+    ),
   unread: zod
     .boolean()
     .optional()

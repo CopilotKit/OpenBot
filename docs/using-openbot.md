@@ -181,6 +181,12 @@ stays at the top of your list, for you alone. Deleting can't be undone. In a con
 people are in, deleting takes only you out, as leaving does: everyone else keeps it, with everything
 said in it, and is told you left.
 
+Where your OpenBot shows its new look, **Delete** is last in a subthread row's **...** (or a
+right-click on the row), and only on a subthread you own. A shared conversation you own has **Delete
+for everyone** instead, which first names everyone who loses it, then deletes it for all of them. One
+someone else owns has **Leave conversation** and no Delete. See [Leave or delete a shared
+conversation](#leave-or-delete-a-shared-conversation).
+
 Your main chat with a Bot has no **Delete**, and a Bot can't delete it for you either. Resetting the
 Bot, deleting your account or moving to another organization takes it, and the next time you open that
 Bot a new main chat starts.
@@ -373,14 +379,18 @@ top are the Bot's orb, its name and what it does. Under them:
   first. The Bot's work follows.
 - **Memory** lists what the Bot has learned about you, then **Add fact**. A fact you add is
   remembered by every one of your Bots. **Manage shared facts** opens your memory.
-- **Artifacts** lists what was made in your conversations with the Bot; press one to open it.
-  **All artifacts** opens the Artifacts page.
+- **Artifacts** lists what was made in your conversations with the Bot, your pinned ones first;
+  press one to open it in the panel, with **Back** to the list. **All artifacts** lists every
+  artifact you can open, in the panel: **Pinned**, then **Other artifacts**. Each says its kind and
+  who can open it.
 - **Notifications** sets how much of the Bot's work reaches you: everything, only when it needs
   you, or nothing but badges. Under it are where updates go for every Bot, and the places outside
   OpenBot where you can continue a conversation with the Bot.
 - **Approvals** has your rules for this Bot, **Approval mode** for every Bot, and **Connector
   actions**, which opens Plugins.
 - **Hide from my list** takes the Bot off your list of Bots, and **Show in my list** brings it back.
+  Hiding stops none of its work: a message says "Hidden from your list. Your work continues.", and
+  putting it back says "Back on your Bots list."
 - **Explore Bots** lists every Bot you can use, in sections: **Pinned**, **Yours**, **Shared with
   you** and **Included with OpenBot**, each with what it does, and a pin on the ones you pinned.
   **Show more** under a section lists more of it. The search at the top finds a Bot by name across
@@ -594,14 +604,24 @@ start. Choose the first to send it as your first message, **Work with another Bo
   you chose one. Tag another Bot with `@` on Home, and Send starts a subthread of your chat with
   the Bot in the box, with them. On a phone or in a narrow window there is no room in the box for
   the model and approvals: press **+** (**Message options**) and choose **Model** or **Approvals**.
+- **The message box.** It says who your message goes to ("Message" and the Bot's name). The **@**
+  beside **+** is named for what a tag does where you are: **Work with another Bot** in your chat
+  with a Bot, **Mention a Bot** in a subthread and on Home, and **Mention someone** in a group. In
+  a subthread you drive, the Bot's name in the box (**Move subthread to another Bot**) hands the
+  subthread to another of your Bots; it isn't in your chat with a Bot, a shared conversation or a
+  subthread its Bot drives, and it's off while a Bot works or a call is on. When you've paused the
+  Bot, the box says **Bot paused** with **Resume**.
 - **Start a subthread.** Press **New Subthread** in a Bot's list of subthreads, or in your chat's
   options, and a new subthread opens as a draft: **Back to** the Bot at its top, then the Bot with its
   starter, **Use a skill** (the Bot's skills) and **Explore Bots**. Nothing is made until you send
   your first message, as a new chat in Claude or ChatGPT: leave the draft without sending and it
   leaves nothing in your list. Send, and the subthread of your chat with that Bot is made with your
   message in it, and opens in the draft's place. You can choose another Bot in the box before you
-  send. You drive a subthread, so **Take over** and **Hand back** work in it as in any subthread.
-  From the list of every Bot's subthreads, pick the Bot first. Or tag another Bot with `@` in your
+  send, and **Open computer** at the top opens the Bot's computer. You drive a subthread, so **Take over** and **Hand back** work in it as in any subthread.
+  On Home, **New Subthread** asks which Bot first, and the draft opens with that Bot in the box
+  while Home stays chosen with its list; the subthread stays in Home's list once you send. A
+  subthread you open from Home's list keeps Home chosen too, and one you open from a link opens in
+  its Bot's list. Or tag another Bot with `@` in your
   chat with a Bot, and the top line of the message box says **New Subthread with** that Bot. Send,
   and the message starts a subthread of its own, so your chat stays between you and the Bot. In a
   subthread, tagging a Bot that isn't there yet says **Add to this subthread**, and Send adds it.
@@ -1073,6 +1093,21 @@ of your conversations if you name it. Every Bot gets this, the ones you connect 
 The list fills in from the moment your OpenBot has it: a link said, or a site read, before that isn't
 listed. Where your OpenBot doesn't have it yet, the button isn't there.
 
+### In the new design
+
+Files and links opens in the side panel, and its first section is **Made in this conversation**.
+With nothing in it yet it says "Files, links and artifacts from this conversation will appear here."
+
+- A file opens as a page of the panel: its kind and size, the preview, then **Download** and **Show
+  in conversation**. **Back** returns to the list. A file that can no longer be read offers **Attach
+  again** in place of Download, which opens the message box's file picker.
+- A table (CSV or TSV) shows up to 500 rows and 50 columns; download the file to see it all. Text
+  shows up to 1 MB.
+- Each link has **Copy link** beside it.
+- **Show in conversation** (the speech bubble) takes you to where the item was said.
+- After the list: **Attach a file**, where you can write in the conversation now; **Open canvas**,
+  when a Bot drew in the canvas; and **All artifacts**, which opens your Artifacts page.
+
 ## How a Bot answers: in words, drawn, or as an artifact
 
 Every Bot, the ones you connect included, picks one of three ways to answer:
@@ -1147,6 +1182,12 @@ When a Bot draws in the canvas, the conversation's header gets a canvas button b
 Computer's. Press it (**Open canvas**) to bring the canvas back once its card has scrolled away,
 after a reload too.
 
+In the new design the canvas opens in the side panel, with two buttons under its answer:
+
+- **Make this an artifact** asks the Bot to keep the answer as an artifact, as the same button under
+  a drawn answer does. It's there while you can write in the conversation.
+- **Show in conversation** takes you to the answer's card in the conversation.
+
 ## Make the canvas wider or narrower
 
 The canvas, an artifact and the Computer open in a panel beside the conversation.
@@ -1201,6 +1242,27 @@ If a dashboard fails to save, expand the message in the conversation. OpenBot na
 that needs attention. If the Bot used the wrong type, the message shows what OpenBot expected
 and what it received. Ask the Bot to fix that field and save again.
 
+## An artifact in the panel
+
+An artifact opened from a Bot's **Artifacts** opens in the panel beside the conversation.
+
+- The bar at the top shows the version. Press it for **Version history**: every version, newest
+  first, with who made it and when. Press one to look at it.
+- **Edit** (the pencil, on the newest version of one you can change) renames it. Renaming makes no
+  new version.
+- **Share** chooses who can open it. Changes take effect at once.
+- **⋯** has **Version history**, **Pin artifact**, **Make a copy**, **Copy text**, **Show source**
+  (**Show code** for a page), **Open full screen**, **Page permissions** for a page, and **Delete
+  artifact** for its owner.
+- **Preview** shows it, **Comments** its open comments, and **Changes**, once it has more than one
+  version, what changed.
+- On an older version, **Restore** saves it as a new version, after asking, and **View latest** goes
+  back to the newest.
+- Under it, **Show in conversation** opens the conversation it was made in, and **Download** saves
+  it as a file.
+- In **Comments**, **Add a comment** writes one on the whole artifact, or on the words you selected
+  in the preview. **Resolved** shows the resolved ones, and **Show open** goes back.
+
 ## Ask a Bot to delete, copy or comment on an artifact
 
 What you do to an artifact on the **Artifacts** page and in its comments, a Bot can do for you when
@@ -1210,6 +1272,7 @@ you ask, as you. Every Bot can, the ones you connect included.
   was shared with. The Bot asks you every time first, and never deletes in a routine, a goal or a
   check-in, where nobody asked for it in a conversation.
 - **Make a copy.** A private copy that's yours, of the current version or an earlier one.
+- **Rename it**, where you can change it. Renaming makes no new version.
 - **Ask for access** to one you can't open or can only view, with a note for its owner. They see
   your request when they open **Share** on it.
 - **Turn down a request** for access to one you can share. The person who asked isn't told. To say
@@ -1692,8 +1755,11 @@ Where your organization has the new design, Settings opens beside the Bot rail w
 organization's name, **Organization**, **Billing**, **Usage** and, for an admin, **Admin settings**.
 A section you can't open isn't listed: in the personal edition there's no Organization or Billing.
 **Usage** is always there, as every OpenBot counts runs; its **Tokens** row shows only where
-OpenBot keeps token counts. On a phone, General is the whole list, and it ends with **Switch organization** (tap it, then the
-organization to work in; the one you're in is checked) and **Sign out**.
+OpenBot keeps token counts. On a phone, General is the whole list, and it ends with **Switch
+organization** and **Sign out**. **Switch organization** opens a page of your organizations, the one
+you're in ticked: tap another to work in it, and OpenBot opens at home there. Under your
+organization's name come **Organization settings**, **Invite members** (for an owner or an admin)
+and **Your invitations**, with how many are waiting.
 **Admin settings** has a search at the top that finds a page by its name or by what it's about:
 "sso" finds Identity providers, "mcp" finds Connectors. **Bots** there shows how many Bots there
 are, **Connectors** how many requests are waiting, and **Setup**, under Controls, how many things
@@ -1715,7 +1781,7 @@ On OpenBot Cloud, while you're on your free runs, the plan entry at the foot of 
 ring that fills as you use them. Point at it to see how many you've used, such as "212 / 500 runs".
 It turns red when 50 or fewer are left. Choose it to open Billing.
 
-**Usage** shows how many runs your Bots started over the last **7 days** or **30 days**: the total,
+**Usage** shows how many runs your Bots started over the last **30 days** (it opens there) or **7 days**: the total,
 a bar for each day (choose a bar, or move between days with the arrow keys, to read its count), and
 **Runs by Bot**, most first. A new request or a scheduled task starts a run; an approval inside a
 run doesn't count again. Days are in UTC. You see your own runs; an admin can also read the
@@ -1795,7 +1861,7 @@ never works a price out itself. Anybody else is told that only an owner or an ad
 and where OpenBot has no plan to pay for, that there's no price to show. In a conversation other
 people read, it won't say; ask in one of your own.
 
-**Usage** shows how many runs were started over the last 7 or 30 days, one bar a day. A run is a new
+**Usage** shows how many runs were started over the last 30 days, or 7, one bar a day. A run is a new
 request or a scheduled task; approvals inside a run don't count again, and days start at midnight
 UTC. Point at a bar, or Tab to the chart and use the arrow keys, Home and End, to read that day's
 count above it. **Runs by Bot** lists each Bot's runs, most first. An owner or an admin sees the

@@ -49,7 +49,8 @@ export function RunUsagePage({
     (one) => one.id === choices.currentId,
   );
   const capabilities = useQuery(deploymentCapabilitiesQueryOptions()).data;
-  const [days, setDays] = useState<GetRunUsageDays>(7);
+  // The design opens Usage on the last 30 days.
+  const [days, setDays] = useState<GetRunUsageDays>(30);
   const [picked, setPicked] = useState<RunUsageWho>("everyone");
 
   const admin = isOrganizationAdmin(organization?.role);

@@ -17,6 +17,7 @@ import {
   useSyncExternalStore,
 } from "react";
 import { BotOrb } from "@/components/agents/bot-orb";
+import { BotPausedNotice } from "@/components/bot-profile/pause-banner";
 import { BotApprovalNotice } from "@/components/approvals/bot-approval-notice";
 import { ConversationAllowances } from "@/components/approvals/conversation-allowances";
 import { FiledApprovals } from "@/components/approvals/filed-approvals";
@@ -72,12 +73,16 @@ import {
   takeFirstMessage,
   transcriptMessages,
 } from "@/components/channels/transcript-messages";
-import { VoiceCallSlot } from "@/components/channels/voice-call-slot";
+import {
+  usePublishCall,
+  VoiceCallSlot,
+} from "@/components/channels/voice-call-slot";
 import { VoiceCallWidget } from "@/components/channels/voice-call-widget";
 import { HandoffResumeNotice } from "@/components/computer/handoff-resume-notice";
 import { useDockTakeOver } from "@/components/main-chat/use-dock-take-over";
 import { useMainChatSend } from "@/components/main-chat/use-main-chat-send";
 import {
+  chatPlaceOf,
   mainChatProps,
   scopeBots,
   useMainChatView,
@@ -103,6 +108,11 @@ import { currentUserQueryOptions } from "@/lib/auth/queries";
 import { useBotTakesModelChoice } from "@/lib/bot-agents/queries";
 import { askAgain, wordsOf } from "@/lib/channels/ask-again";
 import { attachmentUrl } from "@/lib/channels/attachments";
+import {
+  type MessageBoxPlace,
+  mentionLabel,
+  messagePrompt,
+} from "@/lib/channels/message-box-words";
 import { useCatchUp } from "@/lib/channels/catch-up";
 import { runEndedIn } from "@/lib/channels/mark-read";
 import {
@@ -266,8 +276,10 @@ import { handWaitingCallsOver } from "@/lib/copilot/waiting-calls";
 import {
   deploymentCapabilitiesQueryOptions,
   useAttachmentLimits,
+  useMainChats,
   useMidTurnMessages,
   useNoBotComputers,
+  useRedesign,
 } from "@/lib/deployment/queries";
 import {
   useConnectionLost,
@@ -287,6 +299,7 @@ import {
 import type { FirstTaskRun } from "@/lib/onboarding/first-task";
 import { sharesOnboardingData } from "@/lib/onboarding/telemetry";
 import { stopIfNeedsCard } from "@/lib/plan/queries";
+import { useRedesignDrawn } from "@/lib/redesign-drawn";
 import { useSkillCommands } from "@/lib/plugins/skill-commands";
 import {
   askChannelAgent,
@@ -647,8 +660,10 @@ export function mergeStoredMessages(
     }
   }
   let lengthened = false;
-  const current = local.map((message) => {
-    const later = storedFor.get(message.id);
+  const current = local.map((held) => {
+    const later = storedFor.get(held.id);
+    const message = withStoredTime(held, later);
+    if (message !== held) lengthened = true;
     if (message.role !== "assistant" || later?.role !== "assistant")
       return message;
     const content =
@@ -676,6 +691,24 @@ export function mergeStoredMessages(
     ]),
     ...pending,
   ];
+}
+
+/**
+ * The screen's message with the time the store says it was written (`createdAt`), when the screen's
+ * copy has none. The same message otherwise.
+ *
+ * WHEN A MESSAGE WAS WRITTEN IS THE STORE'S WORD, WHOEVER HOLDS ITS WORDS. Found on staging (1.5,
+ * candidate 237): no day label over any message, in any chat. A conversation opened while its thread
+ * could be joined took its messages from the gateway's snapshot, which carries no times, and the
+ * store's copy of each, which does, was read and then dropped because the screen already held that
+ * message. With no message timed, nothing says what day it is (`dayStarts`), and the time beside a
+ * message was only ever the moment this tab saw it.
+ */
+function withStoredTime(local: Message, stored: Message | undefined): Message {
+  const at = stored && (stored as { createdAt?: unknown }).createdAt;
+  if (typeof at !== "string" || (local as { createdAt?: unknown }).createdAt)
+    return local;
+  return Object.assign({}, local, { createdAt: at });
 }
 
 type ToolCalls = Extract<Message, { role: "assistant" }>["toolCalls"];
@@ -966,6 +999,10 @@ export function ChannelChat({
     channel.id,
     channel.agentIds.length,
     channel.main,
+    // The new design leaves it out of a shared conversation and a subthread its Bot drives.
+    useRedesign()
+      ? { shared: channel.shared, driver: channel.driver }
+      : undefined,
   );
   const localAgentId = channelAgentId(channel.id);
   /*
@@ -5068,6 +5105,13 @@ export function ChannelChat({
     inCall: call.active,
   });
   const sendFromMainChat = useMainChatSend();
+  // The new design's words in the message box, and its @ where a tag brings in another Bot.
+  const redesign = useRedesign();
+  // Drawn, as the channel route asks it, so the paused line and its old banner never both show.
+  const redesignDrawn = useRedesignDrawn();
+  const chatPlace = useMainChats() ? chatPlaceOf(channel) : null;
+  const boxPlace: MessageBoxPlace | null =
+    chatPlace === null ? null : chatPlace.kind === "main" ? "main" : "other";
   const noComputers = useNoBotComputers() === true;
   /*
    * The Bot's starter tasks, over the box in a one-Bot conversation with nothing said yet. In the new
@@ -5111,34 +5155,12 @@ export function ChannelChat({
   const callSeed = callBot?.avatarSeed ?? null;
   const callFinish = callBot?.finish;
   const callTaskRunning = agent.isRunning || runsInFlight > 0;
-  const openCall = useRef(call.open);
-  openCall.current = call.open;
-  useEffect(() => {
-    if (!callSlot) return;
-    callSlot.publish(
-      call.available
-        ? {
-            session: call.session,
-            supported: call.supported,
-            open: () => openCall.current(),
-            name: callName,
-            seed: callSeed,
-            finish: callFinish,
-            taskRunning: callTaskRunning,
-          }
-        : null,
-    );
-  }, [
-    callSlot,
-    call.available,
-    call.session,
-    call.supported,
-    callName,
-    callSeed,
-    callFinish,
-    callTaskRunning,
-  ]);
-  useEffect(() => () => callSlot?.publish(null), [callSlot]);
+  usePublishCall(callSlot, call, {
+    name: callName,
+    seed: callSeed,
+    finish: callFinish,
+    taskRunning: callTaskRunning,
+  });
 
   return (
     // Activity renderers resolve their agent through this SDK context. It must match useAgent's
@@ -5288,7 +5310,9 @@ export function ChannelChat({
                         agent.isRunning ||
                         turnsInFlight > 0 ||
                         carryingOn ||
-                        carriedByServer
+                        carriedByServer ||
+                        // Not during a call in it, as the design's (`session`).
+                        call.active
                       }
                     />
                   ) : null}
@@ -5335,7 +5359,12 @@ export function ChannelChat({
                   }
                 : question && channel.active && !requestDock.on
                   ? { composerPrompt: ANSWER_PROMPT }
-                  : {})}
+                  : redesign
+                    ? // The design's words: the box says who the message goes to (`syncBar`).
+                      { composerPrompt: messagePrompt(botName) }
+                    : {})}
+              // The @ beside +, where a tag brings in another Bot: a main chat or a subthread.
+              {...(boxPlace ? { mention: mentionLabel(boxPlace) } : {})}
               {...(requestDock.dock ? { dock: requestDock.dock } : {})}
               notice={
                 /*
@@ -5343,6 +5372,13 @@ export function ChannelChat({
                  * it — and they are independent, so neither is an `else` for the other.
                  */
                 <>
+                  {/*
+                   * The new design says a paused Bot here, first in the notice zone, with Resume;
+                   * the old one has its banner under the header (channel route).
+                   */}
+                  {redesignDrawn && channel.agentIds.length === 1 ? (
+                    <BotPausedNotice agentId={runtimeAgentId} />
+                  ) : null}
                   {/* Said the whole time a Bot here acts without asking, with Turn off. */}
                   {channel.active ? (
                     <SkipApprovalsLine threadId={channel.threadId} />

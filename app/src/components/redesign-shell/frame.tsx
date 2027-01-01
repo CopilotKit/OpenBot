@@ -195,6 +195,8 @@ function Shell({ list }: { list?: ReactNode }) {
       data-small={shell.small ? "" : undefined}
       data-skin-variant={variant ? skin.id : undefined}
       data-skin-column={column}
+      data-skin-top={Top ? "" : undefined}
+      data-skin-names={variant?.names}
       data-rails-hidden={railsHidden ? "" : undefined}
     >
       <SkipLinks settings={list !== undefined} />

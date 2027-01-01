@@ -691,10 +691,13 @@
   /* White in both themes, with a 1px drop shadow, as the design draws it. */
   background: var(--switch-thumb);
   box-shadow: var(--switch-thumb-shadow);
-  /* The primitive slides its thumb with `translate`; here `transform` does, alone. */
-  translate: none;
-  transform: translateX(0);
-  transition: transform 0.15s ease-out;
+  /*
+   * The primitive slides its thumb with `translate` by its own size; here by the design's 14px, with
+   * `translate` alone. Never `transform` beside it in one rule: the production build's CSS optimiser
+   * folds `translate` into `transform` and drops it, and the two moves add up (css-transform-fold.test.ts).
+   */
+  translate: 0;
+  transition: translate 0.15s ease-out;
 }
 
 /* A switch in a settings row: the design draws its thumb flat. */
@@ -706,7 +709,7 @@
 }
 
 :root[data-redesign] [data-slot="switch-thumb"][data-checked] {
-  transform: translateX(14px);
+  translate: 14px 0;
 }
 
 /*

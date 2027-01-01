@@ -710,7 +710,8 @@ function botsInConversation(
  * list that does not is read again only for something said in the conversation, and only when its
  * Bot is in it. Which Bots are in it is the roster's word (the event was just applied to it). When
  * the roster does not know the conversation either, it is being read again for it, and once that
- * read lands it says; a conversation it still does not hold, a task's thread, is on no Bot's list.
+ * read lands it says; a conversation it still does not hold (a subthread, a task's thread) is the
+ * Bot's that spoke in it.
  *
  * Found in review: every busy, work or naming event on a conversation past a Bot's loaded rows read
  * that Bot's list again, and a task thread's events read every open Bot's list, each read cancelling
@@ -757,6 +758,16 @@ export function applyToBotLists(
     readFor(known);
     return;
   }
+  /*
+   * A CONVERSATION THE ROSTER NEVER HOLDS IS STILL ITS BOT'S: a subthread and a task's thread are
+   * listed under their Bot in the new design's Subthreads list (listConversations
+   * `withSubthreads`), never on the roster. So where the roster doesn't know it, the Bot that spoke
+   * is in it, and only that Bot's list is read again. FOUND ON STAGING (1.5, candidate 237): a task
+   * the Bot started and a subthread it asked in never appeared in the list until a reload.
+   */
+  const spoke = activity.lastMessageAgentId
+    ? [activity.lastMessageAgentId]
+    : [];
   const roster = queryClient
     .getQueryCache()
     .find({ queryKey: channelKeys.list(), exact: true });
@@ -765,12 +776,12 @@ export function applyToBotLists(
       if (event.query !== roster || roster.state.fetchStatus === "fetching")
         return;
       stop();
-      readFor(botsInConversation(queryClient, activity.channelId) ?? []);
+      readFor(botsInConversation(queryClient, activity.channelId) ?? spoke);
     });
     return;
   }
-  // No roster read to wait on (nothing shows it): the Bot that spoke is in the conversation.
-  if (activity.lastMessageAgentId) readFor([activity.lastMessageAgentId]);
+  // No roster read to wait on, or one that doesn't hold it: the Bot that spoke is in the conversation.
+  readFor(spoke);
 }
 
 /**
@@ -810,6 +821,22 @@ export function applyToLists(
   applyToBotLists(queryClient, activity);
   applyToSearches(queryClient, activity);
   noteUnreadChange(queryClient, activity.channelId, before);
+}
+
+/**
+ * A conversation's read with the name an event gives it (a summary written, or first words): what
+ * every list's row is patched with, so the heading over it says what its row says.
+ */
+export function withEventTitle<T extends AgentChannel>(
+  channel: T,
+  activity: Pick<ChannelActivityEvent, "summary" | "opening">,
+): T {
+  const summary =
+    activity.summary !== undefined ? activity.summary : channel.summary;
+  const opening = activity.opening ?? channel.opening;
+  if (summary === channel.summary && opening === channel.opening)
+    return channel;
+  return { ...channel, summary, opening };
 }
 
 const FIRST_RETRY_MS = 500;
@@ -1086,6 +1113,20 @@ export function useChannelEvents() {
             channelKeys.detail(activity.channelId),
             (channel: AgentChannel | undefined) =>
               applyChannelWork(channel, activity),
+          );
+        }
+
+        /*
+         * Named, or its first words written: on its read too, as on every list, so a screen open on
+         * it is headed by the name its row shows. FOUND ON STAGING (2026-12-31): a subthread a Bot
+         * started, named after it was opened, stayed headed "New subthread" over its subject; a
+         * task's thread is on no roster page, so nothing but its read could name it.
+         */
+        if (activity.summary !== undefined || activity.opening !== undefined) {
+          queryClient.setQueryData(
+            channelKeys.detail(activity.channelId),
+            (channel: AgentChannel | undefined) =>
+              channel ? withEventTitle(channel, activity) : channel,
           );
         }
 

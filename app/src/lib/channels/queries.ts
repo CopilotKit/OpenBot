@@ -562,16 +562,22 @@ export const SUBTHREAD_PAGE = 50;
  * (`person`, `bot`, or every one), newest first with pins at the top, a page at a time. Sent only
  * where getDeployment says `personalOrder`. Kept under the Bot's own key, so the socket patches it as
  * it patches the Bots panel's list (`applyToBotLists`).
+ *
+ * With `withSubthreads` (only where getDeployment says `mainConversations`), the subthreads the
+ * person started from the Bot's main chat and the work the Bot handed out are on it too: the list a
+ * Bot's plain conversations make leaves every one of them out. FOUND ON STAGING (1.5, candidate 237):
+ * a task the Bot started and a subthread the person started never showed here, even after a reload.
  */
 export function subthreadsInfiniteQueryOptions(
   botId: string,
   driver: "person" | "bot" | undefined,
+  withSubthreads = false,
 ) {
   return infiniteQueryOptions({
     queryKey: [
       ...channelKeys.byBot(botId),
       "subthreads",
-      { driver: driver ?? null },
+      { driver: driver ?? null, withSubthreads },
     ] as const,
     staleTime: CONVERSATION_LIST_FRESH_MS,
     initialPageParam: "",
@@ -583,6 +589,7 @@ export function subthreadsInfiniteQueryOptions(
             botId,
             archived: false,
             ...(driver ? { driver } : {}),
+            ...(withSubthreads ? { withSubthreads: true } : {}),
             limit: SUBTHREAD_PAGE,
             ...(pageParam ? { cursor: pageParam as string } : {}),
           },
@@ -717,6 +724,40 @@ export function listedChannel(
 }
 
 /**
+ * A conversation's row in any list the app already holds: every Bot's list (the Bots panel's, a
+ * Bot's subthreads in each driver filter) and the roster (Home's). Nothing is asked. Where several
+ * hold it, a row with a title (`summary`) first, so a list the socket has named it in wins over one
+ * read before it was named.
+ *
+ * FOUND ON STAGING (2026-12-31): a subthread a Bot started, opened from its Bot's list, was headed
+ * "New subthread" while that list named it by its subject: the heading looked for the row in the
+ * roster only, which a Bot's list doesn't read.
+ */
+export function heldRow(
+  queryClient: QueryClient,
+  channelId: string,
+): ChannelSummary | undefined {
+  const rows = [
+    ...queryClient.getQueriesData<InfiniteData<ChannelPage>>({
+      queryKey: channelKeys.list(),
+      exact: true,
+    }),
+    ...queryClient.getQueriesData<InfiniteData<ChannelPage>>({
+      queryKey: channelKeys.byBots(),
+    }),
+  ].flatMap(([, data]) =>
+    Array.isArray(data?.pages)
+      ? data.pages.flatMap((page) =>
+          Array.isArray(page?.channels)
+            ? page.channels.filter((one) => one.id === channelId)
+            : [],
+        )
+      : [],
+  );
+  return rows.find((one) => one.summary) ?? rows[0];
+}
+
+/**
  * A conversation read by its id, named as its row in the list names it: the row's title words when
  * the list holds it (kept live by the socket, so a rename shows at once), else the read's own.
  *
@@ -726,7 +767,9 @@ export function listedChannel(
  */
 export function withListedTitle<T extends AgentChannel>(
   channel: T,
-  listed: ChannelSummary | undefined,
+  listed:
+    | Pick<ChannelSummary, "summary" | "opening" | "lastMessage">
+    | undefined,
 ): T {
   if (!listed) return channel;
   return {

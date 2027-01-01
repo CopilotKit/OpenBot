@@ -1,3 +1,4 @@
+import { HIDDEN_BOTS_WORDS } from "@openbot/shared/bot-list-words";
 import { type FinishName, finishNamed } from "@openbot/tokens/finishes";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useId, useState } from "react";
@@ -17,6 +18,7 @@ import { hasConnection } from "@/components/bot-profile/setup-fields";
 import { useBot, useBotPlugins } from "@/components/bot-profile/use-bot-reads";
 import { BusinessComputerLink } from "@/components/edition/team-features-dialog";
 import { SharedAppNotice } from "@/components/plugins/shared-app-notice";
+import { toast } from "@/components/ui/toast";
 import {
   FinishPicker,
   FinishPickerTrigger,
@@ -574,7 +576,20 @@ function Profile({
             icon={bot.hidden ? IconPlus : IconMinus}
             onClick={() => {
               pause.reset();
-              hide.mutate({ agentId: id, hidden: !bot.hidden });
+              const hidden = !bot.hidden;
+              hide.mutate(
+                { agentId: id, hidden },
+                {
+                  // The design says what happened, and that hiding stops none of the Bot's work.
+                  onSuccess: () =>
+                    toast.add({
+                      title: hidden
+                        ? HIDDEN_BOTS_WORDS.hiddenSaid
+                        : HIDDEN_BOTS_WORDS.shownSaid,
+                      type: "success",
+                    }),
+                },
+              );
             }}
             title={bot.hidden ? "Show in my list" : "Hide from my list"}
           />
