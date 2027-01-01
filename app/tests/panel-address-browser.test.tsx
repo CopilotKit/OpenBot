@@ -284,4 +284,42 @@ describe.skipIf(!asked)("The side panel in the address", () => {
       await page.close();
     }
   }, 120_000);
+
+  /*
+   * STAGING, BUILD 282: a canvas opened in one conversation went with the person to the Inbox and
+   * into every other conversation (the whole screen, on a phone). A conversation's own panel stays
+   * with it.
+   */
+  test("a conversation's canvas stays with its conversation: another page or conversation closes it, in chromium", async () => {
+    const page = await open();
+    const goTo = (to: string) =>
+      page.evaluate(
+        (path) =>
+          (window as unknown as { __goTo: (to: string) => void }).__goTo(path),
+        to,
+      );
+    try {
+      await goTo("/channel/chat-a");
+      await page.locator("#open-canvas").click();
+      await page.locator("#canvas-of").waitFor();
+      await expectSettled(() => panelParams(page)).toBe("panel=canvas");
+
+      for (const [to, shown] of [
+        ["/inbox", "the Inbox"],
+        ["/channel/chat-b", "another conversation"],
+        [
+          "/channel/chat-a",
+          "its conversation again, by an address with no panel",
+        ],
+      ] as const) {
+        await goTo(to);
+        await expectSettled(
+          async () =>
+            `${shown}: ${await title(page).count()} ${await panelParams(page)}`,
+        ).toBe(`${shown}: 0 `);
+      }
+    } finally {
+      await page.close();
+    }
+  }, 120_000);
 });

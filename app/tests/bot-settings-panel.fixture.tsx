@@ -4,11 +4,13 @@ import {
   createRoute,
   createRouter,
   RouterProvider,
+  useLocation,
 } from "@tanstack/react-router";
 import { createRoot } from "react-dom/client";
 import { openBotSettings } from "@/components/bot-settings/bot-settings-panel";
 import { RedesignFrame } from "@/components/redesign-shell/frame";
 import { useSidePanel } from "@/components/redesign-shell/side-panel/side-panel";
+import { chatOfPath } from "@/lib/sidebar-layout/panel-address";
 import { queryClient } from "@/query-client";
 
 /**
@@ -677,8 +679,25 @@ globalThis.WebSocket = OfflineWebSocket as unknown as typeof WebSocket;
 
 function Page() {
   const panel = useSidePanel();
+  // The conversation this page is, where it is one (`/channel/<id>`).
+  const chat = chatOfPath(useLocation().pathname);
   return (
     <main className="p-16">
+      {chat ? (
+        <button
+          id="open-canvas"
+          onClick={() =>
+            panel.open(
+              { name: "canvas", view: null, chat, bot: null },
+              "Canvas",
+              <p id="canvas-of">{`The canvas of ${chat}`}</p>,
+            )
+          }
+          type="button"
+        >
+          Canvas
+        </button>
+      ) : null}
       <button
         id="open-bot-settings"
         onClick={() => openBotSettings(panel, { botId: BOT.id, chatId: null })}
@@ -707,8 +726,22 @@ const frameRouter = createRouter({
       path: "/",
       component: Page,
     }),
+    // Two conversations and the Inbox, to move between as the person does, in the app.
+    createRoute({
+      getParentRoute: () => frameRoot,
+      path: "/channel/$channelId",
+      component: Page,
+    }),
+    createRoute({
+      getParentRoute: () => frameRoot,
+      path: "/inbox",
+      component: Page,
+    }),
   ]),
 });
+// A move inside the app, as a link or the sidebar makes one: `window.__goTo("/inbox")`.
+(window as unknown as { __goTo: (to: string) => void }).__goTo = (to) =>
+  void frameRouter.navigate({ to } as never);
 
 const root = document.getElementById("root");
 if (root)
