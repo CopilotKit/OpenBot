@@ -715,7 +715,9 @@ describe.skipIf(!asked)("an approval that sends a screenshot", () => {
                 window.width,
               );
               await expectSettled(() => card.textContent()).toContain("#ops");
-              expect(await card.textContent()).not.toContain(SHOT_ID);
+              await expectSettled(() => card.textContent()).not.toContain(
+                SHOT_ID,
+              );
               expect(await scrollsSideways(page)).toBe(false);
 
               // Pressed, it opens over the page at full size, and Escape puts it away.
@@ -760,8 +762,20 @@ describe.skipIf(!asked)("an approval that sends a screenshot", () => {
                 );
                 await styled(page);
                 await shoot(page, `screenshot-3-${when}-${name}`);
-                expect(await line.getByRole("img").count()).toBe(0);
-                expect(await line.textContent()).not.toContain(SHOT_ID);
+                // It lines up with the answered card it stands under.
+                const row = await kept.boundingBox();
+                const above = await line
+                  .locator(".bg-card")
+                  .first()
+                  .boundingBox();
+                expect(row?.width).toBe(above?.width as number);
+                expect(row?.x).toBe(above?.x as number);
+                await expectSettled(() => line.getByRole("img").count()).toBe(
+                  0,
+                );
+                await expectSettled(() => line.textContent()).not.toContain(
+                  SHOT_ID,
+                );
                 expect(await scrollsSideways(page)).toBe(false);
               }
               expect(server.picture?.reads).toBe(reads);

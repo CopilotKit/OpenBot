@@ -26,7 +26,8 @@ export function ApprovalPictures({ request }: { request: Pictured }) {
   return (
     <ul
       aria-label={waiting ? "Screenshots it would send" : "Screenshots"}
-      className="space-y-2"
+      // No wider than the card (decision-card.tsx), under which it stands once the card is answered.
+      className="max-w-2xl space-y-2"
       data-slot="approval-pictures"
     >
       {pictures.map((picture) => (
