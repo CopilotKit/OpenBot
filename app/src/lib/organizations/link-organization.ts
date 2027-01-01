@@ -26,17 +26,29 @@
  * A link that names an organization the person is not in is said, wherever it opens, by the
  * signed-in app's frame (`OtherOrganizationPage`), never a page that can't find what it points to.
  *
+ * EVERY ONE OF THESE WAYS IN IS A SWITCH, AND ASKS THE SWITCH'S ONE RULE FIRST
+ * (components/organizations/switch-guard.ts): in the new design, no switch while a message box holds
+ * unsent files or a call is live. A link the rule holds switches nothing. Its organization is kept in
+ * the address (`?organization=`), so the page says which organization the link is in and why it
+ * waits, with the way to go once the files are sent or removed and the call has ended
+ * (`SwitchHeldPage`); never a page of the organization the person works in. A link followed inside
+ * the open app is held before it leaves the page (`SwitchByLinkGuard`), so the draft and the call
+ * stay where they are.
+ *
  * Slack, Linear and GitHub carry the workspace in every link; Notion switches to the page's
  * workspace when one of yours is opened from a link.
  */
 import { LINK_ORGANIZATION_PARAM } from "@openbot/shared/bot-link";
 import type { QueryClient } from "@tanstack/react-query";
+import { switchRefusal } from "@/components/organizations/switch-guard";
 import { getBot } from "@/lib/api/generated/bots/bots";
 import { getConversation } from "@/lib/api/generated/conversations/conversations";
 import { ClientError } from "@/lib/client";
+import { redesignQueryOptions } from "@/lib/deployment/queries";
 import { currentOrganizationId } from "./current";
 import { changeOver } from "./mutations";
 import {
+  type OrganizationSummary,
   type OwnOrganizations,
   ownOrganizationsQueryOptions,
   workIn,
@@ -58,6 +70,8 @@ export type LinkedOrganization =
   | "none"
   /** It names the one the person works in, or the app has changed over to it. */
   | "here"
+  /** It names one of theirs, and the switch's rule holds the switch (switch-guard.ts). */
+  | "held"
   /** It names one the person is not in (or OpenBot keeps one and lists none). */
   | "not-theirs";
 
@@ -67,11 +81,46 @@ async function mine(
   return queryClient.fetchQuery(ownOrganizationsQueryOptions());
 }
 
-/** Work in `organizationId`, on the server and then in the app, unless already there. */
+/**
+ * Why a switch a link asks for can't happen now, in the design's words, or undefined when it can:
+ * the switch's one rule (`switchRefusal`), which holds only in the new design, as the account menu's
+ * switch does. Whether the design is offered is read when it isn't known yet (a link opened in a new
+ * tab), and only once the rule would hold, so a link that can switch costs no extra read.
+ */
+export async function linkSwitchRefusal(
+  queryClient: QueryClient,
+): Promise<string | undefined> {
+  const refusal = switchRefusal();
+  if (refusal === undefined) return undefined;
+  const redesign = await queryClient
+    .ensureQueryData(redesignQueryOptions())
+    .catch(() => false);
+  return redesign ? refusal : undefined;
+}
+
+/** A switch a link asked for, held by the switch's rule: nothing was asked of the server. */
+class SwitchHeld extends Error {}
+
+/**
+ * Work in `organizationId`, on the server and then in the app, unless already there. The switch's
+ * rule is asked first, and a switch it holds throws {@link SwitchHeld} before anything changes.
+ */
 async function arriveIn(queryClient: QueryClient, organizationId: string) {
   if (currentOrganizationId() === organizationId) return;
+  if ((await linkSwitchRefusal(queryClient)) !== undefined)
+    throw new SwitchHeld();
   await workIn(organizationId);
   changeOver(queryClient, organizationId);
+}
+
+/** Whether `organizationId` (an id or a slug) is one of the person's, by its id. */
+export function ownOrganizationNamed(
+  own: OwnOrganizations | null | undefined,
+  linked: string,
+) {
+  return own?.organizations.find(
+    (one) => one.id === linked || one.slug === linked,
+  );
 }
 
 /**
@@ -85,11 +134,14 @@ export async function followLinkedOrganization(
   if (linked === undefined) return "none";
   if (currentOrganizationId() === linked) return "here";
   const own = await mine(queryClient);
-  const named = own?.organizations.find(
-    (one) => one.id === linked || one.slug === linked,
-  );
+  const named = ownOrganizationNamed(own, linked);
   if (!named) return "not-theirs";
-  await arriveIn(queryClient, named.id);
+  try {
+    await arriveIn(queryClient, named.id);
+  } catch (error) {
+    if (error instanceof SwitchHeld) return "held";
+    throw error;
+  }
   return "here";
 }
 
@@ -106,9 +158,23 @@ export function linkNamesOtherOrganization(
 ): boolean {
   if (linked === undefined || own === undefined) return false;
   if (linked === here) return false;
-  return !own?.organizations.some(
-    (one) => one.id === linked || one.slug === linked,
-  );
+  return !ownOrganizationNamed(own, linked);
+}
+
+/**
+ * The organization of the person's a link names, still in the address, that the app didn't move to:
+ * one of theirs, not the one they work in. The signed-in gate drops the name once the app works there,
+ * so one still in the address is a switch the switch's rule held, or one the server refused. Its
+ * page says so (`SwitchHeldPage`), in place of a page of the organization they work in.
+ */
+export function linkHeldOrganization(
+  linked: string | undefined,
+  own: OwnOrganizations | null | undefined,
+  here: string | undefined,
+): OrganizationSummary | undefined {
+  if (linked === undefined || here === undefined) return undefined;
+  const named = ownOrganizationNamed(own, linked);
+  return named && named.id !== here ? named : undefined;
 }
 
 const notFound = (error: unknown) =>
@@ -126,7 +192,9 @@ export type ConversationElsewhere =
   /** Another of their organizations has it, and the app works there now. */
   | "moved"
   /** None of theirs has it: it was deleted, or it was never theirs to open. */
-  | "nowhere";
+  | "nowhere"
+  /** Another of theirs has it, and the switch's rule holds the switch there (switch-guard.ts). */
+  | { held: string };
 
 /**
  * For an address to a conversation that names no organization (a notification, an email or a link
@@ -159,7 +227,12 @@ export async function findConversationOrganization(
   const found = answers.filter((id): id is string => id !== undefined);
   // A conversation id is one organization's: two answering would be a server that answers wrongly.
   if (found.length !== 1 || found[0] === undefined) return "nowhere";
-  await arriveIn(queryClient, found[0]);
+  try {
+    await arriveIn(queryClient, found[0]);
+  } catch (error) {
+    if (error instanceof SwitchHeld) return { held: found[0] };
+    throw error;
+  }
   return "moved";
 }
 
@@ -169,11 +242,14 @@ export async function findConversationOrganization(
  * read the page itself makes, so the server's access rule decides, and only on a 404: any other
  * failure is the page's to say. Nothing changes when no organization of theirs has it, or more than
  * one does (a Bot id is one organization's, so that would be a server that answers wrongly).
+ *
+ * Returns the organization that has the Bot when the switch's rule holds the switch there, so the
+ * page can name it in the address and say why it waits; undefined otherwise.
  */
 export async function findBotOrganization(
   queryClient: QueryClient,
   botId: string,
-): Promise<void> {
+): Promise<string | undefined> {
   const here = currentOrganizationId();
   if (here === undefined) return;
   const own = await mine(queryClient);
@@ -195,5 +271,10 @@ export async function findBotOrganization(
   );
   const found = answers.filter((id): id is string => id !== undefined);
   if (found.length !== 1 || found[0] === undefined) return;
-  await arriveIn(queryClient, found[0]);
+  try {
+    await arriveIn(queryClient, found[0]);
+  } catch (error) {
+    if (error instanceof SwitchHeld) return found[0];
+    throw error;
+  }
 }
