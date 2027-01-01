@@ -1,10 +1,9 @@
 import { readFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
 import type { Browser, Page } from "playwright-core";
-import { compile } from "tailwindcss";
 import { browserNoise } from "../src/lib/error-reporting";
 import { browserBuild } from "./browser-bundle";
-import { addStyle } from "./page-style";
+import { packageStylesheet, style } from "./page-style";
 import { watchResizeLoops } from "./resize-loops";
 
 /**
@@ -14,7 +13,6 @@ import { watchResizeLoops } from "./resize-loops";
  * as an error, and every answer of 400 or more that reached the browser.
  */
 export const ORIGIN = "http://openbot.test";
-const APP = join(import.meta.dir, "..");
 
 export type Engine = "chromium" | "webkit";
 
@@ -51,75 +49,19 @@ async function bundle(): Promise<string> {
   return script.text();
 }
 
-/** The directory of an installed package, from the app or the repository root. */
-function packageDir(name: string): string {
-  for (const root of [
-    join(APP, "node_modules"),
-    join(APP, "..", "node_modules"),
-  ]) {
-    const dir = join(root, name);
-    try {
-      readFileSync(join(dir, "package.json"));
-      return dir;
-    } catch {}
-  }
-  throw new Error(`no package ${name}`);
-}
-
-/** Where `@import "<package>[/<file>]"` lands, by the package's `style` export as Vite reads it. */
-function packageStylesheet(id: string): string {
-  const parts = id.split("/");
-  const name = id.startsWith("@") ? parts.slice(0, 2).join("/") : parts[0];
-  const dir = packageDir(name);
-  const pkg = JSON.parse(readFileSync(join(dir, "package.json"), "utf8"));
-  const entry = pkg.exports?.[`.${id.slice(name.length)}`];
-  const file =
-    typeof entry === "string"
-      ? entry
-      : (entry?.style ?? entry?.default ?? pkg.main ?? "index.css");
-  return join(dir, file);
-}
-
 /**
- * The app's stylesheet for what is on the page now, as the app's build makes it: CopilotKit's, then
- * the app's own (src/styles.css) built by Tailwind for every class on the page. Without it the new
- * design's dialogs are drawn where the page flows, under Base UI's click-catching layer, which only
- * the stylesheet puts beneath them.
+ * The app's stylesheet, as the app's build makes it: CopilotKit's, then the app's own
+ * (page-style.ts). Without it the new design's dialogs are drawn where the page flows, under Base
+ * UI's click-catching layer, which only the stylesheet puts beneath them.
  */
-async function stylesheetFor(classes: string[]): Promise<string> {
-  const tailwind = dirname(Bun.resolveSync("tailwindcss/package.json", APP));
-  const entry = join(APP, "src", "styles.css");
-  const compiler = await compile(readFileSync(entry, "utf8"), {
-    base: dirname(entry),
-    loadStylesheet: async (id, base) => {
-      const path =
-        id === "tailwindcss"
-          ? join(tailwind, "index.css")
-          : id.startsWith(".")
-            ? join(base, id)
-            : packageStylesheet(id);
-      return { path, base: dirname(path), content: readFileSync(path, "utf8") };
-    },
-  });
-  return [
-    readFileSync(
-      packageStylesheet("@copilotkit/react-core/v2/styles.css"),
-      "utf8",
-    ),
-    compiler.build(classes),
-  ].join("\n");
-}
+const COPILOTKIT_SHEET = readFileSync(
+  packageStylesheet("@copilotkit/react-core/v2/styles.css"),
+  "utf8",
+);
 
-/** Style the page for every class on it now; call again once more of the app is drawn. */
-export async function styled(page: Page): Promise<void> {
-  const classes = await page.evaluate(() => [
-    ...new Set(
-      [...document.querySelectorAll("[class]")].flatMap((element) => [
-        ...element.classList,
-      ]),
-    ),
-  ]);
-  await addStyle(page, await stylesheetFor(classes));
+/** Style the page as the app ships it; call again once more of the app is drawn. */
+export function styled(page: Page): Promise<void> {
+  return style(page, { before: COPILOTKIT_SHEET });
 }
 
 /**
