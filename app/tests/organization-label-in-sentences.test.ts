@@ -15,7 +15,9 @@ import { Glob } from "bun";
  *
  * Two checks over the app's source. The label is read only by the files listed here, each with the
  * list or heading it names; a new reader is a choice to make, and this fails until it is made. And no
- * template in the app puts the label straight after a word, as a sentence would.
+ * template in the app puts the label straight after a word, as a sentence would. The tests are held
+ * to the same: a test that builds a sentence's expected text with the label pins the slip as right,
+ * as the plan test's "Covers everyone in Personal" did.
  */
 const ROOT = join(import.meta.dir, "..", "src");
 
@@ -62,6 +64,23 @@ const LABEL_IN_A_TEMPLATE =
 /** JSX text that does the same: `Open {organizationLabel(member)}`. */
 const LABEL_IN_JSX_TEXT = /\b[A-Za-z]+ \{\s*organizationLabel\(/;
 
+/** A string joined to the label after a word: `"Covers everyone in " + organizationLabel(…)`. */
+const LABEL_JOINED = /\b[A-Za-z]+ ["'`]\s*\+\s*organizationLabel\(/;
+
+/**
+ * The tests' own sources: a test that builds a sentence's expected text reads `organizationInWords`,
+ * as the screen does. One built with the label pins the slip ("Covers everyone in Personal") as
+ * right. This file names the patterns it looks for, so it is left out.
+ */
+const TESTS = join(import.meta.dir);
+const THIS_FILE = "organization-label-in-sentences.test.ts";
+
+function testSources(): string[] {
+  return [...new Glob("**/*.{ts,tsx}").scanSync({ cwd: TESTS })]
+    .filter((path) => path !== THIS_FILE)
+    .sort();
+}
+
 describe("the organization's label in a sentence", () => {
   test("only the listed files read the label, each for a list or a heading", () => {
     const all = sources();
@@ -82,14 +101,33 @@ describe("the organization's label in a sentence", () => {
     expect(saying).toEqual([]);
   });
 
+  test("no test builds a sentence's expected text with the label", () => {
+    const all = testSources();
+    // The scan reaches the tests: the plan test that once built "Covers everyone in Personal".
+    expect(all).toContain("plan-free-trial.test.tsx");
+    const building = all.filter((path) => {
+      const text = readFileSync(join(TESTS, path), "utf8");
+      return LABEL_IN_A_TEMPLATE.test(text) || LABEL_JOINED.test(text);
+    });
+    expect(building).toEqual([]);
+  });
+
   test("the patterns catch the sentences that shipped", () => {
     for (const line of [
       // As accept-invite's title was written: `You're in ${organizationLabel(member)}`.
       ["title={`You're in $", "{organizationLabel(member)}`}"].join(""),
       "Open {organizationLabel(member)}",
+      // As the plan test built its expected text.
+      [
+        "`Covers everyone in $",
+        "{organizationLabel({ personal: true })}`",
+      ].join(""),
+      '"Covers everyone in " + organizationLabel(own)',
     ])
       expect(
-        LABEL_IN_A_TEMPLATE.test(line) || LABEL_IN_JSX_TEXT.test(line),
+        LABEL_IN_A_TEMPLATE.test(line) ||
+          LABEL_IN_JSX_TEXT.test(line) ||
+          LABEL_JOINED.test(line),
       ).toBe(true);
     // A label on its own is not a sentence.
     expect(
