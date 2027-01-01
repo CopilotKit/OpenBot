@@ -111,9 +111,7 @@ function openApp(at: string) {
 const region = () =>
   waitFor(
     () => {
-      const found = document.querySelector<HTMLElement>(
-        "main[data-inbox-page]",
-      );
+      const found = document.querySelector<HTMLElement>("[data-inbox-page]");
       if (!found) throw new Error("no Inbox yet");
       return found;
     },
@@ -125,7 +123,7 @@ const row = (key: string) =>
   waitFor(
     () => {
       const found = document.querySelector<HTMLElement>(
-        `main[data-inbox-page] article.inbox-row[data-entry-key="${key}"]`,
+        `[data-inbox-page] article.inbox-row[data-entry-key="${key}"]`,
       );
       if (!found) throw new Error(`no row ${key} yet`);
       return found;
@@ -152,7 +150,7 @@ test("opening Inbox, every tab, a finding, a row by its address, a review and Ba
   const tabs = () =>
     within(
       within(
-        document.querySelector("main[data-inbox-page]") as HTMLElement,
+        document.querySelector("[data-inbox-page]") as HTMLElement,
       ).getByRole("group", { name: "Inbox status" }),
     ).getAllByRole("button");
   expect(tabs()).toHaveLength(3);
@@ -179,7 +177,7 @@ test("opening Inbox, every tab, a finding, a row by its address, a review and Ba
   await waitFor(
     () =>
       expect(
-        document.querySelector("main[data-inbox-page] .inbox-finding"),
+        document.querySelector("[data-inbox-page] .inbox-finding"),
       ).not.toBeNull(),
     LONG,
   );
@@ -194,7 +192,7 @@ test("opening Inbox, every tab, a finding, a row by its address, a review and Ba
   // A row by its address opens in place; its review closed and opened again by pressing; Back.
   const toggle = () =>
     document.querySelector<HTMLElement>(
-      'main[data-inbox-page] article.inbox-row[data-entry-key="task:targets"] .inbox-review-toggle',
+      '[data-inbox-page] article.inbox-row[data-entry-key="task:targets"] .inbox-review-toggle',
     );
   await act(() =>
     router.navigate({
@@ -302,7 +300,7 @@ test("Check now starts the check across Bots on its press alone, and says why wh
   await waitFor(() =>
     expect(
       document
-        .querySelector("main[data-inbox-page] [data-check-now]")
+        .querySelector("[data-inbox-page] [data-check-now]")
         ?.hasAttribute("data-checking"),
     ).toBe(true),
   );
@@ -413,7 +411,7 @@ test("a Bot the person can no longer use is named on For review, with the server
   await settled();
   expect(
     within(
-      document.querySelector("main[data-inbox-page]") as HTMLElement,
+      document.querySelector("[data-inbox-page]") as HTMLElement,
     ).queryByRole("list", { name: "Bots you can no longer use" }),
   ).toBeNull();
   expect(writesIn(asked)).toEqual([]);
