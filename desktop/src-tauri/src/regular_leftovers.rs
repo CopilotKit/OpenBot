@@ -4407,6 +4407,66 @@ mod tests {
         assert!(native_folder.exists());
     }
 
+    /**
+    OpenBot Self-Contained updated Regular in place, so it runs under Regular's identifier from where
+    Regular was. Removing Regular leaves this app, and every folder the system keeps for it, and still
+    removes another Regular's app. When which bundle runs this isn't known, no app of that identifier
+    is removed: it may be this one.
+    */
+    #[test]
+    fn an_app_updated_in_place_keeps_itself_and_its_settings() {
+        let scratch = Scratch::new("in-place");
+        let home = scratch.0.join("home");
+        let root = scratch.0.join("OpenBot");
+        let this = app(&scratch.0.join("Applications"), REGULAR_IDENTIFIER);
+        let other = app(&home.join("Applications"), REGULAR_IDENTIFIER);
+        let mut places = MacPlaces {
+            applications: scratch.0.join("Applications"),
+            home: home.clone(),
+            running: Some(this.clone()),
+            running_identifier: Some(REGULAR_IDENTIFIER.into()),
+        };
+        let settings: Vec<PathBuf> = places.settings().iter().map(Place::path).collect();
+        for place in &settings {
+            filled(place.clone());
+        }
+        let left = remove_app(&places, &root);
+        let stayed = settings.iter().all(|place| place.join("mine.txt").exists());
+        let (this_stays, other_stays) = (this.exists(), other.exists());
+
+        places.running = None;
+        let unknown = remove_app(&places, &root);
+        let unknown_stays = this.exists();
+        println!(
+            "settings stay {stayed}, this app {this_stays}, the other {other_stays}, left {left:?}; \
+             bundle not known: {unknown_stays}, left {unknown:?}"
+        );
+        assert!(stayed && this_stays && !other_stays);
+        assert_eq!(left, Vec::<String>::new());
+
+        // Windows: the same folder and the same Installed apps key as Regular's.
+        let (roaming, local) = (scratch.0.join("Roaming"), scratch.0.join("Local"));
+        let installed = local.join("OpenBot");
+        let entry = installed_app(&installed);
+        let windows = WindowsPlaces {
+            roaming,
+            local,
+            running_exe: Some(installed.join("OpenBot.exe")),
+            running_identifier: Some(REGULAR_IDENTIFIER.into()),
+        };
+        let settings: Vec<PathBuf> = windows.settings().iter().map(Place::path).collect();
+        for place in &settings {
+            filled(place.join("EBWebView"));
+        }
+        let left = remove_app_windows(&windows, &mut Installed(vec![entry]), &root);
+        assert_eq!(left, Vec::<String>::new());
+        assert!(installed.join("OpenBot.exe").exists());
+        assert!(settings
+            .iter()
+            .all(|place| place.join("EBWebView/mine.txt").exists()));
+        assert!(unknown_stays, "an app that may be this one was removed");
+    }
+
     /// Regular's own app, running this, is never removed, nor are its folders.
     #[test]
     fn the_running_app_and_its_folders_stay() {

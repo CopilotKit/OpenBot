@@ -3018,7 +3018,10 @@ fn away_from(recorded: &openbot_env::Ports) -> std::io::Result<openbot_env::Port
 }
 
 /// The upgrade's install step records scv1 as the folder the app opens: native's again.
-fn restore_native_selection(app: &tauri::AppHandle, native: &Path) -> Result<(), Problem> {
+fn restore_native_selection<R: tauri::Runtime>(
+    app: &tauri::AppHandle<R>,
+    native: &Path,
+) -> Result<(), Problem> {
     let shell = app.state::<Shell>();
     // `DesktopSteps` held scv1's containers as the app's own for the upgrade's stop and backup.
     *shell.containers.lock().unwrap() = None;
@@ -7533,6 +7536,96 @@ mod tests {
         println!("unseen {unseen:?} running {running:?}");
         assert!(unseen.is_some());
         assert_eq!(running, Ok(true));
+    }
+
+    /**
+    The earlier OpenBot ran from a folder the person chose, and was updated in place: this one, under
+    the same identifier, starts on its own folder, finds the earlier one in the chosen folder, and
+    finds it there again at the launch after a move that failed.
+    */
+    #[cfg(any(
+        all(target_os = "macos", target_arch = "aarch64"),
+        all(target_os = "windows", target_arch = "x86_64")
+    ))]
+    #[test]
+    fn an_earlier_openbot_in_a_chosen_folder_is_found_also_after_a_failed_move() {
+        if crate::test_support::isolated_process(
+            "desktop_scv1_move::tests::an_earlier_openbot_in_a_chosen_folder_is_found_also_after_a_failed_move",
+        ) {
+            return;
+        }
+        let home = crate::test_support::temp_root("scv1-chosen-folder");
+        std::fs::create_dir_all(&home).unwrap();
+        let home = openbot_desktop_lib::paths::plain(home.canonicalize().unwrap());
+        std::env::set_var("HOME", &home);
+        std::env::set_var("USERPROFILE", &home);
+        std::env::set_var("LOCALAPPDATA", home.join("AppData/Local"));
+        // Windows finds its configuration folder by USERPROFILE, in this home, once it is there.
+        for folder in [
+            "AppData/Local/OpenBot",
+            "AppData/Roaming",
+            "Library/Application Support/OpenBot",
+        ] {
+            std::fs::create_dir_all(home.join(folder)).unwrap();
+        }
+        let chosen = home.join("Work").join("OpenBot");
+        std::fs::create_dir_all(&chosen).unwrap();
+        std::fs::write(chosen.join(preparation::FILE), "{}").unwrap();
+        let launch = || {
+            let shell = Shell::default();
+            let host = crate::native_vnext::testing::host("embedded-postgres");
+            assert!(shell.native_host.set(Ok(Some(host))).is_ok());
+            let mut context = tauri::test::mock_context(tauri::test::noop_assets());
+            context.config_mut().identifier =
+                openbot_desktop_lib::regular_leftovers::REGULAR_IDENTIFIER.into();
+            let app = tauri::test::mock_builder()
+                .manage(shell)
+                .build(context)
+                .unwrap();
+            let launched = crate::initialize_local_installation(app.handle(), false)
+                .map_err(|problem| problem.detail.unwrap_or(problem.said));
+            let selected = app.state::<Shell>().selected_root.lock().unwrap().clone();
+            (app, launched, selected)
+        };
+        let config = launch().0.path().app_config_dir().unwrap();
+        assert!(config.starts_with(&home), "{}", config.display());
+        let record = config.join("last-launched-root.json");
+        preparation::save_selected_root(&config, &chosen).unwrap();
+        let written = std::fs::read(&record).unwrap();
+
+        let (app, launched, selected) = launch();
+        let (native, folder) = native_places(app.handle()).unwrap();
+        let found = |app: &tauri::App<tauri::test::MockRuntime>| {
+            scv1_move::pending(&candidates(app.handle()), &folder).map(|found| found.root)
+        };
+        let first = found(&app);
+        // Prepared by now, as setup leaves it before the move runs.
+        crate::native_lifecycle::create_private(native.parent().unwrap(), true).unwrap();
+        crate::native_lifecycle::create_private(&native, true).unwrap();
+        let moved = tauri::async_runtime::block_on(move_from_session(
+            &chosen,
+            Ok(()),
+            restore_native_selection(app.handle(), &native),
+            |_: &Path| None,
+            |()| Err::<(), _>(Problem::refusal("The move failed.")),
+        ));
+        let (again, launched_again, selected_again) = launch();
+        let second = found(&again);
+        let kept = std::fs::read(&record).unwrap();
+        println!(
+            "launch {launched:?} on {selected:?}, found {first:?}; after the failed move {launched_again:?} \
+             on {selected_again:?}, found {second:?}, record kept {}",
+            kept == written
+        );
+        let _ = std::fs::remove_dir_all(&home);
+        assert_eq!(moved.unwrap_err().said, "The move failed.");
+        assert_eq!(launched, Ok(None));
+        assert_eq!(selected.as_ref(), Some(&native));
+        assert_eq!(first.as_ref(), Some(&chosen));
+        assert_eq!(launched_again, Ok(None));
+        assert_eq!(selected_again, Some(native));
+        assert_eq!(second, Some(chosen));
+        assert_eq!(kept, written);
     }
 
     /// The inspect line `regular_seen` reads, as Podman prints it, and as Docker prints it.
