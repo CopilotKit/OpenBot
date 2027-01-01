@@ -412,6 +412,8 @@ const BOT_ADMIN_MOVED: [string, BotSettingsPage][] = [
   [`/bot-admin/${BOT}/connectors`, "connectors"],
   [`/bot-admin/${BOT}/connectors/new`, "connectors"],
   [`/bot-admin/${BOT}/sharing`, "sharing"],
+  // The plan panel's Routines & triggers, under the Bot's Routines.
+  [`/bot-admin/${BOT}/routines`, "adminRoutines"],
   [`/bots/${BOT}/connectors/new`, "connectors"],
 ];
 

@@ -42,7 +42,8 @@ export async function setupFieldToBotSettings(
  * For the `beforeLoad` of a Bot's page in Bot Admin whose content Bot settings now holds: its
  * Connectors tab and Add connector (Plugins: the connectors the Bot uses and, under Add connector,
  * the ones it could, each opening the connector's page where it is given; each action's level is on
- * Approvals), and its Sharing tab (Sharing, with People and teams and shared conversations). Where the
+ * Approvals), its Sharing tab (Sharing, with People and teams and shared conversations), and its
+ * Routines & triggers tab (the plan panel's Routines & triggers, under the Bot's Routines). Where the
  * new design is offered, the address opens that page of Bot settings. Bot Admin's other tabs hold
  * what Bot settings doesn't have yet, and open as before.
  */
