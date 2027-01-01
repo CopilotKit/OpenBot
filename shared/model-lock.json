@@ -622,9 +622,9 @@
     },
     "agent-langgraph-ts": {
       "clients": {
-        "@ag-ui/client": "1.0.5",
-        "@ag-ui/core": "1.0.5",
-        "@ag-ui/encoder": "1.0.5",
+        "@ag-ui/client": "1.0.8",
+        "@ag-ui/core": "1.0.8",
+        "@ag-ui/encoder": "1.0.8",
         "@langchain/anthropic": "1.6.5",
         "@langchain/core": "1.4.1",
         "@langchain/google": "0.2.15",
