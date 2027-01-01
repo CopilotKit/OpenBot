@@ -412,15 +412,31 @@
  * A page's form: its label, its note, its alert, and Cancel and Save at its end (margin 14, gap 8).
  */
 :root[data-redesign]
-  .bot-settings:is([data-page="reach"], [data-page="sharing"])
+  .bot-settings:is(
+    [data-page="reach"],
+    [data-page="sharing"],
+    [data-page="grants"]
+  )
   .bot-settings-select {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: 8px;
   padding-block: 5px;
 }
+/* In a form or a group, whose own edge is already the rows' text edge, a menu starts at that edge. */
+:root[data-redesign] .bot-settings[data-page="grants"] .bot-settings-select,
 :root[data-redesign]
-  .bot-settings:is([data-page="reach"], [data-page="sharing"])
+  .bot-settings[data-page="sharing"]
+  [data-conversation-sharing]
+  .bot-settings-select {
+  margin-inline: 0;
+}
+:root[data-redesign]
+  .bot-settings:is(
+    [data-page="reach"],
+    [data-page="sharing"],
+    [data-page="grants"]
+  )
   .bot-settings-select
   select {
   width: 100%;
@@ -443,9 +459,6 @@
   > .bot-settings-glyph {
   width: 22px;
   height: 22px;
-}
-:root[data-redesign] [data-conversations] .bot-settings-text b {
-  font-weight: 560;
 }
 :root[data-redesign] .bot-settings-list {
   margin: 0;
@@ -746,4 +759,22 @@
 :root[data-redesign] .computer-settings-restore {
   margin: 0 10px 6px;
   font-size: 13px;
+}
+
+/*
+ * Activity's Conversations titles, and its Changes, a group under Conversations whose subhead and
+ * rows start where Conversations' do. Last, being the most specific rules that place a row.
+ */
+:root[data-redesign] [data-conversations] .bot-settings-text b {
+  font-weight: 560;
+}
+:root[data-redesign] .bot-settings-group[data-changes] > .bot-settings-subhead {
+  margin-inline: 0;
+}
+:root[data-redesign]
+  .bot-settings-group[data-changes]
+  .bot-settings-list
+  > .bot-settings-row {
+  width: calc(100% + 20px);
+  margin-inline: -10px;
 }

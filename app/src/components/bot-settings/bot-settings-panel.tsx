@@ -64,7 +64,6 @@ import {
   type AgentProfile,
   agentHandoffQueryOptions,
 } from "@/lib/agents/queries";
-import { useBotSharing } from "@/lib/agents/sharing";
 import { useWhoseBot } from "@/lib/agents/whose";
 import { shownSubtitle } from "@/lib/agents/subtitle";
 import { approvalSettingsOptions, botSkipQueryOptions } from "@/lib/approvals";
@@ -363,7 +362,6 @@ function Profile({
   bot: AgentProfile;
   chatId: string | null;
 }) {
-  const follow = useFollow();
   // Routines and Proactivity open the Bot's plan in the panel, with Back to here.
   const plan = usePlanPanel();
   const id = bot.id;

@@ -321,7 +321,10 @@ top are the Bot's orb, its name and what it does. Under them:
 - **Sharing** says who can use the Bot: **Only you**, **People and teams** (it shows how many, such
   as "1 person, 2 teams") or **Everyone in** your organization. Press one to change it. People and
   teams opens a page to choose people and teams; press **Save**, and everyone else loses access.
-  Only the Bot's owner publishes it to people and teams. A Bot on its own computer says first that
+  On that page, **Published to** can instead be everyone in your organization, with a link to share.
+  Only the Bot's owner publishes it to people and teams. Once it's published, **Copy link** on
+  Sharing copies a link that opens a private conversation with it; a Bot without a real name and a
+  description says others can't see it until it has them. A Bot on its own computer says first that
   the people who use it share that computer's files and sign-ins. If the Bot isn't yours to
   change, Sharing says its owner manages access. Your private conversations stay private.
 - Where Bot Admin is on, Sharing also has **Share conversations**: turn it on, then choose who can
