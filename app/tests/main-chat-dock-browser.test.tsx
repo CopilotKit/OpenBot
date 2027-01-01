@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect } from "bun:test";
+import { REPLY_TO_PROP } from "@openbot/shared/orchestration";
 import type { Browser, Page } from "playwright-core";
 import { getGetBotResponseMock } from "@/lib/api/generated/bots/bots.msw";
 import { expectSettled } from "../../tests/support/settled-read";
@@ -55,6 +56,13 @@ const LEAD = {
   visibility: "private" as const,
 };
 const SALES = { ...LEAD, id: "sales", name: "Sales", packageBotId: null };
+/** The person's coordinator, OpenBot's own Chief of Staff Bot: never offered by @ in the new design. */
+const CHIEF = {
+  ...LEAD,
+  id: "chief",
+  name: "Chief of Staff",
+  packageBotId: null,
+};
 
 const at = new Date(Date.UTC(2026, 11, 31, 10, 0)).toISOString();
 const WAITING = {
@@ -120,6 +128,20 @@ const AT_LIMIT = raised("p-limit", 7, {
     summary: "Compared 4 of the 6 plans on the pricing page.",
   },
 });
+/** An approval a task waits on: a reply to it goes to the conversation, marked for that task (R33). */
+const TASK_ASKS = raised("a-billing", 8, {
+  kind: "approval",
+  subject: "Send the billing summary to Finance",
+  message: "Sending something to other people asks you first.",
+  allowedDecisions: ["allow_once", "deny"],
+  job: {
+    taskId: "task-billing",
+    runId: null,
+    title: "Billing review",
+    state: "waiting",
+    canStop: false,
+  },
+});
 const YOURS_TO_DO = raised("a-sign-in", 6, {
   kind: "approval",
   subject: "Sign in to the billing portal",
@@ -155,7 +177,9 @@ async function mainChatServer(request: Request): Promise<Response | undefined> {
       mainConversations: true,
     });
   if (path === `${ORGANIZATION}/bots`)
-    return json({ bots: [LEAD, SALES], nextCursor: null });
+    return json({ bots: [LEAD, SALES, CHIEF], nextCursor: null });
+  if (path === `${ORGANIZATION}/people/me/chief-of-staff`)
+    return json({ chiefOfStaff: { botId: CHIEF.id, builtIn: true } });
   if (path === `${ORGANIZATION}/bots/${SALES.id}`) return json({ bot: SALES });
   // A Bot added to the conversation, and a message sent to its Bots, as the server takes them.
   if (
@@ -330,6 +354,47 @@ describe.skipIf(!asked)("a Bot picked from the @ list", () => {
         }
       });
 });
+
+/*
+ * WHOM @ OFFERS, THE ONE RULE (shared/mentionable.ts): every Bot the person can use now, in any
+ * conversation, never only the Bots already in it. A conversation from before main chats offered its
+ * own Bot alone, so a Bot the person uses every day couldn't be tagged there. The coordinator's Bot
+ * is never offered, as no list of the person's Bots shows it.
+ */
+describe.skipIf(!asked)(
+  "a conversation from before main chats, its @ list",
+  () => {
+    for (const engine of engines)
+      for (const [size, window] of [
+        ["laptop", LAPTOP],
+        ["phone", PHONE],
+      ] as const)
+        test(`offers every Bot the person can use, not only its own, and never the coordinator's, on a ${size} in ${engine}`, async () => {
+          const page = await open(engine, window, "light", "older");
+          await styleConversation(page);
+          await box(page).click();
+          await page.keyboard.type("@");
+          await page
+            .getByRole("option", { name: SALES.name })
+            .waitFor({ timeout: 20_000 });
+          await expectSettled(async () =>
+            (
+              await page
+                .locator('[role="option"]')
+                .evaluateAll((options) =>
+                  options.map((option) => option.textContent?.trim() ?? ""),
+                )
+            ).map((text) =>
+              [LEAD.name, SALES.name, CHIEF.name].find((name) =>
+                text.includes(name),
+              ),
+            ),
+          ).toEqual([LEAD.name, SALES.name]);
+          await shoot(page, shots, `older-at-list-${size}-${engine}`);
+          await page.close();
+        });
+  },
+);
 
 /*
  * A SUBTHREAD GROWS A BOT (the design's "Add to this subthread"): a Bot picked from the @ list that
@@ -701,6 +766,51 @@ describe.skipIf(!asked)(
       }
   },
 );
+
+/**
+ * R33: A REPLY IN THE DOCK TO WHAT A TASK WAITS ON IS MARKED FOR THAT TASK. The message goes to the
+ * conversation, as any reply that decides nothing does, with the task it answers in the run's
+ * forwarded props (`REPLY_TO_PROP`), so the Bot passes it to that task, never to another one the
+ * words happen to fit; the next message, typed in the box, carries no such mark.
+ */
+describe.skipIf(!asked)("a reply in the dock to a task's request", () => {
+  test("names the task in that one run, and only that one", async () => {
+    try {
+      waitingNow = [TASK_ASKS];
+      server.reset();
+      const page = await open("chromium", LAPTOP, "light");
+      const dock = page.getByRole("region", { name: "Pending requests" });
+      await dock.waitFor({ timeout: 20_000 });
+      await dock.getByRole("button", { name: "Write a reply" }).click();
+      const reply = page.getByRole("textbox", {
+        name: `Reply to ${TASK_ASKS.subject}`,
+      });
+      await reply.click();
+      await page.keyboard.type("Use the EU prices instead");
+      await page.keyboard.press("Enter");
+      await expectSettled(() => server.scene().posted.length).toBe(1);
+      const marked = server.scene().posted[0] as {
+        forwardedProps?: Record<string, unknown>;
+      };
+      expect(marked.forwardedProps?.[REPLY_TO_PROP]).toEqual({
+        taskId: "task-billing",
+      });
+      // The next message, from the box, is the person's own: no task named for them.
+      waitingNow = [];
+      await box(page).click();
+      await page.keyboard.type("And thanks");
+      await page.keyboard.press("Enter");
+      await expectSettled(() => server.scene().posted.length).toBe(2);
+      const plain = server.scene().posted[1] as {
+        forwardedProps?: Record<string, unknown>;
+      };
+      expect(plain.forwardedProps?.[REPLY_TO_PROP]).toBeUndefined();
+      await page.close();
+    } finally {
+      waitingNow = [WAITING];
+    }
+  });
+});
 
 /** Whether the header is out of the way: the layer says it is reading. */
 const reading = (page: Page) =>

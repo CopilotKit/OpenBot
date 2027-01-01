@@ -268,10 +268,12 @@ export function RequestDockShown({
         dispatch({ type: "closeReply" });
       }
     }
+    const memory = dockMemory.rememberedSelection(conversationId);
     dispatch({
       type: "sync",
       items,
-      remembered: dockMemory.rememberedSelection(conversationId),
+      remembered: memory?.id ?? null,
+      rememberedSeen: memory?.seen ?? null,
       short: shortNow.current,
     });
   }, [reading, items, byId, botId, conversationId]);
@@ -296,11 +298,19 @@ export function RequestDockShown({
     if (news) AccessibilityInfo.announceForAccessibility(news);
   }, [state.order.length, state.selectedId, byId]);
 
-  // Each conversation remembers the request it had selected.
+  /*
+   * Each conversation remembers the request it showed, and the newest it had counted then, through this one path:
+   * whatever changes what is shown (paging, an answer, Later) or what is counted.
+   */
   useEffect(() => {
-    if (state.selectedId)
-      dockMemory.rememberSelection(conversationId, state.selectedId);
-  }, [conversationId, state.selectedId]);
+    if (!state.selectedId) return;
+    const counted = new Set(state.order);
+    let seen: number | null = null;
+    for (const item of items)
+      if (counted.has(item.id) && (seen === null || item.at > seen))
+        seen = item.at;
+    dockMemory.rememberSelection(conversationId, state.selectedId, seen);
+  }, [conversationId, state.selectedId, state.order, items]);
 
   /*
    * A MESSAGE HELD FOR A REQUEST HERE (./held-for.ts): that request comes forward, selected and open, and a screen

@@ -4,6 +4,7 @@ import {
   type TranscriptHead,
   transcriptHead,
 } from "@openbot/shared/transcript-head";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   type ReactNode,
   useCallback,
@@ -45,6 +46,8 @@ import {
   dividerRow,
   nextDivider,
 } from "@/lib/main-chat/unread-divider";
+import { stopTaskMutationOptions } from "@/lib/tasks/mutations";
+import { taskListQueryOptions } from "@/lib/tasks/queries";
 import { DriverBar } from "./driver-bar";
 import { HandBackDialog } from "./hand-back-dialog";
 import { MainChatStack } from "./main-chat-stack";
@@ -172,6 +175,23 @@ export function useMainChatView(input: MainChatViewInput): MainChatView {
   const place = on ? chatPlaceOf(input.channel) : null;
   const tags = useWorkTags(input.agent, input.channel.id, place !== null);
   const takeOver = useTakeOver(input.channel.id);
+  /*
+   * THE JOB THE BOT DOES IN THIS SUBTHREAD, while it is open: what the bar's Stop stops, the same
+   * server stop as its row's Stop in the conversation that handed it out (stopTask), so every run of
+   * that job ends, its helpers with it, and nothing else.
+   */
+  const job = useQuery({
+    ...taskListQueryOptions(),
+    enabled: place?.kind === "subthread",
+    select: (tasks) =>
+      tasks.find(
+        (task) =>
+          task.channelId === input.channel.id &&
+          (task.status === "working" || task.status === "needs_input"),
+      ) ?? null,
+  }).data;
+  const queryClient = useQueryClient();
+  const stopJob = useMutation(stopTaskMutationOptions(queryClient));
   const [handingBack, setHandingBack] = useState(false);
   // What Hand back waits on and what it keeps, read from the conversation itself.
   const handBack = useHandBackBlockers(input.channel.id, input.inCall === true);
@@ -365,6 +385,20 @@ export function useMainChatView(input: MainChatViewInput): MainChatView {
                   }
                 : {})}
               pending={takeOver.pending}
+              {...(job
+                ? {
+                    stop: {
+                      name: job.title,
+                      pending: stopJob.isPending,
+                      onStop: () => {
+                        stopJob.mutate(job.id, {
+                          onSuccess: () =>
+                            setAnnouncement(`You stopped ${job.title}.`),
+                        });
+                      },
+                    },
+                  }
+                : {})}
               waiting={waiting}
             />
           ),

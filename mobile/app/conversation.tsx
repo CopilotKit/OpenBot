@@ -318,6 +318,7 @@ type MessageItem = Extract<Item, { kind: "message" }>;
 
 const NO_ITEMS: Item[] = [];
 const NO_BOTS: readonly string[] = [];
+const NO_BOTS_NAMED: readonly { id: string; name: string }[] = [];
 const NO_MESSAGES: readonly ConversationMessage[] = [];
 const NO_PAGES: readonly { messages: readonly ConversationMessage[] }[] = [];
 
@@ -1567,6 +1568,8 @@ function PlainConversation({
           conversationId: channelId,
           members: conversation?.botIds ?? NO_BOTS,
           text: pendingText,
+          // Each Bot tagged goes in the words by its id (`withBotTags`).
+          named: mainChat.tags?.tagged ?? NO_BOTS_NAMED,
           // The files held here go with it, to the subthread it starts.
           files: chatFiles.held(),
         });

@@ -11,7 +11,10 @@ import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { NOON, type World } from "./inbox-scene";
 import { still } from "./page-still";
 import { styler } from "./page-style";
-import { test } from "./renderer-crash";
+import { setDefaultTimeout, test } from "./renderer-crash";
+
+// It starts a browser: 5x its slowest test, never under 30 s, not bun's default 5 s (scripts/test-timeouts.ts).
+setDefaultTimeout(30_000);
 
 /**
  * EVERY SETTINGS AND ADMIN PAGE OPENS WHERE ITS LINK POINTS, IN THE NEW DESIGN.

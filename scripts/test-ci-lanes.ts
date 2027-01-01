@@ -22,6 +22,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import ts from "typescript";
+import { processesAtOnce } from "./processes-at-once";
 
 export type Finding = { file: string; line: number; problem: string };
 
@@ -363,14 +364,21 @@ export function bunfigIgnores(root: string): string[] {
  * loads in a fresh global and so starts at the leg's moment, a day after the file before. The serial
  * lane stays one plain `bun test` (--isolate would kill a file's shared child at a test's timeout, as
  * --parallel does): it starts at the moment once, and its clock runs forward through its files.
+ *
+ * The parallel lane's workers, outside such a leg, are scripts/processes-at-once.ts's: TEST_WORKERS
+ * when given, a worker per core in CI (Bun's own count), and one on a machine a run shares. One
+ * worker still runs each file in a fresh global, as CI's lane does.
  */
 export function laneSchedule(env: Record<string, string | undefined>): {
   together: boolean;
   parallel: string;
 } {
-  return env.DATE_BOMB_AT
-    ? { together: false, parallel: "--parallel=1" }
-    : { together: true, parallel: "--parallel" };
+  if (env.DATE_BOMB_AT) return { together: false, parallel: "--parallel=1" };
+  const workers = processesAtOnce(env, ["TEST_WORKERS"], "per core");
+  return {
+    together: true,
+    parallel: workers === "per core" ? "--parallel" : `--parallel=${workers}`,
+  };
 }
 
 export function suiteIgnores(root: string): string[] {

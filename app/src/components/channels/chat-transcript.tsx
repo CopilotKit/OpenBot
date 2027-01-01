@@ -17,7 +17,11 @@ import {
   parseGenerateImageResult,
 } from "@openbot/shared/generate-image";
 import { answeredBy } from "@openbot/shared/handoff-markers";
-import { readBrief, readTaskReport } from "@openbot/shared/orchestration";
+import {
+  readBrief,
+  readReportShape,
+  readTaskReport,
+} from "@openbot/shared/orchestration";
 import { READ_ATTACHMENT_TOOL } from "@openbot/shared/read-attachment";
 import { isSendFileTool } from "@openbot/shared/send-file";
 import { SUBAGENT_TOOL } from "@openbot/shared/subagent";
@@ -76,6 +80,7 @@ import {
   IconBrowser,
   IconChevronDown,
   IconClock,
+  IconCornerDownLeft,
   IconCornerDownRight,
   IconDownload,
   IconEye,
@@ -94,7 +99,16 @@ import { AddCardButton } from "@/components/plan/add-card-button";
 import { useSkipTarget } from "@/components/redesign-shell/skip-links";
 import { hasSettingsToolCard } from "@/components/settings-tools/carded-names";
 import { LazySettingsToolCall } from "@/components/settings-tools/lazy-cards";
+import {
+  MentionableContext,
+  MentionText,
+} from "@/components/shared-chat/mention-text";
 import { HandOffReport } from "@/components/tasks/hand-row";
+import {
+  InspectWork,
+  StopReceipt,
+  stopReceiptState,
+} from "@/components/tasks/job-report";
 import { reportsUnderTheirCards } from "@/components/tasks/report-under-card";
 import { SteerLanded } from "@/components/tasks/task-steer";
 import {
@@ -145,10 +159,6 @@ import {
   useMessageScrollerScrollable,
 } from "@/components/ui/message-scroller";
 import { Skeleton } from "@/components/ui/skeleton";
-import {
-  MentionableContext,
-  MentionText,
-} from "@/components/shared-chat/mention-text";
 import { agentListQueryOptions } from "@/lib/agents/queries";
 import { useArtifactFromDrawing } from "@/lib/artifacts/from-drawing";
 import {
@@ -276,6 +286,7 @@ import {
 import { splitChatOrigin } from "./chat-origin";
 import { ChatReportAction } from "./chat-report-action";
 import type { QueuedMessage } from "./composer";
+import { type Unconfirmed, useUnconfirmedIn } from "./composer/unconfirmed";
 import { transcriptColumn } from "./conversation-columns";
 import { drawnSurfaceIds, makeArtifactAsks } from "./drawn-answers";
 import { FileTypeIcon } from "./file-icon";
@@ -830,6 +841,12 @@ function useAllInView(
 const ESCAPE_BELONGS_TO =
   'input, textarea, select, [contenteditable="true"], [contenteditable=""], [role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"]';
 
+/**
+ * The notice itself, for a screen that draws a send's failure outside this transcript: a group's or a
+ * shared conversation's, the same row with the same ways on (lib/channels/unsent.ts).
+ */
+export { Stopped as TurnEndedNotice };
+
 function Stopped({
   threadId,
   messageId,
@@ -1258,7 +1275,14 @@ function Queued({
   text,
   onRemove,
   onSendNow,
+  correctionTo,
 }: {
+  /**
+   * The message it corrects, sent just before and not confirmed by the server yet (R14): named
+   * above the footer, a way back to it, and until the server confirms it, a note that the earlier
+   * words can still apply.
+   */
+  correctionTo?: Unconfirmed;
   attachments: readonly Attachment[];
   /** Send now was pressed: the turn is stopping, and this goes the moment it ends. */
   next: boolean;
@@ -1275,6 +1299,7 @@ function Queued({
    */
   const files = parkedTiles(attachments);
   const redesign = useRedesign();
+  const mentionable = useContext(MentionableContext);
 
   return (
     <MessageRow align="end">
@@ -1304,10 +1329,40 @@ function Queued({
                   : undefined
               }
             >
-              {/* Shown exactly as typed, for the same reason a sent message is. */}
-              <span className="whitespace-pre-wrap">{text}</span>
+              {/* Shown exactly as typed, for the same reason a sent message is, its tags as chips. */}
+              <span className="whitespace-pre-wrap">
+                <MentionText mentionable={mentionable} text={text} />
+              </span>
             </BubbleContent>
           </Bubble>
+        ) : null}
+        {correctionTo ? (
+          <div
+            className="flex max-w-full flex-col items-end gap-0.5 text-end text-muted-foreground text-xs"
+            data-slot="correction-to"
+          >
+            <span className="flex min-w-0 max-w-full items-center gap-1">
+              <IconCornerDownLeft aria-hidden className="size-3.5 shrink-0" />
+              <span className="shrink-0">Correction to:</span>
+              <button
+                className="min-w-0 truncate underline decoration-border underline-offset-2 hover:text-foreground focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-ring"
+                onClick={() =>
+                  document
+                    .querySelector(
+                      `[data-message-id="${CSS.escape(correctionTo.id)}"]`,
+                    )
+                    ?.scrollIntoView({ block: "center" })
+                }
+                type="button"
+              >
+                {correctionTo.words || "your last message"}
+              </button>
+            </span>
+            <span data-slot="correction-note">
+              Not confirmed yet. Your earlier message can still apply until the
+              Bot reads this.
+            </span>
+          </div>
         ) : null}
         <MessageFooter>
           {/*
@@ -2065,10 +2120,21 @@ function ReplyActions({
    * Copy reply, Quote reply, More reply options, the newest reply's shown as the rest are.
    */
   const redesign = useRedesign();
+  /*
+   * A job's report carries the way into the job's work first, as the design's finished source joins
+   * the reply's actions (`InspectWork`). Read from the reply's own id, wherever its tools are drawn:
+   * beside its bubble, or under the cards or steps its turn ended on.
+   */
+  const job = readTaskReport(messageId);
   if (redesign)
     return (
       <ReplyToolsRow
         copy={copy}
+        lead={
+          job && job.kind !== "steer" ? (
+            <InspectWork taskId={job.taskId} />
+          ) : undefined
+        }
         messageId={messageId}
         settled={settled}
         threadId={threadId}
@@ -2247,6 +2313,34 @@ const TranscriptMessage = memo(function TranscriptMessage({
    * reads it on the line under the task's card, once, so the transcript draws no message for it.
    */
   if (report?.kind === "steer") return <SteerLanded taskId={report.taskId} />;
+  /*
+   * In the new design a job's report is a reply like any other, in the incoming bubble with its words
+   * as they came and Inspect work in its tools; a Stop's receipt and outcome draw the Stop mark beside
+   * the words (job-report.tsx). Framed around the reply, not inside it (`HandOffReport`).
+   */
+  const framed = redesign && report !== null;
+  const shape = report ? readReportShape(messageId) : null;
+  const stop = framed ? stopReceiptState(shape) : null;
+  const markdown = (words: string) => (
+    <BotMarkdown
+      className={REPLY_TYPESET_CLASS}
+      components={replyMarkdownComponents}
+      mode={mode}
+      parseIncompleteMarkdown={repairing}
+      plugins={markdownPlugins}
+      remarkPlugins={replyRemarkPluginsFor(slackNames)}
+    >
+      {words}
+    </BotMarkdown>
+  );
+  const replyWords =
+    stop && report ? (
+      <StopReceipt state={stop} taskId={report.taskId}>
+        {markdown(revealed)}
+      </StopReceipt>
+    ) : (
+      markdown(revealed)
+    );
 
   return (
     <MessageRow
@@ -2322,9 +2416,42 @@ const TranscriptMessage = memo(function TranscriptMessage({
                 }
               </BubbleContent>
             </Bubble>
+          ) : framed && report ? (
+            /*
+             * A job's report, in the new design: the reply in its bubble and tools, framed with the
+             * job it is about and what the job made (`HandOffReport`).
+             */
+            <HandOffReport
+              kind={report.kind}
+              shape={shape}
+              taskId={report.taskId}
+              underCard={underItsCard}
+              words={text}
+            >
+              <ReplyBubble
+                // A reply not yet begun: no empty pill.
+                bare={revealed.trim() === ""}
+                contentClassName="text-(length:--text-conversation)/(--text-conversation--line-height)"
+                // The reply's tools, Inspect work among them (`ReplyActions`).
+                tools={
+                  copy !== undefined && (settled || streaming) ? (
+                    <ReplyActions
+                      copy={copy}
+                      messageId={messageId}
+                      newestReply={newestReply}
+                      settled={settled}
+                      threadId={threadId}
+                      writtenAt={writtenAt}
+                    />
+                  ) : undefined
+                }
+              >
+                <div ref={resultRef}>{replyWords}</div>
+              </ReplyBubble>
+            </HandOffReport>
           ) : (
             <ReplyBubble
-              // A task's report keeps its own card's frame; a reply not yet begun, no empty pill.
+              // Today's task report keeps its own card's frame; a reply not yet begun, no empty pill.
               bare={report !== null || revealed.trim() === ""}
               contentClassName="text-(length:--text-conversation)/(--text-conversation--line-height)"
               /*
@@ -4073,6 +4200,8 @@ export function ChatTranscript({
   // Drawn again when a step's result cut short here has been read back whole (`live-window.ts`).
   useSyncExternalStore(onReadBack, readBackCount);
   const redesign = useRedesign();
+  // A message the server hasn't confirmed yet, that a waiting correction is linked to (R14).
+  const unconfirmed = useUnconfirmedIn(conversationId);
   // A main chat leaves out what a newer word on the same job replaced, with its steps.
   // Where the dock draws what a task waits for, its "needs you" line draws nothing (`drawn-once.ts`).
   const dockOwnsQuestions = useDockOwnsQuestions();
@@ -4187,6 +4316,8 @@ export function ChatTranscript({
    * Each finished reply's words, under its last line. A task's folded working is not what it said
    * back, a steer note is the person's words, not the Bot's, and OpenBot's note on a turn it stopped
    * is OpenBot's (`RunGuardNotice`): Copy copies the Bot's answer, and its actions stay under it.
+   * In the new design each job's report is a reply of its own, with its own tools and Inspect work,
+   * even right after another (a Stop's receipt, then its outcome).
    */
   const replies = replyCopies(
     items,
@@ -4194,6 +4325,7 @@ export function ChatTranscript({
       folds.inside.has(id) ||
       readTaskReport(id)?.kind === "steer" ||
       isRunGuardNotice(id),
+    (id) => redesign && (readTaskReport(id)?.kind ?? "steer") !== "steer",
   );
   // The latest reply's Copy stays shown; earlier ones show on hover (`TranscriptMessage`).
   const newestReply = [...replies.keys()].at(-1);
@@ -5431,7 +5563,13 @@ export function ChatTranscript({
                             taskWork.folds.inside.has(lastItem.id)
                           ) ? (
                           <RunStatusLine
-                            saying={retryingWords ?? "Thinking"}
+                            saying={
+                              retryingWords ??
+                              // A correction waits behind a message the server hasn't confirmed.
+                              (unconfirmed && queued.length > 0
+                                ? "Not confirmed yet"
+                                : "Thinking")
+                            }
                             {...(retryingWords !== null && reconnecting
                               ? {
                                   announced: retryingAnnouncement(reconnecting),
@@ -5440,9 +5578,13 @@ export function ChatTranscript({
                           />
                         ) : null}
                         {working}
-                        {queued.map((message) => (
+                        {queued.map((message, at) => (
                           <Queued
                             attachments={message.attachments}
+                            // The first waiting correction names the message it corrects.
+                            {...(unconfirmed && at === 0
+                              ? { correctionTo: unconfirmed }
+                              : {})}
                             key={message.id}
                             next={message.next === true}
                             onRemove={

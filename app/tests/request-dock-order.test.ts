@@ -97,31 +97,49 @@ describe("the dock's order", () => {
     expect(state.selectedId).toBe("here");
   });
 
-  // Staging build 270: the count went up, the dock stayed on an older question, and the reply typed
-  // for the new one answered the older one.
-  test("a request the chat you're in just raised goes to the front and is shown", () => {
+  // The orchestrator design's R46: a new request joins the group, before Later; what the person is
+  // on stays, and the count goes up once. Staging build 294: a request the chat raised took the dock
+  // live (1 of 5), and a reload went back to the older one (2 of 5).
+  test("a request that arrives never takes the selection, the chat's own included", () => {
     const work = [1, 2, 3].map((at) => ({
       ...item(`work-${at}`, at),
       botDriven: true,
     }));
     const first = run(EMPTY_DOCK, sync(work), { type: "page", step: 1 });
     expect(first.selectedId).toBe("work-2");
+    expect(dockPaging(first)).toMatchObject({ position: 2, total: 3 });
+    const saved = { ...item("saved", 0), later: true };
     const next = run(
       first,
-      sync([...work, { ...item("city", 20), here: true }]),
+      sync([...work, saved, { ...item("city", 20), here: true }]),
     );
-    expect(next.order).toEqual(["city", "work-3", "work-2", "work-1"]);
-    expect(next.selectedId).toBe("city");
-    // Anything else that arrives joins after, and never takes the selection.
+    expect(next.order).toEqual(["work-3", "work-2", "work-1", "city", "saved"]);
+    expect(next.selectedId).toBe("work-2");
+    // Counted once, in the group it joined; what is in Later is counted apart.
+    expect(dockPaging(next)).toMatchObject({
+      position: 2,
+      total: 4,
+      others: 1,
+    });
+    // Anything else that arrives joins after it too.
     const later = run(
       next,
       sync([
-        ...next.order.map((id) => ({ ...item(id, 1) })),
+        ...work,
+        saved,
+        { ...item("city", 20), here: true },
         item("other", 30),
       ]),
     );
-    expect(later.selectedId).toBe("city");
-    expect(later.order.at(-1)).toBe("other");
+    expect(later.selectedId).toBe("work-2");
+    expect(later.order).toEqual([
+      "work-3",
+      "work-2",
+      "work-1",
+      "city",
+      "other",
+      "saved",
+    ]);
   });
 
   // Staging build 282: opening a Bot's main chat, the dock went to the request it remembered from
@@ -152,6 +170,22 @@ describe("the dock's order", () => {
     expect(
       run(EMPTY_DOCK, sync(work, { remembered: "work-6" })).selectedId,
     ).toBe("work-6");
+    // What the chat asked was counted when the dock last showed the remembered one: it opens there
+    // again (R45, R46; staging build 294 opened elsewhere after a reload).
+    const counted = run(
+      EMPTY_DOCK,
+      sync([...work, city], { remembered: "work-6", rememberedSeen: 20 }),
+    );
+    expect(counted.selectedId).toBe("work-6");
+    // Asked after that, while the person was away: it comes first, the newest of them.
+    const away = run(
+      EMPTY_DOCK,
+      sync([...work, city, { ...item("units", 30), here: true }], {
+        remembered: "work-6",
+        rememberedSeen: 20,
+      }),
+    );
+    expect(away.selectedId).toBe("units");
   });
 
   test("while a reply is being written it stays on its request, whatever the chat asks", () => {
@@ -165,13 +199,15 @@ describe("the dock's order", () => {
     expect(state.view).toBe("reply");
     expect(state.replyId).toBe("work");
     expect(state.selectedId).toBe("work");
-    // Counted, at the front, and shown once the reply is done: sent, or closed.
-    expect(state.order).toEqual(["units", "work"]);
+    // Counted after it and named; the reply sent, the next takes its place (R48).
+    expect(state.order).toEqual(["work", "units"]);
+    expect(state.heldHere).toBe("units");
     expect(
       run(state, sync([{ ...item("units", 30), here: true }])).selectedId,
     ).toBe("units");
+    // Closed without sending, the dock stays where it was (R46).
     const closed = run(state, { type: "closeReply" });
-    expect([closed.view, closed.selectedId]).toEqual(["focus", "units"]);
+    expect([closed.view, closed.selectedId]).toEqual(["focus", "work"]);
   });
 
   test("Later goes last, and the first request still waiting is selected", () => {

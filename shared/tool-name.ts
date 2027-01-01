@@ -38,6 +38,7 @@ import {
   LINK_TOOL,
   REACT_TOOL,
   STOP_TOOL,
+  WHICH_JOB_TOOL,
 } from "./orchestration";
 import { UPDATE_PLAN_TOOL } from "./plan";
 import { READ_ATTACHMENT_TOOL } from "./read-attachment";
@@ -2540,6 +2541,10 @@ const OWN_TOOLS: Record<string, OwnTool> = {
     done: "Told a task more",
   },
   [STOP_TOOL]: { running: "Stopping a task", done: "Stopped a task" },
+  [WHICH_JOB_TOOL]: {
+    running: "Asking which task you mean",
+    done: "Asked which task you mean",
+  },
   [REACT_TOOL]: { running: "Reacting", done: "Reacted" },
   [LINK_TOOL]: {
     running: "Finding the task thread",
