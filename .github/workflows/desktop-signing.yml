@@ -520,8 +520,10 @@ jobs:
         run: |
           $installers = @(Get-ChildItem "$env:NSIS_BUNDLE/*-setup.exe" -File)
           if ($installers.Count -ne 1) { throw 'Expected exactly one NSIS installer.' }
-          & 7z e $installers[0].FullName '-odesktop/signed-app' '-r' '-y' 'openbot-desktop.exe'
+          # The installer writes the app under this name first (windows/hooks.nsh).
+          & 7z e $installers[0].FullName '-odesktop/signed-app' '-r' '-y' 'openbot-desktop.exe.new'
           if ($LASTEXITCODE -ne 0) { throw 'Could not extract signed app from NSIS installer.' }
+          Move-Item -LiteralPath 'desktop/signed-app/openbot-desktop.exe.new' -Destination 'desktop/signed-app/openbot-desktop.exe' -Force -ErrorAction Stop
           # The 1Password helper, signed by signed-build.ts before the app was built.
           & 7z e $installers[0].FullName '-odesktop/signed-app' '-r' '-y' 'openbot-1password.exe'
           if ($LASTEXITCODE -ne 0) { throw 'Could not extract the 1Password helper from NSIS installer.' }
