@@ -1,4 +1,5 @@
 import { mutationOptions, type QueryClient } from "@tanstack/react-query";
+import { dismissQuestion } from "@/lib/api/generated/approvals/approvals";
 import type {
   AnswerBotRequestBody,
   BotRequestAnswer,
@@ -47,6 +48,11 @@ function settle(queryClient: QueryClient, request: BotRequest) {
       ),
   );
   queryClient.setQueryData(requestKeys.one(request.id), request);
+  // And in a card drawn from what raised it (`which-job.ts`), so the chat says the answer at once.
+  queryClient.setQueriesData<BotRequest | null>(
+    { queryKey: ["requests", "source"] },
+    (held) => (held?.id === request.id ? request : held),
+  );
 }
 
 function readAgain(queryClient: QueryClient) {
@@ -119,6 +125,37 @@ export const answerRequestMutationOptions = (queryClient: QueryClient) =>
       const conflict = conflictOf(error);
       if (conflict?.request) settle(queryClient, conflict.request);
       if (conflict) readAgain(queryClient);
+    },
+  });
+
+/**
+ * Put a question down unanswered (dismissQuestion, by the question behind the request): it closes
+ * withdrawn, with reason `dismissed`, and nothing is sent to any work. The Cancel of "Which task?".
+ */
+export const dismissQuestionRequestMutationOptions = (
+  queryClient: QueryClient,
+) =>
+  mutationOptions({
+    mutationFn: ({
+      request,
+    }: {
+      request: BotRequest;
+      /** The person's words the question kept, for the caller to put back where they were. */
+      words: string;
+    }) =>
+      dismissQuestion(
+        organizationId(),
+        ME,
+        request.source.id,
+        { "Idempotency-Key": keyFor("dismiss", request).key },
+        { fallback: "Couldn't cancel that. Try again." },
+      ),
+    onSettled: (_answer, error, { request }) => {
+      if (!lostOnTheWay(error)) keys.delete(keyFor("dismiss", request).name);
+      readAgain(queryClient);
+      inBackground(
+        queryClient.invalidateQueries({ queryKey: requestKeys.all }),
+      );
     },
   });
 

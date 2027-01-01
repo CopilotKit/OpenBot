@@ -10,13 +10,17 @@ import {
   readDelegateResult,
   readLinkResult,
   readTaskActionResult,
+  readWhichJobResult,
   STOP_TOOL,
+  WHICH_JOB_TOOL,
 } from "@openbot/shared/orchestration";
 import { useEffect } from "react";
 import { z } from "zod";
 import { ToolLine } from "@/components/channels/tool-line";
+import { DelegateNotes, FollowUpNotes } from "@/components/tasks/hand-notes";
 import { HandOff, HandOffLinks } from "@/components/tasks/hand-row";
 import { TaskSteer } from "@/components/tasks/task-steer";
+import { WhichJobCard } from "@/components/tasks/which-job-card";
 import { asText, refusalOf } from "@/lib/plugins/tool-result";
 import { taskKeys } from "@/lib/tasks/queries";
 import { queryClient } from "@/query-client";
@@ -48,6 +52,11 @@ const followUpParameters = z.object({
   message: z.string().optional(),
 });
 
+const whichJobParameters = z.object({
+  question: z.string().optional(),
+  action: z.string().optional(),
+});
+
 const stopParameters = z.object({
   task: z.string().optional(),
   said: z.string().optional(),
@@ -72,11 +81,15 @@ function TaskActionCard({
   const reached = readTaskActionResult(answer);
   if (reached)
     return (
-      <HandOff
-        channelId={reached.channelId}
-        taskId={reached.taskId}
-        title={reached.title}
-      />
+      <>
+        <HandOff
+          channelId={reached.channelId}
+          taskId={reached.taskId}
+          title={reached.title}
+        />
+        {/* When the task reads it, and what the change withdrew. */}
+        <FollowUpNotes reached={reached} />
+      </>
     );
   /*
    * Not reached: the Bot is told why, in words meant for it, and says so to the person itself. The
@@ -123,6 +136,8 @@ export function OrchestrationTools() {
             taskId={started?.taskId}
             title={started?.title ?? given?.title?.trim() ?? "New task"}
           />
+          {/* Started already by this message, or checking an earlier result again. */}
+          <DelegateNotes started={started} />
           {/* What the person has told the task in its thread since, under its card. */}
           {started ? <TaskSteer taskId={started.taskId} /> : null}
         </>
@@ -165,6 +180,22 @@ export function OrchestrationTools() {
         status={status}
       />
     ),
+  });
+
+  useRenderTool({
+    name: WHICH_JOB_TOOL,
+    parameters: whichJobParameters,
+    render: ({ result, status }) => {
+      const answer = typeof result === "string" ? asText(result) : undefined;
+      const asked = readWhichJobResult(answer);
+      if (asked) return <WhichJobCard result={asked} />;
+      return (
+        <ToolLine
+          label={answer !== undefined ? "Nothing asked" : "Asking which task"}
+          running={status !== "complete" && result === undefined}
+        />
+      );
+    },
   });
 
   useRenderTool({
