@@ -408,8 +408,14 @@ test("a subthread the server says waits on the person is in For review, an appro
   };
   asked.state = "input";
   approving.state = "approval";
-  // As staging's server did: the main chat sent on the list too, which drew it marked open.
+  /*
+   * As staging's server did: the main chat sent on the list too, which drew it marked open. And
+   * holding an open question of its own (FOUND ON STAGING, 1.5, 252: For review listed the main chat
+   * itself): a main chat's question lives in its dock and Inbox, never in For review.
+   */
   sendsMains = true;
+  const mainAsked = mains[0] as Wire & { state?: string };
+  mainAsked.state = "input";
   queryClient.clear();
   // The Bot's main chat open, at its own address, as the app opens it.
   const root = createRootRoute({
@@ -453,6 +459,7 @@ test("a subthread the server says waits on the person is in For review, an appro
     ).toBe(0);
   } finally {
     sendsMains = false;
+    delete mainAsked.state;
     delete asked.state;
     delete approving.state;
     cleanup();
