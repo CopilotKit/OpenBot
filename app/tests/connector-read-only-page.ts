@@ -1,7 +1,12 @@
 import { getResponse, HttpResponse } from "msw";
 import type { Bot } from "@/lib/api/generated/model";
 import { ME_PATH, meResponse } from "./accounts-api";
-import { DEPLOYMENT_PATH, deploymentResponse } from "./admin-settings-api";
+import {
+  APPS_SETTING_PATH,
+  appsSettingResponse,
+  DEPLOYMENT_PATH,
+  deploymentResponse,
+} from "./admin-settings-api";
 import { approvalInboxResponse, approvalWriteResponse } from "./approvals-api";
 import { answerAppsApi } from "./apps-api";
 import {
@@ -9,7 +14,13 @@ import {
   appAccessRequestsResponse,
 } from "./bot-grants-api";
 import { answerBotsList } from "./bots-api";
-import { connectionPage, MY_CONNECTIONS_PATH } from "./connections-api";
+import {
+  confirmationResponse,
+  connectionPage,
+  MY_CONNECTIONS_PATH,
+  myConnectionPath,
+} from "./connections-api";
+import { answerNoTeamGrants } from "./team-grants-api";
 import {
   type ToolPermissionsServer,
   toolPermissionsHandlers,
@@ -61,11 +72,17 @@ export async function connectorPageAnswer(
       },
     });
   if (path === MY_CONNECTIONS_PATH) return connectionPage([]);
+  // The page asks whether a sign-in it may have come back from is done: none is.
+  if (path === myConnectionPath(state.app.id, "confirm"))
+    return confirmationResponse(false);
+  if (path === APPS_SETTING_PATH) return appsSettingResponse(false);
   if (path === APP_ACCESS_REQUESTS_PATH) return appAccessRequestsResponse([]);
   return (
     approvalWriteResponse(request.url, init, inbox) ??
     approvalInboxResponse(request.url, inbox) ??
     answerBotsList(request.url, init, { visible: bots, hidden: [] }) ??
+    // The Teams row: this organization has no teams.
+    answerNoTeamGrants(request.url, init) ??
     answerAppsApi(request.url, init, {
       catalogue: [],
       servers: [state.app],
