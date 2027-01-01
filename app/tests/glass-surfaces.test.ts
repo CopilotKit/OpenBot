@@ -1,5 +1,11 @@
 import { afterAll, beforeAll, describe, expect } from "bun:test";
-import { existsSync, mkdirSync, readdirSync, readFileSync, statSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  statSync,
+} from "node:fs";
 import { dirname, join, relative } from "node:path";
 import type { Browser, BrowserType, Page } from "playwright-core";
 import { compile } from "tailwindcss";
@@ -65,13 +71,17 @@ function stylesheets(dir = SRC): string[] {
  * Every see-through mix of `--glass-base` (under READABLE) a stylesheet writes where nothing says
  * the browser blurs: not inside an `@supports` that asks for `backdrop-filter`.
  */
-function unguardedGlass(css: string): number[] {
+function unguardedGlass(css: string): string[] {
   const source = css.replace(/\/\*[\s\S]*?\*\//g, "");
+  // A share written as a number under READABLE, or as a variable, which may be anything.
   const mixes = [
     ...source.matchAll(
-      /color-mix\(\s*in\s+\w+\s*,\s*var\(--glass-base\)\s+([\d.]+)%\s*,\s*transparent\s*\)/g,
+      /color-mix\(\s*in\s+\w+\s*,\s*var\(--glass-base\)\s+([^,]+?)\s*,\s*transparent\s*\)/g,
     ),
-  ].filter((match) => Number(match[1]) / 100 < READABLE);
+  ].filter((match) => {
+    const share = (match[1] ?? "").match(/^([\d.]+)%$/);
+    return !share || Number(share[1]) / 100 < READABLE;
+  });
   return mixes
     .filter((match) => {
       // The blocks this mix sits in, outermost first, each by the text before its `{`.
@@ -93,7 +103,7 @@ function unguardedGlass(css: string): number[] {
           block.includes("backdrop-filter"),
       );
     })
-    .map((match) => Number(match[1]));
+    .map((match) => (match[1] ?? "").trim());
 }
 
 describe("the glass face", () => {
@@ -103,17 +113,18 @@ describe("the glass face", () => {
         .a { background: color-mix(in srgb, var(--glass-base) 79%, transparent); }
         .b { background: var(--glass-face); }
         .c { background: color-mix(in srgb, var(--glass-base) 96%, transparent); }
+        .e { background: color-mix(in srgb, var(--glass-base) var(--share), transparent); }
         @supports (backdrop-filter: blur(1px)) {
           .d { background: color-mix(in oklab, var(--glass-base) 80%, transparent); }
         }
       `),
-    ).toEqual([79]);
+    ).toEqual(["79%", "var(--share)"]);
   });
 
   test("no stylesheet draws see-through glass where the browser may not blur", () => {
     const bare = stylesheets().flatMap((file) =>
       unguardedGlass(readFileSync(join(SRC, file), "utf8")).map(
-        (share) => `${file}: ${share}%`,
+        (share) => `${file}: ${share}`,
       ),
     );
     expect(bare).toEqual([]);
@@ -205,7 +216,11 @@ afterAll(async () => {
   for (const browser of browsers.values()) await browser.close();
 }, BROWSER_TEARDOWN_MS);
 
-type Case = { theme: "light" | "dark"; contrast: "no-preference" | "more" };
+type Case = {
+  theme: "light" | "dark";
+  contrast: "no-preference" | "more";
+  marked?: boolean;
+};
 
 async function open(engine: string, { theme, contrast }: Case): Promise<Page> {
   const browser = browsers.get(engine);
@@ -267,28 +282,39 @@ const CASES: Case[] = [
   { theme: "light", contrast: "no-preference" },
   { theme: "dark", contrast: "no-preference" },
   { theme: "light", contrast: "more" },
+  // OpenBot Desktop marks the page from the Mac's Reduce transparency, which Safari doesn't expose.
+  { theme: "light", contrast: "no-preference", marked: true },
 ];
 
 describe.skipIf(!asked)("Share over a page, in the new design", () => {
   for (const engine of engines)
     for (const one of CASES)
-      test(`in ${engine}, ${one.theme}, contrast ${one.contrast}`, async () => {
+      test(`in ${engine}, ${one.theme}, contrast ${one.contrast}${one.marked ? ", reduce transparency" : ""}`, async () => {
         const page = await open(engine, one);
         try {
+          if (one.marked) {
+            await page.evaluate(() =>
+              document.documentElement.setAttribute(
+                "data-reduce-transparency",
+                "",
+              ),
+            );
+            await still(page);
+          }
           if (shots) {
             mkdirSync(shots, { recursive: true });
             await page.screenshot({
               path: join(
                 shots,
-                `share-${engine}-${one.theme}-${one.contrast}.png`,
+                `share-${engine}-${one.theme}-${one.contrast}${one.marked ? "-reduced" : ""}.png`,
               ),
             });
           }
           const seen = await drawn(page);
           // The page behind dims with the design's --backdrop, not the old faint black.
           expect(seen.dim).toBeCloseTo(BACKDROP_ALPHA, 2);
-          if (one.contrast === "more") {
-            // A person who asks for more contrast gets a solid desk.
+          if (one.contrast === "more" || one.marked) {
+            // Asked for more contrast or less transparency: a solid desk.
             expect(seen.face).toBe(1);
           } else if (seen.face < READABLE) {
             // See-through only where the browser blurs, and only with a blur on it.
@@ -296,7 +322,7 @@ describe.skipIf(!asked)("Share over a page, in the new design", () => {
             expect(seen.blur).toContain("blur(");
           }
           // The design's 79% (light) and 80% (dark) where the blur is drawn; solid where it isn't.
-          if (one.contrast === "no-preference")
+          if (one.contrast === "no-preference" && !one.marked)
             expect(seen.face).toBeCloseTo(
               seen.blurs ? (one.theme === "dark" ? 0.8 : 0.79) : 1,
               2,

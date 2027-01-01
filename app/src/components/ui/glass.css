@@ -5,21 +5,29 @@
  * `--glass-base` in light and 80% in dark, only where the browser can blur what is behind it. Without
  * the blur the page's words read through the glass. So it is solid `--glass-base` unless the browser
  * draws `backdrop-filter`, and solid again for a person who asks for less transparency or more
- * contrast, or who uses forced colours (the design's own three conditions). Every glass surface
- * draws with `background: var(--glass-face)` beside its blur, never a mix of `--glass-base` of its
- * own: the artifact desk (Share and the rest) wrote one with no solid fallback, and read through
- * (glass-surfaces.test.ts).
+ * contrast, or who uses forced colours (the design's own three conditions), or where the page is
+ * marked `data-reduce-transparency` (OpenBot Desktop, from the Mac's own setting, which Safari doesn't
+ * expose). These are the message box's three layers (message-box.css), whose glass, the decision
+ * dock's included, is its own frost of `--composer-face` under the same conditions.
+ *
+ * Every other glass surface (dialogs, sheets, the search menu, the phone's sheets and Back cue) draws
+ * with `background: var(--glass-face)` beside its blur, never a see-through mix of `--glass-base` of
+ * its own: the artifact desk (Share and the rest) wrote one with no solid fallback, and the page read
+ * through it (glass-surfaces.test.ts).
  */
 :root {
   --glass-face: var(--glass-base);
 }
 
-@supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
-  :root:where([data-redesign]) {
+@supports (
+    (backdrop-filter: blur(1px)) or
+    (-webkit-backdrop-filter: blur(1px))
+  ) {
+  :root:where([data-redesign]:not([data-reduce-transparency])) {
     --glass-face: color-mix(in srgb, var(--glass-base) 79%, transparent);
   }
 
-  .dark:where([data-redesign]) {
+  .dark:where([data-redesign]:not([data-reduce-transparency])) {
     --glass-face: color-mix(in srgb, var(--glass-base) 80%, transparent);
   }
 }
