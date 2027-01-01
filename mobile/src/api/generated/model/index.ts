@@ -1194,6 +1194,7 @@ export * from "./sharePrivateAnswerRequest";
 export * from "./sharePrivateAnswerRequestDecision";
 export * from "./shortenedToolNames";
 export * from "./shortenedToolNamesNames";
+export * from "./shortenedToolNamesTitles";
 export * from "./signedInOwnOnlyResponse";
 export * from "./signInUnavailableResponse";
 export * from "./signOutPersonResponse";

@@ -99,6 +99,22 @@ export function wholeToolName(name: string): string {
   return wholeNames.get(name) ?? name;
 }
 
+/**
+ * APP ACTIONS' OWN NAMES FOR PEOPLE, BY WHOLE TOOL NAME (`mcp__e2e-chat__open_issue` is "Open new
+ * issue"). A call's step carries only the tool's name, whichever Bot made it, built in or connected
+ * (the server reads a connected Bot's names back to these before anything is stored). Its approval
+ * carries the title the app listed (`toolTitle`). So the server says the titles beside the shortened
+ * names ({@link knowToolTitles}), and a step says "Open new issue", as its approval card does, and
+ * never "Create issue" beside it.
+ */
+const toolTitles = new Map<string, string>();
+
+/** Learn app actions' titles, by whole tool name. Adds to what is known, and replaces a changed one. */
+export function knowToolTitles(titles: Readonly<Record<string, string>>): void {
+  for (const [name, title] of Object.entries(titles))
+    if (typeof title === "string" && title.trim()) toolTitles.set(name, title);
+}
+
 export function readToolName(given: string, running = false): ToolName {
   const name = wholeToolName(given);
   const own = ownToolLabel(name, running);
@@ -149,7 +165,7 @@ export function readToolName(given: string, running = false): ToolName {
         : undefined;
     if (words) return { label: running ? words.running : words.done };
   }
-  return appToolName(rawServer ?? "", rest.join("__"));
+  return appToolName(rawServer ?? "", rest.join("__"), toolTitles.get(name));
 }
 
 /**
