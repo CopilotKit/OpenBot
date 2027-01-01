@@ -1,5 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { DesktopReturn } from "@/components/desktop/desktop-return";
+import { authProvidersQueryOptions } from "@/lib/auth/queries";
 import { searchTextEntry } from "@/lib/search-text";
 
 /**
@@ -29,6 +30,16 @@ export const Route = createFileRoute("/desktop-return")({
     ...searchTextEntry("code", search.code),
     ...searchTextEntry("ref", search.ref),
   }),
+  /*
+   * Which design the page draws in, loaded before it paints (`useGateRedesign`): the deployment's
+   * answer for anybody. Refused (the personal edition admits only the window) or failed, it is
+   * today's design, never an error.
+   */
+  beforeLoad: async ({ context }) => {
+    await context.queryClient
+      .ensureQueryData(authProvidersQueryOptions())
+      .catch(() => undefined);
+  },
   component: function DesktopReturnRoute() {
     const { app, status, reason, code, ref } = Route.useSearch();
     return (

@@ -46,6 +46,11 @@ and the screen's buttons at its foot. **Welcome** shows the Bots already in your
 many there are. **Sign out** is at the card's top right. The demo calendar for OpenBot for
 Business opens in the card, under the offer. On a phone the card fills the screen.
 
+Where your OpenBot offers the new design to everyone, the pages you see before you're in follow the
+same card: signing in, an invitation's link, the page OpenBot Desktop's sign-in comes back to, and
+the page an app's sign-in comes back to. The ways to sign in are under the heading, and the card's
+buttons are at its foot. On a tablet the card keeps a readable width in the middle of the screen.
+
 ## Home
 
 Home is where you start a new conversation. To start one, press OpenBot's orb at the top of the
@@ -1374,6 +1379,14 @@ working in. Choose it to see the others and switch. Your own organization is **P
 a name of its own, such as your company's, it shows beside it: **Personal · Acme**. That's the name
 the sign-in page and your organization's settings use for it too. An organization you're added to
 shows the next time you open this list, without signing out.
+
+### A link to an organization you're not in
+
+A link to an organization you're not a member of opens a page that says so, and nothing of what
+the link points to. Ask whoever sent it to invite you. **Go home** takes you to your own home page.
+In the new design the page is a card: where you belong to more than one organization it lists
+yours, with the one you're working in marked, and choosing one switches to it and goes home.
+**Go back** returns to the page you came from, where there is one.
 
 ## Report a bug
 
