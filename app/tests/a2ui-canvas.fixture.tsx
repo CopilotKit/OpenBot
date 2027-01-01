@@ -155,10 +155,9 @@ function Conversation() {
   const [messages, setMessages] = useState<Message[]>(() => [...bot.messages]);
   const [busy, setBusy] = useState(false);
   const [open, setOpen] = useState(false);
-  // `replaying` as of now, as the conversation screen keeps it, for the canvas to ask at any moment.
+  // `replaying` as of now, as the conversation screen keeps it.
   const replaying = useRef(query.has("carried"));
   const [, setReplaying] = useState(replaying.current);
-  const live = useCallback(() => bot.isRunning && !replaying.current, []);
   // The person's messages sent from this page, as the conversation screen keeps them. A carried
   // conversation's turn was sent elsewhere: the join finds it going.
   const sentHere = useRef(new Set<string>());
@@ -198,7 +197,6 @@ function Conversation() {
     <CanvasContext.Provider value={canvas}>
       <CanvasHost
         agentId="bot"
-        live={live}
         messages={messages}
         sent={sent}
         onOpen={canvas.open}

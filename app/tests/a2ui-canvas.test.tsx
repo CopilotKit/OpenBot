@@ -910,7 +910,9 @@ describe.skipIf(!asked)("the canvas beside the conversation", () => {
         await expectSettled(() => canvas(page).count()).toBe(0);
         await expectSettled(() => cards(page).count()).toBe(1);
         // Its card opens it.
-        await cards(page).getByRole("button", { name: /^Open / }).click();
+        await cards(page)
+          .getByRole("button", { name: /^Open / })
+          .click();
         await canvas(page).getByText("$4,100,000").waitFor();
       } finally {
         await page.close();
@@ -1034,7 +1036,10 @@ describe.skipIf(!asked)("the canvas beside the conversation", () => {
             const errors: string[] = [];
             page.on("pageerror", (error) => errors.push(error.message));
             page.on("console", (message) => {
-              if (message.type() === "error" && !/Failed to load resource/.test(message.text()))
+              if (
+                message.type() === "error" &&
+                !/Failed to load resource/.test(message.text())
+              )
                 errors.push(message.text());
             });
             try {
