@@ -1,6 +1,7 @@
 import { Link, type LinkProps } from "@tanstack/react-router";
 import { useState } from "react";
 import { IconChevronRight } from "@/components/icons";
+import { WithContactLink } from "@/components/licence/when-ended";
 import { buttonVariants } from "@/components/ui/button";
 import {
   Item,
@@ -68,7 +69,7 @@ export function BillingRows({ plan }: { plan: PlanStatus }) {
           )}
           role="alert"
         >
-          {noPage.said}
+          <WithContactLink>{noPage.said}</WithContactLink>
           {noPage.contactSales ? (
             <>
               {" "}

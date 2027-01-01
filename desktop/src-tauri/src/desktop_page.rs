@@ -81,7 +81,7 @@ pub const PLUGIN: &str = "openbot-desktop";
 pub const QUIT_SHORTCUT_PAGE: &str = include_str!("quit-shortcut.js");
 
 /// The permissions a page needs for every command here.
-pub const PERMISSIONS: [&str; 56] = [
+pub const PERMISSIONS: [&str; 61] = [
     "openbot-desktop:allow-connection",
     "openbot-desktop:allow-sign-out",
     "openbot-desktop:allow-sign-in-refused",
@@ -129,6 +129,11 @@ pub const PERMISSIONS: [&str; 56] = [
     "openbot-desktop:allow-usage-data",
     "openbot-desktop:allow-set-usage-data",
     "openbot-desktop:allow-quit",
+    "openbot-desktop:allow-back-to-cloud",
+    "openbot-desktop:allow-earlier-openbot",
+    "openbot-desktop:allow-open-earlier",
+    "openbot-desktop:allow-remove-earlier",
+    "openbot-desktop:allow-stop-earlier",
     "openbot-desktop:allow-zoom",
     "openbot-desktop:allow-move-to-cloud",
     "openbot-desktop:allow-onepassword-available",
@@ -828,6 +833,53 @@ async fn quit(app: tauri::AppHandle) {
     crate::chose(&app, "quit");
 }
 
+/// Back to OpenBot Cloud, from the bar over the earlier OpenBot kept here while it is open for a
+/// look (`kept-session.js`): it stops, and the window opens OpenBot Cloud.
+#[tauri::command]
+async fn back_to_cloud(app: tauri::AppHandle) -> Result<(), crate::Problem> {
+    crate::desktop_move::move_kept_back(app).await
+}
+
+/// Settings' Earlier OpenBot on this computer, on OpenBot Cloud: the earlier OpenBot kept here
+/// after its move, or null with none. See `desktop_move::earlier_shown`.
+#[tauri::command]
+async fn earlier_openbot(app: tauri::AppHandle) -> Option<crate::desktop_move::EarlierShown> {
+    crate::desktop_move::earlier_shown(&app)
+}
+
+/// Settings' Open earlier OpenBot: the app's own dialog gives the warning, and only its Open starts it.
+#[tauri::command]
+pub async fn open_earlier<R: tauri::Runtime>(app: tauri::AppHandle<R>) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        crate::desktop_move::open_kept_from_settings(&app).map_err(|problem| problem.said)
+    })
+    .await
+    .map_err(|error| error.to_string())?
+}
+
+/// Settings' Remove earlier OpenBot: the app's own dialog asks its question, and only its Remove
+/// removes it. Never a yes from the page. What couldn't be removed.
+#[tauri::command]
+pub async fn remove_earlier<R: tauri::Runtime>(
+    app: tauri::AppHandle<R>,
+) -> Result<Vec<String>, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        crate::desktop_move::remove_kept_from_settings(&app).map_err(|problem| problem.said)
+    })
+    .await
+    .map_err(|error| error.to_string())?
+}
+
+/// Settings' Try again, after the earlier OpenBot kept here didn't stop.
+#[tauri::command]
+async fn stop_earlier(app: tauri::AppHandle) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        crate::desktop_move::stop_kept_again(&app).map_err(|problem| problem.said)
+    })
+    .await
+    .map_err(|error| error.to_string())?
+}
+
 /// Zoom In, Zoom Out or Actual Size, by the same path as the View menu's: the zoom keys no menu
 /// carries, every one on Windows and Command and + on macOS (`zoom-shortcut.js`).
 #[tauri::command]
@@ -961,6 +1013,11 @@ pub fn plugin() -> tauri::plugin::TauriPlugin<tauri::Wry> {
             usage_data,
             set_usage_data,
             quit,
+            back_to_cloud,
+            earlier_openbot,
+            open_earlier,
+            remove_earlier,
+            stop_earlier,
             zoom,
             connection,
             sign_out,
@@ -1015,7 +1072,7 @@ mod tests {
     /// The two 1Password commands are the page's own, each with its permission, listed once.
     #[test]
     fn the_page_may_ask_the_two_1password_commands() {
-        assert_eq!(super::PERMISSIONS.len(), 56);
+        assert_eq!(super::PERMISSIONS.len(), 61);
         for permission in [
             "openbot-desktop:allow-onepassword-available",
             "openbot-desktop:allow-onepassword-fill",
@@ -1060,7 +1117,7 @@ mod tests {
     /// The commands a page may ask while the app is connected to an OpenBot that runs elsewhere,
     /// each with why it touches nothing of an installation on this computer. Every other command
     /// in `plugin()` is refused first (`ANSWERS_HERE`).
-    const ASKED_WHILE_CONNECTED: [(&str, &str); 46] = [
+    const ASKED_WHILE_CONNECTED: [(&str, &str); 51] = [
         ("appearance", "the window's own light or dark"),
         (
             "status",
@@ -1137,6 +1194,23 @@ mod tests {
         ("usage_data", "this app's own usage data setting"),
         ("set_usage_data", "this app's own usage data setting"),
         ("quit", "quits this app"),
+        (
+            "back_to_cloud",
+            "stops the earlier OpenBot kept here, then OpenBot Cloud again",
+        ),
+        (
+            "earlier_openbot",
+            "reads the record of the earlier OpenBot kept here, on OpenBot Cloud",
+        ),
+        (
+            "open_earlier",
+            "opens the earlier OpenBot kept here, with its routines off",
+        ),
+        (
+            "remove_earlier",
+            "removes the earlier OpenBot kept here, after its question",
+        ),
+        ("stop_earlier", "stops the earlier OpenBot kept here again"),
         ("zoom", "this app's own windows"),
         ("connection", "where OpenBot runs: the connection itself"),
         ("sign_out", "signs out of the connected OpenBot"),

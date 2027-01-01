@@ -10,7 +10,7 @@ export interface TrackingChoice {
   /** What the person chose. */
   choice: TrackingChoiceChoice;
   /**
-   * The random (version 4) UUID the website made for the acceptance this choice is about: the new acceptance, or the one withdrawn. Left out when the website has none. Any other UUID version is refused.
+   * The random (version 4) UUID the website made for the acceptance this choice is about: the new acceptance, or the one withdrawn. A withdrawal leaves it out when the website has none; an acceptance without it does nothing. Any other UUID version is refused.
    * @pattern ^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$
    */
   choiceId?: string;

@@ -6,6 +6,7 @@
       "id": "langgraph-ts"
     }
   },
+  "interruptedUpdate": false,
   "launch": {
     "harness": {
       "agentUrl": null,

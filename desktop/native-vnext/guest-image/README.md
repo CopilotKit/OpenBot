@@ -70,8 +70,8 @@ The output directory holds the image and its `SHA256SUMS`. It also holds the rec
 ## Release
 
 `.github/workflows/guest-image.yml` builds both images from main, in the protected `guest-image`
-environment, so a second person approves each build. It fails when the snapshot is more than 30 days
-old, or when the Computer is not the release the recipe names. `pinned.json` pins the sha256 of the
+environment: a reviewer named there approves each build. It fails when the snapshot is more than 30
+days old, or when the Computer is not the release the recipe names. `pinned.json` pins the sha256 of the
 image to ship, the Computer release it was built from and the run that built it (`workflowRun`, from
 the receipt). `native-part-publish.yml` publishes a guest only from a successful run of that workflow
 (`guest_run_id`). The image, its receipt and `pinned.json` must agree; an entry with no sha256 or no
@@ -85,7 +85,8 @@ native Desktop ships a guest built from an earlier published release. In order:
    index and per-architecture digests, `openbot-computer` sha256) and the same sha256 in
    `../qemu-guest/build.rb`.
 2. Run `guest-image.yml` on main. Its check refuses a Computer older than the latest published release.
-3. Copy each receipt's `sha256`, `manifestSha256` and `stockComputer.release` into `pinned.json`.
+3. Copy each receipt's `sha256`, `manifestSha256`, `stockComputer.release` (as `stockComputerRelease`)
+   and `workflowRun` into `pinned.json`.
 4. Publish the guest with `native-part-publish.yml` from that run. Its `guest-test` job first runs
    the image against the last published release's server (`release-guest-test.rb`), and the guest
    is signed only when that passed.

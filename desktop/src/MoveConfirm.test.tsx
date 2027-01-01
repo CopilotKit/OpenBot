@@ -19,6 +19,12 @@ const invokeCalls: { command: string; args?: unknown }[] = [];
 mock.module("@tauri-apps/api/core", () => ({
   invoke: (command: string, args?: unknown) => {
     invokeCalls.push({ command, args });
+    // The move's status, unless a test says otherwise: counted, with nothing that never arrived.
+    if (command === "scv1_move_status")
+      return invokeHandler(command, args).then(
+        (status) =>
+          status ?? { putBack: null, settings: null, quarantine: "nothing" },
+      );
     return invokeHandler(command, args);
   },
 }));
@@ -42,8 +48,16 @@ const {
   REMOVE_GONE,
   REMOVE_WITHOUT,
   NOTHING_UNTIL_REMOVE,
+  EARLIER_LEFT_OUT,
+  EARLIER_PART_LEFT_OUT,
+  EARLIER_SOME_NOT_SHOWN,
+  EARLIER_UNREADABLE,
+  EARLIER_NOT_WAITING,
+  EARLIER_RECORD_UNREADABLE,
 } = await import("./MoveConfirm");
-const { Scv1MoveRun } = await import("./Scv1Move");
+const { Scv1MoveRun, SCV1_NEVER_REACHED, SCV1_NOT_MOVED } = await import(
+  "./Scv1Move"
+);
 const { DoneOnceConfirmed } = await import("./MoveToCloud");
 
 afterEach(() => {
@@ -105,7 +119,7 @@ test("the earlier OpenBot is removed only after the person confirms the notes", 
   });
   await waitFor(() =>
     expect(screen.getByRole("listitem").textContent).toBe(
-      `${ITEM}Earlier text.`,
+      "Bot Planner: may have changed on your earlier OpenBot. Its text from your earlier OpenBot is shown below. Copy what you want from here before you remove it.Earlier text.",
     ),
   );
   expect(screen.getByText(ROUTINES_WAIT)).toBeTruthy();
@@ -431,7 +445,7 @@ test("every named item can be read on the screen before the removal is confirmed
   const names = Array.from({ length: 25 }, (_, at) => `Routine r${at}`);
   names[24] = "And 5 more.";
   const notes = [
-    { text: COPY_FIRST, items: names, actFirst: true },
+    { text: COPY_FIRST, items: names, actFirst: false },
     ...Array.from({ length: 24 }, (_, at) => ({
       text: `Note n${at + 1}`,
       items: [],
@@ -470,6 +484,378 @@ test("every named item can be read on the screen before the removal is confirmed
   expect(
     screen.getByRole("button", { name: "Remove earlier OpenBot" }),
   ).toBeTruthy();
+});
+
+/**
+ * What the person must act on first is never behind Show all: with 25 such items, and such a note
+ * past the twentieth, every one is on the screen at once, before Remove can be pressed.
+ */
+test("every item to act on first is on the screen without Show all", async () => {
+  const names = Array.from({ length: 25 }, (_, at) => `Routine r${at}`);
+  const notes = [
+    { text: COPY_FIRST, items: names, actFirst: true },
+    ...Array.from({ length: 24 }, (_, at) => ({
+      text: `Note n${at + 1}`,
+      items: at === 21 ? ["Bot late"] : [],
+      actFirst: at === 21,
+    })),
+  ];
+  invokeHandler = async (command) =>
+    command === "move_earlier_text"
+      ? notes.map((note) =>
+          note.items.map((_, at) => ({ text: `earlier ${at}`, look: "shown" })),
+        )
+      : null;
+  const screen = render(
+    <MoveConfirm toConfirm={{ key: "k21", notes }} onConfirmed={() => {}} />,
+  );
+  const remove = await screen.findByRole("button", {
+    name: "Remove earlier OpenBot",
+  });
+  await waitFor(() => expect(remove.hasAttribute("disabled")).toBe(false));
+  const items = screen.getAllByRole("listitem");
+  expect(items.map((item) => item.textContent)).toEqual([
+    ...names.map((name, at) => `${name}earlier ${at}`),
+    "Bot lateearlier 0",
+  ]);
+  expect(screen.queryByRole("button", { name: "Show all 25" })).toBeNull();
+  expect(screen.getByRole("region", { name: "Note n22" })).toBeTruthy();
+  // The notes past the twentieth that ask nothing of the person still wait for Show all.
+  expect(screen.getByText(/And 4 more notes/)).toBeTruthy();
+});
+
+/**
+ * FOUND ON A MAC (Dec 28, 2026): a note about 22 Bots changed on both sides named ten, and Remove
+ * took R29C Bot 01's newer edit with the earlier OpenBot. While a note is about more than it names
+ * (`unlisted`), its whole sentence is on the screen, Remove isn't offered, the shell's sentence says
+ * the earlier OpenBot stays, and Check again runs the move again without confirming anything.
+ */
+test("a note about more changed items than it names never offers Remove", async () => {
+  const text = [
+    "Some things changed on your earlier OpenBot since your last move, and stay as they are here.",
+    ...Array.from(
+      { length: 21 },
+      (_, at) =>
+        `R29C Bot ${at === 13 ? "01" : String(at + 22).padStart(2, "0")}: its instructions changed on your earlier OpenBot after the last move, so copy what you want from there.`,
+    ),
+  ].join(" ");
+  expect(text.length).toBeGreaterThan(2_000);
+  const items = [3, 5, 6, 7, 8, 9, 10, 11, 12, 13].map(
+    (bot) => `R29C Bot ${String(bot).padStart(2, "0")}`,
+  );
+  invokeHandler = async (command) =>
+    command === "move_earlier_text"
+      ? [items.map(() => ({ text: "Earlier text.", look: "shown" }))]
+      : null;
+  let again = 0;
+  const screen = render(
+    <MoveConfirm
+      toConfirm={{
+        key: "k-unlisted",
+        notes: [{ text, items, actFirst: true, unlisted: true }],
+      }}
+      onConfirmed={() => {
+        again += 1;
+      }}
+    />,
+  );
+  const check = await screen.findByRole("button", { name: "Check again" });
+  expect(screen.getByRole("region", { name: /R29C Bot 01:/ })).toBeTruthy();
+  expect(
+    screen.queryByRole("button", { name: "Remove earlier OpenBot" }),
+  ).toBeNull();
+  const sentence = rustConst(shellSource("move_waiting.rs"), "NOT_ALL_LISTED");
+  expect(sentence).toContain("nothing is lost");
+  expect(screen.getByText(sentence)).toBeTruthy();
+  await userEvent.click(check);
+  expect(again).toBe(1);
+  expect(shellCalls()).toEqual([]);
+});
+
+/** What the move from the earlier OpenBot (`native`) says instead of copying from the earlier OpenBot. */
+const COPY_FROM_HERE =
+  "Its text from your earlier OpenBot is shown below. Copy what you want from here before you remove it.";
+const GHOST =
+  "Bot Ghost: may have changed on your earlier OpenBot; copy what you want from it";
+const WEEKLY =
+  "Conversation Weekly: name changed on your earlier OpenBot and here; copy what you want from it";
+const LEFT_OUT =
+  "This was too large to keep here with everything else, so it can't be shown. It is still in your earlier OpenBot, which stays stopped on this computer until you remove it.";
+const shownAndNot = {
+  key: "k22",
+  notes: [{ text: COPY_FIRST, items: [ITEM, GHOST, WEEKLY], actFirst: true }],
+};
+const shownAndNotText = [
+  [
+    { text: "Earlier text.", look: "shown" },
+    { text: null, look: "missing", why: null },
+    { text: null, look: "missing", why: LEFT_OUT },
+  ],
+];
+
+/** The move from the earlier OpenBot waits on `toConfirm`, with `earlier` as its earlier text. */
+function nativeAsking(toConfirm: unknown, earlier: () => Promise<unknown>) {
+  invokeHandler = async (command) => {
+    if (command === "move_earlier_text") return earlier();
+    if (command === "scv1_move_run")
+      return { notes: [], leftBehind: [], removedBytes: null, toConfirm };
+    return null;
+  };
+  return render(
+    <Scv1MoveRun
+      root="/Users/someone/OpenBot"
+      starting={[]}
+      onDone={() => {}}
+    />,
+  );
+}
+
+/**
+ * The move from the earlier OpenBot never sends the person to it: this app took its place. Where the
+ * server says to copy from the earlier OpenBot, the screen says to copy from here when the text is
+ * shown, and says nothing of copying when it isn't. Nothing says the earlier OpenBot stays stopped
+ * until it is removed. The box still names what can't be shown, by the server's own words.
+ */
+test("on the move from the earlier OpenBot, the screen is where the text is copied from", async () => {
+  const screen = nativeAsking(shownAndNot, async () => shownAndNotText);
+  const remove = await screen.findByRole("button", {
+    name: "Remove earlier OpenBot",
+  });
+  const note = screen.getByRole("region", {
+    name: `Some things changed on your earlier OpenBot since your last move. ${COPY_FROM_HERE}`,
+  });
+  await waitFor(() =>
+    expect(note.querySelector("li")?.textContent).toBe(
+      `Bot Planner: may have changed on your earlier OpenBot. ${COPY_FROM_HERE}Earlier text.`,
+    ),
+  );
+  const items = note.querySelectorAll("li");
+  expect(items[1].textContent).toBe(
+    "Bot Ghost: may have changed on your earlier OpenBotThis can't be shown here. Removing your earlier OpenBot deletes it.",
+  );
+  expect(items[2].textContent).toBe(
+    "Conversation Weekly: name changed on your earlier OpenBot and hereThis was too large to keep here with everything else, so it can't be shown. Removing your earlier OpenBot deletes it.",
+  );
+  const said = screen.container.textContent ?? "";
+  expect(said).not.toMatch(
+    /copy what you want from (it|your earlier OpenBot)/i,
+  );
+  expect(said).not.toContain("until you remove it");
+  expect(said).not.toContain("stays stopped on this computer");
+  expect(said).not.toMatch(/earlier OpenBot app/i);
+  expect(
+    screen.getByText(
+      "Nothing is removed until you choose Remove earlier OpenBot.",
+    ),
+  ).toBeTruthy();
+  const without = screen.getByRole("region", {
+    name: "Removing your earlier OpenBot goes without these:",
+  });
+  expect(
+    [...without.querySelectorAll("li")].map((item) => item.textContent),
+  ).toEqual([
+    "Bot Ghost: may have changed on your earlier OpenBot",
+    "Conversation Weekly: name changed on your earlier OpenBot and here",
+  ]);
+  await userEvent.click(screen.getByRole("checkbox", { name: REMOVE_WITHOUT }));
+  await userEvent.click(remove);
+  // What the box agreed to is the server's own list, as it came.
+  await waitFor(() =>
+    expect(shellCalls()).toContainEqual({
+      command: "move_confirm",
+      args: { key: "k22", without: [GHOST, WEEKLY] },
+    }),
+  );
+});
+
+/** The move to OpenBot Cloud says the same notes as it always has. */
+test("on the move to OpenBot Cloud, the notes and what can't be shown are said as before", async () => {
+  invokeHandler = async (command) =>
+    command === "move_earlier_text" ? shownAndNotText : null;
+  const screen = render(
+    <MoveConfirm toConfirm={shownAndNot} onConfirmed={() => {}} />,
+  );
+  await screen.findByRole("button", { name: "Remove earlier OpenBot" });
+  const note = screen.getByRole("region", { name: COPY_FIRST });
+  await waitFor(() =>
+    expect(note.querySelector("li")?.textContent).toBe(`${ITEM}Earlier text.`),
+  );
+  const items = note.querySelectorAll("li");
+  expect(items[1].textContent).toBe(`${GHOST}${EARLIER_NOT_SHOWN}`);
+  expect(items[2].textContent).toBe(`${WEEKLY}${LEFT_OUT}`);
+  expect(screen.getByText(NOTHING_UNTIL_REMOVE)).toBeTruthy();
+  expect(NOTHING_UNTIL_REMOVE).toContain(
+    "your earlier OpenBot stays stopped on this computer",
+  );
+});
+
+/**
+ * On the move from the earlier OpenBot, kept text that can't be read never says the earlier OpenBot
+ * stays stopped until it is removed: nothing is removed until Remove.
+ */
+test("on the move from the earlier OpenBot, earlier text that can't be read says nothing is removed until Remove", async () => {
+  for (const [kind, said] of [
+    [
+      "earlier-unreadable",
+      "OpenBot couldn't read the copy it kept of your earlier OpenBot, so nothing can be shown under the items. Nothing is removed until you choose Remove earlier OpenBot.",
+    ],
+    [
+      "move-record-unreadable",
+      "OpenBot couldn't read its record of the move, so nothing can be shown under the items. Check there's room on the disk, then reopen the move. Nothing is removed until you choose Remove earlier OpenBot.",
+    ],
+  ]) {
+    const screen = nativeAsking(shownAndNot, async () => {
+      throw { said: "From the shell.", kind };
+    });
+    await screen.findByRole("button", { name: "Remove earlier OpenBot" });
+    await waitFor(() =>
+      expect(
+        screen.container.querySelector(".setup-header-block .lede")
+          ?.textContent,
+      ).toContain(said),
+    );
+    cleanup();
+  }
+});
+
+/** A file of the shell's source (`src-tauri/src`), as it is now. */
+const shellSource = (file: string) =>
+  readFileSync(join(import.meta.dir, "..", "src-tauri", "src", file), "utf8");
+
+/**
+ * The text of `pub const NAME: &str = "…";` in `source`, as Rust reads it: a `\` at a line's end
+ * joins the next line without its leading spaces. Any other escape fails, so none is misread.
+ */
+function rustConst(source: string, name: string): string {
+  const found = source.match(
+    new RegExp(`pub const ${name}: &str = "((?:[^"\\\\]|\\\\[\\s\\S])*)";`),
+  );
+  if (!found) throw new Error(`move_earlier.rs has no ${name}`);
+  const text = found[1].replace(/\\\n\s*/g, "");
+  if (text.includes("\\")) throw new Error(`${name} has an escape`);
+  return text;
+}
+
+/**
+ * The screen says the move from the earlier OpenBot's words in place of the shell's by matching the
+ * shell's exact sentences (`move_earlier`). Each copy here is the shell's own, so a change to the
+ * shell's words fails here instead of the screen falling back to the move to OpenBot Cloud's words.
+ */
+test("the screen's copies of the shell's sentences are the shell's own", () => {
+  const earlier = shellSource("move_earlier.rs");
+  const copies: [string, string][] = [
+    ["NOT_SHOWN", EARLIER_NOT_SHOWN],
+    ["LEFT_OUT", EARLIER_LEFT_OUT],
+    ["PART_LEFT_OUT", EARLIER_PART_LEFT_OUT],
+    ["SOME_NOT_SHOWN", EARLIER_SOME_NOT_SHOWN],
+    ["UNREADABLE", EARLIER_UNREADABLE],
+    ["NOT_WAITING_NOW", EARLIER_NOT_WAITING],
+    ["RECORD_UNREADABLE", EARLIER_RECORD_UNREADABLE],
+  ];
+  expect(
+    Object.fromEntries(
+      copies.map(([name]) => [name, rustConst(earlier, name)]),
+    ),
+  ).toEqual(Object.fromEntries(copies));
+});
+
+/** What only the move to OpenBot Cloud may say: the earlier OpenBot is kept, or opened again. */
+const CLOUD_ONLY = [
+  "stays stopped",
+  "still in your earlier OpenBot",
+  "open the earlier OpenBot",
+  "keep your earlier OpenBot",
+  "copy what you want from your earlier OpenBot",
+];
+
+/**
+ * The move from the earlier OpenBot never says the earlier OpenBot is kept or opened again, with every
+ * kind of note and item, in the shell's and the server's own words: the server's recorded note
+ * (`server-retry.json`, with "Regular" said as `move_to_cloud::earlier_words` says it), the items
+ * `move_to_cloud::plain_item` writes, and each sentence `move_earlier` says of an item's text.
+ */
+test("on the move from the earlier OpenBot, nothing says the earlier OpenBot is kept or opened again", async () => {
+  const earlierRs = shellSource("move_earlier.rs");
+  const said = (name: string) => rustConst(earlierRs, name);
+  const server = JSON.parse(shellSource("move_earlier/server-retry.json")) as {
+    notes: { message: string; items: string[] }[];
+  };
+  const asSaid = (text: string) =>
+    text.replace(/\bRegular\b/g, "your earlier OpenBot");
+  const plainItems = [
+    ...shellSource("move_to_cloud.rs").matchAll(/"(\{named\}: [^"]*)"/g),
+  ].map((found) =>
+    found[1].replace("{named}", "Bot Planner").replace("{}", "name"),
+  );
+  expect(plainItems).toHaveLength(2);
+  const note = server.notes[0];
+  const items = [
+    ...note.items.slice(0, 3).map(asSaid),
+    ...plainItems,
+    "Routine Gone",
+    "photo.png",
+    "AI key",
+    "Bot Ghost",
+    "Bot Lost",
+  ];
+  const text = [
+    { text: "title: Mornings", look: "shown" },
+    {
+      text: `${said("PART_LEFT_OUT")}\n\n${said("SOME_NOT_SHOWN")}\n\nuser: hello`,
+      look: "partly",
+    },
+    { text: `${said("SOME_NOT_SHOWN")}\n\nname: Planner`, look: "shown" },
+    { text: `${said("PART_LEFT_OUT")}\n\nuser: hi`, look: "partly" },
+    { text: "name: Planner", look: "shown" },
+    { text: null, look: "nothing", why: null },
+    { text: null, look: "inCopy", why: said("FILE_IN_COPY") },
+    { text: null, look: "missing", why: null },
+    { text: null, look: "missing", why: said("LEFT_OUT") },
+    { text: null, look: "missing", why: said("NOT_SHOWN") },
+    // The last item has no entry at all.
+  ];
+  const notes = [
+    { text: asSaid(note.message), items, actFirst: true },
+    { text: asSaid(note.message), items: [], actFirst: false },
+  ];
+  const cloudOnly = (screen: ReturnType<typeof render>) => {
+    const shown = (screen.container.textContent ?? "").toLowerCase();
+    return CLOUD_ONLY.filter((phrase) => shown.includes(phrase.toLowerCase()));
+  };
+  const button = /Remove earlier OpenBot|Check again|Finish the move/;
+  for (const toConfirm of [
+    { key: "k30", notes },
+    { key: "k35", notes, confirmNeeded: false },
+    { key: "k31", notes, released: true },
+    { key: "k32", notes, released: true, confirmNeeded: false },
+    { key: "k33", notes, checked: false },
+  ]) {
+    const screen = nativeAsking(toConfirm, async () => [text]);
+    await screen.findByRole("button", { name: button });
+    await waitFor(() =>
+      expect(screen.container.textContent).toContain("title: Mornings"),
+    );
+    expect({ key: toConfirm.key, said: cloudOnly(screen) }).toEqual({
+      key: toConfirm.key,
+      said: [],
+    });
+    cleanup();
+  }
+  for (const kind of [
+    "earlier-unreadable",
+    "move-record-unreadable",
+    "move-not-waiting",
+  ]) {
+    const screen = nativeAsking({ key: "k34", notes }, async () => {
+      throw { said: "From the shell.", kind };
+    });
+    await screen.findByRole("button", { name: button });
+    await waitFor(() =>
+      expect(screen.container.textContent).toContain("nothing can be shown"),
+    );
+    expect({ kind, said: cloudOnly(screen) }).toEqual({ kind, said: [] });
+    cleanup();
+  }
 });
 
 /**
@@ -519,7 +905,7 @@ test("what is said beside Save a copy never claims the full text", async () => {
   );
   await screen.findByRole("button", { name: "Save a copy" });
   expect(COPY_HOLDS_SHOWN).toBe(
-    "A saved copy holds the text shown here, including anything typed into it, such as a key. It's yours, and stays where you save it.",
+    "A saved copy holds the text shown here as plain text, including any key or password typed into a message, a memory or a file. It's yours, and stays where you save it: keep it somewhere only you can open.",
   );
   expect(screen.getByText(COPY_HOLDS_SHOWN)).toBeTruthy();
   expect(screen.container.textContent).not.toContain("full text");
@@ -979,4 +1365,194 @@ test("a file a copy failed to save moves to the box's list", async () => {
   expect(remove.hasAttribute("disabled")).toBe(true);
   await userEvent.click(box);
   await waitFor(() => expect(remove.hasAttribute("disabled")).toBe(false));
+});
+
+/** The move from the earlier OpenBot, waiting on `more` beside one note, every item's text shown. */
+const leftOut = (more: object) => ({
+  ...toConfirm,
+  quarantine: "some",
+  ...more,
+});
+function leftOutScreen(first: object) {
+  invokeHandler = async (command) =>
+    command === "move_earlier_text" ? allShown : null;
+  const confirmed: string[] = [];
+  const shown = (more: object) => (
+    <MoveConfirm
+      native
+      toConfirm={
+        leftOut(more) as Parameters<typeof MoveConfirm>[0]["toConfirm"]
+      }
+      notMoved={SCV1_NOT_MOVED}
+      beforeRemove={SCV1_NEVER_REACHED}
+      onConfirmed={() => confirmed.push("confirmed")}
+    />
+  );
+  const screen = render(shown(first));
+  return {
+    screen,
+    confirmed,
+    now: (more: object) => screen.rerender(shown(more)),
+    press: async (name: string) => {
+      const button = await screen.findByRole("button", { name });
+      await waitFor(() => expect(button.hasAttribute("disabled")).toBe(false));
+      await userEvent.click(button);
+    },
+    /** What the screen says of a removal, apart from the box that offers it. */
+    removal: () => {
+      const copy = screen.container.cloneNode(true) as HTMLElement;
+      for (const label of copy.querySelectorAll("label")) label.remove();
+      return (copy.textContent ?? "").match(
+        /remove (?:earlier|your earlier|it)|removing|OpenBot is removed|deletes?\b/gi,
+      );
+    },
+  };
+}
+const skillsLeftOut = { own: ["Weekly digest", ""], others: 2 };
+const REMOVE = "Remove earlier OpenBot";
+const FINISH = "Finish the move";
+
+/** Of each kind, the counts above zero; the removal is confirmed as before. */
+test("the numbers of what isn't here are listed before the removal", async () => {
+  const { screen, press } = leftOutScreen({
+    numbers: [
+      { label: "Files", leftOut: 3, keptFirstCopy: 0, noLongerHere: 1 },
+      { label: "Routines", leftOut: 0, keptFirstCopy: 2, noLongerHere: 0 },
+    ],
+  });
+  const list = await screen.findByRole("list", { name: /didn't move/ });
+  const rows = [...list.children].map((row) => row.textContent ?? "");
+  expect(rows).toHaveLength(2);
+  expect(rows[0]).toMatch(/^Files: 3 .*1 no longer here$/);
+  expect(rows[1]).toMatch(/^Routines: 2 /);
+  expect(screen.container.textContent).not.toMatch(/you deleted/i);
+  expect(screen.queryByRole("checkbox")).toBeNull();
+  await press(REMOVE);
+  expect(shellCalls()).toEqual([
+    { command: "move_confirm", args: { key: "k1", without: [] } },
+  ]);
+});
+
+/** Without the person's own choice the earlier OpenBot stays; with it, the shell is told. */
+test("Skills that didn't move keep the earlier OpenBot unless the person ticks the box", async () => {
+  const { screen, press, removal, confirmed } = leftOutScreen({
+    skillsLeftOut,
+    skillsChoice: true,
+  });
+  const list = await screen.findByRole("list", { name: /Skills/ });
+  expect([...list.children].map((row) => row.textContent)).toEqual([
+    "Weekly digest",
+    "A Skill without a name",
+    "2 more Skills, not named here",
+  ]);
+  const box = screen.getByRole("checkbox", { name: /can't be undone/ });
+  expect((box as HTMLInputElement).checked).toBe(false);
+  expect(screen.queryByRole("button", { name: REMOVE })).toBeNull();
+  expect(removal()).toBeNull();
+  await press(FINISH);
+  expect(shellCalls()).toEqual([
+    { command: "move_confirm", args: { key: "k1", without: [] } },
+  ]);
+  invokeCalls.length = 0;
+  await userEvent.click(box);
+  expect(screen.queryByRole("button", { name: FINISH })).toBeNull();
+  await press(REMOVE);
+  expect(shellCalls()).toEqual([
+    {
+      command: "move_confirm",
+      args: { key: "k1", without: [], withSkills: true },
+    },
+  ]);
+  expect(confirmed).toHaveLength(2);
+});
+
+test("a Skill this OpenBot didn't take is listed with why, above the unticked box", async () => {
+  const { screen } = leftOutScreen({
+    skillsLeftOut: { own: [], others: 0 },
+    skillsNotTaken: [
+      "“Budget”: this OpenBot already has a Skill with the same name",
+    ],
+    skillsChoice: true,
+  });
+  const list = await screen.findByRole("list", { name: /Skills/ });
+  expect([...list.children].map((row) => row.textContent)).toEqual([
+    "“Budget”: this OpenBot already has a Skill with the same name",
+  ]);
+  const box = screen.getByRole("checkbox", { name: /can't be undone/ });
+  expect((box as HTMLInputElement).checked).toBe(false);
+  expect(screen.queryByRole("button", { name: REMOVE })).toBeNull();
+});
+
+/** An earlier choice on record is replaced by what the box says now. */
+test("with the removal already confirmed, the box still decides", async () => {
+  const { press } = leftOutScreen({
+    skillsLeftOut,
+    skillsChoice: true,
+    confirmNeeded: false,
+  });
+  await press(FINISH);
+  expect(shellCalls()).toEqual([
+    { command: "move_confirm", args: { key: "k1", without: [] } },
+  ]);
+});
+
+test("Skills that didn't move, with no choice offered, keep the earlier OpenBot", async () => {
+  const { screen, press, removal } = leftOutScreen({ skillsLeftOut });
+  await screen.findByText("Weekly digest");
+  expect(screen.queryByRole("checkbox")).toBeNull();
+  expect(removal()).toBeNull();
+  await press(FINISH);
+  expect(shellCalls()).toEqual([
+    { command: "move_confirm", args: { key: "k1", without: [] } },
+  ]);
+});
+
+test("the tick counts only for the move and the Skills it was made for", async () => {
+  const choice = { skillsLeftOut, skillsChoice: true };
+  const { screen, now } = leftOutScreen(choice);
+  const box = async () =>
+    (await screen.findByRole("checkbox", {
+      name: /can't be undone/,
+    })) as HTMLInputElement;
+  for (const other of [
+    { ...choice, skillsLeftOut: { ...skillsLeftOut, others: 3 } },
+    { ...choice, key: "k2" },
+  ]) {
+    await userEvent.click(await box());
+    expect((await box()).checked).toBe(true);
+    now(other);
+    expect((await box()).checked).toBe(false);
+    // Nor does the tick come back with what it was made for.
+    now(choice);
+    expect((await box()).checked).toBe(false);
+  }
+});
+
+test("while the check has to be made again, no choice about Skills is offered", async () => {
+  const choice = { skillsLeftOut, skillsChoice: true };
+  const { screen, now, press } = leftOutScreen({ ...choice, checked: false });
+  await press("Check again");
+  expect(screen.queryByRole("checkbox")).toBeNull();
+  now({ ...choice, notes: [{ ...toConfirm.notes[0], unlisted: true }] });
+  await press("Check again");
+  expect(screen.queryByRole("checkbox")).toBeNull();
+  expect(shellCalls()).toEqual([]);
+});
+
+/** The shell's own sentence wins over the choice, should both arrive. */
+test("where the shell says why the earlier OpenBot stays, no removal is offered", async () => {
+  const staysWhy =
+    "OpenBot couldn't check every Skill, so your earlier OpenBot stays on this computer.";
+  const { screen, press, removal } = leftOutScreen({
+    staysWhy,
+    skillsLeftOut,
+    skillsChoice: true,
+  });
+  await waitFor(() => expect(screen.container.textContent).toContain(staysWhy));
+  expect(screen.queryByRole("checkbox")).toBeNull();
+  expect(removal()).toBeNull();
+  await press(FINISH);
+  expect(shellCalls()).toEqual([
+    { command: "move_confirm", args: { key: "k1", without: [] } },
+  ]);
 });

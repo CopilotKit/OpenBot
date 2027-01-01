@@ -1041,6 +1041,19 @@ fn well_known_sid(kind: WELL_KNOWN_SID_TYPE) -> io::Result<Vec<usize>> {
     Ok(sid)
 }
 
+/// The Mac's record of this app's children (`native_vnext_process::take_over_children`) has nothing
+/// to do here: every child runs in a job that ends it, and what it started, with the app however the
+/// app ends (`spawn_in_job`), so a launch never finds one left running.
+pub fn take_over_children(_root: &Path) -> Result<(), Vec<String>> {
+    Ok(())
+}
+
+/// What an earlier run of this app left running, ended: nothing here, for the same reason
+/// (`take_over_children`). The Mac ends what its record lists.
+pub fn end_leftover_children(_root: &Path) -> Result<(), Vec<String>> {
+    Ok(())
+}
+
 /// The full path of the program `pid` runs, when this user may ask.
 pub fn process_image(pid: u32) -> io::Result<PathBuf> {
     let process = own(

@@ -29,6 +29,7 @@ require "net/http"
 require "open3"
 require "optparse"
 require "tmpdir"
+require_relative "mount_image"
 
 HERE = __dir__
 QEMU_GUEST = File.expand_path("../qemu-guest", HERE)
@@ -85,7 +86,7 @@ got = Digest::SHA256.file(image).hexdigest
 abort "FAIL the guest #{got} is not the #{arch} image pinned.json pins (#{pin['sha256']})" unless got == pin["sha256"]
 puts "PASS the guest is the #{arch} image pinned.json pins (#{got}), with Computer #{release}, for server #{server}"
 
-abort "FAIL the tests need root (nbd, namespaces, nft, cgroups)" unless Process.euid.zero?
+abort "FAIL the tests need root (loop devices, namespaces, nft, cgroups)" unless Process.euid.zero?
 images = JSON.parse(File.read(options[:images] || abort("FAIL --images names no container-images.json")))
 abort "FAIL #{options[:images]} is for #{images['version'].inspect}, not the server #{server}" unless images["version"] == server
 
@@ -103,22 +104,8 @@ end
 work = Dir.mktmpdir("openbot-release-guest-work-")
 mount = File.join(work, "mount")
 Dir.mkdir(mount)
-device = nil
-system("modprobe", "nbd", "max_part=16", exception: true)
-(0..15).each do |n|
-    candidate = "/dev/nbd#{n}"
-    next unless File.read("/sys/block/nbd#{n}/size").to_i.zero?
-    next unless system("qemu-nbd", "--read-only", "--connect=#{candidate}", image, out: File::NULL, err: File::NULL)
-    device = candidate
-    break
-end
-abort "FAIL no free nbd device" unless device
+copy = mount_image(image, mount)
 begin
-    sleep 1
-    system("udevadm", "settle")
-    root_partition = Dir.glob("#{device}p*").max_by { |p| Open3.capture2("blockdev", "--getsize64", p).first.to_i }
-    system("mount", "-o", "ro,noload", root_partition, mount, exception: true)
-
     # The Computer, by digest.
     sealed = File.read(File.join(mount, ASSETS, "stock-computer.sha256")).split.first.to_s
     binary = File.join(mount, "opt/openbot-managed-stock/app/bin/openbot-computer")
@@ -136,8 +123,7 @@ begin
         FileUtils.cp(File.join(QEMU_GUEST, name), tests)
     end
 ensure
-    system("umount", mount)
-    system("qemu-nbd", "--disconnect", device)
+    unmount_image(mount, copy)
 end
 
 run.("engine-prepare", "python3", "-I", File.join(tests, "engine-prepare-test.py"))

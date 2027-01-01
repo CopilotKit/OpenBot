@@ -33,6 +33,8 @@ export const localFailures = [
   "rootless-podman",
   "download-stalled",
   "below-security-floor",
+  "routines-not-off",
+  "platform-not-back",
 ] as const;
 export type LocalFailure = (typeof localFailures)[number];
 

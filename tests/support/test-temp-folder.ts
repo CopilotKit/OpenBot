@@ -17,11 +17,15 @@
  * that is killed, or that stops at `--bail`, so each start also deletes the folders left by processes
  * that are gone.
  *
- * WHOSE IT IS is in its name, `ob_<process id>.<when, in seconds, base 36>`, so it is never without an
- * owner, not even while it is being made. One whose process is running is left alone, unless that
- * process started after the folder was made: then it only got a dead run's number. The name is short
- * because a socket's path has room for about 104 characters on a Mac, whose own temporary folder
- * takes 49 of them.
+ * WHOSE IT IS is in its name, `ob_<process id>.<when that process started>.<n>`, so it is never without
+ * an owner, not even while it is being made. One whose process is running is left alone, unless the
+ * process with that number now started at another time: then it only got a dead run's number. Both
+ * starts are the system's own record of the process, compared only for being the same, and no clock is
+ * read: a folder dated by `Date.now()` was once compared with `ps`, and the Date bomb, which moves the
+ * one and not the other, kept a dead run's folder. psutil tells a process from a later one with its
+ * number the same way (psutil.readthedocs.io, Process.is_running). In doubt, the folder stays. The name
+ * is short because a socket's path has room for about 104 characters on a Mac, whose own temporary
+ * folder takes 49 of them.
  *
  * WHAT A TEST STARTS uses the folder too. `Bun.spawn` and `Bun.spawnSync` given no `env` hand the child the
  * environment Bun started with, not `process.env` as it is now (Bun's reference for both), so here they
@@ -34,18 +38,19 @@
  * writing there, or Windows holds a file open) is left for the next run.
  */
 import { afterAll } from "bun:test";
-import { execFileSync } from "node:child_process";
-import { mkdirSync, readdirSync, rmSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { mkdirSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 
-const NAME = /^ob_(\d+)\.([0-9a-z]+)$/;
+/** The last part is missing from a folder made before the name said when its process started. */
+const NAME = /^ob_(\d+)\.([0-9a-z]+)(\.\d+)?$/;
+
+/** In a name, for a start that couldn't be read. */
+const UNKNOWN = "0";
 
 /** Bun's 5 seconds would fail the run when a large folder takes longer than that to delete. */
 const DELETE_WITHIN_MS = 600_000;
-
-/** A number is not used again this soon, so a younger folder's owner is not looked up. */
-const NUMBER_REUSED_AFTER_MS = 60 * 60 * 1000;
 
 function remove(folder: string) {
   try {
@@ -65,49 +70,66 @@ function running(pid: number) {
   }
 }
 
-/** When a running process started; undefined where that can't be read (Windows has no `ps`). */
-function startedAt(pid: number): number | undefined {
-  if (pid === process.pid) return performance.timeOrigin;
-  try {
-    const said = execFileSync("ps", ["-o", "lstart=", "-p", String(pid)], {
-      env: { ...process.env, LC_ALL: "C", TZ: "UTC" },
-      encoding: "utf8",
-      stdio: ["ignore", "pipe", "ignore"],
-    });
-    const at = Date.parse(`${said.trim()} UTC`);
-    return Number.isNaN(at) ? undefined : at;
-  } catch {
-    return undefined;
+/**
+ * When each of these processes started, as the system recorded it: on Linux in clock ticks since the
+ * computer started, which setting the clock doesn't change, and on a Mac the time `ps` gives, written
+ * down once when the process starts. One that can't be read is left out (Windows has neither).
+ */
+function starts(pids: number[]) {
+  const found = new Map<number, string>();
+  if (process.platform === "linux") {
+    for (const pid of pids) {
+      try {
+        // Field 22, counted after the ")" that ends field 2, the name.
+        const stat = readFileSync(`/proc/${pid}/stat`, "utf8");
+        const ticks = Number(
+          stat.slice(stat.lastIndexOf(")") + 2).split(" ")[19],
+        );
+        if (ticks > 0) found.set(pid, ticks.toString(36));
+      } catch {
+        // Ended since, or not ours to read.
+      }
+    }
+  } else if (process.platform !== "win32") {
+    const { stdout } = spawnSync(
+      "ps",
+      ["-o", "pid=,lstart=", "-p", pids.join(",")],
+      { env: { ...process.env, LC_ALL: "C", TZ: "UTC" }, encoding: "utf8" },
+    );
+    for (const line of (stdout ?? "").split("\n")) {
+      const [, pid, when] = /^\s*(\d+)\s+(.+?)\s*$/.exec(line) ?? [];
+      const at = Date.parse(`${when} UTC`) / 1000;
+      if (pid && at > 0) found.set(Number(pid), at.toString(36));
+    }
   }
-}
-
-function left(pid: number, madeAt: number) {
-  if (!running(pid)) return true;
-  if (pid !== process.pid && Date.now() - madeAt < NUMBER_REUSED_AFTER_MS)
-    return false;
-  const started = startedAt(pid);
-  return started !== undefined && started > madeAt;
+  return found;
 }
 
 const base = tmpdir();
 if (!NAME.test(basename(base))) {
-  for (const name of readdirSync(base)) {
-    const [, pid, made] = NAME.exec(name) ?? [];
-    if (pid && made && left(Number(pid), Number.parseInt(made, 36) * 1000))
-      remove(join(base, name));
+  const folders = readdirSync(base).flatMap((name) => {
+    const [, pid, start, n] = NAME.exec(name) ?? [];
+    if (!pid) return [];
+    const told = n && start !== UNKNOWN ? start : undefined;
+    return [{ name, pid: Number(pid), start: told }];
+  });
+  const alive = new Set(folders.map(({ pid }) => pid).filter(running));
+  const started = starts([...alive.add(process.pid)]);
+  for (const { name, pid, start } of folders) {
+    const now = started.get(pid);
+    const another = start && now && start !== now;
+    if (!alive.has(pid) || another) remove(join(base, name));
   }
 
-  // Rounded up, so a folder is never dated before its own process started.
-  let seconds = Math.ceil(Date.now() / 1000);
+  const own = `ob_${process.pid}.${started.get(process.pid) ?? UNKNOWN}`;
   let folder: string | undefined;
-  while (!folder) {
-    const named = join(base, `ob_${process.pid}.${seconds.toString(36)}`);
+  for (let n = 0; !folder; n += 1) {
+    const named = join(base, `${own}.${n}`);
     try {
       mkdirSync(named, { mode: 0o700 });
       folder = named;
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
-      seconds += 1;
     }
   }
 

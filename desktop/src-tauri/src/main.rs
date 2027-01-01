@@ -504,6 +504,9 @@ struct AlreadyConfigured {
     launch: Option<preparation::Launch>,
     #[serde(skip_serializing_if = "Option::is_none")]
     installation: Option<preparation::Launch>,
+    /// The last update stopped before it was done (`upgrade::unfinished`), and the next Start
+    /// finishes it: the window says so from its first screen.
+    interrupted_update: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     native_mac_fresh_setup: Option<bool>,
     auto_start: bool,
@@ -691,6 +694,8 @@ async fn wake_engine(app: tauri::AppHandle, root: String) -> Result<(), Problem>
 #[cfg(not(openbot_native))]
 async fn wake_regular_engine(app: tauri::AppHandle, root: String) -> Result<(), Problem> {
     let root = stack::root_from(&root);
+    // Kept after its move to OpenBot Cloud: its routines off before its engine wakes.
+    routines_off_before_start(&app, &root)?;
     let shell_app = app.clone();
     let up = tauri::async_runtime::spawn_blocking(move || {
         own_containers_up(&shell_app.state::<Shell>(), engine::Address::responds)
@@ -874,20 +879,44 @@ fn back_end_started_again(
     pause: &mut dyn FnMut(std::time::Duration),
     for_at_most: std::time::Duration,
 ) -> Result<(), Problem> {
-    let failed = |detail: String| {
-        Problem::with(
-            "OpenBot couldn't start again after reconnecting to the internet. Try Start again.",
-            detail,
-        )
-    };
+    back_end_start(&mut call)?;
+    back_end_ready_within(call, pause, for_at_most)
+}
+
+fn back_end_failed(detail: String) -> Problem {
+    Problem::with(
+        "OpenBot couldn't start again after reconnecting to the internet. Try Start again.",
+        detail,
+    )
+}
+
+/// Said when the licence the back end runs on has ended: no wait makes it valid again, and the next
+/// try renews it, or asks for what renewing needs.
+const LICENCE_ENDED_SAID: &str = "OpenBot's license has ended. Try again to renew it.";
+
+/// `local start`, without waiting for the back end to be ready (`back_end_ready_within`).
+fn back_end_start(
+    mut call: impl FnMut(local_eval::Action) -> Result<local_eval::Report, local_eval::Failure>,
+) -> Result<(), Problem> {
     let started = call(local_eval::Action::Start)
-        .map_err(|failure| failed(format!("local start: {failure:?}")))?;
+        .map_err(|failure| back_end_failed(format!("local start: {failure:?}")))?;
     if started.outcome != local_eval::Outcome::Completed {
-        return Err(failed(format!(
+        return Err(back_end_failed(format!(
             "local start: {:?} {:?}",
             started.outcome, started.reason
         )));
     }
+    Ok(())
+}
+
+/// `local status` asked until the back end is Ready with a valid licence, for at most
+/// `for_at_most`. A licence that has ended is said at once (`LICENCE_ENDED_SAID`), never waited for.
+fn back_end_ready_within(
+    mut call: impl FnMut(local_eval::Action) -> Result<local_eval::Report, local_eval::Failure>,
+    pause: &mut dyn FnMut(std::time::Duration),
+    for_at_most: std::time::Duration,
+) -> Result<(), Problem> {
+    let failed = back_end_failed;
     let mut last: String;
     let mut backoff =
         openbot_desktop_lib::backoff::Backoff::new(BACK_END_AGAIN_FIRST, BACK_END_AGAIN_CAP);
@@ -900,6 +929,15 @@ fn back_end_started_again(
             {
                 log::info!("[engine] the backend is ready again after the machine restarted");
                 return Ok(());
+            }
+            Ok(report)
+                if report.outcome == local_eval::Outcome::Completed
+                    && report.licence == local_eval::Licence::Expired =>
+            {
+                return Err(Problem::with(
+                    LICENCE_ENDED_SAID,
+                    format!("local status: {:?}, licence expired", report.readiness),
+                ));
             }
             Ok(report) => last = format!("{:?}", report.readiness),
             Err(failure) => last = format!("{failure:?}"),
@@ -2281,6 +2319,8 @@ fn start_native_on(
         return Err(Problem::refusal(said));
     }
     let root = host.root(Some(root))?;
+    // What a killed run of this app left running, ended before anything of it starts again.
+    desktop_scv1_move::earlier_children_ended(&root)?;
     let mut owned = shell.native_intelligence.lock().unwrap();
     if let Some(intelligence) = owned.as_mut() {
         return start_native_openbot(shell, intelligence, &root, model);
@@ -2413,6 +2453,11 @@ fn start_native_openbot(
     }
     let front = stored_front.as_ref().unwrap().clone();
     drop(stored_front);
+    match front.let_writes_through_at_start(root) {
+        Ok(true) => {}
+        Ok(false) => log::info!("[move] a move holds OpenBot; Start leaves the page's writes held"),
+        Err(detail) => log::warn!("[move] the page's writes couldn't be let through: {detail}"),
+    }
     // With no app telemetry (the headless proof build), the server is told nothing, as before.
     let usage = shell
         .native_usage
@@ -3295,9 +3340,14 @@ async fn upgrade_and_start_now(
                     "Putting back the version OpenBot was updating from.",
                 );
                 let previous = upgrade::previous_version(&target);
+                let kept = upgrade::data_kept(&target);
                 upgrade::recover(&target, &mut steps).map_err(|problem| {
                     Problem::with(UPGRADE_INTERRUPTED, upgrade::detail(&problem))
                 })?;
+                // Only now that it is back: the window says what became of the person's data.
+                if let Some(kept) = kept {
+                    let _ = handle.emit("update:data-kept", kept);
+                }
                 if let Some(previous) = previous {
                     desktop_telemetry::update_restored(
                         &handle,
@@ -3429,7 +3479,12 @@ async fn upgrade_and_start_now(
                 failed_step,
                 containers,
             );
-            let said = upgrade::back_said(&planned, &start);
+            // Kept after its move, the version put back stays stopped, and says only that.
+            let said = if start.said == KEPT_NEEDS_UPDATE {
+                start.said.clone()
+            } else {
+                upgrade::back_said(&planned, &start)
+            };
             report_line(
                 &app,
                 "release",
@@ -3878,6 +3933,80 @@ fn hold_running_for_security_floor<R: tauri::Runtime>(app: &tauri::AppHandle<R>,
     }
 }
 
+/**
+Regular's earlier OpenBot at `root`, kept after its move to OpenBot Cloud and left running by an app
+that was killed, taken as this run's before the launch stops it. Its server may not answer (busy,
+or stalled), so a server that doesn't answer never counts as stopped: the engine says whether its
+containers run, and running ones are this run's to stop. Err when the engine can't be asked, or
+when this run already holds another OpenBot: nothing then says it stopped.
+*/
+pub(crate) fn hold_kept_regular<R: tauri::Runtime>(
+    app: &tauri::AppHandle<R>,
+    root: &Path,
+) -> Result<(), String> {
+    hold_running_for_security_floor(app, root);
+    let shell = app.state::<Shell>();
+    let _startup = shell.startup.lock().unwrap();
+    let mut containers = shell.containers.lock().unwrap();
+    match containers.as_ref() {
+        Some(owned) if owned.root == root => return Ok(()),
+        Some(owned) => {
+            return Err(format!(
+                "this run holds another OpenBot ({})",
+                owned.root.display()
+            ))
+        }
+        None => {}
+    }
+    let Some(address) = kept_engine(app, root)? else {
+        return Ok(());
+    };
+    if stack::any_running_of(&address, root)? {
+        *containers = Some(ContainerDeployment {
+            root: root.to_path_buf(),
+            address,
+        });
+        let mut held = shell.root.lock().unwrap();
+        if held.is_none() {
+            *held = Some(root.to_path_buf());
+        }
+    }
+    Ok(())
+}
+
+/// Whether any container of Regular at `root` runs, asked of its engine. Err when it can't be
+/// asked: never taken for none.
+pub(crate) fn kept_regular_running<R: tauri::Runtime>(
+    app: &tauri::AppHandle<R>,
+    root: &Path,
+) -> Result<bool, String> {
+    match kept_engine(app, root)? {
+        Some(address) => stack::any_running_of(&address, root),
+        None => Ok(false),
+    }
+}
+
+/**
+The engine Regular at `root` runs on, when it answers (`desktop_move::engine_seen`). None when
+nothing of it can run: it isn't Regular on an engine, its engine is no longer on this computer, or
+it is OpenBot's own Podman machine, stopped. Err when it is installed and doesn't answer.
+*/
+fn kept_engine<R: tauri::Runtime>(
+    app: &tauri::AppHandle<R>,
+    root: &Path,
+) -> Result<Option<engine::Address>, String> {
+    let Some(seen) = desktop_move::engine_seen(app, root) else {
+        return Ok(None);
+    };
+    if let Some(address) = seen.answering {
+        return Ok(Some(address));
+    }
+    if !seen.installed || seen.own_machine == Some(false) {
+        return Ok(None);
+    }
+    Err("the engine OpenBot ran on didn't answer".to_owned())
+}
+
 /// The window on the notice alone, wherever it was.
 fn show_security_floor_notice<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
     let Some(window) = app.get_webview_window("main") else {
@@ -4210,6 +4339,12 @@ fn try_getting_own_release_ready<R: tauri::Runtime>(
             keep_free: local_eval::STACK_DISK_BYTES,
         };
         let stop = || own_release_paused(app);
+        // On record before it is pulled, so removing this installation removes it too.
+        openbot_desktop_lib::superseded_images::note_ready_ahead(
+            &root,
+            &address,
+            &update_ready::openbot_images(&installed, &list),
+        );
         let outcome = update_ready::get_ready(&ahead, &stop, &mut |_, _| {});
         match &outcome {
             update_ready::Outcome::Ready => say(
@@ -4326,6 +4461,12 @@ fn try_getting_update_ready<R: tauri::Runtime>(
         // Stopped when OpenBot needs the engine, when the feed names another version meanwhile, or
         // when this person says Not now to it.
         let stop = || update_ready_paused(app) || wanted().as_ref() != Some(&version);
+        // On record before it is pulled, so removing this installation removes it too.
+        openbot_desktop_lib::superseded_images::note_ready_ahead(
+            &root,
+            &address,
+            &update_ready::openbot_images(&installed, &list),
+        );
         let outcome = update_ready::get_ready(&ahead, &stop, &mut |done, total| {
             shell
                 .app_update
@@ -6947,6 +7088,7 @@ async fn start_stack<R: tauri::Runtime>(
                 ));
             }
             let status_app = app.clone();
+            let kept_root = root.clone();
             let failures = desktop_telemetry::failures_recorded(&app);
             setup_phase("start");
             let started = tauri::async_runtime::spawn_blocking(move || {
@@ -6965,7 +7107,9 @@ async fn start_stack<R: tauri::Runtime>(
             native_start_said(&status_app, failures, &started);
             // The database, as it came up or as Start left it, as after Regular's Start.
             desktop_telemetry::check_database(&status_app);
-            return started;
+            started?;
+            // The earlier OpenBot kept here, whose window closed while it started: stopped again.
+            return desktop_move::kept_start_ended(&status_app, &kept_root);
         }
         #[cfg(not(any(
             all(target_os = "macos", target_arch = "aarch64"),
@@ -6979,7 +7123,12 @@ async fn start_stack<R: tauri::Runtime>(
         Err(regular_removed())
     }
     #[cfg(not(openbot_native))]
-    start_regular(app, root, api_url, gateway_ws_url, model, harness).await
+    {
+        let kept_root = stack::root_from(&root);
+        start_regular(app.clone(), root, api_url, gateway_ws_url, model, harness).await?;
+        // The earlier OpenBot kept here, whose window closed while it started: stopped again.
+        desktop_move::kept_start_ended(&app, &kept_root)
+    }
 }
 
 /// A native Start in usage data, said as Regular's Start says it (`start_regular`,
@@ -7193,6 +7342,11 @@ async fn start_stack_inner<R: tauri::Runtime>(
     if let Some(said) = desktop_move::held_by_move(&app) {
         return Err(Problem::refusal(said));
     }
+    // Kept after its move, its routines are off before anything else is asked or woken.
+    routines_off_before_start(&app, &root)?;
+    // Kept after its move, it starts only at a release that keeps its routines off: never the
+    // earlier release an update that failed put back.
+    held_start_refusal(&root, !desktop_move::held_settings(&app).is_empty())?;
     let shell = app.state::<Shell>();
     // Below the security floor, nothing starts here: not this app's back end, and not one older
     // than the back end's floor, which Start upgrades first (`upgrade_due`).
@@ -7571,7 +7725,7 @@ async fn start_stack_inner<R: tauri::Runtime>(
         openbot_desktop_lib::ai_connection::hand_over_claude_sign_in_at_start(&root, &credential)?;
         report_plain(&app, "env", true, "Your settings are saved.");
         let mut secrets =
-            compose_environment(&app, &root, credentials, &settings, &ports, &host_token);
+            compose_environment(&app, &root, credentials, &settings, &ports, &host_token)?;
 
         // Compose's bind mount of the sign-in folder does not create it. Installation made it;
         // made again here in case it went since. See `stack::make_sign_in_folder`.
@@ -7613,6 +7767,8 @@ async fn start_stack_inner<R: tauri::Runtime>(
         // Just before the server is made, so the two have the same password from here.
         stack::database_password::settle(&found, &root, &mut secrets)?;
         let requested_services = stack::up(&found, &root, installed_harness, &secrets)?;
+        // The server runs with its own settings again: a move's window left open is closed.
+        desktop_move::window_closed_by_start(&app, &found, &root);
         // The server applies its migrations as it starts. In an installation whose Compose file is
         // an earlier release's, they ran with that `up`: `migrate` is the dependency Compose
         // completes before it starts `server`, once, and a failed one fails the `up`.
@@ -7963,6 +8119,47 @@ fn stop_everything<R: tauri::Runtime>(app: &tauri::AppHandle<R>, fallback_root: 
     shell.stop_local(local_openbot::StopKind::User, fallback_root)
 }
 
+/**
+Right before a move to OpenBot Cloud stops the earlier OpenBot at `root`, while its containers are
+still there: the volumes they mount on record as its own (`regular_leftovers::note_own_at_stop`),
+so a later Remove earlier OpenBot can tell them from anything else on the engine. On the engine its
+containers run on, or the one it was set up on while that answers. Only Regular's: native has no
+Compose project. Nothing is noted when no engine answers.
+*/
+pub(crate) fn note_own_storage_before_stop<R: tauri::Runtime>(
+    app: &tauri::AppHandle<R>,
+    root: &Path,
+) {
+    if !root.join("docker-compose.yml").is_file() {
+        return;
+    }
+    let owned = app
+        .state::<Shell>()
+        .containers
+        .lock()
+        .unwrap()
+        .as_ref()
+        .filter(|owned| owned.root == root)
+        .map(|owned| owned.address.clone());
+    let address = owned.or_else(|| {
+        let found = engine::detect_saved(preparation::saved_engine(root));
+        found.address.filter(|_| found.responding)
+    });
+    let Some(engine) = address else {
+        log::warn!("[move] no engine answers, so the earlier OpenBot's volumes aren't on record");
+        return;
+    };
+    openbot_desktop_lib::regular_leftovers::note_own_at_stop(
+        &mut openbot_desktop_lib::regular_leftovers::OnEngine {
+            engine: &engine,
+            root,
+        },
+        root,
+        &stack::recorded_project(root),
+        openbot_desktop_lib::regular_leftovers::cluster_node(root),
+    );
+}
+
 /// Stop OpenBot so an update can replace its files, without cancelling that update
 /// (`StopKind::Update`).
 fn stop_for_update<R: tauri::Runtime>(
@@ -8076,6 +8273,9 @@ the same cleanup runs in the same order and the exit follows.
 fn quit_cleanup_shown<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> Vec<String> {
     // A setup window that stopped answering and still has not: said before the flush below.
     desktop_stall::at_quit(app);
+    // The earlier OpenBot kept here, open for a look, stops first: the app is then on OpenBot Cloud.
+    // One that didn't stop stays open, so Quit stops OpenBot here below, and asks again after.
+    let kept_running = desktop_move::end_kept_session(app).is_err();
     // Connected to an OpenBot that runs elsewhere: Quit closes. Nothing on this computer runs
     // because of it, so there is nothing to stop and no Shutting down screen to show.
     if desktop_connected::is_connected(app) {
@@ -8088,12 +8288,26 @@ fn quit_cleanup_shown<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> Vec<Strin
     let shell = app.state::<Shell>();
     let asked = std::time::Instant::now();
     log_stop_asked(&shell, &stack::default_root(), AskedFrom::Quit);
-    let failures = shell
+    let mut failures = shell
         .stop_local(
             local_openbot::StopKind::Quit(&mut |step, state| report_quit(app, step, state)),
             &stack::default_root(),
         )
         .lines();
+    // Never a quiet Quit with it still running: said on the Shutting down screen, and kept for the
+    // next launch's notice. Its session stays on record, so that launch stops it first.
+    if kept_running {
+        if let Err(said) = desktop_move::end_kept_session(app) {
+            report_plain(app, "quit", false, said);
+            failures.push(said.to_owned());
+        }
+    }
+    // This OpenBot's own server stopped: an earlier OpenBot a move left stopped (at its removal
+    // question, or after a move that didn't finish) is put back, so it works once this app is closed.
+    let put_back = desktop_scv1_move::put_back_at_quit(app, &failures);
+    // A sign-in helper a put-back started through the bundled tool outlives this app otherwise;
+    // one this Quit's own put-back needs stays until the next start.
+    desktop_scv1_move::stop_put_back_helpers(app, put_back);
     let stopped = if failures.is_empty() {
         Ok(())
     } else {
@@ -8574,6 +8788,9 @@ fn uninstall_as_built(
         Ok(None) => {
             let root = last_launched_root().unwrap_or_else(stack::default_root);
             uninstall::stop_with(&mut ThisComputerAtUninstall, &root, asked, say)
+                .into_iter()
+                .map(uninstall::said_by_uninstaller)
+                .collect()
         }
         Ok(Some(provider)) => remove_native_for_uninstall(
             openbot_desktop_lib::native_dirs::current().as_ref(),
@@ -8646,6 +8863,8 @@ fn remove_native_for_uninstall(
             failures.push("Couldn't remove all of OpenBot's software.".to_owned());
         }
     }
+    // What a removal of an earlier OpenBot left, on record for this app's next start: there is none.
+    openbot_desktop_lib::regular_leftovers::forget_records(&layout.data.path());
     // Fails, and changes nothing, when anything is left in them.
     let _ = std::fs::remove_dir(&layout.logs);
     let _ = std::fs::remove_dir(layout.data.path());
@@ -8823,15 +9042,15 @@ impl uninstall::Computer for ThisComputerAtUninstall {
     }
 
     /// The CLI's `local delete` for the stack OpenBot created, found as the stop finds it. A stack
-    /// that was there before OpenBot may serve other apps, and stays.
+    /// that was there before OpenBot may serve other apps, and stays, as does one the CLI records
+    /// for another folder (`local_eval::own_stack`). A record that can't be read fails this step:
+    /// nothing says which stack is OpenBot's.
     fn delete_backend(&mut self, engine: &engine::Address, root: &Path) -> Result<(), String> {
         local_eval::use_engine(engine);
-        let Some(state) =
-            local_eval_state::read(root, None).filter(|state| state.tied_to_openbot())
-        else {
+        let Some(stack) = local_eval::own_stack(root)? else {
             return Ok(());
         };
-        local_eval::delete_installed(&state.stack_id()).map_err(|failure| {
+        local_eval::delete_installed(&stack).map_err(|failure| {
             format!(
                 "the backend's command-line tool did not delete the backend ({})",
                 wire_name(failure)
@@ -8839,35 +9058,169 @@ impl uninstall::Computer for ThisComputerAtUninstall {
         })
     }
 
-    /// Exactly the volumes `stack::leftover_volumes` proves are this installation's, with the
-    /// stopped containers holding them, as Start fresh removes them. Nothing is forced: a running
-    /// container of this installation keeps everything, and says so.
+    fn own_stack(&mut self, root: &Path) -> Result<Option<local_eval::StackId>, String> {
+        local_eval::own_stack(root)
+    }
+
+    fn note_anonymous_volumes(&mut self, engine: &engine::Address, root: &Path) {
+        // By the name Podman's default connection resolves to, so the record can tell OpenBot's own
+        // machine (`regular_leftovers::holds_machine`).
+        openbot_desktop_lib::regular_leftovers::note_engine(
+            root,
+            &desktop_scv1_move::engine_to_record(engine.clone(), |engine| engine.pin()),
+        );
+        openbot_desktop_lib::regular_leftovers::note_anonymous(
+            &mut openbot_desktop_lib::regular_leftovers::OnEngine { engine, root },
+            root,
+            &stack::recorded_project(root),
+        );
+        // The volumes of the local Platform cluster OpenBot created, by its server's mounts,
+        // before the backend's stop and delete: what the delete leaves is named.
+        openbot_desktop_lib::regular_leftovers::note_cluster(
+            &mut openbot_desktop_lib::regular_leftovers::OnEngine { engine, root },
+            root,
+            openbot_desktop_lib::regular_leftovers::cluster_node(root),
+        );
+    }
+
+    /// OpenBot's own images, kept on record for the next try, and said.
+    fn engine_unreachable(&mut self, root: &Path) -> Vec<String> {
+        use openbot_desktop_lib::regular_leftovers as leftovers;
+        let mut images: Vec<String> = openbot_desktop_lib::superseded_images::own(root)
+            .into_iter()
+            .collect();
+        let record = leftovers::recorded(root);
+        for image in record.images {
+            if !images.contains(&image) {
+                images.push(image);
+            }
+        }
+        // Its named volumes weren't looked at: a later try names them (`regular_leftovers::retry`).
+        let unlooked = record.project.is_some() && root.join("docker-compose.yml").is_file();
+        if images.is_empty() && record.anonymous.is_empty() && !unlooked {
+            return Vec::new();
+        }
+        leftovers::record_images(root, &images, &record.images_in_use);
+        leftovers::record_unlooked(root, unlooked);
+        // The engine it was set up on, answering or not: when that is OpenBot's machine and the
+        // machine goes, what was on it went too (`regular_leftovers::machine_removed`).
+        if let Some(engine) = engine::detect_saved(preparation::saved_engine(root)).address {
+            leftovers::note_engine(root, &engine);
+        }
+        vec![uninstall::ENGINE_DIDNT_ANSWER.to_owned()]
+    }
+
+    fn keeps_machine(&mut self, root: &Path) -> Option<String> {
+        use openbot_desktop_lib::regular_leftovers as leftovers;
+        leftovers::holds_machine(root).then(|| leftovers::MACHINE_KEPT.to_owned())
+    }
+
+    fn machine_removed(&mut self, root: &Path) {
+        openbot_desktop_lib::regular_leftovers::machine_removed(root);
+    }
+
+    /// OpenBot's own machine started as setup starts it, which starts none of the containers in it
+    /// (`acquire::start_machine`), then waited for until its engine answers, for up to a minute.
+    fn start_machine(&mut self, name: &str) -> Result<(), String> {
+        if name != acquire::MACHINE {
+            return Err(format!("{name} isn't OpenBot's own machine"));
+        }
+        let started = acquire::start_machine();
+        if !started.ok {
+            return Err(started.detail.unwrap_or(started.said));
+        }
+        let mut answered = acquire::machine_api_answers(name);
+        for _ in 0..30 {
+            if answered.is_ok() {
+                break;
+            }
+            // exact-wait: polls the engine in this computer's own OpenBot machine.
+            std::thread::sleep(std::time::Duration::from_secs(2));
+            answered = acquire::machine_api_answers(name);
+        }
+        answered
+    }
+
+    fn volumes_in_machine(&mut self, name: &str) -> Result<Vec<String>, String> {
+        acquire::volumes_in_machine(name)
+    }
+
+    fn made_machine(&mut self) -> bool {
+        openbot_desktop_lib::podman_default::record_path().is_file()
+    }
+
+    fn connections_fit(&mut self, name: &str) -> Result<bool, String> {
+        acquire::connections_fit(name)
+    }
+
+    fn containers_on(&mut self, name: &str, rootful: bool) -> Result<Vec<String>, String> {
+        acquire::containers_on(name, rootful)
+    }
+
+    fn container_project_on(
+        &mut self,
+        name: &str,
+        rootful: bool,
+        container: &str,
+    ) -> Result<Option<String>, String> {
+        acquire::container_project_on(name, rootful, container)
+    }
+
+    fn container_cluster_on(
+        &mut self,
+        name: &str,
+        rootful: bool,
+        container: &str,
+    ) -> Result<Option<String>, String> {
+        acquire::container_cluster_on(name, rootful, container)
+    }
+
+    fn volumes_on(&mut self, name: &str, rootful: bool) -> Result<Vec<String>, String> {
+        acquire::volumes_on(name, rootful)
+    }
+
+    fn volume_project_on(
+        &mut self,
+        name: &str,
+        rootful: bool,
+        volume: &str,
+    ) -> Result<Option<String>, String> {
+        acquire::volume_project_on(name, rootful, volume)
+    }
+
+    fn volume_empty_on(&mut self, name: &str, rootful: bool, volume: &str) -> Result<bool, String> {
+        acquire::volume_empty_on(name, rootful, volume)
+    }
+
+    fn images_on(
+        &mut self,
+        name: &str,
+        rootful: bool,
+    ) -> Result<Vec<acquire::MachineImage>, String> {
+        acquire::images_on(name, rootful)
+    }
+
+    /// The named volumes, then the unnamed ones Regular's containers made (`regular_leftovers`),
+    /// whose removal goes on record for the window and the next try rather than fail this step. A
+    /// named volume that stayed goes on record by its name, with a look at what it holds.
     fn remove_volumes(&mut self, engine: &engine::Address, root: &Path) -> Result<(), String> {
-        if !root.join("docker-compose.yml").is_file() {
-            return Ok(());
-        }
-        let secrets = openbot_desktop_lib::vault::already_given_no_ui(
+        let (named, candidates) = self.remove_named_volumes(engine, root);
+        let mut volumes = openbot_desktop_lib::regular_leftovers::OnEngine { engine, root };
+        openbot_desktop_lib::regular_leftovers::record_named(
+            &mut volumes,
             root,
-            &root.join(".env"),
-            &openbot_env::MINTED[..],
-        )
-        .map_err(|problem| problem.said)?;
-        let leftovers =
-            stack::leftover_volumes(engine, root, &secrets).map_err(|problem| problem.said)?;
-        if leftovers.volumes.is_empty() {
-            return Ok(());
-        }
-        stack::reset_leftover_volumes(
-            engine,
+            candidates.as_deref(),
+        );
+        openbot_desktop_lib::regular_leftovers::remove_anonymous(&mut volumes, root);
+        openbot_desktop_lib::regular_leftovers::note_containers_left(&mut volumes, root);
+        named
+    }
+
+    fn remove_own_storage(&mut self, engine: &engine::Address, root: &Path) -> Vec<String> {
+        openbot_desktop_lib::regular_leftovers::remove_own_at_stop(
+            &mut openbot_desktop_lib::regular_leftovers::OnEngine { engine, root },
             root,
-            &secrets,
-            &leftovers.volumes,
-            &leftovers.container_names(),
         )
-        .map_err(|problem| match problem.detail {
-            Some(detail) => format!("{} {detail}", problem.said),
-            None => problem.said,
-        })
     }
 
     fn remove_images(&mut self, engine: &engine::Address, root: &Path) -> Result<(), String> {
@@ -8901,6 +9254,64 @@ impl uninstall::Computer for ThisComputerAtUninstall {
 
     fn remove_installation(&mut self, root: &Path, keep_engine: bool) -> Result<(), String> {
         uninstall::remove_installation(root, dirs::home_dir().as_deref(), keep_engine)
+    }
+}
+
+impl ThisComputerAtUninstall {
+    /// Exactly the volumes `stack::leftover_volumes` proves are this installation's, with the
+    /// stopped containers holding them, as Start fresh removes them. Nothing is forced: a running
+    /// container of this installation keeps everything, and says so. With the names it was to
+    /// remove: `None` when they couldn't be listed.
+    fn remove_named_volumes(
+        &mut self,
+        engine: &engine::Address,
+        root: &Path,
+    ) -> (Result<(), String>, Option<Vec<String>>) {
+        if !root.join("docker-compose.yml").is_file() {
+            return (Ok(()), Some(Vec::new()));
+        }
+        let secrets = match openbot_desktop_lib::vault::already_given_no_ui(
+            root,
+            &root.join(".env"),
+            &openbot_env::MINTED[..],
+        ) {
+            Ok(secrets) => secrets,
+            Err(problem) => return (Err(problem.said), None),
+        };
+        let leftovers = match stack::leftover_volumes(engine, root, &secrets) {
+            Ok(leftovers) => leftovers,
+            Err(problem) => return (Err(problem.said), None),
+        };
+        if leftovers.volumes.is_empty() {
+            return (Ok(()), Some(Vec::new()));
+        }
+        let reset = stack::reset_leftover_volumes(
+            engine,
+            root,
+            &secrets,
+            &leftovers.volumes,
+            &leftovers.container_names(),
+        )
+        .map_err(|problem| match problem.detail {
+            Some(detail) => format!("{} {detail}", problem.said),
+            None => problem.said,
+        });
+        // One line a volume: removed, or kept and why, by what the engine has now.
+        let mut volumes = openbot_desktop_lib::regular_leftovers::OnEngine { engine, root };
+        for name in &leftovers.volumes {
+            use openbot_desktop_lib::regular_leftovers::Volumes;
+            match (volumes.exists(name), &reset) {
+                (Ok(false), _) => log::info!("[uninstall] removed the volume {name}"),
+                (Ok(true), Err(error)) => {
+                    log::warn!("[uninstall] the volume {name} stays: {error}");
+                }
+                (Ok(true), Ok(())) => log::warn!("[uninstall] the volume {name} is still here"),
+                (Err(error), _) => {
+                    log::warn!("[uninstall] whether the volume {name} went can't be told: {error}");
+                }
+            }
+        }
+        (reset, Some(leftovers.volumes))
     }
 }
 
@@ -9304,7 +9715,7 @@ fn compose_environment<R: tauri::Runtime>(
     settings: &std::collections::BTreeMap<String, String>,
     ports: &openbot_env::Ports,
     host_token: &str,
-) -> stack::Secrets {
+) -> Result<stack::Secrets, Problem> {
     let mut secrets = credentials;
     // Compose gives inherited environment precedence over .env. Pin this run's chosen ports.
     secrets.extend(ports.settings());
@@ -9329,8 +9740,99 @@ fn compose_environment<R: tauri::Runtime>(
         )
         .into(),
     );
-    secrets
+    // Kept after its move to OpenBot Cloud, its routines stay off however it starts: the server
+    // reads `.env` with them off on top (`desktop_move::routines_off_settings`).
+    let held = desktop_move::held_settings(app);
+    held_secrets(root, &held, &mut secrets)?;
+    Ok(secrets)
 }
+
+/**
+What `compose_environment` adds for OpenBot here while the move to OpenBot Cloud keeps it (`held`):
+nothing that restarts it on its own, and its settings with the routines off, written beside `.env`
+(`desktop_move::routines_off_settings`). Err: that file couldn't be written, and nothing may start.
+*/
+fn held_secrets(
+    root: &Path,
+    held: &[(&'static str, &'static str)],
+    secrets: &mut stack::Secrets,
+) -> Result<(), Problem> {
+    // And with nothing that restarts it on its own: only the person's look at it runs it.
+    if !held.is_empty() {
+        secrets.insert(stack::NO_RESTART.into(), "1".into());
+    }
+    match desktop_move::routines_off_settings(root, held) {
+        Ok(Some(file)) => {
+            secrets.insert(
+                openbot_desktop_lib::scv1_export::SERVER_SETTINGS_FILE.into(),
+                file.to_string_lossy().into_owned(),
+            );
+        }
+        Ok(None) => {}
+        // Nothing held: a file an earlier start left is never read, so it can stay.
+        Err(error) if held.is_empty() => {
+            log::warn!("[move] an earlier start's settings with the routines off stayed: {error}");
+        }
+        Err(error) => {
+            log::warn!("[move] the settings with the routines off couldn't be written: {error}");
+            return Err(Problem::with(ROUTINES_NOT_OFF, error.to_string()));
+        }
+    }
+    Ok(())
+}
+
+/**
+The one step before anything of Regular in `root` starts while the move to OpenBot Cloud keeps it:
+Open earlier OpenBot, Start, and the engine's wake at a launch, before the engine is woken. Its
+settings with the routines off are written and read back (`held_secrets`), from the move's record
+on this computer alone. Err: they couldn't be, and nothing may start. Nothing kept: nothing to do.
+*/
+pub(crate) fn routines_off_before_start<R: tauri::Runtime>(
+    app: &tauri::AppHandle<R>,
+    root: &Path,
+) -> Result<(), Problem> {
+    let held = desktop_move::held_settings(app);
+    if held.is_empty() {
+        return Ok(());
+    }
+    held_secrets(root, &held, &mut stack::Secrets::new())
+}
+
+/// Said when Start is refused because the settings that keep the earlier OpenBot's routines off
+/// couldn't be written (`held_secrets`).
+const ROUTINES_NOT_OFF: &str = "OpenBot couldn't save the settings that keep your earlier \
+     OpenBot's routines off, so it didn't start it. Try again.";
+
+/// Said when Start is refused for the earlier OpenBot kept here after its move, because its
+/// server is too old to read the routines-off setting, or its version can't be read
+/// (`held_start_refusal`).
+const KEPT_NEEDS_UPDATE: &str =
+    "The earlier OpenBot couldn't be updated, so it can't be opened with its routines off.";
+
+/// Whether Regular in `root` may start while the move to OpenBot Cloud keeps it (`held`): only at a
+/// release whose server reads the routines-off setting. Err: it stays stopped.
+fn held_start_refusal(root: &Path, held: bool) -> Result<(), Problem> {
+    if !held {
+        return Ok(());
+    }
+    let release = deployment::installed(root).map(|found| found.version);
+    let reads = release
+        .as_deref()
+        .and_then(|version| semver::Version::parse(version.trim_start_matches('v')).ok())
+        .is_some_and(|version| version >= READS_ROUTINES_OFF);
+    if reads {
+        return Ok(());
+    }
+    log::warn!(
+        "[move] the earlier OpenBot kept here is at {}, which runs its routines anyway; not started",
+        release.as_deref().unwrap_or("a release that can't be read")
+    );
+    Err(Problem::refusal(KEPT_NEEDS_UPDATE))
+}
+
+/// The first release of Regular whose Compose file hands its server `OPENBOT_SCHEDULED_RUNS`, and
+/// whose server reads it.
+const READS_ROUTINES_OFF: semver::Version = semver::Version::new(1, 2, 23);
 
 /// What tells the server which computer its mounted files are on (`compose_environment`).
 const HOST_OS_SETTING: &str = "OPENBOT_HOST_OS";
@@ -9396,14 +9898,7 @@ fn start_environment_with<R: tauri::Runtime>(
     let ports = openbot_env::Ports::read(root).map_err(|error| {
         Problem::with("OpenBot could not read its local ports.", error.to_string())
     })?;
-    Ok(compose_environment(
-        app,
-        root,
-        credentials,
-        &settings,
-        &ports,
-        host_token,
-    ))
+    compose_environment(app, root, credentials, &settings, &ports, host_token)
 }
 
 /**
@@ -13585,7 +14080,10 @@ fn already_running_now<R: tauri::Runtime>(app: &tauri::AppHandle<R>, root: &str)
     let root = stack::root_from(root);
     let shell = app.state::<Shell>();
     let _startup = shell.startup.lock().unwrap();
-    !recovery_required_or_pending_quit_notice(&shell, &root)
+    // A move's window left open (a crash or a quit during the move): Start makes the server again
+    // with its own settings, the clock on, rather than showing it as it runs.
+    !desktop_move::window_left_open(app)
+        && !recovery_required_or_pending_quit_notice(&shell, &root)
         && openbot_env::Ports::read(&root)
             .is_ok_and(|ports| already_running_at(&shell, &root, &ports))
 }
@@ -14489,9 +14987,13 @@ fn already_configured_for_root(root: String) -> AlreadyConfigured {
          * launch record and no local stack. Offering that launch would reopen it against a service
          * this app no longer connects to, so it is not offered: the window starts the local setup,
          * and the installation, its settings and its data are all left where they are.
+         *
+         * Read wherever an update, a put-back or a Repair cut part way left it
+         * (`upgrade::opened_before`): an installation opened before is never set up as a new one.
          */
-        launch: preparation::launch(&root).filter(|_| local_eval.is_some()),
+        launch: upgrade::opened_before(&root).filter(|_| local_eval.is_some()),
         installation: preparation::installation(&root),
+        interrupted_update: upgrade::unfinished(&root, &upgrade::own()),
         native_mac_fresh_setup: None,
         auto_start: true,
         local_eval,
@@ -14779,7 +15281,16 @@ async fn run_local_eval<R: tauri::Runtime>(
         let selected = shell.selected_root.lock().unwrap().clone();
         selected.unwrap_or_else(stack::default_root)
     };
+    // The earlier OpenBot kept after a move to OpenBot Cloud: its routines off on disk before any
+    // of it starts (`routines_off_before_start`).
+    if action == local_eval::Action::Start {
+        if let Err(problem) = routines_off_before_start(&app, &root) {
+            log::warn!("[move] local start not asked: {}", problem.said);
+            return Err(local_eval::Failure::RoutinesNotOff);
+        }
+    }
     let asked = attempt.clone();
+    let put_back_root = root.clone();
     let report = tauri::async_runtime::spawn_blocking(move || {
         local_eval_answer(&root, &asked, action, &stack)
     })
@@ -14797,6 +15308,32 @@ async fn run_local_eval<R: tauri::Runtime>(
     {
         desktop_telemetry::setup_failed(&app, failure.with_cli_step(failed_step));
     }
+    // What a move to OpenBot Cloud stopped of the back end runs again before the window waits for
+    // it to be ready, which it can't be while they are stopped (`platform_back_for_start`). Not
+    // back: Start ends here, with the record kept for the next Start.
+    let report = match report {
+        Ok(answered)
+            if action == local_eval::Action::Start
+                && answered.outcome == local_eval::Outcome::Completed =>
+        {
+            let handle = app.clone();
+            let back = tauri::async_runtime::spawn_blocking(move || {
+                desktop_move::platform_back_for_start(&handle, &put_back_root)
+            })
+            .await
+            .unwrap_or_else(|error| Err(error.to_string()));
+            match back {
+                Ok(()) => Ok(answered),
+                Err(detail) => {
+                    log::warn!(
+                        "[move] what a move stopped of its Platform couldn't be put back: {detail}"
+                    );
+                    Err(local_eval::Failure::PlatformNotBack)
+                }
+            }
+        }
+        other => other,
+    };
     if action == local_eval::Action::Status {
         for line in
             local_eval::status_waited(&mut back_end_wait(), std::time::Instant::now(), &report)
@@ -14891,28 +15428,8 @@ pub(crate) async fn renew_licence(
         }
     );
     let report = tauri::async_runtime::spawn_blocking(move || {
-        know_cli_engine(&root);
-        if cli_left_to_pick(
-            std::env::consts::OS,
-            local_eval::engine_known(),
-            preparation::saved_engine(&root),
-        ) {
-            return Ok(local_eval::Report::engine_not_answering());
-        }
-        // The licence's organization, as the last status read it, against the one the CLI is
-        // signed in to now: a renewal for another organization is refused, so it isn't sent
-        // (`local_eval::organization_check`). Asked only when the licence names one.
-        let renewed = local_eval::renew_checked(
-            licence_seen::last().and_then(|seen| seen.organization_name),
-            || local_eval::terms_installed(&attempt),
-            || local_eval::renew_installed(&attempt, &stack, accepted.as_ref()),
-        )?;
-        if renewed.reason == Some(local_eval::Reason::OtherOrganization) {
-            log::warn!(
-                "[licence] renewal not sent: the licence belongs to another organization than \
-                 the one the CLI is signed in to"
-            );
-        }
+        let organization = licence_seen::last().and_then(|seen| seen.organization_name);
+        let renewed = renew_licence_now(&root, &attempt, &stack, accepted.as_ref(), organization)?;
         if renewed.outcome == local_eval::Outcome::Completed {
             licence_seen::renewed();
             let read = format!("{attempt}-status");
@@ -14926,7 +15443,13 @@ pub(crate) async fn renew_licence(
     .await
     .map_err(|_| local_eval::Failure::Spawn)
     .and_then(|answered| answered);
-    match &report {
+    log_renewal(&report);
+    report
+}
+
+/// How a renewal ended, in the log.
+fn log_renewal(report: &Result<local_eval::Report, local_eval::Failure>) {
+    match report {
         Ok(answered) if answered.outcome == local_eval::Outcome::Completed => {
             log::info!("[licence] renewed");
         }
@@ -14937,7 +15460,42 @@ pub(crate) async fn renew_licence(
         ),
         Err(failure) => log::warn!("[licence] not renewed: {failure:?}"),
     }
-    report
+}
+
+/**
+`local renew` itself, for `renew_licence` and for the move of an earlier OpenBot
+(`desktop_scv1_move::licence_before_move`). `organization` is the licence's, as the last status read
+it, held against the one the CLI is signed in to now: a renewal for another organization is refused,
+so it isn't sent (`local_eval::organization_check`). Asked only when the licence names one.
+Blocking, so only from a blocking thread.
+*/
+fn renew_licence_now(
+    root: &Path,
+    attempt: &str,
+    stack: &local_eval::StackId,
+    accepted: Option<&local_eval::EulaVersion>,
+    organization: Option<String>,
+) -> Result<local_eval::Report, local_eval::Failure> {
+    know_cli_engine(root);
+    if cli_left_to_pick(
+        std::env::consts::OS,
+        local_eval::engine_known(),
+        preparation::saved_engine(root),
+    ) {
+        return Ok(local_eval::Report::engine_not_answering());
+    }
+    let renewed = local_eval::renew_checked(
+        organization,
+        || local_eval::terms_installed(attempt),
+        || local_eval::renew_installed(attempt, stack, accepted),
+    )?;
+    if renewed.reason == Some(local_eval::Reason::OtherOrganization) {
+        log::warn!(
+            "[licence] renewal not sent: the licence belongs to another organization than \
+             the one the CLI is signed in to"
+        );
+    }
+    Ok(renewed)
 }
 
 /**
@@ -15832,6 +16390,9 @@ async fn native_intelligence_command<R: tauri::Runtime>(
         match action {
             local_eval::Action::Start => {
                 if owned.is_none() {
+                    // As the full Start (`start_native_on`): nothing starts beside what a killed
+                    // run of this app left running.
+                    desktop_scv1_move::earlier_children_ended(&root)?;
                     if !native_lifecycle::prepared_at(&root, host, None)? {
                         return Err(native_lifecycle::enrollment_blocker(host, &root));
                     }
@@ -17299,7 +17860,22 @@ fn place_window_on<R: tauri::Runtime>(app: &tauri::AppHandle<R>, showing: &Showi
             "[window] the move to OpenBot Cloud is waiting for an answer; the window stays on it"
         );
     }
-    let startup = startup.filter(|_| !moving && !offered);
+    // The move from the earlier OpenBot, not done: its screen stays until the person acts there
+    // (`desktop_scv1_move::holds_window`), and a window that left it goes back to it.
+    let scv1_move = !moving && !offered && desktop_scv1_move::holds_window(app);
+    if scv1_move {
+        log::info!("[window] the move from the earlier OpenBot isn't done; the window stays on it");
+        if !window.url().is_ok_and(|url| on_setup_page(app, &url)) {
+            if let Err(error) = setup_destination(app).and_then(|setup| {
+                window
+                    .navigate(setup)
+                    .map_err(|error| format!("could not go back to setup: {error}"))
+            }) {
+                log::warn!("[window] {error}");
+            }
+        }
+    }
+    let startup = startup.filter(|_| !moving && !offered && !scv1_move);
     // Restore has the same deployment ownership requirement as the setup page's passive probe.
     // A successful app-port response alone may belong to another installation or application.
     // The page the window belongs on, and the address it loads it at: for the owned app, through its
@@ -19422,6 +19998,10 @@ fn main() {
             }
         });
     }
+    // Where what a removal of the earlier OpenBot left is kept on record: native's data folder, which
+    // no Bot can be given, never the earlier OpenBot's own. Before anything reads one.
+    let _ = openbot_desktop_lib::regular_leftovers::RECORDS_FOLDER
+        .set(openbot_desktop_lib::native_dirs::current().map(|layout| layout.data.path()));
     // The Windows uninstaller stopping what OpenBot runs before it removes it (`uninstall`):
     // headless, and before the single-instance plugin, which would hand this launch to an OpenBot
     // still open and exit.
@@ -19440,6 +20020,18 @@ fn main() {
     // OpenBot opening again for a launch made while it quit (`open_again_after_quit`).
     let reopened = opened_after_quit(&args);
     let context = side_by_side(tauri::generate_context!());
+    // Whose folders are this app's own, so removing the earlier OpenBot's never takes them.
+    let _ = openbot_desktop_lib::regular_leftovers::RUNNING_IDENTIFIER
+        .set(context.config().identifier.clone());
+    // Where an update the earlier OpenBot downloaded waits for the window's Remove it: this app's
+    // own folder (Tauri's `app_local_data_dir`), never the earlier OpenBot's.
+    if let Some(local) = dirs::data_local_dir() {
+        let _ = openbot_desktop_lib::regular_leftovers::DOWNLOADED_FILE.set(
+            local
+                .join(&context.config().identifier)
+                .join(openbot_desktop_lib::regular_leftovers::DOWNLOADED_FILE_NAME),
+        );
+    }
     // The version every request to an OpenBot names this app with (`client_version`): the one the
     // installer, the update check and About name.
     openbot_desktop_lib::client_version::set_app_version(
@@ -19608,15 +20200,25 @@ fn main() {
             desktop_move::open_moved_cloud,
             // Either move, when its removal waits for the person. See `move_waiting`.
             desktop_move::move_waiting_now,
+            desktop_move::move_kept_now,
+            desktop_move::move_kept_open,
+            desktop_move::move_kept_remove,
+            desktop_move::move_kept_back,
             desktop_move::move_confirm,
             desktop_move::move_earlier_text,
             desktop_move::move_save_earlier,
             desktop_move::move_finish,
+            desktop_move::move_give_up,
             // The move from the OpenBot installed before (scv1) into this one. See
             // `desktop_scv1_move`.
             desktop_scv1_move::scv1_move_pending,
             desktop_scv1_move::scv1_found,
+            desktop_scv1_move::scv1_moved_to_cloud,
+            desktop_scv1_move::scv1_leftovers,
+            desktop_scv1_move::scv1_downloaded_update,
+            desktop_scv1_move::scv1_remove_downloaded_update,
             desktop_scv1_move::scv1_move_status,
+            desktop_scv1_move::scv1_move_left_out_shown,
             desktop_scv1_move::scv1_move_carry,
             desktop_scv1_move::scv1_move_run,
             desktop_scv1_move::scv1_restart_for_delivery,
@@ -19709,6 +20311,11 @@ fn main() {
                 ));
                 // What View → Reload would lose, and the reload (`desktop_reload`).
                 let _ = window.eval(desktop_reload::PAGE);
+                // The earlier OpenBot kept here, open for a look: what it may still do, and Back to
+                // OpenBot Cloud, over its page.
+                if desktop_move::kept_session_open(window.app_handle()) {
+                    let _ = window.eval(desktop_move::kept_session_page());
+                }
             }
             let takes_shortcuts = takes_shortcut_scripts(window.label(), page);
             // Ctrl+Q quits, as the tray says. Windows only: no menu there carries the shortcut.
@@ -19749,6 +20356,21 @@ fn main() {
                 let _ = window.hide();
                 if window.label() == "status" {
                     status_window_shows(window.app_handle(), false);
+                }
+                // The earlier OpenBot kept here, open for a look, ends with its window: it stops,
+                // and the window is back on setup, which opens OpenBot Cloud's side again.
+                if window.label() == "main" && desktop_move::kept_session_open(window.app_handle())
+                {
+                    let app = window.app_handle().clone();
+                    std::thread::spawn(move || match desktop_move::end_kept_session(&app) {
+                        Ok(()) => {
+                            if let Err(error) = show_setup(app) {
+                                log::warn!("[move] {error}");
+                            }
+                        }
+                        // Still running: the window comes back on it, saying so, with Try again.
+                        Err(said) => desktop_move::show_kept_not_stopped(&app, said),
+                    });
                 }
             }
             // A minimize and a restore arrive as these. The Status window reads only on screen.
@@ -19796,6 +20418,9 @@ fn main() {
             know_app_page_grants(app.handle());
             // Where the move to OpenBot Cloud keeps its record: every Start asks it (`held_by_move_now`).
             desktop_move::know_record_dir(app.handle());
+            // Before anything else: the earlier OpenBot kept here, left open by an app that didn't close
+            // cleanly, stops (`end_kept_session_at_launch`).
+            desktop_move::end_kept_session_at_launch(app.handle());
             // A native part's download, check and install, for the setup page's progress bar.
             {
                 let handle = app.handle().clone();
@@ -22777,7 +23402,8 @@ mod tests {
             &settings,
             &openbot_env::Ports::default(),
             "synthetic-host-token",
-        );
+        )
+        .unwrap();
         let expected = openbot_env::host_os_setting(
             std::env::consts::OS,
             openbot_env::sign_in_folders_private(&root),
@@ -22790,6 +23416,95 @@ mod tests {
             assert_ne!(expected, "windows");
         }
         std::fs::remove_dir_all(root).unwrap();
+    }
+
+    /// Kept after its move to OpenBot Cloud, OpenBot here starts only with its routines off. When
+    /// the settings that turn them off can't be written, Start is refused and says why; with
+    /// nothing held, nothing is refused.
+    #[test]
+    fn a_kept_openbot_whose_routines_cant_be_turned_off_never_starts() {
+        let root = temp_root("routines-off-unwritable");
+        // A folder in the settings file's place, with something in it: it can't be replaced.
+        std::fs::create_dir_all(root.join(".env.routines-off").join("in-use")).unwrap();
+        let mut secrets = stack::Secrets::new();
+        let refused = held_secrets(&root, &[("OPENBOT_SCHEDULED_RUNS", "off")], &mut secrets);
+        let free = held_secrets(&root, &[], &mut stack::Secrets::new());
+        std::fs::remove_dir_all(&root).unwrap();
+        assert_eq!(
+            refused.map_err(|problem| problem.said),
+            Err(ROUTINES_NOT_OFF.to_owned())
+        );
+        assert!(free.is_ok(), "nothing held, and Start was refused");
+    }
+
+    /// Regular servers before v1.2.23 never read the routines-off setting. Kept after its move,
+    /// Regular starts only at a release that reads it; one below it, or whose version can't be
+    /// read, stays stopped. Not kept, any release starts.
+    #[test]
+    fn a_kept_regular_too_old_for_routines_off_never_starts() {
+        let root = temp_root("kept-regular-version");
+        std::fs::create_dir_all(&root).unwrap();
+        let unknown = held_start_refusal(&root, true).map_err(|problem| problem.said);
+        deployment::record(&root, "v1.2.22", false).unwrap();
+        let older = held_start_refusal(&root, true).map_err(|problem| problem.said);
+        let not_kept = held_start_refusal(&root, false).is_ok();
+        deployment::record(&root, "v1.2.23", false).unwrap();
+        let reads = held_start_refusal(&root, true).is_ok();
+        std::fs::remove_dir_all(&root).unwrap();
+        let refused = Err(KEPT_NEEDS_UPDATE.to_owned());
+        assert_eq!((unknown, older), (refused.clone(), refused));
+        assert!(not_kept && reads);
+    }
+
+    /// Kept at v1.2.22, Regular's update to this app's release fails. The update puts v1.2.22 back
+    /// and starts it as Start starts it, which refuses: v1.2.22 would run with its routines on.
+    #[test]
+    fn a_kept_regular_whose_update_fails_is_not_started_at_its_earlier_version() {
+        struct Failing<'a> {
+            root: &'a Path,
+            started: bool,
+        }
+        impl upgrade::Steps for Failing<'_> {
+            fn stop(&mut self) -> Result<(), Problem> {
+                Ok(())
+            }
+            fn has_database(&mut self) -> Result<bool, Problem> {
+                Ok(false)
+            }
+            fn back_up(&mut self, _to: &Path) -> Result<(), Problem> {
+                unreachable!("there is no database")
+            }
+            fn lay_out(&mut self) -> Result<(), Problem> {
+                Err(Problem::plain("the download failed"))
+            }
+            fn install(&mut self) -> Result<(), Problem> {
+                unreachable!("nothing was laid out")
+            }
+            fn start(&mut self) -> Result<(), Problem> {
+                held_start_refusal(self.root, true)?;
+                self.started = true;
+                Ok(())
+            }
+            fn restore(&mut self, _from: &Path) -> Result<(), Problem> {
+                Ok(())
+            }
+        }
+        let root = temp_root("kept-regular-update-fails");
+        write_installed_deployment(&root);
+        deployment::record(&root, "v1.2.22", false).unwrap();
+        let mut steps = Failing {
+            root: &root,
+            started: false,
+        };
+        let ran = upgrade::run(&root, &mut steps);
+        let version = deployment::installed(&root).map(|found| found.version);
+        std::fs::remove_dir_all(&root).unwrap();
+        assert!(!steps.started, "v1.2.22 started with its routines on");
+        let upgrade::Ran::Back { start, .. } = ran else {
+            panic!("{ran:?}");
+        };
+        assert_eq!(start.said, KEPT_NEEDS_UPDATE);
+        assert_eq!(version.as_deref(), Some("v1.2.22"));
     }
 
     /// An installation Start raised, as it raises one: its settings saved, its environment handed
@@ -22824,7 +23539,8 @@ mod tests {
             &settings,
             &ports,
             "synthetic-host-token",
-        );
+        )
+        .unwrap();
         stack::up(&address, &root, false, &secrets).unwrap();
         if let Some(token) = host_token {
             give_server_host_token(&root, token);
@@ -23056,6 +23772,264 @@ mod tests {
         assert_eq!(configured.saved.model_sessions.openai, Some(true));
         assert_eq!(configured.saved.model_sessions.anthropic, Some(false));
         let _ = std::fs::remove_dir_all(root);
+    }
+
+    /// Where an update is cut, by the step of `upgrade::Steps` it was on.
+    #[cfg(not(openbot_native))]
+    const UPDATE_CUTS: [&str; 10] = [
+        "stop",
+        "backing up",
+        "backed up",
+        "laying out",
+        "laid out",
+        "installing",
+        "installed",
+        "started",
+        "putting back: stop",
+        "putting back: restore",
+    ];
+
+    /// An update's steps on this installation's own files, as the app's leave them, with the app
+    /// gone (a panic) at `cut`. No engine: what the containers do is not what a relaunch reads.
+    #[cfg(not(openbot_native))]
+    struct CutUpdate {
+        root: PathBuf,
+        cut: &'static str,
+        putting_back: bool,
+    }
+
+    #[cfg(not(openbot_native))]
+    impl CutUpdate {
+        fn reach(&self, step: &str) {
+            let here = if self.putting_back {
+                format!("putting back: {step}")
+            } else {
+                step.to_owned()
+            };
+            if self.cut == here {
+                panic!("the app stopped: {here}");
+            }
+        }
+    }
+
+    #[cfg(not(openbot_native))]
+    impl upgrade::Steps for CutUpdate {
+        fn stop(&mut self) -> Result<(), Problem> {
+            self.reach("stop");
+            Ok(())
+        }
+        fn back_up(&mut self, to: &Path) -> Result<(), Problem> {
+            std::fs::write(to, "half").unwrap();
+            self.reach("backing up");
+            std::fs::write(to, "the whole database").unwrap();
+            self.reach("backed up");
+            Ok(())
+        }
+        fn lay_out(&mut self) -> Result<(), Problem> {
+            self.reach("laying out");
+            installed_release(&self.root, &upgrade::own().version);
+            self.reach("laid out");
+            Ok(())
+        }
+        fn install(&mut self) -> Result<(), Problem> {
+            self.reach("installing");
+            preparation::record(&self.root, None, vec!["the-new-image".into()]).unwrap();
+            self.reach("installed");
+            Ok(())
+        }
+        fn start(&mut self) -> Result<(), Problem> {
+            preparation::record_launch(&self.root, None).unwrap();
+            self.reach("started");
+            Ok(())
+        }
+        fn restore(&mut self, from: &Path) -> Result<(), Problem> {
+            assert_eq!(std::fs::read_to_string(from).unwrap(), "the whole database");
+            self.reach("restore");
+            Ok(())
+        }
+    }
+
+    /// `version`'s deployment in `root`, as `deployment::fetch` lays one out.
+    #[cfg(not(openbot_native))]
+    fn installed_release(root: &Path, version: &str) {
+        std::fs::write(root.join("docker-compose.yml"), "services:\n  server: {}\n").unwrap();
+        std::fs::write(deployment::images_path(root), "{}").unwrap();
+        deployment::record(root, version, upgrade::own().pinned).unwrap();
+    }
+
+    /// An installation set up, opened and used on an earlier release.
+    #[cfg(not(openbot_native))]
+    fn opened_on_an_earlier_release(label: &str) -> PathBuf {
+        let root = local_eval_root(label, Some(local_eval_state::Ownership::Created));
+        std::fs::write(root.join(".env"), "OPENAI_API_KEY=synthetic-openai\n").unwrap();
+        installed_release(&root, "v0.0.1");
+        preparation::record(&root, None, vec!["the-old-image".into()]).unwrap();
+        preparation::record_launch(&root, None).unwrap();
+        root
+    }
+
+    /// What the window is told when the app opens over `root` (`already_configured`).
+    #[cfg(not(openbot_native))]
+    fn told_at_launch(root: &Path) -> serde_json::Value {
+        let app = tauri::test::mock_builder()
+            .manage(Shell::default())
+            .build(tauri::test::mock_context(tauri::test::noop_assets()))
+            .unwrap();
+        serde_json::to_value(
+            already_configured(app.handle().clone(), root.to_string_lossy().into_owned()).unwrap(),
+        )
+        .unwrap()
+    }
+
+    /**
+    Windows restarted in the middle of the update from 1.4.3 to 1.4.5, and OpenBot opened again as if
+    it were being installed for the first time: "Set up OpenBot", "Finishing setup", and a wait for
+    Open OpenBot. The update had set `.openbot-launched.json` aside with the previous version, and the
+    window was told of a launch only when that file was in place.
+
+    Whatever step an update, or going back from one, is cut at, the app that opens next is told the
+    installation was opened before, and that its update was interrupted.
+    */
+    #[cfg(not(openbot_native))]
+    #[test]
+    fn an_update_cut_at_any_step_reopens_as_the_installation_it_is() {
+        let mut new_installs = Vec::new();
+        for cut in UPDATE_CUTS {
+            let root = opened_on_an_earlier_release("update-cut");
+            let mut steps = CutUpdate {
+                root: root.clone(),
+                cut,
+                putting_back: false,
+            };
+            let going_back = cut.starts_with("putting back");
+            if going_back {
+                steps.cut = "installed";
+            }
+            assert!(
+                std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                    upgrade::run(&root, &mut steps)
+                }))
+                .is_err(),
+                "{cut}: the app was to stop there"
+            );
+            if going_back {
+                steps.cut = cut;
+                steps.putting_back = true;
+                assert!(
+                    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                        upgrade::recover(&root, &mut steps).map(|_| ())
+                    }))
+                    .is_err(),
+                    "{cut}: the app was to stop there"
+                );
+            }
+            let told = told_at_launch(&root);
+            // Nothing was set aside yet when it stopped at Stop: the update starts over, unremarked.
+            let interrupted = cut != "stop";
+            if told.get("launch").is_none()
+                || told["interruptedUpdate"].as_bool() != Some(interrupted)
+            {
+                new_installs.push(format!("{cut}: {told}"));
+            }
+            assert!(regular_upgrade_due(root.to_string_lossy().into_owned()).is_some());
+
+            // "Nothing was lost" only where the new version cannot have run.
+            let kept = match cut {
+                "stop" | "backing up" | "backed up" | "laying out" | "laid out" | "installing" => {
+                    upgrade::DataKept::NothingLost
+                }
+                _ => upgrade::DataKept::AsBefore,
+            };
+            assert_eq!(upgrade::data_kept(&root), Some(kept), "{cut}");
+
+            // The next Start puts the previous version back, and it is still the same installation.
+            steps.cut = "";
+            steps.putting_back = true;
+            upgrade::recover(&root, &mut steps).unwrap();
+            let told = told_at_launch(&root);
+            assert!(told.get("launch").is_some(), "{cut}, put back: {told}");
+            assert_eq!(told["interruptedUpdate"], false, "{cut}, put back: {told}");
+            steps.putting_back = false;
+            assert!(matches!(
+                upgrade::run(&root, &mut steps),
+                upgrade::Ran::Moved
+            ));
+            let told = told_at_launch(&root);
+            assert!(told.get("launch").is_some(), "{cut}, updated: {told}");
+            assert_eq!(told["interruptedUpdate"], false, "{cut}, updated: {told}");
+            std::fs::remove_dir_all(root).unwrap();
+        }
+        assert!(
+            new_installs.is_empty(),
+            "read as a new install:\n{}",
+            new_installs.join("\n")
+        );
+    }
+
+    /// The same between any two of the files being set aside, and between any two going back.
+    #[cfg(not(openbot_native))]
+    #[test]
+    fn an_update_cut_between_two_files_reopens_as_the_installation_it_is() {
+        for moved in 0..=upgrade::KEPT.len() {
+            for laid_out in [false, true] {
+                let root = opened_on_an_earlier_release("update-cut-files");
+                let aside = root.join(upgrade::PREVIOUS);
+                std::fs::create_dir_all(&aside).unwrap();
+                let present: Vec<&str> = upgrade::KEPT
+                    .into_iter()
+                    .filter(|name| root.join(name).exists())
+                    .collect();
+                std::fs::write(
+                    aside.join("moved.json"),
+                    serde_json::to_vec(&present).unwrap(),
+                )
+                .unwrap();
+                // Setting aside goes from the first on; going back leaves the last still aside, over
+                // the new release's own files.
+                let set_aside: Vec<&str> = if laid_out {
+                    present.iter().skip(moved).copied().collect()
+                } else {
+                    present.iter().take(moved).copied().collect()
+                };
+                for name in &set_aside {
+                    std::fs::rename(root.join(name), aside.join(name)).unwrap();
+                }
+                if laid_out && set_aside.contains(&preparation::FILE) {
+                    installed_release(&root, &upgrade::own().version);
+                    preparation::record(&root, None, vec!["the-new-image".into()]).unwrap();
+                }
+                let told = told_at_launch(&root);
+                assert!(
+                    told.get("launch").is_some() && told["interruptedUpdate"] == true,
+                    "{set_aside:?} aside, new files {laid_out}: {told}"
+                );
+                std::fs::remove_dir_all(root).unwrap();
+            }
+        }
+    }
+
+    /// An installation whose install was cut (Repair, or an install Start asked for) was opened
+    /// before too. One that was installed and never opened is still a first run.
+    #[cfg(not(openbot_native))]
+    #[test]
+    fn a_cut_repair_reopens_as_the_installation_it_is_and_a_first_run_stays_one() {
+        let root = opened_on_an_earlier_release("repair-cut");
+        preparation::invalidate(&root).unwrap();
+        assert!(told_at_launch(&root).get("launch").is_some());
+        preparation::record(&root, None, vec!["pulled-again".into()]).unwrap();
+        let told = told_at_launch(&root);
+        assert!(told.get("launch").is_some(), "{told}");
+        assert_eq!(told["interruptedUpdate"], false);
+
+        // Left empty by a computer that lost power as it was written.
+        std::fs::write(root.join(preparation::LAUNCH), "").unwrap();
+        assert!(told_at_launch(&root).get("launch").is_some());
+
+        std::fs::remove_file(root.join(preparation::LAUNCH)).unwrap();
+        let told = told_at_launch(&root);
+        assert!(told.get("launch").is_none(), "{told}");
+        assert!(told.get("installation").is_some(), "{told}");
+        std::fs::remove_dir_all(root).unwrap();
     }
 
     /// An installation an earlier app set up against hosted or self-hosted Intelligence, or behind
@@ -25176,6 +26150,7 @@ mod tests {
             checks_passed: readiness == local_eval::Readiness::Ready,
             shortfall: None,
             cause: None,
+            renewal_applied: false,
         }
     }
 
@@ -25311,6 +26286,7 @@ mod tests {
             checks_passed: false,
             shortfall: None,
             cause: None,
+            renewal_applied: false,
         };
         let asked = StackId::parse("local-1915a7aafba78d6207a561b0").unwrap();
         let recorded = |ownership| local_eval_state::State {
@@ -25869,6 +26845,7 @@ mod tests {
             checks_passed: false,
             shortfall: None,
             cause: None,
+            renewal_applied: false,
         }
     }
 
@@ -31961,6 +32938,91 @@ fn main() {
         let _ = std::fs::remove_dir_all(home);
     }
 
+    /**
+    Parts of this OpenBot from before that can't be told apart (here, a record of its children that
+    can't be read) hold every way native starts, through the app's own commands: the launch's look
+    at the move, with no earlier OpenBot here; the full Start; and the backend's Start alone. Each
+    says the hold's sentence, and none starts anything.
+    */
+    #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+    #[test]
+    fn parts_from_before_hold_every_native_start() {
+        if crate::test_support::isolated_process("tests::parts_from_before_hold_every_native_start")
+        {
+            return;
+        }
+        let home = temp_root("native-hold-home");
+        std::fs::create_dir_all(&home).unwrap();
+        std::env::set_var("HOME", &home);
+        let host = native_vnext::testing::host("embedded-postgres");
+        let root = host.root(None).unwrap();
+        // A prepared installation, as Prepare leaves it.
+        std::fs::create_dir_all(root.join("postgres")).unwrap();
+        let record = root.join(".openbot-native-vnext.json");
+        std::fs::write(
+            &record,
+            serde_json::to_vec(&serde_json::json!({
+                "version": 1, "provider": "embedded-postgres",
+                "manifest_sha256": "a".repeat(64),
+                "installation_id": uuid::Uuid::new_v4().to_string()
+            }))
+            .unwrap(),
+        )
+        .unwrap();
+        std::fs::create_dir_all(root.join("run")).unwrap();
+        std::fs::write(root.join("run").join("children.json"), b"{\"children\": [").unwrap();
+        {
+            use std::os::unix::fs::PermissionsExt as _;
+            for (path, mode) in [
+                (root.clone(), 0o700),
+                (root.join("postgres"), 0o700),
+                (record.clone(), 0o600),
+                (root.join("run"), 0o700),
+                (root.join("run").join("children.json"), 0o600),
+            ] {
+                std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode)).unwrap();
+            }
+        }
+        let shell = Shell::default();
+        assert!(shell.native_host.set(Ok(Some(host))).is_ok());
+        let app = tauri::test::mock_builder()
+            .manage(shell)
+            .manage(desktop_telemetry::DesktopTelemetry::for_tests(
+                temp_root("native-hold-telemetry"),
+                true,
+            ))
+            .build(tauri::test::mock_context(tauri::test::noop_assets()))
+            .unwrap();
+        desktop_connected::use_for_test(
+            app.handle(),
+            temp_root("native-hold-config"),
+            openbot_desktop_lib::connected::credentials::Store::of(
+                keyring_core::mock::Store::new().unwrap(),
+            ),
+        );
+        let held = tauri::async_runtime::block_on(desktop_scv1_move::held_at_launch(app.handle()));
+        let looked = held.is_some();
+        let launch = held.flatten().and_then(|pending| pending.blocked);
+        let full = start_through_the_command(&app, &root).map_err(|problem| problem.said);
+        let backend = tauri::async_runtime::block_on(native_intelligence_command(
+            app.handle().clone(),
+            None,
+            local_eval::Action::Start,
+            None,
+        ))
+        .map(|_| ())
+        .map_err(|problem| problem.said);
+        println!(
+            "the launch's look: held {looked} with {launch:?}; the full Start: {full:?}; the \
+             backend's Start: {backend:?}"
+        );
+        let _ = std::fs::remove_dir_all(&home);
+        let said = desktop_scv1_move::EARLIER_PARTS_RUNNING.to_owned();
+        assert_eq!(launch, Some(said.clone()), "the launch's look let it go");
+        assert_eq!(full, Err(said.clone()), "the full Start went past it");
+        assert_eq!(backend, Err(said), "the backend's Start went past it");
+    }
+
     /// By hand only: a native Start through the app's own command on a prepared, licensed
     /// installation in `OPENBOT_TEST_LIVE_HOME`, with usage data sent to the loopback sink
     /// `OPENBOT_TEST_LIVE_SINK` and the AI on the aimock at `OPENBOT_TEST_LIVE_AIMOCK`. It writes
@@ -33869,6 +34931,185 @@ fn main() {
         assert!(shell.last_failure.lock().unwrap().is_none());
     }
 
+    /**
+    After a restart during a look, the earlier OpenBot's engine may not run, and then nothing of it
+    runs: OpenBot's own Podman machine stopped, or the engine no longer on this computer. The
+    launch stop counts that as stopped and takes the session off record, so Settings offers Open
+    and Remove again. The engine is never asked.
+    */
+    #[test]
+    fn a_kept_regular_whose_engine_cant_run_it_counts_as_stopped_at_launch() {
+        use openbot_desktop_lib::engine::Engine;
+        if crate::test_support::isolated_process(
+            "tests::a_kept_regular_whose_engine_cant_run_it_counts_as_stopped_at_launch",
+        ) {
+            return;
+        }
+        let f = RestoreFixture::new();
+        // The stand-in alone on PATH: no engine answers here, so the app looks for this computer's
+        // own Podman too. With the usual PATH that starts Podman's background process on Linux, and
+        // Podman then answers in tests that say no engine does.
+        let _path = SerializedPath::set_only_with("docker", "kept-running");
+        std::fs::write(f.owned.join(openbot_desktop_lib::preparation::FILE), "{}").unwrap();
+        let record = f.base.join("commands.log");
+        let _engine = fake_engine(&record);
+        let config = f.base.join("config");
+        let mut kept = openbot_desktop_lib::move_waiting::Waiting {
+            into: openbot_desktop_lib::move_waiting::MovedInto::Cloud,
+            source: f.owned.clone(),
+            released: true,
+            ..openbot_desktop_lib::move_waiting::Waiting::default()
+        };
+        openbot_desktop_lib::move_waiting::keep_settled(&config, &mut kept).unwrap();
+        let mark = config.join(desktop_move::KEPT_SESSION);
+        let mut seen = Vec::new();
+        for (engine, installed, own_machine) in [
+            (Engine::Podman, true, Some(false)),
+            (Engine::Docker, false, None),
+        ] {
+            std::fs::write(&mark, f.owned.to_string_lossy().as_bytes()).unwrap();
+            std::fs::write(&record, "").unwrap();
+            let app = f.app(&f.owned, "tauri://localhost/");
+            desktop_move::engine_seen_for_test(
+                app.handle(),
+                desktop_move::EngineSeen {
+                    engine,
+                    installed,
+                    answering: None,
+                    own_machine,
+                },
+            );
+            let ended = desktop_move::end_kept_session_at_launch_in(&config, false, |source| {
+                desktop_move::stop_regular_at_launch(app.handle(), source)
+            });
+            let asked = std::fs::read_to_string(&record).unwrap_or_default();
+            seen.push((ended, mark.exists(), asked.contains("\tps ")));
+        }
+        println!("(stopped, on record, engine asked): {seen:?}");
+        for one in seen {
+            assert_eq!(one, (Ok(()), false, false));
+        }
+    }
+
+    /**
+    Regular's earlier OpenBot, left running by an app that was killed, whose server doesn't answer
+    (busy, or stalled): its containers still run, and the engine says so. The next launch asks the
+    engine, never the server, and stops them; with the engine not answering, nothing says it
+    stopped, so the launch stop fails and the session stays on record for Try again.
+    */
+    #[test]
+    fn a_kept_regular_whose_server_doesnt_answer_is_stopped_by_what_the_engine_says() {
+        if crate::test_support::isolated_process(
+            "tests::a_kept_regular_whose_server_doesnt_answer_is_stopped_by_what_the_engine_says",
+        ) {
+            return;
+        }
+        let _path = SerializedPath::set_with("docker", "kept-running");
+        let f = RestoreFixture::new();
+        // Ports nothing answers on: the server's answer never comes.
+        let free = || {
+            std::net::TcpListener::bind("127.0.0.1:0")
+                .unwrap()
+                .local_addr()
+                .unwrap()
+                .port()
+        };
+        std::fs::write(
+            f.owned.join(".env"),
+            format!("SERVER_PORT={}\nAPP_PORT={}\n", free(), free()),
+        )
+        .unwrap();
+        std::fs::write(f.owned.join(openbot_desktop_lib::preparation::FILE), "{}").unwrap();
+        let record = f.base.join("commands.log");
+        let _engine = fake_engine(&record);
+        let config = f.base.join("config");
+        let mut kept = openbot_desktop_lib::move_waiting::Waiting {
+            into: openbot_desktop_lib::move_waiting::MovedInto::Cloud,
+            source: f.owned.clone(),
+            released: true,
+            ..openbot_desktop_lib::move_waiting::Waiting::default()
+        };
+        openbot_desktop_lib::move_waiting::keep_settled(&config, &mut kept).unwrap();
+        let mark = config.join(desktop_move::KEPT_SESSION);
+        let launch = |marker: Option<&str>| {
+            std::fs::write(&mark, f.owned.to_string_lossy().as_bytes()).unwrap();
+            if let Some(marker) = marker {
+                std::fs::write(f.owned.join(marker), "").unwrap();
+            }
+            let app = f.app(&f.owned, "tauri://localhost/");
+            let ended = desktop_move::end_kept_session_at_launch_in(&config, false, |source| {
+                desktop_move::stop_regular_at_launch(app.handle(), source)
+            });
+            let down = std::fs::read_to_string(&record)
+                .unwrap_or_default()
+                .lines()
+                .any(|line| line.ends_with(" down"));
+            (ended, down, mark.exists())
+        };
+
+        // The engine can't be asked: not stopped, and on record.
+        let unasked = launch(Some(".fixture-engine-fails"));
+        std::fs::remove_file(f.owned.join(".fixture-engine-fails")).unwrap();
+        std::fs::write(&record, "").unwrap();
+        // The engine lists its containers running: taken down.
+        let running = launch(None);
+        let still = f.owned.join(".fixture-down").exists();
+        println!(
+            "engine not answering {unasked:?}; containers running {running:?}, down {still}; \
+             engine asked:\n{}",
+            std::fs::read_to_string(&record).unwrap_or_default()
+        );
+        assert!(unasked.0.is_err(), "taken for stopped: {unasked:?}");
+        assert!(unasked.2, "the session left the record");
+        assert_eq!(running.0, Ok(()));
+        assert!(running.1, "its containers were never taken down");
+        assert!(!running.2, "the session stayed on record");
+    }
+
+    /**
+    Regular's earlier OpenBot, open for a look, outlives an app that was killed: its containers keep
+    running. The next launch, which never started or showed it, finds the session on record, takes
+    it as this run's on the engine it answers on, stops it there and takes the session off record.
+    */
+    #[test]
+    fn a_kept_regular_left_by_a_killed_app_stops_at_the_next_launch() {
+        if crate::test_support::isolated_process(
+            "tests::a_kept_regular_left_by_a_killed_app_stops_at_the_next_launch",
+        ) {
+            return;
+        }
+        let _path = SerializedPath::set_with("docker", "kept-running");
+        let f = RestoreFixture::new();
+        std::fs::write(
+            f.owned.join(".env"),
+            format!("SERVER_PORT={}\nAPP_PORT={}\n", f.ports.server, f.ports.app),
+        )
+        .unwrap();
+        std::fs::write(f.owned.join(openbot_desktop_lib::preparation::FILE), "{}").unwrap();
+        let record = f.base.join("commands.log");
+        let _engine = fake_engine(&record);
+        let config = f.base.join("config");
+        let mut kept = openbot_desktop_lib::move_waiting::Waiting {
+            into: openbot_desktop_lib::move_waiting::MovedInto::Cloud,
+            source: f.owned.clone(),
+            released: true,
+            ..openbot_desktop_lib::move_waiting::Waiting::default()
+        };
+        openbot_desktop_lib::move_waiting::keep_settled(&config, &mut kept).unwrap();
+        let mark = config.join(desktop_move::KEPT_SESSION);
+        std::fs::write(&mark, f.owned.to_string_lossy().as_bytes()).unwrap();
+        // A new run of the app: nothing of the earlier OpenBot is this run's.
+        let app = f.app(&f.owned, "tauri://localhost/");
+        let ended = desktop_move::end_kept_session_at_launch_in(&config, false, |source| {
+            desktop_move::stop_regular_at_launch(app.handle(), source)
+        });
+        let downs = std::fs::read_to_string(&record).unwrap_or_default();
+        println!("ended {ended:?}; engine asked:\n{downs}");
+        assert_eq!(ended, Ok(()));
+        assert_compose_down_ran_under(&record, &f.owned);
+        assert!(!mark.exists(), "the session stayed on record");
+    }
+
     #[test]
     fn recovery_notice_consumption_and_failed_retry_preserve_gate() {
         let f = RestoreFixture::new();
@@ -35496,6 +36737,118 @@ fn main() {
             window.url().unwrap().as_str(),
             format!("http://127.0.0.1:{}/", f.ports.app)
         );
+    }
+
+    /**
+    While a move to OpenBot Cloud runs, from its first look through its stop and the check, Start
+    (the setup window's, and the Status window's, which goes through it) and Restart (the Status
+    window's) are refused before they touch anything, with the sentence that says why. The tray
+    and a second launch only bring the window forward, which stays on the move
+    (`a_dock_click_during_a_move_leaves_the_window_on_the_move`).
+    */
+    #[test]
+    fn start_and_restart_are_refused_while_a_move_runs() {
+        let app = tauri::test::mock_builder()
+            .manage(Shell::default())
+            .build(tauri::test::mock_context(tauri::test::noop_assets()))
+            .unwrap();
+        desktop_move::set_moving_for_test(app.handle(), true);
+        let started = tauri::async_runtime::block_on(crate::start_stack_inner(
+            app.handle().clone(),
+            std::env::temp_dir().join("openbot-start-while-moving"),
+            "https://intelligence.example.test".into(),
+            "wss://gateway.example.test".into(),
+            crate::ChosenModel {
+                provider: "openai".into(),
+                login: "api-key".into(),
+                api_key: Some("synthetic-openai-key".into()),
+                base_url: None,
+                container_base_url: None,
+                model: None,
+                token: None,
+                saved: Some(false),
+            },
+            None,
+        ));
+        let restarted = tauri::async_runtime::block_on(crate::restart_openbot_from(
+            app.handle().clone(),
+            crate::AskedFrom::StatusWindow,
+        ));
+        desktop_move::set_moving_for_test(app.handle(), false);
+        assert_eq!(
+            started.map_err(|problem| problem.said),
+            Err(desktop_move::MOVE_RUNS.to_owned())
+        );
+        assert_eq!(
+            restarted.map_err(|problem| problem.said),
+            Err(desktop_move::MOVE_RUNS.to_owned())
+        );
+    }
+
+    /*
+    FOUND ON A MAC (Dec 28, 2026): with the move from the earlier OpenBot waiting at its removal
+    question, and again after a move that failed and was put back, a Dock click sent the window to
+    the OpenBot here in place of the move's screen ("[window] showing the OpenBot this app runs", 6 s
+    after a put-back). The question and the failure were never seen again. While that move is not
+    done, a restore leaves the window on it.
+    */
+    #[cfg(any(
+        all(target_os = "macos", target_arch = "aarch64"),
+        all(target_os = "windows", target_arch = "x86_64")
+    ))]
+    #[test]
+    fn a_dock_click_leaves_the_window_on_the_move_from_the_earlier_openbot() {
+        if crate::test_support::isolated_process(
+            "tests::a_dock_click_leaves_the_window_on_the_move_from_the_earlier_openbot",
+        ) {
+            return;
+        }
+        let f = RestoreFixture::new();
+        let home = f.base.join("home");
+        std::fs::create_dir_all(&home).unwrap();
+        std::env::set_var("HOME", &home);
+        // The earlier OpenBot, installed in the default folder.
+        let scv1 = stack::default_root();
+        write_installed_deployment(&scv1);
+        let setup = "tauri://localhost/";
+        let app = f.app(&f.owned, setup);
+        let host = native_vnext::testing::host("embedded-postgres");
+        let native = host.root(None).unwrap();
+        assert!(app.state::<Shell>().native_host.set(Ok(Some(host))).is_ok());
+        let folder = openbot_desktop_lib::scv1_move::Journal::folder(&native);
+        use openbot_desktop_lib::scv1_move::{Journal, Step};
+        let window = app.get_webview_window("main").unwrap();
+        let mut left = Vec::new();
+        for (case, done) in [
+            (
+                "waits at the removal question",
+                vec![Step::Licence, Step::Credentials, Step::Moved],
+            ),
+            (
+                "failed and put back",
+                vec![Step::Licence, Step::Credentials],
+            ),
+        ] {
+            Journal::update(&folder, &scv1, |journal| {
+                journal.done = done;
+                journal.tried = true;
+            })
+            .unwrap();
+            window.navigate(setup.parse().unwrap()).unwrap();
+            restore_window_on(app.handle(), &f.ports);
+            let shown = window.url().unwrap();
+            println!("{case}: the window shows {shown}");
+            if shown.as_str() != setup {
+                left.push(case);
+            }
+        }
+        // Moved and removed: a restore decides as it always has.
+        Journal::update(&folder, &scv1, |journal| journal.done.push(Step::Removed)).unwrap();
+        restore_window_on(app.handle(), &f.ports);
+        let after = window.url().unwrap();
+        println!("moved and removed: the window shows {after}");
+        assert!(left.is_empty(), "the window left the move: {left:?}");
+        assert_eq!(after.as_str(), format!("http://127.0.0.1:{}/", f.ports.app));
     }
 
     /*

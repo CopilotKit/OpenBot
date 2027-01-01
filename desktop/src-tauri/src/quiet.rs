@@ -144,6 +144,17 @@ pub fn output_within(command: &mut Command, limit: Duration) -> std::io::Result<
     output_watching(command, limit, None)
 }
 
+/// `output_within`, with `input` written to the command's standard input, which is then closed.
+/// For text of any length, which a command line can't carry: Linux refuses one argument longer
+/// than 128 KiB.
+pub fn output_within_input(
+    command: &mut Command,
+    input: Vec<u8>,
+    limit: Duration,
+) -> std::io::Result<Output> {
+    wait_for(command, limit, None, &|| false, Some(input))
+}
+
 /// `output_within`, also asking `stopped` while it waits: once it says yes, the command is stopped
 /// as at its limit, and the answer is `ErrorKind::Interrupted`.
 pub fn output_until(
@@ -151,7 +162,7 @@ pub fn output_until(
     limit: Duration,
     stopped: &dyn Fn() -> bool,
 ) -> std::io::Result<Output> {
-    wait_for(command, limit, None, stopped)
+    wait_for(command, limit, None, stopped, None)
 }
 
 /// `output_within`, also calling `slow.1` once if the command is still running after `slow.0`, so
@@ -161,7 +172,7 @@ pub fn output_watching(
     limit: Duration,
     slow: Option<(Duration, &dyn Fn())>,
 ) -> std::io::Result<Output> {
-    wait_for(command, limit, slow, &|| false)
+    wait_for(command, limit, slow, &|| false, None)
 }
 
 fn wait_for(
@@ -169,12 +180,24 @@ fn wait_for(
     limit: Duration,
     mut slow: Option<(Duration, &dyn Fn())>,
     stopped: &dyn Fn() -> bool,
+    input: Option<Vec<u8>>,
 ) -> std::io::Result<Output> {
     command
-        .stdin(Stdio::null())
+        .stdin(match input {
+            Some(_) => Stdio::piped(),
+            None => Stdio::null(),
+        })
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
     let mut child = command.spawn()?;
+    // Written on a thread of its own, then closed, so the command reads to its end. A command that
+    // stops reading early fails the write; what it exits with says why.
+    if let (Some(input), Some(mut stdin)) = (input, child.stdin.take()) {
+        std::thread::spawn(move || {
+            use std::io::Write;
+            let _ = stdin.write_all(&input);
+        });
+    }
     // Read both pipes while waiting: a child that fills one pipe's buffer would otherwise wait on
     // us as we wait on it.
     let stdout = drain(child.stdout.take());

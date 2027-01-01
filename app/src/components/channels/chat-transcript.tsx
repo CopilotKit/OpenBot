@@ -824,10 +824,58 @@ function Stopped({
    * while it is drawn (stopped-row.tsx): the stopped AI connection's card is the refusal itself.
    */
   const [taken, setTaken] = useState(false);
-  const slot = useMemo<StoppedRowSlot>(
-    () => ({ said: reason.message, take: setTaken, onDismiss }),
-    [reason.message, onDismiss],
-  );
+  const line =
+    resumes && resumesAt !== undefined
+      ? continuesAtLine(resumesAt, now)
+      : failureSaid(reason);
+  const details = (reason as TurnEnding).details ? (
+    <details className="group" data-testid="transcript-stopped-details">
+      <summary className="inline-flex cursor-pointer list-none items-center gap-1 rounded-md text-muted-foreground text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring [&::-webkit-details-marker]:hidden">
+        Details
+        <IconChevronDown
+          aria-hidden
+          className="size-3 transition-transform group-open:rotate-180 motion-reduce:transition-none"
+        />
+      </summary>
+      <p className="mt-1 whitespace-pre-wrap break-words text-muted-foreground text-xs">
+        {(reason as TurnEnding).details}
+      </p>
+    </details>
+  ) : null;
+  // The turn's own way on, which the card that takes the row's place draws too.
+  const ways =
+    held || history ? null : resumes ? (
+      onStopResume && resumesAt !== undefined ? (
+        <Button
+          onClick={() => onStopResume(resumesAt)}
+          size="sm"
+          variant="outline"
+        >
+          Stop
+        </Button>
+      ) : null
+    ) : onCarryOn ? (
+      <>
+        <Button onClick={onCarryOn} size="sm" variant="outline">
+          Continue
+        </Button>
+        <ChatReportAction
+          kind="stopped"
+          threadId={threadId}
+          messageId={messageId}
+          reason={reason.message}
+        />
+      </>
+    ) : null;
+  const slot: StoppedRowSlot = {
+    said: reason.message,
+    kind: (reason as TurnEnding).refusalKind,
+    line,
+    details,
+    ways,
+    take: setTaken,
+    onDismiss,
+  };
   /*
    * Escape puts it down too, as it does a dialog: from its own buttons, or with nothing in
    * particular focused. Not from a field being typed in, nor from a menu or a dialog open over the
@@ -877,9 +925,7 @@ function Stopped({
           className="line-clamp-none text-foreground text-sm"
           role={quiet ? "status" : "alert"}
         >
-          {resumes && resumesAt !== undefined
-            ? continuesAtLine(resumesAt, now)
-            : failureSaid(reason)}
+          {line}
         </ItemDescription>
         {/*
          * WHAT THE BOT ITSELF SAID, collapsed under OpenBot's sentence (`RunFailure.details`). The
@@ -887,56 +933,22 @@ function Stopped({
          * to the person, so it is kept, behind "Details", as the transcript keeps a goal's whole
          * message.
          */}
-        {(reason as TurnEnding).details ? (
-          <details className="group" data-testid="transcript-stopped-details">
-            <summary className="inline-flex cursor-pointer list-none items-center gap-1 rounded-md text-muted-foreground text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring [&::-webkit-details-marker]:hidden">
-              Details
-              <IconChevronDown
-                aria-hidden
-                className="size-3 transition-transform group-open:rotate-180 motion-reduce:transition-none"
-              />
-            </summary>
-            <p className="mt-1 whitespace-pre-wrap break-words text-muted-foreground text-xs">
-              {(reason as TurnEnding).details}
-            </p>
-          </details>
-        ) : null}
+        {details}
       </ItemContent>
       {/*
        * Nothing drawn when there is no way on: the actions below render nothing then. On a phone
        * the way on drops to a line of its own, after Dismiss, which stays beside the sentence.
        */}
       <ItemActions className="empty:hidden max-sm:order-last max-sm:basis-full">
-        {held || history ? null : resumes ? (
-          onStopResume && resumesAt !== undefined ? (
-            <Button
-              onClick={() => onStopResume(resumesAt)}
-              size="sm"
-              variant="outline"
-            >
-              Stop
-            </Button>
-          ) : null
-        ) : onCarryOn ? (
-          <>
-            <Button onClick={onCarryOn} size="sm" variant="outline">
-              Continue
-            </Button>
-            <ChatReportAction
-              kind="stopped"
-              threadId={threadId}
-              messageId={messageId}
-              reason={reason.message}
-            />
-          </>
-        ) : (
-          <>
-            {/* A run refused because the organization needs a card is answered where it was refused. */}
-            <AddCardButton />
-            {/* And one with no model key, for an admin who can add it. */}
-            <AddModelKeyLink reason={reason.message} />
-          </>
-        )}
+        {ways ??
+          (held || history || resumes ? null : (
+            <>
+              {/* A run refused because the organization needs a card is answered where it was refused. */}
+              <AddCardButton />
+              {/* And one with no model key, for an admin who can add it. */}
+              <AddModelKeyLink reason={reason.message} />
+            </>
+          ))}
       </ItemActions>
       {/*
        * FOUND IN A USER STUDY ON OPENBOT CLOUD, 2026-12-01: the person tried to dismiss this notice

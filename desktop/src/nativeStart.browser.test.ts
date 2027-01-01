@@ -57,6 +57,22 @@ async function statusState(page: Page) {
     }));
 }
 
+/** How often the window was sent to OpenBot. */
+function opened(page: Page) {
+  return page.evaluate(
+    () =>
+      globalThis.__workbench
+        ?.calls()
+        .filter(({ command }) => command === "show_openbot").length ?? 0,
+  );
+}
+
+async function openedTimes(page: Page, times: number) {
+  for (let tries = 0; tries < 40 && (await opened(page)) < times; tries++)
+    await page.waitForTimeout(100);
+  expect(await opened(page)).toBe(times);
+}
+
 describe.skipIf(!asked)("native Self-Contained startup", () => {
   for (const [width, height] of [
     [375, 667],
@@ -501,6 +517,9 @@ describe.skipIf(!asked)("native Self-Contained startup", () => {
           .getByRole("button", { name: "Open OpenBot", exact: true })
           .waitFor({ timeout: 4_000 });
         expect(await starts()).toBe(1);
+        // A first run waits for the press, for longer than the fade before OpenBot opens.
+        await page.waitForTimeout(600);
+        expect(await opened(page)).toBe(0);
 
         // The services stopped: the Status window says Stopped and offers Start.
         await page.evaluate(() => {
@@ -539,6 +558,8 @@ describe.skipIf(!asked)("native Self-Contained startup", () => {
           .getByRole("button", { name: "Open OpenBot", exact: true })
           .waitFor({ timeout: 4_000 });
         expect(await starts()).toBe(2);
+        // Started here before, so this Start opens OpenBot by itself.
+        await openedTimes(page, 1);
       } finally {
         await Promise.all([page.close(), status.close()]);
       }
@@ -550,7 +571,7 @@ describe.skipIf(!asked)("native Self-Contained startup", () => {
    * Seen in review: both sat on "Getting OpenBot ready" with nothing to press.
    */
   describe("a native build relaunched over its installation", () => {
-    const relaunch = (lastFailure: string | null) => `
+    const relaunch = (lastFailure: string | null, answers = "") => `
       let control;
       Object.defineProperty(globalThis, "__workbench", {
         configurable: true,
@@ -586,6 +607,7 @@ describe.skipIf(!asked)("native Self-Contained startup", () => {
             value: { said: ${JSON.stringify(lastFailure)} },
           });`
           }
+          ${answers}
         },
       });
     `;
@@ -636,6 +658,102 @@ describe.skipIf(!asked)("native Self-Contained startup", () => {
           .waitFor({ timeout: 6_000 });
         await settled(page);
         expect(await starts(page)).toBe(1);
+      } finally {
+        await page.close();
+      }
+    }, 30_000);
+
+    /*
+     * Every later Start stopped at Finishing setup until the person pressed Open OpenBot, where
+     * Regular waits for that press on a first run only.
+     */
+    test("opens OpenBot by itself, and says why with the button when it can't", async () => {
+      const served = await buildWindow({ VITE_OPENBOT_NATIVE: "true" });
+      const page = await browser.newPage({
+        viewport: { width: 1440, height: 900 },
+      });
+      const starting = page.getByText("Starting the local services…", {
+        exact: true,
+      });
+      const servicesStart = () =>
+        page.evaluate(() => {
+          globalThis.__workbench?.setAnswer("start_stack", {
+            mode: "value",
+            value: null,
+          });
+        });
+      try {
+        await page.addInitScript(relaunch(null));
+        await open(page, "", served);
+        await starting.waitFor({ timeout: 6_000 });
+        expect(await opened(page)).toBe(0);
+        await servicesStart();
+        await openedTimes(page, 1);
+
+        // Started again from the Status window, and this time the window can't open.
+        await page.evaluate(() => {
+          const control = globalThis.__workbench;
+          control?.setAnswer("start_stack", { mode: "never" });
+          control?.setAnswer("show_openbot", {
+            mode: "fail",
+            problem: { said: "The window could not open." },
+          });
+          control?.setAnswer("take_start_asked", {
+            mode: "script",
+            run: () => {
+              control.clearAnswer("take_start_asked");
+              return true;
+            },
+          });
+          control?.emit("setup:start", null);
+        });
+        await starting.waitFor({ timeout: 4_000 });
+        await servicesStart();
+        await page
+          .getByText("The window could not open.", { exact: true })
+          .waitFor({ timeout: 4_000 });
+        expect(await opened(page)).toBe(2);
+        expect(await starts(page)).toBe(2);
+
+        await page.evaluate(() => {
+          globalThis.__workbench?.setAnswer("show_openbot", {
+            mode: "value",
+            value: null,
+          });
+        });
+        await page
+          .getByRole("button", { name: "Open OpenBot", exact: true })
+          .click();
+        await openedTimes(page, 3);
+      } finally {
+        await page.close();
+      }
+    }, 30_000);
+
+    test("with an earlier OpenBot still to move, shows the move and doesn't open OpenBot", async () => {
+      const served = await buildWindow({ VITE_OPENBOT_NATIVE: "true" });
+      const page = await browser.newPage({
+        viewport: { width: 1440, height: 900 },
+      });
+      try {
+        const earlier = `
+          next.setAnswer("scv1_found", { mode: "value", value: true });
+          next.setAnswer("scv1_move_pending", {
+            mode: "value",
+            value: { root: "/Users/you/OpenBot" },
+          });
+          next.setAnswer("scv1_move_run", { mode: "never" });
+          next.setAnswer("start_stack", { mode: "value", value: null });
+        `;
+        await page.addInitScript(relaunch(null, earlier));
+        await open(page, "", served);
+        await page
+          .getByRole("heading", { name: "Moving your earlier OpenBot here" })
+          .waitFor({ timeout: 6_000 });
+        // Longer than setup takes to fade before it opens OpenBot (`handover.fadeMs`).
+        await page.waitForTimeout(600);
+        expect(await starts(page)).toBe(1);
+        expect(await opened(page)).toBe(0);
       } finally {
         await page.close();
       }

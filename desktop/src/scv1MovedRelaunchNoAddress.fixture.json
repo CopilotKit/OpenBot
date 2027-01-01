@@ -6,6 +6,7 @@
       "id": "langgraph-ts"
     }
   },
+  "interruptedUpdate": false,
   "localEval": {
     "connected": true,
     "ownership": "created",

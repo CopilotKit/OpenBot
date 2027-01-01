@@ -18,6 +18,7 @@ require "fileutils"
 require "find"
 require "json"
 require "open3"
+require_relative "mount_image"
 require_relative "share_agent_version"
 
 HERE = __dir__
@@ -37,23 +38,9 @@ check = lambda do |name, failures|
     puts "#{failures.empty? ? 'PASS' : 'FAIL'} #{name}#{failures.empty? ? '' : ': ' + failures.first(12).join('; ')}#{failures.size > 12 ? " (+#{failures.size - 12} more)" : ''}"
 end
 
-device = nil
 mount = Dir.mktmpdir("openbot-check-") rescue (require "tmpdir"; Dir.mktmpdir("openbot-check-"))
-system("modprobe", "nbd", "max_part=16", exception: true)
-(0..15).each do |n|
-    candidate = "/dev/nbd#{n}"
-    next unless File.read("/sys/block/nbd#{n}/size").to_i.zero?
-    next unless system("qemu-nbd", "--read-only", "--connect=#{candidate}", image, out: File::NULL, err: File::NULL)
-    device = candidate
-    break
-end
-abort "No free nbd device." unless device
+copy = mount_image(image, mount)
 begin
-    sleep 1
-    system("udevadm", "settle")
-    partitions = Dir.glob("#{device}p*")
-    root_partition = partitions.max_by { |p| capture("blockdev", "--getsize64", p).first.to_i }
-    system("mount", "-o", "ro,noload", root_partition, mount, exception: true)
     stock = File.join(mount, "opt/openbot-managed-stock")
     roots = { "guest" => mount, "stock Computer" => stock }
     rel = ->(path) { path.delete_prefix(mount) }
@@ -200,8 +187,7 @@ begin
     end
     check.("openbot-apt is v1.3.3's wrapper, byte for byte", wrapper)
 ensure
-    system("umount", mount)
-    system("qemu-nbd", "--disconnect", device, out: File::NULL) if device
+    unmount_image(mount, copy)
     Dir.rmdir(mount) rescue nil
 end
 ok = results.all?

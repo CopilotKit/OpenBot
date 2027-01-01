@@ -146,7 +146,13 @@ export function Welcome({
   switchesConnection = false,
   onThisComputerPicked,
   earlierOpenBot = false,
+  earlierMoved = null,
 }: {
+  /**
+   * Said in place of the offer to bring the earlier OpenBot over, when it isn't made: it already
+   * moved to OpenBot Cloud, or the record of its move can't be read (`scv1MovedToCloud`).
+   */
+  earlierMoved?: string | null;
   /**
    * An OpenBot from before Self-Contained is on this computer, and is moved here. Self-Contained is
    * then the only choice, picked, with a line that says so: Cloud or Business would leave the
@@ -470,6 +476,11 @@ export function Welcome({
         {earlierOpenBot && (
           <p className="lede" role="note">
             The earlier OpenBot on this computer will be brought over.
+          </p>
+        )}
+        {!earlierOpenBot && earlierMoved && (
+          <p className="lede" role="note">
+            {earlierMoved}
           </p>
         )}
         {shown === "connect" ? (

@@ -24,11 +24,15 @@ import {
   within,
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { ChiefOfStaffChatTab } from "@/components/chief-of-staff/chat-tab";
+import { ChiefOfStaffOverConversation } from "@/components/chief-of-staff/in-conversation";
 import { MADE_EMPTY } from "@/components/chief-of-staff/made-tab";
 import { ChiefOfStaffSection } from "@/components/chief-of-staff/settings-row";
 import { Toaster } from "@/components/ui/toast";
 import type { ProactivityLook, TaskListEntry } from "@/lib/api/generated/model";
 import { authKeys } from "@/lib/auth/queries";
+import { cardNeededShown, hideCardNeeded } from "@/lib/plan/card-needed";
+import { planQueryOptions } from "@/lib/plan/queries";
 import { queryClient } from "@/query-client";
 import { Route as MadeRoute } from "@/routes/_authed/_app/chief-of-staff.made";
 import { Route as ActivityRoute } from "@/routes/_authed/_app/chief-of-staff.settings.activity";
@@ -73,6 +77,7 @@ beforeAll(() => GlobalRegistrator.register());
 afterEach(() => {
   cleanup();
   queryClient.clear();
+  hideCardNeeded();
 });
 afterAll(async () => {
   await settleReactWork();
@@ -345,6 +350,8 @@ type Server = {
   run: unknown;
   /** Useful and Not useful are refused, as a server that can't save them answers. */
   feedbackFails?: boolean;
+  /** The organization's plan; none, a server that needs none (every self-hosted one). */
+  plan?: unknown;
 };
 
 let server: Server;
@@ -526,6 +533,8 @@ function serve() {
       return Response.json(server.state);
     }
     if (path === BASE) return Response.json(server.state);
+    if (path === `${ORGANIZATION_PATH}/plan` && server.plan)
+      return Response.json(server.plan);
     if (path === `${BASE}/bot` && sent.method === "PUT") {
       const { botId } = sent.body as { botId: string | null };
       const chosen = COVERAGE.find((bot) => bot.botId === botId);
@@ -639,8 +648,25 @@ const RUNNING_LOOK = {
   },
 };
 
-/** The Chief of Staff's routes, its old addresses, and stand-ins for where its links go. */
-function drawn(at: string) {
+/**
+ * Its own page, as the app draws it: `/chief-of-staff` opens its conversation, over which the Chief
+ * of Staff's part is drawn (`ChiefOfStaffOverConversation`), the conversation itself a stand-in.
+ */
+const OwnPage = {
+  home: ChiefOfStaffChatTab,
+  conversation: () => (
+    <>
+      <ChiefOfStaffOverConversation />
+      <p>A conversation</p>
+    </>
+  ),
+};
+
+/**
+ * The Chief of Staff's routes, its old addresses, and stand-ins for where its links go. `ownPage`:
+ * its own page drawn as the app draws it, in place of the stand-ins for it.
+ */
+function drawn(at: string, { ownPage = false } = {}) {
   const root = createRootRoute({ component: Outlet });
   const route = (path: string, component: unknown, beforeLoad?: unknown) =>
     createRoute({
@@ -651,7 +677,7 @@ function drawn(at: string) {
     });
   const router = createRouter({
     routeTree: root.addChildren([
-      route("/chief-of-staff", stub("Chat tab")),
+      route("/chief-of-staff", ownPage ? OwnPage.home : stub("Chat tab")),
       route("/chief-of-staff/tasks", TasksRoute.options.component),
       route("/chief-of-staff/made", MadeRoute.options.component),
       route("/chief-of-staff/settings", SettingsRoute.options.component),
@@ -679,7 +705,10 @@ function drawn(at: string) {
       route("/bots", stub("Bots page")),
       route("/bots/$agentId/proactivity", stub("A Bot's Proactivity")),
       route("/artifacts/$artifactId", stub("An artifact")),
-      route("/channel/$channelId", stub("A conversation")),
+      route(
+        "/channel/$channelId",
+        ownPage ? OwnPage.conversation : stub("A conversation"),
+      ),
       route("/routines", stub("Routines page")),
     ]),
     history: createMemoryHistory({ initialEntries: [at] }),
@@ -711,9 +740,21 @@ test("the old address under Settings, and its instructions', send people to the 
   ).toBeTruthy();
 });
 
-test("it is simply there: opening the page without one makes it once, with the defaults, and no setup step", async () => {
+/*
+ * OPENING A SCREEN NEVER DOES ANYTHING; A PRESS DOES (David, 2026-12-31). Its own page, All tasks and
+ * Made, a notification's link to one row (`?entry=`) included, only read: opening any of them neither
+ * makes a Chief of Staff nor runs its first look. A GET is safe (RFC 9110 9.2.1); React keeps a
+ * request a press causes in the press's handler, never in an Effect that runs because a page was
+ * shown; ChatGPT, Gemini and Claude Code start scheduled work only on its schedule or Run now.
+ */
+test("a person with none is offered Set up: opening the page makes nothing, and the press makes it with the defaults", async () => {
   server.state = { chiefOfStaff: null, off: null };
-  const { view } = drawn("/chief-of-staff/tasks");
+  const { view, router } = drawn("/chief-of-staff", { ownPage: true });
+  const setUp = await view.findByRole("button", { name: "Set up" });
+  await settleReactWork();
+  expect(writes).toHaveLength(0);
+
+  fireEvent.click(setUp);
   await waitFor(() =>
     expect(
       writes.filter((write) => write.path === `${BASE}/set-up`),
@@ -722,14 +763,52 @@ test("it is simply there: opening the page without one makes it once, with the d
   // Every Bot covered, on the default schedule: nothing to send but the request itself.
   expect(writes[0]).toMatchObject({ method: "POST", body: {} });
   expect(writes[0]?.key).toBeTruthy();
-  // Its first look is running: All tasks says so, and where to watch it, its conversation.
-  const watch = await view.findByRole("button", { name: "Watch it look" });
-  expect(watch.getAttribute("href")).toBe("/chief-of-staff");
-  expect(view.queryByRole("button", { name: "Set up" })).toBeNull();
+  // Made, its page is its conversation.
+  await waitFor(() =>
+    expect(router.state.location.pathname).toBe(
+      `/channel/${CHIEF.conversationId}`,
+    ),
+  );
   await settleReactWork();
   expect(
     writes.filter((write) => write.path === `${BASE}/set-up`),
   ).toHaveLength(1);
+});
+
+test("opening its own page, All tasks or Made, a notification's link to one row included, starts nothing", async () => {
+  const runs = () =>
+    writes.filter(
+      (write) => write.path === `${BASE}/set-up` || write.path.endsWith("/run"),
+    );
+  for (const chiefOfStaff of [{ ...SEES_MORE, hasLooked: false }, null])
+    for (const at of [
+      "/chief-of-staff",
+      "/chief-of-staff/tasks?entry=item_1",
+      "/chief-of-staff/tasks",
+      "/chief-of-staff/made",
+    ]) {
+      server.state = { chiefOfStaff, off: null };
+      const { view } = drawn(at, { ownPage: at === "/chief-of-staff" });
+      if (at === "/chief-of-staff") {
+        if (chiefOfStaff) await view.findByText("A conversation");
+        else await view.findByRole("button", { name: "Set up" });
+      } else await view.findByRole("heading", { name: /All tasks|Made/ });
+      await settleReactWork();
+      expect({
+        at,
+        chiefOfStaff: chiefOfStaff?.hasLooked,
+        runs: runs(),
+      }).toEqual({ at, chiefOfStaff: chiefOfStaff?.hasLooked, runs: [] });
+      // One that never looked says so, with Look now, never that a look it didn't start is running.
+      if (chiefOfStaff && at.endsWith("/tasks"))
+        expect(
+          view.container
+            .querySelector("[data-empty]")
+            ?.getAttribute("data-empty"),
+        ).toBe("nothing");
+      cleanup();
+      queryClient.clear();
+    }
 });
 
 test("while an admin has proactivity off it isn't made, and the page says who turned it off", async () => {
@@ -1611,50 +1690,47 @@ test("instructions: edit and Save adds a version, a past version goes back in th
 });
 
 /*
- * Everyone allowed proactivity simply has a Chief of Staff: a read makes it, and its first look runs
- * live the first time they open its page. Nobody presses Set up for one they already have.
- * (OpenBot PR 3289's rows: first look, Pause, Which Bot, and Apps it reads, now on its own page and
- * Settings screen.)
+ * A Chief of Staff that has never looked doesn't look because its page opened, paused or not, off or
+ * not: it looks on its schedule, or on Look now (the test above, "opening its own page ... starts
+ * nothing"). Set up, a run of the person's plan, asks what Look now asks first: with the free trial
+ * used up and no card, the dialog that says why opens, as it does for Look now, and nothing is sent.
  */
 const setUps = () => writes.filter((write) => write.path === `${BASE}/set-up`);
 
-test("a Chief of Staff that has never looked runs its first look once, as its page opens", async () => {
-  server.state = {
-    chiefOfStaff: { ...SEES_MORE, hasLooked: false },
-    off: null,
+test("Set up with no card stops at the card check, as Look now does", async () => {
+  server.plan = {
+    required: true,
+    status: "none",
+    trialEndsAt: null,
+    renewsAt: null,
+    addCardUrl: "https://pay.example.com/add-card",
+    freeRunsAllowance: 50,
   };
-  const first = drawn("/chief-of-staff/tasks");
-  await waitFor(() => expect(setUps()).toHaveLength(1));
-  expect(setUps()[0]).toMatchObject({ method: "POST", body: {} });
-  expect(setUps()[0]?.key).toBeTruthy();
-  // It stays on its page: the person watches from here.
-  expect(first.router.state.location.pathname).toBe("/chief-of-staff/tasks");
-  expect(first.view.queryByRole("button", { name: "Set up" })).toBeNull();
-
-  // Read again behind the page, and opened again while that look runs: no second look.
-  await queryClient.invalidateQueries();
-  cleanup();
-  const again = drawn("/chief-of-staff/tasks");
-  await again.view.findByRole("heading", { name: "All tasks" });
+  writes = [];
+  server.state = { chiefOfStaff: null, off: null };
+  const page = drawn("/chief-of-staff", { ownPage: true });
+  const setUp = await page.view.findByRole("button", { name: "Set up" });
+  await queryClient.fetchQuery(planQueryOptions());
   await settleReactWork();
-  expect(setUps()).toHaveLength(1);
-});
+  fireEvent.click(setUp);
+  await waitFor(() => expect(cardNeededShown()).toBeTrue());
+  await settleReactWork();
+  expect(setUps()).toHaveLength(0);
+  cleanup();
+  queryClient.clear();
+  hideCardNeeded();
 
-test("no first look while it is paused, proactivity is off, or it has looked already", async () => {
-  for (const [chiefOfStaff, off] of [
-    [{ ...SEES_MORE, hasLooked: false, paused: true }, null],
-    [{ ...SEES_MORE, hasLooked: false }, "person"],
-    [{ ...SEES_MORE, hasLooked: true }, null],
-  ] as const) {
-    writes = [];
-    server.state = { chiefOfStaff, off };
-    const { view } = drawn("/chief-of-staff/tasks");
-    await view.findByRole("heading", { name: "All tasks" });
-    await settleReactWork();
-    expect(setUps()).toHaveLength(0);
-    cleanup();
-    queryClient.clear();
-  }
+  // Look now, pressed on All tasks with the plan as the app holds it, stops at the same check.
+  writes = [];
+  server.state = { chiefOfStaff: SEES_MORE, off: null };
+  const tasks = drawn("/chief-of-staff/tasks");
+  await tasks.view.findByRole("heading", { name: "All tasks" });
+  await queryClient.fetchQuery(planQueryOptions());
+  await settleReactWork();
+  const [lookNow] = tasks.view.getAllByRole("button", { name: /Look now/ });
+  await userEvent.click(lookNow as HTMLElement);
+  expect(cardNeededShown()).toBeTrue();
+  expect(writes.filter((write) => write.path.endsWith("/run"))).toHaveLength(0);
 });
 
 test("Settings: Your connectors opens the list where each switch changes one connector", async () => {

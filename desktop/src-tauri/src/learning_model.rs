@@ -517,6 +517,7 @@ mod tests {
             checks_passed: readiness == crate::local_eval::Readiness::Ready,
             shortfall: None,
             cause: None,
+            renewal_applied: false,
         }
     }
 

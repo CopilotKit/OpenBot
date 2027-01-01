@@ -3,7 +3,7 @@ require "open3"
 require "tmpdir"
 
 # The first native build uses the same offline verifier as the pinned vNext App API.
-PIN = "534daf76ae15481bd9aad90e7c26d2286876ba80"
+PIN = "b58cfc866865b4a4f4675fd016b7a4cb15f8a086"
 VERIFIER_INPUTS = %w[packages/license-verifier libs/license-catalog].freeze
 
 unless ARGV.length == 3

@@ -121,7 +121,7 @@ jobs:
         shell: bash
         env:
           RUNNER_TOOLS_MISSING: ${{ runner.temp }}/missing
-        run: bash scripts/check-runner-tools.sh bash git rustup rustc cargo npm tar 7z cygpath curl sha256sum cut grep mktemp uname jq az gh
+        run: bash scripts/check-runner-tools.sh bash git rustup rustc cargo npm tar 7z cygpath curl sha256sum cut grep mktemp uname jq az gh ruby
       - name: Check the runner image's tools (Linux)
         id: linux-tools
         if: runner.os == 'Linux'

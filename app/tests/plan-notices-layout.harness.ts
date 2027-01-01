@@ -29,18 +29,24 @@ export const THEMES = ["light", "dark"] as const;
 export const ADD_CARD =
   "/api/auth/hosted/checkout?organizationId=Jq3xT9mLw2Vb8RnC5sYd0fKe";
 
+/** Every reason the server gives for no payment page opening. */
+const NO_PAGE = [
+  "contact-sales",
+  "unavailable",
+  "refused",
+  "admins-only",
+] as const;
+
 export type State = {
   name: string;
   plan: string;
   admin: boolean;
-  employee?: boolean;
-  pays?: boolean;
   /** The people the plan names: the admins to ask, or the members who wait (the fixture's `people`). */
   people?: boolean;
   /** A card that can be saved before one is needed (the fixture's `billing`). */
   billing?: "none" | "saved" | "address" | "ending" | "declined";
   /** Why no payment page opened, as the server marks the address the person comes back to. */
-  cameBack?: "contact-sales" | "unavailable";
+  cameBack?: (typeof NO_PAGE)[number];
 };
 /** The plan naming people: a member told who to ask, and an admin told who waits. */
 export const PEOPLE_STATES: State[] = [
@@ -79,9 +85,7 @@ export const ENDING: State = {
   billing: "ending",
 };
 /** Sent back from the payment page, with the bar over the page and on the settings without it. */
-export const SENT_BACK: [Scene, State][] = (
-  ["contact-sales", "unavailable"] as const
-).flatMap((cameBack) => [
+export const SENT_BACK: [Scene, State][] = NO_PAGE.flatMap((cameBack) => [
   [
     "shell",
     {
@@ -126,17 +130,6 @@ export const STATES: State[] = [
   { name: "not-required", plan: "not_required", admin: true },
   CARD_DECLINED,
 ];
-/** A CopilotKit employee past the free allowance: still free, never a card, never blocked. */
-export const EMPLOYEE: State = {
-  name: "employee",
-  plan: "free",
-  admin: true,
-  employee: true,
-};
-export const EMPLOYEE_LINE =
-  "Free because you're a CopilotKit employee. Thanks, Uncle Atai!";
-export const SENTRY_ALT =
-  "Sentry, a white golden retriever, sitting on a rock above a mountain meadow";
 export const SCENES = ["shell", "settings", "chat"] as const;
 export type Scene =
   | (typeof SCENES)[number]
@@ -306,7 +299,7 @@ export async function withPlanBrowser(
       return route.fulfill({ status: 404 });
     });
     await page.goto(
-      `${ORIGIN}/?scene=${scene}&plan=${state.plan}&admin=${state.admin ? 1 : 0}&employee=${state.employee ? 1 : 0}&pays=${state.pays ? 1 : 0}&people=${state.people ? 1 : 0}&billing=${state.billing ?? ""}&planCheckout=${state.cameBack ?? ""}&width=${width}&theme=${theme}`,
+      `${ORIGIN}/?scene=${scene}&plan=${state.plan}&admin=${state.admin ? 1 : 0}&people=${state.people ? 1 : 0}&billing=${state.billing ?? ""}&planCheckout=${state.cameBack ?? ""}&width=${width}&theme=${theme}`,
     );
     await page.waitForFunction(
       () => (document.getElementById("root")?.textContent?.length ?? 0) > 0,
@@ -323,16 +316,6 @@ export async function shot(page: Page, name: string) {
   if (!shots) return;
   mkdirSync(shots, { recursive: true });
   await page.screenshot({ path: join(shots, `plan-${name}.png`) });
-}
-
-/** Waits for Sentry's photo to have loaded and been drawn. */
-export async function sentryDrawn(page: Page) {
-  await page.waitForFunction((alt) => {
-    const img = document.querySelector(
-      `img[alt="${alt}"]`,
-    ) as HTMLImageElement | null;
-    return img?.complete === true && img.naturalWidth > 0;
-  }, SENTRY_ALT);
 }
 
 /** Whether anything on the page runs off its right edge. */

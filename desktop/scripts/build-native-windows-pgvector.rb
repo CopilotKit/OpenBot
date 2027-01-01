@@ -13,6 +13,10 @@
 # and the tar.exe and curl.exe Windows ships. Nothing of the build tools ships: vector.dll loads
 # postgres.exe and the C runtime the EDB server itself loads (checked below).
 #
+# Two builds with one compiler are meant to write the same vector.dll, wherever they run: /Brepro keeps
+# the build time out, and the build runs on a drive letter of its own (BUILD_DRIVE), because the
+# compiler writes a header's full path into the file. native-input-build.yml builds twice and compares.
+#
 # Writes OUT/vector.dll, OUT/vector.control, OUT/sql/vector--*.sql and OUT/pgvector-build.json
 # (the pins, the compiler, the Build Tools bootstrapper's signer, and each file's SHA-256). The
 # record of the build that ships is committed as desktop/native-windows-pgvector-build.json;
@@ -27,7 +31,11 @@ require "tmpdir"
 require_relative "native_windows_sources"
 
 VERSION = "0.8.7"
+BUILD_DRIVE = "B:"
 VSWHERE = File.join(ENV.fetch("ProgramFiles(x86)", "C:/Program Files (x86)"), "Microsoft Visual Studio/Installer/vswhere.exe")
+# Windows' own tar, by its full path: under Git's bash, `tar` is Git's GNU tar, which takes the D: of
+# a path for a remote host and can't read a zip.
+TAR = File.join(ENV.fetch("SystemRoot", "C:/Windows"), "System32/tar.exe")
 # What vector.dll may load: the server, and the C runtime and Windows the EDB server loads too.
 ALLOWED_IMPORTS = /\A(?:postgres\.exe|kernel32\.dll|vcruntime140(?:_1)?\.dll|api-ms-win-crt-[a-z0-9-]+\.dll)\z/
 
@@ -112,10 +120,13 @@ vector_tgz = fetch_pinned(cache, "pgvector")
 say "sources match their pins"
 
 FileUtils.mkdir_p(out)
-Dir.mktmpdir(".pgvector-", out) do |work|
+abort "#{BUILD_DRIVE} is in use" if File.exist?("#{BUILD_DRIVE}/")
+Dir.mktmpdir(".pgvector-", out) do |folder|
+    run("subst", BUILD_DRIVE, folder.tr("/", "\\"))
+    work = "#{BUILD_DRIVE}/"
     %w[pg vector].each { |name| FileUtils.mkdir_p(File.join(work, name)) }
-    run("tar", "-x", "-f", pg_zip, "-C", File.join(work, "pg"))
-    run("tar", "-x", "-z", "-f", vector_tgz, "-C", File.join(work, "vector"))
+    run(TAR, "-x", "-f", pg_zip, "-C", File.join(work, "pg"))
+    run(TAR, "-x", "-z", "-f", vector_tgz, "-C", File.join(work, "vector"))
     pgroot = File.join(work, "pg/pgsql")
     %w[include/server/postgres.h lib/postgres.lib bin/postgres.exe].each do |file|
         abort "The EDB archive has no #{file}" unless File.file?(File.join(pgroot, file))
@@ -132,7 +143,9 @@ Dir.mktmpdir(".pgvector-", out) do |work|
     # cl with no arguments prints its version banner (and a usage line); its status is not the point.
     banner, = Open3.capture2e(environment, "cmd.exe", "/d", "/c", "cl")
     compiler = banner.lines.first.to_s.strip
-    run("nmake", "/nologo", "/F", "Makefile.win", env: environment.merge("PGROOT" => pgroot.tr("/", "\\")), chdir: source)
+    # /Brepro, through the variables cl and link read their options from: no build time in the files.
+    run("nmake", "/nologo", "/F", "Makefile.win",
+        env: environment.merge("PGROOT" => pgroot.tr("/", "\\"), "CL" => "/Brepro", "LINK" => "/Brepro"), chdir: source)
     dll = File.join(source, "vector.dll")
     abort "nmake made no vector.dll" unless File.file?(dll)
     imports = pe_imports(dll)
@@ -161,7 +174,10 @@ Dir.mktmpdir(".pgvector-", out) do |work|
         "files" => files,
     }
     File.write(File.join(staged, "pgvector-build.json"), JSON.pretty_generate(record) + "\n")
-    Dir.children(staged).each { |name| File.rename(File.join(staged, name), File.join(out, name)) }
+    # From the folder's own path: a rename does not cross drive letters.
+    Dir.children(staged).each { |name| File.rename(File.join(folder, "out", name), File.join(out, name)) }
     puts JSON.pretty_generate(record)
     say "DONE #{out}"
+ensure
+    system("subst", BUILD_DRIVE, "/D")
 end

@@ -30,14 +30,18 @@ export carried (`scv1_computer_files::Carried::rows`) against what the import an
 (`rows:<table>`). A check that can't be made keeps it.
 */
 
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::io::Write;
-use std::sync::OnceLock;
+use std::sync::{Arc, Mutex, OnceLock};
 
 use serde::Deserialize;
 use serde_json::{json, Map, Value};
 use sha2::{Digest, Sha256};
 
+use crate::move_skills_left::{
+    files_stay_of, skills_unknown_of, unowned_bots_stay, APPS_NOT_READ, APP_OFF, GRANTS, OF_BOT,
+    SKILL_FILES, SKILL_NAMED, STAYS,
+};
 use crate::move_to_cloud::{Estimate, Export, Local, Part, Verification};
 /// The secrets among the rows, sealed again for native as they are read.
 pub use crate::scv1_secrets::{sealed_row_of, Keys};
@@ -329,6 +333,315 @@ pub fn people_script() -> String {
     script
 }
 
+/**
+Columns that change by themselves while nobody does anything (a sync's own state, a lease a server
+renews, when something last connected): left out of each row's fingerprint (`fingerprint_query`).
+Every other column counts, and a column added later always counts.
+*/
+const SELF_CHANGING: &[(&str, &[&str])] = &[
+    ("api_keys", &["last_request", "last_refill_at"]),
+    (
+        "chiefs_of_staff",
+        &["in_flight_seen", "in_flight_checked_at"],
+    ),
+    (
+        "import_sync_connections",
+        &[
+            "status",
+            "next_sync_at",
+            "last_started_at",
+            "last_finished_at",
+            "last_run_started_at",
+            "last_succeeded_at",
+            "last_outcome",
+            "last_counts",
+            "last_error",
+        ],
+    ),
+    (
+        "mcp_servers",
+        &[
+            "tools_refreshed_at",
+            "tool_catalog_refreshed_at",
+            "last_error",
+        ],
+    ),
+    (
+        "memory_sources",
+        &["sync_status", "sync_error", "last_sync_at", "next_sync_at"],
+    ),
+    ("personal_ai_sign_ins", &["polled_at"]),
+    ("recorder_connections", &["browser_polled_at"]),
+    ("windows_computers", &["last_connected_at"]),
+    ("work_items", &["lease_until", "last_error"]),
+];
+
+/**
+The question for the fingerprint of scv1's database, asked as the export starts and again once only
+its database runs: `table=<sha256>` for every table it has but those the list calls `history`
+(sign-ins, runtime state, audit and usage records, which no move carries). So every table the move
+carries (`exported`, `read-here`, `kind`, `desktop`) counts, and so does every one it names to
+connect again (`reconnect`), every one that keeps scv1 (`blocks`), and any the list doesn't name.
+Each table's line is the SHA-256 of its rows' own SHA-256s, sorted: any row written, changed or
+deleted changes it. Asked with `fingerprint_settings`.
+*/
+pub fn fingerprint_query() -> String {
+    let history: Vec<String> = tables()
+        .iter()
+        .filter(|(_, entry)| entry.class == Class::History)
+        .map(|(table, _)| literal(table))
+        .collect();
+    let left_out: Vec<String> = SELF_CHANGING
+        .iter()
+        .map(|(table, columns)| {
+            let columns: Vec<String> = columns.iter().map(|column| literal(column)).collect();
+            format!(
+                "({}, array[{}]::text[])",
+                literal(table),
+                columns.join(", ")
+            )
+        })
+        .collect();
+    format!(
+        "select t.table_name || '=' || (xpath('/row/f/text()', query_to_xml(format('select \
+         encode(sha256(convert_to(coalesce(string_agg(h, '''' order by h), ''''), ''UTF8'')), \
+         ''hex'') as f from (select encode(sha256(convert_to((to_jsonb(x) - %L::text[])::text, \
+         ''UTF8'')), ''hex'') as h from %I as x) as hashed', coalesce(s.cols, '{{}}'::text[]), \
+         t.table_name), false, true, '')))[1]::text from information_schema.tables t left join \
+         (values {}) as s(n, cols) on s.n = t.table_name where t.table_schema = 'public' and \
+         t.table_type = 'BASE TABLE' and t.table_name <> all(array[{}]::text[]) order by \
+         t.table_name",
+        left_out.join(", "),
+        history.join(", ")
+    )
+}
+
+/**
+The question for the fingerprint of one of Platform's databases, where the earlier OpenBot's
+conversation history is kept: `schema.table=<sha256>` for every table in every schema but
+PostgreSQL's own, each line made as `fingerprint_query` makes its own. Platform's tables have no list
+of what the move carries, so every one counts. Asked with `fingerprint_settings`.
+*/
+pub fn every_table_fingerprint_query() -> String {
+    "select t.table_schema || '.' || t.table_name || '=' || (xpath('/row/f/text()', \
+     query_to_xml(format('select encode(sha256(convert_to(coalesce(string_agg(h, '''' order by h), \
+     ''''), ''UTF8'')), ''hex'') as f from (select encode(sha256(convert_to(to_jsonb(x)::text, \
+     ''UTF8'')), ''hex'') as h from %I.%I as x) as hashed', t.table_schema, t.table_name), false, \
+     true, '')))[1]::text from information_schema.tables t where t.table_type = 'BASE TABLE' and \
+     t.table_schema not in ('pg_catalog', 'information_schema') and t.table_schema not like \
+     'pg\\_toast%' and t.table_schema not like 'pg\\_temp%' order by t.table_schema, t.table_name"
+        .to_owned()
+}
+
+/// psql's arguments for `every_table_fingerprint_query`, after the login and the database.
+pub fn every_table_fingerprint_psql_args() -> Vec<String> {
+    let mut args = vec![
+        "-v".to_owned(),
+        "ON_ERROR_STOP=1".to_owned(),
+        "-qtA".to_owned(),
+    ];
+    for setting in fingerprint_settings() {
+        args.extend(["-c".to_owned(), (*setting).to_owned()]);
+    }
+    args.extend(["-c".to_owned(), every_table_fingerprint_query()]);
+    args
+}
+
+/**
+What the export leaves out without a word, for the person to confirm: how the list names it, the
+table it is in, and how many there are. A task goes with its runs, its waiting work and its Bot's
+place in the conversation, so only the task counts. A deleted conversation's tasks went with it.
+*/
+const LEFT_HERE: &[(&str, &str, &str)] = &[
+    (
+        "Folders in the Org library",
+        "bot_folders",
+        "select count(*) from bot_folders f where f.space = 'library'",
+    ),
+    (
+        "Your Bots' places in the Org library",
+        "bot_folder_places",
+        "select count(*) from bot_folder_places p where p.space = 'library' and exists (select 1 \
+         from agent_profiles b where b.agent_id = p.agent_id and to_jsonb(b) ->> 'deleted_at' is \
+         null)",
+    ),
+    (
+        "Tasks of deleted Bots, in conversations you still have",
+        "bot_tasks",
+        "select count(*) from bot_tasks t where exists (select 1 from channels c where c.id = \
+         t.channel_id and to_jsonb(c) ->> 'deleted_at' is null) and not exists (select 1 from \
+         agent_profiles b where b.agent_id = t.agent_id and to_jsonb(b) ->> 'deleted_at' is null)",
+    ),
+];
+
+/// The table that says which agents each Bot works with, and in which order.
+const BOT_AGENT_CHOICES: &str = "bot_agent_choices";
+
+/**
+The names of the Bots that lose OpenBot's own agent, a JSON list on one line. The export carries the
+agents a person added and not OpenBot's own (`bot_agents.system_key`). A built-in Bot that works with
+no other agent is given it again by the OpenBot it moves to, so it isn't named.
+*/
+const LOSE_OWN_AGENT: &str =
+    "select coalesce(jsonb_agg(b.name order by b.name, b.id), '[]')::text \
+     from agents b where exists (select 1 from agent_profiles p where p.agent_id = b.id and \
+     to_jsonb(p) ->> 'deleted_at' is null) and exists (select 1 from bot_agent_choices c join \
+     bot_agents a on a.id = c.bot_agent_id where c.bot_id = b.id and a.system_key = 'openbot' and \
+     a.deleted_at is null) and (b.type::text <> 'built_in' or exists (select 1 from \
+     bot_agent_choices c join bot_agents a on a.id = c.bot_agent_id where c.bot_id = b.id and \
+     a.system_key is null and a.deleted_at is null))";
+
+/// Of `LEFT_HERE`, those whose table the earlier OpenBot has (`held` names every table): a version
+/// from before a table has none of it.
+fn left_here_asked(
+    held: &BTreeMap<String, u64>,
+) -> impl Iterator<Item = &'static (&'static str, &'static str, &'static str)> + '_ {
+    LEFT_HERE
+        .iter()
+        .filter(|(_, table, _)| held.contains_key(*table))
+}
+
+/// psql's arguments for how many there are of each of `LEFT_HERE`, `table=rows` a line, and which
+/// Bots lose OpenBot's own agent (`LOSE_OWN_AGENT`), after the login and the database, as
+/// `people_psql_args` are for theirs.
+pub fn left_here_psql_args(held: &BTreeMap<String, u64>) -> Vec<String> {
+    let mut args = vec![
+        "-v".to_owned(),
+        "ON_ERROR_STOP=1".to_owned(),
+        "-qtA".to_owned(),
+    ];
+    for setting in people_settings() {
+        args.extend(["-c".to_owned(), (*setting).to_owned()]);
+    }
+    for (_, table, count) in left_here_asked(held) {
+        args.extend(["-c".to_owned(), format!("select '{table}=' || ({count})")]);
+    }
+    if held.contains_key(BOT_AGENT_CHOICES) {
+        args.extend([
+            "-c".to_owned(),
+            format!("select '{BOT_AGENT_CHOICES}=' || ({LOSE_OWN_AGENT})"),
+        ]);
+    }
+    args
+}
+
+/// A `left_here_psql_args` answer: a line for the person for each there is any of, with its number,
+/// and one for each Bot that loses OpenBot's own agent, with its name and how to add the agent back.
+/// Err unless every one asked for is answered: one that can't be read is never none.
+pub fn left_here(held: &BTreeMap<String, u64>, answer: &str) -> Result<Vec<String>, String> {
+    let mut counts = BTreeMap::new();
+    let mut lose_own_agent = None;
+    for line in answer
+        .lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty())
+    {
+        if let Some((BOT_AGENT_CHOICES, names)) = line.split_once('=') {
+            let names = serde_json::from_str::<Vec<String>>(names)
+                .map_err(|_| "which Bots lose OpenBot's own agent couldn't be read".to_owned())?;
+            lose_own_agent = Some(names);
+            continue;
+        }
+        let count = line
+            .split_once('=')
+            .and_then(|(table, rows)| Some((table, rows.parse::<u64>().ok()?)));
+        let Some((table, rows)) = count else {
+            return Err("how much of it doesn't move couldn't be read".to_owned());
+        };
+        counts.insert(table, rows);
+    }
+    let mut lines = Vec::new();
+    for (what, table, _) in left_here_asked(held) {
+        match counts.get(table) {
+            None => return Err(format!("how much of {table} doesn't move wasn't answered")),
+            Some(0) => {}
+            Some(rows) => lines.push(format!("{what}: {rows}")),
+        }
+    }
+    if held.contains_key(BOT_AGENT_CHOICES) {
+        let names = lose_own_agent.ok_or("which Bots lose OpenBot's own agent wasn't answered")?;
+        lines.extend(names.iter().map(|name| {
+            format!(
+                "OpenBot's own agent on {} (in the new OpenBot, ask any of your Bots to add it back)",
+                name.split_whitespace().collect::<Vec<_>>().join(" ")
+            )
+        }));
+    }
+    Ok(lines)
+}
+
+/// The question for the databases a Platform database server holds, one name a line.
+pub const DATABASES_QUERY: &str =
+    "select datname from pg_database where not datistemplate and datallowconn order by datname";
+
+/**
+What a session asking `fingerprint_query` sets before it asks: read only; every table read in one
+snapshot; and row security off, so a rule that would hide rows from the login makes the question
+fail instead of leaving rows out of the fingerprint.
+*/
+pub fn fingerprint_settings() -> &'static [&'static str] {
+    &[
+        "SET default_transaction_read_only = on",
+        "SET default_transaction_isolation = 'repeatable read'",
+        "SET row_security = off",
+    ]
+}
+
+/// psql's arguments for `fingerprint_query`, after the login and the database, as
+/// `people_psql_args` are for theirs.
+pub fn fingerprint_psql_args() -> Vec<String> {
+    let mut args = vec![
+        "-v".to_owned(),
+        "ON_ERROR_STOP=1".to_owned(),
+        "-qtA".to_owned(),
+    ];
+    for setting in fingerprint_settings() {
+        args.extend(["-c".to_owned(), (*setting).to_owned()]);
+    }
+    args.extend(["-c".to_owned(), fingerprint_query()]);
+    args
+}
+
+/// A `fingerprint_query` answer, by table. Err for an empty answer or a line that isn't one.
+fn fingerprint_of(answer: &str) -> Result<BTreeMap<&str, &str>, String> {
+    let mut tables = BTreeMap::new();
+    for line in answer
+        .lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty())
+    {
+        let Some((table, hash)) = line.rsplit_once('=') else {
+            return Err("its database's fingerprint couldn't be read".to_owned());
+        };
+        if hash.len() != 64 || !hash.bytes().all(|b| b.is_ascii_hexdigit()) {
+            return Err(format!(
+                "its database's fingerprint for {table} couldn't be read"
+            ));
+        }
+        tables.insert(table, hash);
+    }
+    if tables.is_empty() {
+        return Err("its database's fingerprint named no tables".to_owned());
+    }
+    Ok(tables)
+}
+
+/**
+The tables whose rows differ between two `fingerprint_query` answers (`first`, as the export
+started; `now`), with any table only one of them has, in order. Empty when nothing changed; Err when
+either can't be read.
+*/
+pub fn fingerprint_changed(first: &str, now: &str) -> Result<Vec<String>, String> {
+    let first = fingerprint_of(first)?;
+    let now = fingerprint_of(now)?;
+    let names: BTreeSet<&str> = first.keys().chain(now.keys()).copied().collect();
+    Ok(names
+        .into_iter()
+        .filter(|table| first.get(table) != now.get(table))
+        .map(str::to_owned)
+        .collect())
+}
+
 /// Said when someone other than the person moved uses scv1.
 pub const OTHER_PEOPLE: &str = "other people's accounts and everything they made";
 /// Said when who uses scv1 couldn't be read.
@@ -435,8 +748,9 @@ pub const LEARNED_SAID: &str = "the skills your Bots learned";
 /**
 What was carried and the check doesn't show arrived, by the window's words: each `exported` or
 `read-here` table that left with more rows (`carried`) than the import answers came or left out on
-purpose (`rows:<table>`, found plus left out, as `move_to_cloud::short_of` counts them). A table
-scv1 held rows of that the check doesn't answer for at all is named too, when any of its rows left.
+purpose (`rows:<table>`, found plus left out, as `move_to_cloud::short_of` counts them). The rows of
+`GRANTS` also count by the account of every row (`grants_accounted`). A table scv1 held rows of that
+the check doesn't answer for at all is named too, when any of its rows left.
 */
 pub fn not_arrived(carried: &HashMap<String, u64>, verification: &Verification) -> Vec<String> {
     let mut said = Vec::new();
@@ -459,8 +773,20 @@ pub fn not_arrived(carried: &HashMap<String, u64>, verification: &Verification) 
             .kinds
             .iter()
             .find(|verified| verified.kind == kind)
-            .map(|verified| verified.found + verified.left_out)
+            .map(|verified| {
+                let left_out = if learned {
+                    skills_said_left_out(verification)
+                } else {
+                    verified.left_out
+                };
+                verified.found + left_out + verified.no_longer_here
+            })
             .unwrap_or(0);
+        let found = if table == GRANTS {
+            found.max(grants_accounted(*left, verification))
+        } else {
+            found
+        };
         if found < *left {
             log::info!("[scv1 move] {table}: {left} left, {found} arrived or left out");
             let what = if learned {
@@ -474,6 +800,64 @@ pub fn not_arrived(carried: &HashMap<String, u64>, verification: &Verification) 
         }
     }
     said.sort();
+    said
+}
+
+/**
+How many of the `left` rows of `GRANTS` the check's account of every row shows brought or there
+already. A row there can say that something is switched off: there is nothing to write for it, so
+only the account of every row counts it. 0 unless there is exactly one account of them, it is of as
+many rows as left, it adds up, and it has none left out or kept as an earlier import brought it.
+*/
+fn grants_accounted(left: u64, verification: &Verification) -> u64 {
+    let kind = format!("{ROWS}{GRANTS}");
+    let accounts: Vec<_> = verification
+        .accounted
+        .iter()
+        .flatten()
+        .filter(|account| account.kind == kind)
+        .collect();
+    match accounts.as_slice() {
+        [account]
+            if account.in_package == left
+                && account.adds_up()
+                && account.left_out == 0
+                && account.kept_first_copy == 0 =>
+        {
+            account.imported + account.already_there
+        }
+        _ => 0,
+    }
+}
+
+/// How many learned skills the check says weren't brought: by their row count or by
+/// `Verification::learned_skills`, whichever says more. They aren't missing here: they keep the earlier
+/// OpenBot another way (`scv1_learning::unexplained`, `move_waiting::Waiting::skills_left_out`).
+pub fn skills_said_left_out(verification: &Verification) -> u64 {
+    let kind = format!("{ROWS}{LEARNED_SKILLS}");
+    let counted = verification
+        .kinds
+        .iter()
+        .filter(|verified| verified.kind == kind)
+        .map(|verified| verified.left_out)
+        .max()
+        .unwrap_or(0);
+    let said = verification.learned_skills.as_ref().map_or(0, |said| {
+        let named = said["leftOutNames"].as_array().map_or(0, Vec::len) as u64;
+        named.saturating_add(said["leftOutOthers"].as_u64().unwrap_or(0))
+    });
+    counted.max(said)
+}
+
+/// Of `keeps`, what needs no answer from the check: what no move carries, and what didn't leave.
+pub fn stays_before_check(
+    held: &BTreeMap<String, u64>,
+    carried: &HashMap<String, u64>,
+) -> Vec<String> {
+    let mut said = blocking(held);
+    for what in not_read(held, carried) {
+        add(&mut said, &what);
+    }
     said
 }
 
@@ -776,6 +1160,14 @@ fn columns(table: &str) -> Option<&'static [Column]> {
         column("agent_id", "agentId"),
         column("content", "content"),
         time("edited_at", "editedAt"),
+        time("created_at", "createdAt"),
+        time("updated_at", "updatedAt"),
+    ];
+    const PROACTIVE_PAUSES: &[Column] = &[
+        column("owner_user_id", "ownerUserId"),
+        column("agent_id", "agentId"),
+        time("paused_at", "pausedAt"),
+        time("resumed_at", "resumedAt"),
         time("created_at", "createdAt"),
         time("updated_at", "updatedAt"),
     ];
@@ -1133,6 +1525,7 @@ fn columns(table: &str) -> Option<&'static [Column]> {
         "bug_report_attachments" => Some(BUG_REPORT_ATTACHMENTS),
         "voice_sessions" => Some(VOICE_SESSIONS),
         "proactive_notes" => Some(PROACTIVE_NOTES),
+        "proactive_pauses" => Some(PROACTIVE_PAUSES),
         "memory_sources" => Some(MEMORY_SOURCES),
         "import_reminders" => Some(IMPORT_REMINDERS),
         "approval_team_settings" => Some(APPROVAL_TEAM_SETTINGS),
@@ -1161,7 +1554,7 @@ fn columns(table: &str) -> Option<&'static [Column]> {
 }
 
 /// What a person's id may be to go into a question: one plain token.
-fn plain_person(person: &str) -> bool {
+pub(crate) fn plain_person(person: &str) -> bool {
     !person.is_empty()
         && person.len() <= 128
         && person
@@ -1236,6 +1629,10 @@ pub fn rows_query(table: &str, person: &str) -> Result<String, String> {
         }
         // What a Bot of theirs noted for them, and the app actions they had it keep in memory.
         "proactive_notes" => format!("{owner} and r.agent_id in ({own_bots}) and r.content <> ''"),
+        // The Bots whose check-ins are paused for them now.
+        "proactive_pauses" => {
+            format!("{owner} and r.agent_id in ({own_bots}) and r.paused_at is not null")
+        }
         "memory_sources" => format!(
             "{owner} and r.agent_id in ({own_bots}) and coalesce(r.added_by, '') <> 'openbot'"
         ),
@@ -1502,6 +1899,67 @@ impl Write for NameSeen {
     }
 }
 
+/// What the export's own gzip stream carries of skills, a line at a time: each skill's id, each skill
+/// file by its skill and path, each Bot's id, and each skill a Bot has, by the Bot and the skill.
+#[derive(Default)]
+struct SkillsSeen {
+    pending: Vec<u8>,
+    skills: HashSet<String>,
+    files: HashSet<(String, String)>,
+    bots: HashSet<String>,
+    grants: HashSet<(String, String)>,
+}
+
+impl SkillsSeen {
+    fn line(&mut self, line: &[u8]) {
+        // Every record begins with its `t` and `table`: only one of these four tables is parsed. A
+        // skill or Bot not found here, one on a line that can't be read too, is said to the person
+        // (`WithRegularRows::skills`).
+        let head = &line[..line.len().min(200)];
+        let one_of_these = [&b"\"skill"[..], b"\"agents\"", b"\"plugin_grants\""]
+            .iter()
+            .any(|name| head.windows(name.len()).any(|window| window == *name));
+        if !one_of_these {
+            return;
+        }
+        let Ok(record) = serde_json::from_slice::<Value>(line) else {
+            return;
+        };
+        let text = |name: &str| record["row"][name].as_str().unwrap_or_default().to_owned();
+        match record["table"].as_str() {
+            Some("skills") => {
+                self.skills.insert(text("id"));
+            }
+            Some(SKILL_FILES) => {
+                self.files.insert((text("skillId"), text("path")));
+            }
+            Some("agents") => {
+                self.bots.insert(text("id"));
+            }
+            Some(GRANTS) if record["row"]["kind"] == "skill" => {
+                self.grants.insert((text("agentId"), text("ref")));
+            }
+            _ => {}
+        }
+    }
+}
+
+impl Write for SkillsSeen {
+    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+        for piece in bytes.split_inclusive(|byte| *byte == b'\n') {
+            self.pending.extend_from_slice(piece);
+            if piece.ends_with(b"\n") {
+                let line = std::mem::take(&mut self.pending);
+                self.line(&line);
+            }
+        }
+        Ok(bytes.len())
+    }
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
 /**
 scv1's export, with the rows its database holds that it doesn't write added once it is ready
 (`extend`). `read` gives those rows for the bundle's person (`rows_query`, `row_of`); it runs once,
@@ -1512,6 +1970,7 @@ pub struct WithRegularRows<L, R> {
     pub read: R,
     added: Option<Vec<Part>>,
     held: HashMap<u32, Vec<u8>>,
+    left: Arc<Mutex<Vec<String>>>,
 }
 
 impl<L, R> WithRegularRows<L, R> {
@@ -1521,7 +1980,14 @@ impl<L, R> WithRegularRows<L, R> {
             read,
             added: None,
             held: HashMap::new(),
+            left: Arc::default(),
         }
+    }
+
+    /// What `read` gave that can't go, a line each for the person to confirm, once the export is
+    /// ready.
+    pub fn left(&self) -> Arc<Mutex<Vec<String>>> {
+        Arc::clone(&self.left)
     }
 }
 
@@ -1566,6 +2032,109 @@ impl<L: Local, R: FnMut(&str) -> Result<Vec<Value>, String>> WithRegularRows<L, 
         Ok(decoder.get_ref().seen)
     }
 
+    /**
+    The skill files among `records` (`move_skills_left::own_skill_files`) as they go in the bundle:
+    one the export carries itself goes once, and one whose skill the export doesn't carry would be
+    dropped where it lands, so it stays, its skill named (`left`). So the skills its Bots have
+    (`move_skills_left::shipped_skills`): once, only for a Bot the export carries, and what can't go
+    named. An app that is off (`move_skills_left::apps_off`) goes on the first of its Bots the export
+    carries. The person's own Bot not found in the export is named itself, once; those with no owner are
+    counted, in one line. The export of the one person of an OpenBot on this computer has them all.
+    */
+    fn skills(&mut self, export: &Export, records: &mut Vec<Value>) -> Result<(), String> {
+        if !records
+            .iter()
+            .any(|record| record["table"] == SKILL_FILES || record["table"] == GRANTS)
+        {
+            return Ok(());
+        }
+        let mut data: Vec<Part> = export
+            .parts
+            .iter()
+            .filter(|part| part.number != 1)
+            .cloned()
+            .collect();
+        data.sort_by_key(|part| part.number);
+        let mut decoder = flate2::write::MultiGzDecoder::new(SkillsSeen::default());
+        for part in &data {
+            let bytes = self.whole(&export.id, part)?;
+            decoder
+                .write_all(&bytes)
+                .map_err(|error| format!("the export's data isn't readable: {error}"))?;
+        }
+        decoder
+            .try_finish()
+            .map_err(|error| format!("the export's data isn't readable: {error}"))?;
+        let seen = decoder.get_ref();
+        // An app that is off is said on a Bot the export carries, or the move ends.
+        for record in records.iter_mut() {
+            if record["table"] != GRANTS || record["row"]["kind"] != APP_OFF {
+                continue;
+            }
+            let bots = record
+                .as_object_mut()
+                .and_then(|record| record.remove(OF_BOT))
+                .unwrap_or_default();
+            let bot = bots
+                .as_array()
+                .into_iter()
+                .flatten()
+                .find(|bot| bot.as_str().is_some_and(|bot| seen.bots.contains(bot)))
+                .ok_or_else(|| format!("{APPS_NOT_READ} the export has no Bot to say it on"))?;
+            record["row"]["agentId"] = bot.clone();
+        }
+        let mut without = BTreeSet::new();
+        let mut unowned = HashSet::new();
+        records.retain_mut(|record| {
+            if record["table"] == GRANTS && record["row"]["kind"] == APP_OFF {
+                return true;
+            }
+            if record["table"] == GRANTS {
+                let of_bot = record
+                    .as_object_mut()
+                    .and_then(|record| record.remove(OF_BOT))
+                    .unwrap_or_default();
+                let text = |name: &str| record["row"][name].as_str().unwrap_or_default().to_owned();
+                let bot = text("agentId");
+                if !seen.bots.contains(&bot) {
+                    if of_bot["own"] == false {
+                        unowned.insert(bot);
+                    } else {
+                        without.insert(skills_unknown_of(of_bot["named"].as_str().unwrap_or(&bot)));
+                    }
+                    return false;
+                }
+                if let Some(line) = record[STAYS].as_str() {
+                    without.insert(line.to_owned());
+                    return false;
+                }
+                return !seen.grants.contains(&(bot, text("ref")));
+            }
+            if record["table"] != SKILL_FILES {
+                return true;
+            }
+            let named = record
+                .as_object_mut()
+                .and_then(|record| record.remove(SKILL_NAMED));
+            let text = |name: &str| record["row"][name].as_str().unwrap_or_default().to_owned();
+            let skill = text("skillId");
+            if !seen.skills.contains(&skill) {
+                let named = named.as_ref().and_then(Value::as_str).unwrap_or(&skill);
+                without.insert(files_stay_of(named));
+                return false;
+            }
+            !seen.files.contains(&(skill, text("path")))
+        });
+        if !unowned.is_empty() {
+            without.insert(unowned_bots_stay(unowned.len()));
+        }
+        self.left
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .extend(without);
+        Ok(())
+    }
+
     fn add(&mut self, export: &Export) -> Result<Vec<Part>, String> {
         let first = export
             .parts
@@ -1585,6 +2154,7 @@ impl<L: Local, R: FnMut(&str) -> Result<Vec<Value>, String>> WithRegularRows<L, 
         if records.iter().any(|record| record["t"] == PERSON_NAME) && self.names_person(export)? {
             records.retain(|record| record["t"] != PERSON_NAME);
         }
+        self.skills(export, &mut records)?;
         let extended = extend(&manifest, &records)?;
         let mut parts: Vec<Part> = export
             .parts
@@ -1654,6 +2224,7 @@ fn lines(mut read: impl std::io::Read) -> Vec<String> {
 mod tests {
     use super::*;
     use crate::move_to_cloud::VerifiedKind;
+    use crate::move_waiting::{Accounted, LeftOutReason};
 
     fn verified(kinds: &[(&str, u64)]) -> Verification {
         Verification {
@@ -1665,11 +2236,14 @@ mod tests {
                     expected: *found,
                     found: *found,
                     left_out: 0,
+                    no_longer_here: 0,
                 })
                 .collect(),
             notes: Vec::new(),
             reconnect: Vec::new(),
             carried: Vec::new(),
+            learned_skills: None,
+            accounted: Some(vec![Default::default()]),
             not_matching: Vec::new(),
             holds_routines: false,
         }
@@ -1807,17 +2381,21 @@ mod tests {
                     expected: 1,
                     found: 0,
                     left_out,
+                    no_longer_here: 0,
                 },
                 VerifiedKind {
                     kind: "rows:agents".to_owned(),
                     expected: 3,
                     found: 1,
                     left_out: 2,
+                    no_longer_here: 0,
                 },
             ],
             notes: Vec::new(),
             reconnect: Vec::new(),
             carried: Vec::new(),
+            learned_skills: None,
+            accounted: Some(vec![Default::default()]),
             not_matching: Vec::new(),
             holds_routines: false,
         };
@@ -1830,6 +2408,105 @@ mod tests {
         let short = not_arrived(&carried, &answer(0));
         assert_eq!(short.len(), 1, "{short:?}");
         assert!(!keeps(&held, Some(&carried), &answer(0)).is_empty());
+    }
+
+    /// What `not_arrived` and `keeps` say of 22 rows of `table` that left, where the table's own count
+    /// shows 20 and the account of every row is `accounted`.
+    fn said_of_22(table: &str, accounted: Option<Vec<Accounted>>) -> (Vec<String>, Vec<String>) {
+        let carried: HashMap<String, u64> = [(table.to_owned(), 22)].into();
+        let held: BTreeMap<String, u64> = [(table.to_owned(), 22)].into();
+        let mut answer = verified(&[(&format!("{ROWS}{table}"), 20)]);
+        answer.accounted = accounted;
+        (
+            not_arrived(&carried, &answer),
+            keeps(&held, Some(&carried), &answer),
+        )
+    }
+
+    /// An account of 22 rows of `table`, every one brought or there already.
+    fn account_of_22(table: &str) -> Accounted {
+        Accounted {
+            kind: format!("{ROWS}{table}"),
+            in_package: 22,
+            imported: 14,
+            already_there: 8,
+            ..Default::default()
+        }
+    }
+
+    fn is_short(accounted: Option<Vec<Accounted>>) -> bool {
+        let (missing, keeps) = said_of_22(GRANTS, accounted);
+        !missing.is_empty() && !keeps.is_empty()
+    }
+
+    /// A row that says something is switched off has nothing to write: the table's own count leaves it
+    /// out, and the account of every row counts it.
+    #[test]
+    fn a_row_that_says_switched_off_counts_by_the_account_of_every_row() {
+        let (missing, keeps) = said_of_22(GRANTS, Some(vec![account_of_22(GRANTS)]));
+        assert_eq!(missing, Vec::<String>::new());
+        assert_eq!(keeps, Vec::<String>::new());
+    }
+
+    #[test]
+    fn an_account_with_a_row_missing_leaves_the_grants_short() {
+        let one_missing = Accounted {
+            already_there: 7,
+            ..account_of_22(GRANTS)
+        };
+        assert!(is_short(Some(vec![one_missing])));
+    }
+
+    #[test]
+    fn an_account_with_a_row_left_out_or_kept_as_it_was_leaves_the_grants_short() {
+        let left_out = Accounted {
+            already_there: 7,
+            left_out: 1,
+            left_out_reasons: vec![LeftOutReason {
+                reason: "not-allowed".to_owned(),
+                count: 1,
+            }],
+            ..account_of_22(GRANTS)
+        };
+        assert!(left_out.adds_up());
+        assert!(is_short(Some(vec![left_out])));
+        let kept_as_it_was = Accounted {
+            already_there: 7,
+            kept_first_copy: 1,
+            ..account_of_22(GRANTS)
+        };
+        assert!(kept_as_it_was.adds_up());
+        assert!(is_short(Some(vec![kept_as_it_was])));
+    }
+
+    #[test]
+    fn no_account_two_accounts_or_one_of_another_number_leaves_the_grants_short() {
+        assert!(is_short(None));
+        assert!(is_short(Some(vec![
+            account_of_22(GRANTS),
+            account_of_22(GRANTS)
+        ])));
+        let of_21 = Accounted {
+            in_package: 21,
+            already_there: 7,
+            ..account_of_22(GRANTS)
+        };
+        assert!(of_21.adds_up());
+        assert!(is_short(Some(vec![of_21])));
+        let of_23 = Accounted {
+            in_package: 23,
+            already_there: 9,
+            ..account_of_22(GRANTS)
+        };
+        assert!(of_23.adds_up());
+        assert!(is_short(Some(vec![of_23])));
+    }
+
+    #[test]
+    fn the_account_of_every_row_counts_for_no_other_table() {
+        let (missing, keeps) = said_of_22("channels", Some(vec![account_of_22("channels")]));
+        assert_eq!(missing.len(), 1, "{missing:?}");
+        assert!(!keeps.is_empty());
     }
 
     #[test]
@@ -2097,6 +2774,41 @@ mod tests {
         );
     }
 
+    /// The check-ins paused for the person go along as rows, one that was resumed doesn't, and the
+    /// manifest says how many, none included.
+    #[test]
+    fn paused_check_ins_go_with_the_move() {
+        assert!(read_here().contains(&"proactive_pauses"));
+        let query = rows_query("proactive_pauses", "ada").unwrap();
+        assert!(
+            query.contains("r.owner_user_id = 'ada'") && query.contains("r.paused_at is not null")
+        );
+        let row = row_of(
+            "proactive_pauses",
+            r#"{"organization_id":"default","owner_user_id":"ada","agent_id":"helper","paused_at":"2026-12-02T10:00:00+00:00","resumed_at":null,"told_at":"2026-12-02T10:00:01+00:00","told_ping_id":"p1","created_at":"2026-12-01T10:00:00+00:00","updated_at":"2026-12-02T10:00:00+00:00"}"#,
+        )
+        .unwrap();
+        println!("{row}");
+        assert_eq!(
+            row,
+            json!({"t":"row","table":"proactive_pauses","row":{
+                "ownerUserId":"ada","agentId":"helper",
+                "pausedAt":{"$date":"2026-12-02T10:00:00+00:00"},"resumedAt":null,
+                "createdAt":{"$date":"2026-12-01T10:00:00+00:00"},
+                "updatedAt":{"$date":"2026-12-02T10:00:00+00:00"}
+            }})
+        );
+        let manifest = br#"{"sourcePersonId":"ada","counts":[],"dataParts":[]}"#;
+        for rows in [vec![row], vec![]] {
+            let extended = extend(manifest, &rows).unwrap();
+            let rewritten: Value = serde_json::from_slice(&extended.manifest).unwrap();
+            assert!(rewritten["regular"]
+                .as_array()
+                .unwrap()
+                .contains(&json!({"table":"proactive_pauses","count":rows.len()})));
+        }
+    }
+
     #[test]
     fn the_rows_go_after_the_last_part_with_how_many_of_each() {
         let manifest = br#"{"sourcePersonId":"ada","counts":[{"kind":"bots","count":1}],"dataParts":[{"number":2,"bytes":5,"sha256":"00"}]}"#;
@@ -2125,6 +2837,30 @@ mod tests {
         // Nothing to add: only the manifest is written again, to say so.
         let extended = extend(manifest, &[]).unwrap();
         assert!(extended.parts.is_empty());
+    }
+
+    /// A check-in paused for the person is read as a row of its own columns; one that was resumed
+    /// isn't asked for.
+    #[test]
+    fn paused_check_ins_are_read_for_the_person_only() {
+        let query = rows_query("proactive_pauses", "ada").unwrap();
+        assert!(
+            query.contains("r.owner_user_id = 'ada'") && query.contains("r.paused_at is not null")
+        );
+        let row = row_of(
+            "proactive_pauses",
+            r#"{"organization_id":"default","owner_user_id":"ada","agent_id":"helper","paused_at":"2026-12-02T10:00:00+00:00","resumed_at":null,"told_at":"2026-12-02T10:00:01+00:00","told_ping_id":"p1","created_at":"2026-12-01T10:00:00+00:00","updated_at":"2026-12-02T10:00:00+00:00"}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            row,
+            json!({"t":"row","table":"proactive_pauses","row":{
+                "ownerUserId":"ada","agentId":"helper",
+                "pausedAt":{"$date":"2026-12-02T10:00:00+00:00"},"resumedAt":null,
+                "createdAt":{"$date":"2026-12-01T10:00:00+00:00"},
+                "updatedAt":{"$date":"2026-12-02T10:00:00+00:00"}
+            }})
+        );
     }
 
     /// `psql` on `url`, read only as the move asks scv1's database (`stack::database_answer`).
@@ -2552,7 +3288,9 @@ mod tests {
              (id, owner_user_id, agent_id, tool_ref, title) values ('scv1t-d1-mem', \
              'scv1t-d1-ada', 'scv1t-d1-everyday', 'gmail/search', 'Inbox'); insert into \
              proactive_notes (owner_user_id, agent_id, content) values ('scv1t-d1-ada', \
-             'scv1t-d1-everyday', 'Ask about the trip.'); insert into bot_browser_sign_ins \
+             'scv1t-d1-everyday', 'Ask about the trip.'); insert into proactive_pauses \
+             (owner_user_id, agent_id, paused_at) values ('scv1t-d1-ada', 'scv1t-d1-everyday', \
+             now()), ('scv1t-d1-ada', 'scv1t-d1-mine', null); insert into bot_browser_sign_ins \
              (owner_user_id, bot_id, site) values ('scv1t-d1-ada', 'scv1t-d1-everyday', \
              'mail.example.test'); insert into bot_switch_offs (agent_id, bot_id, switched_off_by) \
              values ('scv1t-d1-everyday', 'scv1t-d1-mine', 'scv1t-d1-ada')",
@@ -2563,6 +3301,7 @@ mod tests {
             "delivery_bindings",
             "memory_sources",
             "proactive_notes",
+            "proactive_pauses",
             "bot_browser_sign_ins",
             "bot_switch_offs",
         ] {
@@ -2792,6 +3531,103 @@ mod tests {
             Some(PEOPLE_UNREAD),
             "native's question read a filtered answer: {native:?}"
         );
+    }
+
+    /**
+    On a real PostgreSQL (`SCV1_TABLES_DATABASE_URL`, a scratch database), in a schema of its own:
+    what the export leaves out is counted, and what it carries, what is in a deleted conversation
+    and a deleted Bot's place aren't. A Bot that loses OpenBot's own agent is named; one that gets
+    it back by itself, never had it or is deleted isn't. Skipped without a database.
+    */
+    #[test]
+    fn what_the_export_leaves_out_is_counted_on_a_real_database() {
+        let Ok(url) = std::env::var("SCV1_TABLES_DATABASE_URL") else {
+            return;
+        };
+        let clean = "drop schema if exists scv1t_left cascade";
+        ask(&url, clean, false);
+        ask(
+            &url,
+            "create schema scv1t_left; set search_path = scv1t_left; \
+             create table agent_profiles (agent_id text, deleted_at timestamptz); \
+             create table channels (id text, deleted_at timestamptz); \
+             create table bot_folders (id text, space text); \
+             create table bot_folder_places (agent_id text, space text); \
+             create table bot_tasks (id text, agent_id text, channel_id text); \
+             create table agents (id text, name text, type text); \
+             create table bot_agents (id text, system_key text, deleted_at timestamptz); \
+             create table bot_agent_choices (bot_id text, bot_agent_id text, position int); \
+             insert into agents values ('here', E'Deal\nDesk = \"1\"', 'built_in'), \
+             ('alone', 'Alone', 'built_in'), ('theirs', 'Theirs', 'built_in'), \
+             ('address', 'At an address', 'remote_ag_ui'), ('gone', 'Gone', 'built_in'); \
+             insert into bot_agents values ('own', 'openbot', null), ('added', null, null), \
+             ('removed', null, now()); \
+             insert into bot_agent_choices values ('here', 'added', 0), ('here', 'own', 1), \
+             ('alone', 'own', 0), ('alone', 'removed', 1), ('theirs', 'added', 0), \
+             ('address', 'own', 0), ('gone', 'own', 0), ('gone', 'added', 1); \
+             insert into agent_profiles values ('here', null), ('gone', now()), ('alone', null), \
+             ('theirs', null), ('address', null); \
+             insert into channels values ('open', null), ('closed', now()); \
+             insert into bot_folders values ('f1', 'library'), ('f2', 'library'), ('f3', 'mine'); \
+             insert into bot_folder_places values ('here', 'library'), ('here', 'mine'), \
+             ('gone', 'library'); \
+             insert into bot_tasks values ('t1', 'gone', 'open'), ('t2', 'here', 'open'), \
+             ('t3', 'gone', 'closed'), ('t4', 'purged', 'open'), ('t5', 'gone', 'open')",
+            false,
+        );
+        let answered = |held: &BTreeMap<String, u64>| {
+            let out = std::process::Command::new("psql")
+                .env("PGOPTIONS", "-c search_path=scv1t_left")
+                .arg(&url)
+                .args(left_here_psql_args(held))
+                .output()
+                .expect("psql runs");
+            assert!(
+                out.status.success(),
+                "{}",
+                String::from_utf8_lossy(&out.stderr)
+            );
+            left_here(held, &String::from_utf8(out.stdout).unwrap()).unwrap()
+        };
+        let every: BTreeMap<String, u64> = LEFT_HERE
+            .iter()
+            .map(|(_, table, _)| *table)
+            .chain(["bot_agent_choices"])
+            .map(|table| (table.to_owned(), 0))
+            .collect();
+        let some = answered(&every);
+        let before_them = answered(&BTreeMap::new());
+        ask(
+            &url,
+            "set search_path = scv1t_left; delete from bot_folders where space = 'library'; \
+             delete from bot_folder_places where agent_id = 'here' and space = 'library'; \
+             delete from bot_tasks where id in ('t1', 't4', 't5'); \
+             delete from bot_agent_choices where bot_id in ('here', 'address')",
+            false,
+        );
+        let none = answered(&every);
+        ask(&url, clean, false);
+        println!("some: {some:?}\nnone: {none:?}\nno such tables: {before_them:?}");
+        assert_eq!(
+            some,
+            [
+                "Folders in the Org library: 2",
+                "Your Bots' places in the Org library: 1",
+                "Tasks of deleted Bots, in conversations you still have: 3",
+                "OpenBot's own agent on At an address (in the new OpenBot, ask any of your Bots to \
+                 add it back)",
+                "OpenBot's own agent on Deal Desk = \"1\" (in the new OpenBot, ask any of your Bots \
+                 to add it back)",
+            ]
+        );
+        assert!(none.is_empty() && before_them.is_empty());
+        assert!(left_here(&every, "bot_folders=0\nbot_tasks=0\n").is_err());
+        // Which Bots lose OpenBot's own agent, not answered or not readable: never none.
+        let counted = "bot_folders=0\nbot_folder_places=0\nbot_tasks=0\n";
+        assert!(left_here(&every, counted).is_err());
+        assert!(left_here(&every, &format!("{counted}bot_agent_choices=\n")).is_err());
+        assert!(left_here(&every, &format!("{counted}bot_agent_choices=[]\n")).is_ok());
+        assert!(left_here(&every, "").is_err());
     }
 
     #[test]
