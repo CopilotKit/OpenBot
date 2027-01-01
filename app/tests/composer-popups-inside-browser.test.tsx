@@ -256,14 +256,19 @@ const PLACES = [
     path: `/channel/${CONVERSATION}`,
   },
 ] as const;
-/** The picker's modes with two models on offer, and `held`: Auto with one model. */
-const MODES = ["auto", "held", "simplified", "all"] as const;
+/**
+ * The picker's modes with two models on offer, in the order a person reaches them in one popup (Auto
+ * on, then off, which is Simplified, then All models), and `held`: Auto with one model, a page of
+ * its own because the server offers another catalogue.
+ */
+const SWITCHED = ["auto", "simplified", "all"] as const;
+type Mode = (typeof SWITCHED)[number] | "held";
 
 async function open(
   engine: string,
   size: { width: number; height: number },
   { fixture, path }: (typeof PLACES)[number],
-  mode: (typeof MODES)[number],
+  mode: "auto" | "held",
 ): Promise<Page> {
   const server = servers.get(fixture);
   if (!server) throw new Error(`no ${fixture}`);
@@ -281,7 +286,7 @@ async function open(
   offered = mode === "held" ? ONE_MODEL : CATALOGUE;
   await page.addInitScript(
     ([key, value]) => window.localStorage.setItem(key, value),
-    [PICKER_MODE_STORAGE_KEY, mode === "held" ? "auto" : mode] as const,
+    [PICKER_MODE_STORAGE_KEY, "auto"] as const,
   );
   await page.goto(`${server.origin}${path}?theme=light`);
   await box(page).waitFor({ timeout: 30_000 });
@@ -398,52 +403,97 @@ async function close(page: Page, at: number) {
   ).not.toBe("true");
 }
 
+/** Open the box's opener `at`: pressed in the bar, or the model from + where a narrow box keeps it. */
+async function press(page: Page, { at, model, shown }: Opener) {
+  if (shown) return page.locator(OPENERS).nth(at).click();
+  if (!model) return;
+  // A narrow box has the model in + (a phone's sheet): its Model row opens the picker.
+  await page.getByRole("button", { name: "Message options" }).click();
+  await page
+    .getByRole("dialog", { name: "Message options" })
+    .getByRole("button", { name: "Model", exact: true })
+    .or(page.getByRole("menuitem", { name: "Model", exact: true }))
+    .click();
+}
+
+/** The model picker's own button among the box's openers: there is one, in every mode. */
+async function modelOpener(page: Page): Promise<Opener> {
+  const models = (await openers(page)).filter(({ model }) => model);
+  expect(models).toHaveLength(1);
+  return models[0] as Opener;
+}
+
+/**
+ * Turn the open picker to `mode` the way a person does, in its own popup: Auto's switch off for
+ * Simplified, then the All models tab. The picker opens again in the new mode by itself.
+ */
+async function turnTo(page: Page, mode: "simplified" | "all") {
+  if (mode === "simplified")
+    await page.getByRole("switch", { name: "Auto", exact: true }).click();
+  else await page.getByRole("tab", { name: "All models", exact: true }).click();
+  // Opened again in the new mode: Simplified has the choice of way, All models its search too.
+  await page
+    .locator(
+      mode === "all"
+        ? '[aria-label="Search models"]'
+        : '[aria-label="How to choose a model"]',
+    )
+    // The popup closing as the new one opens may still hold the old one's.
+    .last()
+    .waitFor({ timeout: 30_000 });
+}
+
 describe.skipIf(!asked)("the message box's popups", () => {
   for (const engine of engines)
     for (const window of WINDOWS)
       for (const place of PLACES)
         test(`stay inside the box and the window on ${place.name} at ${window.width}, in ${engine}`, async () => {
           const found: string[] = [];
-          for (const mode of MODES) {
-            const page = await open(engine, window, place, mode);
-            const listed = await openers(page);
-            // The model picker is among them, in every mode: in the bar, or in + in a narrow box.
-            expect(listed.filter(({ model }) => model)).toHaveLength(1);
-            for (const { at, name, model, shown } of listed) {
-              // Only the model picker changes with the mode: the rest are measured once.
-              if (mode !== "auto" && !model) continue;
-              if (shown) await page.locator(OPENERS).nth(at).click();
-              else if (model) {
-                // A narrow box has the model in + (a phone's sheet): its Model row opens the picker.
-                await page
-                  .getByRole("button", { name: "Message options" })
-                  .click();
-                await page
-                  .getByRole("dialog", { name: "Message options" })
-                  .getByRole("button", { name: "Model", exact: true })
-                  .or(
-                    page.getByRole("menuitem", { name: "Model", exact: true }),
-                  )
-                  .click();
-              } else continue;
-              // The popup, opened and done moving, where it settled.
-              await expectSettled(async () =>
-                (await outside(page, at, name)).filter((said) =>
-                  /^no |not open|isn't drawn|still moving/.test(said),
-                ),
-              ).toEqual([]);
-              const where = await outside(page, at, name);
-              if (!where.includes("sheet"))
-                found.push(...where.map((said) => `${mode}: ${said}`));
-              await shoot(
-                page,
-                shots,
-                `popup-${place.name}-${window.width}-${mode}-${name.replace(/[^a-z0-9]+/gi, "-").toLowerCase()}-${engine}`,
-              );
-              await close(page, at);
-            }
-            await page.close();
+          /** Where the popup the opener `at` opened settled, once open and done moving. */
+          const measure = async (
+            page: Page,
+            mode: Mode,
+            { at, name }: Opener,
+          ) => {
+            await expectSettled(async () =>
+              (await outside(page, at, name)).filter((said) =>
+                /^no |not open|isn't drawn|still moving/.test(said),
+              ),
+            ).toEqual([]);
+            const where = await outside(page, at, name);
+            if (!where.includes("sheet"))
+              found.push(...where.map((said) => `${mode}: ${said}`));
+            await shoot(
+              page,
+              shots,
+              `popup-${place.name}-${window.width}-${mode}-${name.replace(/[^a-z0-9]+/gi, "-").toLowerCase()}-${engine}`,
+            );
+          };
+
+          // One page with two models on offer: every opener once, then the picker in each mode.
+          const page = await open(engine, window, place, "auto");
+          await modelOpener(page);
+          for (const opener of await openers(page)) {
+            if (opener.model || !opener.shown) continue;
+            await press(page, opener);
+            await measure(page, "auto", opener);
+            await close(page, opener.at);
           }
+          await press(page, await modelOpener(page));
+          await measure(page, "auto", await modelOpener(page));
+          for (const mode of SWITCHED.slice(1) as ("simplified" | "all")[]) {
+            await turnTo(page, mode);
+            await measure(page, mode, await modelOpener(page));
+          }
+          await close(page, (await modelOpener(page)).at);
+          await page.close();
+
+          // Auto held on: one model, so the server's catalogue is another, on a page of its own.
+          const held = await open(engine, window, place, "held");
+          await press(held, await modelOpener(held));
+          await measure(held, "held", await modelOpener(held));
+          await held.close();
+
           expect(found).toEqual([]);
         });
 });
