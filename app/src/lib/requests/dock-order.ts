@@ -5,10 +5,10 @@
  * ONE ORDER: what the chat the person is in asks (`here`), then work a Bot drives, where Take over
  * is (`botDriven`), then the rest, each newest first; a request saved for Later goes to the end.
  *
- * A request the chat the person is in just raised goes to the front and is selected: the Bot just
- * asked, there, and the dock shows what it asked (a dock that stayed on an older request took the
- * reply typed for the new one). Anything else that arrives joins after what is shown, which keeps
- * its place and its selection. Typing never reorders, and while the person writes a reply its
+ * A request that arrives never takes the selection (the orchestrator design's R46): it joins after
+ * what is shown, before Later, and the count goes up once; what the person is on, and their words,
+ * stay. Opening a conversation again restores what it last showed (R45); with nothing remembered it
+ * starts on the newest of what the chat asks. Typing never reorders, and while the person writes a reply its
  * request stays selected whatever arrives: a reply always names the request it answers, and one
  * that changes or closes under it keeps the words and says so.
  *
@@ -26,7 +26,7 @@ export type DockItem = {
   at: number;
   /** Saved for Later (this version of it): shown last, and never demands attention. */
   later: boolean;
-  /** Raised in the chat the person is in: first, and one that arrives is shown at once. */
+  /** Raised in the chat the person is in: first when the dock fills, and named while a reply is written. */
   here?: boolean;
   /**
    * Raised in work a Bot drives, where the dock offers Take over: after the chat's own, before the
@@ -60,8 +60,8 @@ export type DockState = {
   /** The request a reply is being written to, while one is. */
   replyId: string | null;
   /**
-   * What the chat the person is in asked while they wrote a reply to something else: shown once the
-   * reply is done.
+   * What the chat the person is in asked while they wrote a reply to something else: named, one
+   * press away.
    */
   heldHere?: string;
 };
@@ -85,6 +85,8 @@ export type DockAction =
       type: "sync";
       items: readonly DockItem[];
       remembered?: string | null;
+      /** When the newest request counted was raised, as the memory kept it (dock-memory.ts). */
+      rememberedSeen?: number | null;
       short?: boolean;
     }
   | { type: "select"; id: string }
@@ -134,16 +136,10 @@ function sync(
     .filter((item) => !known.has(item.id))
     .sort((a, b) => rank(a) - rank(b) || b.at - a.at);
   const arrived = arrivals.map((item) => item.id);
-  // What the chat the person is in just asked goes ahead of what is shown; the rest joins after it.
+  // What the chat the person is in just asked, named while a reply is written (never selected).
   const askedHere = arrivals.filter((item) => item.here).map((item) => item.id);
-  const order = laterLast(
-    [
-      ...askedHere,
-      ...shown,
-      ...arrived.filter((id) => !askedHere.includes(id)),
-    ],
-    later,
-  );
+  // Everything that arrives joins after what is shown, before Later: nothing moves ahead of it (R46).
+  const order = laterLast([...shown, ...arrived], later);
   const firstFill = state.order.length === 0 && order.length > 0;
 
   if (order.length === 0)
@@ -186,23 +182,24 @@ function sync(
       selectedId = next && !later.has(next) ? next : firstWaiting(order, later);
     } else selectedId = firstWaiting(order, later);
   }
-  // The chat the person is in asked something: the dock moves to it. Opening the chat, too, shows
-  // what it asks before a request remembered from elsewhere (a dock that opened on the remembered
-  // one took the reply typed for the chat's own question); one it asks that was remembered stays.
-  const rememberedHere =
-    firstFill &&
-    selectedId !== null &&
-    selectedId === action.remembered &&
-    items.get(selectedId)?.here === true;
-  const newHere = rememberedHere
-    ? undefined
-    : askedHere.find((id) => !later.has(id));
-  // Or asked it while a reply was being written, which is done now.
-  const held =
-    state.heldHere && items.has(state.heldHere) && !later.has(state.heldHere)
-      ? state.heldHere
-      : undefined;
-  if (newHere ?? held) selectedId = newHere ?? held ?? selectedId;
+  /*
+   * Opening the chat shows what it showed last (R45). What the chat asked while the person was away,
+   * after the newest request they had counted (`rememberedSeen`), comes first: a dock that opened on
+   * the remembered one took the reply typed for the chat's own question (build 282). A memory that
+   * kept nothing of what was counted (an earlier build's) gives way to the chat's own, unless it is
+   * the chat's own. Only on opening: a request that arrives later never takes the selection (R46).
+   */
+  if (firstFill && selectedId !== null) {
+    const waitingHere = askedHere.filter((id) => !later.has(id));
+    const seen = action.rememberedSeen ?? null;
+    if (selectedId === action.remembered && seen !== null) {
+      const askedSince = waitingHere.find(
+        (id) => (items.get(id)?.at ?? Number.NEGATIVE_INFINITY) > seen,
+      );
+      if (askedSince) selectedId = askedSince;
+    } else if (items.get(selectedId)?.here !== true && waitingHere[0])
+      selectedId = waitingHere[0];
+  }
   // Only Later was left, folded away; a request that needs the person arrived: show it.
   const onlyLaterBefore =
     state.order.length > 0 &&
@@ -294,19 +291,12 @@ export function dockReducer(state: DockState, action: DockAction): DockState {
       };
     case "closeReply": {
       if (state.view !== "reply") return state;
-      // What the chat asked meanwhile is shown now.
-      const held =
-        state.heldHere &&
-        state.order.includes(state.heldHere) &&
-        !state.later.includes(state.heldHere)
-          ? state.heldHere
-          : undefined;
+      // What the chat asked meanwhile stays counted, one press away; the dock stays where it was (R46).
       return {
         ...state,
         replyId: null,
         view: "focus",
         openView: "focus",
-        selectedId: held ?? state.selectedId,
         heldHere: undefined,
       };
     }

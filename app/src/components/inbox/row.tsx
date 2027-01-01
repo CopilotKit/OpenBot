@@ -1,6 +1,7 @@
 import { Link } from "@tanstack/react-router";
 import { type ReactNode, useId } from "react";
 import { BotOrb } from "@/components/agents/bot-orb";
+import { RequestReceipt } from "@/components/channels/requests/request-receipt";
 import {
   IconAlertTriangle,
   IconArrowUpRight,
@@ -28,6 +29,7 @@ import {
   rowNote,
   rowWhen,
 } from "@/lib/inbox/model";
+import { handedOn, useRosterNames } from "@/lib/requests/asker";
 import { entryPlace } from "@/lib/tasks-list/place";
 import { InboxAnswer } from "./answer";
 import { ActivityLink, handoffBot } from "./row-acts";
@@ -74,12 +76,18 @@ export function InboxRow({
   onDismiss,
   onCollapse,
   request,
+  closed,
   frame,
   day,
   act,
 }: {
   /** The request behind the row, where the server serves requests: what a question is answered by. */
   request?: BotRequest | undefined;
+  /**
+   * The request behind the row once it no longer waits, with the receipt the server wrote: the row
+   * says who answered, where, when and what came of it (`RequestReceipt`).
+   */
+  closed?: BotRequest | undefined;
   /**
    * What the row takes on its own line, in place of its button: Reopen on a task done, Stop on one
    * worked on, Bring back to review on one dismissed. Its title still opens where it is worked on.
@@ -107,7 +115,15 @@ export function InboxRow({
     holder && listed.ready ? listed.from(holder.id, holder.name) : undefined;
   const fromChecks = holder !== undefined && said !== holder.name;
   const bot = fromChecks ? undefined : holder;
-  const from = said;
+  /*
+   * A BOT ANOTHER HANDED WORK TO asks through the Bot the person talks to: the row names both,
+   * "Designer via General Assistant", as the dock does (`askerWords`). The row's Bot is the one asking.
+   */
+  const asked = request ?? closed;
+  const handed = asked && handedOn(asked) ? asked : undefined;
+  const rosterName = useRosterNames(Boolean(handed) && Boolean(said));
+  const through = handed && said ? rosterName(handed.botId) : undefined;
+  const from = said && through ? `${said} via ${through}` : said;
   const orbSize = usePhone() ? 22 : 28;
   const answerId = useId();
   const Mark = MARKS[action.mark];
@@ -145,7 +161,12 @@ export function InboxRow({
       )}
       <span className="inbox-row-words">
         <b>{entry.title}</b>
-        <em>{meta}</em>
+        <em
+          data-asking-bot={handed ? handed.askingBotId : undefined}
+          data-through-bot={through ? handed?.botId : undefined}
+        >
+          {meta}
+        </em>
       </span>
     </>
   );
@@ -259,12 +280,21 @@ export function InboxRow({
       data-dismissable={onDismiss ? "" : undefined}
       data-speed={entry.speed}
       data-state={entry.state}
+      data-closed={closed ? "" : undefined}
     >
       {/* One grid, as the design's row: the title, then dismiss and the action on its line, what
           opens under it across the row, then (on a phone, under an open row) dismiss in words. The
           order is the reading order: title, action, what opened, dismiss. */}
       {main}
       <div className="inbox-row-actions">{act ?? toggle}</div>
+      {closed && !expanded ? (
+        // How it closed, under its title: the row's own line says what it was.
+        <RequestReceipt
+          className="inbox-receipt"
+          request={closed}
+          variant="line"
+        />
+      ) : null}
       {expanded ? (
         // biome-ignore lint/a11y/useSemanticElements: what opens under a row is a named group of its answers, not a form's fieldset; Escape here closes it.
         <div
@@ -283,7 +313,7 @@ export function InboxRow({
           role="group"
         >
           {/* Later is the dock's alone (settled): here a request is answered or dismissed. */}
-          <InboxAnswer entry={entry} request={request} />
+          <InboxAnswer closed={closed} entry={entry} request={request} />
         </div>
       ) : null}
       {onDismiss ? (

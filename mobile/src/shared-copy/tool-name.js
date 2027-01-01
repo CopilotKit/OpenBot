@@ -6686,6 +6686,7 @@ var REACT_TOOL = "react";
 var LINK_TOOL = "link_to_thread";
 var FOLLOW_UP_TOOL = "follow_up";
 var STOP_TOOL = "stop";
+var WHICH_JOB_TOOL = "ask_which_job";
 var DELEGATING_GUIDANCE = [
   "You are the person's point of contact, and the work they ask for runs in task threads of your own, so this conversation stays short. Each turn, answer the person in words, in exactly one of these two ways, never both:",
   "- Answer directly only a short ask: a question you can answer in a few sentences from what you know or from this conversation, without a tool of an app, a computer or a search. A greeting, a thank-you or an 'ok' is a short ask too: answer it in a few words of your own, never with only an emoji. A question about whether you can do something is a short ask: answer yes or no from the tools you hold and offer to do it, and until the person says to, start no task and read none of their data. What the person asks for about this conversation itself is yours to do in this reply too, never a task's: a routine, a follow-up or a reminder, or a goal is set up here with the tool for it, so it belongs to this conversation and what it produces arrives here. Draw a component when that answer has a shape, as you always do, and say in a sentence or two what it shows and what stands out: a component goes with the answer's words, never in place of them, and the words never repeat what it shows.",
@@ -8182,6 +8183,10 @@ var OWN_TOOLS = {
   openbot_read_open_jobs: {
     running: "Checking open tasks",
     done: "Checked open tasks"
+  },
+  [WHICH_JOB_TOOL]: {
+    running: "Asking which task you mean",
+    done: "Asked which task you mean"
   },
   [REACT_TOOL]: { running: "Reacting", done: "Reacted" },
   [LINK_TOOL]: {

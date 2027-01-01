@@ -69,9 +69,23 @@ const DRIVEN: AgentChannel = {
   tookOver: false,
 };
 
+/** `?place=older`: a conversation from before main chats, with its one Bot: neither a main chat nor a subthread. */
+const OLDER: AgentChannel = {
+  ...MAIN_CHAT,
+  name: "Quarterly numbers",
+  main: false,
+  originConversationId: null,
+};
+
 const PLACE = new URLSearchParams(window.location.search).get("place");
 const SHOWN =
-  PLACE === "taken" ? TAKEN_OVER : PLACE === "driven" ? DRIVEN : MAIN_CHAT;
+  PLACE === "taken"
+    ? TAKEN_OVER
+    : PLACE === "driven"
+      ? DRIVEN
+      : PLACE === "older"
+        ? OLDER
+        : MAIN_CHAT;
 
 /** The conversation screen's frame as the route draws it: its header steps aside while reading. */
 function Conversation() {

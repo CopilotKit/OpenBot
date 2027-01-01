@@ -111,7 +111,10 @@ const plan = {
   trialEndsAt: null,
   renewsAt: null,
   addCardUrl: null,
-  billingUrl: "https://pay.example/session",
+  // `?no-payment-page`: billing isn't switched on for the organization yet, though it is priced.
+  billingUrl: asked.has("no-payment-page")
+    ? null
+    : "https://pay.example/session",
   cardOnFile: false,
   // `?address-needed`: the billing address is missing, so sales tax can't be worked out.
   ...(asked.has("address-needed") ? { billingAddressNeeded: true } : {}),

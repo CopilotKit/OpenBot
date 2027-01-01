@@ -145,6 +145,12 @@ async function open(
       body: `<!doctype html><html lang="en" class="${theme}" style="color-scheme: ${theme}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"></head><body><div id="root"></div><script type="module" src="/screens.js"></script></body></html>`,
     });
   });
+  await visit(page, scene);
+  return page;
+}
+
+/** Load the scene in the page, in the same tab, and take its steps. */
+async function visit(page: Page, scene: Scene) {
   await page.goto(`${ORIGIN}${SCENES[scene]}`);
   await page
     .locator(
@@ -157,7 +163,17 @@ async function open(
   await style(page);
   await arrive(page, scene);
   await style(page, { settle: "still" });
-  return page;
+}
+
+/** Whether the server says Research has Notion now (listBotApps, the read the Plugins page draws). */
+function researchHasNotion(page: Page): Promise<boolean> {
+  return page.evaluate(async () => {
+    const answer = await fetch("/api/v2/organizations/default/bots/b1/apps");
+    const body = (await answer.json()) as {
+      apps: { id: string; granted: boolean }[];
+    };
+    return body.apps.some((app) => app.id === "notion" && app.granted);
+  });
 }
 
 /** What a person would see wrong anywhere: sideways scroll, or a control cut off at the edge. */
@@ -212,10 +228,28 @@ describe.skipIf(!asked)("The personal group's connector pages", () => {
               expect(await broken(page)).toEqual({ sideways: false, cut: [] });
 
               if (scene === "plugins") {
-                // The Bot's own connectors under its name, each opening its page with its account.
+                // The Bot's own connectors under its name, each with its account. Avery's own
+                // Notion has her switch, on, and a way to its page of its own.
+                const notion = page.locator(
+                  '[data-your-connector][data-app="notion"]',
+                );
+                await expectSettled(() => notion.textContent()).toContain(
+                  "avery@northstar.example",
+                );
                 await expectSettled(() =>
-                  page.getByRole("link", { name: /^Notion/ }).textContent(),
-                ).toContain("avery@northstar.example");
+                  notion
+                    .getByRole("switch", { name: "Let Research use Notion" })
+                    .getAttribute("aria-checked"),
+                ).toBe("true");
+                await expectSettled(() =>
+                  notion
+                    .getByRole("button", { name: "Open Notion" })
+                    .getAttribute("href"),
+                ).toBe("/connections/notion");
+                const drawn = await drawnBox(
+                  notion.locator("[data-slot=switch]"),
+                );
+                expect([drawn?.width, drawn?.height]).toEqual([34, 20]);
                 // Then the organization's other connectors, each with its next step and its button.
                 for (const [key, step] of [
                   ["composio-gmail", "Allow access"],
@@ -250,7 +284,7 @@ describe.skipIf(!asked)("The personal group's connector pages", () => {
                 const off = await page.evaluate(() =>
                   [
                     ...document.querySelectorAll(
-                      "[data-add-connector], a[href^='/connections/']",
+                      "[data-add-connector], [data-your-connector], a[href^='/connections/'][data-slot=item]",
                     ),
                   ]
                     .map((row) => {
@@ -331,4 +365,73 @@ describe.skipIf(!asked)("The personal group's connector pages", () => {
               await page.close();
             }
           }, 60_000);
+});
+
+/*
+ * A BOT'S PLUGINS PAGE KEEPS YOUR CONNECTORS' SWITCHES. Today's Connectors page of a Bot has a switch
+ * for each of your connectors ("Let Research use Notion"); the new design's Plugins page dropped it,
+ * so a Bot's connector could be turned off only from the connector's Bot access page. Here Avery
+ * turns her Notion off for Research on its Plugins page, the server then says Research doesn't have
+ * it and Notion's Bot access page agrees, and she turns it back on the same way.
+ */
+describe.skipIf(!asked)("A Bot's Plugins page", () => {
+  for (const engine of engines)
+    test(`turns one of your connectors off and back on for the Bot in ${engine}`, async () => {
+      const page = await open("plugins", engine, "light", WIDE);
+      const research = () =>
+        page.getByRole("switch", { name: "Let Research use Notion" });
+      try {
+        await expectSettled(() => research().getAttribute("aria-checked")).toBe(
+          "true",
+        );
+
+        await research().click();
+        await expectSettled(() => research().getAttribute("aria-checked")).toBe(
+          "false",
+        );
+        await expectSettled(() => research().isEnabled()).toBe(true);
+        // Still in its row under Research's name, where it was pressed, and not offered again.
+        await expectSettled(() =>
+          page.locator('[data-your-connector][data-app="notion"]').count(),
+        ).toBe(1);
+        await expectSettled(() =>
+          page.locator('[data-add-connector="notion"]').count(),
+        ).toBe(0);
+        await expectSettled(() => researchHasNotion(page)).toBe(false);
+
+        // Back on with the same switch, where it is.
+        await research().click();
+        await expectSettled(() => research().getAttribute("aria-checked")).toBe(
+          "true",
+        );
+        await expectSettled(() => researchHasNotion(page)).toBe(true);
+
+        // Off again, and Notion's own Bot access page agrees.
+        await research().click();
+        await expectSettled(() => researchHasNotion(page)).toBe(false);
+        await visit(page, "bot-access");
+        await expectSettled(() => research().getAttribute("aria-checked")).toBe(
+          "false",
+        );
+
+        // The Plugins page opened again offers it under Add connector, as the design lists one of
+        // yours the Bot doesn't use; Allow access puts it back under Research's name, switched on.
+        await visit(page, "plugins");
+        const offered = page.locator('[data-add-connector="notion"]');
+        await offered
+          .getByRole("button", { name: "Let Research use Notion" })
+          .click();
+        await expectSettled(() => research().getAttribute("aria-checked")).toBe(
+          "true",
+        );
+        await expectSettled(() => offered.count()).toBe(0);
+        await expectSettled(() => researchHasNotion(page)).toBe(true);
+        await visit(page, "bot-access");
+        await expectSettled(() => research().getAttribute("aria-checked")).toBe(
+          "true",
+        );
+      } finally {
+        await page.close();
+      }
+    }, 60_000);
 });

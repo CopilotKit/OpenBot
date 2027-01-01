@@ -1,14 +1,8 @@
-import {
-  CONVERSATIONS_PATH,
-  conversationPath,
-  noContent,
-  problem,
-} from "./conversations-api";
-
 import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { MutationObserver } from "@tanstack/react-query";
 import {
+  answeredRefusal,
   failedStart,
   startGroupWith,
   startSharedWith,
@@ -16,6 +10,12 @@ import {
 import { ClientError } from "@/lib/client";
 import { sendGroupMessageMutationOptions } from "@/lib/groups";
 import { queryClient } from "@/query-client";
+import {
+  CONVERSATIONS_PATH,
+  conversationPath,
+  noContent,
+  problem,
+} from "./conversations-api";
 
 /**
  * A FIRST MESSAGE WHOSE ANSWER WAS LOST NEVER TAKES ITS CONVERSATION AWAY.
@@ -24,10 +24,12 @@ import { queryClient } from "@/query-client";
  * fails is discarded. But a send can reach the server and lose only its answer (a dropped connection,
  * a timeout): the conversation already holds the message, and with other people in it, deleting it
  * deleted it for them too. Now the conversation is read for the message's own id before anything is
- * discarded, and the discard goes as a failed start, which the server refuses once a message is in.
+ * discarded, and nothing is discarded when that read fails. The discard goes as a failed start.
  *
  * Everything below `fetch` is real: the generated client, the send, the read and the delete. The
- * server here stores the message, then drops the connection before answering.
+ * server here stores the message, then drops the connection before answering. It deletes as an OpenBot
+ * server released before 1.5 does: for everybody, a failed start's discard too, and never refuses one.
+ * The app must not lose the message against that server either.
  */
 const NativeResponse = globalThis.Response;
 const CONVERSATION = "lost-answer";
@@ -36,6 +38,8 @@ const CONVERSATION = "lost-answer";
 let stored: string[] = [];
 let discards: string[] = [];
 let dropAnswer = true;
+/** The read of the conversation's messages fails too. */
+let readFails = false;
 let originalFetch: typeof fetch;
 
 beforeAll(() => {
@@ -61,6 +65,7 @@ beforeAll(() => {
           if (dropAnswer) throw new TypeError("Failed to fetch");
           return NativeResponse.json({ message: { id: body.id } });
         }
+        if (readFails) throw new TypeError("Failed to fetch");
         return NativeResponse.json({
           messages: stored.map((id) => ({
             id,
@@ -80,13 +85,8 @@ beforeAll(() => {
       ) {
         const failed = url.searchParams.get("discardFailedStart") === "true";
         discards.push(failed ? "failed start" : "delete");
-        // The server's rule: a failed start is refused once a message is in.
-        if (failed && stored.length > 0)
-          return problem(
-            409,
-            "This conversation has messages.",
-            "CONVERSATION_HAS_MESSAGES",
-          );
+        // As a server before 1.5 does: gone for everybody in it, whatever it holds.
+        stored = [];
         return noContent();
       }
       if (url.pathname.startsWith(CONVERSATIONS_PATH))
@@ -101,6 +101,7 @@ afterEach(() => {
   stored = [];
   discards = [];
   dropAnswer = true;
+  readFails = false;
   queryClient.clear();
 });
 
@@ -172,4 +173,33 @@ test("a first send the server refused is discarded, and only ever as a failed st
     }),
   ).rejects.toThrow("Not allowed.");
   expect(discards).toEqual(["failed start"]);
+});
+
+test("a first send whose answer was lost and whose read failed is kept: no delete is sent, and the send's error goes back", async () => {
+  readFails = true;
+  const opened: string[] = [];
+  await expect(
+    startSharedWith({
+      agentIds: ["ada"],
+      people: ["ben@example.test"],
+      text: "hello",
+      named: [],
+      create: async () => ({ id: CONVERSATION }),
+      send: (channelId, message) => sendAs("first")(channelId, message.text),
+      ...failedStart(queryClient, "first"),
+      open: async (id) => {
+        opened.push(id);
+      },
+    }),
+  ).rejects.toThrow();
+  expect(stored).toEqual(["first"]);
+  expect(discards).toEqual([]);
+  expect(opened).toEqual([]);
+});
+
+test("a send answered 408 is not a refusal: its outcome is unknown", () => {
+  expect(answeredRefusal(new ClientError("Timed out.", 408))).toBe(false);
+  expect(answeredRefusal(new ClientError("Not allowed.", 403))).toBe(true);
+  expect(answeredRefusal(new TypeError("Failed to fetch"))).toBe(false);
+  expect(answeredRefusal(new ClientError("Server error.", 503))).toBe(false);
 });

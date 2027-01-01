@@ -15,6 +15,7 @@ test("a shared conversation is made with its people, and its first message names
     send: async (channelId, input) => {
       calls.push(["send", channelId, input]);
     },
+    arrived: async () => false,
     discard: async (channelId) => {
       calls.push(["discard", channelId]);
     },
@@ -29,7 +30,7 @@ test("a shared conversation is made with its people, and its first message names
   ]);
 });
 
-test("a failed first message discards the conversation it made, and nothing is opened", async () => {
+test("a failed first message that is not in the conversation discards it, and nothing is opened", async () => {
   const calls: string[] = [];
   await expect(
     startSharedWith({
@@ -41,6 +42,8 @@ test("a failed first message discards the conversation it made, and nothing is o
       send: async () => {
         throw new Error("down");
       },
+      // The read after it: the message, by its id, is not there.
+      arrived: async () => false,
       discard: async (id) => {
         calls.push(`discard ${id}`);
       },

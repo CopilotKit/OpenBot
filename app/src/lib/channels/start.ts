@@ -31,7 +31,6 @@ import {
   type DeploymentCapabilities,
   deploymentKeys,
 } from "@/lib/deployment/queries";
-import { ClientError } from "@/lib/client";
 import {
   createGroupMutationOptions,
   createSharedConversationMutationOptions,
@@ -41,14 +40,13 @@ import {
 } from "@/lib/groups";
 import { saveConversationModel } from "@/lib/models/mutations";
 import type { ConversationModelInput } from "@/lib/models/queries";
-import { newId } from "@/lib/new-id";
 import type { FirstTaskRun } from "@/lib/onboarding/first-task";
 import { sharesOnboardingData } from "@/lib/onboarding/telemetry";
+import { addressedByName, severalNamedSaid } from "./addressed-by-name";
 import {
   createChannelMutationOptions,
   deleteChannelMutationOptions,
 } from "./mutations";
-import { addressedByName, severalNamedSaid } from "./addressed-by-name";
 import {
   pendingStartPath,
   settlePendingStart,
@@ -56,6 +54,7 @@ import {
 } from "./pending-start";
 import { channelKeys } from "./queries";
 import { routeMessage } from "./route";
+import { outcomeUnknown, startTry } from "./start-try";
 import { noteStartedOpening } from "./started-openings";
 
 /**
@@ -171,43 +170,90 @@ export async function startGroupWith(input: {
   prepare?: (() => Promise<unknown>) | undefined;
   send: (channelId: string, text: string) => Promise<void>;
   /** Whether the first message is in the conversation after all, read when the send's outcome is unknown. */
-  arrived?: (channelId: string) => Promise<boolean>;
+  arrived: (channelId: string) => Promise<boolean>;
   discard: (channelId: string) => Promise<void>;
   open: (channelId: string) => Promise<void>;
 }): Promise<void> {
   const group = await input.create(input.agentIds);
+  let sending = false;
   try {
     await input.prepare?.();
+    sending = true;
     await input.send(group.id, input.text);
   } catch (error) {
-    if (await reachedTheServer(error, group.id, input.arrived)) {
-      await input.open(group.id);
-      return;
-    }
-    await input.discard(group.id).catch(() => undefined);
-    throw error;
+    await settleFirstSend({
+      error,
+      channelId: group.id,
+      // Before the send, nothing of the message went: the group holds nothing.
+      outcome: sending
+        ? await firstSendOutcome(error, group.id, input.arrived)
+        : "not there",
+      discard: input.discard,
+      open: input.open,
+    });
+    return;
   }
   await input.open(group.id);
 }
 
 /**
- * WHETHER A FIRST MESSAGE THAT SEEMED TO FAIL REACHED THE SERVER ANYWAY.
- *
- * A refusal the server answered (a 4xx) is a known outcome: the message isn't there. Anything else (a
- * dropped connection, a timeout, a server error) leaves it unknown: the server may have stored the
- * message and lost only its answer. Discarding then deleted a conversation that already held the
- * person's message, and with other people in it, deleted it for them too. So the conversation is read
- * for the message's own id first, and kept when it is there. The server refuses the discard as well
- * once a message is in (409 CONVERSATION_HAS_MESSAGES), so a read that fails can't lose it either.
+ * Whether a request that failed is a refusal the server answered: a 4xx it sent back, so nothing of it
+ * was done. A 408 is not one (the request timed out on its way and may have been carried out), nor is
+ * a first request with the same key still being answered (`IDEMPOTENCY_IN_PROGRESS`). Anything else (no
+ * answer at all, a 5xx) leaves the outcome unknown.
  */
-async function reachedTheServer(
+export function answeredRefusal(error: unknown): boolean {
+  // The same rule a first message's try is kept by (`start-try.ts`), so the two never disagree.
+  return !outcomeUnknown(error);
+}
+
+/**
+ * WHERE A FIRST MESSAGE THAT SEEMED TO FAIL WENT: one of three answers, never a guess.
+ *
+ * - "not there": the server refused it (`answeredRefusal`), or the conversation was read and the
+ *   message, by its own id, is not in it.
+ * - "arrived": the conversation was read and the message is in it. The answer was lost on the way back.
+ * - "unknown": no answer came and the read failed too.
+ *
+ * A send can reach the server and lose only its answer (a dropped connection, a timeout, a 5xx). The
+ * conversation then already holds the person's message, and discarding it deleted the message, and in a
+ * shared conversation deleted it for everybody in it. So the conversation is read for the message
+ * before anything is discarded, and a read that fails is not taken to mean "not there".
+ */
+async function firstSendOutcome(
   error: unknown,
   channelId: string,
-  arrived: ((channelId: string) => Promise<boolean>) | undefined,
-): Promise<boolean> {
-  if (!arrived) return false;
-  if (error instanceof ClientError && error.status < 500) return false;
-  return arrived(channelId).catch(() => false);
+  arrived: (channelId: string) => Promise<boolean>,
+): Promise<"arrived" | "not there" | "unknown"> {
+  if (answeredRefusal(error)) return "not there";
+  try {
+    return (await arrived(channelId)) ? "arrived" : "not there";
+  } catch {
+    return "unknown";
+  }
+}
+
+/**
+ * What a first message's outcome does: "arrived" opens the conversation; "not there" discards it,
+ * which held nothing, and throws the send's error so the box keeps the words; "unknown" discards
+ * nothing, since the server may hold the message and a delete would take it away, and throws the
+ * send's error so the box keeps the words and says the send failed. The conversation stays in the
+ * list, with the message if it went.
+ */
+async function settleFirstSend(input: {
+  error: unknown;
+  channelId: string;
+  outcome: "arrived" | "not there" | "unknown";
+  discard: (channelId: string) => Promise<void>;
+  open: (channelId: string) => Promise<void>;
+}): Promise<void> {
+  if (input.outcome === "arrived") {
+    await input.open(input.channelId);
+    return;
+  }
+  if (input.outcome === "not there")
+    await input.discard(input.channelId).catch(() => undefined);
+  throw input.error;
 }
 
 /**
@@ -242,7 +288,7 @@ export async function startSharedWith(input: {
     input: { text: string; agentIds: string[] },
   ) => Promise<void>;
   /** Whether the first message is in the conversation after all, read when the send's outcome is unknown. */
-  arrived?: (channelId: string) => Promise<boolean>;
+  arrived: (channelId: string) => Promise<boolean>;
   discard: (channelId: string) => Promise<void>;
   open: (channelId: string) => Promise<void>;
 }): Promise<void> {
@@ -254,12 +300,14 @@ export async function startSharedWith(input: {
   try {
     await input.send(made.id, { text: input.text, agentIds: input.named });
   } catch (error) {
-    if (await reachedTheServer(error, made.id, input.arrived)) {
-      await input.open(made.id);
-      return;
-    }
-    await input.discard(made.id).catch(() => undefined);
-    throw error;
+    await settleFirstSend({
+      error,
+      channelId: made.id,
+      outcome: await firstSendOutcome(error, made.id, input.arrived),
+      discard: input.discard,
+      open: input.open,
+    });
+    return;
   }
   await input.open(made.id);
 }
@@ -312,12 +360,16 @@ function handOnWhatWasTyped(
 
 /**
  * What a group or shared conversation does when its first message seems not to have sent: look for
- * the message by its own id, and discard the conversation only as a failed start.
+ * the message by its own id, and discard the conversation only once the server refused the message or
+ * the read found it is not there (`firstSendOutcome`).
  *
- * A failed start is a delete the server refuses once a message is in (409
- * CONVERSATION_HAS_MESSAGES), and that, with other people in the conversation, takes only the caller
- * out. A plain delete here once removed a shared conversation for everybody when the first send's
- * answer was lost on the way back.
+ * The discard is a delete, sent only for a conversation known to hold nothing. It goes marked as a
+ * failed start (`discardFailedStart`), which this release's server refuses (409
+ * CONVERSATION_HAS_MESSAGES) once a message is in. A server released before it deletes the conversation
+ * for everybody in it whatever it holds, so the app doesn't lean on that refusal: it never sends the
+ * discard while the server may hold the message. A plain delete here once removed a shared
+ * conversation, with the message in it, for everybody when the first send's answer was lost on the way
+ * back.
  */
 export function failedStart(queryClient: QueryClient, messageId: string) {
   const discard = deleteChannelMutationOptions(queryClient, true);
@@ -445,23 +497,40 @@ export function useStartChannel(
      * or more between the conversation opening and its run leaving (`factsFor`).
      */
     if (!withRun) void factsFor(queryClient, agentId);
+    // The same words to the same Bot from the same box, tried again, get the conversation the first
+    // try made (`startTry`).
+    const attempt = startTry(sentFrom ?? "", [
+      "one",
+      agentId,
+      text,
+      files.map((file) => file.id),
+    ]);
     return startWithModel({
       pick: pick ?? null,
       create: async () => {
-        const id = newId();
+        const id = attempt.messageId;
         // A run that can't be built goes as before: the screen sends its own.
         const first =
           withRun && source
-            ? await firstRunFor(
-                source,
-                agentId,
-                seedMessage(text, id),
-                firstTaskRun,
-              ).catch(() => undefined)
+            ? await attempt.body(() =>
+                firstRunFor(
+                  source,
+                  agentId,
+                  seedMessage(text, id),
+                  firstTaskRun,
+                ).catch(() => undefined),
+              )
             : undefined;
-        const { firstRun, ...channel } = await createChannel.mutateAsync(
-          first ? { agentIds: [agentId], run: first.body } : [agentId],
-        );
+        const { firstRun, ...channel } = await createChannel
+          .mutateAsync({
+            agentIds: [agentId],
+            ...(first ? { run: first.body } : {}),
+            key: attempt.key,
+          })
+          .catch((error: unknown) => {
+            attempt.failed(error);
+            throw error;
+          });
         if (first && firstRun) {
           holdFirstRunAnswer(channel.threadId, {
             ...firstRun,
@@ -488,8 +557,10 @@ export function useStartChannel(
         : {}),
       discard: async (channelId) => {
         await discardFailedStart.mutateAsync(channelId);
+        attempt.done();
       },
       open: async (channelId) => {
+        attempt.done();
         // Kept with its conversation from here until the server has it (`kept-first-message.ts`),
         // so the box it was typed in lets it go.
         stashFirstMessage(channelId, text, attachments, firstId, firstTaskRun);
@@ -519,13 +590,26 @@ export function useStartChannel(
     agentId: string | null = null,
   ) => {
     let threadId = "";
+    // Tried again, the same group and the same first message (`startTry`).
+    const attempt = startTry(sentFrom ?? "", [
+      "group",
+      agentIds,
+      text,
+      agentId,
+    ]);
     // The first message's own id, so a send whose answer was lost can be looked for by it.
-    const messageId = newId();
+    const messageId = attempt.messageId;
+    const failed = failedStart(queryClient, messageId);
     return startGroupWith({
       agentIds,
       text,
       create: async (ids) => {
-        const channel = await createGroup.mutateAsync(ids);
+        const channel = await createGroup
+          .mutateAsync({ agentIds: ids, key: attempt.key })
+          .catch((error: unknown) => {
+            attempt.failed(error);
+            throw error;
+          });
         queryClient.setQueryData(channelKeys.detail(channel.id), channel);
         threadId = channel.threadId;
         return channel;
@@ -541,8 +625,13 @@ export function useStartChannel(
           queryClient,
           sendGroupMessageMutationOptions(queryClient, channelId),
         ).mutate({ id: messageId, text: message, agentId }),
-      ...failedStart(queryClient, messageId),
+      arrived: failed.arrived,
+      discard: async (channelId) => {
+        await failed.discard(channelId);
+        attempt.done();
+      },
       open: async (channelId) => {
+        attempt.done();
         // The server has the group's first message: the box it was typed in lets it go.
         if (sentFrom) forgetSavedDraft(sentFrom);
         handOnWhatWasTyped(channelId, sentFrom);
@@ -569,8 +658,18 @@ export function useStartChannel(
     named: string[],
     startedFrom?: string,
   ) => {
+    // Tried again, the same conversation and the same first message (`startTry`).
+    const attempt = startTry(sentFrom ?? "", [
+      "shared",
+      agentIds,
+      people,
+      text,
+      named,
+      startedFrom ?? null,
+    ]);
     // The first message's own id, so a send whose answer was lost can be looked for by it.
-    const messageId = newId();
+    const messageId = attempt.messageId;
+    const failed = failedStart(queryClient, messageId);
     return startSharedWith({
       agentIds,
       people,
@@ -581,7 +680,12 @@ export function useStartChannel(
         const channel = await new MutationObserver(
           queryClient,
           createSharedConversationMutationOptions(queryClient),
-        ).mutate(input);
+        )
+          .mutate({ ...input, key: attempt.key })
+          .catch((error: unknown) => {
+            attempt.failed(error);
+            throw error;
+          });
         queryClient.setQueryData(channelKeys.detail(channel.id), channel);
         return channel;
       },
@@ -595,8 +699,13 @@ export function useStartChannel(
           agentId: null,
           ...(message.agentIds.length ? { agentIds: message.agentIds } : {}),
         }),
-      ...failedStart(queryClient, messageId),
+      arrived: failed.arrived,
+      discard: async (channelId) => {
+        await failed.discard(channelId);
+        attempt.done();
+      },
       open: async (channelId) => {
+        attempt.done();
         if (sentFrom) forgetSavedDraft(sentFrom);
         await queryClient.prefetchQuery(groupQueryOptions(channelId));
         return navigate({
