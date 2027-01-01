@@ -552,8 +552,13 @@ export function sentUnderOf(error: unknown): string | undefined {
  * all go the same way. So the next page takes them out again (`takeBackDelivered`), only when this
  * record says that message put them there and the thread has it under its id: never by the words
  * alone, which the person may have typed themselves. And only while the box is exactly as the put-back
- * left it (`whole`): changed in any way since, it is the person's, and left alone. In this tab only, as
- * the kept copy is.
+ * left it (`whole`): changed in any way since, it is the person's, and left alone.
+ *
+ * KEPT AS THE MESSAGE'S COPY IS ("A kept copy is the page's that sent it", above): where every tab
+ * reads it, one per message id, held by the page that wrote it until that page goes, and taken once,
+ * by one page, under its lock. Kept in the tab, it went with a tab closed after its send failed, as
+ * the box's words did not (they are kept where every tab reads them): the next tab showed the message,
+ * its answer, and the same words ready to send twice.
  *
  * `words` went in at the start of the box, then `between`, then what was there already; `files`, the
  * ids of the files that went in with them, ahead of the rest.
@@ -566,14 +571,22 @@ export type PutBack = {
   files: string[];
 };
 
-/** Where the record of a box's put-back is: beside the box's own draft, in this tab. */
-function putBackKey(draftStorageKey: string): string {
-  return `${draftStorageKey}#put-back`;
+/**
+ * Where the records of a box's put-backs begin: beside the box's own draft, but under a name of their
+ * own, so the sweep of old drafts (`saved-draft.ts`) never reads one as a draft and drops it.
+ */
+function putBackPrefix(draftStorageKey: string): string {
+  return `openbot:composer-put-back:${draftStorageKey}#`;
 }
 
-function readPutBack(draftStorageKey: string): PutBack | null {
+/** Where the record of the put-back of message `id` into a box is. */
+function putBackKey(draftStorageKey: string, id: string): string {
+  return `${putBackPrefix(draftStorageKey)}${encodeURIComponent(id)}`;
+}
+
+function readPutBack(key: string): PutBack | null {
   try {
-    const raw = sessionStore().getItem(putBackKey(draftStorageKey));
+    const raw = keptWhere().store().getItem(key);
     const parsed: unknown = raw ? JSON.parse(raw) : null;
     if (
       typeof parsed === "object" &&
@@ -603,24 +616,39 @@ function readPutBack(draftStorageKey: string): PutBack | null {
   }
 }
 
+function writePutBack(key: string, putBack: PutBack | null): void {
+  try {
+    const store = keptWhere().store();
+    if (putBack) store.setItem(key, JSON.stringify(putBack));
+    else store.removeItem(key);
+  } catch {
+    /* Without storage the record lasts as long as the page, as the kept copy does. */
+  }
+}
+
+/** The put-back this page recorded in each box, by the box's draft key: its record, and the letting go. */
+const putBacksHere = new Map<string, { key: string; letGo: () => void }>();
+
 /**
  * Record what a failed send put back in the box kept at `draftStorageKey` (`savedDraftKey`), or
- * forget the record with null.
+ * forget the record with null. One at a time per box: a new one takes the place of this page's last.
  */
 export function recordPutBack(
   draftStorageKey: string,
   putBack: PutBack | null,
 ): void {
-  try {
-    if (putBack)
-      sessionStore().setItem(
-        putBackKey(draftStorageKey),
-        JSON.stringify(putBack),
-      );
-    else sessionStore().removeItem(putBackKey(draftStorageKey));
-  } catch {
-    /* Without storage the record lasts as long as the page, as the kept copy does. */
+  const before = putBacksHere.get(draftStorageKey);
+  if (before) {
+    putBacksHere.delete(draftStorageKey);
+    writePutBack(before.key, null);
+    before.letGo();
   }
+  if (!putBack) return;
+  const key = putBackKey(draftStorageKey, putBack.id);
+  putBacksHere.set(draftStorageKey, {
+    key,
+    letGo: holdWhileHere(key, () => writePutBack(key, putBack)),
+  });
 }
 
 /**
@@ -658,20 +686,53 @@ function withoutLeading(
  * words and files come out of the box again, with nothing said, unless the box has changed in any way
  * since, when it is the person's and is left alone. Answers whether the box changed, so it reads the
  * draft again. The record goes either way: decided.
+ *
+ * Never while the page that put them there is open: that page's box shows them. Decided once it goes,
+ * on the thread read again (`readAgain`) if it had to wait, and left recorded if that read fails.
+ * `still`: whether the page asking still wants it.
  */
 export async function takeBackDelivered(
   channelId: string,
   inThread: ReadonlySet<string>,
   still: () => boolean = () => true,
-  _readAgain: ThreadRead = async () => null,
+  readAgain: ThreadRead = async () => null,
 ): Promise<boolean> {
-  if (sendingHere.has(channelId) || !still()) return false;
+  const wanted = () => still() && !sendingHere.has(channelId);
   const draftKey = draftKeyOf(channelId);
-  if (!draftKey) return false;
-  const putBack = readPutBack(draftKey);
-  if (!putBack) return false;
-  recordPutBack(draftKey, null);
-  return takeOut(draftKey, putBack, inThread);
+  if (!draftKey || !wanted()) return false;
+  const prefix = putBackPrefix(draftKey);
+  const ownHere = putBacksHere.get(draftKey)?.key;
+  let keys: string[];
+  try {
+    const store = keptWhere().store();
+    keys = Array.from({ length: store.length }, (_, index) =>
+      store.key(index),
+    ).filter(
+      (name): name is string =>
+        name?.startsWith(prefix) === true && name !== ownHere,
+    );
+  } catch {
+    return false;
+  }
+  let changed = false;
+  for (const key of keys) {
+    const tookOut = await whenNoPageHolds(key, async (waited) => {
+      // Gone: another page decided on it, or the page that wrote it forgot it.
+      if (!wanted() || !readPutBack(key)) return false;
+      const thread = waited ? await readAgain() : null;
+      if (waited && thread === null) return false;
+      const putBack = readPutBack(key);
+      if (!putBack || !wanted()) return false;
+      writePutBack(key, null);
+      const ids = thread
+        ? new Set([...inThread, ...thread.map(({ id }) => id)])
+        : inThread;
+      return takeOut(draftKey, putBack, ids);
+    });
+    if (tookOut) changed = true;
+    if (!wanted()) break;
+  }
+  return changed;
 }
 
 /** Take a put-back's words and files out of the box, if the thread has its message and the box is as it left it. */
@@ -762,5 +823,7 @@ export function forgetSendingHere(): void {
   firstHeldHere.clear();
   for (const kept of keptHere.values()) kept.letGo();
   keptHere.clear();
+  for (const putBack of putBacksHere.values()) putBack.letGo();
+  putBacksHere.clear();
 }
 keptByThePage(forgetSendingHere);

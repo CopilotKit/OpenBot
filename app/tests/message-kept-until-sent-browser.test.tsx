@@ -54,6 +54,12 @@ const lastSaid = (body: { messages?: Said[] } | null | undefined) =>
   body?.messages?.filter((message) => message.role === "user").at(-1);
 
 /**
+ * The runs the runtime is asked for from here on keep the person's message, and then fail: the
+ * server has it, as one whose page went while its request was out.
+ */
+let runsKeptThenFail = false;
+
+/**
  * The runs the runtime is asked for from here on are taken in and never started, as a request that
  * never reached it: nothing is stored and nothing answers until `letLostGo`, which answers the
  * page that asked (gone by then) with a failure.
@@ -92,6 +98,15 @@ async function also(request: Request): Promise<Response | undefined> {
       );
     });
   }
+  if (runsKeptThenFail && new URL(request.url).pathname.endsWith("/run")) {
+    // The server has the message, under its id, and the page hears its run fail.
+    const said = lastSaid(await request.json());
+    if (said) server.scene().stored = [...server.scene().stored, said];
+    return Response.json(
+      { detail: "The runtime is unavailable." },
+      { status: 503 },
+    );
+  }
   if (runsFail && new URL(request.url).pathname.endsWith("/run")) {
     failedIds.push(lastSaid(await request.json())?.id);
     return Response.json(
@@ -127,6 +142,7 @@ beforeEach(() => {
   failedIds = [];
   letLostGo();
   lostIds = [];
+  runsKeptThenFail = false;
 });
 
 async function openConversation(engine: string): Promise<Page> {
@@ -368,6 +384,59 @@ describe.skipIf(!asked)("a message sent in a conversation", () => {
         await third.getByRole("button", { name: "Try again" }).count(),
       ).toBe(0);
       expect(runsOf(text)).toBe(1);
+    });
+
+  /*
+   * A TAB CLOSED AFTER ITS SEND FAILED AND PUT THE WORDS BACK IN THE BOX, WHILE THE SERVER HAD THE
+   * MESSAGE. The box's words are kept where every tab reads them; the record of what the failed send
+   * put there was kept in the tab, and went with it. The next tab then showed the message and the same
+   * words in the box, ready to send twice. Now the record outlives the tab, and the next tab takes the
+   * words out again, with nothing said.
+   */
+  for (const engine of engines)
+    test(`whose send failed in a tab closed after, while the server had it, leaves the next tab's box empty with nothing said, in ${engine}`, async () => {
+      server.scene().stored = earlier("What's on today?");
+      const browser = browsers.find(([name]) => name === engine)?.[1];
+      if (!browser) throw new Error(`no ${engine}`);
+      const tabs = await browser.newContext({
+        viewport: { width: 1280, height: 800 },
+        reducedMotion: "reduce",
+      });
+      atTestEnd(() => tabs.close());
+      const open = async () => {
+        const tab = await tabs.newPage();
+        tab.on("pageerror", (error) => console.error(error));
+        const read = tab.waitForResponse((response) =>
+          /\/threads\/[^/]+\/messages$/.test(new URL(response.url()).pathname),
+        );
+        await tab.goto(`${server.origin}/channel/${CONVERSATION}?theme=light`);
+        await box(tab).waitFor({ timeout: 30_000 });
+        await read;
+        return tab;
+      };
+      const first = await open();
+      runsKeptThenFail = true;
+      const text = "Outline the launch plan.";
+      await send(first, text);
+      // The send fails in the first tab: said, and its words back in the box.
+      await first
+        .getByRole("button", { name: "Try again" })
+        .waitFor({ timeout: 30_000 });
+      await expectSettled(async () => (await typed(first)).trim()).toBe(text);
+      runsKeptThenFail = false;
+      await first.close();
+      const next = await open();
+      // The thread has the message, once.
+      await expectSettled(() => shown(next, text)).toBe(1);
+      // Its words are taken out of the box again.
+      await expectSettled(async () => (await typed(next)).trim()).toBe("");
+      await shoot(next, shots, `kept-until-sent-failed-tab-closed-${engine}`);
+      // at once: the thread is read and the box settled, so anything the tab was going to say about
+      // the message is on its screen.
+      expect(
+        await next.getByRole("button", { name: "Try again" }).count(),
+      ).toBe(0);
+      expect(runsOf(text)).toBe(0);
     });
 
   /*
