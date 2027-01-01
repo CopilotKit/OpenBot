@@ -177,7 +177,12 @@ test("a person who has left the group is still named on what they said", async (
   group = {
     ...groupWith([MARCUS]),
     formerMembers: [
-      { kind: "person", id: PRIYA.userId, name: "Priya Shah", email: PRIYA.email },
+      {
+        kind: "person",
+        id: PRIYA.userId,
+        name: "Priya Shah",
+        email: PRIYA.email,
+      },
     ],
   };
   const headings = await senders();

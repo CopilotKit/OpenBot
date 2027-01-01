@@ -102,12 +102,7 @@ const transcript: Line[] = [
     { action: "removed", actorId: MORGAN.userId, personId: TOM.id },
     "Morgan Test removed Tom Test.",
   ),
-  membership(
-    "l1",
-    4,
-    { action: "left", actorId: INES.id },
-    "Ines Test left.",
-  ),
+  membership("l1", 4, { action: "left", actorId: INES.id }, "Ines Test left."),
 ];
 
 let group: GroupFixture;
@@ -206,21 +201,23 @@ const theServerNow: GroupFixture = {
 
 /** Whose each person's message is, as its article is named. */
 const personMessages = (view: ReturnType<typeof render>) =>
-  [
-    ...view.container.querySelectorAll("article[data-slot=person-message]"),
-  ].map((one) => one.getAttribute("aria-label"));
+  [...view.container.querySelectorAll("article[data-slot=person-message]")].map(
+    (one) => one.getAttribute("aria-label"),
+  );
 
 const membershipLines = (view: ReturnType<typeof render>) =>
-  [
-    ...view.container.querySelectorAll("[data-slot=membership-line]"),
-  ].map((one) => one.textContent);
+  [...view.container.querySelectorAll("[data-slot=membership-line]")].map(
+    (one) => one.textContent,
+  );
 
 test("somebody who left keeps their name on what they said and asked, and my own lines are mine", async () => {
   const view = await open(theServerNow);
   // Her message under her name, her Bot's reply asked by her.
   expect(personMessages(view)).toEqual([INES.name]);
   await waitFor(() =>
-    expect(view.container.textContent).toContain("Courier · asked by Ines Test"),
+    expect(view.container.textContent).toContain(
+      "Courier · asked by Ines Test",
+    ),
   );
   expect(view.container.textContent).not.toMatch(/who left/i);
 

@@ -31,6 +31,7 @@ import type {
   Approval,
   ConversationMember,
   ConversationMessage,
+  FormerConversationMember,
   Question,
 } from "@/lib/api/generated/model";
 import { idempotencyKey, organizationId } from "@/lib/api/request";
@@ -246,11 +247,15 @@ export type GroupBot = {
    * What its orb is drawn from, as the members list says it for everyone in it, so a Bot the reader
    * can't use elsewhere is drawn in its own colours. Absent from a server before it.
    */
-  avatarSeed?: string | null;
+  avatarSeed?: string;
   finish?: string | null;
 };
 /** Somebody the lines name who is no longer in the conversation. */
-export type FormerPerson = { userId: string; name: string | null; email: string };
+export type FormerPerson = {
+  userId: string;
+  name: string | null;
+  email: string;
+};
 /**
  * Who the lines held name and who is no longer in it (the pages' `formerMembers`), so the transcript
  * names them as it names everyone still in it: never "Someone who left".

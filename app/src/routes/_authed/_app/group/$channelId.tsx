@@ -196,75 +196,75 @@ function GroupBody({
   return (
     // Every Bot in it drawn in its own colours, a colleague's included (group-known-bots.tsx).
     <GroupKnownBots channelId={channelId} shared={shared}>
-    <div className="flex h-full min-h-0 flex-col">
-      <div
-        className="@container/conversation-header sticky top-0 flex flex-row gap-1.5 min-h-12 items-center px-3 py-2 md:min-h-14 md:px-5"
-        data-slot="conversation-header"
-      >
-        <SidebarToggle />
-        {redesign ? (
-          <SharedHeading name={name ?? "Group"} />
-        ) : (
-          <>
-            <ChannelAvatar participantIds={agentIds} size={24} />
-            <span className="min-w-0 truncate font-medium text-sm">
-              {name ?? "Group"}
-            </span>
-          </>
-        )}
-        {audience ? (
-          <GroupPrivacy
-            audience={audience}
-            channelId={channelId}
-            shared={shared}
-          />
-        ) : null}
-        {/*
-         * In the new design a shared conversation's people open from "N people · M Bots" at the top of
-         * its transcript (`PeopleLineOpener`), so the header doesn't offer them twice.
-         */}
-        {redesign && shared ? null : (
-          <GroupPeopleButton channelId={channelId} shared={shared} />
-        )}
-        <div className="ml-auto flex shrink-0 flex-row items-center gap-1.5">
-          {/* Who else has it open: a shared conversation's people only. */}
-          <HereNow channelId={channelId} enabled={shared} />
-          {filesButton}
+      <div className="flex h-full min-h-0 flex-col">
+        <div
+          className="@container/conversation-header sticky top-0 flex flex-row gap-1.5 min-h-12 items-center px-3 py-2 md:min-h-14 md:px-5"
+          data-slot="conversation-header"
+        >
+          <SidebarToggle />
+          {redesign ? (
+            <SharedHeading name={name ?? "Group"} />
+          ) : (
+            <>
+              <ChannelAvatar participantIds={agentIds} size={24} />
+              <span className="min-w-0 truncate font-medium text-sm">
+                {name ?? "Group"}
+              </span>
+            </>
+          )}
+          {audience ? (
+            <GroupPrivacy
+              audience={audience}
+              channelId={channelId}
+              shared={shared}
+            />
+          ) : null}
+          {/*
+           * In the new design a shared conversation's people open from "N people · M Bots" at the top of
+           * its transcript (`PeopleLineOpener`), so the header doesn't offer them twice.
+           */}
+          {redesign && shared ? null : (
+            <GroupPeopleButton channelId={channelId} shared={shared} />
+          )}
+          <div className="ml-auto flex shrink-0 flex-row items-center gap-1.5">
+            {/* Who else has it open: a shared conversation's people only. */}
+            <HereNow channelId={channelId} enabled={shared} />
+            {filesButton}
+          </div>
         </div>
-      </div>
-      {agentIds.map((agentId) => (
-        <BotPausedBanner agentId={agentId} key={agentId} />
-      ))}
-      {notHere === "looking" ? null : notHere === "gone" ||
-        (offered && notHere === "unknown") ? (
-        /*
-         * TAKEN OUT, OPENED AGAIN. The server answers not found alike for a conversation the person
-         * was taken out of and one that was deleted, and a reload no longer knows it was shared. To
-         * someone offered shared conversations it says they no longer have access, which covers both,
-         * not "was deleted", which was wrong for Ines in the end-to-end run. Slack and Google Docs
-         * open a link to something taken from you on a "no access" page the same way. So too when
-         * looking for it in their other organizations failed: not found here is the answer.
-         */
-        offered ? (
-          <AccessLost />
+        {agentIds.map((agentId) => (
+          <BotPausedBanner agentId={agentId} key={agentId} />
+        ))}
+        {notHere === "looking" ? null : notHere === "gone" ||
+          (offered && notHere === "unknown") ? (
+          /*
+           * TAKEN OUT, OPENED AGAIN. The server answers not found alike for a conversation the person
+           * was taken out of and one that was deleted, and a reload no longer knows it was shared. To
+           * someone offered shared conversations it says they no longer have access, which covers both,
+           * not "was deleted", which was wrong for Ines in the end-to-end run. Slack and Google Docs
+           * open a link to something taken from you on a "no access" page the same way. So too when
+           * looking for it in their other organizations failed: not found here is the answer.
+           */
+          offered ? (
+            <AccessLost />
+          ) : (
+            <ConversationGone />
+          )
         ) : (
-          <ConversationGone />
-        )
-      ) : (
-        // Remounted per channel so one group's transcript never flashes in another.
-        <GroupChat
-          channelId={channelId}
-          contextLine={
-            redesign && shared ? (
-              <PeopleLineOpener channelId={channelId} title={name} />
-            ) : undefined
-          }
-          key={channelId}
-          shared={shared}
-          threadId={threadId}
-        />
-      )}
-    </div>
+          // Remounted per channel so one group's transcript never flashes in another.
+          <GroupChat
+            channelId={channelId}
+            contextLine={
+              redesign && shared ? (
+                <PeopleLineOpener channelId={channelId} title={name} />
+              ) : undefined
+            }
+            key={channelId}
+            shared={shared}
+            threadId={threadId}
+          />
+        )}
+      </div>
     </GroupKnownBots>
   );
 }

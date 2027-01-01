@@ -213,7 +213,14 @@ export function messagesOf(group: Pick<GroupFixture, "messages">) {
   return group.messages
     .map((message) => ({
       id: message.id,
-      role: message.agentId === null ? "person" : "bot",
+      // A membership line is the server's system line carrying its event.
+      role:
+        message.event !== undefined
+          ? "system"
+          : message.agentId === null
+            ? "person"
+            : "bot",
+      ...(message.event === undefined ? {} : { event: message.event }),
       personId: message.ownerUserId || null,
       botId: message.agentId,
       text: message.text,
