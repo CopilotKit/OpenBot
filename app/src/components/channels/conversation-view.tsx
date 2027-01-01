@@ -18,6 +18,7 @@ import {
   type OlderMessages,
   skillLabels,
 } from "@/components/channels/chat-transcript";
+import { BotMentionable } from "@/components/shared-chat/mention-text";
 import {
   type AgentOption,
   type CommandOption,
@@ -1123,56 +1124,60 @@ export function ConversationView({
          * conversation to change nothing.
          */}
         <SendAsPersonContext.Provider value={sendAsPerson}>
-          <ChatTranscript
-            {...(hiddenMessages ? { hiddenMessages } : {})}
-            {...(divider ? { divider } : {})}
-            {...(onFollowing ? { onFollowing } : {})}
-            {...(transcriptLabel ? { label: transcriptLabel } : {})}
-            threadId={threadId}
-            {...(channelId ? { conversationId: channelId } : {})}
-            busy={busy}
-            commandLabels={skillLabels(commands ?? [])}
-            {...(firstView
-              ? { intro: firstView }
-              : orbs && intro
-                ? { intro }
+          <BotMentionable>
+            <ChatTranscript
+              {...(hiddenMessages ? { hiddenMessages } : {})}
+              {...(divider ? { divider } : {})}
+              {...(onFollowing ? { onFollowing } : {})}
+              {...(transcriptLabel ? { label: transcriptLabel } : {})}
+              threadId={threadId}
+              {...(channelId ? { conversationId: channelId } : {})}
+              busy={busy}
+              commandLabels={skillLabels(commands ?? [])}
+              {...(firstView
+                ? { intro: firstView }
+                : orbs && intro
+                  ? { intro }
+                  : {})}
+              messages={messages}
+              onRemoveQueued={removeQueued}
+              onSendQueuedNow={disabled ? undefined : sendQueuedNow}
+              queued={queued}
+              restoring={restoring}
+              unreadOnOpen={unreadOnOpen}
+              readThroughOnOpen={readThroughOnOpen}
+              onReadThrough={onReadThrough}
+              readOnly={readOnly}
+              kept={kept}
+              {...(carriedCalls ? { carriedCalls } : {})}
+              older={older}
+              {...(newer ? { newer } : {})}
+              {...(stopped ? { stopped } : {})}
+              {...(refusals ? { refusals } : {})}
+              {...((stopped || refusals) && stoppedNotice
+                ? { stoppedNotice }
                 : {})}
-            messages={messages}
-            onRemoveQueued={removeQueued}
-            onSendQueuedNow={disabled ? undefined : sendQueuedNow}
-            queued={queued}
-            restoring={restoring}
-            unreadOnOpen={unreadOnOpen}
-            readThroughOnOpen={readThroughOnOpen}
-            onReadThrough={onReadThrough}
-            readOnly={readOnly}
-            kept={kept}
-            {...(carriedCalls ? { carriedCalls } : {})}
-            older={older}
-            {...(newer ? { newer } : {})}
-            {...(stopped ? { stopped } : {})}
-            {...(refusals ? { refusals } : {})}
-            {...((stopped || refusals) && stoppedNotice
-              ? { stoppedNotice }
-              : {})}
-            {...(stopped && pressCarryOn && !disabled
-              ? { onCarryOn: pressCarryOn }
-              : {})}
-            {...(stopped && onSendUnsent && !disabled && !readOnly
-              ? { onSendUnsent }
-              : {})}
-            {...(pressContinueStopped && !disabled && !readOnly
-              ? { onContinueStopped: pressContinueStopped }
-              : {})}
-            {...(disabled ? {} : { onMakeArtifact: pressMakeArtifact })}
-            {...(stopped && stoppedDismissed ? { stoppedDismissed } : {})}
-            {...(stopped && onDismissStopped ? { onDismissStopped } : {})}
-            {...(stopped && onStopResume && !readOnly ? { onStopResume } : {})}
-            working={working}
-            reconnecting={reconnecting}
-            {...(modelFallbacks ? { modelFallbacks } : {})}
-            {...(partsNotLoaded ? { partsNotLoaded } : {})}
-          />
+              {...(stopped && pressCarryOn && !disabled
+                ? { onCarryOn: pressCarryOn }
+                : {})}
+              {...(stopped && onSendUnsent && !disabled && !readOnly
+                ? { onSendUnsent }
+                : {})}
+              {...(pressContinueStopped && !disabled && !readOnly
+                ? { onContinueStopped: pressContinueStopped }
+                : {})}
+              {...(disabled ? {} : { onMakeArtifact: pressMakeArtifact })}
+              {...(stopped && stoppedDismissed ? { stoppedDismissed } : {})}
+              {...(stopped && onDismissStopped ? { onDismissStopped } : {})}
+              {...(stopped && onStopResume && !readOnly
+                ? { onStopResume }
+                : {})}
+              working={working}
+              reconnecting={reconnecting}
+              {...(modelFallbacks ? { modelFallbacks } : {})}
+              {...(partsNotLoaded ? { partsNotLoaded } : {})}
+            />
+          </BotMentionable>
         </SendAsPersonContext.Provider>
       </div>
       {/* The composer's column, shared with a group conversation; see `ComposerColumn`. */}

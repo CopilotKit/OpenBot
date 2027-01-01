@@ -145,6 +145,10 @@ import {
   useMessageScrollerScrollable,
 } from "@/components/ui/message-scroller";
 import { Skeleton } from "@/components/ui/skeleton";
+import {
+  MentionableContext,
+  MentionText,
+} from "@/components/shared-chat/mention-text";
 import { agentListQueryOptions } from "@/lib/agents/queries";
 import { useArtifactFromDrawing } from "@/lib/artifacts/from-drawing";
 import {
@@ -2155,6 +2159,9 @@ const TranscriptMessage = memo(function TranscriptMessage({
 }) {
   const isUser = role === "user";
   const redesign = useRedesign();
+  // The Bots a person's message can tag, each drawn as the design's chip (shared-chat/mention-text.tsx).
+  // Whom the person's words can tag (`BotMentionable`, around the conversation's transcript).
+  const mentionable = useContext(MentionableContext);
   const live = useArrivedLive();
   const [mode] = useState(() => messageMode(live, streaming));
   const writtenAt = useWrittenAt(createdAt, live);
@@ -2286,8 +2293,18 @@ const TranscriptMessage = memo(function TranscriptMessage({
                           <IconBox className="size-3 shrink-0" />
                           {invoked.chip}
                         </span>
-                        {invoked.rest}
+                        {redesign ? (
+                          <MentionText
+                            mentionable={mentionable}
+                            text={invoked.rest}
+                          />
+                        ) : (
+                          invoked.rest
+                        )}
                       </>
+                    ) : redesign ? (
+                      // A tag drawn as the chip it was in the box, as a group draws it.
+                      <MentionText mentionable={mentionable} text={said} />
                     ) : (
                       said
                     )}
