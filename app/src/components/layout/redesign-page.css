@@ -241,6 +241,17 @@
     background-color 145ms ease-out;
 }
 
+/*
+ * A row with a fill of its own at rest (outline or muted: a card of one row, like Connectors' Vault)
+ * is a block in the column, not a list row: its fill stays inside the column and its words sit in
+ * from it. Only the pointer's fill runs past the words, as the design's rows do (.setItem).
+ */
+.redesign-page
+  [data-slot="item"]:is([data-variant="outline"], [data-variant="muted"]) {
+  width: 100%;
+  margin-inline: 0;
+}
+
 .redesign-page [data-slot="item"]:focus-visible {
   outline: 2px solid var(--ring);
   outline-offset: -2px;
