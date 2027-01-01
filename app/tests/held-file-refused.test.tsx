@@ -11,7 +11,13 @@ import {
   Outlet,
   RouterProvider,
 } from "@tanstack/react-router";
-import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { ChannelChat } from "@/components/channels/channel-chat";
 import { type AgentProfile, agentKeys } from "@/lib/agents/queries";
@@ -98,6 +104,10 @@ let trail: string[] = [];
 /** The user turns each run carried. */
 let runs: unknown[] = [];
 let uploads = 0;
+/** The once-only key each create went under, in order. */
+let createKeys: string[] = [];
+/** The next create is made by the server and its answer lost on the way back. */
+let loseCreate = false;
 let originalFetch: typeof fetch;
 
 function sse(events: unknown[]) {
@@ -125,6 +135,14 @@ beforeAll(() => {
         init?.method ?? (input instanceof Request ? input.method : "GET");
       if (url.pathname === CONVERSATIONS_PATH && method === "POST") {
         trail.push("create");
+        createKeys.push(
+          new Headers(init?.headers).get("Idempotency-Key") ?? "",
+        );
+        // Made, and its answer lost on the way back.
+        if (loseCreate) {
+          loseCreate = false;
+          throw new TypeError("Failed to fetch");
+        }
         return NativeResponse.json(
           { conversation: conversationOf(channel) },
           { status: 201 },
@@ -249,6 +267,8 @@ afterEach(() => {
   trail = [];
   runs = [];
   uploads = 0;
+  createKeys = [];
+  loseCreate = false;
 });
 
 afterAll(async () => {
@@ -401,6 +421,31 @@ test("on home, a held file the server refuses after Send comes back as its refus
   await view.findByLabelText("Remove notes.txt");
   await settleReactWork();
   expect(view.queryByLabelText(`Remove ${REFUSED}`)).toBeNull();
+});
+
+/*
+ * TRY AGAIN MAKES A NEW CONVERSATION ONCE. The server made the conversation and its answer was lost on
+ * the way back, so the screen says the message wasn't sent. Try again asks again under the first try's
+ * once-only key (`Idempotency-Key`), which the server answers with the conversation it already made:
+ * never a second conversation with the same first message. Before, each Send made a new key.
+ */
+test("on /channel/new, Try again after a start whose answer was lost asks under the first try's key", async () => {
+  loseCreate = true;
+  const view = renderAt(`/channel/new?agent=${BOT}`);
+  await view.user.click(await view.findByRole("textbox", { name: "Message" }));
+  await view.user.keyboard("Plan my week{Enter}");
+
+  const ended = await view.findByRole("group", { name: "How the turn ended" });
+  const box = view.getByRole("textbox", { name: "Message" });
+  await waitFor(() => expect(box.textContent).toBe("Plan my week"));
+  await view.user.click(
+    within(ended).getByRole("button", { name: "Try again" }),
+  );
+
+  await waitFor(() => expect(trail).toContain("run"), { timeout: 5000 });
+  expect(createKeys).toHaveLength(2);
+  expect(createKeys[0]).not.toBe("");
+  expect(createKeys[1]).toBe(createKeys[0] as string);
 });
 
 /*
