@@ -29,11 +29,14 @@ export function RunLimitDecision({
   answer,
   disabled,
   error,
+  headingId,
   onAnswer,
   secondary,
   sending,
 }: {
   args: RunPausedArgs;
+  /** The heading's id, where something around it focuses it by id (the request dock does). */
+  headingId?: string;
   /** Once the wait is over: how it ended, in words. */
   answer?: { label: string; choice?: string };
   disabled: boolean;
@@ -55,7 +58,9 @@ export function RunLimitDecision({
         <IconPlayerPause aria-hidden />
         {pauseMeta(args)}
       </div>
-      <h3 tabIndex={-1}>{PAUSE_HEADINGS[args.verdict]}</h3>
+      <h3 id={headingId} tabIndex={-1}>
+        {PAUSE_HEADINGS[args.verdict]}
+      </h3>
       <p className="run-limit-said">{args.summary}</p>
       {found ? (
         <section aria-label="What it found" className="run-limit-found">

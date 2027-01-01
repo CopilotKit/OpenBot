@@ -1,7 +1,7 @@
 /*
  * New Bot in the new design (bot-maker.tsx), measured from the design: a 472px glass dialog (370px on
- * a 390px phone, 10px from each edge), 3px corners, the face the dialog level (`--popover`) at 96.5%
- * (in dark the design's #1d1d1f at 96%, which no token has yet) over a 26px blur, 14px type at 1.45. Its action takes the colour of the finish chosen for the Bot
+ * a 390px phone, 10px from each edge), 3px corners, its own face (`--maker-face`, the design's `--mkFace`)
+ * over a 26px blur, 14px type at 1.45. Its action takes the colour of the finish chosen for the Bot
  * (`data-finish` on the form): the fill and ink of Create Bot, the switches and checks in the finish's
  * text-safe signal colour.
  */
@@ -14,7 +14,7 @@
 
 .bot-maker {
   --mk-pad: 26px;
-  --mk-face: rgb(from var(--popover) r g b / 0.965);
+  --mk-face: var(--maker-face);
   --mk-sunken: color-mix(in srgb, var(--foreground) 4.2%, transparent);
   --mk-hover: var(--accent);
   position: fixed;
@@ -44,10 +44,6 @@
   line-height: 1.45;
   outline: none;
 }
-.dark .bot-maker {
-  --mk-face: rgb(29 29 31 / 0.96);
-}
-
 .bot-maker .mk-form {
   --mk-action: var(--bot-signal);
   --mk-focus: color-mix(in srgb, var(--mk-action) 80%, transparent);

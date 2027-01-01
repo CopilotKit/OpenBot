@@ -21,13 +21,11 @@ import {
   authoringSettingsApprovalBodies,
   authoringSettingsToolCards,
 } from "./settings-tool-cards-authoring";
-import { botSpendSettingsToolCards } from "./settings-tool-cards-bot-spend";
-import { botAuditSettingsToolCards } from "./settings-tool-cards-bot-audit";
-import { botUsageSettingsToolCards } from "./settings-tool-cards-bot-usage";
 import {
   botAppRequestSettingsApprovalBodies,
   botAppRequestSettingsToolCards,
 } from "./settings-tool-cards-bot-app-requests";
+import { botAuditSettingsToolCards } from "./settings-tool-cards-bot-audit";
 import {
   botConnectorSettingsApprovalBodies,
   botConnectorSettingsToolCards,
@@ -45,6 +43,12 @@ import {
   botRoutinesSettingsToolCards,
 } from "./settings-tool-cards-bot-routines";
 import {
+  botSharingSettingsApprovalBodies,
+  botSharingSettingsToolCards,
+} from "./settings-tool-cards-bot-sharing";
+import { botSpendSettingsToolCards } from "./settings-tool-cards-bot-spend";
+import { botUsageSettingsToolCards } from "./settings-tool-cards-bot-usage";
+import {
   botSettingsApprovalBodies,
   botSettingsToolCards,
 } from "./settings-tool-cards-bots";
@@ -53,18 +57,14 @@ import {
   bugSettingsToolCards,
 } from "./settings-tool-cards-bugs";
 import {
-  botSharingSettingsApprovalBodies,
-  botSharingSettingsToolCards,
-} from "./settings-tool-cards-bot-sharing";
-import {
   chiefOfStaffSettingsApprovalBodies,
   chiefOfStaffSettingsToolCards,
 } from "./settings-tool-cards-chief-of-staff";
+import { connectorsSettingsToolCards } from "./settings-tool-cards-connectors";
 import {
   conversationSettingsApprovalBodies,
   conversationSettingsToolCards,
 } from "./settings-tool-cards-conversations";
-import { connectorsSettingsToolCards } from "./settings-tool-cards-connectors";
 import { coreSettingsToolCards } from "./settings-tool-cards-core";
 import { docsSettingsToolCards } from "./settings-tool-cards-docs";
 import {
@@ -93,6 +93,7 @@ import {
 } from "./settings-tool-cards-licence";
 import { mineSettingsToolCards } from "./settings-tool-cards-mine";
 import { modelSettingsToolCards } from "./settings-tool-cards-model";
+import { orgUsageSettingsToolCards } from "./settings-tool-cards-org-usage";
 import {
   organizationSettingsApprovalBodies,
   organizationSettingsToolCards,
@@ -114,13 +115,13 @@ import {
   skillsSettingsToolCards,
 } from "./settings-tool-cards-skills";
 import {
-  tasksListSettingsApprovalBodies,
-  tasksListSettingsToolCards,
-} from "./settings-tool-cards-tasks-list";
-import {
   supportSettingsApprovalBodies,
   supportSettingsToolCards,
 } from "./settings-tool-cards-support";
+import {
+  tasksListSettingsApprovalBodies,
+  tasksListSettingsToolCards,
+} from "./settings-tool-cards-tasks-list";
 import { usageSettingsToolCards } from "./settings-tool-cards-usage";
 
 /** Every settings card, by tool name. */
@@ -139,6 +140,7 @@ const CARDS: Readonly<Record<string, SettingsToolCard>> = {
   ...mineSettingsToolCards,
   ...chiefOfStaffSettingsToolCards,
   ...usageSettingsToolCards,
+  ...orgUsageSettingsToolCards,
   ...historySyncSettingsToolCards,
   ...bugSettingsToolCards,
   ...licenceSettingsToolCards,

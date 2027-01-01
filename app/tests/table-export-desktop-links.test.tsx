@@ -20,7 +20,7 @@ import {
 import { ChatTranscript } from "@/components/channels/chat-transcript";
 import { deploymentKeys } from "@/lib/deployment/queries";
 import { desktopConnectionQueryOptions } from "@/lib/desktop/queries";
-import { addressForOutside } from "@/lib/public-address";
+import { addressForOutside, appPathOf } from "@/lib/public-address";
 import {
   type DesktopShellOptions,
   installDesktopShell,
@@ -270,5 +270,34 @@ describe("the rule, on the addresses people paste", () => {
     expect(addressForOutside("/routines", CLOUD, `${CLOUD}/channel/abc`)).toBe(
       `${CLOUD}/routines`,
     );
+  });
+});
+
+describe("a link the server sends opens in the app when it is a page of the app", () => {
+  // OpenBot Desktop's window is on this computer; the server writes its links on my.open.bot.
+  const page = `${LOCAL}/inbox`;
+  test("a path, the window's own address, and the public address all open in place", () => {
+    expect(appPathOf("/inbox?entry=e_1", CLOUD, page)).toBe("/inbox?entry=e_1");
+    expect(appPathOf(`${LOCAL}/routines#top`, CLOUD, page)).toBe(
+      "/routines#top",
+    );
+    expect(appPathOf(`${CLOUD}/inbox/findings/f_1`, CLOUD, page)).toBe(
+      "/inbox/findings/f_1",
+    );
+  });
+  test("another site's link, or a mail link, is not a page of the app", () => {
+    for (const href of [
+      ELSEWHERE,
+      "mailto:someone@example.com",
+      "https://docs.example.com/guide_(beta)",
+    ])
+      expect({ href, path: appPathOf(href, CLOUD, page) }).toEqual({
+        href,
+        path: null,
+      });
+  });
+  test("with no public address, only the window's own address is the app", () => {
+    expect(appPathOf(`${CLOUD}/inbox`, null, page)).toBeNull();
+    expect(appPathOf(`${LOCAL}/inbox`, null, page)).toBe("/inbox");
   });
 });

@@ -36,13 +36,22 @@ const PANEL = "bot-settings";
 /** Open a run's trace as a page of Bot settings, with Back to the page it was opened from. */
 export function openRunTrace(
   panel: SidePanel,
-  { botId, runId }: { botId: string; runId: string },
+  {
+    botId,
+    runId,
+    chat,
+  }: {
+    botId: string;
+    runId: string;
+    /** The chat the panel is beside, where it isn't open yet (an address opening it). */
+    chat?: string | null;
+  },
 ) {
   panel.open(
     {
       name: PANEL,
       view: { screen: "trace", arg: runId },
-      chat: panel.current?.chat ?? null,
+      chat: chat !== undefined ? chat : (panel.current?.chat ?? null),
       bot: botId,
     },
     "Agent trace",

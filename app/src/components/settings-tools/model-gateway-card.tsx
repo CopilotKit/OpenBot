@@ -1,3 +1,7 @@
+import {
+  MODEL_GATEWAY_TITLE,
+  modelGatewaySummary,
+} from "@/components/bot-profile/model-gateway-row";
 import { IconCpu } from "@/components/icons";
 import {
   Item,
@@ -7,10 +11,6 @@ import {
   ItemTitle,
 } from "@/components/ui/item";
 import { Switch } from "@/components/ui/switch";
-import {
-  MODEL_GATEWAY_TITLE,
-  modelGatewaySummary,
-} from "@/components/bot-profile/model-gateway-row";
 import type { ModelGateway } from "@/lib/agents/queries";
 import {
   AffectedRows,

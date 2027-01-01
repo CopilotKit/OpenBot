@@ -171,4 +171,46 @@ export const CARD_CALLS: CardCall[] = [
     },
     orbs: ["bot-auto"],
   },
+  {
+    // The Usage page's runs: a Bot with its saved look, one the server holds no look for (null) that
+    // the person's list has, and one nobody here knows, which is the neutral orb, never its id's.
+    id: "get-run-usage",
+    tool: "get_run_usage",
+    args: { action: "organization" },
+    output: {
+      kind: "run_usage",
+      action: "organization",
+      days: 7,
+      from: "2026-12-24",
+      to: "2026-12-30",
+      total: 12,
+      perDay: [{ date: "2026-12-30", runs: 12 }],
+      byBot: [
+        {
+          botId: "bot-ruby",
+          name: "Deal Desk",
+          avatarSeed: "deal-desk-seed",
+          finish: "ruby",
+          runs: 6,
+        },
+        {
+          botId: "bot-listed",
+          name: "Pipeline Coach",
+          avatarSeed: null,
+          finish: null,
+          runs: 4,
+        },
+        {
+          botId: "bot-stranger",
+          name: "Night Watch",
+          avatarSeed: null,
+          finish: null,
+          runs: 2,
+        },
+      ],
+      notes: [],
+      screens: [{ label: "Usage", path: "/settings/usage" }],
+    },
+    orbs: ["bot-ruby", "bot-listed", "unknown"],
+  },
 ];
