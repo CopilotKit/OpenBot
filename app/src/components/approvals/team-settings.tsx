@@ -369,6 +369,24 @@ export function TeamApprovalSettings() {
           </Item>
           <Separator />
           <RuleForm label="Add an organization rule" save={addTeamRule} />
+          {drawn ? (
+            // The new design ends the organization's rules with where to try them on an action.
+            <>
+              <Separator />
+              <Item
+                data-row="what-if"
+                render={<Link to="/admin/what-if" />}
+                size="sm"
+              >
+                <ItemContent>
+                  <ItemTitle>What would happen</ItemTitle>
+                </ItemContent>
+                <ItemActions>
+                  <IconChevronRight className="size-4 shrink-0 text-muted-foreground" />
+                </ItemActions>
+              </Item>
+            </>
+          ) : null}
         </PageRows>
       </PageSection>
       <SharedUseRequests />
@@ -376,7 +394,11 @@ export function TeamApprovalSettings() {
         // The new design ends with where each connector action's limits are set: Connectors.
         <PageSection title="Connector actions">
           <PageRows>
-            <Item render={<Link to="/admin/plugins" />} size="sm">
+            <Item
+              data-row="manage-restrictions"
+              render={<Link to="/admin/plugins" />}
+              size="sm"
+            >
               <ItemContent>
                 <ItemTitle>Manage restrictions</ItemTitle>
                 <ItemDescription>
