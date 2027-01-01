@@ -6,6 +6,7 @@ import { OPENBOT_WAITING_METADATA } from "@openbot/shared/waiting";
 import type { Server } from "bun";
 import type { Browser, BrowserType, Locator, Page } from "playwright-core";
 import { getGetBotResponseMock } from "@/lib/api/generated/bots/bots.msw";
+import { WAITS_FOR_HAND_BACK } from "@/lib/computers/browser-wait";
 import { expectSettled } from "../../tests/support/settled-read";
 import { personBody } from "./accounts-api";
 import { botGrantsBody } from "./bot-grants-api";
@@ -104,8 +105,31 @@ function challenged(): ComputerControlState {
   };
 }
 
+/** The person took the wheel themselves (Take control on the Computer), before the Bot's step came. */
+const PERSON_TOOK = "request-manual";
+function personHolds(): ComputerControlState {
+  return {
+    ...botHolds(),
+    holder: "human",
+    request: {
+      id: PERSON_TOOK,
+      reason: "I want to take control of the browser.",
+      source: "manual",
+      status: "taken",
+      createdAt: SINCE,
+      updatedAt: SINCE,
+    },
+  };
+}
+const COMMAND = "ls ~/seed-allowance";
+
 /** The Bot's computer's wheel, as its control routes answer it. */
 let control: ComputerControlState = botHolds();
+/**
+ * Whether the person holds the wheel when the Bot's step comes: the step is a command, which the
+ * computer turns away, and the server holds it until they hand back.
+ */
+let personHeld = false;
 /** The thread as the runtime has stored it. */
 let stored: unknown[] = [];
 /** The last run's events, which the runtime replays when the conversation is opened again. */
@@ -136,10 +160,15 @@ function run(input: {
   const call = {
     id: CALL,
     type: "function",
-    function: {
-      name: "computer_navigate",
-      arguments: JSON.stringify({ url: MEMBERS }),
-    },
+    function: personHeld
+      ? {
+          name: "computer_run_command",
+          arguments: JSON.stringify({ command: COMMAND }),
+        }
+      : {
+          name: "computer_navigate",
+          arguments: JSON.stringify({ url: MEMBERS }),
+        },
   };
   const held = (
     input.messages as { role?: string; toolCalls?: unknown[] }[]
@@ -166,12 +195,19 @@ function run(input: {
         },
         { type: "TOOL_CALL_END", toolCallId: call.id },
       ];
-  const waiting = {
-    kind: "computer_handoff",
-    botId: BOT_ID,
-    requestId: REQUEST,
-    source: "cloudflare",
-  };
+  const waiting = personHeld
+    ? {
+        kind: "computer_handoff",
+        botId: BOT_ID,
+        requestId: PERSON_TOOK,
+        source: "manual",
+      }
+    : {
+        kind: "computer_handoff",
+        botId: BOT_ID,
+        requestId: REQUEST,
+        source: "cloudflare",
+      };
   const stopped = [
     {
       type: "CUSTOM",
@@ -210,8 +246,9 @@ function run(input: {
         for (const event of [...started, ...said])
           stream.enqueue(encoder.encode(frame(event)));
         // The server opens the page; the page asks for a person, and the computer says so before the run stops.
+        // Or the person already holds the wheel, and the computer turns the command away.
         await Bun.sleep(STEP_MS / 2);
-        control = challenged();
+        if (!personHeld) control = challenged();
         await Bun.sleep(STEP_MS / 2);
         for (const event of stopped)
           stream.enqueue(encoder.encode(frame(event)));
@@ -454,11 +491,13 @@ async function asking(
   theme: "light" | "dark",
   window: { width: number; height: number },
   stockAgent = false,
+  personHolding = false,
 ): Promise<Page> {
   const browser = browsers.get(engine);
   if (!browser) throw new Error(`no ${engine}`);
   stock = stockAgent;
-  control = botHolds();
+  personHeld = personHolding;
+  control = personHolding ? personHolds() : botHolds();
   stored = [];
   lastRun = [];
   const page = await browser.newPage({
@@ -583,6 +622,56 @@ describe.skipIf(!asked)(
                 page.locator(`[data-help-request="${CALL}"]`).count(),
               ).toBe(1);
               await shoot(page, `cancelled-${engine}-${theme}-${size}`);
+            } finally {
+              await page.close();
+            }
+          }, 120_000);
+        }
+  },
+);
+
+describe.skipIf(!asked)(
+  "a Bot's step that came while the person held the wheel themselves",
+  () => {
+    for (const engine of engines)
+      for (const theme of ["light", "dark"] as const)
+        for (const [size, window] of [
+          ["390", PHONE],
+          ["1440", WIDE],
+        ] as const) {
+          test(`the step waits under a card that says so, through a reload, until Hand back, in ${engine}, ${theme}, ${size}`, async () => {
+            const page = await asking(engine, theme, window, false, true);
+            try {
+              // The person's own take, drawn as the Bot waiting for them: the wheel is theirs to hand back.
+              const handBack = card(page).getByRole("button", {
+                name: "Hand back",
+              });
+              await handBack.waitFor({ timeout: 20_000 });
+              await expectSettled(() =>
+                page.getByRole("button", { name: "Stop the Bot" }).count(),
+              ).toBe(0);
+              await expectSettled(() =>
+                card(page).getByText(WAITS_FOR_HAND_BACK).count(),
+              ).toBe(1);
+              await shoot(page, `person-held-${engine}-${theme}-${size}`);
+              expect(await reachable(handBack)).toBe(true);
+              expect(await fits(page)).toBe(true);
+
+              await page.reload();
+              await card(page)
+                .getByRole("button", { name: "Hand back" })
+                .waitFor({ timeout: 20_000 });
+              await expectSettled(() => card(page).count()).toBe(1);
+
+              // Handed back: the server runs the step, so nothing here waits on the person any more.
+              await card(page)
+                .getByRole("button", { name: "Hand back" })
+                .click();
+              await expectSettled(() => card(page).count()).toBe(0);
+              await shoot(
+                page,
+                `person-handed-back-${engine}-${theme}-${size}`,
+              );
             } finally {
               await page.close();
             }

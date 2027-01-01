@@ -1,3 +1,4 @@
+import { appName } from "@openbot/shared/app-name";
 import { useMutation } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { AppMark } from "@/components/chief-of-staff/sees-more";
@@ -26,8 +27,27 @@ function hostOf(link: string): string {
 }
 
 /**
- * WHERE A FINDING CAME FROM, as the design's source row: what it was found in, then the app ("Launch
- * email · Test send" over "Google Drive").
+ * A finding's source in a person's words: the app by its name (`appName`, the one naming rule), over
+ * the site its link goes to. NEVER `sourceRef`: that is what the Bot read it with (a tool,
+ * "gmail/search", an event's id, a staging seed's own key), which the row drew as its title ("openbot-
+ * staging-seed:inbox:open" over "notion", staging E2E 297). No finding keeps the name of the page or
+ * message it was found in, so the app and the site are what there is to say.
+ */
+export function sourceWords(
+  item: Pick<CheckInItem, "sourceApp" | "sourceLink">,
+): { app: string; where: string; under: string | null } {
+  const named = item.sourceApp?.trim() ? appName(item.sourceApp.trim()) : null;
+  const site = item.sourceLink ? hostOf(item.sourceLink) : null;
+  return {
+    app: named ?? "Source",
+    where: named ?? site ?? "Where it was found",
+    under: named ? site : null,
+  };
+}
+
+/**
+ * WHERE A FINDING CAME FROM, as the design's source row: the app, then the site ("Notion" over
+ * "notion.so"), by `sourceWords`.
  *
  * With an excerpt (`item.excerpt`, what the Bot read there when it raised it, kept by the server
  * with secrets taken out), the row opens "{app} preview": that text, whole, under the source's
@@ -36,14 +56,7 @@ function hostOf(link: string): string {
  */
 export function FindingSource({ item }: { item: CheckInItem }) {
   const [open, setOpen] = useState(false);
-  const app = item.sourceApp ?? "Source";
-  const where = item.sourceRef ?? item.sourceApp ?? "Where it was found";
-  const under =
-    item.sourceRef && item.sourceApp
-      ? item.sourceApp
-      : item.sourceLink
-        ? hostOf(item.sourceLink)
-        : null;
+  const { app, where, under } = sourceWords(item);
   const inside = (
     <>
       {item.sourceApp ? (

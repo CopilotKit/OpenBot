@@ -11,12 +11,15 @@
  * The old design keeps its own names while its switch exists, so every name only the old design says is in one file
  * (src/old-design-words.ts), picked through src/checks-words.ts with the switch off, and leaves with the switch.
  */
-import { expect, test } from "bun:test";
+import { expect, setDefaultTimeout, test } from "bun:test";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
 import { checksWords, NEW_CHECKS_WORDS } from "../src/checks-words";
 import { OLD_CHECKS_WORDS } from "../src/old-design-words";
 import { CHIEF_OF_STAFF_WHAT_IT_IS } from "../src/shared-copy/tool-name";
+
+// It reads a directory tree: 5x its slowest test, at least 15 s, not bun's default 5 s (scripts/test-timeouts.ts).
+setDefaultTimeout(15_000);
 
 const MOBILE = join(import.meta.dir, "..");
 

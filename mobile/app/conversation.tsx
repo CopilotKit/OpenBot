@@ -181,6 +181,10 @@ import { savedCards } from "../src/shared-conversation/line-draws";
 import { opensAs, useSharedOffered } from "../src/shared-conversation/offered";
 import { SharedConversation } from "../src/shared-conversation/shared-conversation";
 import { senderSaid } from "../src/shared-copy/conversation-names";
+import {
+  GROUP_PROMPT,
+  messagePrompt,
+} from "../src/shared-copy/message-box-words";
 import { readLiveCheckIn } from "../src/shared-copy/tool-name";
 import { transcriptHead } from "../src/shared-copy/transcript-head";
 import { shownMessages } from "../src/shown-messages";
@@ -210,13 +214,13 @@ const EVENT_ICONS = {
 } as const;
 
 /**
- * "Sent from" the Bot that sent a task, leading back to the conversation that asked for it, and the agent it went to
- * when it went to one, as the web app's line (`TaskSentFrom` in app/src/components/tasks/task-thread.tsx).
+ * "Sent from" the Bot that sent a task, leading back to the conversation that asked for it, as the web
+ * app's line (`TaskSentFrom` in app/src/components/tasks/task-thread.tsx).
  */
 function TaskSentFrom({ taskId }: { taskId: string }) {
   const task = useLoad(queries.task(taskId)).data;
   const bots = useLoad(queries.bots()).data;
-  const { label, to, conversationId } = sentFrom(task, bots);
+  const { label, conversationId } = sentFrom(task, bots);
   return (
     <>
       {conversationId ? (
@@ -240,7 +244,6 @@ function TaskSentFrom({ taskId }: { taskId: string }) {
       ) : (
         label
       )}
-      {to}
     </>
   );
 }
@@ -977,6 +980,10 @@ function PlainConversation({
     [botIds, botList, everyBot],
   );
   const current = botsHere.find((bot) => bot.id === agentId);
+  // What the empty message box says, and what a screen reader calls it: who the message goes to.
+  const boxPrompt = isGroup
+    ? GROUP_PROMPT
+    : messagePrompt(current?.name ?? "this Bot");
   // Who said a line: in a group, the Bot the message names; elsewhere, the one Bot. One object for each, kept.
   const speakers = useMemo(
     () =>
@@ -1125,7 +1132,10 @@ function PlainConversation({
    * conversations to, and not on a task's own conversation, as the web app's.
    */
   const addPeople = Boolean(offered && conversation && !isGroup && !aTasksOwn);
+  // Whether a Bot's computer here waits on the person now, set where that is read (`useBrowserWaits`, below).
+  const computerWaits = useRef(false);
   const mainChat = useMainChat({
+    computerStep: () => computerWaits.current,
     look: redesign.on,
     addPeople,
     mainChats: redesign.mainConversations,
@@ -1638,6 +1648,7 @@ function PlainConversation({
                   readReport={readReport}
                   botName={botName}
                   botIds={botIds ?? NO_BOTS}
+                  computerWaits={computerWaits}
                   signedIn={Boolean(session)}
                   renderItem={renderItem}
                   header={header}
@@ -1781,11 +1792,14 @@ function PlainConversation({
                   value={text}
                   onChangeText={setText}
                   onSend={() => void send()}
+                  // The new design's words, with its ellipsis (shared/message-box-words.ts); a screen
+                  // reader hears them without it, as today's box says them.
                   placeholder={
-                    isGroup
-                      ? "Message the group"
-                      : `Message ${current?.name ?? "this Bot"}`
+                    mainChat.composerLook
+                      ? boxPrompt.placeholder
+                      : boxPrompt.label
                   }
+                  label={boxPrompt.label}
                   disabled={!conversation?.active || (!agentId && !isGroup)}
                   sending={Boolean(sending)}
                   autoFocus={Boolean(draft)}
@@ -1866,6 +1880,7 @@ const Transcript = memo(function Transcript({
   readReport,
   botName,
   botIds,
+  computerWaits,
   signedIn,
   renderItem,
   header,
@@ -1895,6 +1910,8 @@ const Transcript = memo(function Transcript({
   botName: (id: string) => string | undefined;
   /** The Bots in the conversation, whose computers may be waiting on the person. */
   botIds: readonly string[];
+  /** Set to whether a Bot's computer here waits on the person now: Hand back says so. */
+  computerWaits: RefObject<boolean>;
   signedIn: boolean;
   renderItem: ListRenderItem<Item>;
   header: ReactElement | undefined;
@@ -1953,6 +1970,7 @@ const Transcript = memo(function Transcript({
     [newest, runs, known],
   );
   const browser = useBrowserWaits(botIds, waitSteps, signedIn);
+  computerWaits.current = browser.waits.some((wait) => wait.state === "open");
   const waitItems = useMemo<Item[]>(
     () =>
       browser.waits.flatMap((wait) =>

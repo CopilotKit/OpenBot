@@ -231,7 +231,7 @@ test("a Bot's question waits in the group, and answering it there clears the bad
       ),
   ).toBeTruthy();
   expect(composer()?.textContent).toContain("Type your answer…");
-  expect(composer()?.textContent).not.toContain("Ask anything");
+  expect(view.queryByRole("textbox", { name: "Message" })).toBeNull();
 
   await user.type(box, ANSWER);
   await user.click(view.getByRole("button", { name: "Send answer" }));
@@ -252,7 +252,7 @@ test("a Bot's question waits in the group, and answering it there clears the bad
   );
   await view.findByText(ANSWER);
   await view.findByText(REPLY);
-  // And the box is a message box again.
+  // And the box is a message box again, named as one (its words are the design's, not under test).
   await view.findByRole("textbox", { name: "Message" });
-  expect(composer()?.textContent).toContain("Ask anything");
+  expect(view.queryByRole("textbox", { name: "Type your answer" })).toBeNull();
 });

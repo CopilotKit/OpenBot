@@ -383,7 +383,6 @@ describe.skipIf(!asked)("a Bot waiting on one question", () => {
             const send = composer.getByRole("button", { name: "Send answer" });
             await expectSettled(() => send.isDisabled()).toBe(true);
             expect(await shown(page)).toContain("Type your answer…");
-            expect(await shown(page)).not.toContain("Ask anything");
             await expectSettled(() =>
               page.getByRole("textbox", { name: "Message" }).count(),
             ).toBe(0);
@@ -425,7 +424,6 @@ describe.skipIf(!asked)("a Bot waiting on one question", () => {
             await page
               .getByRole("button", { name: "Stop the Bot" })
               .waitFor({ state: "detached", timeout: 15_000 });
-            expect(await shown(page)).toContain("Ask anything");
             expect(await shown(page)).not.toContain("Type your answer");
             await settle(page);
             await shoot(page, `question-answer-prompt-answered-${name}`);

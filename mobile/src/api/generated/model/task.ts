@@ -3,10 +3,12 @@
  */
 import type { RunStopReason } from "./runStopReason";
 import type { TaskAgent } from "./taskAgent";
+import type { TaskJobState } from "./taskJobState";
 import type { TaskOrigin } from "./taskOrigin";
 import type { TaskReconnect } from "./taskReconnect";
 import type { TaskStatus } from "./taskStatus";
 import type { TaskSteer } from "./taskSteer";
+import type { TaskSuccessRecord } from "./taskSuccessRecord";
 
 /**
  * A piece of work a Bot does for a person in a conversation of its own.
@@ -75,6 +77,14 @@ export interface Task {
    * @nullable
    */
   stoppedAt?: string | null;
+  jobState?: TaskJobState;
+  /**
+   * Which run of the task this is, counting from 1. Every run keeps the task's id; a reply that carries it on, or trying it again, starts the next run. Absent from a server that does not count them.
+   * @minimum 1
+   */
+  runNumber?: number;
+  /** What the task was handed out to achieve, written when it was handed out. Null for a task handed out without one, and absent from a server that does not keep it. */
+  successRecord?: TaskSuccessRecord | null;
   /** Whether trying a failed task again could change how it ends. False when it couldn't finish for a reason asking again gets the same answer to, such as a Bot it asked that isn't shared with the person, or this Bot no longer being shared with them. Absent from a server that does not say, which reads as true. */
   canTryAgain?: boolean;
   /**

@@ -1,7 +1,9 @@
 import { useQuery } from "@tanstack/react-query";
 import { type ComponentProps, useEffect, useRef } from "react";
 import {
+  type AttentionBody,
   type BotAttention,
+  botAttentionBodyQueryOptions,
   botAttentionQueryOptions,
   lastPingQueryOptions,
 } from "@/lib/bot-lifecycle/queries";
@@ -36,6 +38,9 @@ export function needsInput(bot: BotAttention): number {
  * (the server), so nothing here is counted twice.
  */
 export function asksOf(bot: BotAttention): number {
+  // The server's own count where it serves one: each request once, a request put off for Later left
+  // out. Added up here only from a server that predates it.
+  if (typeof bot.needsInput === "number") return bot.needsInput;
   return needsInput(bot) + bot.tasks.needsInput;
 }
 
@@ -215,10 +220,13 @@ export function noticePath(bot: BotAttention, redesign = false): string {
  * the ping pushes only what can't wait, and the rest waits for the morning brief.
  */
 function useAttentionNotifications(
-  bots: BotAttention[] | undefined,
+  body: AttentionBody | undefined,
   redesign: boolean,
 ) {
+  const bots = body?.bots;
+  const speaker = body?.speaksFirst;
   const seen = useRef<Map<string, number> | null>(null);
+  const spoke = useRef<string | null | undefined>(undefined);
   // Read as the notice goes out, not a reason to announce again.
   const inRedesign = useRef(redesign);
   inRedesign.current = redesign;
@@ -229,6 +237,37 @@ function useAttentionNotifications(
   }, []);
   useEffect(() => {
     if (!bots) return;
+    /*
+     * ONE SPEAKS FIRST (the server's `speaksFirst`): when several Bots want the person at once, only
+     * the one the server puts first is announced, and the rest wait as marks on their Bots until it is
+     * dealt with, then the next one speaks. A request speaks here; a reply's notice is the reply's own
+     * (lib/notifications/reply-notice.ts), which waits while a request speaks.
+     */
+    if (speaker !== undefined) {
+      const key =
+        speaker?.mark === "needs_input"
+          ? `${speaker.botId}\u0000${speaker.since}`
+          : null;
+      const previous = spoke.current;
+      spoke.current = key;
+      // The first answer is the state on arrival, not news.
+      if (previous === undefined || key === null || key === previous) return;
+      const bot = bots.find((one) => one.botId === speaker?.botId);
+      if (!bot || bot.notify === "none") return;
+      void notificationsAllowed().then((allowed) => {
+        if (!allowed || inSight()) return;
+        const waitsIn = speaker?.conversationId ?? bot.waitingIn;
+        showNotice({
+          title: `${bot.name} needs you`,
+          body: attentionSummary(bot),
+          tag: waitsIn
+            ? conversationTag(waitsIn)
+            : `openbot-attention-${bot.botId}`,
+          path: noticePath({ ...bot, waitingIn: waitsIn }, inRedesign.current),
+        });
+      });
+      return;
+    }
     const previous = seen.current;
     seen.current = new Map(bots.map((bot) => [bot.botId, asksOf(bot)]));
     // The first answer is the state on arrival, not news.
@@ -252,7 +291,7 @@ function useAttentionNotifications(
           path: noticePath(bot, inRedesign.current),
         });
     });
-  }, [bots]);
+  }, [bots, speaker]);
 }
 
 /**
@@ -357,9 +396,10 @@ export function NeedsYouCount({
  */
 export function AttentionNotices() {
   const attention = useQuery(botAttentionQueryOptions());
+  const body = useQuery(botAttentionBodyQueryOptions());
   const lastPing = useQuery(lastPingQueryOptions());
   const redesign = useRedesign();
-  useAttentionNotifications(attention.data, redesign);
+  useAttentionNotifications(body.data, redesign);
   usePingNotifications(lastPing.data, attention.data, redesign);
   return null;
 }

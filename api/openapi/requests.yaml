@@ -153,7 +153,12 @@ paths:
         Answer one request at the version the person saw: a question with the
         person's words (response), an approval with one of its
         allowedDecisions (decision), a run paused at its limit with keep_going
-        or stop (choice). It is the same answer, under the same rules, as the
+        or stop (choice). A question that asks for a file (question.wants
+        file) takes one the person uploaded to its conversation and hasn't
+        sent (file), with or without words. A file that isn't the person's,
+        isn't in that conversation or was already sent is refused with 400,
+        as is a file given to a request that doesn't ask for one. It is the
+        same answer, under the same rules, as the
         operation of its kind (respondToQuestion, decideApproval,
         respondToConversationQuestion, decideConversationApproval,
         answerPausedRun): what an approval may be allowed for, and who may
@@ -196,6 +201,11 @@ paths:
                 value:
                   version: 1
                   choice: keep_going
+              file:
+                value:
+                  version: 1
+                  file:
+                    attachmentId: 9f1c2a4e-6b1d-4c1e-9a8f-2d3b4c5d6e7f
       responses:
         '200':
           description: >-
@@ -488,6 +498,27 @@ components:
           description: >-
             A question's answer: the person's words, or what they filled in,
             as sent. Any JSON value.
+        file:
+          $ref: '#/components/schemas/BotRequestGivenFile'
+    BotRequestGivenFile:
+      type: object
+      required: [attachmentId, name, mimeType]
+      description: >-
+        The file a person gave in answer to a question that asked for one
+        (Question.wants file): the attachment as getAttachment serves it. The
+        Bot is handed the file with the answer, never its bytes in a tool
+        call.
+      properties:
+        attachmentId:
+          type: string
+          minLength: 1
+          description: The attachment's id, as uploadConversationAttachment gave it.
+        name:
+          type: string
+          description: The file's name.
+        mimeType:
+          type: string
+          description: The file's type, as the server stored it.
     BotRequestOutcome:
       type: string
       description: >-
@@ -794,6 +825,20 @@ components:
             A question's answer: the person's words, one of its options, or,
             where it has a responseSchema, what fits that schema. Words are
             trimmed and hold at most 6000 characters. Any JSON value.
+        file:
+          type: object
+          additionalProperties: false
+          required: [attachmentId]
+          description: >-
+            On a question that asks for a file (question.wants file), the file
+            the person gives: one they uploaded to the request's conversation
+            with uploadConversationAttachment and haven't sent yet. Words in
+            response may go with it.
+          properties:
+            attachmentId:
+              type: string
+              minLength: 1
+              maxLength: 200
         choice:
           $ref: './tasks.yaml#/components/schemas/PausedRunChoice'
     DeferBotRequestBody:

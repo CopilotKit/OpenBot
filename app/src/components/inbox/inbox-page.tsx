@@ -10,6 +10,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { HeadSearchButton } from "@/components/navigation/head-search-button";
 import { InboxOrigin } from "@/components/planning/inbox-origin";
 import { useProactivityOff } from "@/components/suggestions/proactive-panel";
 import { agentListQueryOptions } from "@/lib/agents/queries";
@@ -292,8 +293,10 @@ export function InboxPage({
       data-undo={undo.shown ? "" : undefined}
       ref={page}
     >
+      {/* The design's `.inboxBar`: Back at its start, Search OpenBot at its end (`panelSearch`). */}
       <div className="inbox-bar">
         <InboxOrigin />
+        <HeadSearchButton />
       </div>
       <header className="inbox-heading">
         <h1 id="inbox-title" tabIndex={-1}>

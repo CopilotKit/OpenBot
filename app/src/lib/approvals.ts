@@ -186,6 +186,10 @@ export type ApprovalQueueData = {
       pictures?: ApprovalPicture[];
       /** Which of the person's accounts at the app, where they hold several. */
       account?: string;
+      /** The tool's own name for people, as its app listed it; absent where it gave none. */
+      toolTitle?: string;
+      /** The app's name as the Apps page shows it; absent for OpenBot's own tools. */
+      appTitle?: string;
       policy?: {
         behaviour: "allow" | "ask" | "hand_off" | "deny";
         source: string;

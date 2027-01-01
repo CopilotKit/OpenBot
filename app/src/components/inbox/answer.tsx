@@ -9,6 +9,7 @@ import {
 import { IconArrowUpRight, IconCopy } from "@/components/icons";
 import { ReconnectAction } from "@/components/inbox/reconnect-action";
 import { ReplyPiece } from "@/components/inbox/reply-piece";
+import { AddSourceButton, wantsFile } from "@/components/requests/file-request";
 import { copyText } from "@/components/settings/linked-accounts";
 import { originWords } from "@/components/suggestions/origin-bots";
 import { PausedRunAnswer } from "@/components/tasks-list/paused-run-answer";
@@ -332,14 +333,23 @@ function QuestionBody({
           parts={parts}
         />
       ) : (
-        <ReplyPiece
-          botName={botName}
-          choices={choices}
-          disabled={sending}
-          kept={kept}
-          onSend={send}
-          placeholder="Write a reply…"
-        />
+        <>
+          {/* A question that wants a file: Add a source opens the private picker, and a reply in
+              words still answers it. */}
+          {request && wantsFile(request) ? (
+            <div className="inbox-answer-file">
+              <AddSourceButton disabled={sending} request={request} />
+            </div>
+          ) : null}
+          <ReplyPiece
+            botName={botName}
+            choices={choices}
+            disabled={sending}
+            kept={kept}
+            onSend={send}
+            placeholder="Write a reply…"
+          />
+        </>
       )}
       {conflict?.code === "REQUEST_CHANGED" ? (
         <p className="inbox-answer-error" role="alert">

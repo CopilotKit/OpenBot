@@ -194,6 +194,7 @@ export function noteUnreadChange(
   channelId: string,
   before: RowUnread,
 ): void {
+  noteMarkChange(queryClient, channelId, before);
   const now = rowUnread(queryClient, channelId);
   if (before === null) {
     if (now?.unread)
@@ -205,6 +206,68 @@ export function noteUnreadChange(
   const after = now?.unread ?? false;
   if (before.unread === after) return;
   stepBotUnread(queryClient, now?.botIds ?? before.botIds, after ? 1 : -1);
+}
+
+/**
+ * A Bot's mark as the server serves it (`BotAttention.mark`), without the conversations in `seen`:
+ * an unread mark stands for the conversations named in `unreadIn`, so once every one of them is read
+ * or on screen the mark goes, in the same tick, as the rows' bold does. A request's mark is the
+ * server's alone. Null from a server that serves no mark: the caller keeps its own older rule.
+ */
+export function markShown(
+  bot: Pick<BotAttention, "mark" | "unreadIn">,
+  seen: (channelId: string) => boolean = () => false,
+): "needs_input" | "unread" | "none" | null {
+  if (bot.mark === undefined) return null;
+  if (bot.mark !== "unread") return bot.mark;
+  const left = (bot.unreadIn ?? []).filter((id) => !seen(id));
+  return left.length > 0 || bot.unreadIn === undefined ? "unread" : "none";
+}
+
+/**
+ * A conversation's row changed: read now, it leaves every Bot's `unreadIn`, so a mark it stood for
+ * goes at once; unread now, the server says whether it earns a mark (only a conversation the person
+ * directs does), so the marks are read again.
+ */
+function noteMarkChange(
+  queryClient: QueryClient,
+  channelId: string,
+  before: RowUnread,
+): void {
+  const row = cachedRow(queryClient, channelId);
+  if (!row) return;
+  const unread = unseenFromBot(unreadFactsOf(row));
+  const body = queryClient.getQueryData<AttentionBody>(
+    botLifecycleKeys.attention,
+  );
+  // Only a server that serves marks names `unreadIn`.
+  if (!body?.bots.some((bot) => bot.unreadIn !== undefined)) return;
+  if (unread) {
+    // Newly unread only: a row that stays unread was asked about when it turned.
+    if (
+      before?.unread === false &&
+      !body.bots.some((bot) => bot.unreadIn?.includes(channelId))
+    )
+      void queryClient.invalidateQueries({
+        queryKey: botLifecycleKeys.attention,
+      });
+    return;
+  }
+  if (!body.bots.some((bot) => bot.unreadIn?.includes(channelId))) return;
+  queryClient.setQueryData<AttentionBody>(botLifecycleKeys.attention, {
+    ...body,
+    bots: body.bots.map((bot) => {
+      if (!bot.unreadIn?.includes(channelId)) return bot;
+      const unreadIn = bot.unreadIn.filter((id) => id !== channelId);
+      return {
+        ...bot,
+        unreadIn,
+        ...(bot.mark === "unread" && unreadIn.length === 0
+          ? { mark: "none" as const, markSince: null }
+          : {}),
+      };
+    }),
+  });
 }
 
 /**
@@ -244,14 +307,25 @@ export function useBotAttention(): BotAttention[] | undefined {
   const onScreen = useSyncExternalStore(subscribe, () =>
     onScreenUnreadBots(queryClient),
   );
+  // The conversations on screen, for the marks (`markShown`): one string, so it only changes with them.
+  const viewing = useSyncExternalStore(watchConversationView, () =>
+    conversationViewNow().conversationIds.join("\n"),
+  );
   return useMemo(() => {
-    if (!bots || onScreen === "") return bots;
-    const seen = onScreen.split("\n");
+    if (!bots) return bots;
+    const seen = onScreen === "" ? [] : onScreen.split("\n");
+    const inView = new Set(viewing === "" ? [] : viewing.split("\n"));
+    if (seen.length === 0 && inView.size === 0) return bots;
     return bots.map((bot) => {
       const shown = seen.filter((botId) => botId === bot.botId).length;
-      return shown > 0
-        ? { ...bot, unread: Math.max(0, bot.unread - shown) }
+      const mark = markShown(bot, (id) => inView.has(id));
+      const unread =
+        shown > 0 ? { unread: Math.max(0, bot.unread - shown) } : {};
+      const marked =
+        mark !== null && mark !== bot.mark ? { mark, markSince: null } : {};
+      return shown > 0 || "mark" in marked
+        ? { ...bot, ...unread, ...marked }
         : bot;
     });
-  }, [bots, onScreen]);
+  }, [bots, onScreen, viewing]);
 }

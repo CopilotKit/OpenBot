@@ -4908,6 +4908,10 @@ export const listBotAttentionResponseAttentionItemTasksReadyMin = 0;
 
 export const listBotAttentionResponseAttentionItemTasksFailedMin = 0;
 
+export const listBotAttentionResponseAttentionItemNeedsInputMin = 0;
+
+export const listBotAttentionResponseAttentionItemUnreadInMax = 50;
+
 export const listBotAttentionResponseNextCursorMax = 4096;
 
 export const listBotAttentionResponseNextCursorRegExp = new RegExp(
@@ -4915,6 +4919,33 @@ export const listBotAttentionResponseNextCursorRegExp = new RegExp(
 );
 
 export const ListBotAttentionResponse = zod.object({
+  speaksFirst: zod
+    .union([
+      zod
+        .object({
+          botId: zod.string(),
+          mark: zod
+            .enum(["needs_input", "unread"])
+            .describe("Why it speaks, as its mark says."),
+          since: zod.iso
+            .datetime({ offset: true })
+            .describe("When that began, as the Bot's markSince."),
+          conversationId: zod
+            .string()
+            .nullable()
+            .describe(
+              "Where its notice opens: the conversation it waits in, or the unread one. Null when there is none to open.",
+            ),
+        })
+        .describe(
+          "The one Bot that speaks first when several want the person at once.",
+        ),
+      zod.null(),
+    ])
+    .optional()
+    .describe(
+      "Across every page, the Bot that speaks first: needs_input before unread, then whichever began first, then the Bot's id. A client announces only this one; the others wait as marks until it is dealt with. Null when no Bot has a mark.",
+    ),
   attention: zod.array(
     zod
       .object({
@@ -4967,6 +4998,32 @@ export const ListBotAttentionResponse = zod.object({
           .nullable()
           .describe(
             "The conversation of the newest thing it waits on the person for, where a notice about it opens. Null when it waits on nothing in a conversation.",
+          ),
+        mark: zod
+          .enum(["needs_input", "unread", "none"])
+          .optional()
+          .describe(
+            "What earns a mark on a Bot, by one fixed order. needs_input while a request the person hasn't put off for Later, or a stalled handoff, waits on them. Otherwise unread while a Bot message they haven't read waits in a conversation they direct: their chat with the Bot, a conversation they started, or a subthread they drive. Otherwise none. A request put off for Later, a routine's own conversation and work in a subthread the Bot drives add no mark.",
+          ),
+        needsInput: zod
+          .int()
+          .min(listBotAttentionResponseAttentionItemNeedsInputMin)
+          .optional()
+          .describe(
+            "How many of its requests and stalled handoffs wait on the person, leaving out a request they put off for Later. Each request is counted once, whether or not a task waits on it. The count every app shows for what this Bot needs from the person.",
+          ),
+        markSince: zod.iso
+          .datetime({ offset: true })
+          .nullish()
+          .describe(
+            "When the cause of its mark began: the oldest request behind needs_input, or the oldest unread message behind unread. Null with no mark.",
+          ),
+        unreadIn: zod
+          .array(zod.string())
+          .max(listBotAttentionResponseAttentionItemUnreadInMax)
+          .optional()
+          .describe(
+            "The conversations the person directs with a message from it they haven't read, oldest first, at most 50: what an unread mark stands for, so an app drops the mark once it has them all on screen or read. Empty with none.",
           ),
       })
       .describe("What one Bot has waiting on the person."),

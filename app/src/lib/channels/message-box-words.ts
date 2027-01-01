@@ -5,28 +5,21 @@
  *   Bot's main chat a tag asks that Bot to work with another one and report back ("Work with another
  *   Bot", lib/main-chat/send-scope.ts); anywhere else
  *   it brings a Bot in ("Mention a Bot").
- * - The empty box says who the message goes to, "Message {Bot}…"; a group keeps "Message the group…".
- *   A screen reader hears the same words without the ellipsis.
+ * - The empty box says who the message goes to: "Message…" on Home, "Message {Bot}…" in a Bot's chat,
+ *   a subthread or a new subthread's draft, "Message the group…" in a group. A screen reader hears the
+ *   same words without the ellipsis.
  *
- * One place for both, so the conversation's box, a group's and the tests read the same words. The
- * @'s words, which the phone says too, live in shared/mention-words.ts.
+ * Both live in shared/ (mention-words.ts and message-box-words.ts), so the web app's boxes, the
+ * phone's and the tests read the same words.
  */
 
 export {
   type MessageBoxPlace,
   mentionLabel,
 } from "@openbot/shared/mention-words";
-
-/** What the empty box says, and what a screen reader calls it, when the message goes to `botName`. */
-export function messagePrompt(botName: string): {
-  placeholder: string;
-  label: string;
-} {
-  return { placeholder: `Message ${botName}…`, label: `Message ${botName}` };
-}
-
-/** A group's box, whoever is in it. */
-export const GROUP_PROMPT = {
-  placeholder: "Message the group…",
-  label: "Message the group",
-} as const;
+export {
+  GROUP_PROMPT,
+  MESSAGE_PROMPT,
+  type MessageBoxPrompt,
+  messagePrompt,
+} from "@openbot/shared/message-box-words";

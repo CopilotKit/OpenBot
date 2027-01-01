@@ -32,11 +32,11 @@
     },
     "_authed/_app/bot-admin.$botId.connectors.tsx": {
       "partOf": "bot_admin_bot",
-      "why": "The Connectors tab of a Bot in Bot admin: its connectors and when it asks first."
+      "why": "The Connectors tab of a Bot in Bot admin: its connectors and when it asks first. In the new design it opens the Bot's Plugins in Bot settings, which lists the same connectors."
     },
     "_authed/_app/bot-admin.$botId.connectors_.new.tsx": {
       "partOf": "bot_admin_bot",
-      "why": "Add connector, opened from a Bot's Connectors tab in Bot admin: one connector put on the Bot."
+      "why": "Add connector, opened from a Bot's Connectors tab in Bot admin: one connector put on the Bot. In the new design it opens the Bot's Plugins in Bot settings, whose Add connector lists the same connectors."
     },
     "_authed/_app/bot-admin.$botId.index.tsx": {
       "screen": "bot_admin_bot"
@@ -89,7 +89,7 @@
     },
     "_authed/_app/bots.$agentId.connectors_.new.tsx": {
       "partOf": "bot_connectors",
-      "why": "Add connector, opened from a Bot's Connectors: one connector put on the Bot."
+      "why": "Add connector, opened from a Bot's Connectors: one connector put on the Bot. In the new design it opens the Bot's Plugins in Bot settings, whose Add connector lists the same connectors."
     },
     "_authed/_app/bots.$agentId.index.tsx": {
       "screen": "bot_page"

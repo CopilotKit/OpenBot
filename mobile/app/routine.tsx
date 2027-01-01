@@ -25,11 +25,14 @@ import { IconPencil } from "../src/icons";
 import { queries } from "../src/queries";
 import {
   nextRunLine,
+  routineWaiting,
   runLabel,
   runTone,
   startsLine,
+  waitingLine,
   when,
 } from "../src/routines";
+import { openConversation } from "../src/task-cards";
 import { useAction } from "../src/use-action";
 import { useFocusRefresh } from "../src/use-focus-refresh";
 import { useLoad } from "../src/use-load";
@@ -68,6 +71,7 @@ export default function RoutineScreen() {
   const routine = routines.data ?? undefined;
   const running = runs.data?.some((run) => run.status === "running");
   const bot = bots.data?.find((item) => item.id === routine?.botId);
+  const waiting = routine ? routineWaiting(routine) : null;
 
   async function setActive(enabled: boolean) {
     await action.run("active", async () => {
@@ -171,20 +175,35 @@ export default function RoutineScreen() {
                   : (routine.conversation.name ?? "A chat")
               }
             />
-            <Row
-              title={running ? "Running…" : "Run now"}
-              description={
-                routine.enabled ? undefined : "Turn on Active to run it."
-              }
-              chevron={false}
-              onPress={
-                !routine.enabled || action.busy || running
-                  ? undefined
-                  : () => {
-                      void runNow();
-                    }
-              }
-            />
+            {/* A run that waits on the person: Review run opens its question, in place of Run now, as the web's panel does. */}
+            {waiting?.conversationId ? (
+              <Row
+                title="Review run"
+                description={waitingLine(waiting)}
+                onPress={() =>
+                  openConversation(waiting.conversationId ?? "", routine.botId)
+                }
+              />
+            ) : (
+              <Row
+                title={running ? "Running…" : "Run now"}
+                description={
+                  waiting
+                    ? waitingLine(waiting)
+                    : routine.enabled
+                      ? undefined
+                      : "Turn on Active to run it."
+                }
+                chevron={false}
+                onPress={
+                  !routine.enabled || action.busy || running
+                    ? undefined
+                    : () => {
+                        void runNow();
+                      }
+                }
+              />
+            )}
           </Rows>
           <Section title="What it does">
             <Rows iconless>

@@ -375,6 +375,35 @@
   color: var(--destructive);
 }
 
+/*
+ * The list couldn't be read (R49): said first, above what the dock still knows, with Retry drawn as the
+ * dock's other plain actions are (a closed reply's Copy and Discard).
+ */
+.request-dock .rd-load {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  margin: 0 0 6px;
+}
+
+.request-dock .rd-load p {
+  margin: 0;
+}
+
+.request-dock .rd-load .rd-choices {
+  margin: 0;
+}
+
+.request-dock .rd-load .rd-choices button {
+  min-height: var(--rd-hit);
+  padding-inline: 10px;
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--rd-ink);
+  box-shadow: inset 0 0 0 1px var(--rd-edge);
+}
+
 .request-dock .rd-rows {
   display: grid;
   gap: 2px;

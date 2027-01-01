@@ -1,5 +1,4 @@
 import { useId } from "react";
-import { asksOf } from "@/components/bot-profile/attention";
 import {
   IconInbox,
   IconLayoutGrid,
@@ -7,7 +6,6 @@ import {
   IconUserCircle02,
   ListIcon,
 } from "@/components/icons";
-import { useBotAttention } from "@/lib/channels/unread";
 import { useInboxCount } from "@/lib/inbox/queries";
 
 /**
@@ -34,14 +32,10 @@ export type PhoneTab = "subthreads" | "bots" | "inbox" | "account";
 
 /** The number of things waiting for the person's review, across every Bot: what Inbox's badge says. */
 export function useForReview(): number {
-  // The number Inbox's For review tab shows, so the badge and the page agree; the Bots' asks stand
-  // in only until the list has been read.
-  const inbox = useInboxCount();
-  const attention = useBotAttention();
-  if (inbox !== undefined) return inbox;
-  let count = 0;
-  for (const bot of attention ?? []) count += asksOf(bot);
-  return count;
+  // The number Inbox's For review tab shows, so the badge and the page agree. Nothing until the list
+  // has been read: never a count of the app's own standing in for the server's (a request put off for
+  // Later was counted that way).
+  return useInboxCount() ?? 0;
 }
 
 export type PhoneTabBarProps = {
@@ -49,7 +43,7 @@ export type PhoneTabBarProps = {
   current: PhoneTab | null;
   /** Go to the tab's place; the tab already current scrolls its list to the top. */
   onTab: (tab: PhoneTab) => void;
-  /** Override the count (tests, previews); by default the Bots' asks. */
+  /** Override the count (tests, previews); by default Inbox's For review. */
   forReview?: number;
   className?: string;
 };

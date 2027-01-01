@@ -1,14 +1,13 @@
 import { afterAll, beforeAll, describe, expect } from "bun:test";
-import { existsSync, mkdirSync, readFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { mkdirSync } from "node:fs";
+import { join } from "node:path";
 import type { Browser, Locator, Page } from "playwright-core";
-import { compile } from "tailwindcss";
 import { expectSettled } from "../../tests/support/settled-read";
 import { browserBuild } from "./browser-bundle";
 import { ownBrowsersAsked, selectedEngines } from "./browser-engines";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { marksPlugin } from "./marks-plugin";
-import { still } from "./page-still";
+import { style } from "./page-style";
 import { test } from "./renderer-crash";
 
 /**
@@ -30,7 +29,6 @@ import { test } from "./renderer-crash";
 const asked = ownBrowsersAsked();
 const shots = process.env.OPENBOT_APP_SHOTS;
 
-const APP = join(import.meta.dir, "..");
 const ORIGIN = "http://openbot.test";
 
 async function bundle(fixture: string): Promise<string> {
@@ -50,46 +48,6 @@ async function bundle(fixture: string): Promise<string> {
   const script = built.outputs.find((output) => output.kind === "entry-point");
   if (!script) throw new Error("bundle has no entry point");
   return script.text();
-}
-
-function packageDir(name: string): string {
-  const dir = [
-    join(APP, "node_modules", name),
-    join(APP, "..", "node_modules", name),
-  ].find(existsSync);
-  if (!dir) throw new Error(`no package ${name}`);
-  return dir;
-}
-
-function packageStylesheet(id: string): string {
-  const parts = id.split("/");
-  const name = id.startsWith("@") ? parts.slice(0, 2).join("/") : parts[0];
-  const dir = packageDir(name);
-  const pkg = JSON.parse(readFileSync(join(dir, "package.json"), "utf8"));
-  const entry = pkg.exports?.[`.${id.slice(name.length)}`];
-  const file =
-    typeof entry === "string"
-      ? entry
-      : (entry?.style ?? entry?.default ?? pkg.main ?? "index.css");
-  return join(dir, file);
-}
-
-async function stylesheet(classes: string[]): Promise<string> {
-  const tailwind = dirname(Bun.resolveSync("tailwindcss/package.json", APP));
-  const entry = join(APP, "src", "styles.css");
-  const compiler = await compile(readFileSync(entry, "utf8"), {
-    base: dirname(entry),
-    loadStylesheet: async (id, base) => {
-      const path =
-        id === "tailwindcss"
-          ? join(tailwind, "index.css")
-          : id.startsWith(".")
-            ? join(base, id)
-            : packageStylesheet(id);
-      return { path, base: dirname(path), content: readFileSync(path, "utf8") };
-    },
-  });
-  return compiler.build(classes);
 }
 
 /** This page's fixture, and Bot settings' whole panel (bot-settings-panel.fixture.tsx). */
@@ -125,17 +83,6 @@ beforeAll(async () => {
 afterAll(async () => {
   await Promise.all([...browsers.values()].map((one) => one.close()));
 }, BROWSER_TEARDOWN_MS);
-
-/** Style the page for every class it has drawn so far. */
-async function style(page: Page) {
-  const classes = await page.evaluate(() =>
-    [...document.querySelectorAll("[class]")].flatMap((element) => [
-      ...element.classList,
-    ]),
-  );
-  await page.addStyleTag({ content: await stylesheet([...new Set(classes)]) });
-  await still(page);
-}
 
 type Theme = "light" | "dark";
 
@@ -197,6 +144,16 @@ async function reach(page: Page, part: Locator) {
   await style(page);
 }
 
+/**
+ * Picks `option` in `menu`, the app's Select: it opens, the option is pressed, and its list closes
+ * (the menu itself may go with its row, as Remove access takes it).
+ */
+async function choose(page: Page, menu: Locator, option: string) {
+  await menu.click();
+  await page.getByRole("option", { name: option, exact: true }).click();
+  await expectSettled(() => page.getByRole("listbox").count()).toBe(0);
+}
+
 const DESKTOP = { width: 1440, height: 900 };
 const PHONE = { width: 390, height: 844 };
 
@@ -233,6 +190,9 @@ describe.skipIf(!asked)("Bot settings' Sharing page", () => {
               sharing.getByRole("combobox", {
                 name: "Who can see conversations",
               }),
+              sharing.getByRole("combobox", {
+                name: "Level for everyone with access",
+              }),
               sharing.getByRole("heading", { name: "Shared with" }),
               sharing.getByRole("button", { name: /^Change owner/ }),
               sharing.getByRole("combobox", { name: "Role for Ana Ruiz" }),
@@ -250,13 +210,50 @@ describe.skipIf(!asked)("Bot settings' Sharing page", () => {
             ];
             for (const control of once)
               await expectSettled(() => control.count()).toBe(1);
-            // Removing a person's access is their role menu's last choice, once each.
+            // Each menu is the app's Select, as tall as the design's 44px rows in every engine: a
+            // native select is about 22px in Safari, whatever its height says.
+            const menus = sharing.locator(
+              ".bot-settings-select [role=combobox]",
+            );
+            // Who sees conversations and what they can do, two people's roles, and Share as.
+            await expectSettled(() => menus.count()).toBe(5);
             await expectSettled(() =>
-              sharing
-                .getByRole("combobox", { name: "Role for Ana Ruiz" })
-                .getByRole("option", { name: "Remove access" })
-                .count(),
-            ).toBe(1);
+              menus.evaluateAll((all) =>
+                all
+                  .filter(
+                    (one) =>
+                      one.tagName !== "BUTTON" ||
+                      Math.round(one.getBoundingClientRect().height) < 44,
+                  )
+                  .map((one) => one.outerHTML.slice(0, 120)),
+              ),
+            ).toEqual([]);
+            // Removing a person's access is their role menu's last choice, once each, in the app's
+            // list, not the system's.
+            const role = sharing.getByRole("combobox", {
+              name: "Role for Ana Ruiz",
+            });
+            // Opened once to style what its list draws, then again to see it placed as the app
+            // places it, with the app's whole stylesheet already on the page.
+            const list = page.getByRole("listbox");
+            await role.click();
+            await list.waitFor();
+            await style(page);
+            await page.keyboard.press("Escape");
+            await expectSettled(() => list.count()).toBe(0);
+            await role.click();
+            await expectSettled(() =>
+              list
+                .getByRole("option")
+                .evaluateAll((all) => all.map((one) => one.textContent)),
+            ).toEqual(["User", "Bot admin", "Remove access"]);
+            await style(page);
+            await save(page, `sharing-menu-open-${device}-${theme}`);
+            await page.keyboard.press("Escape");
+            await expectSettled(() => list.count()).toBe(0);
+            await expectSettled(() => role.getAttribute("aria-expanded")).toBe(
+              "false",
+            );
 
             // Nothing of today's page under the design's rows: no section, no Item, no card of rows,
             // and not its Published section.
@@ -302,17 +299,13 @@ describe.skipIf(!asked)("Bot settings' Sharing page", () => {
             await save(page, `sharing-assigned-${device}-${theme}`);
 
             // A role changed, a team's access taken away, a person added: each written, then read back.
-            await sharing
-              .getByRole("combobox", { name: "Role for Ana Ruiz" })
-              .selectOption("bot_admin");
-            await expectSettled(() =>
-              sharing
-                .getByRole("combobox", { name: "Role for Ana Ruiz" })
-                .inputValue(),
-            ).toBe("bot_admin");
-            await sharing
-              .getByRole("combobox", { name: "Role for Sales" })
-              .selectOption("remove");
+            await choose(page, role, "Bot admin");
+            await expectSettled(() => role.textContent()).toBe("Bot admin");
+            await choose(
+              page,
+              sharing.getByRole("combobox", { name: "Role for Sales" }),
+              "Remove access",
+            );
             await expectSettled(() =>
               sharing.getByRole("combobox", { name: "Role for Sales" }).count(),
             ).toBe(0);
@@ -349,8 +342,8 @@ describe.skipIf(!asked)("Bot settings' Sharing page", () => {
             await expectSettled(() =>
               sharing
                 .getByRole("combobox", { name: "Role for Dana Fresh" })
-                .inputValue(),
-            ).toBe("bot_admin");
+                .textContent(),
+            ).toBe("Bot admin");
 
             // Assigned to: Sales taken off, everyone assigned.
             await sharing.getByRole("button", { name: "Remove Sales" }).click();
@@ -360,9 +353,11 @@ describe.skipIf(!asked)("Bot settings' Sharing page", () => {
             await sharing
               .getByRole("button", { name: /^Assign to a team or everyone/ })
               .click();
-            await sharing
-              .getByRole("combobox", { name: "Assign to" })
-              .selectOption("everyone");
+            await choose(
+              page,
+              sharing.getByRole("combobox", { name: "Assign to" }),
+              "Everyone in the organization",
+            );
             await sharing.getByRole("button", { name: "Assign" }).click();
             await expectSettled(() =>
               sharing

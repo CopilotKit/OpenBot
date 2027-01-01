@@ -5751,8 +5751,8 @@ paths:
       tags:
         - Conversations
       operationId: addConversationBot
-      summary: Add a Bot to a shared or group conversation
-      description: Add a Bot the caller may use to a shared conversation or a group conversation they are in. In a shared conversation, everyone in it can ask the Bot there from then on, including people who could not otherwise see it. A group conversation stays a group, and each person in it asks the Bots they may use, as with the Bots it started with. Adding a Bot already in it changes nothing. A shared conversation answers only a request that names the shared-conversations capability. A conversation with one Bot, or one the caller is not in, is not found. A caller shared conversations aren't offered to is refused with 403 SHARED_CONVERSATIONS_OFF, in a group conversation too.
+      summary: Add a Bot to a shared conversation, a group or a subthread
+      description: 'Add a Bot the caller may use to a shared conversation or a group conversation they are in, or to one of their own subthreads (one with an `originConversationId`: started from their main chat, a task''s, a check-in''s or a routine''s). In a shared conversation, everyone in it can ask the Bot there from then on, including people who could not otherwise see it. A group conversation stays a group, and each person in it asks the Bots they may use, as with the Bots it started with. A subthread that takes a second Bot becomes the caller''s group conversation, as one started with two does (createSubthread). Adding a Bot already in it changes nothing. A shared conversation answers only a request that names the shared-conversations capability. A main chat, any other conversation with one Bot, and one the caller is not in, are not found (404 CONVERSATION_NOT_FOUND, "Couldn''t find that conversation."), and a Bot tagged in a main chat is handed the work by that chat''s own Bot instead. A caller shared conversations aren''t offered to is refused with 403 SHARED_CONVERSATIONS_OFF, in a group conversation too, but not in their own subthread.'
       security:
         - webSession: []
         - appOAuth:
@@ -19006,7 +19006,7 @@ paths:
         - Requests
       operationId: answerRequest
       summary: Answer a request
-      description: 'Answer one request at the version the person saw: a question with the person''s words (response), an approval with one of its allowedDecisions (decision), a run paused at its limit with keep_going or stop (choice). It is the same answer, under the same rules, as the operation of its kind (respondToQuestion, decideApproval, respondToConversationQuestion, decideConversationApproval, answerPausedRun): what an approval may be allowed for, and who may answer, are those rules. The answer goes to that version only. A request that changed since (a new version: what it asks, its answers or whom it waits on) is refused with 409 REQUEST_CHANGED, carrying the request as it stands now and the answer that was not sent (unsent), so the person reviews the new version; nothing is applied to it. A request no longer waiting (answered here or elsewhere, from Slack, Teams or another tab; out of time; withdrawn because its work stopped or the conversation moved on) is refused with 409 REQUEST_CLOSED, carrying the request and its receipt, and unsent. The first answer wins. Nothing a person types in a conversation ever answers an approval: only this operation and the operations of its kind do. Sending again with the same Idempotency-Key answers once. Every answer is recorded on the audit trail. Only the person themselves may answer it.'
+      description: 'Answer one request at the version the person saw: a question with the person''s words (response), an approval with one of its allowedDecisions (decision), a run paused at its limit with keep_going or stop (choice). A question that asks for a file (question.wants file) takes one the person uploaded to its conversation and hasn''t sent (file), with or without words. A file that isn''t the person''s, isn''t in that conversation or was already sent is refused with 400, as is a file given to a request that doesn''t ask for one. It is the same answer, under the same rules, as the operation of its kind (respondToQuestion, decideApproval, respondToConversationQuestion, decideConversationApproval, answerPausedRun): what an approval may be allowed for, and who may answer, are those rules. The answer goes to that version only. A request that changed since (a new version: what it asks, its answers or whom it waits on) is refused with 409 REQUEST_CHANGED, carrying the request as it stands now and the answer that was not sent (unsent), so the person reviews the new version; nothing is applied to it. A request no longer waiting (answered here or elsewhere, from Slack, Teams or another tab; out of time; withdrawn because its work stopped or the conversation moved on) is refused with 409 REQUEST_CLOSED, carrying the request and its receipt, and unsent. The first answer wins. Nothing a person types in a conversation ever answers an approval: only this operation and the operations of its kind do. Sending again with the same Idempotency-Key answers once. Every answer is recorded on the audit trail. Only the person themselves may answer it.'
       security:
         - webSession: []
         - appOAuth:
@@ -19033,6 +19033,11 @@ paths:
                 value:
                   version: 1
                   choice: keep_going
+              file:
+                value:
+                  version: 1
+                  file:
+                    attachmentId: 9f1c2a4e-6b1d-4c1e-9a8f-2d3b4c5d6e7f
       responses:
         '200':
           description: 'The request, answered, with its receipt. The receipt''s outcome says what came of it so far: an approval''s action may still be running (pending).'
@@ -46264,6 +46269,9 @@ components:
         conversationSearchWords:
           type: boolean
           description: Whether listConversations takes match=words, finding a conversation by its own words and not by its Bots' names. An app's Bots search lists the conversations that match beside the Bots only where it is true. Absent from a server older than it, where that search finds Bots alone.
+        conversationActivityMessageId:
+          type: boolean
+          description: Whether recordConversationActivity takes messageId, the id of the message that was said, so a search that finds a conversation by the person's first words or its last message says which message it was (ConversationSummary's matchedMessage) and an app opens the conversation there. An app sends messageId only where it is true. Absent from a server older than it, which refuses a body with messageId.
         midTurnMessages:
           type: boolean
           description: Whether a message typed while a Bot works reaches it at its next step (sendMidTurnMessage, withdrawMidTurnMessage). Absent from a server older than it, where an app holds such a message until the turn ends and sends it then.
@@ -49199,6 +49207,29 @@ components:
     ConversationUnread:
       type: boolean
       description: 'Whether something in it is new to the caller, as the server decides it: a message from a Bot or another person since they last read it. A Bot saying it took a piece of work on, or how far it has got, is never new, so it doesn''t make a conversation unread; its result, a question for the caller, or a failure does. Absent from a server that predates it, where an app decides from lastMessageAt and lastReadAt as before.'
+    ConversationMatchedMessage:
+      type: object
+      description: On a page of listConversations with q, the message the words were found in, when they were in the person's first words in it or in the last thing said in it. Absent when they were only in what it is called or its Bots' names, on a page without q, and from a server that predates it. An app opens a conversation with an id here at that message and quotes text under it, and opens one without matchedMessage as before.
+      required:
+        - id
+        - text
+        - part
+      properties:
+        id:
+          type:
+            - string
+            - 'null'
+          maxLength: 500
+          description: 'The message''s id, as the conversation''s messages name it, to open the conversation at it. Null when the server can''t say which message it was: words kept before the server kept their message, reported by an app that didn''t name it, or a last line that is a notice (lastMessageIsNotice), which is no message. An app then opens the conversation as it would without a match, and still quotes text.'
+        text:
+          type: string
+          description: 'The words to quote under the conversation: the found words in a few words of the message around them, on one line, with … where the message was cut.'
+        part:
+          type: string
+          x-extensible-enum:
+            - opening
+            - last
+          description: 'Which message it was: the person''s first words in it (opening) or the last thing said in it (last). When both hold the words, opening. An app reads a value it doesn''t know as a message it can''t name.'
     ConversationSummary:
       type: object
       description: A conversation as the caller's list shows it.
@@ -49358,6 +49389,8 @@ components:
           $ref: '#/components/schemas/ConversationRunNumber'
         unread:
           $ref: '#/components/schemas/ConversationUnread'
+        matchedMessage:
+          $ref: '#/components/schemas/ConversationMatchedMessage'
     ConversationDriverCounts:
       type: object
       required:
@@ -49786,6 +49819,12 @@ components:
           type: string
           format: date-time
           description: When it was said.
+        messageId:
+          type: string
+          minLength: 1
+          maxLength: 500
+          pattern: \S
+          description: 'The id of the message that was said, as the conversation''s messages name it, so a search that finds the conversation by these words opens it at this message (matchedMessage). Optional: left out, the words are kept as before and a search that finds them opens the conversation as it always has. A client sends it only where getDeployment says conversationActivityMessageId.'
     ConversationBusy:
       type: object
       additionalProperties: false
@@ -50067,6 +50106,13 @@ components:
         account:
           type: string
           description: Which of the person's accounts at the app, where they hold several.
+        toolTitle:
+          type: string
+          maxLength: 81
+          description: 'The tool''s own name for people, as its app listed it: an MCP tool''s title (or its annotations'' title), or a broker''s display name. Absent where the app gave none, and for OpenBot''s own tools, whose words are their own. A client shows it in place of the tool''s name.'
+        appTitle:
+          type: string
+          description: The name of the app the action calls, as the Apps page shows it. Absent for OpenBot's own tools and for an action on no app.
         pictures:
           type: array
           maxItems: 10
@@ -50253,6 +50299,11 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/QuestionPart'
+        wants:
+          type: string
+          description: 'What the answer must carry besides words. file: the Bot asked for a file only the person has, so a client offers a file picker, and the question is answered through answerRequest with the file. Absent for a question answered in words. A client reads a value it doesn''t know as a question answered in words.'
+          x-extensible-enum:
+            - file
         createdAt:
           type: string
           format: date-time
@@ -50358,7 +50409,7 @@ components:
           description: The job it belongs to (a Task's id), when it names one. Absent on a combined result, which names its jobs in taskIds.
         taskIds:
           type: array
-          description: 'On a combined result: every job that started from the same message of the person''s, in the order they started. When one message starts several jobs, the server holds their results and says them in one result once each of them has finished, failed or stopped to wait on the person (failed true when any failed). A job waiting on the person is named in it as waiting, and its own result is said later, on its own, once. A lone job''s result names it in taskId, as before.'
+          description: 'On a combined result: every job that started from the same message of the person''s, in the order they started (failed true when any failed). Only older messages carry it: a server that gives each job''s result its own message, as soon as it lands, names the job in taskId, and keeps taskIds on the combined results it said before.'
           minItems: 2
           items:
             type: string
@@ -51407,6 +51458,46 @@ components:
         - repeating
         - no_progress
       description: 'Why OpenBot stopped a run before its Bot finished. step_limit: a run nobody watches (a routine, a goal, a task, a check-in) reached the most steps one run takes; the limit is fixed, and a reply in its conversation carries the work on. repeating: the Bot kept making the same call and getting the same answer. no_progress: the Bot''s last steps kept turning up nothing new. An app reads a value it doesn''t know as stopped for a reason it can''t name.'
+    TaskJobState:
+      type: string
+      x-extensible-enum:
+        - accepted
+        - at_work
+        - waiting_for_you
+        - succeeded
+        - failed
+        - stopped
+      description: 'Where a task stands as a job: handed out and not yet started, at work, waiting for the person, finished with its result, failed (a reply or trying again carries it on), or stopped, by the person when `stoppedAt` is set and by OpenBot when `stopReason` is. Unlike `status`, a task the person stopped reads stopped here. Absent from a server that does not say. An app reads a value it doesn''t know as nothing to say.'
+    TaskSuccessLimit:
+      type: string
+      x-extensible-enum:
+        - none
+        - read_only
+        - draft_only
+      description: 'What a task may do on its way to its result: anything its Bot may, only read, or read and draft without sending, sharing, publishing or paying. OpenBot refuses a step past the limit. An app reads a value it doesn''t know as nothing to say.'
+    TaskSuccessRecord:
+      type: object
+      description: What counts as success for a task, written when it was handed out.
+      required:
+        - recordedAt
+        - result
+        - source
+        - limit
+      properties:
+        recordedAt:
+          type: string
+          format: date-time
+          description: When it was written.
+        result:
+          type: string
+          description: The result the task must reach, in one line.
+        source:
+          type:
+            - string
+            - 'null'
+          description: The account or source the task works from, such as an inbox or a spreadsheet. Null when none was named.
+        limit:
+          $ref: '#/components/schemas/TaskSuccessLimit'
     TaskSteer:
       type: object
       description: What the person told a task directly in its conversation, as its card says it in the conversation that started the task.
@@ -51545,6 +51636,17 @@ components:
             - 'null'
           format: date-time
           description: When the person stopped its run. Its status is failed while this is set. Null or absent otherwise, and once it carries on.
+        jobState:
+          $ref: '#/components/schemas/TaskJobState'
+        runNumber:
+          type: integer
+          minimum: 1
+          description: Which run of the task this is, counting from 1. Every run keeps the task's id; a reply that carries it on, or trying it again, starts the next run. Absent from a server that does not count them.
+        successRecord:
+          oneOf:
+            - $ref: '#/components/schemas/TaskSuccessRecord'
+            - type: 'null'
+          description: What the task was handed out to achieve, written when it was handed out. Null for a task handed out without one, and absent from a server that does not keep it.
         canTryAgain:
           type: boolean
           description: Whether trying a failed task again could change how it ends. False when it couldn't finish for a reason asking again gets the same answer to, such as a Bot it asked that isn't shared with the person, or this Bot no longer being shared with them. Absent from a server that does not say, which reads as true.
@@ -56221,6 +56323,29 @@ components:
             - 'null'
           format: date-time
           description: When it finished, or null while it is still open.
+    RoutineWaiting:
+      type: object
+      description: 'Present while a run of the routine waits on the caller: an approval, a question, a sign-in, or whether to carry on past its limit. Its newest run can be a later one, so this, not lastRun, says it waits. While it waits, the routine''s scheduled times are skipped, and it runs as usual once they answer. Pausing or changing the routine leaves the question open to answer. Absent when nothing waits, and from a server from before it.'
+      required:
+        - runId
+        - conversationId
+        - since
+        - skippedRuns
+      properties:
+        runId:
+          type: string
+          description: The run that waits.
+        conversationId:
+          type: string
+          description: The conversation the question is in, where the caller answers it.
+        since:
+          type: string
+          format: date-time
+          description: When that run started.
+        skippedRuns:
+          type: integer
+          minimum: 0
+          description: How many of the routine's scheduled times were skipped since, because it still waits.
     Routine:
       type: object
       description: 'One of a person''s routines. schedule is display text and never a value to parse: words for the schedules OpenBot can describe, the five cron fields for anything stranger. nextRunAt is the one time to rely on.'
@@ -56282,6 +56407,8 @@ components:
             - $ref: '#/components/schemas/RoutineLastRun'
             - type: 'null'
           description: Its newest run, or null when it has never run.
+        waiting:
+          $ref: '#/components/schemas/RoutineWaiting'
         goalId:
           type:
             - string
@@ -56981,6 +57108,19 @@ components:
         - now
         - today
       description: 'How soon it matters. now is a decision or risk that can''t wait for the next brief: it is pushed within a minute. today is everything else: it is never pushed and waits for the morning brief. A Bot says it with `suggest_next_step`''s optional `speed`; left out, today. Approvals, questions and cards a run is stopped on are now; the rest are today.'
+    CheckInItemTask:
+      type: object
+      description: The task Work on it made of an item.
+      required:
+        - id
+        - conversationId
+      properties:
+        id:
+          type: string
+          description: The task's id.
+        conversationId:
+          type: string
+          description: The task's own conversation.
     CheckInItem:
       type: object
       description: 'Something a Bot''s check-in found that needs the person: what it is, why, and where the Bot read it.'
@@ -57075,7 +57215,12 @@ components:
           type:
             - string
             - 'null'
-          description: 'Where the work on it goes on, once Work on it started it in a conversation: the conversation made for this item alone (workOnCheckInItem''s `conversation.id`), which opening the item again goes back to. Null while it is open, where it became a task (that task is on the Tasks list), for an item started before each item had a conversation of its own, and once that conversation is deleted. A server from before leaves it out.'
+          description: 'Where the work on it goes on, once Work on it started it in a conversation: the conversation made for this item alone (workOnCheckInItem''s `conversation.id`), which opening the item again goes back to. Null while it is open, where it became a task (`task` names it), for an item started before each item had a conversation of its own, and once that conversation is deleted. A server from before leaves it out.'
+        task:
+          oneOf:
+            - $ref: '#/components/schemas/CheckInItemTask'
+            - type: 'null'
+          description: 'Where Work on it made the item a task (a server that runs tasks in conversations of their own): the task, whose state getTask reads, and its conversation, where the work goes on. Null while it is open, where it became no task, and once that conversation is deleted. A server from before leaves it out.'
         nextSteps:
           type: array
           maxItems: 3
@@ -59651,6 +59796,24 @@ components:
         - slack
         - teams
         - rule
+    BotRequestGivenFile:
+      type: object
+      required:
+        - attachmentId
+        - name
+        - mimeType
+      description: 'The file a person gave in answer to a question that asked for one (Question.wants file): the attachment as getAttachment serves it. The Bot is handed the file with the answer, never its bytes in a tool call.'
+      properties:
+        attachmentId:
+          type: string
+          minLength: 1
+          description: The attachment's id, as uploadConversationAttachment gave it.
+        name:
+          type: string
+          description: The file's name.
+        mimeType:
+          type: string
+          description: The file's type, as the server stored it.
     BotRequestAnswer:
       type: object
       description: 'What the request was answered with: the field of its kind. Absent from the receipt for anyone but the person who answered, and for an answer typed in words when it may hold something private.'
@@ -59661,6 +59824,8 @@ components:
           $ref: '#/components/schemas/PausedRunChoiceAnswer'
         response:
           description: 'A question''s answer: the person''s words, or what they filled in, as sent. Any JSON value.'
+        file:
+          $ref: '#/components/schemas/BotRequestGivenFile'
     BotRequestClosedReason:
       type: string
       description: 'Why a withdrawn request stopped waiting. stopped: its work was stopped. moved_on: the conversation went on without it. deleted: its conversation or its work was deleted. dismissed: the person put a question down unanswered after its work ended (dismissQuestion). access_lost: the person can no longer answer it, as when they left a shared conversation. A client reads a reason it doesn''t know as withdrawn.'
@@ -59991,6 +60156,17 @@ components:
           $ref: '#/components/schemas/ApprovalDecision'
         response:
           description: 'A question''s answer: the person''s words, one of its options, or, where it has a responseSchema, what fits that schema. Words are trimmed and hold at most 6000 characters. Any JSON value.'
+        file:
+          type: object
+          additionalProperties: false
+          required:
+            - attachmentId
+          description: 'On a question that asks for a file (question.wants file), the file the person gives: one they uploaded to the request''s conversation with uploadConversationAttachment and haven''t sent yet. Words in response may go with it.'
+          properties:
+            attachmentId:
+              type: string
+              minLength: 1
+              maxLength: 200
         choice:
           $ref: '#/components/schemas/PausedRunChoice'
     BotRequestConflictProblem:
@@ -63706,6 +63882,39 @@ components:
           minLength: 1
           maxLength: 500
           description: The handoff's id, as the Bot's activity lists it.
+    BotSpeaksFirst:
+      type: object
+      description: The one Bot that speaks first when several want the person at once.
+      required:
+        - botId
+        - mark
+        - since
+        - conversationId
+      properties:
+        botId:
+          type: string
+        mark:
+          type: string
+          enum:
+            - needs_input
+            - unread
+          description: Why it speaks, as its mark says.
+        since:
+          type: string
+          format: date-time
+          description: When that began, as the Bot's markSince.
+        conversationId:
+          type:
+            - string
+            - 'null'
+          description: 'Where its notice opens: the conversation it waits in, or the unread one. Null when there is none to open.'
+    BotMark:
+      type: string
+      enum:
+        - needs_input
+        - unread
+        - none
+      description: 'What earns a mark on a Bot, by one fixed order. needs_input while a request the person hasn''t put off for Later, or a stalled handoff, waits on them. Otherwise unread while a Bot message they haven''t read waits in a conversation they direct: their chat with the Bot, a conversation they started, or a subthread they drive. Otherwise none. A request put off for Later, a routine''s own conversation and work in a subthread the Bot drives add no mark.'
     BotAttention:
       type: object
       description: What one Bot has waiting on the person.
@@ -63776,6 +63985,24 @@ components:
             - string
             - 'null'
           description: The conversation of the newest thing it waits on the person for, where a notice about it opens. Null when it waits on nothing in a conversation.
+        mark:
+          $ref: '#/components/schemas/BotMark'
+        needsInput:
+          type: integer
+          minimum: 0
+          description: How many of its requests and stalled handoffs wait on the person, leaving out a request they put off for Later. Each request is counted once, whether or not a task waits on it. The count every app shows for what this Bot needs from the person.
+        markSince:
+          type:
+            - string
+            - 'null'
+          format: date-time
+          description: 'When the cause of its mark began: the oldest request behind needs_input, or the oldest unread message behind unread. Null with no mark.'
+        unreadIn:
+          type: array
+          maxItems: 50
+          items:
+            type: string
+          description: 'The conversations the person directs with a message from it they haven''t read, oldest first, at most 50: what an unread mark stands for, so an app drops the mark once it has them all on screen or read. Empty with none.'
     BotAttentionPage:
       type: object
       required:
@@ -63783,6 +64010,11 @@ components:
         - lastPingId
         - nextCursor
       properties:
+        speaksFirst:
+          oneOf:
+            - $ref: '#/components/schemas/BotSpeaksFirst'
+            - type: 'null'
+          description: 'Across every page, the Bot that speaks first: needs_input before unread, then whichever began first, then the Bot''s id. A client announces only this one; the others wait as marks until it is dealt with. Null when no Bot has a mark.'
         attention:
           type: array
           items:

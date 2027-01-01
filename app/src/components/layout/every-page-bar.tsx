@@ -18,7 +18,7 @@ import {
  *
  * A bar drawn by each frame alone leaves out every page outside those frames:
  * `app/tests/support-session-every-page.test.tsx` and `app/tests/billing-every-page.test.tsx` walk
- * every route.
+ * every route, and `app/tests/billing-every-page-redesign.test.tsx` walks them in the new design.
  */
 export function everyPageBar(Bar: ComponentType): {
   Layer: (props: { children: ReactNode }) => ReactNode;

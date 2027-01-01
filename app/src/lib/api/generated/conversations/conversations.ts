@@ -5104,8 +5104,8 @@ export const getAddConversationBotUrl = (
 };
 
 /**
- * Add a Bot the caller may use to a shared conversation or a group conversation they are in. In a shared conversation, everyone in it can ask the Bot there from then on, including people who could not otherwise see it. A group conversation stays a group, and each person in it asks the Bots they may use, as with the Bots it started with. Adding a Bot already in it changes nothing. A shared conversation answers only a request that names the shared-conversations capability. A conversation with one Bot, or one the caller is not in, is not found. A caller shared conversations aren't offered to is refused with 403 SHARED_CONVERSATIONS_OFF, in a group conversation too.
- * @summary Add a Bot to a shared or group conversation
+ * Add a Bot the caller may use to a shared conversation or a group conversation they are in, or to one of their own subthreads (one with an `originConversationId`: started from their main chat, a task's, a check-in's or a routine's). In a shared conversation, everyone in it can ask the Bot there from then on, including people who could not otherwise see it. A group conversation stays a group, and each person in it asks the Bots they may use, as with the Bots it started with. A subthread that takes a second Bot becomes the caller's group conversation, as one started with two does (createSubthread). Adding a Bot already in it changes nothing. A shared conversation answers only a request that names the shared-conversations capability. A main chat, any other conversation with one Bot, and one the caller is not in, are not found (404 CONVERSATION_NOT_FOUND, "Couldn't find that conversation."), and a Bot tagged in a main chat is handed the work by that chat's own Bot instead. A caller shared conversations aren't offered to is refused with 403 SHARED_CONVERSATIONS_OFF, in a group conversation too, but not in their own subthread.
+ * @summary Add a Bot to a shared conversation, a group or a subthread
  */
 export const addConversationBot = async (
   organizationId: string,
@@ -5205,8 +5205,8 @@ export type AddConversationBotMutationVariables = {
 };
 
 /**
- * Add a Bot the caller may use to a shared conversation or a group conversation they are in. In a shared conversation, everyone in it can ask the Bot there from then on, including people who could not otherwise see it. A group conversation stays a group, and each person in it asks the Bots they may use, as with the Bots it started with. Adding a Bot already in it changes nothing. A shared conversation answers only a request that names the shared-conversations capability. A conversation with one Bot, or one the caller is not in, is not found. A caller shared conversations aren't offered to is refused with 403 SHARED_CONVERSATIONS_OFF, in a group conversation too.
- * @summary Add a Bot to a shared or group conversation
+ * Add a Bot the caller may use to a shared conversation or a group conversation they are in, or to one of their own subthreads (one with an `originConversationId`: started from their main chat, a task's, a check-in's or a routine's). In a shared conversation, everyone in it can ask the Bot there from then on, including people who could not otherwise see it. A group conversation stays a group, and each person in it asks the Bots they may use, as with the Bots it started with. A subthread that takes a second Bot becomes the caller's group conversation, as one started with two does (createSubthread). Adding a Bot already in it changes nothing. A shared conversation answers only a request that names the shared-conversations capability. A main chat, any other conversation with one Bot, and one the caller is not in, are not found (404 CONVERSATION_NOT_FOUND, "Couldn't find that conversation."), and a Bot tagged in a main chat is handed the work by that chat's own Bot instead. A caller shared conversations aren't offered to is refused with 403 SHARED_CONVERSATIONS_OFF, in a group conversation too, but not in their own subthread.
+ * @summary Add a Bot to a shared conversation, a group or a subthread
  */
 export const useAddConversationBot = <
   TError =

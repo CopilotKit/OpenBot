@@ -227,6 +227,26 @@ const options = (group: string) => {
 };
 const lastRead = () => conversationReads.at(-1) ?? new URLSearchParams();
 
+/** Picks a Bot in the filters' menu, the app's Select: opened, its option pressed, closed. */
+async function chooseBot(filters: HTMLElement, name: string) {
+  const menu = within(filters).getByRole("combobox", {
+    name: "Conversations with a Bot",
+  });
+  const user = userEvent.setup({ document });
+  await user.click(menu);
+  // The menu's own list, drawn apart from the search's results.
+  const list = await waitFor(() => {
+    const found = document.querySelector<HTMLElement>(
+      '[data-slot="select-content"]',
+    );
+    if (!found) throw new Error("the menu's list isn't open");
+    return found;
+  });
+  await user.click(within(list).getByRole("option", { name }));
+  await waitFor(() => expect(menu.getAttribute("aria-expanded")).toBe("false"));
+  expect(menu.textContent).toBe(name);
+}
+
 test("empty, it lists the four most recent conversations and the design's first actions", async () => {
   await openSearch();
   await waitFor(() => expect(options("Recent")).toHaveLength(4));
@@ -271,10 +291,7 @@ test("Shared lists only the conversations with somebody else, combines with a Bo
   ).toBeNull();
 
   // With a Bot and words too, in one request.
-  fireEvent.change(
-    within(filters).getByRole("combobox", { name: "Conversations with a Bot" }),
-    { target: { value: "budget" } },
-  );
+  await chooseBot(filters, "Budget Buddy");
   await userEvent.setup({ document }).type(box(), "plan");
   await waitFor(
     () => expect(options("Conversations")).toEqual(["Plan across teams"]),
@@ -380,10 +397,7 @@ test("searches what the sidebar lists, by the titles the sidebar shows", async (
     screen().getByRole("button", { name: "Filter conversations" }),
   );
   const filters = screen().getByRole("group", { name: "Conversation filters" });
-  fireEvent.change(
-    within(filters).getByRole("combobox", { name: "Conversations with a Bot" }),
-    { target: { value: "helper" } },
-  );
+  await chooseBot(filters, "Helper");
   await waitFor(
     () => expect(options("Conversations")).toContain("New subthread"),
     { timeout: 2000 },

@@ -384,13 +384,16 @@ function ComputerToggle({
   const panel = useSidePanel();
   const agents = useQuery(agentListQueryOptions());
   const open = panel.current?.name === COMPUTER_PANEL;
-  const label = open ? "Hide computer" : "Show computer";
+  // The same words as a conversation's own computer button, as it does the same thing.
+  const label = open ? "Close computer" : "Open computer";
   return (
     <BarTip label={label}>
       <Button
         aria-controls={open ? "side-panel" : undefined}
         aria-expanded={open}
         aria-label={label}
+        // Steps aside where the page's head puts its own computer button in the bar (variant.css).
+        data-opendots-computer=""
         className={cn(
           barButton,
           open
