@@ -1,7 +1,7 @@
 /*
  * New Bot in the new design (bot-maker.tsx), measured from the design: a 472px glass dialog (370px on
- * a 390px phone, 10px from each edge), 3px corners, the face at 96.5% white (96% of #1d1d1f in dark)
- * over a 26px blur, 14px type at 1.45. Its action takes the colour of the finish chosen for the Bot
+ * a 390px phone, 10px from each edge), 3px corners, the face the dialog level (`--popover`) at 96.5%
+ * (in dark the design's #1d1d1f at 96%, which no token has yet) over a 26px blur, 14px type at 1.45. Its action takes the colour of the finish chosen for the Bot
  * (`data-finish` on the form): the fill and ink of Create Bot, the switches and checks in the finish's
  * text-safe signal colour.
  */
@@ -9,15 +9,12 @@
   position: fixed;
   inset: 0;
   z-index: 50;
-  background: rgb(18 19 22 / 0.22);
-}
-.dark .bot-maker-backdrop {
-  background: rgb(0 0 0 / 0.42);
+  background: var(--backdrop);
 }
 
 .bot-maker {
   --mk-pad: 26px;
-  --mk-face: rgb(255 255 255 / 0.965);
+  --mk-face: rgb(from var(--popover) r g b / 0.965);
   --mk-sunken: color-mix(in srgb, var(--foreground) 4.2%, transparent);
   --mk-hover: var(--accent);
   position: fixed;
@@ -38,9 +35,8 @@
   border: 1px solid var(--border);
   background: var(--mk-face);
   box-shadow:
-    0 16px 74px -16px #0e101c38,
-    0 3px 14px #0e101c0a,
-    inset 0 1px #ffffffc4;
+    var(--elevation-dialog),
+    inset 0 1px var(--glass-light);
   -webkit-backdrop-filter: blur(26px) saturate(1.12);
   backdrop-filter: blur(26px) saturate(1.12);
   font-size: 14px;
@@ -50,11 +46,6 @@
 }
 .dark .bot-maker {
   --mk-face: rgb(29 29 31 / 0.96);
-  --mk-sunken: #ffffff0c;
-  box-shadow:
-    0 22px 76px #0006,
-    0 6px 18px #0002,
-    inset 0 1px #ffffff0e;
 }
 
 .bot-maker .mk-form {
@@ -382,7 +373,7 @@
   width: 15px;
   height: 15px;
   background: white;
-  box-shadow: 0 1px 3px #0002;
+  box-shadow: var(--elevation-thumb);
 }
 .bot-maker
   .mk-switch

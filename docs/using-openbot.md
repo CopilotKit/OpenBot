@@ -399,8 +399,12 @@ here instead in the new design, as does a link to it.
 - **New skill** asks its name, when to use it, its instructions and any reference files, and
   **Add skill** gives it to this Bot alone.
 
-A link to the file page is `/bots/<id>?settings=instructionsFile`. You can also ask your Bot to read
-or change INSTRUCTIONS.md or a skill's file; it shows the change on a card first.
+A link to the file page is `/bots/<id>?settings=instructionsFile`. A skill's file has a link too, with
+`&file=determined/skills/<skill>/<file>` added: it opens that file, and Back goes to its skill, then
+Setup. A link to a file in Bot admin's Instructions & skills tab opens the same file here. A text
+file that isn't markdown, such as a CSV, shows as the file's text. You can also ask your Bot to read
+or change INSTRUCTIONS.md or a skill's file; it shows the change on a card first, whose link opens
+that file.
 A Bot that comes with OpenBot says **System owned** under its instructions.
 
 At the top of Bot settings, under the Bot's name, a team's OpenBot says whose the Bot is: **Your
@@ -512,15 +516,22 @@ it, as if you had sent it there.
   Tasks open again, and what you were writing there is still in the box.
 - **Routines** lists the Bot's routines and goals, each with the one thing worth knowing first:
   waiting for your decision, running now, its conversation deleted, its last run that couldn't
-  finish, completed, paused, or when it runs. **New routine** opens New routine for this Bot.
+  finish, completed, paused, or when it runs. **New routine** opens New routine for this Bot in a
+  window over the panel, with every field of the New routine page. **Create** closes it and shows the
+  Bot's Routines, or its Proactivity for a Bot that only tells you; **Cancel** or Escape closes it and
+  keeps nothing.
 - **Goals** lists the Bot's goals and how many are active. An active goal whose Bot has recorded its
   progress as numbers shows them with a bar, such as "4,400 of 5,000 signups"; otherwise it shows the
-  Bot's own words for it. **Set a goal** opens New routine for this Bot, where what you write makes a
-  goal.
+  Bot's own words for it. **Set a goal** opens New routine for this Bot the same way, with **Advanced
+  settings** open at **Done when**: what you write there makes a goal, and Create shows the Goals list.
 
 Press a routine or a goal to open it in the panel: **Run now**, **Edit**, its switch (**Routine on**
-or **Goal on**), **Complete** for a goal, its conversation, a routine's runs, and **Delete**, which
-asks first. **Back** returns to the list where you left it. Under the Routines and Goals lists,
+or **Goal on**), **Complete** for a goal, its conversation, its runs, and **Delete**, which asks
+first. A routine's **Edit** opens Edit routine in a window over the panel; **Save** changes it and
+closes the window. A goal's **Edit** opens the goal's page. A goal also lists its **Starts**: each
+schedule that runs it, with a switch to turn that schedule off or on. Each run says how it went and
+when, and opens its conversation. **Back** returns to the list where you left it. Under the Routines
+and Goals lists,
 **Proactivity** opens the Bot's Proactivity, and **Routines for all Bots** lists every Bot's routines
 and goals, under the box that writes a routine from a sentence.
 
@@ -585,13 +596,14 @@ send the draft". The Bot shows who drives the subthread now on a card.
 
 ### Copy, quote and find your place in a chat
 
-In the new design, a message's tools show when you point at it or move to it with the keyboard. On a
-phone or a tablet they're always there.
+In the new design, your own messages sit in the Bot's color. A message's tools show when you point
+at it or move to it with the keyboard, the latest answer's too. On a phone or a tablet, tap the
+message to show them; tap somewhere else to hide them.
 
 - **Copy reply**, under a Bot's answer, copies its words. **Copy your message**, beside your own
   message, copies what you wrote. The time beside them shows the whole date when you point at it.
-- **Quote reply** puts the answer in the message box as a quote, with your cursor after it, ready
-  for your answer. It's only there when you can write in the chat: not in a subthread a Bot is
+- **Quote reply** puts the answer's first line in the message box as a quote, with your cursor
+  after it, ready for your answer. It's only there when you can write in the chat: not in a subthread a Bot is
   driving until you take it over.
 - **More reply options** has **Report a problem with this response**.
 - A request a Bot sent to start its work says **sent by** the Bot under it, with the Bot's color.
@@ -2543,6 +2555,24 @@ changed?" or "Why was Omar's last run slow?". It answers with the same entries o
 card in the conversation. It changes nothing, and it answers only in a conversation of your own,
 never one other people read. To download a trace or the compliance file, use **Export** on the
 screen.
+
+### Usage, the audit log and traces in the new design
+
+Where your organization has the new design, a Bot's Activity is a page of **Bot settings**: open the
+Bot, press its name at the top of its chat, then **Activity**. Bot Admin's Activity address opens
+the same page, or its Usage page when the address names a period.
+
+- **Changes**, under the Bot's conversations, is the audit log, for your organization's admins only.
+  It shows the changes made to the Bot first; choose **Conversations** or **All** above the list for
+  the rest. **Show all** lists every entry, **View trace** on a conversation opens its **Agent trace**
+  as a page of Bot settings (press **Back** to return), and **Export compliance file** downloads the
+  compliance file. A trace's **Export as JSON**, **Export as OpenTelemetry** and **Export as readable
+  transcript** are at the bottom of the trace.
+- **Usage**, under Changes, opens how the Bot was used: choose the last 7, 30 or 90 days at the top,
+  then a bar for each day's conversations, each number beside the days before, and **Most active**.
+  Its owner, its Bot admins and your organization's admins see it.
+
+The numbers, the entries and what is never shown are the same as on Bot Admin's Activity tab above.
 
 ## Change the agents your Bots work with
 

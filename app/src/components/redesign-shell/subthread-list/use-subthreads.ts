@@ -8,6 +8,7 @@ import {
   SUBTHREAD_PAGE,
   subthreadsInfiniteQueryOptions,
 } from "@/lib/channels/queries";
+import { useListedBot } from "@/lib/chief-of-staff/coordinator";
 import { personalOrderQueryOptions } from "@/lib/deployment/queries";
 import { useDevicePreference } from "@/lib/sidebar-layout/device";
 import {
@@ -106,19 +107,27 @@ export function useSubthreads(
   });
   const query = scope.kind === "home" ? roster : personalOrder ? ranked : plain;
   const addsShared = scope.kind === "bot" && personalOrder;
+  // The one rule of which conversations a list shows: never the coordinator's, in the new design
+  // (lib/chief-of-staff/coordinator.ts, shared/coordinator.ts).
+  const shown = useListedBot();
 
   const rows = useMemo(() => {
-    if (!query.data) return NO_ROWS;
-    const listed = query.data.map(listRow);
+    if (!query.data || !shown.ready) return NO_ROWS;
+    const listed = query.data.filter(shown.showsConversation).map(listRow);
     return (
       addsShared
-        ? withSharedRows(listed, plain.data, ranked.hasNextPage)
+        ? withSharedRows(
+            listed,
+            plain.data?.filter(shown.showsConversation),
+            ranked.hasNextPage,
+          )
         : listed
     ).filter(
       (row) => !personalOrder || (!row.archived && matchesDriver(filter, row)),
     );
   }, [
     query.data,
+    shown,
     personalOrder,
     addsShared,
     plain.data,
@@ -133,7 +142,11 @@ export function useSubthreads(
 
   return {
     personalOrder,
-    pending: !known || query.isPending || (addsShared && plain.isPending),
+    pending:
+      !known ||
+      !shown.ready ||
+      query.isPending ||
+      (addsShared && plain.isPending),
     error: query.error ?? (addsShared ? plain.error : null),
     rows,
     complete: done,
@@ -166,7 +179,7 @@ export function useSubthreads(
           channelListQueryOptions().queryKey,
         );
         if (complete(data) && data) {
-          const all = live(data).map(listRow);
+          const all = live(data).filter(shown.showsConversation).map(listRow);
           for (const choice of DRIVER_FILTERS)
             counts[choice] = all.filter((row) =>
               matchesDriver(choice, row),

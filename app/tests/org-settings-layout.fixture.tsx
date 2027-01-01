@@ -96,12 +96,14 @@ queryClient.setQueryData(
   bots as never,
 );
 
+/** `?no-runs-count` on the page's address: a server that sends the free runs' share but no count. */
+const counted = !new URLSearchParams(location.search).has("no-runs-count");
+
 const plan = {
   required: true,
   status: "free",
   freeRunsUsedPercent: 42,
-  freeRunsUsed: 212,
-  freeRunsLimit: 500,
+  ...(counted ? { freeRunsUsed: 212, freeRunsLimit: 500 } : {}),
   trialEndsAt: null,
   renewsAt: null,
   addCardUrl: null,

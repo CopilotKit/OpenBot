@@ -188,8 +188,30 @@ answered, an approval you decided, something a Bot already started on or a newer
 hand-off that's over. You can also ask a Bot: "bring back the venue question I dismissed".
 
 **Read back what was done or dismissed.** However long ago, a page at a time, each under its day:
-Today, Yesterday or the date. Ask any of your Bots what was done last week, or what you dismissed.
+Today, Yesterday or the date. Under **Done today** in Inbox, press **Done before today** or
+**Dismissed** to open it, and **Load more** for the next page; press it again (**Hide done before
+today**, **Hide dismissed**) to fold it. Something you dismissed has **Bring back to review**, which
+puts it back in **For review**. Ask any of your Bots what was done last week, or what you dismissed.
 **Done today** is today in your own time zone, the same on every device.
+
+**Reopen, Stop, Continue and Try again.** A task marked done, today or before, has **Reopen** on its
+row, which puts it back where its conversation left it. A task a Bot is working on has **Stop**, which
+keeps what it already finished. A task that didn't finish opens with **Review**: **Continue** runs a
+task you stopped again, **Try again** runs one that couldn't finish again, and one OpenBot stopped at a
+limit has **Continue** to its conversation, where your reply carries it on. A task that can't run
+again has only **Mark done**. Each is what the task's own buttons do in its conversation.
+
+**What else a row says.** In progress, a row says what its Bot is waiting on (**Waiting on a
+connector**, **Waiting on another Bot**) in place of the time. Opened, a row says what it asks of you
+where its button doesn't (a **Decision**, an **Action**, **For information**), the service it came
+from, the Bots it came from when another Bot raised it, and **Open** the page it was read from, in a
+new tab. With nothing for review, **For review** has **Check now**; with no Bots yet, **New Bot**.
+When proactive checks are off for you, **For review** says so, with **Notification settings**.
+
+**Check now.** The arrows beside Inbox's title run one check across your Bots at once. When it ends
+it says what it found, **One new finding from** the Bot that found it, or **No new findings**, and
+the arrows' label keeps it until the next check. **Raise anyway** on something your checks held back
+says **Added to Inbox** and opens Inbox, where it is in **For review**.
 
 **Only you mark a task done.** A Bot can say a task looks finished; it stays on your list, marked,
 until you mark it done or say it isn't finished.

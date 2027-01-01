@@ -204,7 +204,7 @@
   height: 14px;
   border-radius: 50%;
   background: white;
-  box-shadow: 0 1px 2px #0002;
+  box-shadow: var(--elevation-thumb);
 }
 :root[data-redesign] .bot-settings-track[data-on="true"] {
   background: var(--enabled);
@@ -515,7 +515,8 @@
  * can't be undone, a row with its title in the alert colour (`.wRow[data-do^="ws:deleteSkill"]`)
  * opening a question page (`editor(..., 'Delete', true)`: its words as the page's first copy, 3px
  * above and below, then Cancel and the change, 8px apart at the end, 14px under it; each 13px at 510,
- * padded 7px 11px, 44px to touch; the change #ab362b with white words, padded 15px across).
+ * padded 7px 11px, 44px to touch; the change filled with the alert colour, `--destructive`, and
+ * its words in the page's own colour, padded 15px across).
  */
 :root[data-redesign] .bot-settings-intro p.bot-settings-whose {
   margin-top: 2px;
@@ -581,8 +582,8 @@
 :root[data-redesign] .bot-settings-act[data-danger] {
   padding-inline: 15px;
   border: 0;
-  background: #ab362b;
-  color: white;
+  background: var(--destructive);
+  color: var(--background);
 }
 :root[data-redesign] .bot-settings-act[data-danger]:hover {
   opacity: 0.86;

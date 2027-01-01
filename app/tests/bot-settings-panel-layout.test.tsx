@@ -7,7 +7,7 @@ import { browserBuild } from "./browser-bundle";
 import { ownBrowsersAsked } from "./browser-engines";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
-import { styler } from "./page-style";
+import { measure as measured, styler } from "./page-style";
 // A WebKit renderer crash under CI's load runs the test again (renderer-crash.ts).
 import { test } from "./renderer-crash";
 
@@ -118,29 +118,30 @@ async function open(
 const DESKTOP = { width: 1440, height: 900 };
 const PHONE = { width: 390, height: 844 };
 
-/** An element's box and the computed values the design measures. */
-async function measure(page: Page, selector: string) {
-  return page
-    .locator(selector)
-    .first()
-    .evaluate((element) => {
-      const box = element.getBoundingClientRect();
-      const css = getComputedStyle(element);
-      return {
-        x: box.x,
-        y: box.y,
-        w: box.width,
-        h: box.height,
-        size: Number.parseFloat(css.fontSize),
-        weight: Number(css.fontWeight),
-        padTop: Number.parseFloat(css.paddingTop),
-        padLeft: Number.parseFloat(css.paddingLeft),
-        padBottom: Number.parseFloat(css.paddingBottom),
-        gap: Number.parseFloat(css.columnGap),
-        radius: Number.parseFloat(css.borderTopLeftRadius),
-        ruleTop: Number.parseFloat(css.borderTopWidth),
-      };
-    });
+/**
+ * An element's box and the computed values the design measures, read through page-style.ts's
+ * `measure`: it styles the page first and throws, naming the element, on an empty box (a 16px radio
+ * once measured 0x0 here, read before its styles).
+ */
+function measure(page: Page, selector: string) {
+  return measured(page.locator(selector).first(), (element) => {
+    const box = element.getBoundingClientRect();
+    const css = getComputedStyle(element);
+    return {
+      x: box.x,
+      y: box.y,
+      w: box.width,
+      h: box.height,
+      size: Number.parseFloat(css.fontSize),
+      weight: Number(css.fontWeight),
+      padTop: Number.parseFloat(css.paddingTop),
+      padLeft: Number.parseFloat(css.paddingLeft),
+      padBottom: Number.parseFloat(css.paddingBottom),
+      gap: Number.parseFloat(css.columnGap),
+      radius: Number.parseFloat(css.borderTopLeftRadius),
+      ruleTop: Number.parseFloat(css.borderTopWidth),
+    };
+  });
 }
 
 const near = (actual: number, expected: number) =>

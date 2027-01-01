@@ -204,6 +204,28 @@ export function holderOf(entry: Pick<InboxEntry, "bots">) {
   return entry.bots?.[0];
 }
 
+/**
+ * An entry as a row says who it is from: a Bot the person's lists leave out (the coordinator's, in the new design) is
+ * named by `from` ("Checks across Bots", ../use-listed-bots.ts), with no orb of its own, so no row names or paints it.
+ * The row still opens in place on the finding.
+ */
+export function fromChecks(
+  entry: InboxEntry,
+  from: (botId: string, name: string) => string,
+): InboxEntry {
+  if (!(entry.bots ?? []).some((bot) => from(bot.id, bot.name) !== bot.name))
+    return entry;
+  return {
+    ...entry,
+    bots: entry.bots.map((bot) => {
+      const name = from(bot.id, bot.name);
+      return name === bot.name
+        ? bot
+        : { id: bot.id, name, avatarSeed: null, role: bot.role };
+    }),
+  };
+}
+
 /** A time as the person reads it, in their own zone (the server's day), never the device's. */
 export function clockTime(at: string, timeZone?: string): string {
   const when = new Date(at);
