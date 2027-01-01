@@ -1,5 +1,6 @@
 import { createContext, type ReactNode, useContext } from "react";
 import { statusInk } from "@/components/ui/status-tint";
+import { useToolPlace } from "@/lib/copilot/tool-place";
 import { cn } from "@/lib/utils";
 import { CHAT_CARD, ChatFold } from "./fold";
 
@@ -43,10 +44,13 @@ export function GalleryFrame({
   children: ReactNode;
 }) {
   const unboxed = useContext(UnboxedFrames);
+  // The call it was drawn for, so Show in chat lands on it (`findChatPlace`).
+  const toolCallId = useToolPlace()?.toolCallId;
   return (
     <figure
       {...(unboxed ? {} : CHAT_CARD)}
       data-slot="gallery-frame"
+      data-tool-call-id={toolCallId}
       data-unboxed={unboxed ? "" : undefined}
       className={cn(
         "my-2 w-full max-w-2xl",

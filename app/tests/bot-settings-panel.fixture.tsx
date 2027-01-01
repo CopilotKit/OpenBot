@@ -79,6 +79,11 @@ function problem(status: number, code: string): Response {
   });
 }
 
+/** The sites the Bot's browser is signed in to. */
+let signIns = [
+  { site: "https://folio.example", signedInAt: new Date().toISOString() },
+];
+
 const realFetch = globalThis.fetch;
 globalThis.fetch = Object.assign(answer, { preconnect: realFetch.preconnect });
 
@@ -104,6 +109,31 @@ async function answer(
       partialBotChanges: true,
       redesign: true,
       personalOrder: true,
+      botComputers: true,
+      botBrowserSignIns: true,
+    });
+  // Its computer, for Computer settings: up and idle, its browser signed in to one site until it
+  // is signed out, and no saved copies (the design's frame of the page).
+  const computer = `${org}/computers/${BOT.id}`;
+  if (method === "GET" && path === computer)
+    return Response.json({
+      botId: BOT.id,
+      state: "ready",
+      activity: { state: "idle", since: null, conversation: null },
+    });
+  if (method === "GET" && path === `${computer}/browser/sign-ins`)
+    return Response.json({ signIns });
+  if (method === "POST" && path === `${computer}/browser/sign-ins/sign-out`) {
+    signIns = [];
+    return Response.json({ signIns });
+  }
+  if (method === "GET" && path === `${computer}/workspace-snapshots`)
+    return Response.json({
+      computer: "person:dana",
+      available: true,
+      canRestore: true,
+      snapshots: [],
+      restore: null,
     });
   if (path === "/api/v2/people/me/organizations")
     return Response.json({
@@ -194,6 +224,15 @@ function Page() {
         type="button"
       >
         Bot settings
+      </button>
+      <button
+        id="open-bot-settings-in-chat"
+        onClick={() =>
+          openBotSettings(panel, { botId: BOT.id, chatId: "chat-1" })
+        }
+        type="button"
+      >
+        Bot settings, from a conversation
       </button>
     </main>
   );

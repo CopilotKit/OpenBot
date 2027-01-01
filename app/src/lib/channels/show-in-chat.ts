@@ -13,6 +13,8 @@ export type ChatPlace = {
   url?: string;
   /** An approval request's id: its card in the conversation (`InlineApproval`'s `data-approval-id`). */
   approvalId?: string;
+  /** A tool call: the card a Bot drew for it (`data-tool-call-id`), such as a choice waiting on the person. */
+  toolCallId?: string;
 };
 
 type Handler = (place: ChatPlace) => void;
@@ -75,6 +77,10 @@ export function findChatPlace(
     const card =
       waiting?.querySelector<HTMLElement>("[data-slot=decision-card]") ??
       waiting;
+    if (card) return card;
+  }
+  if (place.toolCallId) {
+    const card = by(`[data-tool-call-id="${CSS.escape(place.toolCallId)}"]`);
     if (card) return card;
   }
   if (place.attachmentId) {

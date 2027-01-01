@@ -58723,7 +58723,7 @@ components:
           maxItems: 50
           items:
             type: string
-          description: On a question, the answers it offers to pick from. Absent where the person writes the answer.
+          description: On a question, the answers it offers to pick from; on a card a Bot drew (answeredIn conversation), the answers the card offers, as it labels them. Absent where the person writes the answer.
         allowedDecisions:
           type: array
           uniqueItems: true

@@ -415,8 +415,98 @@
   ) {
   font-size: 13px;
 }
+/* The design's phone rows set the line under a title at 13px on 1.4 (`#chatApp .wRow em`). */
+:root[data-redesign] .side-panel[data-phone] .bot-settings-text em {
+  line-height: 1.4;
+}
 :root[data-redesign]
   .side-panel[data-phone]
   :is(.bot-settings-copy, .bot-settings-intro p) {
+  font-size: 15px;
+}
+
+/*
+ * ---------- Computer settings (computer-settings.tsx) ----------
+ * The design's `.pcSettings`: the title 15px beside Back on a computer's screen, the words under Open
+ * computer 13px and muted, a section's label 12px at 530, 16px above and 4px below, and a question
+ * asked in the page (`.pcConfirmInline`): padded 14px on the inset fill, its words 13px and muted,
+ * 14px above its buttons, 6px between them.
+ */
+:root[data-redesign]
+  .side-panel:not([data-phone]):has(.bot-settings[data-page="computer"])
+  .side-panel-title {
+  font-size: 15px;
+}
+:root[data-redesign] .bot-settings[data-page="computer"] > .bot-settings-copy {
+  margin-block: 5px 0;
+  font-size: 13px;
+  line-height: 1.5;
+}
+:root[data-redesign]
+  .bot-settings[data-page="computer"]
+  > .bot-settings-subhead {
+  margin: 16px 10px 4px;
+  font-size: 12px;
+}
+:root[data-redesign]
+  .bot-settings[data-page="computer"]
+  > .bot-settings-subhead
+  + .bot-settings-copy {
+  margin: 8px 10px 14px;
+  padding-block: 12px;
+  font-size: 13.5px;
+  line-height: 1.65;
+}
+:root[data-redesign] .bot-settings[data-page="computer"] > .bot-settings-group {
+  margin-top: 14px;
+  padding-top: 10px;
+}
+:root[data-redesign] .computer-settings-confirm {
+  min-width: 0;
+  margin: 0;
+  padding: 14px;
+  border: 0;
+  border-radius: var(--radius-md);
+  background: color-mix(in srgb, var(--foreground) 3.2%, var(--background));
+  font-size: 14px;
+  line-height: 1.42;
+}
+:root[data-redesign].dark .computer-settings-confirm {
+  background: color-mix(in srgb, white 4.4%, var(--background));
+}
+:root[data-redesign] .computer-settings-confirm > b {
+  display: block;
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+:root[data-redesign] .computer-settings-confirm:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: -2px;
+}
+:root[data-redesign] .computer-settings-said,
+:root[data-redesign] .computer-settings-refused {
+  margin: 5px 0 0;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--muted-foreground);
+}
+:root[data-redesign] .computer-settings-refused {
+  color: var(--destructive);
+}
+:root[data-redesign] .computer-settings-confirm > div {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-top: 14px;
+}
+:root[data-redesign] .computer-settings-restore {
+  margin: 0 10px 6px;
+  font-size: 13px;
+}
+:root[data-redesign]
+  .side-panel[data-phone]
+  .bot-settings[data-page="computer"]
+  > .bot-settings-copy {
   font-size: 15px;
 }

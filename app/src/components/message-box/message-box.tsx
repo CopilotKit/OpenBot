@@ -134,6 +134,44 @@ export function useFullDraft(
   return enabled && (home || narrow || wrapped);
 }
 
+/** The design's short placeholder, for a box too narrow for its own on one line. */
+export const SHORT_PLACEHOLDER = "Message…";
+
+/**
+ * THE PLACEHOLDER IS ONE LINE, NEVER CUT. The box's words row is one 24px line while it's empty, so a
+ * placeholder wider than the row wrapped under it and was cut off at a phone's width. The design's
+ * rule (its `resizeMessage`): say the box's own placeholder while it fits the row, and the short
+ * "Message…" once it would wrap. Measured against the row's width as it is now, the box's own font,
+ * and again whenever the box changes size, so a wider window gets the full words back.
+ */
+export function useFittingPlaceholder(
+  boxRef: React.RefObject<HTMLElement | null>,
+  enabled: boolean,
+  placeholder: string,
+): string {
+  const [fits, setFits] = useState(true);
+  useLayoutEffect(() => {
+    const box = boxRef.current;
+    if (!enabled || !box) return;
+    const canvas = document.createElement("canvas");
+    const pen = canvas.getContext?.("2d");
+    if (!pen) return;
+    const check = () => {
+      const editor = box.querySelector<HTMLElement>(".prompt-area-editor");
+      if (!editor || editor.clientWidth === 0) return;
+      const style = getComputedStyle(editor);
+      pen.font = `${style.fontStyle} ${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
+      setFits(pen.measureText(placeholder).width <= editor.clientWidth);
+    };
+    check();
+    if (typeof ResizeObserver === "undefined") return;
+    const sizes = new ResizeObserver(check);
+    sizes.observe(box);
+    return () => sizes.disconnect();
+  }, [boxRef, enabled, placeholder]);
+  return enabled && !fits ? SHORT_PLACEHOLDER : placeholder;
+}
+
 /**
  * Send, as the new design draws it: the Bot's ready fill the moment there is something to send, and
  * its empty fill, natively disabled and at full strength, when there isn't. Stop is its own neutral
