@@ -282,8 +282,8 @@ describe.skipIf(!asked)("The personal group's connector pages", () => {
               // The form itself has fields, not rows; its Review step has rows.
               const all = await rows(page);
               if (scene === "custom-form")
-                expect(
-                  await page.locator("[data-slot=add-server-hint]").count(),
+                await expectSettled(() =>
+                  page.locator("[data-slot=add-server-hint]").count(),
                 ).toBe(1);
               else expect(all.length).toBeGreaterThan(0);
               for (const row of all)
