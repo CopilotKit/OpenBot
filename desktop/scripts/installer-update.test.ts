@@ -655,3 +655,30 @@ test("an interrupted update leaves the old program whole or the new one", () => 
   expect(failed).toContain('Delete "${OPENBOT_NEW_PROGRAM}"');
   expect(failed.at(-1)).toMatch(/^Abort "/);
 });
+
+/**
+ * The signing job checks the program people install, so it takes it out of the installer. The
+ * installer holds it under the name it is first written as, not the one it ends up with.
+ */
+test("the signed Windows build takes the program out under the installer's own name for it", () => {
+  const stored = hooks().match(
+    /!define OPENBOT_NEW_PROGRAM "\$INSTDIR\\\$\{MAINBINARYNAME\}(\.exe\S*)"/,
+  )?.[1];
+  expect(stored).toBeDefined();
+  const workflow = readFileSync(
+    join(desktop, "../.github/workflows/desktop-signing.yml"),
+    "utf8",
+  );
+  const extract = between(
+    workflow,
+    "- name: Extract signed app from NSIS installer\n",
+    "- name: ",
+  );
+  expect(extract).toContain(
+    `'-odesktop/signed-app' '-r' '-y' 'openbot-desktop${stored}'`,
+  );
+  // Checked and kept under the name it has once installed, and a missing one stops the job here.
+  expect(extract).toContain(
+    `Move-Item -LiteralPath 'desktop/signed-app/openbot-desktop${stored}' -Destination 'desktop/signed-app/openbot-desktop.exe' -Force -ErrorAction Stop`,
+  );
+});
