@@ -8185,7 +8185,7 @@ paths:
         - Apps
       operationId: replaceApp
       summary: Add or replace a server at a chosen id
-      description: Add a server by its address at an id an administrator chooses, or replace the server at that id. It is for pointing OpenBot at a server of the organization's own, such as one reached as the signed-in person through Microsoft Entra ID (entraScope), or one reached as the signed-in person through the host app that signs them in (hostToken). Unlike createApp, it doesn't ask the server how it is reached and doesn't check the MCP allowlist. The id is 2 to 40 lower-case letters, numbers and hyphens, and can't be a catalogue entry's, a screen's, or one kept for apps from the directory. credentialId names a vault credential (createCredential) the server is reached with. An absent entraScope or hostToken keeps the one the server has, and null takes it away. On a server already at the id, an absent title or url keeps the one it has too, so a change sends only what changes (where the deployment says partialAppChanges); adding one needs both. Recorded on the audit trail. Answers the server, whether it was added or replaced. Only an administrator may.
+      description: Add a server by its address at an id an administrator chooses, or replace the server at that id. It is for pointing OpenBot at a server of the organization's own, such as one reached as the signed-in person through Microsoft Entra ID (entraScope), or one reached as the signed-in person through the host app that signs them in (hostToken). Unlike createApp, it doesn't ask the server how it is reached and doesn't check the MCP allowlist. The id is 2 to 40 lower-case letters, numbers and hyphens, and can't be a catalogue entry's, a screen's, or one kept for apps from the directory. credentialId names a vault credential (createCredential) the server is reached with. An absent entraScope or hostToken keeps the one the server has, and null takes it away. On a server already at the id, an absent title or url keeps the one it has too, so a change sends only what changes (where the deployment says partialAppChanges); adding one needs both. A server added at a new id is for whoever `visibility` names from the same write that adds it, so it is never for anybody wider in between (where the deployment says replaceAppVisibility). Recorded on the audit trail. Answers the server, whether it was added or replaced. Only an administrator may.
       security:
         - webSession: []
         - appOAuth:
@@ -8214,6 +8214,14 @@ paths:
                   hostToken:
                     tokenEndpoint: https://auth.example.com/oauth/token
                     scope: orders:read
+              hostAppJustMe:
+                summary: A server reached as the person the host app signed in, added just for the administrator adding it.
+                value:
+                  title: Orders
+                  url: https://orders.example.com/mcp
+                  hostToken:
+                    tokenEndpoint: https://auth.example.com/oauth/token
+                  visibility: private
               key:
                 summary: A server reached with a vault credential.
                 value:
@@ -23171,7 +23179,7 @@ paths:
         - Computers
       operationId: resetComputer
       summary: Reset a computer
-      description: Delete one computer's browser profile, and every sign-in with it, and record it on the audit trail. The computer is named by whose it is, person:<id> or bot:<id>; botId names one Bot's seat on a shared computer. A computer that is not one of the organization's is not found. Only an administrator of the organization may do this.
+      description: Delete one computer's browser profile, and every sign-in with it, and record it on the audit trail. Its files stay. The computer is named by whose it is, person:<id> or bot:<id>; botId names one Bot's seat on a shared computer. A computer that is not one of the organization's is not found. Only an administrator of the organization may do this.
       security:
         - webSession: []
         - appOAuth:
@@ -36754,7 +36762,7 @@ paths:
         - Chief of Staff
       operationId: getChiefOfStaff
       summary: Read a person's Chief of Staff
-      description: 'Return the person''s Chief of Staff in this organization, or null before they have one, and whether Proactivity is off for them, and who turned it off. While it is off, the Chief of Staff does not run. A person allowed Proactivity has one without setting it up: the first read makes it, covering every Bot they use and every app they connected, and its first look runs live when they set it up or open its page (`setUpChiefOfStaff`). A server that predates this answers null until the person sets one up.'
+      description: 'Return the person''s Chief of Staff in this organization, or null before they have one, and whether Proactivity is off for them, and who turned it off. While it is off, the Chief of Staff does not run. Reading it makes nothing: a person with none is answered null, and no Chief of Staff, Bot, conversation or check-in is made. A person allowed Proactivity who uses a Bot has one without setting it up: OpenBot makes it on its own, covering every Bot they use and every app they connected, and its first look runs on its schedule or when they ask for a look. Setting one up (`setUpChiefOfStaff`) makes it at once and runs its first look live.'
       x-openbot-singleton: true
       security:
         - webSession: []
@@ -36855,7 +36863,7 @@ paths:
         - Chief of Staff
       operationId: setUpChiefOfStaff
       summary: Set up a Chief of Staff
-      description: 'Make the person''s Chief of Staff: a Bot of their own, never shared, on its default instructions, covering every Bot they use (the Bots they own, and shared Bots they used in the last 30 days), each reporting to it, except what `coverage` says otherwise. It runs every `intervalMinutes`, every 4 hours unless sent, and the Bots that report to it look on that schedule. Its first run asks every covered Bot to look. Setting up a person who has one already answers the one they have, with `coverage` and any `intervalMinutes` applied, and, when it has never looked yet (one made by a read), runs that first look now, live, as a new one''s does: a page opening it calls this. That first look, a new one''s included, is asked of the organization''s plan first, as runCheckIn is: while the plan can''t start a run (no card once the free runs are used, or OpenBot read-only for a payment), no look starts, it still answers 200 with the Chief of Staff, and `hasLooked` stays false until the first look runs. Refused while Proactivity is off for them.'
+      description: 'Make the person''s Chief of Staff: a Bot of their own, never shared, on its default instructions, covering every Bot they use (the Bots they own, and shared Bots they used in the last 30 days), each reporting to it, except what `coverage` says otherwise. It runs every `intervalMinutes`, every 4 hours unless sent, and the Bots that report to it look on that schedule. Its first run asks every covered Bot to look. Setting up a person who has one already answers the one they have, with `coverage` and any `intervalMinutes` applied, and, when it has never looked yet (one OpenBot made for them on its own), runs that first look now, live, as a new one''s does. That first look, a new one''s included, is asked of the organization''s plan first, as runCheckIn is: while the plan can''t start a run (no card once the free runs are used, or OpenBot read-only for a payment), no look starts, it still answers 200 with the Chief of Staff, and `hasLooked` stays false until the first look runs. Refused while Proactivity is off for them.'
       security:
         - webSession: []
         - appOAuth:
@@ -44213,6 +44221,9 @@ components:
         partialAppChanges:
           type: boolean
           description: 'Whether replaceApp takes only the fields that change on a server already at the id, keeping its title and url when they are absent, so an app sends just what the person changed. Absent from a server older than it, which needs title and url on every replaceApp: an app there sends them as it last read them.'
+        replaceAppVisibility:
+          type: boolean
+          description: 'Whether replaceApp takes visibility, so a server added at a new id is for whoever it names from the one write that adds it. Absent from a server older than it, which refuses visibility on replaceApp: an app there adds the server, then says who it is for with updateApp.'
         partialNetworkPolicyChanges:
           type: boolean
           description: Whether updateNetworkPolicy is served, changing only the parts of a network policy that are sent, so an app sends just what the person changed. Absent from a server older than it, where an app sets the whole policy with replaceNetworkPolicy, as it last read it.
@@ -49944,7 +49955,7 @@ components:
     ReplaceAppRequest:
       type: object
       additionalProperties: false
-      description: 'Every field is optional on a server that is already at the id: an absent one keeps what the server has, so a change sends only what changes. Adding a server at a new id needs title and url. Where the deployment doesn''t say partialAppChanges, the server needs title and url every time.'
+      description: 'Every field is optional on a server that is already at the id: an absent one keeps what the server has, so a change sends only what changes. Adding a server at a new id needs title and url, and takes who it is for (visibility) in the same write. Where the deployment doesn''t say partialAppChanges, the server needs title and url every time.'
       properties:
         title:
           type: string
@@ -49985,6 +49996,10 @@ components:
           maxLength: 100
           pattern: ^[!#$%&'*+.^_`|~0-9A-Za-z-]+$
           description: 'The header the key is sent in, for a server that reads its key from a header of its own, such as x-api-key, rather than Authorization. The key is sent in it as given, with no Bearer in front. A header HTTP itself uses (Host, Content-Length, Cookie, Connection, Transfer-Encoding and the like) is refused. Null sends the key as Authorization: Bearer again; absent keeps what the server has.'
+        visibility:
+          allOf:
+            - $ref: '#/components/schemas/AppVisibility'
+          description: 'Who the server is for: just the administrator sending it and their Bots (private), or everyone in the organization (public). Adding a server at a new id, it is written in the same write that adds it, so the server is never for anybody wider in between; absent there, public, as before. On a server already at the id it changes who the server is for as updateApp''s visibility does, and absent keeps who it is for. In the personal edition, whose one person is everyone, the server is everyone''s whatever it says, as createApp''s is. Taken where the deployment says replaceAppVisibility; a server older than that refuses it.'
     UpdateAppRequest:
       type: object
       additionalProperties: false

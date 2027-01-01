@@ -35,7 +35,6 @@
     "darkColor": 1
   },
   "components/browser/browser-screen.tsx": {
-    "corner": 1,
     "shadow": 2,
     "shadowStep": 1,
     "darkColor": 1
