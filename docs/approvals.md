@@ -23,6 +23,11 @@ Auto-review off, Commands on your computer to Always allow, Approval mode to Aut
 a card every time, showing before and after, and it never does so in a routine. Turning a setting
 up follows your settings like any other change.
 
+When a Bot changes the instructions your Bots work from (a Bot's description, which is what a Bot
+in OpenBot works from, the starter Bot's instructions, or your **Standing instructions**), it asks
+you on a card every time, showing before and after, whatever Ask before says. That holds for every
+Bot, built in or connected, including a Bot changing its own description.
+
 A task started from something proactivity found asks before every change, whatever the above says.
 
 Around these sit three settings of your own: your [approval mode](#approval-mode-manual-or-auto),
@@ -262,8 +267,8 @@ folder in **My bots** doesn't allow renaming one, or making one in the **Org lib
 every time. Settings → Approvals names what each rule covers, such as "(create folder, My bots)".
 
 Some changes ask every time and offer only **Allow once** and **Deny**: what an admin closed (below),
-and OpenBot's own, such as a Bot admin change, a change that widens who can use something, or a
-delete. An allow that stays is refused for them, and the refusal says who set it: "Your admin set
+and OpenBot's own, such as a Bot admin change, a change that widens who can use something, a
+change to the instructions your Bots work from, or a delete. An allow that stays is refused for them, and the refusal says who set it: "Your admin set
 this" for an admin's, or the card's own reason for OpenBot's.
 
 An allow reaches a kind of action only when it was given on that kind's card. "Always allow for this Bot" on
