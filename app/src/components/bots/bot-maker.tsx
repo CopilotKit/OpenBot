@@ -1781,26 +1781,38 @@ function birth(commit: () => void) {
     commit();
     return;
   }
-  if (!viewTransitions()) {
+  const arrive = () => {
     root.dataset.birth = "arrive";
-    commit();
     window.setTimeout(() => {
       if (root.dataset.birth === "arrive") delete root.dataset.birth;
-    }, 600);
+    }, ARRIVE_WITHIN_MS);
+  };
+  if (!viewTransitions()) {
+    arrive();
+    commit();
     return;
   }
   root.dataset.birth = "from";
+  // Through the one wrapper (lib/view-transition.ts): its wait for the first view is a
+  // MutationObserver and a 200 ms timer, never animation frames, which don't run while the update
+  // holds the page (a wait in frames timed the transition out and left the new chat grey).
   changeView({
     commit: () => {
       commit();
       root.dataset.birth = "to";
     },
     drawn: () => document.querySelector(".first-greeting") !== null,
+    // Its first view isn't there yet (its chat still opening): no orb to carry, so none is; its
+    // orb rises when the view comes, as where view transitions aren't there.
+    notDrawn: arrive,
     ended: () => {
-      delete root.dataset.birth;
+      if (root.dataset.birth !== "arrive") delete root.dataset.birth;
     },
   });
 }
+
+/** How long a first view that arrives after the change has to rise, as where view transitions aren't. */
+const ARRIVE_WITHIN_MS = 600;
 
 /** The composer of the Bot's first view takes focus once it is there. */
 function focusComposer() {

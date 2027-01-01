@@ -1,4 +1,8 @@
 import { type PointerEvent, type ReactNode, useRef, useState } from "react";
+import { IconCheck, IconX } from "@/components/icons";
+import { PhoneSheet } from "@/components/redesign-phone/phone-sheet";
+import { PhoneSheetItem } from "@/components/redesign-phone/row-preview";
+import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -142,11 +146,14 @@ export function DriverFilterMenu({
   value,
   counts,
   choose,
+  phone = false,
 }: {
   value: DriverFilter;
   counts: () => Record<DriverFilter, number | null>;
   /** A new choice; `keyboard` when it was made from the keyboard. */
   choose: (next: DriverFilter, keyboard: boolean) => void;
+  /** On a phone the choices come up in a sheet from the bottom, as the design's do. */
+  phone?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const [known, setKnown] = useState<Record<DriverFilter, number | null>>({
@@ -154,6 +161,67 @@ export function DriverFilterMenu({
     bot: null,
     all: null,
   });
+  if (phone)
+    return (
+      <>
+        <button
+          aria-description={DRIVER_FILTER_LABEL[value]}
+          aria-expanded={open}
+          aria-haspopup="dialog"
+          aria-label="Filter subthreads"
+          className="chatFilter"
+          data-driver-filter={value}
+          onClick={() => {
+            setKnown(counts());
+            setOpen(true);
+          }}
+          type="button"
+        >
+          <ListIcon.filter aria-hidden="true" />
+        </button>
+        <PhoneSheet
+          actions={
+            <Button
+              aria-label="Close"
+              onClick={() => setOpen(false)}
+              size="icon"
+              type="button"
+              variant="ghost"
+            >
+              <IconX />
+            </Button>
+          }
+          className="driver-sheet"
+          kind="form"
+          onOpenChange={setOpen}
+          open={open}
+          title="Filter subthreads"
+        >
+          {/* The design's sheet (prototype openFilter): each choice, its count, a tick on the one shown. */}
+          <div className="driver-choices">
+            {DRIVER_FILTERS.map((choice) => (
+              <PhoneSheetItem
+                aria-pressed={choice === value}
+                data-select-driver={choice}
+                key={choice}
+                onClick={(event) => {
+                  setOpen(false);
+                  if (choice !== value) choose(choice, event.detail === 0);
+                }}
+              >
+                <span className="driver-label">
+                  {DRIVER_FILTER_LABEL[choice]}
+                </span>
+                {known[choice] !== null ? (
+                  <em className="driver-count">{known[choice]}</em>
+                ) : null}
+                <IconCheck aria-hidden="true" className="driver-tick" />
+              </PhoneSheetItem>
+            ))}
+          </div>
+        </PhoneSheet>
+      </>
+    );
   return (
     <DropdownMenu
       modal={false}
