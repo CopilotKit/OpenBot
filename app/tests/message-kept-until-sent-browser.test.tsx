@@ -44,13 +44,23 @@ const engines = (process.env.OPENBOT_APP_ENGINES ?? "chromium")
 
 /** The runs the runtime is asked for from here on fail as a server that is down (503). */
 let runsFail = false;
+/** The id of the person's message in each run that failed so. */
+let failedIds: (string | undefined)[] = [];
+
+type Said = { id?: string; role: string; content?: unknown };
+
+/** The person's last message in a run's body. */
+const lastSaid = (body: { messages?: Said[] } | null | undefined) =>
+  body?.messages?.filter((message) => message.role === "user").at(-1);
 
 async function also(request: Request): Promise<Response | undefined> {
-  if (runsFail && new URL(request.url).pathname.endsWith("/run"))
+  if (runsFail && new URL(request.url).pathname.endsWith("/run")) {
+    failedIds.push(lastSaid(await request.json())?.id);
     return Response.json(
       { detail: "The runtime is unavailable." },
       { status: 503 },
     );
+  }
   return undefined;
 }
 
@@ -75,6 +85,7 @@ afterAll(async () => {
 beforeEach(() => {
   server?.reset();
   runsFail = false;
+  failedIds = [];
 });
 
 async function openConversation(engine: string): Promise<Page> {
@@ -91,17 +102,48 @@ async function openConversation(engine: string): Promise<Page> {
   return page;
 }
 
-/** How many runs the runtime took whose last words from the person are `text`. */
-const runsOf = (text: string) =>
-  server
-    .scene()
-    .posted.filter((run) =>
-      JSON.stringify(
-        (run.messages as { role: string }[] | undefined)
-          ?.filter((message) => message.role === "user")
-          .at(-1) ?? null,
-      ).includes(text),
-    ).length;
+/** The runs the runtime took whose last words from the person are `text`, exactly. */
+const runsWith = (text: string) =>
+  server.scene().posted.filter((run) => {
+    const last = lastSaid(run as { messages?: Said[] });
+    return typeof last?.content === "string"
+      ? last.content === text
+      : JSON.stringify(last?.content ?? null).includes(JSON.stringify(text));
+  });
+const runsOf = (text: string) => runsWith(text).length;
+/** The ids the person's message went under, in the runs that carried `text`. */
+const idsRun = (text: string) =>
+  runsWith(text).map((run) => lastSaid(run as { messages?: Said[] })?.id);
+
+/** How many times the conversation shows `text`, exactly. */
+const shown = (page: Page, text: string) =>
+  page.getByRole("log").getByText(text, { exact: true }).count();
+
+/** The first run this page asks for is held, never answered, until `release`; later ones go. */
+async function holdFirstRun(page: Page) {
+  let asked: () => void = () => {};
+  const held = new Promise<void>((resolve) => {
+    asked = resolve;
+  });
+  let release: () => Promise<void> = async () => {};
+  let first = true;
+  /** The id the held run carried the person's message under. */
+  let id: string | undefined;
+  await page.route("**/api/copilotkit/agent/*/run", (route) => {
+    if (!first) return route.continue();
+    first = false;
+    id = lastSaid(route.request().postDataJSON())?.id;
+    release = () => route.continue();
+    asked();
+  });
+  return { held, release: () => release(), id: () => id };
+}
+
+/** A turn the conversation already holds: the person's `words`, and the Bot's answer. */
+const earlier = (words: string) => [
+  { id: "earlier-ask", role: "user", content: words },
+  { id: "earlier-answer", role: "assistant", content: "Done earlier." },
+];
 
 async function send(page: Page, text: string) {
   await box(page).click();
@@ -117,41 +159,107 @@ const shownOnce = (page: Page, text: string) =>
   ).toBe(1);
 
 describe.skipIf(!asked)("a message sent in a conversation", () => {
+  /*
+   * DECIDED BY THE MESSAGE'S ID, NOT ITS WORDS. Found in review: a short message the thread already
+   * held ("ok"), or held inside a longer one ("look"), was taken as delivered and lost on the reload.
+   */
+  const reloads = [
+    { what: "", thread: [], text: "Outline the launch plan." },
+    {
+      what: " when the conversation already holds the same short words",
+      thread: earlier("ok"),
+      text: "ok",
+    },
+    {
+      what: " when an earlier message holds its words inside it",
+      thread: earlier("look"),
+      text: "ok",
+    },
+  ];
   for (const engine of engines)
-    test(`and then reloaded before it went is kept: back in the box, said as not sent, and Try again sends it once, in ${engine}`, async () => {
-      const page = await openConversation(engine);
-      // The page goes before its run reaches the server: the browser holds the request, then reloads.
-      let runAsked: () => void = () => {};
-      const runHeld = new Promise<void>((resolve) => {
-        runAsked = resolve;
+    for (const { what, thread, text } of reloads)
+      test(`and then reloaded before it went${what} is kept: back in the box, said as not sent, and Try again sends it once, in ${engine}`, async () => {
+        server.scene().stored = thread;
+        const page = await openConversation(engine);
+        // The conversation's earlier turn is drawn before anything is sent.
+        if (thread.length > 0)
+          await page
+            .getByRole("log")
+            .getByText("Done earlier.", { exact: true })
+            .waitFor({ timeout: 30_000 });
+        const before = await shown(page, text);
+        // The page goes before its run reaches the server: the browser holds the request, then reloads.
+        const run = await holdFirstRun(page);
+        await send(page, text);
+        await shoot(page, shots, `kept-until-sent-sent-${text}-${engine}`);
+        await expectSettled(() => shown(page, text)).toBe(before + 1);
+        await run.held;
+        await page.reload();
+        expect(runsOf(text)).toBe(0);
+        await box(page).waitFor({ timeout: 30_000 });
+        // The words are back in the box, and the conversation says the message wasn't sent.
+        await expectSettled(async () => (await typed(page)).trim()).toBe(text);
+        const again = page.getByRole("button", { name: "Try again" });
+        await again.waitFor({ timeout: 30_000 });
+        await shoot(
+          page,
+          shots,
+          `kept-until-sent-reloaded${thread.length ? `-${text}` : ""}-${engine}`,
+        );
+        expect(runsOf(text)).toBe(0);
+        await again.click();
+        // Sent once, from the box, under the id it first went under: the server can tell it again.
+        await expectSettled(() => runsOf(text)).toBe(1);
+        expect(run.id()).toBeString();
+        expect(idsRun(text)).toEqual([run.id()]);
+        await expectSettled(async () => (await typed(page)).trim()).toBe("");
+        await expectSettled(() => shown(page, text)).toBe(before + 1);
+        expect(runsOf(text)).toBe(1);
       });
-      // Only the first run is held, never answered; the reload takes it down with the page.
-      let held = false;
-      await page.route("**/api/copilotkit/agent/*/run", (route) => {
-        if (held) return route.continue();
-        held = true;
-        runAsked();
+
+  /*
+   * A SECOND TAB ON THE SAME CONVERSATION never says the first tab's message wasn't sent while it is
+   * still on its way: the copy is kept in the tab that sent it.
+   */
+  for (const engine of engines)
+    test(`on its way in one tab is never said as not sent in another tab of the conversation, in ${engine}`, async () => {
+      server.scene().stored = earlier("What's on today?");
+      const browser = browsers.find(([name]) => name === engine)?.[1];
+      if (!browser) throw new Error(`no ${engine}`);
+      // Two tabs of one browser, which share its storage.
+      const tabs = await browser.newContext({
+        viewport: { width: 1280, height: 800 },
+        reducedMotion: "reduce",
       });
+      atTestEnd(() => tabs.close());
+      const first = await tabs.newPage();
+      await first.goto(`${server.origin}/channel/${CONVERSATION}?theme=light`);
+      await box(first).waitFor({ timeout: 30_000 });
+      const run = await holdFirstRun(first);
       const text = "Outline the launch plan.";
-      await send(page, text);
-      await shownOnce(page, text);
-      await runHeld;
-      await page.reload();
-      expect(runsOf(text)).toBe(0);
-      await box(page).waitFor({ timeout: 30_000 });
-      // The words are back in the box, and the conversation says the message wasn't sent.
-      await expectSettled(async () => (await typed(page)).includes(text)).toBe(
-        true,
+      await send(first, text);
+      await run.held;
+      // The second tab opens the conversation and reads its thread while the first tab's run waits.
+      const second = await tabs.newPage();
+      const read = second.waitForResponse((response) =>
+        /\/threads\/[^/]+\/messages$/.test(new URL(response.url()).pathname),
       );
-      const again = page.getByRole("button", { name: "Try again" });
-      await again.waitFor({ timeout: 30_000 });
-      await shoot(page, shots, `kept-until-sent-reloaded-${engine}`);
-      expect(runsOf(text)).toBe(0);
-      await again.click();
-      // Sent once, from the box.
+      await second.goto(`${server.origin}/channel/${CONVERSATION}?theme=light`);
+      await box(second).waitFor({ timeout: 30_000 });
+      await read;
+      // The first tab's run goes on and is answered, long after the second tab read the thread.
+      await run.release();
       await expectSettled(() => runsOf(text)).toBe(1);
-      await expectSettled(async () => (await typed(page)).trim()).toBe("");
-      await shownOnce(page, text);
+      await expectSettled(() => shown(first, text)).toBe(1);
+      // The second tab never put the words in its box nor said they weren't sent.
+      await shoot(second, shots, `kept-until-sent-second-tab-${engine}`);
+      // at once: the second tab read the thread long before the first tab's answer, so anything it
+      // was going to say about the message is already on its screen.
+      expect((await typed(second)).includes(text)).toBe(false);
+      // at once: as above.
+      expect(
+        await second.getByRole("button", { name: "Try again" }).count(),
+      ).toBe(0);
       expect(runsOf(text)).toBe(1);
     });
 
@@ -172,6 +280,10 @@ describe.skipIf(!asked)("a message sent in a conversation", () => {
       await again.click();
       // Sent once: one run carries it, the conversation shows it once, and the box is empty.
       await expectSettled(() => runsOf(text)).toBe(1);
+      // Under the id it first went under.
+      expect(new Set(failedIds).size).toBe(1);
+      expect(failedIds[0]).toBeString();
+      expect(idsRun(text)).toEqual([failedIds[0]]);
       await shownOnce(page, text);
       await expectSettled(() => again.count()).toBe(0);
       await expectSettled(async () => (await typed(page)).trim()).toBe("");

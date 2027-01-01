@@ -1307,6 +1307,12 @@ export function ChannelChat({
    */
   const [unsentTurn, setUnsentTurn] = useState<string | null>(null);
   /**
+   * The id the next message sent from here goes under: Try again's, the id the message that never
+   * reached the server first went under. Sent again under it, a copy the server did get after all
+   * (its request arrived as the page went) is one it can tell, and refuses.
+   */
+  const sendAgainAs = useRef<string | null>(null);
+  /**
    * Whether Stop was pressed before any message of the conversation was in, so the turn it ended has
    * no message to name yet. It is named once the history is in, and forgotten if a turn starts first.
    */
@@ -1760,15 +1766,20 @@ export function ChannelChat({
             setComposerOpenings((count) => count + 1);
           /*
            * AND ANY MESSAGE AN EARLIER PAGE DREW AS SENT AND WAS GONE BEFORE IT LEFT (`keepUnsent`):
-           * back in the box, said as not sent, unless the thread has it.
+           * back in the box, said as not sent, unless the thread has it: the message under its own
+           * id, never one whose words only match it.
            */
-          const said = [...stored.messages, ...agent.messages]
-            .filter((message) => message.role === "user")
-            .map((message) => wordsOf(message as Message));
-          const unsent = putBackUnsent(channel.id, said);
-          if (unsent === "put back") setComposerOpenings((count) => count + 1);
-          if (unsent !== null && turnsRef.current === 0)
+          const inThread = new Set(
+            [...stored.messages, ...agent.messages].map(({ id }) => id),
+          );
+          const unsent = putBackUnsent(channel.id, inThread);
+          if (unsent?.said === "put back")
+            setComposerOpenings((count) => count + 1);
+          if (unsent !== null && turnsRef.current === 0) {
+            // Try again sends it under the id it first went under (`sendUnsentAgain`).
+            setUnsentTurn(unsent.id);
             setRunError((shown) => shown ?? { message: NOT_SENT });
+          }
         }
       } finally {
         // Cleared on failure too: placeholders over an empty transcript promise messages that are
@@ -4073,15 +4084,23 @@ export function ChannelChat({
      * agent and for the join before it puts the message on the agent; until then it is drawn from
      * here (`outgoing`), under the same id, so nothing moves when the agent has it.
      */
+    const again = sendAgainAs.current;
+    sendAgainAs.current = null;
     const message: Message = sent ?? {
       content: toMessageContent(trimmed, attachments),
-      id: newId(),
+      // Try again's message goes under the id it first went under (`sendUnsentAgain`).
+      id: again ?? newId(),
       role: "user" as const,
     };
     setOutgoing(message);
     setUnsentTurn(null);
     // Kept in this browser until the server has it: a page gone before then never loses it.
-    keepUnsent(channel.id, sent ? wordsOf(sent) : trimmed, attachments);
+    keepUnsent(
+      channel.id,
+      sent ? wordsOf(sent) : trimmed,
+      attachments,
+      message.id,
+    );
     // On the agent by the end, or never sent (`deliver` took it off again): not drawn from here.
     const noLongerOutgoing = () =>
       setOutgoing((drawn) => (drawn?.id === message.id ? null : drawn));
@@ -4117,12 +4136,17 @@ export function ChannelChat({
 
   /**
    * TRY AGAIN ON A MESSAGE THAT NEVER REACHED THE BOT. Its words are back in the box; they go from
-   * there, once, through the box's own Send (`sendBoxAgain`), and the copy a failed run left drawn
-   * is taken off first, so the conversation shows the message once.
+   * there, once, through the box's own Send (`sendBoxAgain`), under the id the message first went
+   * under (`sendAgainAs`), and the copy a failed run left drawn is taken off first, so the
+   * conversation shows the message once.
    */
   const sendUnsentAgain = () => {
+    sendAgainAs.current = unsentTurn;
     // Nothing in the box to send (the words went back to the queue instead): nothing changes.
-    if (!sendBoxAgain(channel.id)) return;
+    if (!sendBoxAgain(channel.id)) {
+      sendAgainAs.current = null;
+      return;
+    }
     const failed = unsentTurn;
     if (failed) {
       const target = agentRef.current;
