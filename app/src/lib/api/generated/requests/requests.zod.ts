@@ -319,7 +319,7 @@ export const ListRequestsResponse = zod.object({
                   canStop: zod
                     .boolean()
                     .describe(
-                      "Whether a client offers Stop for this work beside the request. False while the work waits on an approval: an approval is decided (Deny), never stopped. False once it is stopping or ended. Stopping the work withdraws its open questions and paused runs: each closes as withdrawn, with receipt.reason stopped, once the server confirms the stop.",
+                      "Whether a client offers Stop for this work beside the request. True while the work is open (working or waiting), an approval waiting included: stopping the work is not deciding the approval, which closes unrun. False once it is stopping or ended. Stopping the work withdraws its open questions, approvals and paused runs: each closes as withdrawn, with receipt.reason stopped, once the server confirms the stop.",
                     ),
                 })
                 .describe(
@@ -1048,7 +1048,7 @@ export const GetRequestResponse = zod
             canStop: zod
               .boolean()
               .describe(
-                "Whether a client offers Stop for this work beside the request. False while the work waits on an approval: an approval is decided (Deny), never stopped. False once it is stopping or ended. Stopping the work withdraws its open questions and paused runs: each closes as withdrawn, with receipt.reason stopped, once the server confirms the stop.",
+                "Whether a client offers Stop for this work beside the request. True while the work is open (working or waiting), an approval waiting included: stopping the work is not deciding the approval, which closes unrun. False once it is stopping or ended. Stopping the work withdraws its open questions, approvals and paused runs: each closes as withdrawn, with receipt.reason stopped, once the server confirms the stop.",
               ),
           })
           .describe(
@@ -1770,7 +1770,7 @@ export const AnswerRequestResponse = zod
             canStop: zod
               .boolean()
               .describe(
-                "Whether a client offers Stop for this work beside the request. False while the work waits on an approval: an approval is decided (Deny), never stopped. False once it is stopping or ended. Stopping the work withdraws its open questions and paused runs: each closes as withdrawn, with receipt.reason stopped, once the server confirms the stop.",
+                "Whether a client offers Stop for this work beside the request. True while the work is open (working or waiting), an approval waiting included: stopping the work is not deciding the approval, which closes unrun. False once it is stopping or ended. Stopping the work withdraws its open questions, approvals and paused runs: each closes as withdrawn, with receipt.reason stopped, once the server confirms the stop.",
               ),
           })
           .describe(
@@ -2470,7 +2470,7 @@ export const DeferRequestResponse = zod
             canStop: zod
               .boolean()
               .describe(
-                "Whether a client offers Stop for this work beside the request. False while the work waits on an approval: an approval is decided (Deny), never stopped. False once it is stopping or ended. Stopping the work withdraws its open questions and paused runs: each closes as withdrawn, with receipt.reason stopped, once the server confirms the stop.",
+                "Whether a client offers Stop for this work beside the request. True while the work is open (working or waiting), an approval waiting included: stopping the work is not deciding the approval, which closes unrun. False once it is stopping or ended. Stopping the work withdraws its open questions, approvals and paused runs: each closes as withdrawn, with receipt.reason stopped, once the server confirms the stop.",
               ),
           })
           .describe(
@@ -3161,7 +3161,7 @@ export const BringBackRequestResponse = zod
             canStop: zod
               .boolean()
               .describe(
-                "Whether a client offers Stop for this work beside the request. False while the work waits on an approval: an approval is decided (Deny), never stopped. False once it is stopping or ended. Stopping the work withdraws its open questions and paused runs: each closes as withdrawn, with receipt.reason stopped, once the server confirms the stop.",
+                "Whether a client offers Stop for this work beside the request. True while the work is open (working or waiting), an approval waiting included: stopping the work is not deciding the approval, which closes unrun. False once it is stopping or ended. Stopping the work withdraws its open questions, approvals and paused runs: each closes as withdrawn, with receipt.reason stopped, once the server confirms the stop.",
               ),
           })
           .describe(
