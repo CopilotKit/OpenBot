@@ -282,8 +282,15 @@ on a phone). New Bot opens over the page you're on; close it and you're back whe
 - A subthread row's options have **Move to…** for a subthread you're driving alone with its Bot
   (see [Chat options and Subthread options](#chat-options-and-subthread-options)), and **All
   subthread options** opens the subthread with its options open.
-- The filter at the top of the list shows the subthreads you're driving, the ones a Bot is driving,
-  or both.
+- The filter at the top of the list (**Filter subthreads**) shows the subthreads you're driving
+  (**You're driving**), the work your Bots are doing on their own (**Bots are driving**), or both
+  (**All subthreads**). Each choice says how many it holds, counted across the whole list even before
+  you've scrolled to its end. On Home the list holds every Bot's subthreads: the ones you started
+  from your chats with them, the work they handed out, and the conversations you share with people.
+  Your chats with your Bots themselves, and archived subthreads, aren't in it.
+- The list keeps up by itself, in every window you have open: take a subthread over, or hand it
+  back, and it moves to the other choice, with the counts.
+- You can ask a Bot too: "which subthreads are my Bots driving?" or "what am I driving for Atlas?"
 
 ### Leave or delete a shared conversation
 

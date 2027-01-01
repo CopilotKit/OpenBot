@@ -1,7 +1,11 @@
+import {
+  conversationState,
+  waitsOnPerson,
+} from "@openbot/shared/conversation-state";
+import type { TaskListEntry } from "@/lib/api/generated/model";
 import { subthreadTitle } from "@/lib/channels/label";
 import type { ChannelSummary } from "@/lib/channels/queries";
 import { finishAttributes } from "@/lib/finish";
-import type { TaskListEntry } from "@/lib/api/generated/model";
 import type { RowWait } from "@/lib/sidebar-layout/review-waits";
 import type { SubthreadRow } from "@/lib/sidebar-layout/subthread-sections";
 
@@ -43,10 +47,22 @@ export function withWaits(
   });
 }
 
-/** A conversation as a row of the list. What it waits on is added from the Tasks list (`withWaits`). */
+/**
+ * A conversation as a row of the list. What it waits on is the server's word on the row itself
+ * (`state`: an approval, or a question or a paused run), and, where the Tasks list says more of it,
+ * that (`withWaits`).
+ *
+ * FOUND ON STAGING (1.5, 244): a subthread a Bot asked a question in listed as an ordinary row, with
+ * no For review section, because only the Tasks list marked a row, and it named that wait under
+ * another conversation. The row's own state is read with the list, so it is never missed.
+ */
 export function listRow(channel: ChannelSummary): ListRow {
   const at = Date.parse(channel.lastMessageAt ?? channel.createdAt);
+  const waiting = conversationState(channel.state);
   return {
+    ...(waitsOnPerson(waiting)
+      ? { attention: waiting === "approval" ? "approval" : "input" }
+      : {}),
     id: channel.id,
     updatedAt: Number.isNaN(at) ? 0 : at,
     pinned: channel.pinned,
