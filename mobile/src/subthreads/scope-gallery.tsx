@@ -27,31 +27,45 @@ const BOTS = ["Sales", "Growth Analyst", "Legal"].map((name, index) => {
  */
 export function SubthreadScopeGallery() {
   const [chosen, setChosen] = useState<string | null>(null);
-  const shown = BOTS.find((bot) => bot.id === chosen);
   const title = scopeTitle(chosen, BOTS);
+  const one = BOTS[2] ?? BOTS[0];
   return (
-    <View className="gap-4">
-      <TabHeading
-        title={title}
-        chooser={{
-          title,
-          label: "Show subthreads from",
-          onPress: () => setChosen(null),
-        }}
-      />
-      <ScopeChoices
-        bots={BOTS}
-        order={undefined}
-        chosen={chosen}
-        onPick={setChosen}
-      />
-      {shown ? (
-        <BotSubthreadsHeader
-          bot={shown}
-          onChat={() => {}}
-          onSettings={() => {}}
-          onNew={() => {}}
+    <View className="gap-6">
+      {/* The title, and the choices it opens. */}
+      <View className="gap-2">
+        <TabHeading
+          title={title}
+          chooser={{
+            title,
+            label: "Show subthreads from",
+            onPress: () => setChosen(null),
+          }}
         />
+        <ScopeChoices
+          bots={BOTS}
+          order={undefined}
+          chosen={chosen}
+          onPick={setChosen}
+        />
+      </View>
+      {/* One Bot shown: its name in the title, and the head of its list. */}
+      {one ? (
+        <View className="gap-2">
+          <TabHeading
+            title={one.name}
+            chooser={{
+              title: one.name,
+              label: "Show subthreads from",
+              onPress: () => {},
+            }}
+          />
+          <BotSubthreadsHeader
+            bot={one}
+            onChat={() => {}}
+            onSettings={() => {}}
+            onNew={() => {}}
+          />
+        </View>
       ) : null}
     </View>
   );
