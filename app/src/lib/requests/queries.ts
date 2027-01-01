@@ -5,7 +5,7 @@ import {
   listRequests,
 } from "@/lib/api/generated/requests/requests";
 import { organizationId } from "@/lib/api/request";
-import { readDeployment } from "@/lib/deployment/queries";
+import { askDeployment } from "@/lib/deployment/queries";
 import { hinted } from "@/lib/live/hinted";
 import { currentOrganizationId } from "@/lib/organizations/current";
 
@@ -40,13 +40,11 @@ export function requestsServedQueryOptions() {
     staleTime: 60_000,
     refetchOnWindowFocus: true,
     enabled: organization !== undefined,
-    queryFn: async ({ signal }): Promise<boolean> =>
-      (
-        await readDeployment({
-          signal,
-          fallback: "Couldn't load what OpenBot offers you.",
-        })
-      ).requests === true,
+    // The shared read retries, once for every answer taken from the deployment (`askDeployment`).
+    retry: false,
+    queryFn: async ({ client }): Promise<boolean> =>
+      (await askDeployment(client, "Couldn't load what OpenBot offers you."))
+        .requests === true,
   });
 }
 
