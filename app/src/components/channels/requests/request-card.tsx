@@ -24,6 +24,7 @@ import { noteAnswered } from "@/lib/computers/activity";
 import { stopIfReadOnly } from "@/lib/licence/read-only";
 import { failureSaid } from "@/lib/load-failure";
 import { noteAnsweredHere, requestNames } from "@/lib/requests/answered-here";
+import { handedOn } from "@/lib/requests/asker";
 import {
   type LiveCard,
   liveCardKey,
@@ -139,7 +140,10 @@ function RequestCardDrawn({
   request: BotRequest;
   /** The finish of the Bot that asks (`finishAttributes`), so its answers are in that Bot's colour. */
   finish: { "data-finish"?: string };
-  /** Where it comes from, said above it: its work's title, or the Bot's name. */
+  /**
+   * Where it comes from, said above it: its work's title, or the Bot asking, with the Bot it came
+   * through where another handed it the work (`askerWords`).
+   */
   source: string;
   onReply: () => void;
   /** Take the person to where it is answered: its card in its conversation, opened if need be. */
@@ -241,7 +245,13 @@ function RequestCardDrawn({
       id={`pending-${request.id}`}
       {...finish}
     >
-      <div className="rd-source">
+      {/* Who asks, as its state: the Bot asking, and the Bot it came through where that is another. */}
+      <div
+        className="rd-source"
+        data-asking-bot={request.askingBotId}
+        data-slot="request-source"
+        data-through-bot={handedOn(request) ? request.botId : undefined}
+      >
         <RequestMark request={request} />
         <span>{source}</span>
       </div>

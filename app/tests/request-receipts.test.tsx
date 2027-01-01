@@ -23,6 +23,7 @@ import { setupServer } from "msw/node";
 import type { ReactNode } from "react";
 import { useRequestDock } from "@/components/channels/requests/request-dock";
 import { InboxRow } from "@/components/inbox/row";
+import { type AgentProfile, agentKeys } from "@/lib/agents/queries";
 import type {
   BotRequest,
   BotRequestReceipt,
@@ -448,4 +449,104 @@ test("Inbox draws how each closed row closed, on the row and in what opens under
   expect(inPlace.getAttribute("data-state")).toBe("withdrawn");
   expect(inPlace.getAttribute("data-via")).toBe("none");
   expect(within(opened).queryByRole("textbox")).toBeNull();
+});
+
+/**
+ * A HELPER'S REQUEST SAYS WHO ASKS, THROUGH WHOM, AND AS WHICH ACCOUNT.
+ *
+ * Work a Bot handed to another comes back through the Bot the person talks to, to its dock and to
+ * Inbox. The server says both Bots (`askingBotId`, `botId`) and, in its subject, the account where the
+ * person holds several. The dock named only the conversation's own Bot, as if it asked, and Inbox named
+ * only the Bot asking.
+ */
+test("a helper's request names the Bot asking and the Bot it came through, in the dock and on Inbox, with the account in what it asks", async () => {
+  const HELPER = "designer";
+  const HOME = "dana.home@gmail.example";
+  const subject = `Send email from ${HOME} on Gmail`;
+  // The person's Bots, as their roster lists them.
+  const bot = (id: string, name: string) => ({ id, name }) as AgentProfile;
+  queryClient.setQueryData(agentKeys.list(false), [
+    bot(BOT, "Ledger"),
+    bot(HELPER, "Designer"),
+  ]);
+  queryClient.setQueryData(agentKeys.list(true), []);
+  const asked = request({
+    id: "r-helper",
+    kind: "approval",
+    botId: BOT,
+    askingBotId: HELPER,
+    subject,
+    options: [],
+    allowedDecisions: ["allow_once", "deny"],
+    source: { kind: "approval", id: "appr-helper" },
+  });
+  open = [asked];
+  entries = [
+    {
+      id: "approval:appr-helper",
+      kind: "approval",
+      sourceId: "appr-helper",
+      state: "needs_you",
+      speed: "now",
+      rank: 0,
+      title: subject,
+      detail: null,
+      ask: "approval",
+      bots: [{ id: HELPER, name: "Designer", role: "holder" }],
+      taskId: null,
+      conversationId: HERE,
+      link: null,
+      sourceApp: null,
+      waitingOn: null,
+      looksDone: null,
+      returnedAt: null,
+      raisedAt: "2026-12-31T10:00:00.000Z",
+      updatedAt: "2026-12-31T10:00:00.000Z",
+      doneAt: null,
+      pausedRun: null,
+      feedback: null,
+    } as TaskListEntry,
+  ];
+
+  const view = drawAt(() => (
+    <>
+      <Dock />
+      <InboxRows />
+    </>
+  ));
+  const dock = await view.findByRole("region", { name: "Pending requests" });
+  // The card, by what it asks: the account it acts as is in it.
+  const card = await within(dock).findByRole("article", { name: subject });
+  expect(within(card).getByRole("heading").textContent).toContain(HOME);
+  // Above it, the Bot asking and the Bot it came through, by their ids and their names.
+  const source = await waitFor(() => {
+    const found = card.querySelector<HTMLElement>(
+      "[data-slot='request-source']",
+    );
+    expect(found?.textContent).toContain("Designer");
+    return found as HTMLElement;
+  });
+  expect(source.getAttribute("data-asking-bot")).toBe(HELPER);
+  expect(source.getAttribute("data-through-bot")).toBe(BOT);
+  expect(source.textContent).toContain("Ledger");
+  // It can be answered here: the person is the one it waits on.
+  expect(within(card).getAllByRole("button").length).toBeGreaterThan(0);
+
+  // Inbox's row says the same: the Bot asking, through the Bot the person talks to.
+  const row = await waitFor(() => {
+    const found = view
+      .getAllByRole("article", { name: subject })
+      .find((one) => one.hasAttribute("data-entry-key"));
+    expect(found).toBeDefined();
+    return found as HTMLElement;
+  });
+  const said = await waitFor(() => {
+    const meta = row.querySelector<HTMLElement>("[data-through-bot]");
+    expect(meta).not.toBeNull();
+    return meta as HTMLElement;
+  });
+  expect(said.getAttribute("data-asking-bot")).toBe(HELPER);
+  expect(said.getAttribute("data-through-bot")).toBe(BOT);
+  expect(said.textContent).toContain("Designer");
+  expect(said.textContent).toContain("Ledger");
 });

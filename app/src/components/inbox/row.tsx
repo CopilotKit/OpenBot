@@ -29,6 +29,7 @@ import {
   rowNote,
   rowWhen,
 } from "@/lib/inbox/model";
+import { handedOn, useRosterNames } from "@/lib/requests/asker";
 import { entryPlace } from "@/lib/tasks-list/place";
 import { InboxAnswer } from "./answer";
 import { ActivityLink, handoffBot } from "./row-acts";
@@ -114,7 +115,15 @@ export function InboxRow({
     holder && listed.ready ? listed.from(holder.id, holder.name) : undefined;
   const fromChecks = holder !== undefined && said !== holder.name;
   const bot = fromChecks ? undefined : holder;
-  const from = said;
+  /*
+   * A BOT ANOTHER HANDED WORK TO asks through the Bot the person talks to: the row names both,
+   * "Designer via General Assistant", as the dock does (`askerWords`). The row's Bot is the one asking.
+   */
+  const asked = request ?? closed;
+  const handed = asked && handedOn(asked) ? asked : undefined;
+  const rosterName = useRosterNames(Boolean(handed) && Boolean(said));
+  const through = handed ? rosterName(handed.botId) : undefined;
+  const from = said && through ? `${said} via ${through}` : said;
   const orbSize = usePhone() ? 22 : 28;
   const answerId = useId();
   const Mark = MARKS[action.mark];
@@ -152,7 +161,12 @@ export function InboxRow({
       )}
       <span className="inbox-row-words">
         <b>{entry.title}</b>
-        <em>{meta}</em>
+        <em
+          data-asking-bot={handed ? handed.askingBotId : undefined}
+          data-through-bot={through ? handed?.botId : undefined}
+        >
+          {meta}
+        </em>
       </span>
     </>
   );
