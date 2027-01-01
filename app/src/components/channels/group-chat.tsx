@@ -34,8 +34,10 @@ import {
   SkipApprovalsLine,
 } from "@/components/approvals/skip-approvals";
 import { ReadOnlyComposerLine } from "@/components/bot-admin/sharing/read-only";
+import { sendBoxAgain } from "@/components/channels/composer/send-on-open";
 import { useRequestDock } from "@/components/channels/requests/request-dock";
 import { SharedWaits } from "@/components/channels/shared-waits";
+import { StartElsewhereButton } from "@/components/channels/start-elsewhere-button";
 import { IconLock } from "@/components/icons";
 import {
   AnsweringLine,
@@ -93,6 +95,7 @@ import {
   useShowAddressedMessage,
   useShowInChat,
 } from "@/lib/channels/show-in-chat";
+import { settleUnsent, type Unsent } from "@/lib/channels/unsent";
 import { ClientError } from "@/lib/client";
 import {
   useAttachmentLimits,
@@ -105,6 +108,7 @@ import {
   type GroupMessage,
   groupKeys,
   groupQueryOptions,
+  holdsMessage,
   loadOlderGroupLinesMutationOptions,
   namedBots,
   namedPeople,
@@ -112,6 +116,7 @@ import {
   respondSharedQuestionMutationOptions,
   sendGroupMessageMutationOptions,
   sharedFailureSaid,
+  sharedRefusalSaid,
   sharedWaitsQueryOptions,
   sharePrivateAnswerMutationOptions,
   stopTurnMutationOptions,
@@ -135,7 +140,7 @@ import { labelledLines } from "@/lib/shared-conversations/speakers";
 import { cn } from "@/lib/utils";
 import { AccessLost } from "./access-lost";
 import { ChannelAvatar } from "./avatar";
-import { RestoringTranscript } from "./chat-transcript";
+import { RestoringTranscript, TurnEndedNotice } from "./chat-transcript";
 import { Composer, type ComposerDraft, toAgentOptions } from "./composer";
 import { ConnectAppCard } from "./connect-app-card";
 import { ComposerColumn, transcriptColumn } from "./conversation-columns";
@@ -232,6 +237,70 @@ export function GroupChat({
   const send = useMutation(
     sendGroupMessageMutationOptions(queryClient, channelId),
   );
+  /*
+   * A MESSAGE THAT WASN'T SENT IS SAID AS A CONVERSATION WITH ONE BOT SAYS IT (lib/channels/unsent.ts):
+   * the app's notice under the conversation, the words back in the box, and Try again sending them
+   * once, under the id the message first went under. FOUND ON STAGING E2E (build 317): here it was red
+   * text over the box ("Couldn't reach OpenBot..."), with no notice and no Try again.
+   *
+   * Settled by the message's id first: the request went, so the server may have taken it and its
+   * answer been lost. The conversation holds it: it was sent, nothing is said and the box empties.
+   */
+  const [unsent, setUnsent] = useState<
+    | (Unsent & {
+        id: string;
+        /** Its words and the Bots it was for: a refusal's way on carries them. */
+        text: string;
+        botIds: readonly string[];
+      })
+    | null
+  >(null);
+  // The id Try again sends under: the one the message first went under.
+  const sendAgainAs = useRef<string | null>(null);
+  const nextId = () => {
+    const again = sendAgainAs.current;
+    sendAgainAs.current = null;
+    return again ?? newId();
+  };
+  const sendMessage = async (
+    input: Parameters<typeof send.mutateAsync>[0],
+  ): Promise<void> => {
+    setUnsent(null);
+    try {
+      await send.mutateAsync(input);
+    } catch (error) {
+      const said = await settleUnsent(
+        error,
+        () => holdsMessage(channelId, input.id),
+        // A shared conversation's own refusals keep its own words.
+        sharedRefusalSaid,
+      );
+      // The conversation has it: sent, and the box lets its words go.
+      if (said === null) return;
+      setUnsent({
+        ...said,
+        id: input.id,
+        text: input.text,
+        botIds: input.agentIds?.length
+          ? input.agentIds
+          : input.agentId
+            ? [input.agentId]
+            : (group.data?.bots ?? []).map((bot) => bot.id),
+      });
+      // Thrown on to the box, which puts the words back.
+      throw error;
+    }
+  };
+  const sendUnsentAgain = () => {
+    if (!unsent) return;
+    sendAgainAs.current = unsent.id;
+    // Nothing in the box to send: nothing changes.
+    if (!sendBoxAgain(channelId)) {
+      sendAgainAs.current = null;
+      return;
+    }
+    setUnsent(null);
+  };
   /*
    * THE NEW DESIGN, for a shared conversation only: its people's messages headed with their faces,
    * the reader's own in the sent bubble, the design's columns, Mention someone, and which Bot is
@@ -528,9 +597,7 @@ export function GroupChat({
     active: !readOnly && !lostAccess,
     // A reply to an approval is a message to the conversation, which decides nothing.
     onReplyMessage: async (_request, text) => {
-      await send.mutateAsync(
-        sendInputOf(shared, newId(), { text, agentId: null }),
-      );
+      await sendMessage(sendInputOf(shared, nextId(), { text, agentId: null }));
     },
   });
   const dockOn = requestDock.on;
@@ -1048,6 +1115,27 @@ export function GroupChat({
                       Thinking
                     </p>
                   ) : null}
+                  {/* A message that wasn't sent: the app's notice, as under a conversation with one Bot. */}
+                  {unsent && !readOnly ? (
+                    <div className="mt-4 w-full">
+                      <TurnEndedNotice
+                        reason={unsent.ending}
+                        onDismiss={() => setUnsent(null)}
+                        {...(unsent.sendsAgain
+                          ? { onSendUnsent: sendUnsentAgain }
+                          : {})}
+                        way={
+                          unsent.way === "new-conversation" ? (
+                            <StartElsewhereButton
+                              botIds={unsent.botIds}
+                              names={unsent.botIds.map((id) => names.get(id))}
+                              text={unsent.text}
+                            />
+                          ) : undefined
+                        }
+                      />
+                    </div>
+                  ) : null}
                 </MessageScrollerContent>
               </MessageScrollerViewport>
             </MessageScroller>
@@ -1059,11 +1147,6 @@ export function GroupChat({
           // The dock on the box's glass, drawn by its stack (`MessageBoxDock`).
           dock={readOnly ? null : requestDock.dock}
         >
-          {send.error && !readOnly ? (
-            <p className="pb-2 text-sm text-destructive" role="alert">
-              {shared ? sharedFailureSaid(send.error) : failureSaid(send.error)}
-            </p>
-          ) : null}
           {answer.error ? (
             <p className="pb-2 text-sm text-destructive" role="alert">
               {failureSaid(answer.error)}
@@ -1220,6 +1303,8 @@ export function GroupChat({
               // Typing anywhere in the conversation writes here, as ChatGPT's does.
               takesPageTyping
               draftKey={dockReply?.draftKey ?? `conversation:${channelId}`}
+              // Try again on a message that wasn't sent presses this box's Send (`sendUnsentAgain`).
+              sendAgainKey={channelId}
               // A shared conversation's Bots work for everybody in it, so there they always ask.
               modelPicker={
                 threadId && !shared ? (
@@ -1273,8 +1358,8 @@ export function GroupChat({
                   return;
                 }
                 const files = takesFiles ? sentFilesOf(draft.attachments) : [];
-                await send.mutateAsync({
-                  ...sendInputOf(shared, newId(), draft),
+                await sendMessage({
+                  ...sendInputOf(shared, nextId(), draft),
                   ...(files.length ? { files } : {}),
                 });
               }}

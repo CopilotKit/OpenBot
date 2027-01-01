@@ -3,6 +3,7 @@ import { useNavigate } from "@tanstack/react-router";
 import { useCallback } from "react";
 import { toast } from "@/components/ui/toast";
 import { failedStart, startGroupWith } from "@/lib/channels/start";
+import { settleUnsent } from "@/lib/channels/unsent";
 import {
   addGroupBotMutationOptions,
   groupQueryOptions,
@@ -120,10 +121,10 @@ export function useMainChatSend() {
          * the words stay out of the box. It doesn't, or can't be read: not sent, with Try again under
          * this id, the words kept.
          */
-        const held = await holdsMessage(conversationId, messageId).catch(
-          () => false,
+        const unsent = await settleUnsent(error, () =>
+          holdsMessage(conversationId, messageId),
         );
-        if (!held) throw error;
+        if (unsent) throw error;
       }
       addedFor.delete(messageId);
       await open(conversationId).catch((error: unknown) => {

@@ -38,6 +38,7 @@ setDefaultTimeout(180_000);
  * - A Bot no longer shared with the person: no Try again, which could only fail the same way.
  * - A subthread's message that adds a Bot, taken by the server and its answer lost: it was sent, and
  *   is settled by its id against the conversation, so nothing says it wasn't and nothing sends it twice.
+ * - A group's message the server refuses, on the real group screen: the same notice and Try again.
  *
  * The real conversation (`ChannelChat`) against the server in `conversation-browser-scene.ts`.
  *
@@ -77,6 +78,10 @@ const KNOWLEDGE = {
 const ADD = `POST ${ORGANIZATION}/conversations/${CONVERSATION}/bots`;
 const MESSAGE = `POST ${ORGANIZATION}/conversations/${CONVERSATION}/messages`;
 const MESSAGES = `GET ${ORGANIZATION}/conversations/${CONVERSATION}/messages`;
+/** A group of two Bots, on the real group screen (the fixture's `GroupScreen`). */
+const GROUP = "launch-group";
+const GROUP_PATH = `${ORGANIZATION}/conversations/${GROUP}`;
+const GROUP_MESSAGE = `POST ${GROUP_PATH}/messages`;
 /**
  * What OpenBot's server ends a connected Bot's run with when nothing answers at its address
  * (`sayingWhenUnreachable`): its sentence, no code, before any RUN_STARTED.
@@ -118,11 +123,62 @@ let answerLost = false;
 let writes: string[] = [];
 /** The messages the subthread holds, as the server took them. */
 let held: { id: string; text: string }[] = [];
+/** The group refuses the messages sent to it (503, as a server that is down answers), or takes them. */
+let groupRefuses = false;
+/** Each message sent to the group, refused or taken, in order; and the ones it holds. */
+let groupPosts: { id: string; text: string }[] = [];
+let groupHeld: { id: string; text: string }[] = [];
+
+/** The group's reads and its messages, as the server answers them. */
+async function theGroup(
+  request: Request,
+  path: string,
+): Promise<Response | undefined> {
+  if (!path.startsWith(GROUP_PATH)) return undefined;
+  const call = `${request.method} ${path}`;
+  if (call === GROUP_MESSAGE) {
+    const { id, text } = (await request.json()) as { id: string; text: string };
+    groupPosts.push({ id, text });
+    if (groupRefuses) return problem(503, "The service is unavailable.");
+    groupHeld.push({ id, text });
+    return json({ id, queued: true }, 202);
+  }
+  if (path === `${GROUP_PATH}/members`)
+    return json({
+      members: [LEAD, KNOWLEDGE].map((bot) => ({
+        kind: "bot",
+        id: bot.id,
+        name: bot.name,
+        avatarSeed: bot.avatarSeed,
+      })),
+      nextCursor: null,
+    });
+  if (path === `${GROUP_PATH}/messages`)
+    return json({
+      messages: groupHeld
+        .map(({ id, text }) => ({
+          id,
+          role: "person",
+          personId: "sam",
+          botId: null,
+          text,
+          status: "completed",
+          createdAt: new Date().toISOString(),
+        }))
+        .reverse(),
+      nextCursor: null,
+    });
+  if (path === `${GROUP_PATH}/waits`)
+    return json({ waits: [], nextCursor: null });
+  return undefined;
+}
 
 async function everyTransport(request: Request): Promise<Response | undefined> {
   const url = new URL(request.url);
   const path = url.pathname;
   const call = `${request.method} ${path}`;
+  const group = await theGroup(request, path);
+  if (group) return group;
   if (path.startsWith(ORGANIZATION) && request.method !== "GET")
     writes.push(call);
   if (path.endsWith("/run")) {
@@ -252,6 +308,9 @@ beforeEach(() => {
   answerLost = false;
   writes = [];
   held = [];
+  groupRefuses = false;
+  groupPosts = [];
+  groupHeld = [];
 });
 
 const LAPTOP = { width: 1280, height: 800 };
@@ -267,9 +326,12 @@ async function open(
   {
     window = LAPTOP,
     theme = "light",
+    at = `/channel/${CONVERSATION}`,
   }: {
     window?: { width: number; height: number };
     theme?: "light" | "dark";
+    /** The screen opened: the subthread's conversation, or the group's. */
+    at?: string;
   } = {},
 ): Promise<Page> {
   const browser = browsers.find(([name]) => name === engine)?.[1];
@@ -283,7 +345,7 @@ async function open(
   });
   atTestEnd(() => page.close());
   page.on("pageerror", (error) => console.error(error));
-  await page.goto(`${server.origin}/channel/${CONVERSATION}?theme=${theme}`);
+  await page.goto(`${server.origin}${at}?theme=${theme}`);
   await page.evaluate(() =>
     document.documentElement.setAttribute("data-redesign", ""),
   );
@@ -441,6 +503,39 @@ describe.skipIf(!asked)("a send that fails, whichever way it travels", () => {
         await page.getByRole("button", { name: "Try again" }).count(),
       ).toBe(0);
       expect(writes.filter((made) => made === MESSAGE)).toHaveLength(1);
+    });
+
+    /*
+     * FOUND ON STAGING E2E (build 317): a group's send that failed said "Couldn't reach OpenBot..." as
+     * red text over the box, with no notice and no Try again, on both engines. It reads as a
+     * conversation with one Bot's does (lib/channels/unsent.ts).
+     */
+    test(`a group's message the server refuses: the notice, the words kept, no raw status, and Try again sends it once under its first id, in ${engine}`, async () => {
+      groupRefuses = true;
+      const page = await open(engine, { at: `/group/${GROUP}` });
+      await send(page, "plan the offsite");
+      await expectSettled(() => groupPosts.length).toBe(1);
+      const row = notice(page);
+      await row.getByRole("alert").waitFor({ timeout: 30_000 });
+      const again = row.getByRole("button", { name: "Try again" });
+      await again.waitFor({ timeout: 30_000 });
+      await expectSettled(async () => (await typed(page)).trim()).toBe(
+        "plan the offsite",
+      );
+      // at once: the notice is drawn whole; nothing on the page says a raw status.
+      expect(await rawStatusShown(page)).toBe(false);
+      await shoot(page, shots, `not-sent-group-laptop-light-${engine}`);
+
+      groupRefuses = false;
+      await again.click();
+      await expectSettled(() => groupPosts.length).toBe(2);
+      // The same message, under the id it first went under: never a second copy.
+      expect(groupPosts[1]).toEqual(
+        groupPosts[0] as { id: string; text: string },
+      );
+      await expectSettled(() => notice(page).count()).toBe(0);
+      await expectSettled(async () => (await typed(page)).trim()).toBe("");
+      expect(groupHeld).toHaveLength(1);
     });
 
     /*

@@ -830,6 +830,12 @@ function useAllInView(
 const ESCAPE_BELONGS_TO =
   'input, textarea, select, [contenteditable="true"], [contenteditable=""], [role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"]';
 
+/**
+ * The notice itself, for a screen that draws a send's failure outside this transcript: a group's or a
+ * shared conversation's, the same row with the same ways on (lib/channels/unsent.ts).
+ */
+export { Stopped as TurnEndedNotice };
+
 function Stopped({
   threadId,
   messageId,

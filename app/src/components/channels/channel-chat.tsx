@@ -152,7 +152,6 @@ import {
 import { withRefusedTurns } from "@/lib/channels/refused-turns";
 import { rosterLineMatches, runReply } from "@/lib/channels/run-reply";
 import { onBotSaidOffTheList } from "@/lib/channels/said-off-the-list";
-import { sendRefused } from "@/lib/channels/send-refused";
 import { turnDidWork } from "@/lib/channels/turn-did-work";
 import {
   onRunStartedAway,
@@ -164,6 +163,7 @@ import {
   turnsLeftRunning,
   turnsNoLongerAway,
 } from "@/lib/channels/turns-finished-away";
+import { NOT_SENT, unsentSaid } from "@/lib/channels/unsent";
 import { readWorkAgain } from "@/lib/channels/work-read-again";
 import { useListedBot } from "@/lib/chief-of-staff/coordinator";
 import { publishedPlaygroundQueryOptions } from "@/lib/components/queries";
@@ -442,9 +442,6 @@ const SEND_WITHOUT_RUNTIME_AFTER_MS = 1500;
 
 /** What a Stop the server didn't take says, under the turn that goes on. */
 const STOP_FAILED = "Couldn't stop the Bot. Try again.";
-
-/** What a turn that never left the browser says, with the person's words back in the box. */
-const NOT_SENT = "Your message wasn't sent. Try again.";
 
 /**
  * NO SEND FAILS WITHOUT A WORD. A failure already said on screen (the notice under the transcript, a
@@ -4398,28 +4395,25 @@ export function ChannelChat({
       setComposerOpenings((count) => count + 1);
     if (typeof error === "object" && error !== null && saidOnScreen.has(error))
       return;
-    const refused = sendRefused(error);
-    if (refused) {
-      const ending: RunFailure = {
-        message: refused.message,
-        code: refused.code,
-      };
+    // Said as every screen that sends a message says it (lib/channels/unsent.ts).
+    const said = unsentSaid(error);
+    if (!said.sendsAgain) {
       const text = words ?? noBox?.text;
       setRefusedWay(
-        refused.way === "new-conversation" && text
+        said.way === "new-conversation" && text
           ? {
-              for: ending,
+              for: said.ending,
               botIds: to?.length ? [...to] : [runtimeAgentId],
               text,
             }
           : null,
       );
       setUnsentTurn(null);
-      setRunError(ending);
+      setRunError(said.ending);
       return;
     }
     if (id) setUnsentTurn(id);
-    setRunError({ message: NOT_SENT });
+    setRunError(said.ending);
   };
   const sayUnsaidRef = useRef(sayUnsaid);
   sayUnsaidRef.current = sayUnsaid;

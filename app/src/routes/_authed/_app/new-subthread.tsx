@@ -13,6 +13,7 @@ import { ModelPicker } from "@/components/channels/composer/model-picker";
 import { forgetSavedDraft } from "@/components/channels/composer/saved-draft";
 import { useDraftPicks } from "@/components/channels/composer/use-draft-picks";
 import { ConversationView } from "@/components/channels/conversation-view";
+import { useUnsentNotice } from "@/components/channels/unsent-notice";
 import { seedMessage } from "@/components/channels/transcript-messages";
 import { FILES_AND_LINKS } from "@/components/channels/conversation-files";
 import {
@@ -135,6 +136,8 @@ function NewSubthread() {
   const attachmentLimits = useAttachmentLimits();
   const [sent, setSent] = useState<Message | null>(null);
   const [error, setError] = useState<Failure | null>(null);
+  // A message that wasn't sent: the app's notice, with Try again (lib/channels/unsent.ts).
+  const unsent = useUnsentNotice(DRAFT_KEY);
   /*
    * Made once for this draft and kept until its subthread is made: a try again after a dropped answer
    * finds the subthread the first try made, and is the same message, never a second of either.
@@ -183,11 +186,13 @@ function NewSubthread() {
     );
   if (!mainChats || (roster.data === undefined && !roster.isError)) return null;
 
-  const submit = async (draft: ComposerDraft) => {
+  /** `offBox`: words a suggestion sent, never in the box, so Try again sends them itself. */
+  const submit = async (draft: ComposerDraft, offBox = false) => {
     if (!bot || (!draft.text.trim() && draft.attachments.length === 0)) return;
     // Bots can't run until a card is added: the dialog says why, and the words stay in the box.
     if (stopIfNeedsCard()) throw new Error("A card is needed first.");
     setError(null);
+    unsent.clear();
     setSent(seedMessage(draft.text, messageId.current));
     try {
       const model = await draftModel.atSend({ botId: bot.id });
@@ -233,7 +238,13 @@ function NewSubthread() {
       forgetSavedDraft(DRAFT_KEY);
     } catch (caught) {
       setSent(null);
-      setError(failureOf(caught, "Couldn't start the subthread. Try again."));
+      unsent.say(
+        caught,
+        failureOf(caught, "Couldn't start the subthread. Try again."),
+        offBox
+          ? () => void submit(draft, true).catch(() => undefined)
+          : undefined,
+      );
       throw caught;
     }
   };
@@ -371,13 +382,17 @@ function NewSubthread() {
                   onExplore={() => openPage("bots")}
                   onSkills={() => openPage("skills")}
                   onStart={(text) =>
-                    void submit({
-                      text,
-                      commandIds: [],
-                      attachments: [],
-                      agentId: bot?.id ?? null,
-                      isEmpty: false,
-                    }).catch(() => undefined)
+                    // A failure is said by the notice, with Try again (`submit`).
+                    void submit(
+                      {
+                        text,
+                        commandIds: [],
+                        attachments: [],
+                        agentId: bot?.id ?? null,
+                        isEmpty: false,
+                      },
+                      true,
+                    ).catch(() => undefined)
                   }
                 />
               ),
@@ -423,12 +438,14 @@ function NewSubthread() {
             </>
           ) : undefined
         }
+        sendAgainKey={DRAFT_KEY}
         notice={
-          error || (roster.isSuccess && !bot) ? (
+          unsent.notice ??
+          (error || (roster.isSuccess && !bot) ? (
             <p className="px-3.5 pb-2 text-destructive text-sm" role="alert">
               {error ? failureSaid(error) : NOT_YOURS}
             </p>
-          ) : null
+          ) : null)
         }
         onSubmit={submit}
         pending={sent !== null}

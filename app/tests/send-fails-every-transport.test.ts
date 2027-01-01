@@ -183,10 +183,9 @@ describe("a send whose turn never began offers Try again by its code, never its 
     );
     expect(gone.message).toBe(BOT_NOT_SHARED_MESSAGE_NOT_SENT);
     expect(sendsAgain(gone)).toBe(false);
-    // The same code said in other words is still the same refusal.
-    expect(sendsAgain({ message: "Other words.", code: gone.code })).toBe(
-      false,
-    );
+    // The same failure said in other words is still the same refusal: decided by the failure.
+    const reworded = { ...gone, message: "Other words." };
+    expect(sendsAgain(reworded)).toBe(false);
   });
 });
 
