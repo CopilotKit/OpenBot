@@ -27,7 +27,7 @@ import {
 } from "@/lib/app-access/queries";
 import { useBotAdmin } from "@/lib/bot-admin/use-bot-admin";
 import { failureSaid, loadFailure } from "@/lib/load-failure";
-import { useCurrentOrganizationName } from "@/lib/organizations/queries";
+import { useCurrentOrganizationInWords } from "@/lib/organizations/queries";
 import { relativeTime } from "@/lib/relative-time";
 import { queryClient } from "@/query-client";
 import { askedFor, requesterLabel } from "./access-requests";
@@ -94,7 +94,7 @@ export function RequestRows({
 export function AccessRequestPage({ requestId }: { requestId: string }) {
   const navigate = useNavigate();
   const inbox = useQuery(appAccessInboxQueryOptions(true));
-  const organization = useCurrentOrganizationName();
+  const organization = useCurrentOrganizationInWords();
   const asksFirst = useBotAdmin();
   const back = () => navigate({ to: "/admin/plugins", replace: true });
   const approve = useMutation(

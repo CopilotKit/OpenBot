@@ -1,11 +1,9 @@
 import { afterAll, beforeAll, describe, expect } from "bun:test";
-import { join } from "node:path";
-import type { Browser, Page } from "playwright-core";
 import { expectSettled } from "../../tests/support/settled-read";
 import { PLAN_ID } from "./artifacts-api";
-import { browserBuild } from "./browser-bundle";
 import { ownBrowsersAsked, selectedEngines } from "./browser-engines";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
+import { appOnSlowServer, go, refused } from "./nav-errors-page";
 // A WebKit renderer crash under CI's load runs the test again (renderer-crash.ts).
 import { test } from "./renderer-crash";
 
@@ -31,148 +29,20 @@ import { test } from "./renderer-crash";
  * Chromium by default; OPENBOT_APP_ENGINES=chromium,webkit adds WebKit.
  */
 const asked = ownBrowsersAsked();
-const ORIGIN = "http://openbot.test";
 /** Later than a view transition's update may wait for its new view, as a loaded server is. */
 const SLOW_MS = 700;
 
-async function bundle(): Promise<string> {
-  const built = await browserBuild({
-    entrypoints: [join(import.meta.dir, "nav-errors.fixture.tsx")],
-    target: "browser",
-    external: ["maplibre-gl"],
-    plugins: [
-      {
-        name: "no-marks",
-        setup(build) {
-          build.onResolve({ filter: /^@\/lib\/marks$/ }, () => ({
-            path: "marks",
-            namespace: "no-marks",
-          }));
-          build.onLoad({ filter: /.*/, namespace: "no-marks" }, () => ({
-            contents: "export const markFor = () => null;",
-            loader: "js",
-          }));
-        },
-      },
-    ],
-    define: {
-      "process.env.NODE_ENV": JSON.stringify("production"),
-      "import.meta.env.DEV": "false",
-      "import.meta.env.PROD": "true",
-      "import.meta.env.MODE": JSON.stringify("production"),
-    },
-  });
-  if (!built.success) throw new AggregateError(built.logs, "bundle failed");
-  const script = built.outputs.find((output) => output.kind === "entry-point");
-  if (!script) throw new Error("bundle has no entry point");
-  return script.text();
-}
-
-let script: string;
-const browsers: Browser[] = [];
-const launched = new Map<string, Promise<Browser>>();
+const app = appOnSlowServer();
+const open = app.open;
 
 beforeAll(async () => {
   if (!asked) return;
-  script = await bundle();
+  await app.build();
 });
 
 afterAll(async () => {
-  await Promise.all(browsers.map((browser) => browser.close()));
+  await app.close();
 }, BROWSER_TEARDOWN_MS);
-
-type Engine = "chromium" | "webkit";
-
-/** The page, and every error it raised or logged since it opened. */
-async function open(
-  engine: Engine,
-  path: string,
-): Promise<{ page: Page; errors: string[] }> {
-  const playwright = await import("playwright-core");
-  let browser = launched.get(engine);
-  if (!browser) {
-    browser = (
-      engine === "chromium"
-        ? playwright.chromium.launch({ channel: "chromium" })
-        : playwright.webkit.launch()
-    ).then((one) => {
-      browsers.push(one);
-      return one;
-    });
-    launched.set(engine, browser);
-  }
-  // Motion on, as most people have it: a transition only runs when it may move.
-  const page = await (await browser).newPage({
-    viewport: { width: 1440, height: 900 },
-    reducedMotion: "no-preference",
-  });
-  const errors: string[] = [];
-  page.on("pageerror", (error) => errors.push(`page error: ${error.message}`));
-  page.on("console", (message) => {
-    if (message.type() === "error")
-      errors.push(`console error: ${message.text()}`);
-  });
-  page.on("response", (response) => {
-    if (response.status() >= 400)
-      errors.push(`${response.status()} ${response.url()}`);
-  });
-  await page.route(`${ORIGIN}/**`, (route) => {
-    const url = new URL(route.request().url());
-    if (url.pathname === "/app.js")
-      return route.fulfill({ contentType: "text/javascript", body: script });
-    if (url.pathname.includes("."))
-      return route.fulfill({ status: 204, body: "" });
-    return route.fulfill({
-      contentType: "text/html",
-      body: `<!doctype html><html lang="en" class="light"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"></head><body><div id="root"></div><script type="module" src="/app.js"></script></body></html>`,
-    });
-  });
-  await page.goto(`${ORIGIN}${path}`, { waitUntil: "domcontentloaded" });
-  return { page, errors };
-}
-
-/**
- * What the stand-in server refused of what it serves, and any join token the app asked for. Asking
- * for a join token to learn whether a run is going is what drew the 409 on staging: a fresh
- * conversation has none to join. Whether a run is going is a read (getConversationRunStatus).
- */
-function refused(page: Page) {
-  return page.evaluate(() => {
-    const seen = window as unknown as {
-      refused: string[];
-      unanswered: string[];
-      writes: string[];
-    };
-    return {
-      refused: seen.refused,
-      joinTokens: seen.unanswered.filter((asked) =>
-        asked.includes("/join-tokens"),
-      ),
-      /*
-       * A write sent again under its own Idempotency-Key while the first is on its way: the server
-       * refuses the second with 409 IDEMPOTENCY_IN_PROGRESS, as staging refused the app's opening
-       * report. A write is sent once; asking again is a new write with a new key.
-       */
-      twice: seen.writes.filter(
-        (write, at) =>
-          !write.endsWith("(no key)") && seen.writes.indexOf(write) !== at,
-      ),
-    };
-  });
-}
-
-/** Go to a page as a link does, through the app's router. */
-function go(page: Page, to: string, search: Record<string, unknown> = {}) {
-  return page.evaluate(
-    ([path, query]) =>
-      (
-        window as unknown as {
-          router: { navigate: (to: object) => Promise<void> };
-        }
-      ).router.navigate({ to: path, search: query }),
-    [to, search] as const,
-  );
-}
 
 /** The new design's main pages, and what each shows once its data has come. */
 const PAGES = [

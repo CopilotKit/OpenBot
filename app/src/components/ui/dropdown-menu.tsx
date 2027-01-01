@@ -1,6 +1,7 @@
 import { Menu as MenuPrimitive } from "@base-ui/react/menu";
 import type * as React from "react";
 import { IconCheck, IconChevronRight } from "@/components/icons";
+import { usePopupBoundary } from "@/components/ui/popup-boundary";
 import { cn } from "@/lib/utils";
 
 function DropdownMenu({ ...props }: MenuPrimitive.Root.Props) {
@@ -20,19 +21,23 @@ function DropdownMenuContent({
   alignOffset = 0,
   side = "bottom",
   sideOffset = 4,
+  collisionBoundary,
   className,
   ...props
 }: MenuPrimitive.Popup.Props &
   Pick<
     MenuPrimitive.Positioner.Props,
-    "align" | "alignOffset" | "side" | "sideOffset"
+    "align" | "alignOffset" | "side" | "sideOffset" | "collisionBoundary"
   >) {
+  // Inside a part that keeps its popups to its sides (popup-boundary.tsx), its sides.
+  const within = usePopupBoundary();
   return (
     <MenuPrimitive.Portal>
       <MenuPrimitive.Positioner
         className="isolate z-50 outline-none"
         align={align}
         alignOffset={alignOffset}
+        collisionBoundary={collisionBoundary ?? within}
         side={side}
         sideOffset={sideOffset}
       >
