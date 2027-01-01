@@ -89,9 +89,7 @@ export function subthreadTitle(channel: {
   opening?: string | null;
   lastMessage?: string | null;
 }): string {
-  return shownTitle({ ...channel, main: false }, "", (line) =>
-    untitledLine({ ...line, id: channel.id }),
-  );
+  return sidebarTitle({ ...channel, main: false }, "");
 }
 
 /**
