@@ -29,11 +29,13 @@ import {
   savedDraftKey,
 } from "@/components/channels/composer/saved-draft";
 import { DeleteConversationDialog } from "@/components/channels/delete-conversation-dialog";
+import { useStartSubthread } from "@/components/main-chat/use-start-subthread";
 import { RenameConversationDialog } from "@/components/channels/rename-conversation-dialog";
 import { toast } from "@/components/ui/toast";
 import { useFocusBand } from "@/hooks/use-focus-band";
 import { type AgentProfile, agentListQueryOptions } from "@/lib/agents/queries";
 import { opensAsGroup } from "@/lib/channels/kind";
+import { channelQueryOptions } from "@/lib/channels/queries";
 import { INBOX_WORDS } from "@/lib/inbox/words";
 import {
   setChannelArchivedMutationOptions,
@@ -90,15 +92,31 @@ const ROW_GAP = 2;
 const OVERSCAN = 8;
 
 /**
- * Whether the Bot's main chat is the page open. Stand-in until the main chat is a conversation of
- * its own: then it is current when the open conversation is that Bot's main chat.
+ * Whether the Bot's main chat is the page open: the conversation on screen is the person's main chat
+ * with that Bot (`main`, from openMainConversation). Where OpenBot keeps no main chats the Bot opens
+ * on `/bot`, which counts too.
  */
 function useMainChatOpen(botId: string): boolean {
-  return useRouterState({
+  const onBotPage = useRouterState({
     select: (state) =>
       state.location.pathname === "/bot" &&
       (state.location.search as { agent?: unknown }).agent === botId,
   });
+  const inChannel = useRouterState({
+    select: (state) => state.location.pathname.startsWith("/channel/"),
+  });
+  const open = useOpenSubthread();
+  const channel = useQuery({
+    ...channelQueryOptions(open ?? ""),
+    enabled: inChannel && open !== undefined,
+  }).data;
+  return (
+    onBotPage ||
+    (inChannel &&
+      channel?.id === open &&
+      channel?.main === true &&
+      channel.agentIds.includes(botId))
+  );
 }
 
 /** The subthread on screen, if any. */
@@ -201,6 +219,7 @@ export function ScopedList({
   const panel = useSidePanel();
   const navigate = useNavigate();
   const openMain = useOpenMainChat();
+  const newSubthread = useStartSubthread();
   const bots = useQuery(agentListQueryOptions()).data;
   const bot =
     scope.kind === "bot"
@@ -487,12 +506,9 @@ export function ScopedList({
           },
         }
       : null;
+  // A subthread of the Bot's main chat, where OpenBot keeps them; New chat otherwise (`useStartSubthread`).
   const startSubthread = () => {
-    void navigate(
-      scope.kind === "bot"
-        ? { to: "/channel/new", search: { agent: scope.botId } }
-        : { to: "/channel/new" },
-    );
+    void newSubthread.start(scope.kind === "bot" ? scope.botId : null);
     leave();
   };
 

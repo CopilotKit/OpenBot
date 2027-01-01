@@ -3,11 +3,9 @@ import { Link, useRouterState } from "@tanstack/react-router";
 import { useState } from "react";
 import { AccountRow } from "@/components/app-sidebar/account-label";
 import { useSignOut } from "@/components/app-sidebar/use-sign-out";
-import {
-  IconLogout,
-  IconSettings,
-  IconShieldLock,
-} from "@/components/icons";
+import { IconLogout, IconSettings, IconShieldLock } from "@/components/icons";
+import { OpenBotLogo } from "@/components/edition/openbot-logo";
+import { openTeamFeatures } from "@/components/edition/team-features-dialog";
 import { openNewOrganization } from "@/components/organizations/new-organization-dialog";
 import {
   OrganizationMenuItems,
@@ -24,6 +22,7 @@ import {
 import { currentUserQueryOptions } from "@/lib/auth/queries";
 import { useSignOutOffered } from "@/lib/auth/sign-out-offered";
 import { formatHotkey } from "@/lib/hotkeys/hotkeys";
+import { useNavigationItems } from "@/lib/navigation";
 import {
   useOrganizationChoices,
   useWaitingInvitationCount,
@@ -81,6 +80,9 @@ function RailAccount() {
   const signOut = useSignOut();
   const signOutOffered = useSignOutOffered();
   const [open, setOpen] = useState(false);
+  const business = useNavigationItems().find(
+    (item) => item.id === "team-features",
+  );
   const organization = choices?.organizations.find(
     (one) => one.id === choices.currentId,
   );
@@ -127,6 +129,16 @@ function RailAccount() {
           <IconShieldLock />
           Account access
         </DropdownMenuItem>
+        {/*
+         * OpenBot for Business, where today's account menu offers it: the personal edition and OpenBot
+         * Cloud (`navigationFor`). In the new design it is here, not on Home.
+         */}
+        {business ? (
+          <DropdownMenuItem onClick={() => openTeamFeatures("account_menu")}>
+            <OpenBotLogo />
+            {business.label}
+          </DropdownMenuItem>
+        ) : null}
         <DropdownMenuItem render={<Link to="/settings" />}>
           <IconSettings />
           Settings

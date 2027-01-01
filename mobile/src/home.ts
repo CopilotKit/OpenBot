@@ -13,20 +13,23 @@
  *   grey: the design's own construction, in a 1000-unit square.
  */
 import type { FinishPaint } from "./finishes";
+import {
+  type HomeBot,
+  homeRecipient as sharedHomeRecipient,
+} from "./shared-copy/home-recipient";
 
-/** What Home needs of a Bot to offer it: its id, and whether the person hid it from their lists. */
-export type HomeBot = { id: string; hidden?: boolean | null };
+export type { HomeBot };
 
 /**
  * The Bot a message from Home goes to: the remembered one while it is still offered, else the first offered, else
- * none. `bots` are in the order New chat lists them (orderBots).
+ * none. `bots` are in the order New chat lists them (orderBots). The web app's Home picks by the same rule
+ * (shared/home-recipient.ts).
  */
 export function homeRecipient<T extends HomeBot>(
   bots: readonly T[],
   remembered: string | null | undefined,
 ): T | null {
-  const offered = bots.filter((bot) => !bot.hidden);
-  return offered.find((bot) => bot.id === remembered) ?? offered[0] ?? null;
+  return sharedHomeRecipient(bots, { remembered });
 }
 
 /** Where a message from Home is delivered: the Bot's main chat, where the server serves them, else New chat's. */

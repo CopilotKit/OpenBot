@@ -341,10 +341,21 @@ Before anything is said in it, the chat opens on the Bot: its name, what it does
 start. Choose the first to send it as your first message, **Work with another Bot** to tag one with
 `@`, or **Open computer** to watch the Bot's computer.
 
-- **Start a subthread.** Tag another Bot with `@` in your chat with a Bot, and the top line of the
-  message box says **New Subthread with** that Bot. Send, and the message starts a subthread of its
-  own, so your chat stays between you and the Bot. In a subthread, tagging a Bot that isn't there yet
-  says **Add to this subthread**, and Send adds it.
+- **Send from Home.** Home's message box shows who your message goes to, in the box, with the Bot's
+  orb and name. Press it to choose another Bot: **Send to** lists your Bots in your own order, and
+  **Search Bots** finds one by name or by what it does. What you typed stays. Send, and the message
+  goes into your chat with that Bot, which opens: the same chat every time, not a new conversation.
+  Home remembers the Bot you last sent to on this device. A link that names a Bot (`/?bot=`) picks
+  it, and words that start with a Bot's name ("Chief of Staff, plan my week") pick that Bot unless
+  you chose one. Tag another Bot with `@` on Home, and Send starts a subthread of your chat with
+  the Bot in the box, with them.
+- **Start a subthread.** Press **New Subthread** in a Bot's list of subthreads, and a new subthread of
+  your chat with that Bot opens, with **Back to** the Bot at its top. You drive it, so **Take over**
+  and **Hand back** work in it as in any subthread. From the list of every Bot's subthreads, pick the
+  Bot first. Or tag another Bot with `@` in your chat with a Bot, and the top line of the message box
+  says **New Subthread with** that Bot. Send, and the message starts a subthread of its own, so your
+  chat stays between you and the Bot. In a subthread, tagging a Bot that isn't there yet says **Add
+  to this subthread**, and Send adds it.
 - **Work the Bot does for you.** When a Bot works on something you asked, it says so in your chat and
   links to the work. Only its latest word on a piece of work is a live link: an older progress line
   is left out once a newer one arrives, and a question it moved past without your answer is left out

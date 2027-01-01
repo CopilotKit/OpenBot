@@ -5061,6 +5061,34 @@ export function ChannelChat({
   });
   const sendFromMainChat = useMainChatSend();
   const noComputers = useNoBotComputers() === true;
+  /*
+   * The Bot's starter tasks, over the box in a one-Bot conversation with nothing said yet. In the new
+   * design they are in the empty main chat's first view instead (Home's were moved there).
+   */
+  const starters =
+    channel.agentIds.length === 1 ? (
+      <StarterSuggestions
+        bot={botProfile}
+        channelId={channel.id}
+        disabled={
+          !channel.active ||
+          Boolean(channel.unavailableBot) ||
+          historyLoading ||
+          agent.isRunning ||
+          turnsInFlight > 0 ||
+          carryingOn ||
+          carriedByServer ||
+          Boolean(question) ||
+          call.active ||
+          runModel.saving
+        }
+        onSelect={async (text) => {
+          await runModel.beforeSend();
+          // The transcript already reports a failed turn through runError.
+          await sayRef.current(text).catch(() => undefined);
+        }}
+      />
+    ) : undefined;
 
   return (
     // Activity renderers resolve their agent through this SDK context. It must match useAgent's
@@ -5141,31 +5169,7 @@ export function ChannelChat({
               draftKey={dockReply?.draftKey ?? conversationDraftKey(channel.id)}
               composerOpening={composerOpenings}
               attachmentLimits={attachmentLimits}
-              starterSuggestions={
-                channel.agentIds.length === 1 ? (
-                  <StarterSuggestions
-                    bot={botProfile}
-                    channelId={channel.id}
-                    disabled={
-                      !channel.active ||
-                      Boolean(channel.unavailableBot) ||
-                      historyLoading ||
-                      agent.isRunning ||
-                      turnsInFlight > 0 ||
-                      carryingOn ||
-                      carriedByServer ||
-                      Boolean(question) ||
-                      call.active ||
-                      runModel.saving
-                    }
-                    onSelect={async (text) => {
-                      await runModel.beforeSend();
-                      // The transcript already reports a failed turn through runError.
-                      await sayRef.current(text).catch(() => undefined);
-                    }}
-                  />
-                ) : undefined
-              }
+              starterSuggestions={starters}
               /*
                * A Bot's empty main chat starts with its first view: its orb (where New Bot's orb
                * lands), what it does, and what to do first. Not while the history is still read.
@@ -5188,6 +5192,7 @@ export function ChannelChat({
                         }}
                         // The box's @, which in a main chat offers every Bot the person can work with.
                         onWorkWithAnother={() => writeInMessageBox("@")}
+                        starters={starters}
                         {...(noComputers
                           ? {}
                           : {

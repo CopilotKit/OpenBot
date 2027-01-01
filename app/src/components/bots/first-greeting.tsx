@@ -1,4 +1,5 @@
-import { useLayoutEffect, useRef } from "react";
+import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
+import { type ReactNode, useLayoutEffect, useRef } from "react";
 import { BotOrb } from "@/components/agents/bot-orb";
 import {
   IconArrowUpRight,
@@ -7,7 +8,10 @@ import {
   IconDeviceDesktop,
   IconMessage,
 } from "@/components/icons";
+import { firstConversationGreeting, wroteInAny } from "@/lib/auth/greeting";
+import { currentUserQueryOptions } from "@/lib/auth/queries";
 import { firstWordsFor } from "@/lib/bot-maker";
+import { channelListQueryOptions } from "@/lib/channels/queries";
 import { finishAttributes } from "@/lib/finish";
 
 /** What a Bot's first view needs to know of it. A connected agent has all of it too. */
@@ -35,6 +39,7 @@ export function FirstGreeting({
   onStart,
   onWorkWithAnother,
   onOpenComputer,
+  starters,
 }: {
   bot: GreetedBot;
   /** Send this as the first message. */
@@ -43,9 +48,25 @@ export function FirstGreeting({
   onWorkWithAnother: () => void;
   /** Open the Bot's computer. Left out for a Bot with none, and the row isn't drawn. */
   onOpenComputer?: () => void;
+  /** The Bot's starter tasks (`StarterSuggestions`), which Home offered before the new design. */
+  starters?: ReactNode;
 }) {
   const words = firstWordsFor(bot);
   const orb = useRef<HTMLSpanElement>(null);
+  /*
+   * The first conversation's greeting, which Home said before the new design: in a person's first
+   * chat, before they have written anywhere, "Hi {name}, what would you like to work on?".
+   */
+  const { data: user } = useQuery(currentUserQueryOptions());
+  const channels = useInfiniteQuery(channelListQueryOptions());
+  const greeting = firstConversationGreeting(user, true);
+  // Only the greeting by name: without a name it would say "Start a conversation", which this is.
+  const welcome =
+    channels.isSuccess &&
+    !wroteInAny(channels.data) &&
+    greeting !== firstConversationGreeting(user, false)
+      ? greeting
+      : null;
 
   // Arriving from New Bot where no view transition carried the orb: it rises the last 8px.
   useLayoutEffect(() => {
@@ -71,6 +92,11 @@ export function FirstGreeting({
       className="first-greeting"
       {...finishAttributes(bot.avatarSeed, bot.finish)}
     >
+      {welcome ? (
+        <p className="first-greeting-welcome" data-welcome="">
+          {welcome}
+        </p>
+      ) : null}
       <span className="first-greeting-orb" ref={orb}>
         <BotOrb
           finish={bot.finish}
@@ -100,6 +126,9 @@ export function FirstGreeting({
           </button>
         ) : null}
       </div>
+      {starters ? (
+        <div className="first-greeting-starters">{starters}</div>
+      ) : null}
     </div>
   );
 }

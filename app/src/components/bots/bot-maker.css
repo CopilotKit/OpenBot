@@ -634,6 +634,19 @@
   display: inline-block;
   margin-bottom: 9px;
 }
+/* The Bot's starter tasks, under its first steps, left-aligned as they are over the box. */
+.first-greeting > .first-greeting-starters {
+  margin-top: 18px;
+  text-align: start;
+}
+/* The person's first chat: Home's old greeting, above the Bot. */
+.first-greeting > p.first-greeting-welcome {
+  margin: 0 0 18px;
+  font-size: 15px;
+  font-weight: 500;
+  color: var(--foreground);
+  text-wrap: balance;
+}
 .first-greeting h2 {
   margin: 4px 0 9px;
   font-size: 21px;

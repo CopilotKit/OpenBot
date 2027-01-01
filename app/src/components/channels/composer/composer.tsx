@@ -314,6 +314,11 @@ export type ComposerProps = {
   /** Content attached to the top of the composer, such as the notifications offer. */
   header?: ReactNode;
   /**
+   * Who the message goes to, drawn first in the controls' row: Home's pill in the new design
+   * (`HomeRecipient`). Only on the glass; absent draws nothing.
+   */
+  recipient?: ReactNode;
+  /**
    * The model picker, drawn beside the microphone. Built by the screen, which knows the Bot and the
    * conversation; the composer only gives it a place. Absent draws nothing.
    */
@@ -714,6 +719,7 @@ function MessageBox({
   voiceCall,
   answerPrompt,
   header,
+  recipient,
   modelPicker,
   menuRows = NO_MENU_ROWS,
   mentionButton = false,
@@ -3051,6 +3057,7 @@ function MessageBox({
             aria-busy={isBusy}
             data-full={fullDraft ? "" : undefined}
             data-glass=""
+            data-recipient={recipient ? "" : undefined}
             data-slot="composer"
             data-typing={draft.isEmpty ? undefined : ""}
             onSubmit={handleFormSubmit}
@@ -3097,6 +3104,10 @@ function MessageBox({
                     value={shownValue}
                   />
                 </div>
+                {/* After the words, as the design reads them: the message, then who it goes to. */}
+                {recipient ? (
+                  <div data-slot="composer-recipient">{recipient}</div>
+                ) : null}
                 <div data-slot="composer-bar-end">
                   {modelPicker}
                   {dictates ? (

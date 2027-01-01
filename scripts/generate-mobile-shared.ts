@@ -97,6 +97,7 @@ export const COPIED = [
   "approval-outcomes.ts",
   "approval-settings-words.ts",
   "feature-gates.ts",
+  "home-recipient.ts",
   "inbox-words.ts",
   "membership-words.ts",
   "new-conversation-words.ts",
