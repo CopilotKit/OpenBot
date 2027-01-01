@@ -71,6 +71,20 @@ const server = Bun.serve({
   port: 0,
   fetch(request) {
     const url = new URL(request.url);
+    if (url.pathname === "/api/v2/people/me/organizations")
+      return Response.json({
+        organizations: [
+          {
+            id: "org_work",
+            slug: "work",
+            name: "Work",
+            role: "member",
+            active: true,
+          },
+        ],
+        canCreate: false,
+        nextCursor: null,
+      });
     const inOrg = /^\/api\/v2\/organizations\/org_work(\/.*)$/.exec(
       url.pathname,
     );
