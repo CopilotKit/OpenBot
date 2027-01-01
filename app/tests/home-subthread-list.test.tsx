@@ -8,6 +8,7 @@ import {
   createRouter,
   Outlet,
   RouterProvider,
+  useRouterState,
 } from "@tanstack/react-router";
 import {
   act,
@@ -16,7 +17,11 @@ import {
   render,
   waitFor,
 } from "@testing-library/react";
-import { ShellProvider } from "@/components/redesign-shell/shell-state";
+import {
+  ShellProvider,
+  useHomeChosen,
+  useShell,
+} from "@/components/redesign-shell/shell-state";
 import { SidePanelProvider } from "@/components/redesign-shell/side-panel/side-panel";
 import { SubthreadList } from "@/components/redesign-shell/subthread-list/subthread-list";
 import { applyToLists } from "@/lib/channels/use-channel-events";
@@ -143,6 +148,13 @@ const reads: URLSearchParams[] = [];
  */
 let sendsMains = false;
 
+/** A shared conversation the person was brought into, led by a Bot that isn't theirs. */
+const group = {
+  ...row("grp_shared", "bot_someone_elses", 0),
+  shared: true,
+};
+let sendsGroup = false;
+
 function listed(url: URL): Response {
   const query = url.searchParams;
   reads.push(query);
@@ -151,6 +163,7 @@ function listed(url: URL): Response {
     return Response.json({ conversations: mains, nextCursor: null });
   let rows = [
     ...(sendsMains ? mains : []),
+    ...(sendsGroup ? [group] : []),
     ...subthreads.filter((one) => !one.archivedAt),
   ];
   const botId = query.get("botId");
@@ -510,4 +523,73 @@ test("a take over heard on the socket moves the subthread to the person's choice
   await choose("You're driving");
   await waitFor(() => expect(shownIds(container)).toContain("sub_7"));
   cleanup();
+});
+
+/*
+ * FOUND ON STAGING (1.5): a shared group chat opened from Home's list, with none of the person's own
+ * Bots in it, left nothing chosen in the rail. Opened from Home, it keeps Home's list and Home chosen
+ * (the frame's one "opened from Home" rule, `useHomeChosen`), as a subthread opened there does.
+ */
+test("a shared group chat opened from Home keeps Home chosen and Home's list", async () => {
+  sendsGroup = true;
+  queryClient.clear();
+  const seen: { home: boolean; scope: string; path: string }[] = [];
+  function Probe() {
+    const shell = useShell();
+    const home = useHomeChosen();
+    const path = useRouterState({ select: (state) => state.location.pathname });
+    seen.push({ home, scope: shell.scope.kind, path });
+    return null;
+  }
+  const root = createRootRoute({
+    component: () => (
+      <ShellProvider>
+        <SidePanelProvider>
+          <SubthreadList />
+          <Probe />
+          <Outlet />
+        </SidePanelProvider>
+      </ShellProvider>
+    ),
+  });
+  const page = createRoute({
+    getParentRoute: () => root,
+    path: "/group/$channelId",
+    component: () => null,
+  });
+  const home = createRoute({
+    getParentRoute: () => root,
+    path: "/",
+    component: () => null,
+  });
+  const router = createRouter({
+    history: createMemoryHistory({ initialEntries: ["/"] }),
+    routeTree: root.addChildren([home, page]),
+  });
+  try {
+    const { container } = render(
+      <QueryClientProvider client={queryClient}>
+        <RouterProvider router={router as never} />
+      </QueryClientProvider>,
+    );
+    const button = () =>
+      container.querySelector<HTMLButtonElement>(
+        'button[data-topic][data-ref="grp_shared"]',
+      );
+    await waitFor(() => expect(button()).toBeTruthy(), { timeout: 3000 });
+    act(() => button()?.click());
+    await waitFor(() =>
+      expect(seen.at(-1)?.path).toBe("/group/grp_shared"),
+    );
+    await act(() => settleReactWork());
+    expect(seen.at(-1)).toEqual({
+      home: true,
+      scope: "home",
+      path: "/group/grp_shared",
+    });
+  } finally {
+    sendsGroup = false;
+    cleanup();
+    queryClient.clear();
+  }
 });
