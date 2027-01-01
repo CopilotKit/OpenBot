@@ -167,15 +167,15 @@ and a box to write your own. Opening it starts nothing; it only marks the findin
 Bot's **Findings** list, for you alone.
 
 **See what the Bot read.** Where the Bot quoted the lines it read in its source, the source row under
-the title opens a preview titled with the app's name ("Google Drive preview"): the source's name and
-those lines, as the Bot saw them when it raised the finding, at most 1,000 characters, with anything
+the title opens a preview titled with the app's name ("Google Drive preview"): those lines, as the Bot saw them when it raised the finding, at most 1,000 characters, with anything
 that looks like a secret taken out. **Open in** the app goes on to the source itself. A finding with
 nothing quoted opens its source in the app, in a new tab, as before. Only you see your findings and
 their previews.
 
 **Work on it.** On something a Bot found, **Work on it** is the only thing that starts work. OpenBot
-checks your plan first, then starts a new conversation with that Bot for this one thing, and the
-finding leaves **For review**. A reply you pick or write does the same, with your words in it: the
+checks your plan first, then starts a new conversation with that Bot for this one thing, takes you
+straight into it, and the finding leaves **For review**. This is the same wherever **Work on it**
+shows: the finding's page, a card in a conversation, or a Bot's page. A reply you pick or write does the same, with your words in it: the
 Bot answers your reply with the item in front of it. For something your checks across Bots brought
 from one other Bot, you reply to that Bot, which does the work.
 
@@ -184,7 +184,15 @@ proactive check** (it leads to that Bot's proactive checks), what the Bot found,
 do, marked **sent by** the Bot (or your reply, if you wrote one), and then the Bot's answer. When the
 Bot says the work looks done, its row in the Inbox opens to the result, with **Copy**, **Mark done**
 and **Keep open**. If the Bot's work couldn't start or finish, the subthread still opens on the
-finding, says **Couldn't finish** with the reason, and offers **Try again**.
+finding, says **Couldn't finish** with the reason above the message box, and offers **Try again**.
+
+**A finding you started says where its work stands.** Open it again (from its Bot's **Findings**
+list, say) and its page says so: the Bot is working on it, needs your answer, has answered, is
+**Done**, or **Couldn't finish** with the reason and **Try again**. **Open conversation** takes you to
+its subthread. It only says **Done** once the work is done.
+
+**Where it was found.** The source row names the app the Bot read it in and the site its link goes
+to ("Notion" over "notion.so"). It never shows what the Bot used to read it.
 
 The Bot drives that subthread: it is listed under **Bots are driving**, and above the message box it
 says **{Bot} is driving** with **Take over**. Take over to write in it yourself; the Bot stops, and

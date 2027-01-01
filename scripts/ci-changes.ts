@@ -801,7 +801,7 @@ const isModule = (path: string) => /\.(?:[cm]?[jt]sx?)$/.test(path);
 /**
  * What a narrowed pull request may run in `tests (changed files)`, by the files' recorded durations
  * one after another (scripts/test-timings.json, scripts/browser-timings/). The suite's files there run
- * side by side on 16 cores (scripts/ci-run-tests.ts, SUITE_PARALLEL), so up to one shard's share of
+ * side by side on 16 cores (scripts/ci-run-tests.ts, suiteParallel), so up to one shard's share of
  * the whole suite (about 2,500 s over 5 shards) finishes no later than the sharded run; more, and
  * the shards are the faster way, so they run instead. The browser files there run side by side as a
  * shard runs them (scripts/ci-run-tests.ts, browserParallel), where a shard's recorded file-minutes
