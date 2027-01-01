@@ -35,8 +35,15 @@ export function BotMentionable({ children }: { children: ReactNode }) {
   );
 }
 
+// A transcript can mount because its page just failed to load the roster. Retrying from
+// either mention provider would send /channel/new back to pending and unmount the transcript,
+// only to mount it again on every failure. The page owns recovery. Both still see its result.
+function useMentionBots() {
+  return useQuery({ ...agentListQueryOptions(), retryOnMount: false }).data;
+}
+
 function KnownBots({ children }: { children: ReactNode }) {
-  const { data: bots } = useQuery(agentListQueryOptions());
+  const bots = useMentionBots();
   const mentionable = useMemo(
     () =>
       (bots ?? []).map((bot) => ({
@@ -77,7 +84,7 @@ export function OpensBots({ children }: { children: ReactNode }) {
 
 function OpensBotsHere({ children }: { children: ReactNode }) {
   const openMainChat = useOpenMainChat();
-  const { data: usable } = useQuery(agentListQueryOptions());
+  const usable = useMentionBots();
   const open = useCallback(
     (botId: string) =>
       usable?.some((bot) => bot.id === botId)
