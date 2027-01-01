@@ -12,6 +12,7 @@ import {
   IconTrash,
 } from "@/components/icons";
 import { WorkButton } from "@/components/licence/work-button";
+import { GoalTriggerStarts } from "@/components/plan-admin/goal-trigger-starts";
 import { useSidePanel } from "@/components/redesign-shell/side-panel/side-panel";
 import { MoreRuns } from "@/components/routines/routine-runs";
 import { useRoutineRuns } from "@/components/routines/use-routine-runs";
@@ -351,6 +352,7 @@ function GoalActions({ record, title }: { record: GoalRow; title: string }) {
           }
         />
       )}
+      <GoalTriggerStarts goal={goal} />
       <ConversationRow channelId={goal.conversationId} title={title} />
       <Said error={act.error}>{null}</Said>
       <DeleteRecord

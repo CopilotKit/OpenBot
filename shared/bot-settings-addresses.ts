@@ -38,7 +38,8 @@ type PageEntry = {
  * Every page of Bot settings: the panel's own (`profile`), each page its rows open (bot-pages.tsx,
  * Setup's pages, Computer settings, Explore Bots, Sharing's People and teams, Memory's Add fact, and
  * Artifacts, which has no page of today's Bot and opens its profile), and the Bot's plan panel's
- * Routines and Proactivity, which Bot settings opens with Back to it.
+ * Routines and Proactivity, which Bot settings opens with Back to it, and Bot Admin's Routines &
+ * triggers under Routines (`adminRoutines`, where today's Bot Admin tab lands in the new design).
  */
 export const BOT_SETTINGS_PAGES = {
   profile: { parent: null, today: "" },
@@ -66,6 +67,7 @@ export const BOT_SETTINGS_PAGES = {
   reach: { parent: "profile", today: "/reach" },
   bots: { parent: "profile", today: "/bots" },
   routines: { parent: "profile", today: "/routines" },
+  adminRoutines: { parent: "routines", today: "/routines" },
   proactivity: { parent: "profile", today: "/proactivity" },
 } as const satisfies Record<string, PageEntry>;
 

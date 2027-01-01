@@ -37,7 +37,11 @@ export async function setupFieldToBotSettings(
   await toBotSettingsPage(queryClient, agentId, setupFieldPage(field));
 }
 
-async function toBotSettingsPage(
+/**
+ * `toBotSettings` for a page named by its page of Bot settings, for an old address that isn't under
+ * `/bots/<id>` (a Bot Admin tab that moved into Bot settings or the plan panel).
+ */
+export async function toBotSettingsPage(
   queryClient: QueryClient | undefined,
   agentId: string,
   page: BotSettingsPage,

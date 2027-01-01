@@ -11,6 +11,7 @@ import {
   IconPlus,
   IconTarget,
 } from "@/components/icons";
+import { AdminRoutinesRow } from "@/components/plan-admin/admin-routines";
 import { Button } from "@/components/ui/button";
 import {
   type BotLooking,
@@ -166,6 +167,7 @@ function PlanPointers({ bot, chat }: { bot: PlanBot; chat: string | null }) {
   const words = useCoordinatorWords();
   return (
     <AfterList>
+      <AdminRoutinesRow bot={bot} chat={chat} />
       <PlanRowButton
         id={`plan-proactivity-${bot.id}`}
         onClick={() => plan.openProactivity(bot, { chat })}
