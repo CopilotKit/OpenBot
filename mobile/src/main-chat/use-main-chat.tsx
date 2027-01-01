@@ -85,6 +85,11 @@ export type MainChatInput = {
   /** Something is typed in the message box and not sent. */
   unsent: boolean;
   /**
+   * Whether the work waits on the person at its Bot's computer now (an open request on it), read when Hand back is
+   * pressed: the sheet then says computer control stays the same.
+   */
+  computerStep?: () => boolean;
+  /**
    * Add people can start a shared conversation from this one: the server offers them to the person, and this is
    * neither a group nor a task's own conversation. The bar's more menu offers it then.
    */
@@ -376,8 +381,12 @@ export function useMainChat(input: MainChatInput): MainChat {
                   params: {
                     channelId: conversation.id,
                     bot: lead.name,
+                    // The Bot and the work first (shared/hand-back-words.ts).
+                    work: conversation.name,
                     waiting:
                       input.waiting.kind === "none" ? "" : input.waiting.kind,
+                    // The work waits at the Bot's computer: Hand back leaves it, and says so.
+                    computer: input.computerStep?.() ? "1" : "",
                     unsent: input.unsent ? "1" : "",
                   },
                 }),

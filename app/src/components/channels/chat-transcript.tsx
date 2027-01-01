@@ -492,6 +492,11 @@ type ChatTranscriptProps = {
    */
   onSendUnsent?: () => void;
   /**
+   * The way on beside `stopped` for a message the server refused for good, where Try again could
+   * only fail the same way: a new conversation with its Bot, say. Drawn in Try again's place.
+   */
+  stoppedWay?: React.ReactNode;
+  /**
    * Stop a turn that goes on by itself at a usage limit's reset (`TurnEnding.resumesAt` on
    * `stopped`), before it does: drawn as Stop beside the time it goes on.
    */
@@ -840,6 +845,7 @@ function Stopped({
   reason,
   onCarryOn,
   onSendUnsent,
+  way,
   onStopResume,
   onDismiss,
   notice,
@@ -848,6 +854,8 @@ function Stopped({
   reason: Failure;
   /** A message that never reached the server can be sent again from here. See the transcript's. */
   onSendUnsent?: () => void;
+  /** The way on for a message refused for good. See `stoppedWay` on the transcript. */
+  way?: React.ReactNode;
   threadId?: string;
   messageId?: string;
   /** Stops a turn that goes on by itself at a usage limit's reset. See the transcript's. */
@@ -948,7 +956,9 @@ function Stopped({
           reason={reason.message}
         />
       </>
-    ) : null;
+    ) : (
+      (way ?? null)
+    );
   const slot: StoppedRowSlot = {
     said: reason.message,
     kind: (reason as TurnEnding).refusalKind,
@@ -4130,6 +4140,7 @@ export function ChatTranscript({
   stoppedNotice,
   onCarryOn,
   onSendUnsent,
+  stoppedWay,
   onStopResume,
   onContinueStopped,
   onMakeArtifact,
@@ -5489,6 +5500,7 @@ export function ChatTranscript({
                               }
                               onCarryOn={onCarryOn}
                               onSendUnsent={onSendUnsent}
+                              way={stoppedWay}
                               onStopResume={onStopResume}
                               onDismiss={onDismissStopped}
                               reason={stopped}

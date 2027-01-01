@@ -39,7 +39,7 @@ import {
   earlierOpenBotQueryOptions,
 } from "@/lib/desktop/queries";
 import { loadFailure } from "@/lib/load-failure";
-import { useCurrentOrganizationName } from "@/lib/organizations/queries";
+import { useCurrentOrganizationInWords } from "@/lib/organizations/queries";
 import { COMPUTER_SECTION } from "@/lib/settings/computer-sections";
 
 /** The address's host, which is how a person names the OpenBot they connect to. */
@@ -66,7 +66,7 @@ export function ConnectionSections({ address }: { address: string }) {
   // Which account this app is signed in as there: after a move to OpenBot Cloud, the person looks
   // here for the account that holds their Bots, and signs in with it in a browser.
   const { data: user } = useQuery(currentUserQueryOptions());
-  const organization = useCurrentOrganizationName();
+  const organization = useCurrentOrganizationInWords();
   return (
     <>
       <PageSection id={COMPUTER_SECTION.thisComputer} title="Connection">

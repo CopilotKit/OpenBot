@@ -312,7 +312,7 @@ test("a task the person stopped reads Stopped on its row, in its card's words, a
   ).toBeTruthy();
   expect(stopped.queryByText(/^Failed · /)).toBeNull();
   expect(stopped.queryByText(/Couldn't finish/)).toBeNull();
-  expect(stopped.getByRole("button", { name: "Try again" })).toBeTruthy();
+  expect(stopped.getByRole("button", { name: /^Try again / })).toBeTruthy();
   // Its own choice, so it is not drawn as a failure: the card's stop icon, not the warning.
   const row = (title: string) =>
     view.getByText(title).closest("[data-slot=item]") as HTMLElement;
@@ -338,7 +338,7 @@ test("a task the person stopped reads Stopped on its row, in its card's words, a
     failed.getByText("Couldn't finish: a service didn't answer."),
   ).toBeTruthy();
   expect(failed.queryByText(/^Stopped · /)).toBeNull();
-  expect(failed.getByRole("button", { name: "Try again" })).toBeTruthy();
+  expect(failed.getByRole("button", { name: /^Try again / })).toBeTruthy();
 });
 
 test("a row under Done reads Done, as the task's card does, and never Ready for review", async () => {
@@ -356,8 +356,8 @@ test("a row under Done reads Done, as the task's card does, and never Ready for 
   expect(done.queryByText(/Resolved/)).toBeNull();
   // A row that already reads Done is not offered Mark done: there is nothing left to mark. One the
   // person marked keeps Reopen.
-  expect(done.queryByRole("button", { name: "Mark done" })).toBeNull();
-  expect(done.getAllByRole("button", { name: "Reopen" })).toHaveLength(1);
+  expect(done.queryByRole("button", { name: /^Mark done / })).toBeNull();
+  expect(done.getAllByRole("button", { name: /^Reopen / })).toHaveLength(1);
   expect(done.getAllByText("Open")).toHaveLength(2);
 });
 
@@ -395,8 +395,8 @@ test("a stopped task has a Stopped group of its own, after Done and before Faile
     view.getByText("Task stopped").closest("[data-slot=item]") as HTMLElement,
   );
   expect(stopped.getByText(/^Stopped · /)).toBeTruthy();
-  expect(stopped.getByRole("button", { name: "Try again" })).toBeTruthy();
-  expect(stopped.getByRole("button", { name: "Mark done" })).toBeTruthy();
+  expect(stopped.getByRole("button", { name: /^Try again / })).toBeTruthy();
+  expect(stopped.getByRole("button", { name: /^Mark done / })).toBeTruthy();
 });
 
 /*
@@ -473,12 +473,12 @@ test("a working task's row opens its thread and does not offer Mark done", async
     );
   const running = await row("Task running");
   expect(running.getByText("Open")).toBeTruthy();
-  expect(running.queryByRole("button", { name: "Mark done" })).toBeNull();
+  expect(running.queryByRole("button", { name: /^Mark done / })).toBeNull();
   // Where there is something to be done with, it stays. A ready task is listed under Done, where
   // it already reads Done, so it is not offered there.
   for (const title of ["Task asking", "Task failed"])
     expect(
-      (await row(title)).getByRole("button", { name: "Mark done" }),
+      (await row(title)).getByRole("button", { name: /^Mark done / }),
     ).toBeTruthy();
 });
 
