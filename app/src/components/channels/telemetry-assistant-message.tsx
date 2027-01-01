@@ -4,7 +4,9 @@ import {
   useCopilotChatConfiguration,
 } from "@copilotkit/react-core/v2";
 import { type ComponentProps, createContext, useContext, useMemo } from "react";
-import { IconLayoutCollage } from "@/components/icons";
+import { IconCanvas, IconLayoutCollage } from "@/components/icons";
+import { Button } from "@/components/ui/button";
+import { useRedesign } from "@/lib/deployment/queries";
 import {
   type ResultReference,
   recordResultAction,
@@ -150,10 +152,31 @@ export function ReplyToolbar({
 
 /**
  * The toolbar under an answer a Bot drew: "Make this an artifact", as Claude offers "Save as
- * artifact" on each of its visuals. The SDK's own toolbar and toolbar button, so it is drawn exactly
- * as Copy is under a reply: an icon, its name in a tooltip and to a screen reader.
+ * artifact" on each of its visuals.
+ *
+ * In the new design, the design's labelled action under a drawing (`.replyTools.drawn .act`): the
+ * canvas mark and its words, on a fine edge. Drawn as an icon alone, it was a lone grid mark under
+ * a table, a chart or a card, with nothing saying what it does (only a tooltip, which a finger never
+ * sees). Today's design keeps the SDK's own toolbar button, drawn as Copy is under a reply.
  */
 export function MakeArtifactToolbar({ onPress }: { onPress: () => void }) {
+  const redesign = useRedesign();
+  if (redesign)
+    return (
+      <div className="flex items-center" data-slot="drawn-actions">
+        <Button
+          aria-label="Make this an artifact"
+          className="h-auto gap-[7px] border-border bg-transparent px-[11px] py-[7px] text-13 font-[510] text-muted-foreground shadow-none [&_svg]:size-4"
+          data-testid="make-artifact"
+          onClick={onPress}
+          type="button"
+          variant="outline"
+        >
+          <IconCanvas aria-hidden="true" />
+          Make this an artifact
+        </Button>
+      </div>
+    );
   return (
     <div data-copilotkit="" style={{ display: "contents" }}>
       <CopilotChatAssistantMessage.Toolbar>
