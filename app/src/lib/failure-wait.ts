@@ -1,4 +1,5 @@
 import { equalJitter } from "@openbot/shared/retry-wait";
+import { refusedAsSignedOut } from "@/lib/auth/signed-out";
 import { ClientError } from "@/lib/client";
 import { askAgainAfterMs } from "@/lib/load-failure";
 
@@ -18,8 +19,8 @@ import { askAgainAfterMs } from "@/lib/load-failure";
  * Query's own retry, which doubles each wait up to a ceiling; HTTP's `Retry-After`, RFC 9110): each
  * failure in a row doubles the wait, up to a ceiling, drawn at random so many pages don't come back
  * on the same beat (`equalJitter`, since a poll must not ask again at once); never sooner than the
- * server's `Retry-After`; and a refusal that asking again can't change (a 4xx other than 408 and
- * 429) is not asked again on a timer at all.
+ * server's `Retry-After`; and a refusal that asking again can't change (an OpenBot 4xx other than
+ * 408, 429 or a renewable sign-in) is not asked again on a timer at all.
  */
 
 /** The longest a failed read waits before asking again, whatever failed. */
@@ -28,6 +29,9 @@ export const LONGEST_FAILURE_WAIT_MS = 60_000;
 /** Whether asking again later can change the answer: no answer at all, a timeout, a 429 or a 5xx. */
 export function passingFailure(error: unknown): boolean {
   if (!(error instanceof ClientError)) return true;
+  // A proxy's sign-in page gives no answer about the OpenBot session. Keep
+  // backing off on that read. Only OpenBot can say the person signed out.
+  if (error.status === 401) return !refusedAsSignedOut(error);
   return (
     error.status === 0 ||
     error.status === 408 ||
