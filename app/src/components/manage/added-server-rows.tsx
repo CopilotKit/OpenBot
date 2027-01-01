@@ -260,9 +260,10 @@ function AudienceRow({
  * `appsNarrowingPreviewAllChanges`, it says how many Bots lose it first (`BotsLoseAccess`), the way
  * keeping a connector to admins says it.
  *
- * Mounted only while open, so the count is asked afresh each time.
+ * Mounted only while open, so the count is asked afresh each time. Exported for its layout test
+ * (apps-narrowing-rest-layout.test.tsx).
  */
-function JustMeDialog({
+export function JustMeDialog({
   server,
   admin,
   organizationName,
@@ -270,7 +271,7 @@ function JustMeDialog({
   onCancel,
   onConfirm,
 }: {
-  server: App;
+  server: Pick<App, "id" | "title">;
   admin: boolean;
   organizationName: string | undefined;
   changing: boolean;
