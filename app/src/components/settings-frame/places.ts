@@ -144,6 +144,11 @@ const PARENTS: readonly { under: string; back: Back }[] = [
     under: "/admin/",
     back: { label: "Admin settings", linkProps: { to: "/admin" } },
   },
+  // Bot admin, opened from Admin settings' Bots row: the navigation marks Admin settings.
+  {
+    under: "/bot-admin",
+    back: { label: "Admin settings", linkProps: { to: "/admin" } },
+  },
   {
     under: "/settings/profile",
     back: { label: "General", linkProps: { to: "/settings" } },

@@ -575,4 +575,5 @@ personal edition), an organization admin can open **Admin settings**,
 then **Bots**, at the top of the menu, to manage the organization's Bots. The Admin
 settings sidebar stays in place. The Bot admin page has a **Folders** section
 for organizing Bots. If you manage an individual Bot, you can still open its
-settings from that Bot's page.
+settings from that Bot's page. Anybody else who looks after Bots has Bot admin's folders in the
+column beside its pages (on a phone, in its **Folders** section).

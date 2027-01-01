@@ -2460,7 +2460,7 @@ admin** in the sidebar lists every Bot you look after: as an admin, every Bot in
 otherwise, the Bots you can change. Over the last 30 days, it shows how many Bots there are and how
 many are active, how many conversations they ran in against the 30 days before, and how many people
 used them. An admin sees the organization's **Usage** instead, with its estimated spend (see "See how
-a Bot is used, in Bot Admin" below), and a **Spend** column in the list. Under the figures,
+a Bot is used, in Bot Admin" below), and each Bot's spend in the list. Under the figures,
 **Requests** lists the connectors people asked for on the Bots you look after, to approve or decline. Each
 Bot's row shows who it is shared with (its owner first on blue, then teams and people; hold the
 pointer over one for their name), its conversations, and whether it is **Active** (used in the last
@@ -2469,7 +2469,9 @@ Bot is listed for an admin but doesn't open.
 
 ### Bot admin's sidebar and folders
 
-Beside the list, Bot admin's sidebar has **Home**, then the **Org library** (the Bots admins curate
+Bot admin's folders sit in the column beside the list; an organization admin, who reaches Bot
+admin from **Admin settings**, finds them in the **Folders** section of Bot admin's page, and so
+does everybody on a phone. They have **Home**, then the **Org library** (the Bots admins curate
 for everyone), your own **My bots** (private until you share one) and **Shared with me**. Folders
 only organize: a folder never shares a Bot or changes who can use it. **+** on a section or a folder
 offers **New bot here** and **New folder here**. **New bot here** makes an Untitled bot, private to
