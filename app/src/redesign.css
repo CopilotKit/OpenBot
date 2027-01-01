@@ -43,6 +43,9 @@
   --page-line: var(--border);
   --page-field: var(--input);
   --switch-thumb: var(--background);
+  --sweep: var(--muted);
+  --chosen: var(--sidebar-accent);
+  --chosen-named: var(--sidebar-accent);
   --backdrop: color-mix(in srgb, black 50%, transparent);
   --saturation: 100%;
   --elevation-glaze: 0 3px 8px -4px #0e15231c, 0 14px 38px -10px #10152626;
@@ -95,6 +98,9 @@
   --page-line: color-mix(in srgb, #101116 8.5%, transparent);
   --page-field: color-mix(in srgb, #101116 18%, transparent);
   --switch-thumb: #FFFFFF;
+  --sweep: color-mix(in srgb, #101116 9%, #FFFFFF);
+  --chosen: color-mix(in srgb, #5E6AD2 10%, #EFF0F3);
+  --chosen-named: color-mix(in srgb, #5E6AD2 16%, #EFF0F3);
   --backdrop: #0B0C132B;
   --saturation: 130%;
   --elevation-glaze: 0 3px 8px -4px #0e15231c, 0 14px 38px -10px #10152626;
@@ -151,6 +157,9 @@
   --page-line: color-mix(in srgb, #F2F2F4 8.5%, transparent);
   --page-field: color-mix(in srgb, #F2F2F4 18%, transparent);
   --switch-thumb: #171719;
+  --sweep: color-mix(in srgb, #F2F2F4 9%, #171719);
+  --chosen: color-mix(in srgb, #9DA5F9 10%, #0B0B0E);
+  --chosen-named: color-mix(in srgb, #9DA5F9 16%, #0B0B0E);
   --backdrop: #0B0C132B;
   --saturation: 128%;
   --elevation-glaze: 0 3px 7px -3px #0004, 0 16px 40px -10px #0008;
@@ -874,6 +883,9 @@
   --color-page-line: var(--page-line);
   --color-page-field: var(--page-field);
   --color-switch-thumb: var(--switch-thumb);
+  --color-sweep: var(--sweep);
+  --color-chosen: var(--chosen);
+  --color-chosen-named: var(--chosen-named);
   --color-backdrop: var(--backdrop);
   --shadow-glaze: var(--elevation-glaze);
   --shadow-draft: var(--elevation-draft);

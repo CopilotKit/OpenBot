@@ -110,6 +110,25 @@ export const ADDED: Record<string, Pair> = {
   },
   /** A switch's thumb: the canvas, so in dark it is dark on the light track that is on. */
   "switch-thumb": { light: "#FFFFFF", dark: "#171719" },
+  /** The fill behind a row's revealed swipe action (Pin, Archive): the text colour at 9% over the canvas. */
+  sweep: {
+    light: "color-mix(in srgb, #101116 9%, #FFFFFF)",
+    dark: "color-mix(in srgb, #F2F2F4 9%, #171719)",
+  },
+  /**
+   * The chosen place where no Bot's finish applies: Home or Inbox in the Bot rail, its icon's tile
+   * when the rail shows orbs only. The focus colour at 10% over the rail. A row that belongs to a
+   * Bot (a subthread, a request) takes the Bot's `bot-selected` instead.
+   */
+  chosen: {
+    light: "color-mix(in srgb, #5E6AD2 10%, #EFF0F3)",
+    dark: "color-mix(in srgb, #9DA5F9 10%, #0B0B0E)",
+  },
+  /** The same, when the rail shows names: the whole chosen row, Home, Inbox or Settings, at 16%. */
+  "chosen-named": {
+    light: "color-mix(in srgb, #5E6AD2 16%, #EFF0F3)",
+    dark: "color-mix(in srgb, #9DA5F9 16%, #0B0B0E)",
+  },
   /** What dims the page behind the side panel and the search menu. */
   backdrop: { light: "#0B0C132B", dark: "#0B0C132B" },
   /** How much raised glass saturates what is behind it. */
