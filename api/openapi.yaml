@@ -14856,6 +14856,54 @@ paths:
           $ref: '#/components/responses/ServerError'
         default:
           $ref: '#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/check-in-items/{checkInItemId}/opened:
+    parameters:
+      - $ref: '#/components/parameters/OrganizationId'
+      - $ref: '#/components/parameters/CheckInItemId'
+    post:
+      tags:
+        - Check-ins
+      operationId: markCheckInItemOpened
+      summary: Record that an item was opened
+      description: 'Record that the caller opened one of their items, as an app does when it shows the item''s page. Only the first opening is kept: opening it again answers the same openedAt, so it is safe to retry. It changes nothing else about the item. Somebody else''s item is not found.'
+      security:
+        - webSession: []
+        - appOAuth:
+            - check-ins:write
+        - apiKey: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      responses:
+        '200':
+          description: The item, with when it was first opened.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CheckInItemResponse'
+              examples:
+                answer:
+                  $ref: '#/components/examples/OpenedCheckInItemExample'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/CheckInItemNotFound'
+        '409':
+          $ref: '#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
   /api/v2/organizations/{organizationId}/check-in-items/{checkInItemId}/feedback:
     parameters:
       - $ref: '#/components/parameters/OrganizationId'
@@ -14907,6 +14955,53 @@ paths:
           $ref: '#/components/responses/CheckInItemNotFound'
         '409':
           $ref: '#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/bots/{botId}/check-in-items:
+    parameters:
+      - $ref: '#/components/parameters/OrganizationId'
+      - $ref: '#/components/parameters/BotId'
+    get:
+      tags:
+        - Check-ins
+      operationId: listBotCheckInItems
+      summary: List what one Bot raised for the caller
+      description: 'Return one page of the items one Bot raised for the caller in its check-ins, open, dismissed or started, newest first, each with its status and openedAt: the Bot''s Findings list. An item a later check-in cleared as no longer needed is left out. Only the caller''s own items are listed. A missing cursor starts at the first page and nextCursor null ends the list.'
+      security:
+        - webSession: []
+        - appOAuth:
+            - check-ins:read
+        - apiKey: []
+      parameters:
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: One page of the Bot's items.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CheckInItemPage'
+              examples:
+                answer:
+                  $ref: '#/components/examples/BotCheckInItemPageExample'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/OrganizationNotFound'
         '429':
           $ref: '#/components/responses/TooManyRequests'
         '500':
@@ -50595,6 +50690,19 @@ components:
           type: string
           format: date-time
           description: When they said it.
+    TaskReconnect:
+      type: object
+      description: An app a task's Bot found the person's account signed out of, which the person reconnects for the task to carry on.
+      required:
+        - appId
+        - name
+      properties:
+        appId:
+          type: string
+          description: The app's id, as the connectors pages and app access name it.
+        name:
+          type: string
+          description: The app's name, as the person knows it.
     Task:
       type: object
       description: A piece of work a Bot does for a person in a conversation of its own.
@@ -50741,6 +50849,11 @@ components:
             - $ref: '#/components/schemas/TaskSteer'
             - type: 'null'
           description: The latest thing the person told the task directly in its conversation, when the task had not asked them for anything. Null or absent when they have not.
+        reconnect:
+          oneOf:
+            - $ref: '#/components/schemas/TaskReconnect'
+            - type: 'null'
+          description: While the task waits on the person because its Bot found their account for an app signed out, that app, for Reconnect. Null otherwise, and once the person reconnects the app. Absent from a server that predates it.
         createdAt:
           type: string
           format: date-time
@@ -56224,6 +56337,18 @@ components:
         foundBy:
           type: string
           description: 'What found it, in words an app shows beside it: Watching {subject} for a check-in that watches something named, Chief of Staff''s look for a Chief of Staff''s item. Absent when neither, and from a server from before.'
+        excerpt:
+          type:
+            - string
+            - 'null'
+          maxLength: 1000
+          description: 'What the Bot read in its source when it raised the item, quoted as it saw it, for a preview beside the source: at most 1000 characters, with anything that looks like a secret taken out. Null when the Bot quoted nothing. Absent from a server from before.'
+        openedAt:
+          type:
+            - string
+            - 'null'
+          format: date-time
+          description: When the caller first opened the item (markCheckInItemOpened), or null until they do. Absent from a server from before.
     CheckInItemPage:
       type: object
       required:
@@ -73998,6 +74123,11 @@ components:
             - $ref: '#/components/schemas/TaskListResult'
             - type: 'null'
           description: 'On a task, what its last finished turn came to, for Copy. Null on every other kind, on a task whose turns have not finished with words yet, and on a task whose last turn ended before servers kept it. Absent from a server that predates it. Absent or null: no Copy.'
+        reconnect:
+          oneOf:
+            - $ref: '#/components/schemas/TaskReconnect'
+            - type: 'null'
+          description: On a task that stopped for the person because its Bot found their account for an app signed out, that app, for Reconnect. Null on every other entry, and once the person reconnects the app. Absent from a server that predates it.
     TaskListCounts:
       type: object
       description: How many entries the whole list has, whatever the page and the filters.
@@ -92307,6 +92437,30 @@ components:
           id: 1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d
           conversationId: 8d7c6b5a-4f3e-4d2c-9b1a-0f9e8d7c6b5a
         conversation: null
+    OpenedCheckInItemExample:
+      summary: An open item, opened once, with what the Bot read.
+      value:
+        checkInItem:
+          id: 9e8d7c6b-5a4f-4e3d-2c1b-0a9f8e7d6c5b
+          botId: agent_9b1c6f0e-7f0e-4c1e-9d55-2f4a8c1b6e21
+          checkInId: c1f0a4de-52b7-4c0b-9a57-3a1e8d2f6b90
+          title: Fix the launch email link
+          detail: The trial link in today's 2 PM email opens a missing page.
+          sourceApp: Google Drive
+          sourceRef: Launch email · Test send
+          sourceLink: https://docs.google.com/document/d/1a2b3c
+          status: open
+          pingId: null
+          deliveredAt: null
+          resolvedAt: null
+          createdAt: '2026-11-14T09:00:36.000Z'
+          nextSteps:
+            - Show me the replacement
+          replyBotId: agent_9b1c6f0e-7f0e-4c1e-9d55-2f4a8c1b6e21
+          excerpt: |-
+            Start your trial → /pricing-preview
+            Last check · Page not found (404)
+          openedAt: '2026-11-14T09:12:04.000Z'
     CheckInItemFeedbackRequestExample:
       summary: Not useful, because the person already knew.
       value:
@@ -92337,6 +92491,41 @@ components:
               - already_knew
             ownWords: The team already handles renewals.
             at: '2026-11-14T10:12:00.000Z'
+    BotCheckInItemPageExample:
+      summary: One Bot's Findings list, a finding for review and one dismissed.
+      value:
+        checkInItems:
+          - id: 9e8d7c6b-5a4f-4e3d-2c1b-0a9f8e7d6c5b
+            botId: agent_9b1c6f0e-7f0e-4c1e-9d55-2f4a8c1b6e21
+            checkInId: c1f0a4de-52b7-4c0b-9a57-3a1e8d2f6b90
+            title: Fix the launch email link
+            detail: The trial link in today's 2 PM email opens a missing page.
+            sourceApp: Google Drive
+            sourceRef: null
+            sourceLink: null
+            status: open
+            pingId: null
+            deliveredAt: null
+            resolvedAt: null
+            createdAt: '2026-11-14T09:00:36.000Z'
+            excerpt: null
+            openedAt: null
+          - id: 2d3c4b5a-6f7e-4d8c-9b0a-1f2e3d4c5b6a
+            botId: agent_9b1c6f0e-7f0e-4c1e-9d55-2f4a8c1b6e21
+            checkInId: c1f0a4de-52b7-4c0b-9a57-3a1e8d2f6b90
+            title: Check a failed export test
+            detail: The export retry test failed three times.
+            sourceApp: GitHub
+            sourceRef: null
+            sourceLink: null
+            status: dismissed
+            pingId: null
+            deliveredAt: null
+            resolvedAt: '2026-11-13T16:40:00.000Z'
+            createdAt: '2026-11-13T15:02:11.000Z'
+            excerpt: null
+            openedAt: '2026-11-13T15:30:00.000Z'
+        nextCursor: null
     CheckInNoteResponseExample:
       summary: What a Bot has learned for the person.
       value:

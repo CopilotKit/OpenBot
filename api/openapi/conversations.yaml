@@ -7599,6 +7599,11 @@ components:
             - $ref: '#/components/schemas/TaskSteer'
             - type: 'null'
           description: The latest thing the person told the task directly in its conversation, when the task had not asked them for anything. Null or absent when they have not.
+        reconnect:
+          oneOf:
+            - $ref: './tasks.yaml#/components/schemas/TaskReconnect'
+            - type: 'null'
+          description: While the task waits on the person because its Bot found their account for an app signed out, that app, for Reconnect. Null otherwise, and once the person reconnects the app. Absent from a server that predates it.
         createdAt:
           type: string
           format: date-time
