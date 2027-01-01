@@ -189,7 +189,7 @@ seen.answerDeployment = () => {
  * end-to-end run on staging holds them for 5 s: what the page draws while it knows nothing is on
  * screen for as long as the test looks. `window.held` counts the requests held so far.
  */
-const holding = params.get("hold") === "1";
+const holding = params.get("hold");
 let letGo: () => void = () => {};
 const released = new Promise<void>((resolve) => {
   letGo = resolve;
@@ -235,7 +235,10 @@ globalThis.fetch = Object.assign(
       init?.signal ?? (input instanceof Request ? input.signal : undefined);
     seen.inFlight += 1;
     try {
-      if (holding && url.pathname.startsWith("/api/")) {
+      if (
+        (holding === "1" && url.pathname.startsWith("/api/")) ||
+        (holding === "design" && url.pathname === `${O}/deployment`)
+      ) {
         seen.held += 1;
         await released;
       }
