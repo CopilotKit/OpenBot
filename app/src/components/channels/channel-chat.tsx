@@ -5,10 +5,7 @@ import {
   UseAgentUpdate,
   useCopilotKit,
 } from "@copilotkit/react-core/v2";
-import {
-  REPLY_TO_PROP,
-  readTaskReport,
-} from "@openbot/shared/orchestration";
+import { REPLY_TO_PROP, readTaskReport } from "@openbot/shared/orchestration";
 import { equalJitter, fullJitter } from "@openbot/shared/retry-wait";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -5205,7 +5202,13 @@ export function ChannelChat({
      */
     onReplyMessage: async (request, text) => {
       await runModel.beforeSend();
-      await say(text, [], undefined, undefined, request.job?.taskId ?? undefined);
+      await say(
+        text,
+        [],
+        undefined,
+        undefined,
+        request.job?.taskId ?? undefined,
+      );
     },
     onStop: () => stopTask(),
   });

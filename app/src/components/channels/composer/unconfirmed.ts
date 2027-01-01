@@ -17,8 +17,7 @@ const held = new Map<string, Unconfirmed>();
 const listeners = new Map<string, Set<() => void>>();
 
 function tell(conversationId: string) {
-  for (const listener of [...(listeners.get(conversationId) ?? [])])
-    listener();
+  for (const listener of [...(listeners.get(conversationId) ?? [])]) listener();
 }
 
 /** The message just sent in `conversationId`, not confirmed yet; null once it is (or failed). */

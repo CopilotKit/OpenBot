@@ -101,7 +101,10 @@ export function FollowUpNotes({ reached }: { reached: TaskActionResult }) {
   return (
     <div className="grid min-w-0 gap-0.5" data-slot="follow-up-notes">
       {reached.alreadySent ? (
-        <HandNote icon={<IconCheck aria-hidden />} slot="follow-up-already-sent">
+        <HandNote
+          icon={<IconCheck aria-hidden />}
+          slot="follow-up-already-sent"
+        >
           Already passed on. Nothing was sent twice.
         </HandNote>
       ) : reached.delivery === "next_step" ? (
@@ -151,10 +154,7 @@ export function FollowUpNotes({ reached }: { reached: TaskActionResult }) {
         </HandNote>
       ) : null}
       {reached.withdrawn ? (
-        <HandNote
-          icon={<IconShieldX aria-hidden />}
-          slot="follow-up-withdrawn"
-        >
+        <HandNote icon={<IconShieldX aria-hidden />} slot="follow-up-withdrawn">
           Withdrew {approvals(reached.withdrawn)}: the task changed
         </HandNote>
       ) : null}

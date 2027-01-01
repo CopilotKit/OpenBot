@@ -226,9 +226,7 @@ async function open(
     });
   });
   await page.goto(`${ORIGIN}/?scene=${scene}${dock ? "" : "&dock=off"}`);
-  await page
-    .locator("[data-slot=conversation]")
-    .waitFor({ timeout: 15_000 });
+  await page.locator("[data-slot=conversation]").waitFor({ timeout: 15_000 });
   await style(page);
   await page.evaluate(() => document.fonts.ready);
   return { page, server };
@@ -329,12 +327,14 @@ describe.skipIf(!asked)("which task the person meant", () => {
       // The conversation's saved draft holds the words, for its box to open with.
       const kept = await page.evaluate(() =>
         Object.keys(localStorage)
-          .filter((key) => key.includes(encodeURIComponent("conversation:c-main")))
+          .filter((key) =>
+            key.includes(encodeURIComponent("conversation:c-main")),
+          )
           .map((key) => localStorage.getItem(key) ?? ""),
       );
-      expect(kept.some((draft) => draft.includes("Include draft PRs too"))).toBe(
-        true,
-      );
+      expect(
+        kept.some((draft) => draft.includes("Include draft PRs too")),
+      ).toBe(true);
       await shoot(page, "same-job-cancelled-light-1440");
     } finally {
       await page.close();
@@ -407,9 +407,9 @@ describe.skipIf(!asked)("a task started, checked again, or told more", () => {
         try {
           await page.locator("[data-slot=hand-already-started]").waitFor();
           const follows = page.locator("[data-slot=hand-follows]");
-          expect(
-            await follows.getByRole("link").getAttribute("href"),
-          ).toBe(`/channel/${TASK.billing.channelId}`);
+          expect(await follows.getByRole("link").getAttribute("href")).toBe(
+            `/channel/${TASK.billing.channelId}`,
+          );
           await shoot(page, `same-job-started-${theme}-${width}`);
         } finally {
           await page.close();
@@ -448,21 +448,24 @@ describe.skipIf(!asked)("a task started, checked again, or told more", () => {
       }, 120_000);
 });
 
-describe.skipIf(!asked)("a correction sent before the first message is confirmed", () => {
-  for (const theme of THEMES)
-    for (const width of WIDTHS)
-      test(`is linked to it and not confirmed yet, in ${theme}, at ${width}px`, async () => {
-        const { page } = await open("correction", { theme, width });
-        try {
-          const to = page.locator("[data-slot=correction-to]");
-          await to.waitFor({ timeout: 15_000 });
-          await to
-            .getByRole("button", { name: "Summarise the signup review" })
-            .waitFor();
-          await page.locator("[data-slot=correction-note]").waitFor();
-          await shoot(page, `same-job-correction-${theme}-${width}`);
-        } finally {
-          await page.close();
-        }
-      }, 120_000);
-});
+describe.skipIf(!asked)(
+  "a correction sent before the first message is confirmed",
+  () => {
+    for (const theme of THEMES)
+      for (const width of WIDTHS)
+        test(`is linked to it and not confirmed yet, in ${theme}, at ${width}px`, async () => {
+          const { page } = await open("correction", { theme, width });
+          try {
+            const to = page.locator("[data-slot=correction-to]");
+            await to.waitFor({ timeout: 15_000 });
+            await to
+              .getByRole("button", { name: "Summarise the signup review" })
+              .waitFor();
+            await page.locator("[data-slot=correction-note]").waitFor();
+            await shoot(page, `same-job-correction-${theme}-${width}`);
+          } finally {
+            await page.close();
+          }
+        }, 120_000);
+  },
+);
