@@ -187,6 +187,19 @@ pub fn release_settings(root: &Path) -> Result<Vec<(String, String)>, String> {
     Ok(settings)
 }
 
+/// [`release_settings`] in `root`'s `.env`, for a start that isn't the window's Start and so writes
+/// no other setting. A file that says them already is left as it is.
+pub fn write_release_settings(root: &Path) -> Result<(), String> {
+    let settings: BTreeMap<String, String> = release_settings(root)?.into_iter().collect();
+    let names: Vec<&str> = settings.keys().map(String::as_str).collect();
+    let file = root.join(".env");
+    let failed = |error: std::io::Error| format!("{}: {error}", file.display());
+    if crate::env::read_already_set(&file, &names).map_err(failed)? == settings {
+        return Ok(());
+    }
+    crate::env::write(&file, &settings, &BTreeMap::new()).map_err(failed)
+}
+
 /// One published image's reference, digest-pinned, from the manifest beside the deployment.
 ///
 /// Every image reference comes from here, whether Compose reads it or the shell runs it directly.
