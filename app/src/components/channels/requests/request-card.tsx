@@ -4,7 +4,6 @@ import { type ComponentProps, Suspense, useState } from "react";
 import { ApprovalBody } from "@/components/approvals/approval-body";
 import { QuestionParts } from "@/components/approvals/question-notice";
 import { RunLimitDecision } from "@/components/decisions/run-limit-decision";
-import { useCancelWhichJob } from "@/components/tasks/which-job-cancel";
 import {
   IconDots,
   IconFileAttachment,
@@ -14,6 +13,7 @@ import {
   IconShieldCheck,
 } from "@/components/icons";
 import { AddSourceButton, wantsFile } from "@/components/requests/file-request";
+import { useCancelWhichJob } from "@/components/tasks/which-job-cancel";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -470,7 +470,7 @@ function RequestCardDrawn({
                   // The person's words are kept until they choose: Cancel puts them back in the box.
                   <button
                     aria-busy={cancel.isPending || undefined}
-                    className="rd-ask-other"
+                    className="rd-cancel"
                     disabled={busy || cancel.isPending}
                     onClick={() =>
                       cancel.mutate({ request, words: whichJob.words })

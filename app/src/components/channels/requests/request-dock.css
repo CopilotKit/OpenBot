@@ -373,8 +373,11 @@
   min-height: 34px;
 }
 
-/* Write a reply is a plain button, so it takes the quick replies' type by hand, with its pencil. */
-.request-dock [data-kind="question"] .rd-choices .rd-ask-other {
+/* These plain buttons share the quick replies’ type. Only Write a reply has a pencil. */
+.request-dock
+  [data-kind="question"]
+  .rd-choices
+  :is(.rd-ask-other, .rd-cancel) {
   font-size: 13px;
   font-weight: 550;
   color: var(--rd-muted);
@@ -694,6 +697,7 @@
       .rd-top button,
       .rd-row,
       .rd-ask-other,
+      .rd-cancel,
       .rd-reply-to button,
       .rd-others
     ):hover {
@@ -790,7 +794,7 @@
   .request-dock
     [data-kind="question"]
     .rd-choices:has(> :not(.rd-ask-other))
-    .rd-ask-other:has(> svg) {
+    .rd-ask-other {
     padding: 0;
     width: 44px;
     flex-shrink: 0;
@@ -798,7 +802,7 @@
   .request-dock
     [data-kind="question"]
     .rd-choices:has(> :not(.rd-ask-other))
-    .rd-ask-other:has(> svg)
+    .rd-ask-other
     span {
     display: none;
   }
