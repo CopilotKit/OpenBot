@@ -19,9 +19,12 @@ import {
   ItemMedia,
   ItemTitle,
 } from "@/components/ui/item";
-import { invitationLink, roleName } from "@/lib/organizations/words";
+import {
+  invitationExpires,
+  invitationLink,
+  roleName,
+} from "@/lib/organizations/words";
 import { linkForThisComputer, usePublicAppAddress } from "@/lib/public-address";
-import { relativeTime } from "@/lib/relative-time";
 import {
   type AdminCardState,
   AdminChangeCard,
@@ -184,8 +187,11 @@ function invitationLine(invitation: ListedInvitation): string {
   const parts = [roleName(invitation.role)];
   const status = INVITATION_STATUS[invitation.status];
   if (status) parts.push(status);
-  if (invitation.status === "pending" && invitation.expiresAt)
-    parts.push(`Expires ${relativeTime(invitation.expiresAt)}`);
+  const expires =
+    invitation.status === "pending" && invitation.expiresAt
+      ? invitationExpires(invitation.expiresAt)
+      : "";
+  if (expires) parts.push(expires);
   if (invitation.invitedBy) parts.push(`Sent by ${invitation.invitedBy}`);
   return parts.join(" · ");
 }

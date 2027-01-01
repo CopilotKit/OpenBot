@@ -4,7 +4,7 @@ import {
   type KnownRole,
   knownRole,
 } from "@/lib/auth/roles";
-import { relativeTime } from "@/lib/relative-time";
+import { formatDate } from "@openbot/shared/time-text";
 import type {
   OrganizationMemberSummary,
   ReceivedInvitation,
@@ -167,9 +167,41 @@ export function sentInvitationLine(invitation: SentInvitation): string {
   const parts = [roleName(invitation.role)];
   const status = SENT_STATUS[invitation.status];
   if (status) parts.push(status);
-  if (invitation.status === "pending")
-    parts.push(`Expires ${relativeTime(invitation.expiresAt)}`);
+  if (invitation.status === "pending") {
+    const expires = invitationExpires(invitation.expiresAt);
+    if (expires) parts.push(expires);
+  }
   return parts.join(" · ");
+}
+
+/** A sentence, then what comes after it as one more, when there is any. */
+function sentence(first: string, then: string): string {
+  return then ? `${first} ${then}.` : first;
+}
+
+/**
+ * When an invitation runs out, as a day: "Expires January 5", as the design's `toLocaleDateString(
+ * {month:'long',day:'numeric'})` says it. A day, not "next week": the person can plan by it, and it
+ * reads the same tomorrow. Empty for a date the server sent that isn't one.
+ */
+export function invitationExpires(expiresAt: string): string {
+  const day = formatDate(expiresAt, { month: "long", day: "numeric" });
+  return day ? `Expires ${day}` : "";
+}
+
+/**
+ * The note under the invitations waiting for an answer, in the new design: where accepting leaves
+ * the person. On OpenBot Cloud, Accept goes through the hosted sign-in and lands them working in the
+ * organization; anywhere else they keep working where they are until they switch.
+ */
+export function acceptingNote(
+  hosted: boolean,
+  currentOrganization: string | undefined,
+): string {
+  if (hosted) return "Accepting starts you working in the organization you join.";
+  return currentOrganization
+    ? `Accepting keeps you in ${currentOrganization}.`
+    : "Accepting keeps you where you are until you switch.";
 }
 
 /** What an invitation says to the person it was sent to, in whatever state it is in. */
@@ -177,7 +209,10 @@ export function receivedInvitationLine(invitation: ReceivedInvitation): string {
   const inviter = personName(invitation.invitedBy);
   switch (invitation.status) {
     case "pending":
-      return `${inviter} invited you to join as ${roleInSentence(invitation.role)}. Expires ${relativeTime(invitation.expiresAt)}.`;
+      return sentence(
+        `${inviter} invited you to join as ${roleInSentence(invitation.role)}.`,
+        invitationExpires(invitation.expiresAt),
+      );
     case "expired":
       return `This invitation has expired. Ask ${inviter} to send a new one.`;
     case "accepted":

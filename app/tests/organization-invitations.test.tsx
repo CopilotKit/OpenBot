@@ -56,6 +56,7 @@ import {
 import {
   givableRoles,
   initialsOf,
+  invitationExpires,
   invitationLink,
   memberControl,
   memberLine,
@@ -121,6 +122,10 @@ const RESEARCH = {
 const DAY = 86_400_000;
 const inDays = (days: number) =>
   new Date(Date.now() + days * DAY).toISOString();
+/** The day `days` from now runs out, as a row says it: "Expires January 5". */
+const expiresIn = (days: number) =>
+  // As a page's text is read (Testing Library folds a no-break space into a space).
+  invitationExpires(inDays(days)).replaceAll(" ", " ");
 const SENDER = { name: "Lee Park", email: "lee.park@example.com" };
 
 const member = (
@@ -660,8 +665,15 @@ describe("the words and the controls", () => {
       "Admin",
       "Member",
     ]);
-    expect(sentInvitationLine(sent("a", "ana@example.com", "pending", 6))).toBe(
-      "Member · Pending · Expires in\u00A06\u00A0days",
+    // The day it runs out, as the design says it (scene invitations): never "next week".
+    const january5 = { expiresAt: "2027-01-05T12:00:00.000Z" };
+    expect(
+      sentInvitationLine({
+        ...sent("a", "ana@example.com", "pending", 6),
+        ...january5,
+      }),
+    ).toBe(
+      "Member · Pending · Expires January\u00A05",
     );
     expect(
       sentInvitationLine(sent("a", "ana@example.com", "expired", -3)),
@@ -672,8 +684,10 @@ describe("the words and the controls", () => {
     expect(invitationLink("inv_1", "https://openbot.example")).toBe(
       "https://openbot.example/invitations/inv_1",
     );
-    expect(receivedInvitationLine(received("a", "pending"))).toBe(
-      "Lee Park invited you to join as a member. Expires in\u00A06\u00A0days.",
+    expect(
+      receivedInvitationLine({ ...received("a", "pending"), ...january5 }),
+    ).toBe(
+      "Lee Park invited you to join as a member. Expires January\u00A05.",
     );
     expect(
       receivedInvitationLine({ ...received("a", "pending"), role: "admin" }),
@@ -1399,7 +1413,7 @@ describe("organization settings, for its owner", () => {
     const app = await open("/settings/organization");
     const page = within(await app.view.findByRole("main"));
     await page.findByText("ana@example.com");
-    expect(page.getByText("Member · Pending · Expires in 6 days")).toBeTruthy();
+    expect(page.getByText(`Member · Pending · ${expiresIn(6)}`)).toBeTruthy();
     expect(page.getByText("Member · Expired")).toBeTruthy();
     expect(page.getByText("Member · Declined")).toBeTruthy();
     // Only one still waiting has a link worth passing on. Every one can be taken back.
@@ -1725,7 +1739,7 @@ describe("invitations, for the person invited", () => {
     const app = await open("/invitations");
     const page = within(await app.view.findByRole("main"));
     await page.findByText(
-      "Lee Park invited you to join as a member. Expires in 6 days.",
+      `Lee Park invited you to join as a member. ${expiresIn(6)}.`,
     );
     // The expired one says so and cannot be accepted.
     expect(
@@ -1818,7 +1832,7 @@ describe("invitations, for the person invited", () => {
         "This invitation has expired. Ask Lee Park to send a new one.",
       ),
     ).toBeTruthy();
-    expect(page.queryByText(/Expires in/)).toBeNull();
+    expect(page.queryByText(/Expires /)).toBeNull();
     expect(
       page.queryByRole("button", {
         name: "Accept invitation to Acme Research",
@@ -1861,7 +1875,7 @@ describe("invitations, for the person invited", () => {
     ).toBeTruthy();
   });
 
-  test("on the list, an invitation refused as expired is read again: no Expires in, no Accept", async () => {
+  test("on the list, an invitation refused as expired is read again: no Expires, no Accept", async () => {
     server.received = [received("inv_1", "pending")];
     const app = await open("/invitations");
     const page = within(await app.view.findByRole("main"));
@@ -1875,7 +1889,7 @@ describe("invitations, for the person invited", () => {
         "This invitation has expired. Ask Lee Park to send a new one.",
       ),
     ).toBeTruthy();
-    expect(page.queryByText(/Expires in/)).toBeNull();
+    expect(page.queryByText(/Expires /)).toBeNull();
     expect(
       page.queryByRole("button", {
         name: "Accept invitation to Acme Research",
@@ -1891,7 +1905,7 @@ describe("invitations, for the person invited", () => {
   test.each([
     [
       "pending",
-      "Lee Park invited you to join as a member. Expires in 6 days.",
+      `Lee Park invited you to join as a member. ${expiresIn(6)}.`,
       [
         "Decline invitation to Acme Research",
         "Accept invitation to Acme Research",

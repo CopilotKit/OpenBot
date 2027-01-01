@@ -128,6 +128,9 @@ export function sectionOf(
     }
   }
   if (best) return best.section;
+  const elsewhere = settingsElsewhere(pathname);
+  if (elsewhere)
+    return SETTINGS_SECTIONS.find((section) => section.id === elsewhere);
   const parent = settingsParent(pathname)?.linkProps.to;
   return typeof parent === "string" && parent !== pathname
     ? sectionOf(parent, exists)
@@ -211,9 +214,20 @@ const PARENTS: readonly { under: string; back: Back }[] = [
       "/settings/computer",
       "/settings/approvals",
       "/settings/activity",
+      "/memory",
+      "/skills",
     ],
     { label: "Every Bot", linkProps: { to: "/settings/every-bot" } },
   ),
+  // One invitation, opened from the list of them; the list, from the organization's row.
+  ...each(["/invitations/"], {
+    label: "Invitations",
+    linkProps: { to: "/invitations" },
+  }),
+  ...each(["/invitations"], {
+    label: "Organization",
+    linkProps: { to: "/settings/organization" },
+  }),
 ];
 
 /** Several pages with one parent. */
@@ -231,9 +245,42 @@ export function settingsParent(pathname: string): Back | undefined {
   )?.back;
 }
 
-/** Settings and Admin: the pages the new design draws in Settings' frame. */
+/**
+ * SETTINGS' PAGES AT OTHER ADDRESSES: pages that live outside /settings and /admin but are Settings'
+ * in the new design, with the entry each sits under. Connectors' own page (/connections, its
+ * fallback address above) and its pages, Memory and Skills under Every Bot, and the person's
+ * invitations under Organization (the design's `parent.invitations = 'members'`). Each route says the
+ * same in its static data (`settings`, page-arrival.tsx), and a test holds the two to each other.
+ */
+export const SETTINGS_ELSEWHERE: readonly {
+  under: string;
+  section: SettingsSection["id"];
+}[] = [
+  { under: "/connections", section: "connectors" },
+  { under: "/memory", section: "every-bot" },
+  { under: "/skills", section: "every-bot" },
+  { under: "/invitations", section: "organization" },
+];
+
+/** The entry a page at another address sits under, or none. */
+export function settingsElsewhere(
+  pathname: string,
+): SettingsSection["id"] | undefined {
+  return SETTINGS_ELSEWHERE.find(
+    ({ under }) => pathname === under || pathname.startsWith(`${under}/`),
+  )?.section;
+}
+
+/**
+ * Settings and Admin, and Settings' pages at other addresses (`SETTINGS_ELSEWHERE`): the pages the
+ * new design draws in Settings' frame, with Settings' navigation beside them and the search in their
+ * bar, wherever the router keeps them.
+ */
 export function inSettings(pathname: string): boolean {
-  return /^\/(?:settings|admin)(?:\/|$)/.test(pathname);
+  return (
+    /^\/(?:settings|admin)(?:\/|$)/.test(pathname) ||
+    settingsElsewhere(pathname) !== undefined
+  );
 }
 
 /**

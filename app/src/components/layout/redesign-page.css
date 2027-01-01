@@ -543,6 +543,20 @@
   height: 16px;
 }
 
+/*
+ * IN SETTINGS, EVERY BUTTON IS A 44px TARGET, at any width: a row's answers (Decline and Accept), a
+ * form's, a page's action. The design's `#globalSettings button{min-height:44px;min-width:44px}`
+ * (prototype 3187), over its 36px `.setBtn`; its captures measure 44 (invitations, inviting, members).
+ * Settings' frame is the one with Settings' navigation, wherever the page's address is.
+ */
+.redesign-shell:has(.settings-nav)
+  .redesign-page
+  :is([data-slot="page-body"], [data-slot="page-action"])
+  [data-slot="button"] {
+  min-height: 44px;
+  min-width: 44px;
+}
+
 /* A PHONE: one row of bar (Back, the title, the search), 44px targets, a 20px title. */
 @media (max-width: 820px), (max-width: 950px) and (max-height: 500px) {
   .redesign-page {

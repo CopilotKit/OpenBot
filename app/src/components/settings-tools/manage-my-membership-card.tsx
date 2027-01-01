@@ -9,10 +9,13 @@ import {
   IconPlus,
   IconUser,
 } from "@/components/icons";
-import { roleInSentence, roleName } from "@/lib/organizations/words";
+import {
+  invitationExpires,
+  roleInSentence,
+  roleName,
+} from "@/lib/organizations/words";
 import { ASK_SECTION, HELD_BACK_SECTION } from "@/lib/plan/people-words";
 import { ADDRESS_NEEDED } from "@/lib/plan/words";
-import { relativeTime } from "@/lib/relative-time";
 import { OwnRow, OwnSection } from "./own-rows";
 import type { SettingsToolCardProps } from "./registry";
 import { openScreen } from "./screen-link";
@@ -125,7 +128,7 @@ function invitationLine(invitation: Invitation): string {
     : `You're invited to join as ${roleInSentence(invitation.role)}.`;
   const ends = invitation.expiresAt ? new Date(invitation.expiresAt) : null;
   return ends && !Number.isNaN(ends.getTime())
-    ? `${invited} Expires ${relativeTime(ends.toISOString())}.`
+    ? `${invited} ${invitationExpires(ends.toISOString())}.`
     : invited;
 }
 

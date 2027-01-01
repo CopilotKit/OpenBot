@@ -24,8 +24,12 @@ import {
   type ReceivedInvitation,
   receivedInvitationQueryOptions,
   receivedInvitationsQueryOptions,
+  useCurrentOrganizationName,
 } from "@/lib/organizations/queries";
-import { receivedInvitationLine } from "@/lib/organizations/words";
+import {
+  acceptingNote,
+  receivedInvitationLine,
+} from "@/lib/organizations/words";
 import { useRedesignDrawn } from "@/lib/redesign-drawn";
 import { cn } from "@/lib/utils";
 import { queryClient } from "@/query-client";
@@ -121,6 +125,10 @@ export function InvitationRow({
     </Button>
   );
   const accepter = hosted ? (
+    /*
+     * A link (it leaves for the hosted sign-in), drawn as the page's button and marked as one, so it
+     * takes every rule a button in Settings takes (its 44px target among them), not a look of its own.
+     */
     <a
       aria-disabled={busy || undefined}
       aria-label={`Accept invitation to ${name}`}
@@ -128,6 +136,9 @@ export function InvitationRow({
         buttonVariants({ size: redesign ? "default" : "sm" }),
         busy && "pointer-events-none opacity-50",
       )}
+      data-button-size={redesign ? "default" : "sm"}
+      data-button-variant="default"
+      data-slot="button"
       href={acceptAtCloudHref(invitation.organization.id)}
     >
       Accept
@@ -224,6 +235,25 @@ export function InvitationRow({
 }
 
 /**
+ * The new design's note under an invitation waiting for an answer (`.inviteReceipt + .setHint`): a
+ * line above it, and where accepting leaves the person. Nothing once none is waiting.
+ */
+function AcceptingNote({
+  invitations,
+}: {
+  invitations: readonly ReceivedInvitation[];
+}) {
+  const hosted = useHostedInvitations();
+  const current = useCurrentOrganizationName();
+  if (!invitations.some((one) => one.status === "pending")) return null;
+  return (
+    <p className="org-invite-note" data-slot="invitation-note">
+      {acceptingNote(hosted, current)}
+    </p>
+  );
+}
+
+/**
  * The invitations waiting for the person, whichever organization they are working in.
  *
  * One they accept leaves the server's list, so it is kept here as accepted until they leave the
@@ -256,10 +286,16 @@ export function InvitationsPage() {
             }
           : undefined
       }
+      /*
+       * The new design has no sentence under the title: where accepting leaves the person is its
+       * note under the invitations waiting for an answer (`AcceptingNote`).
+       */
       description={
-        hosted
-          ? "Accept an invitation to join an organization and start working in it."
-          : "Accept an invitation to join an organization. You keep working where you are until you switch."
+        redesign
+          ? undefined
+          : hosted
+            ? "Accept an invitation to join an organization and start working in it."
+            : "Accept an invitation to join an organization. You keep working where you are until you switch."
       }
       title="Invitations"
     >
@@ -272,13 +308,16 @@ export function InvitationsPage() {
           When somebody invites you to an organization, it shows here.
         </PageEmpty>
       ) : redesign ? (
-        rows.map((invitation) => (
-          <InvitationRow
-            invitation={invitation}
-            key={invitation.id}
-            onAccepted={keep}
-          />
-        ))
+        <>
+          {rows.map((invitation) => (
+            <InvitationRow
+              invitation={invitation}
+              key={invitation.id}
+              onAccepted={keep}
+            />
+          ))}
+          <AcceptingNote invitations={rows} />
+        </>
       ) : (
         <PageRows>
           {rows.map((invitation, index) => (
@@ -315,7 +354,10 @@ export function InvitationPage({ invitationId }: { invitationId: string }) {
           Check that you're signed in with the address it was sent to.
         </PageEmpty>
       ) : redesign ? (
-        <InvitationRow invitation={invitation.data} />
+        <>
+          <InvitationRow invitation={invitation.data} />
+          <AcceptingNote invitations={[invitation.data]} />
+        </>
       ) : (
         <PageRows>
           <InvitationRow invitation={invitation.data} />

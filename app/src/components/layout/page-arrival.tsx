@@ -10,10 +10,11 @@ declare module "@tanstack/react-router" {
     arrival?: string;
     /**
      * The new design's Settings entry a page outside `/settings` belongs to (Memory and Skills under
-     * Every Bot, the connector pages under Connectors), so the frame draws Settings around it with
-     * that entry lit. Read only where the new design is drawn.
+     * Every Bot, the connector pages under Connectors, your invitations under Organization), so the
+     * frame draws Settings around it with that entry lit. The frame reads it from the page's address
+     * (settings-frame/places.ts `SETTINGS_ELSEWHERE`), which a test holds to this.
      */
-    settings?: "every-bot" | "connectors";
+    settings?: "every-bot" | "connectors" | "organization";
   }
 }
 

@@ -124,6 +124,25 @@
   border-top: 1px solid var(--page-line);
 }
 
+/* `.inviteReceipt + .setHint`: where accepting leaves you, under a line, 26 below the answers. */
+:root[data-redesign] .org-invite-note {
+  margin: 26px 0 0;
+  padding-top: 16px;
+  border-top: 1px solid var(--page-line);
+  color: var(--muted-foreground);
+  font-size: 13px;
+  line-height: 1.55;
+  letter-spacing: -0.011em;
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 820px), (max-width: 950px) and (max-height: 500px) {
+  /* A phone's hint, as the page's own intro: 14px. */
+  :root[data-redesign] .org-invite-note {
+    font-size: 14px;
+  }
+}
+
 @media (min-width: 721px) {
   /* Under the words, past the 40px mark and its 13px gap. */
   :root[data-redesign] .org-invite .org-actions {

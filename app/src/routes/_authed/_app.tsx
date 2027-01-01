@@ -24,7 +24,7 @@ import { MovedElsewhereBanner } from "@/components/moves/moved-elsewhere-banner"
 import { UnlessOnboarding } from "@/components/onboarding/connected-tab";
 import { FirstTaskArrival } from "@/components/onboarding/first-task-arrival";
 import { LeftOrganizationBanner } from "@/components/organizations/left-organization-banner";
-import { RedesignFrame } from "@/components/redesign-shell/frame";
+import { RedesignAppFrame } from "@/components/settings-frame/app-frame";
 import { SidebarInset } from "@/components/ui/sidebar";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
 import { isOrganizationAdmin } from "@/lib/auth/roles";
@@ -64,8 +64,9 @@ function RouteComponent() {
   // The organization-admin view supplies its own settings frame.
   if (botAdmin && isOrganizationAdmin(role)) return <Outlet />;
 
-  // The new design, only where the server offers it; today's frame everywhere else.
-  if (redesign) return <RedesignFrame />;
+  // The new design, only where the server offers it; today's frame everywhere else. A page of
+  // Settings that lives here (Connectors, Memory, Skills, your invitations) gets Settings' frame.
+  if (redesign) return <RedesignAppFrame />;
 
   if (Frame) {
     return (
