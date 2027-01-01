@@ -1,5 +1,9 @@
 import type { Message } from "@ag-ui/core";
-import { ANSWER_LEAD, personsAnswer } from "@openbot/shared/person-answer";
+import {
+  ANSWER_LEAD,
+  answeredQuestion,
+  personsAnswer,
+} from "@openbot/shared/person-answer";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { BotOrb } from "@/components/agents/bot-orb";
@@ -104,33 +108,34 @@ export function answerMessage(
 }
 
 /**
- * The question the Bot's `ask_person` call put, the nearest before `index`: it lets an answer's
- * opening be cut exactly, however many paragraphs the question runs to.
+ * Every question the Bot's `ask_person` calls put before `index`, each call of each message. The one
+ * an answer opens with is its own (`answeredQuestion`), which cuts its opening exactly, however many
+ * paragraphs it runs to: not the nearest, since a Bot can ask two in one turn and a person can answer
+ * an older one after a newer.
  */
 function askedBefore(
   all: readonly Message[] | undefined,
   index: number | undefined,
-): string | undefined {
-  if (!all || index === undefined) return undefined;
-  for (let at = index - 1; at >= 0; at--) {
-    const before = all[at];
-    if (before?.role !== "assistant") continue;
-    const call = before.toolCalls?.findLast(
-      (one) => one.function.name === "ask_person",
-    );
-    if (!call) continue;
-    try {
-      const args: unknown = JSON.parse(call.function.arguments);
-      const question =
-        args && typeof args === "object" && "question" in args
-          ? args.question
-          : undefined;
-      return typeof question === "string" ? question : undefined;
-    } catch {
-      return undefined;
+): string[] {
+  if (!all || index === undefined) return [];
+  const questions: string[] = [];
+  for (const before of all.slice(0, index)) {
+    if (before.role !== "assistant") continue;
+    for (const call of before.toolCalls ?? []) {
+      if (call.function.name !== "ask_person") continue;
+      try {
+        const args: unknown = JSON.parse(call.function.arguments);
+        const question =
+          args && typeof args === "object" && "question" in args
+            ? args.question
+            : undefined;
+        if (typeof question === "string") questions.push(question);
+      } catch {
+        // Arguments still streaming, or not the tool's: no question to read.
+      }
     }
   }
-  return undefined;
+  return questions;
 }
 
 /**
@@ -148,19 +153,18 @@ export function shownAnswer(
 ): Message {
   if (message.role !== "user" || !message.id.startsWith(ANSWER_PREFIX))
     return message;
-  const question = askedBefore(all, index);
+  const asked = askedBefore(all, index);
+  const said = (text: string) =>
+    personsAnswer(message.id, text, answeredQuestion(text, asked));
   if (typeof message.content === "string") {
-    const said = personsAnswer(message.id, message.content, question);
-    return said ? { ...message, content: said.words } : message;
+    const words = said(message.content);
+    return words ? { ...message, content: words.words } : message;
   }
   const content: typeof message.content = [];
   for (const part of message.content) {
-    const said =
-      part.type === "text"
-        ? personsAnswer(message.id, part.text, question)
-        : null;
-    if (part.type !== "text" || !said) content.push(part);
-    else if (said.words) content.push({ ...part, text: said.words });
+    const words = part.type === "text" ? said(part.text) : null;
+    if (part.type !== "text" || !words) content.push(part);
+    else if (words.words) content.push({ ...part, text: words.words });
   }
   return { ...message, content };
 }

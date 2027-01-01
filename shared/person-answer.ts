@@ -52,6 +52,25 @@ function nameOf(quoted: string): string {
 }
 
 /**
+ * Which of the questions asked is the one this answer's text answers: the one it opens with, the
+ * longest where one question starts another. Not simply the latest asked: a Bot can ask two in one
+ * turn, and a person can answer an older one after a newer. Undefined when none is.
+ */
+export function answeredQuestion(
+  text: string,
+  questions: Iterable<string>,
+): string | undefined {
+  let found: string | undefined;
+  for (const question of questions)
+    if (
+      text.startsWith(`${ANSWER_LEAD}${question}\n\n`) &&
+      (found === undefined || question.length > found.length)
+    )
+      found = question;
+  return found;
+}
+
+/**
  * The person's side of an answer's text, or null for a message that is not an answer. `question`, when
  * the reader knows it (the Bot's `ask_person` call on the web, the message's `question` on the phone),
  * cuts the opening exactly, however many paragraphs the question runs to; without it the opening ends
