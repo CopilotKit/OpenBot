@@ -1992,7 +1992,10 @@ fn checked_path(places: &Places, path: &Path, app: bool) -> Checked {
         return Checked::Ignored;
     }
     match bundle_identifier(&path).as_deref() {
-        Some(REGULAR_IDENTIFIER) => Checked::Goes(path),
+        Some(REGULAR_IDENTIFIER) if places.running.is_some() || places.settings_go => {
+            Checked::Goes(path)
+        }
+        Some(REGULAR_IDENTIFIER) => Checked::Stays(app_unknown(&path)),
         Some(_) => {
             log::warn!(
                 "[scv1 move] {} isn't the earlier OpenBot; it stays",
@@ -2000,11 +2003,16 @@ fn checked_path(places: &Places, path: &Path, app: bool) -> Checked {
             );
             Checked::Ignored
         }
-        None => Checked::Stays(format!(
-            "{KEPT} the app {}, because OpenBot couldn't tell it is the earlier OpenBot.",
-            path.display()
-        )),
+        None => Checked::Stays(app_unknown(&path)),
     }
+}
+
+/// Said when the app at `path` stays because it may not be the earlier OpenBot, but this one.
+fn app_unknown(path: &Path) -> String {
+    format!(
+        "{KEPT} the app {}, because OpenBot couldn't tell it is the earlier OpenBot.",
+        path.display()
+    )
 }
 
 /// The app and settings paths on record in `record`, tried again, each checked right before
@@ -2140,10 +2148,11 @@ fn remove_path(path: &Path) -> Result<(), String> {
 /**
 Regular's app, and the folders macOS keeps for it under its identifier (`REGULAR_IDENTIFIER`), removed
 from `places`. Only an app named `OpenBot.app` in Applications or `~/Applications` whose bundle says
-it is Regular, and never the app that runs this, or one that says another identifier: native's has
-its own. When this app runs under Regular's identifier (`MacPlaces::running_identifier`), its
-folders are its own, and stay; when that isn't known, they stay too, and are said. What couldn't go
-goes on record in `root`, by path, to be said and tried again (`retry`).
+it is Regular, and never the app that runs this, or one that says another identifier. When this app
+runs under Regular's identifier (`MacPlaces::running_identifier`), as one that updated Regular in
+place does, its folders are its own, and stay, and with its bundle not known an app there may be this
+one, and stays; when the identifier isn't known, both stay too. What stays so is said. What couldn't
+go goes on record in `root`, by path, to be said and tried again (`retry`).
 */
 pub fn remove_app(places: &MacPlaces, root: &Path) -> Vec<String> {
     let mut left = Vec::new();
@@ -2163,6 +2172,11 @@ pub fn remove_app(places: &MacPlaces, root: &Path) -> Vec<String> {
                 "[uninstall] {} isn't the earlier OpenBot; it stays",
                 bundle.display()
             );
+            continue;
+        }
+        if running.is_none() && !not_regular(places.running_identifier.as_deref()) {
+            log::warn!("[uninstall] {} may be this app; it stays", bundle.display());
+            left.push(app_unknown(&bundle));
             continue;
         }
         match remove_path(&bundle) {
@@ -2501,12 +2515,12 @@ fn windows_same(a: &Path, b: &Path) -> bool {
 Regular's app on Windows, and its folders, removed under the limits `remove_app` keeps on a Mac.
 
 THE APP. Native installs as the same product, under the same Installed apps key, into the same
-folder: its installer runs the uninstaller that key names before it installs
-(`OPENBOT_UNINSTALL_OLD_VERSION`, `/UPDATE /S`), so Regular's app is gone by the time this runs, and
-the key is native's own. A key whose folder isn't this app's, with the uninstaller its installer
-writes there and its app beside it, is an earlier OpenBot still installed. It is not run from here:
-it closes every running `OpenBot.exe` first, this app among them. It stays, and is named, with
-where to remove it.
+folder: the app's own update writes over Regular's files there, and an installer the person runs
+runs the uninstaller that key names first (`OPENBOT_UNINSTALL_OLD_VERSION`, `/UPDATE /S`). So
+Regular's app is gone by the time this runs, and the key is native's own. A key whose folder isn't
+this app's, with the uninstaller its installer writes there and its app beside it, is an earlier
+OpenBot still installed. It is not run from here: it closes every running `OpenBot.exe` first, this
+app among them. It stays, and is named, with where to remove it.
 
 THE FOLDERS. Exactly the two its own uninstaller removes with "Delete the application data"
 (`installer.nsi`): `%APPDATA%` and `%LOCALAPPDATA%` under its identifier. Never when this app runs
