@@ -14506,16 +14506,32 @@ fn last_launched_root() -> Option<PathBuf> {
     preparation::selected_root(&config)
 }
 
+/// The installation the Recorder's native host speaks for, in the build `native` is of. A native
+/// build's is its own folder, once it is set up: never the one last launched, which is the earlier
+/// OpenBot's (`initialize_local_installation`).
+fn recorder_root(native: Result<Option<native_vnext::NativeHost>, Problem>) -> Option<PathBuf> {
+    match native {
+        Ok(None) => last_launched_root(),
+        Ok(Some(host)) => host.root(None).ok().filter(|root| native_installation(root)),
+        Err(problem) => {
+            eprintln!(
+                "[recorder-host] this native package can't run here: {}",
+                problem.detail.unwrap_or(problem.said)
+            );
+            None
+        }
+    }
+}
+
 /// What the Recorder's native host knows about this computer's OpenBot.
 ///
 /// The browser starts the host as a fresh process with no app around it, so it finds the deployment
-/// the way the app's setup does: the root last launched, read from Tauri's config directory.
+/// the way the app's setup does (`recorder_root`).
 fn recorder_host_environment() -> recorder_host::HostEnvironment {
-    let root = last_launched_root();
     if let Some(url) = recorder_host_test_app_url() {
         return recorder_host_test_environment(url);
     }
-    recorder_host_environment_at(root)
+    recorder_host_environment_at(recorder_root(native_vnext::NativeHost::from_build()))
 }
 
 // In its own file, beside the host's environment it drives. Built where the native front is
@@ -19944,21 +19960,22 @@ fn initialize_local_installation<R: tauri::Runtime>(
             return Ok(None);
         }
     };
+    if let Some(host) = native {
+        host.check_bundle_id(&app.config().identifier)?;
+        // Its own folder, never the one on record: that is the earlier OpenBot's, which the move
+        // looks for there (`desktop_scv1_move::candidates`).
+        match host.root(None) {
+            Ok(root) => remember_selected_root(&app.state::<Shell>(), &root),
+            Err(problem) => log::warn!("[launch] {}", logging::Failure::described(&problem)),
+        }
+        return Ok(None);
+    }
     let selected = app
         .path()
         .app_config_dir()
         .ok()
         .filter(|_| !connected)
         .and_then(|config| preparation::selected_root(&config));
-    if let Some(host) = native {
-        host.check_bundle_id(&app.config().identifier)?;
-        match host.root(selected.as_deref()) {
-            Ok(root) if !connected => remember_selected_root(&app.state::<Shell>(), &root),
-            Ok(_) => {}
-            Err(problem) => log::warn!("[launch] {}", logging::Failure::described(&problem)),
-        }
-        return Ok(None);
-    }
     if let Some(root) = selected {
         remember_selected_root(&app.state::<Shell>(), &root);
     }
