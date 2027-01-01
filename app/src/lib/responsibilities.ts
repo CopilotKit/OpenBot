@@ -23,7 +23,9 @@ import {
   replaceGoalTriggerSecret,
   resumeGoal,
   runGoal,
+  runGoalTriggerSample,
   updateGoal,
+  updateGoalTrigger,
 } from "@/lib/api/generated/goals/goals";
 import type {
   CreateGoalRequest,
@@ -261,6 +263,29 @@ export function removeTrigger(trigger: TriggerRef) {
     trigger.id,
     once(),
     { fallback: "Could not remove the trigger" },
+  );
+}
+
+/** Change what a trigger listens for. Its kind, address and key stay as they are. */
+export function updateTrigger(trigger: TriggerRef, config: TriggerConfig) {
+  return updateGoalTrigger(
+    organizationId(),
+    trigger.goalId,
+    trigger.id,
+    { config },
+    once(),
+    { fallback: "Couldn't save the trigger. Try again." },
+  );
+}
+
+/** Start the goal now with a sample of an event the trigger listens for. Accepted, not finished. */
+export function sampleTrigger(trigger: TriggerRef) {
+  return runGoalTriggerSample(
+    organizationId(),
+    trigger.goalId,
+    trigger.id,
+    once(),
+    { fallback: "Couldn't run the sample. Try again." },
   );
 }
 
@@ -533,6 +558,49 @@ export function removeTriggerMutationOptions(queryClient: QueryClient) {
       );
       settleTriggers(queryClient, trigger.goalId);
     },
+  });
+}
+
+/**
+ * Change what a trigger listens for (Edit trigger). A change can make a shared app reachable in a new
+ * way, as adding one can, so the shared-use requests are read again too.
+ */
+export function updateTriggerMutationOptions(queryClient: QueryClient) {
+  return mutationOptions({
+    mutationFn: ({
+      trigger,
+      config,
+    }: {
+      trigger: TriggerRef;
+      config: TriggerConfig;
+    }) => updateTrigger(trigger, config),
+    onSuccess: (result, { trigger }) => {
+      if (result?.trigger) putTrigger(queryClient, result.trigger);
+      settleTriggers(queryClient, trigger.goalId);
+      inBackground(
+        queryClient.invalidateQueries({ queryKey: sharedUseKeys.requests() }),
+      );
+    },
+  });
+}
+
+/**
+ * Run a trigger's sample: its goal starts now as if the trigger had received an event. The run is
+ * accepted, not finished, so the goal's runs and the list's running state are read again.
+ */
+export function sampleTriggerMutationOptions(queryClient: QueryClient) {
+  return mutationOptions({
+    mutationFn: (trigger: TriggerRef) => sampleTrigger(trigger),
+    onSuccess: (_accepted, trigger) =>
+      inBackground(
+        queryClient.invalidateQueries({
+          queryKey: responsibilityKeys.runs(trigger.goalId),
+        }),
+        queryClient.invalidateQueries({
+          queryKey: responsibilityKeys.all,
+          exact: true,
+        }),
+      ),
   });
 }
 

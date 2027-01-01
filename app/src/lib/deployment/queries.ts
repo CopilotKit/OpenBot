@@ -291,6 +291,11 @@ export type DeploymentCapabilities = {
    */
   partialSkillChanges?: boolean;
   /**
+   * Whether a goal's trigger runs a sample (`triggerSamples`, `runGoalTriggerSample`). False from a
+   * server that doesn't say, which doesn't serve it: a trigger there offers no Run sample.
+   */
+  triggerSamples?: boolean;
+  /**
    * Whether a person's own skills reach the Bots they own by themselves, and a switch off on one Bot
    * holds in their own conversations with it too (`skillsReachEveryBot`). False from a server that
    * doesn't say, where a skill is on only for the Bots it is switched on for.
@@ -979,6 +984,7 @@ export function deploymentCapabilitiesQueryOptions() {
         listEntryChanges: body.listEntryChanges === true,
         partialBotChanges: body.partialBotChanges === true,
         partialSkillChanges: body.partialSkillChanges === true,
+        triggerSamples: body.triggerSamples === true,
         skillsReachEveryBot: body.skillsReachEveryBot === true,
         partialAppChanges: body.partialAppChanges === true,
         partialNetworkPolicyChanges: body.partialNetworkPolicyChanges === true,
@@ -1119,6 +1125,15 @@ export function useOffersBugReports(
     client,
   );
   return capabilities.data?.bugReports !== false;
+}
+
+/**
+ * Whether a goal's trigger offers Run sample: true only once the server has said it serves
+ * `runGoalTriggerSample`, so an older server is never asked for one.
+ */
+export function useOffersTriggerSamples(): boolean {
+  const capabilities = useQuery(deploymentCapabilitiesQueryOptions());
+  return capabilities.data?.triggerSamples === true;
 }
 
 /**
