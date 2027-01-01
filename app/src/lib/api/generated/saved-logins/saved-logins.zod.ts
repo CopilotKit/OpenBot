@@ -4,7 +4,7 @@
 import * as zod from "zod";
 
 /**
- * Return one page of the logins a person saved for their Bots to sign in with, by site and username, and whether the password manager is on for them. Never a password: one goes in and is never read back out. Only the person themselves may list them. A missing cursor starts at the first page and nextCursor null ends the list.
+ * Return one page of the logins a person saved for their Bots to sign in with, by site and username, and whether the password manager is on for them. Never a password: one goes in and is never read back out. Only the person themselves may list them. A missing cursor starts at the first page and nextCursor null ends the list. With botId, only the logins for a site that Bot's computer was signed in to for the person through a sign-in request, in the same order; a cursor is read only with the botId it was given with.
  * @summary List a person's saved logins
  */
 export const listSavedLoginsPathOrganizationIdMin = 1;
@@ -31,6 +31,10 @@ export const ListSavedLoginsParams = zod.object({
     ),
 });
 
+export const listSavedLoginsQueryBotIdMin = 1;
+export const listSavedLoginsQueryBotIdMax = 200;
+
+export const listSavedLoginsQueryBotIdRegExp = new RegExp("^[^\\x00]*$");
 export const listSavedLoginsQueryLimitDefault = 50;
 export const listSavedLoginsQueryLimitMin = 1;
 export const listSavedLoginsQueryLimitMax = 100;
@@ -41,6 +45,15 @@ export const listSavedLoginsQueryCursorMax = 4096;
 export const listSavedLoginsQueryCursorRegExp = new RegExp("^[A-Za-z0-9_-]+$");
 
 export const ListSavedLoginsQueryParams = zod.object({
+  botId: zod
+    .string()
+    .min(listSavedLoginsQueryBotIdMin)
+    .max(listSavedLoginsQueryBotIdMax)
+    .regex(listSavedLoginsQueryBotIdRegExp)
+    .optional()
+    .describe(
+      "Only the saved logins for a site this Bot signed in to for the person (a sign-in request of the Bot's that ended signed in). A Bot with none answers an empty page.",
+    ),
   limit: zod
     .int()
     .min(listSavedLoginsQueryLimitMin)

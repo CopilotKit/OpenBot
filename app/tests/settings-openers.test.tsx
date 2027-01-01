@@ -31,8 +31,7 @@ import { settleReactWork } from "./settle-react-work";
  * page it was opened from.
  *
  * Drawn for real: the openers inside the frame's own shell state, in a router whose history the
- * app's history trail follows. Billing has no page of its own on this branch, so it opens the page
- * the plan is on today.
+ * app's history trail follows, with Billing's own page as the app has it.
  */
 
 const originalFetch = globalThis.fetch;
@@ -88,6 +87,7 @@ function draw(path: string, { focusMode }: { focusMode: boolean }) {
       page("/channel/$channelId"),
       page("/settings"),
       page("/settings/organization"),
+      page("/settings/billing"),
     ]),
   });
   stops.push(followHistory(router as never));
@@ -109,9 +109,9 @@ test("the rail's plan entry opens Settings at Billing, and Back returns to the c
   const { view, router, user } = draw("/channel/c1", { focusMode: false });
   const rail = await view.findByRole("navigation", { name: "Rail" });
   const billing = rail.querySelector("a[aria-label='Billing']");
-  expect(billing?.getAttribute("href")).toBe("/settings/organization");
+  expect(billing?.getAttribute("href")).toBe("/settings/billing");
   await user.click(billing as HTMLElement);
-  await waitFor(() => expect(at(router)).toBe("/settings/organization"));
+  await waitFor(() => expect(at(router)).toBe("/settings/billing"));
 
   await act(async () => {
     expect(goBackToApp(router as never)).toBe(true);
@@ -138,7 +138,7 @@ test("with the rail hidden, Home's head offers the plan entry instead of the gea
   await waitFor(() =>
     expect(
       head.querySelector("a[aria-label='Billing']")?.getAttribute("href"),
-    ).toBe("/settings/organization"),
+    ).toBe("/settings/billing"),
   );
   expect(head.querySelector("a[aria-label='Global settings']")).toBeNull();
 });
