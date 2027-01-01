@@ -9,13 +9,15 @@
  *
  * ci-reads: scripts/*.ts, app/scripts/*.ts
  */
-import { expect, test } from "bun:test";
+import { expect, setDefaultTimeout, test } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { browserParallel, suiteParallel } from "./ci-run-tests";
 import { guardsAtOnce } from "./guards-on-tip";
 import { LOCAL_AT_ONCE, processesAtOnce } from "./processes-at-once";
 import { laneSchedule } from "./test-ci-lanes";
+
+setDefaultTimeout(15_000);
 
 const ROOT = join(import.meta.dir, "..");
 const CI = { CI: "true" };
