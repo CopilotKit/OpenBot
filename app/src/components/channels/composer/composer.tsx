@@ -103,6 +103,7 @@ import {
   canSendDraft,
   enforceSingleAgent,
   toDraft,
+  wordsToSegments,
 } from "./draft";
 import { CONTROLS_ROW, MESSAGE_BOX_FRAME } from "./frame";
 import { type PutBack, recordPutBack, sentUnderOf } from "./kept-first-message";
@@ -811,9 +812,8 @@ function MessageBox({
       : undefined;
   });
   const [value, setValue] = useState<Segment[]>(() =>
-    initialValue
-      ? [{ type: "text", text: initialValue }]
-      : (saved?.segments ?? []),
+    // A Bot link in words put back is its chip again (`wordsToSegments`).
+    initialValue ? wordsToSegments(initialValue) : (saved?.segments ?? []),
   );
   const [isSubmitting, setIsSubmitting] = useState(false);
   const submitInFlight = useRef(false);
@@ -2393,8 +2393,11 @@ function MessageBox({
       // `overCap` is asked here as well as at the button, and not only there: Enter reaches this
       // function through prompt-area's own `onSubmit`, which has never looked at `canSend`. A gate
       // drawn on the button alone would refuse the press and accept the keystroke.
+      // In the new design a Bot picked from the @ list is sent by its id (`botTags`).
       const submitted = lockedTo(
-        toDraft(withoutLocked(segments, lockedAgent), staged),
+        toDraft(withoutLocked(segments, lockedAgent), staged, {
+          botTags: redesign,
+        }),
         lockedAgent,
       );
       if (
@@ -2595,6 +2598,7 @@ function MessageBox({
       onQueue,
       onSendHeld,
       onSubmit,
+      redesign,
       releaseStagedRows,
       removeAttachment,
       staged,

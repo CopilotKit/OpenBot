@@ -94,6 +94,10 @@ import { AddCardButton } from "@/components/plan/add-card-button";
 import { useSkipTarget } from "@/components/redesign-shell/skip-links";
 import { hasSettingsToolCard } from "@/components/settings-tools/carded-names";
 import { LazySettingsToolCall } from "@/components/settings-tools/lazy-cards";
+import {
+  MentionableContext,
+  MentionText,
+} from "@/components/shared-chat/mention-text";
 import { HandOffReport } from "@/components/tasks/hand-row";
 import { reportsUnderTheirCards } from "@/components/tasks/report-under-card";
 import { SteerLanded } from "@/components/tasks/task-steer";
@@ -145,10 +149,6 @@ import {
   useMessageScrollerScrollable,
 } from "@/components/ui/message-scroller";
 import { Skeleton } from "@/components/ui/skeleton";
-import {
-  MentionableContext,
-  MentionText,
-} from "@/components/shared-chat/mention-text";
 import { agentListQueryOptions } from "@/lib/agents/queries";
 import { useArtifactFromDrawing } from "@/lib/artifacts/from-drawing";
 import {
@@ -1281,6 +1281,7 @@ function Queued({
    */
   const files = parkedTiles(attachments);
   const redesign = useRedesign();
+  const mentionable = useContext(MentionableContext);
 
   return (
     <MessageRow align="end">
@@ -1310,8 +1311,10 @@ function Queued({
                   : undefined
               }
             >
-              {/* Shown exactly as typed, for the same reason a sent message is. */}
-              <span className="whitespace-pre-wrap">{text}</span>
+              {/* Shown exactly as typed, for the same reason a sent message is, its tags as chips. */}
+              <span className="whitespace-pre-wrap">
+                <MentionText mentionable={mentionable} text={text} />
+              </span>
             </BubbleContent>
           </Bubble>
         ) : null}
