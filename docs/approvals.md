@@ -78,7 +78,9 @@ it for work you would have allowed anyway.
 **For one conversation:** open the shield menu in the message box, beside the model, and choose
 **Skip approvals**. You can choose it before the first message too. The same menu goes back to your
 own approval mode. In OpenBot Mobile, tap the shield in the message box. It says what turning it on
-means, and asks you to confirm.
+means, and asks you to confirm. Where Skip approvals can't be on (your organization turned it off,
+a shared conversation, a task started from a check-in), the shield menu still shows your approval
+mode and **Change your approval mode**, and says why Skip approvals is unavailable there.
 
 **For one Bot:** open the Bot, then **Approvals**, and turn on **Skip approvals**. It holds in your
 own conversations with that Bot, and nobody else's. What you choose in a conversation wins over the

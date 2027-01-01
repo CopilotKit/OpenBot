@@ -82,3 +82,11 @@ export const SKIP_APPROVALS_WHERE =
 
 export const SKIP_APPROVALS_OFF =
   "Your organization has Skip approvals turned off, so your Bots ask you. An admin can turn it on.";
+
+/** In the message box's approvals menu, in Skip approvals' place where it can't be on. */
+export const SKIP_APPROVALS_NOT_SHARED =
+  "Skip approvals isn't available in a shared conversation.";
+export const SKIP_APPROVALS_NOT_TASK =
+  "Skip approvals isn't available in a task started from a check-in.";
+export const SKIP_APPROVALS_NOT_HERE =
+  "Skip approvals isn't available on this OpenBot yet.";

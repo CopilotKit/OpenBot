@@ -95,6 +95,8 @@ function row(id: string, minutes: number, extra: Partial<Wire> = {}): Wire {
 
 let conversations: Wire[] = [];
 const writes: [string, string, unknown][] = [];
+/** Each write's Idempotency-Key, in the order written. */
+const keys: (string | null)[] = [];
 const DANA = { userId: "dana", email: "dana@example.test", name: "Dana" };
 const MAYA = { userId: "maya", email: "maya@example.test", name: "Maya" };
 const THEO = { userId: "theo", email: "theo@example.test", name: "Theo" };
@@ -200,12 +202,14 @@ beforeAll(() => {
       if (botList) return botList;
       const counts = answerBotAttention(input, init, attention);
       if (counts) return counts;
-      if (method !== "GET")
+      if (method !== "GET") {
+        keys.push(new Headers(init?.headers).get("Idempotency-Key"));
         return write(
           method,
           url.pathname,
           init?.body ? JSON.parse(String(init.body)) : undefined,
         );
+      }
       if (url.pathname.endsWith("/deployment"))
         return Response.json({
           edition: "team",
@@ -273,6 +277,7 @@ afterEach(async () => {
   cleanup();
   queryClient.clear();
   writes.length = 0;
+  keys.length = 0;
   started = undefined;
   await settleReactWork();
 });
@@ -502,6 +507,70 @@ test("a shared conversation the person owns offers Delete for everyone, naming w
   await waitFor(() => expect(rowButton(container, OURS)).toBeNull(), {
     timeout: 3000,
   });
+});
+
+test("on Home a subthread's row offers Delete and a main chat's row doesn't; Delete asks, deletes it once with a key of its own, takes the row out and says so", async () => {
+  /*
+   * Found on staging (2026-12-31, rc 239): Home listed a Bot's main chat as a row, and its menu had no
+   * Delete, as it must not (sweep Q1). The rows beside it, subthreads the person owns, keep Delete:
+   * last, after Archive, as the design's row menu has it (P:8534). Deleting asks "Delete subthread?",
+   * then calls the server once, and the list says "Subthread deleted." as the design's does.
+   */
+  setUp();
+  const MAIN = "main_ops";
+  conversations = [
+    row(MAIN, 0, { main: true, owner: true, canRename: false }),
+    ...conversations,
+  ];
+  const { container } = view("/");
+  await waitFor(() => expect(rowButton(container, MAIN)).toBeTruthy(), {
+    timeout: 3000,
+  });
+
+  const main = await menuOf(container, MAIN);
+  expect(main).not.toContain("remove");
+  expect(main).not.toContain("leave");
+  act(() => {
+    fireEvent.keyDown(document.activeElement ?? document.body, {
+      key: "Escape",
+    });
+  });
+  await waitFor(() =>
+    expect(document.querySelectorAll("[data-action]").length).toBe(0),
+  );
+
+  const mine = await menuOf(container, MINE);
+  expect(mine.at(-2)).toBe("archive");
+  expect(mine.at(-1)).toBe("remove");
+  press("remove");
+  const ask = await ui().findByRole("dialog", { name: "Delete subthread?" });
+  // Asking writes nothing; Cancel keeps it.
+  expect(writes).toEqual([]);
+  act(() => ui().getByRole("button", { name: "Cancel" }).click());
+  await waitFor(() => expect(ask.isConnected).toBe(false));
+  expect(writes).toEqual([]);
+  expect(rowButton(container, MINE)).toBeTruthy();
+
+  await menuOf(container, MINE);
+  press("remove");
+  await ui().findByRole("dialog", { name: "Delete subthread?" });
+  act(() => ui().getByRole("button", { name: "Delete" }).click());
+  await waitFor(() =>
+    expect(writes).toEqual([["DELETE", conversationPath(MINE), undefined]]),
+  );
+  expect(keys).toHaveLength(1);
+  expect(keys[0]).toBeTruthy();
+  await waitFor(() => expect(rowButton(container, MINE)).toBeNull(), {
+    timeout: 3000,
+  });
+  await waitFor(() =>
+    expect(
+      document.querySelector("[data-shell-announcer]")?.textContent?.trim(),
+    ).toBe("Subthread deleted."),
+  );
+  expect(rowButton(container, MAIN)).toBeTruthy();
+  // Once: nothing wrote again after it went.
+  expect(writes).toHaveLength(1);
 });
 
 test("Start a group starts a shared conversation with this Bot, the people and Bots ticked, and opens it", async () => {

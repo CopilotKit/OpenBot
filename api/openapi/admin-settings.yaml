@@ -2079,6 +2079,15 @@ components:
             artifact's source naming the message that made it. Absent from a
             server older than it, which refuses q with botId and lists every
             artifact for botId.
+        artifactsFromDrawings:
+          type: boolean
+          description: >-
+            Whether an artifact keeps the drawing it was made from: its
+            source's surfaceId, set by createArtifact and by a Bot's
+            artifact_create, and listArtifacts narrowed by conversationId and
+            surfaceId, so a canvas opens the artifact its drawing became.
+            Absent from a server older than it, which keeps no drawing and
+            lists every artifact for them.
         fileSearch:
           type: boolean
           description: >-
