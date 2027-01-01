@@ -287,14 +287,23 @@ test("a Bot's Plugins page lists its connectors under its name, and the rest wit
   expect(notion.textContent).toContain("avery@northstar.example");
   expect(notion.getAttribute("href")).toBe("/connections/notion");
   expect(view.getByText("Research")).toBeTruthy();
-  expect(view.getByText("Add connector")).toBeTruthy();
+  expect(await view.findByText("Add connector")).toBeTruthy();
 
-  const gmail = view.getByRole("link", { name: /Gmail/ });
-  expect(gmail.textContent).toContain("Allow access");
-  expect(gmail.getAttribute("href")).toBe("/connections/composio-gmail/bots");
-  const linear = view.getByRole("link", { name: /Linear/ });
-  expect(linear.textContent).toContain("Connect account");
-  expect(linear.getAttribute("href")).toBe("/connections/linear");
-  const salesforce = view.getByRole("link", { name: /Salesforce/ });
-  expect(salesforce.textContent).toContain("Request access");
+  // The organization's connectors it wasn't given, each with its step and the button that takes it.
+  const step = (key: string) =>
+    document.querySelector(`[data-add-connector="${key}"]`) as HTMLElement;
+  await waitFor(() => expect(step("composio-gmail")).toBeTruthy());
+  expect(step("composio-gmail").textContent).toContain("Allow access");
+  expect(
+    await within(step("composio-gmail")).findByRole("button", {
+      name: "Let Research use Gmail",
+    }),
+  ).toBeTruthy();
+  expect(step("linear").textContent).toContain("Connect account");
+  expect(step("salesforce").textContent).toContain("Request access");
+  expect(
+    within(step("salesforce")).getByRole("button", { name: /Request access/ }),
+  ).toBeTruthy();
+  // What the Bot already uses isn't offered again.
+  expect(step("notion")).toBeNull();
 });
