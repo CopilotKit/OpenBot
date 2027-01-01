@@ -2343,6 +2343,16 @@ If it was sent to another email address, the page says so and offers **Switch ac
 signs you out and brings you back to the same link to sign in as that address, and **Your
 invitations**. A link missing part of the invitation offers **Your invitations**.
 
+### Confirm it's you
+
+On OpenBot Cloud, a change an admin makes to the organization (inviting somebody, changing a role,
+renaming it) may ask you to **Confirm it's you to continue**. You're still signed in, and the page
+stays where it is, with what you typed. Press **Continue**: your CopilotKit sign-in opens in a small
+window of its own. If you're still signed in there, it closes by itself; otherwise sign in, and it
+closes. Your change then goes through on its own, and the page shows it, for example **Invitation
+sent**. Close the notice instead and nothing changes. If your browser blocks the window, the page
+goes to the sign-in and comes back, and your change goes through then.
+
 ## Report a bug
 
 Press your picture at the bottom of the sidebar, open **Help**, and choose **Report a bug**. Under

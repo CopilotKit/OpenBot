@@ -32,6 +32,7 @@ import {
   renewalRequired,
   renewHostedSignIn,
   SIGN_IN_HEADER,
+  waitForRenewal,
 } from "@/lib/auth/renewal";
 import {
   givenUpRequest,
@@ -586,8 +587,8 @@ async function refusal(
    */
   if (error.code === PLAN_REQUIRED) showCardNeeded(error.body ?? {});
   /*
-   * A hosted OpenBot's sign-in needing renewal, which is never being signed out: renewed in the
-   * background, and the write it interrupted is sent again once the page is back.
+   * A hosted OpenBot's sign-in needing renewal, which is never being signed out: offered in place,
+   * and the write it interrupted is kept, to be sent again once renewed (lib/auth/renewal.ts).
    */
   if (renew !== false && renewalRequired(error))
     renewHostedSignIn(
@@ -617,13 +618,26 @@ export async function clientRequest(
   // A 304 is an answer only to a request that named the copy it holds (`If-None-Match`).
   if (response.status === 304 && new Headers(init.headers).has("If-None-Match"))
     return response;
-  if (!response.ok)
-    throw await refusal(
+  if (!response.ok) {
+    const error = await refusal(
       response,
       fallback,
       renew === false ? undefined : { path, init },
       renew,
     );
+    /*
+     * A write refused for renewal waits where it was made while the person confirms it's them in the
+     * renewal's own window, and is then sent again, once, with its own Idempotency-Key, so its screen
+     * shows the answer (an invitation sent) rather than a sign-in page (lib/auth/renewal.ts).
+     */
+    const renewal =
+      renew !== false && renewalRequired(error)
+        ? waitForRenewal(init.method)
+        : null;
+    if (renewal && (await renewal))
+      return clientRequest(path, init, fallback, renew, onUploadProgress);
+    throw error;
+  }
   return response;
 }
 
@@ -654,11 +668,17 @@ export async function client<T>(
 
   const response = await send(path, options);
 
-  if (!response.ok)
-    throw await refusal(response, options.fallback, {
-      path,
-      init: initOf(options),
-    });
+  if (!response.ok) {
+    const init = initOf(options);
+    const error = await refusal(response, options.fallback, { path, init });
+    // A write refused for renewal waits for it, then is sent again, as in `clientRequest`.
+    const renewal = renewalRequired(error) ? waitForRenewal(init.method) : null;
+    if (renewal && (await renewal))
+      return typeof keyOrOptions === "string"
+        ? client<T>(path, keyOrOptions, maybeOptions)
+        : client(path, keyOrOptions);
+    throw error;
+  }
 
   if (key === undefined) return response;
 
