@@ -1,3 +1,4 @@
+import { INBOX_WORDS } from "@openbot/shared/inbox-words";
 import type { TaskListEntry } from "@/lib/api/generated/model";
 import { groupTasksList } from "@/lib/tasks-list/groups";
 import { pausedEntry } from "@/lib/tasks-list/paused-run";
@@ -117,7 +118,7 @@ export function rowStatus(entry: TaskListEntry): string {
   if (entry.state === "needs_you") {
     if (pausedEntry(entry)) return "Needs a decision";
     if (entry.kind === "task" && entry.looksDone) return "Ready for review";
-    return ASKS[entry.ask] ?? "Needs you";
+    return ASKS[entry.ask] ?? INBOX_WORDS.review;
   }
   if (entry.state === "being_handled")
     return (
