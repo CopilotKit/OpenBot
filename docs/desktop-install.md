@@ -182,7 +182,8 @@ engine](using-openbot.md#set-up-openbot-desktop-with-no-container-engine).
 - **Native Start and Finishing setup.** Continue on AI calls `start_stack` for the native root
   (`startNative` in `desktop/src/App.tsx`). Finishing setup says "Starting the local services…",
   then "OpenBot's local services are running." with **Open OpenBot** (`show_openbot`) and the
-  usage-data choice. A failed Start shows its problem with **Retry** and **Back** to AI. Start in
+  usage-data choice. As in Regular, only a first run waits for that press: a later Start opens
+  OpenBot by itself, unless an earlier OpenBot is still to be moved. A failed Start shows its problem with **Retry** and **Back** to AI. Start in
   the Status window starts the services again once they have stopped, also from a ready screen.
 - **Status, Settings → Computer, the tray and About.** The shell asks `LocalInstall`
   (`desktop/src-tauri/src/local_openbot.rs`) whether OpenBot is set up here and whether this
