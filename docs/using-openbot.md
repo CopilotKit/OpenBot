@@ -925,7 +925,14 @@ Where your organization has the new design, the card shows a picture of the Bot'
 - **The Computer panel** opens beside the conversation when you press one of those, never by
   itself. When the Bot needs you, the **Computer** button shows a dot. The panel has **Screen** and
   **Terminal**, then a line that says who has control, and **Activity** under it. Choose a tab and
-  the panel stays on it. Press **Follow Bot** to show what the Bot is doing again.
+  the panel stays on it. Press **Follow Bot** to show what the Bot is doing again. Press the
+  **Computer** button again to close the panel.
+- **The full-size screen.** **Open computer** or **Expand** opens the Bot's screen over the app. Its
+  top bar has the Bot's name, **Screen** and **Terminal** to switch between its browser and its
+  terminal, and **Close**. Where your organization has Learning, **Record** is there too, and works
+  once you have control.
+- **The canvas.** When a Bot draws an analysis, the **Canvas** button at the top of the
+  conversation opens it in the side panel. Press it again to close it.
 - **Leaving while you have control.** Close the Bot's screen while you have control, by **Close**,
   Escape or a click outside it, and OpenBot asks **Hand the computer back?** Press **Hand back** to
   let the Bot carry on, **Keep control** to close the screen and come back later (the Bot waits), or

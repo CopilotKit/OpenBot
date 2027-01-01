@@ -114,6 +114,21 @@ async function answer(
     return Response.json({ entries: [] });
   if (method === "GET" && path.endsWith("/conversations"))
     return Response.json({ conversations: [], nextCursor: null });
+  // The Bot's browser: one tab, on the sign-in page; the bar and Record are live for the person holding the wheel.
+  if (path.endsWith(`/computers/${BOT.id}/browser`))
+    return Response.json({
+      open: true,
+      tabs: [
+        {
+          id: "tab-1",
+          url: "https://folio.example/sign-in",
+          title: "Folio",
+          active: true,
+        },
+      ],
+      mine: wheel === "held",
+      recordingIsMine: false,
+    });
   if (path.endsWith(`/computers/${BOT.id}`))
     return Response.json({ botId: BOT.id, state: "ready" });
   if (path.endsWith("/screenshot"))
