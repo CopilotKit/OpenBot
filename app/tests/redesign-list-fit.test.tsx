@@ -559,6 +559,79 @@ describe.skipIf(!asked)(
               }
             }, 120_000);
 
+        /*
+         * Bots drive every subthread, so You're driving leaves nothing: the same words and the same
+         * way to them on a phone and a computer (listEmptyState), and choosing it lists them.
+         */
+        test(`a filter that leaves nothing shows the way to what it hides, ${theme}, ${width}px`, async () => {
+          const page = phone
+            ? await open(
+                "/?frame=phone&served=1&botsonly=1",
+                theme,
+                width,
+                "#open-phone-tab",
+              )
+            : await open(
+                "/?served=1&botsonly=1",
+                theme,
+                width,
+                "#topicList [data-filter-empty]",
+              );
+          const list = phone ? "#phoneTopics" : "#topicList";
+          try {
+            if (phone) await page.locator("#open-phone-tab").click();
+            const state = () =>
+              page.evaluate((selector) => {
+                const root = document.querySelector(selector);
+                const show = root?.querySelector<HTMLElement>(
+                  "[data-filter-empty] [data-show-driver]",
+                );
+                const box = show?.getBoundingClientRect();
+                return {
+                  filtered:
+                    root
+                      ?.querySelector("[data-filter-empty]")
+                      ?.getAttribute("data-filter-empty") ?? null,
+                  show: show?.getAttribute("data-show-driver") ?? null,
+                  // One line, inside the list.
+                  oneLine: show
+                    ? show.scrollHeight <= show.clientHeight + 1
+                    : null,
+                  within:
+                    !!box &&
+                    !!root &&
+                    box.right <= root.getBoundingClientRect().right + 0.5,
+                  rows: root?.querySelectorAll(
+                    '[data-section="recent"] [data-chat-key]',
+                  ).length,
+                  // The filter stays, to choose again.
+                  filter: root?.querySelector("[data-driver-filter]") != null,
+                };
+              }, list);
+            await expectSettled(state).toMatchObject({
+              filtered: "you",
+              show: "bot",
+              oneLine: true,
+              within: true,
+              rows: 0,
+              filter: true,
+            });
+            await style(page);
+            if (shots) {
+              mkdirSync(shots, { recursive: true });
+              await page.screenshot({
+                path: join(shots, `fit-filter-empty-${theme}-${width}.png`),
+              });
+            }
+            await page.locator(`${list} [data-show-driver]`).click();
+            await expectSettled(
+              async () => (await state()).rows,
+            ).toBeGreaterThan(0);
+          } finally {
+            await page.close();
+          }
+        }, 120_000);
+
         if (phone)
           test(`the phone's Subthreads title, ${theme}, ${width}px`, async () => {
             const page = await open(
