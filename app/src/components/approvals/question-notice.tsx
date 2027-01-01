@@ -134,10 +134,11 @@ function askedBefore(
 }
 
 /**
- * An answer as the person reads it: only what they wrote, and the file they gave. The question it
- * quotes, and the line naming the file, are for the Bot (shared/person-answer.ts): the question is
- * already on screen right above it as the step where the Bot asked, and the file is drawn from the
- * message's attachment part, as any file sent with a message is. The Bot's copy keeps every byte.
+ * An answer as the person reads it: only what they wrote. The question it quotes is for the Bot
+ * (shared/person-answer.ts), and is already on screen right above it as the step where the Bot
+ * asked. Where a Bot can ask for a file (OpenBot 1.5), the line naming it is the Bot's too, and the
+ * file is drawn from the message's attachment part, as any file sent with a message is. The Bot's
+ * copy keeps every byte.
  * Called as `transcript.map(shownAnswer)`, so it sees the transcript to find the question.
  */
 export function shownAnswer(

@@ -12,16 +12,19 @@
  *
  *   <the person's words>
  *
- * and, when they gave a file, the file as an attachment part and a line naming it after their words:
- * `[The person gave you a file: "<name>" (<type>). It is attached to this message.]`. The opening and
- * that line are for the model, as a system reminder is in Claude Code: the person sees only their own
- * words and the file. FOUND IN THE PRODUCT (1 Jan 2027): a file answer's bubble drew both, and the
- * phone drew the opening on every answer.
+ * The opening is for the model, as a system reminder is in Claude Code: the person sees only their own
+ * words. The phone drew the opening on every answer, and the web app left part of a question of more
+ * than one paragraph.
  *
- * Declared at both ends, as a status code is: the server writes the framing and this reads it. The
- * backend's tests feed what the server really stores, for every kind of answer, through
- * {@link personsAnswer}. Read by the web app (`shownAnswer`) and OpenBot Mobile (`shownMessages`),
- * through its copy (`scripts/generate-mobile-shared.ts`). It imports nothing.
+ * A FILE GIVEN IN ANSWER. Where a Bot can ask for a file (OpenBot 1.5), the answer also carries the
+ * file as an attachment part and a line naming it after the person's words:
+ * `[The person gave you a file: "<name>" (<type>). It is attached to this message.]`. That line is
+ * the model's too, and is read here so the person sees the file's row instead. A server that never
+ * writes it loses nothing.
+ *
+ * Declared at both ends, as a status code is: the server writes the framing and this reads it. Read by
+ * the web app (`shownAnswer`) and OpenBot Mobile (`shownMessages`), through its copy
+ * (`scripts/generate-mobile-shared.ts`). It imports nothing.
  */
 
 /** The id an answer is stored under: `person-response:<question id>`. */
@@ -54,8 +57,9 @@ function nameOf(quoted: string): string {
 
 /**
  * The person's side of an answer's text, or null for a message that is not an answer. `question`, when
- * the reader knows it (the Bot's `ask_person` call), cuts the opening exactly, however many paragraphs
- * the question runs to; without it the opening ends at the first blank line.
+ * the reader knows it (the Bot's `ask_person` call on the web, the message's `question` on the phone),
+ * cuts the opening exactly, however many paragraphs the question runs to; without it the opening ends
+ * at the first blank line.
  */
 export function personsAnswer(
   id: string,

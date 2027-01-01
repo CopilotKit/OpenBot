@@ -1,14 +1,12 @@
 /**
  * A person's answer to a Bot's question shows only what they said, for every kind of answer: words,
- * a choice, a questionnaire, a file with a note, a file alone, and a question of several paragraphs.
- * The question it quotes and the line naming a file are for the Bot (shared/person-answer.ts), and
- * its copy keeps every byte. FOUND IN THE PRODUCT (1 Jan 2027): a file answer's bubble drew
- * '[The person gave you a file: "x.csv" (text/csv). It is attached to this message.]' under the
- * quoted question.
+ * a choice, a questionnaire, and a question of several paragraphs, which left part of itself behind.
+ * The question it quotes is for the Bot (shared/person-answer.ts), and its copy keeps every byte.
+ * Where a Bot can ask for a file (OpenBot 1.5), the line naming it is the Bot's too: a file with a
+ * note and a file alone are read here so that reader stays right.
  *
- * Each message is exactly as the server stores it (the backend's `questionResponseMessage`, whose
- * own tests feed what it really writes through the same reader), read as the chat reads the
- * transcript: `transcript.map(shownAnswer)`.
+ * Each message is exactly as the server stores it (the backend's `questionResponseMessage`), read as
+ * the chat reads the transcript: `transcript.map(shownAnswer)`.
  */
 
 import { describe, expect, test } from "bun:test";

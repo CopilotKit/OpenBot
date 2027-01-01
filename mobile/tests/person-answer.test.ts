@@ -1,8 +1,8 @@
 /**
  * On the phone, a person's answer to a Bot's question shows only what they said, as in the web app:
- * never the question it quotes or the line naming a file they gave, which are for the Bot
- * (shared/person-answer.ts). The server serves the answer's text as the Bot reads it, and the phone
- * drew the quoted question on every answer (1 Jan 2027). Each text is exactly as the server serves it.
+ * never the question it quotes, which is for the Bot (shared/person-answer.ts), nor, where a Bot can
+ * ask for a file, the line naming it. The server serves the answer's text as the Bot reads it, and the
+ * phone drew the quoted question on every answer. Each text is exactly as the server serves it.
  * The copy must match the original: when it doesn't, run `bun run mobile:shared` and commit it.
  */
 import { describe, expect, test } from "bun:test";
@@ -46,6 +46,20 @@ describe("an answer to a Bot's question on the phone", () => {
       expect(answer?.text).not.toContain("In response to your question");
       expect(answer?.text).not.toContain("The person gave you a file");
     });
+
+  test("a question of several paragraphs, served with its answer, is cut exactly", () => {
+    const question = "Which deck?\n\nWe have two: Q3 and Q4.";
+    const [answer] = shownMessages([
+      {
+        ...person(
+          "person-response:q-2",
+          `${LEAD}${question}\n\nThe Q3 one.\n\nThe long version.`,
+        ),
+        question,
+      },
+    ]);
+    expect(answer?.text).toBe("The Q3 one.\n\nThe long version.");
+  });
 
   test("a file answer the server lists its file on draws the file's chip and no words of the Bot's", () => {
     const file = {

@@ -32,7 +32,11 @@ export function MessageFiles({
           }}
         >
           <Icon icon={IconFile} size={19} color="accent-muted" />
-          <View className="min-w-0 flex-1">
+          {/*
+           * Its own width, shrinking only past the row's 315: `flex-1` measured the name as nothing
+           * in a row as wide as what it holds, so a short name had no room at all.
+           */}
+          <View style={{ flexShrink: 1, minWidth: 0 }}>
             <Text
               numberOfLines={2}
               className="font-medium"

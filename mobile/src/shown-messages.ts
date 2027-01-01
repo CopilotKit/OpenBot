@@ -30,11 +30,11 @@ export function shownMessages(
         })
       )
         return [];
-      // An answer to a Bot's question shows only what the person said: the question it quotes and
-      // the line naming a file they gave are for the Bot (shared/person-answer.ts). The file is drawn
-      // from `files`; a server from before it served them names it only in that line, so a file
-      // given alone then shows its name.
-      const said = personsAnswer(message.id, message.text);
+      // An answer to a Bot's question shows only what the person said: the question it quotes is for
+      // the Bot (shared/person-answer.ts). The server serves the question with the answer
+      // (`question`), so one of any length is cut exactly; a server from before it served it leaves
+      // the reader to cut at the first blank line.
+      const said = personsAnswer(message.id, message.text, message.question);
       if (!said) return [message];
       const text =
         said.words || (message.files?.length ? "" : (said.file?.name ?? ""));

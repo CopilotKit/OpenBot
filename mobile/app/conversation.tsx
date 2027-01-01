@@ -2001,8 +2001,8 @@ const MessageLine = memo(function MessageLine({
     ) : (
       <Message from="person" text={message.text} />
     );
-    // The files the message carries, a file given in answer to a Bot's question included
-    // (MessageFiles); none on a server from before it served them.
+    // The files the message carries (MessageFiles), above its words, as the web app draws them;
+    // none on a server from before it served them.
     const files = filesOn(message);
     if (!files.length) return said;
     return (
