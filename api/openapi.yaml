@@ -4358,6 +4358,67 @@ paths:
           $ref: '#/components/responses/LiveChannelsUnavailable'
         default:
           $ref: '#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/conversations/{conversationId}/run-status:
+    parameters:
+      - $ref: '#/components/parameters/OrganizationId'
+      - $ref: '#/components/parameters/ConversationId'
+    get:
+      tags:
+        - Conversations
+      operationId: getConversationRunStatus
+      x-openbot-singleton: true
+      summary: See whether a Bot is working in a conversation
+      description: Say whether a Bot's run is going in the conversation now, and how its last run ended, as createConversationJoinToken says them, without making a join token. A conversation no Bot has run in yet answers runId null and lastRun null. In a shared conversation, botId names the Bot whose thread to look at; without it a shared conversation answers CONVERSATION_NOT_JOINABLE, as a group does. Only a person in the conversation may ask, about the thread they see there.
+      security:
+        - webSession: []
+        - appOAuth:
+            - conversations:read
+        - apiKey: []
+      parameters:
+        - name: botId
+          in: query
+          required: false
+          description: In a shared conversation, the Bot whose thread to look at.
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 200
+            pattern: \S
+      responses:
+        '200':
+          description: Whether a run is going, and the last run.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConversationRunStatus'
+              examples:
+                working:
+                  $ref: '#/components/examples/ConversationRunStatusExample'
+                notStarted:
+                  $ref: '#/components/examples/ConversationRunStatusNotStartedExample'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/ConversationNotFound'
+        '409':
+          $ref: '#/components/responses/ConversationThreadNotSingle'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        '502':
+          $ref: '#/components/responses/LiveChannelsUnavailable'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
   /api/v2/organizations/{organizationId}/conversations:
     parameters:
       - $ref: '#/components/parameters/OrganizationId'
@@ -17954,6 +18015,54 @@ paths:
           $ref: '#/components/responses/ApprovalNotFound'
         '409':
           $ref: '#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/people/{personId}/approvals/{approvalId}/pictures/{pictureId}:
+    parameters:
+      - $ref: '#/components/parameters/OrganizationId'
+      - $ref: '#/components/parameters/PersonId'
+      - $ref: '#/components/parameters/ApprovalId'
+      - $ref: '#/components/parameters/ApprovalPictureId'
+    get:
+      tags:
+        - Approvals
+      operationId: getApprovalPicture
+      summary: See a picture an approval would send
+      description: 'Return one picture the action would send, as the picture''s own bytes: exactly what goes out if the person allows it. An approval lists its pictures in action.pictures. A picture is kept only until the approval is over (sent, denied or closed), and is not found after that. Only the person the approval waits on may see it: an administrator can''t, nor can another member of a shared conversation.'
+      security:
+        - webSession: []
+        - appOAuth:
+            - approvals:read
+        - apiKey: []
+      responses:
+        '200':
+          description: The picture.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            image/jpeg:
+              schema:
+                type: string
+                format: binary
+            image/png:
+              schema:
+                type: string
+                format: binary
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/ApprovalsOwnOnly'
+        '404':
+          $ref: '#/components/responses/ApprovalNotFound'
         '429':
           $ref: '#/components/responses/TooManyRequests'
         '500':
@@ -41773,6 +41882,17 @@ components:
         maxLength: 200
         pattern: ^[A-Za-z0-9_-]+$
       example: 2fn8w1c6y4tq7h0mbe3s
+    ApprovalPictureId:
+      name: pictureId
+      in: path
+      required: true
+      description: The picture's id, from the approval's action.pictures.
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 200
+        pattern: \S
+      example: screenshot-3fa94c1e07b2
     ApprovalRuleId:
       name: approvalRuleId
       in: path
@@ -47036,6 +47156,22 @@ components:
           description: When the run ended, or null while outcome is null.
         failure:
           $ref: '#/components/schemas/ConversationRunFailure'
+    ConversationRunStatus:
+      type: object
+      description: Whether a Bot's run is going in the conversation's thread, and its last run.
+      required:
+        - runId
+      properties:
+        runId:
+          type:
+            - string
+            - 'null'
+          description: The run in progress in the thread, or null when the Bot is not working.
+        lastRun:
+          oneOf:
+            - $ref: '#/components/schemas/ConversationRun'
+            - type: 'null'
+          description: 'The Bot''s most recent run in the thread, and how it ended: the run in progress, while one is (its outcome null), and otherwise the last one. Null when this server keeps no record of a run in the thread. Absent when that record can''t be read.'
     ConversationWork:
       type: object
       description: 'Something still owed an answer in a conversation: another Bot that was asked and has not answered (handoff), a routine running into it (routine), or the person''s own turn, which the server is carrying on with no page open (turn).'
@@ -47656,6 +47792,39 @@ components:
           type: string
         kind:
           $ref: '#/components/schemas/ApprovalLeftKind'
+    ApprovalPicture:
+      type: object
+      description: A screenshot a Bot took that an action would send. Read with getApprovalPicture while the approval waits.
+      required:
+        - id
+        - name
+        - mimeType
+        - sizeBytes
+        - width
+        - height
+      properties:
+        id:
+          type: string
+          minLength: 1
+        name:
+          type: string
+          minLength: 1
+          description: The file name it is sent under.
+        mimeType:
+          type: string
+          minLength: 1
+          description: image/jpeg or image/png.
+        sizeBytes:
+          type: integer
+          minimum: 1
+        width:
+          type: integer
+          minimum: 1
+          description: In pixels.
+        height:
+          type: integer
+          minimum: 1
+          description: In pixels.
     ApprovalActionKind:
       type: string
       description: A kind of action OpenBot recognises by name and asks about whatever a person's own switch says.
@@ -47732,6 +47901,12 @@ components:
         account:
           type: string
           description: Which of the person's accounts at the app, where they hold several.
+        pictures:
+          type: array
+          maxItems: 10
+          items:
+            $ref: '#/components/schemas/ApprovalPicture'
+          description: The screenshots the action would send, in the order it names them. Still listed once the approval is over, when the pictures themselves are gone. Absent when it sends none.
         policy:
           $ref: '#/components/schemas/ApprovalPolicyOutcome'
     ApprovalDecisionAnswer:
@@ -76180,6 +76355,27 @@ components:
                 retryable: false
                 requestId: req_example
                 traceId: trace_example
+    ConversationThreadNotSingle:
+      description: 'The conversation has no single thread of the caller''s to look at: it is a group conversation, or a shared one asked without botId.'
+      headers:
+        X-Request-Id:
+          $ref: '#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          examples:
+            group:
+              value:
+                type: https://open.bot/errors/conversation-not-joinable
+                title: This conversation can't be joined.
+                status: 409
+                detail: A group conversation has no single thread to join.
+                code: CONVERSATION_NOT_JOINABLE
+                category: conflict
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
     NoBotToAnswer:
       description: 'No Bot can answer the message: the caller has none, none offers every skill asked for, or more than one has the name the message used. Or the Idempotency-Key was already used for a different request.'
       headers:
@@ -86869,6 +87065,19 @@ components:
         security: false
         releaseNotesUrl: https://open.bot/changelog
         checkedAt: '2026-12-11T09:00:00Z'
+    ConversationRunStatusExample:
+      summary: A conversation whose Bot is working
+      value:
+        runId: 0b1c6f0e-7f0e-4c1e-9d55-2f4a8c1b6e21
+        lastRun:
+          id: 0b1c6f0e-7f0e-4c1e-9d55-2f4a8c1b6e21
+          outcome: null
+          endedAt: null
+    ConversationRunStatusNotStartedExample:
+      summary: A conversation no Bot has run in yet
+      value:
+        runId: null
+        lastRun: null
     ConversationPageExample:
       summary: One page of conversations, and the last.
       value:

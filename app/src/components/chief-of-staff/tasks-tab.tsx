@@ -599,7 +599,7 @@ function AnswerHereRow({
         {compact && entry.detail ? (
           <p className="text-muted-foreground text-sm">{entry.detail}</p>
         ) : null}
-        <ApprovalDetails action={request.action} />
+        <ApprovalDetails request={request} />
         <div className="flex flex-wrap items-center gap-1.5">
           <RequestAnswers onAnswered={settleList} request={request} />
         </div>
