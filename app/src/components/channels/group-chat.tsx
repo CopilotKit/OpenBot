@@ -1,4 +1,10 @@
 import {
+  BOT_NO_LONGER_HERE,
+  personSaid,
+  senderSaid,
+  UNNAMED_BOT,
+} from "@openbot/shared/conversation-names";
+import {
   type MembershipEvent,
   membershipRuns,
   membershipSaid,
@@ -120,7 +126,6 @@ import {
 import { newId } from "@/lib/new-id";
 import { isReplyDraftKey } from "@/lib/requests/dock-memory";
 import { requestKeys } from "@/lib/requests/queries";
-import { DELETED_USER, isDeletedUser } from "@/lib/people/deleted-user";
 import { sentFilesOf } from "@/lib/shared-conversations/sent-files";
 import { labelledLines } from "@/lib/shared-conversations/speakers";
 import { cn } from "@/lib/utils";
@@ -386,14 +391,10 @@ export function GroupChat({
   // Membership lines, back-to-back ones by the same person merged into one, as Slack merges joins.
   const membership = membershipRuns(messages);
   /** Who sent a person's line, as the reader sees them named. */
+  // A deleted account's line stays with no sender; anyone else is named whether still in it or not
+  // (shared/conversation-names.ts, which OpenBot Mobile reads too).
   const personName = (ownerUserId: string) =>
-    ownerUserId === me?.id
-      ? "You"
-      : // A message whose sender deleted their account stays, with no sender: a deleted user's.
-        !ownerUserId || isDeletedUser(ownerUserId)
-        ? DELETED_USER
-        : // Named whether still in it or not; only an account the server can't name is nobody.
-          people.get(ownerUserId) || "Someone who left";
+    senderSaid(ownerUserId, { me: me?.id, people });
   // In the new design, the people's lines headed with their name: the first of each run of theirs.
   const speakerLabels = newLook ? labelledLines(messages, me?.id) : NO_LABELS;
   // The turn someone else is driving now, if any: said above the box in the new design.
@@ -726,7 +727,7 @@ export function GroupChat({
       <QuestionNotice
         key={question.id}
         avatarSeed={asker?.avatarSeed ?? null}
-        botName={(askerId && names.get(askerId)) || asker?.name || "A Bot"}
+        botName={(askerId && names.get(askerId)) || asker?.name || UNNAMED_BOT}
         finish={asker?.finish}
         onAnswered={(text) => answerTo(text, question)}
         question={question}
@@ -900,22 +901,19 @@ export function GroupChat({
                           <SharedBotLine
                             message={message}
                             name={
-                              names.get(message.agentId) ??
-                              "A Bot no longer here"
+                              names.get(message.agentId) ?? BOT_NO_LONGER_HERE
                             }
-                            askedBy={
-                              askerOf(message) === me?.id
-                                ? "you"
-                                : people.get(askerOf(message)) ||
-                                  "someone who left"
-                            }
+                            askedBy={personSaid(askerOf(message), {
+                              me: me?.id,
+                              people,
+                            })}
                             stoppedBy={
                               message.stoppedBy === undefined
                                 ? undefined
-                                : message.stoppedBy === me?.id
-                                  ? "you"
-                                  : people.get(message.stoppedBy) ||
-                                    "someone who left"
+                                : personSaid(message.stoppedBy, {
+                                    me: me?.id,
+                                    people,
+                                  })
                             }
                             mine={askerOf(message) === me?.id}
                             live={live.replies.get(message.id)}
@@ -937,7 +935,7 @@ export function GroupChat({
                             name={
                               message.agentId
                                 ? (names.get(message.agentId) ??
-                                  "A Bot no longer here")
+                                  BOT_NO_LONGER_HERE)
                                 : personName(message.ownerUserId)
                             }
                             answeredBy={
@@ -1068,7 +1066,7 @@ export function GroupChat({
             <div className="mb-1.5">
               <AnsweringLine
                 bot={{
-                  name: names.get(drivenTurn.agentId) ?? "A Bot",
+                  name: names.get(drivenTurn.agentId) ?? UNNAMED_BOT,
                   seed: seedOf(drivenTurn.agentId),
                   finish: finishOf(drivenTurn.agentId),
                 }}

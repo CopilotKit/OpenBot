@@ -55,6 +55,9 @@
  *   its own limits, which held What it does to 1000 characters after the web and the server took 5000.
  * - conversation-actions.ts: shared/conversation-actions.ts, word for word, so a subthread's Rename, Move to… and
  *   Delete on the phone ask what the web app's dialogs ask, and Move to… is offered where the web app offers it.
+ * - conversation-names.ts: shared/conversation-names.ts, word for word, so the words for someone the server can't
+ *   name ("Deleted user", "Someone who left", "A Bot no longer here") and who a line is from read on the phone as
+ *   they do in the web app. The phone kept its own copies, and said "Someone who left" for everyone who had left.
  * - feature-gates.ts: shared/feature-gates.ts, word for word, so a feature this OpenBot doesn't have set up
  *   reads on the phone as it does in the web app ("Slack isn't available on this OpenBot yet."), never sending
  *   anybody to an admin who can't turn it on. The phone kept its own sentence, which did.
@@ -124,6 +127,7 @@ export const COPIED = [
   "bot-templates/status-update.ts",
   "bot-text.ts",
   "conversation-actions.ts",
+  "conversation-names.ts",
   "coordinator.ts",
   "feature-gates.ts",
   "inbox-words.ts",

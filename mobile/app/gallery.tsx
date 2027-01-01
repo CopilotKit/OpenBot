@@ -134,6 +134,7 @@ import {
   MentionList,
   PersonLine,
   SharedHeading,
+  NewDesign as SharedNewDesign,
   Waits,
 } from "../src/shared-conversation/shared-conversation";
 import { typingLine } from "../src/shared-conversation/words";
@@ -690,11 +691,6 @@ export default function Gallery() {
             <HiddenBotsGallery />
           </RedesignPreview>
         </Part>
-        <Part
-          only={params.only}
-          title="Subthreads, in the new design"
-          redesign
-        ></Part>
         <Part only={params.only} title="Plan chip, in Home's header">
           <RedesignPreview offer={NEW_DESIGN}>
             <PlanChipGallery />
@@ -1389,6 +1385,34 @@ export default function Gallery() {
           </View>
         </Part>
 
+        {/* Who left and Bots others brought in, named and drawn as the server says (../src/conversation-names.ts). */}
+        <Part only={params.only} title="Names of who left" redesign>
+          <SharedNewDesign.Provider value>
+            <View className="gap-5">
+              <MembershipLine run={FORMER_LEFT} names={FORMER_NAMES} />
+              <PersonLine line={FORMER_LINES.lin} names={FORMER_NAMES} />
+              <BotLine
+                line={FORMER_LINES.forecaster}
+                bot={FORMER_BOTS.forecaster}
+                names={FORMER_NAMES}
+                reply={undefined}
+                stopping={false}
+                onStop={() => {}}
+              />
+              <BotLine
+                line={FORMER_LINES.archivist}
+                bot={FORMER_BOTS.archivist}
+                names={FORMER_NAMES}
+                reply={undefined}
+                stopping={false}
+                onStop={() => {}}
+              />
+              <PersonLine line={FORMER_LINES.deleted} names={FORMER_NAMES} />
+              <PersonLine line={FORMER_LINES.unknown} names={FORMER_NAMES} />
+            </View>
+          </SharedNewDesign.Provider>
+        </Part>
+
         <Part only={params.only} title="Shared box">
           <Waits
             waits={SHARED_WAITS}
@@ -1657,6 +1681,72 @@ const SHARED_LINES = {
     status: "stopped",
     stoppedBy: "p_grace",
     text: "Here's a first pass at the",
+  }),
+} as const;
+/**
+ * A shared conversation as "p_me" reads it after Lin left and Grace took her Bot Archivist out: Lin's and the
+ * Archivist's lines keep their names and finish, Grace's Forecaster (not the reader's) is drawn in its own finish, and
+ * only a deleted account and someone the server names nowhere get the shared fallbacks.
+ */
+const FORMER_BOTS = {
+  forecaster: {
+    id: "b_forecast",
+    name: "Forecaster",
+    seed: "forecaster",
+    finish: "mint",
+  },
+  archivist: {
+    id: "b_archive",
+    name: "Archivist",
+    seed: "archivist",
+    finish: "bronze",
+  },
+};
+const FORMER_NAMES = {
+  me: "p_me",
+  people: new Map([
+    ["p_grace", "Grace Hopper"],
+    ["p_lin", "Lin Chen"],
+  ]),
+  bots: new Map([
+    ["b_forecast", "Forecaster"],
+    ["b_archive", "Archivist"],
+  ]),
+};
+const FORMER_LEFT: MembershipEvent[] = [
+  { action: "left", actorId: "p_lin", text: "Lin Chen left" },
+];
+const FORMER_LINES = {
+  lin: sharedLine({
+    id: "f1",
+    personId: "p_lin",
+    text: "I'm handing the forecast to Grace before I go.",
+  }),
+  forecaster: sharedLine({
+    id: "f2",
+    role: "bot",
+    botId: "b_forecast",
+    askedBy: "p_lin",
+    text: "Q1 bookings land near 1.2M if the renewals hold.",
+  }),
+  archivist: sharedLine({
+    id: "f3",
+    role: "bot",
+    botId: "b_archive",
+    askedBy: "p_grace",
+    status: "stopped",
+    stoppedBy: "p_lin",
+    text: "Filed last quarter's notes under",
+  }),
+  deleted: sharedLine({
+    id: "f4",
+    personId: null,
+    text: "Old numbers are in the shared drive.",
+  }),
+  unknown: sharedLine({
+    id: "f5",
+    personId: "p_gone",
+    text: "Ping me if you need the raw data.",
   }),
 } as const;
 const SHARED_WAITS: ConversationWait[] = [

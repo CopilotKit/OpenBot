@@ -2552,6 +2552,12 @@ your own subthreads; if two people press it at once, one gets it and the other s
 your OpenBot takes files in shared conversations, everyone sees the ones on your message. Taken out of a conversation,
 your phone stops showing it at once, even mid-reply.
 
+Someone who left a shared conversation or a group, or was taken out, keeps their name on everything they said, asked
+for or stopped, as everyone still in it does. A Bot that was taken out keeps its name and its colour on what it said.
+A Bot someone else brought in is drawn in its own colour, even if it isn't one of yours. A message from someone who
+deleted their account says **Deleted user**; **Someone who left** appears only where your OpenBot can't say who it was,
+such as an OpenBot from before names were kept.
+
 In **People in this conversation**, the person who owns a shared conversation sees "Owner" under their name. If you
 own it, each person in it has **Make owner** beside their name. Tap it, then **Make owner** again to confirm, and they
 own it from then on: they decide who is in the conversation, and you stay in it like anyone else, so you can now leave
