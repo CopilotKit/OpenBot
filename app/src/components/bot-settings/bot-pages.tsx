@@ -3,7 +3,7 @@ import { type ReactNode, useEffect, useRef } from "react";
 import { HandoffPanel } from "@/components/agents/handoff-panel";
 import { BotApprovalRules } from "@/components/approvals/bot-rules";
 import { allowedModelsSummary } from "@/components/bot-admin/allowed-models";
-import { AppsSections, SkillsSections } from "@/components/bot-profile/access";
+import { SkillsSections } from "@/components/bot-profile/access";
 import { BotActivitySections } from "@/components/bot-profile/activity";
 import {
   DefaultModelFields,
@@ -236,14 +236,16 @@ function PageContent({
         </>
       );
     case "sharing":
-      // The design's three choices; then today's page, for its link, its assignments and Bot Admin.
+      // The design's three choices, which with People and teams and Copy link publish and unpublish
+      // it; then what today's page has beyond them: Bot Admin's Shared with and Check access, its
+      // assignments and whose accounts its apps use. Not its Published and Publish sections.
       return (
         <>
           <SharingChoices bot={bot} open={open} />
           <ConversationSharing bot={bot} />
           <After>
             <Section>
-              <SharingSections agent={bot} />
+              <SharingSections agent={bot} withPublishing={false} />
             </Section>
           </After>
         </>

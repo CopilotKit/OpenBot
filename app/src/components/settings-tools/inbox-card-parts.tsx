@@ -32,6 +32,7 @@ import { useRedesign } from "@/lib/deployment/queries";
 import { copyWords } from "@/lib/inbox/model";
 import { OLD_TASKS_WORDS } from "@/lib/inbox/old-design-words";
 import { INBOX_WORDS } from "@/lib/inbox/words";
+import { appPathOf, usePublicAppAddress } from "@/lib/public-address";
 import { cn } from "@/lib/utils";
 import { CardLabel, CardRows } from "./admin-card-parts";
 import type { AdminScreen, ChangeLine } from "./admin-tool-results";
@@ -255,6 +256,7 @@ export function OpenButton({
   opens: string | null;
 }) {
   const { parseSearch } = useRouter().options;
+  const publicAddress = usePublicAppAddress();
   if (conversationId)
     return (
       <Button
@@ -271,19 +273,16 @@ export function OpenButton({
       </Button>
     );
   if (!opens) return null;
-  let url: URL;
-  try {
-    url = new URL(opens, window.location.origin);
-  } catch {
-    return null;
-  }
-  if (url.origin === window.location.origin)
+  // A page of the app opens in place, whether the server wrote a path or a link on its address.
+  const inApp = appPathOf(opens, publicAddress);
+  if (inApp !== null) {
+    const page = new URL(inApp, "http://openbot.invalid");
     return (
       <Button
         render={
           <Link
-            search={parseSearch(url.search) as never}
-            to={url.pathname as never}
+            search={parseSearch(page.search) as never}
+            to={page.pathname as never}
           />
         }
         size="sm"
@@ -292,6 +291,13 @@ export function OpenButton({
         Open
       </Button>
     );
+  }
+  let url: URL;
+  try {
+    url = new URL(opens);
+  } catch {
+    return null;
+  }
   if (url.protocol !== "https:" && url.protocol !== "http:") return null;
   return (
     <Button

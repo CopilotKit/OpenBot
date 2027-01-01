@@ -43,6 +43,7 @@ import { useHotkey } from "@/lib/hotkeys/use-hotkey";
 import { loadFailure, loadFailureText } from "@/lib/load-failure";
 import { isNavigationLink, useNavigationItems } from "@/lib/navigation";
 import { cn } from "@/lib/utils";
+import { SearchMenuBody, searchMenuEscape } from "./search-menu";
 
 /**
  * The command palette: one box that opens any page, Bot or conversation, from anywhere signed in.
@@ -166,12 +167,38 @@ function useDebounced(value: string, ms: number) {
 
 export function CommandMenu() {
   const isOpen = useSyncExternalStore(subscribe, () => open);
+  const redesign = useRedesign();
+  const navigated = useRef(false);
   // Closed when the signed-in layout goes, so it never reopens by itself later.
   useEffect(() => () => setOpen(false), []);
   useHotkey("command-menu", () => setOpen(!open));
   return (
-    <Dialog onOpenChange={setOpen} open={isOpen}>
-      {isOpen ? <CommandMenuBody onClose={() => setOpen(false)} /> : null}
+    <Dialog
+      onOpenChange={(next, details) => {
+        // The new design's search closes its filters first, then itself.
+        if (
+          !next &&
+          details.reason === "escape-key" &&
+          searchMenuEscape.current?.()
+        )
+          return;
+        setOpen(next);
+      }}
+      open={isOpen}
+    >
+      {isOpen ? (
+        redesign ? (
+          <SearchMenuBody
+            beforeNavigate={() => {
+              for (const close of beforeNavigate) close();
+            }}
+            navigated={navigated}
+            onClose={() => setOpen(false)}
+          />
+        ) : (
+          <CommandMenuBody onClose={() => setOpen(false)} />
+        )
+      ) : null}
     </Dialog>
   );
 }

@@ -56,15 +56,8 @@ buttons are at its foot. On a tablet the card keeps a readable width in the midd
 
 ## Home
 
-Home is where you start a new conversation. To start one, press OpenBot's orb at the top of the
-sidebar, or press
-**New conversation** beside Conversations (in OpenBot Desktop, ⌘N on a Mac or Ctrl+N on Windows
-too, or File → New Subthread in the Mac's menu bar). In a browser, ⌘K or Ctrl+K and then
-**New conversation** does it from the keyboard. Home greets you and holds the message box.
-Write what you want and send it: your default Bot answers, and the line above the box names it.
-Your default Bot is your own General Assistant (when OpenBot runs on your own computer, the Bot you
-picked at setup), whichever Bot you talked to last. If you don't have one, it's the Bot you last
-talked to.
+Home greets you and holds the message box. It's where you start a new conversation: see [Start a new
+conversation](#start-a-new-conversation) below.
 
 You don't have to click the message box first. On Home and in a conversation, start typing anywhere
 outside a box, and your words go into the message box, from the first letter. Keys held with ⌘, Ctrl
@@ -81,10 +74,27 @@ In the team edition, **Explore Bots** under the box shows up to four Bots shared
 to start a conversation with it. **All Bots** opens the Bots page, with the rest.
 
 In the new design, Home is OpenBot's name and the message box, whose button at the bottom names the
-Bot it goes to (see "Send from Home" below). If you have no Bots yet, **Explore Bots** under the box
-opens the Bots page. The greeting and a Bot's starter tasks are in your chat with that Bot while it is
-empty. **OpenBot for Business** is in your account menu, at the bottom of the left edge, and what is
-working now shows as a dot on the Bot's button at the left edge and in the Inbox.
+Bot it goes to (see **Send from Home** in [Your chat with a Bot, and its
+subthreads](#your-chat-with-a-bot-and-its-subthreads)). If you have no Bots yet, **Explore Bots**
+under the box opens the Bots page. The greeting and a Bot's starter tasks are in your chat with that
+Bot while it is empty. **OpenBot for Business** is in your account menu, at the bottom of the left
+edge, and what is working now shows as a dot on the Bot's button at the left edge and in the Inbox.
+
+### Start a new conversation
+
+Press OpenBot's orb at the top of the sidebar, or press **New conversation** beside Conversations (in
+OpenBot Desktop, ⌘N on a Mac or Ctrl+N on Windows too, or File → New Subthread in the Mac's menu
+bar). In a browser, ⌘K or Ctrl+K and then **New conversation** does it from the keyboard. Home opens.
+Write what you want and send it: your default Bot answers, and the line above the box names it.
+Your default Bot is your own General Assistant (when OpenBot runs on your own computer, the Bot you
+picked at setup), whichever Bot you talked to last. If you don't have one, it's the Bot you last
+talked to.
+
+In the new design, each Bot has one chat with you, so sending from Home goes into your chat with the
+Bot in the box rather than a new conversation. For a new thread of work with a Bot, start a subthread:
+press **New Subthread** in the Bot's list of subthreads, or ⌘N or Ctrl+N in OpenBot Desktop, or ⌘K or
+Ctrl+K and **New Subthread** in a browser (see **Start a subthread** in [Your chat with a Bot, and its
+subthreads](#your-chat-with-a-bot-and-its-subthreads)).
 
 ### Choose which Bot answers
 
@@ -137,6 +147,30 @@ Conversations panel's own search still finds your conversations.
 A Bot can do the same search for you. Ask it, for example, "find the conversation where we talked
 about the Acme invoice", and it shows the Bots and the conversations that match in the chat, each
 opening when you press it.
+
+### Search everything, and filter your conversations
+
+From OpenBot 1.5, ⌘K or Ctrl+K (or the search button at the top right) opens **Search**. Before you
+type, it lists your four most recent conversations and the places you go most: a chat with the Bot
+you're looking at, **New Subthread**, **Inbox**, **All routines**, **Explore Bots**, **Global
+settings**, and that Bot's tasks and routines. Type two characters or more and it finds Bots, your
+conversations (each naming its Bot and where the words were), files in your conversations by name,
+where your OpenBot offers it, and the pages and actions whose name matches. Use the arrow keys and
+Enter, or press a row. **Show more conversations** lists more.
+
+The filter button beside the search box narrows the conversations, where your OpenBot offers it:
+
+- **All Bots**, or one Bot: only conversations with it.
+- **Led by**: **You** (the default), **Bot** (subthreads a Bot started for you), or **All**.
+- **Unread**, **For review** (waiting on you), **Pinned**, **Shared** (with another person, or with
+  more than one Bot) and **Archived**.
+
+Filters add up, and work together with the words you type. **Show results** closes them; each filter
+you chose stays as a chip under the search box, and pressing a chip removes that filter. **Reset**
+clears them all. Esc closes the filters first, then Search.
+
+A Bot can list your conversations with the same filters. Ask it, for example, "show my shared
+conversations with Research".
 
 ## Rename, pin, delete or share a conversation
 
@@ -321,7 +355,10 @@ top are the Bot's orb, its name and what it does. Under them:
 - **Sharing** says who can use the Bot: **Only you**, **People and teams** (it shows how many, such
   as "1 person, 2 teams") or **Everyone in** your organization. Press one to change it. People and
   teams opens a page to choose people and teams; press **Save**, and everyone else loses access.
-  Only the Bot's owner publishes it to people and teams. A Bot on its own computer says first that
+  On that page, **Published to** can instead be everyone in your organization, with a link to share.
+  Only the Bot's owner publishes it to people and teams. Once it's published, **Copy link** on
+  Sharing copies a link that opens a private conversation with it; a Bot without a real name and a
+  description says others can't see it until it has them. A Bot on its own computer says first that
   the people who use it share that computer's files and sign-ins. If the Bot isn't yours to
   change, Sharing says its owner manages access. Your private conversations stay private.
 - Where Bot Admin is on, Sharing also has **Share conversations**: turn it on, then choose who can
@@ -598,7 +635,9 @@ send the draft". The Bot shows who drives the subthread now on a card.
 
 In the new design, your own messages sit in the Bot's color. A message's tools show when you point
 at it or move to it with the keyboard, the latest answer's too. On a phone or a tablet, tap the
-message to show them; tap somewhere else to hide them.
+message to show them; tap somewhere else to hide them. The tools and the day labels are the same in
+a shared conversation and a group. There, **Quote reply** is only there when you can write: not if
+you can only read the conversation.
 
 - **Copy reply**, under a Bot's answer, copies its words. **Copy your message**, beside your own
   message, copies what you wrote. The time beside them shows the whole date when you point at it.
@@ -1645,7 +1684,8 @@ Where your organization has the new design, Settings opens beside the Bot rail w
 organization's name, **Organization**, **Billing**, **Usage** and, for an admin, **Admin settings**.
 A section you can't open isn't listed: in the personal edition there's no Organization or Billing.
 **Usage** is always there, as every OpenBot counts runs; its **Tokens** row shows only where
-OpenBot keeps token counts. On a phone, General is the whole list.
+OpenBot keeps token counts. On a phone, General is the whole list, and it ends with **Switch organization** (tap it, then the
+organization to work in; the one you're in is checked) and **Sign out**.
 **Admin settings** has a search at the top that finds a page by its name or by what it's about:
 "sso" finds Identity providers, "mcp" finds Connectors. **Bots** there shows how many Bots there
 are, **Connectors** how many requests are waiting, and **Setup**, under Controls, how many things
@@ -1729,6 +1769,12 @@ admin** while their runs wait for a card.
 adds, in US dollars before tax. Looking at it changes nothing. Where there's no price to show, Billing
 offers **See pricing** instead.
 
+You can also ask your Bot, as an owner or an admin, "What does our plan cost?" or "What would one
+more seat add?". It shows the same three numbers as Estimate your bill, with a link to open it. It
+never works a price out itself. Anybody else is told that only an owner or an admin sees the price,
+and where OpenBot has no plan to pay for, that there's no price to show. In a conversation other
+people read, it won't say; ask in one of your own.
+
 **Usage** shows how many runs were started over the last 7 or 30 days, one bar a day. A run is a new
 request or a scheduled task; approvals inside a run don't count again, and days start at midnight
 UTC. Point at a bar, or Tab to the chart and use the arrow keys, Home and End, to read that day's
@@ -1737,6 +1783,12 @@ whole organization's runs, and their own with **Just me**; everyone else sees th
 there on every OpenBot. **Tokens**, under the chart where OpenBot keeps token counts, opens how many
 tokens your Bots used over the last 7, 30 or 90 days or 12 months, by Bot or by model, with
 **Export CSV**.
+
+You can also ask your Bot, for example "How many runs did I start this week?" or, as an owner or an
+admin, "How many runs did everyone start this month?". It shows the same total, days and Runs by Bot
+as Usage, with a link to open it. Anyone who isn't an admin and asks for everybody's gets their own
+runs, and the Bot says so. In a conversation other people read, it won't say; ask in one of your
+own.
 
 In **Admin settings**, **Monthly spend** (under Controls, where Bot admin is on) lists every Bot with
 its estimated spend this month against its limit, and **At limit** on a Bot that can't start anything
@@ -2560,7 +2612,8 @@ screen.
 
 Where your organization has the new design, a Bot's Activity is a page of **Bot settings**: open the
 Bot, press its name at the top of its chat, then **Activity**. Bot Admin's Activity address opens
-the same page, or its Usage page when the address names a period.
+the same page, or its Usage page when the address names a period. A link to one run's trace opens
+that run's **Agent trace**, with **Back** to Activity.
 
 - **Changes**, under the Bot's conversations, is the audit log, for your organization's admins only.
   It shows the changes made to the Bot first; choose **Conversations** or **All** above the list for

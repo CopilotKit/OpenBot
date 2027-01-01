@@ -33,9 +33,6 @@ const TOKEN_FILES = new Set([
  * added to it, and no number goes up. A colour the scheme lacks is a change to the tokens first.
  */
 const NOT_YET_ON_TOKENS: Readonly<Record<string, number>> = {
-  // New Bot's face in dark, the design's #1d1d1f at 96%: no token has it yet (the dialog level,
-  // `--popover`, is #242428 there), and a token is agreed before it is added.
-  "components/bots/bot-maker.css": 1,
   "components/layout/redesign-page.css": 1,
   "components/message-box/message-box.css": 19,
   "components/onboarding/first-visit.css": 5,

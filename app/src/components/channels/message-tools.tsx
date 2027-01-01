@@ -8,6 +8,7 @@ import {
   quoteInMessageBox,
   useMessageBoxTakesQuotes,
 } from "@/lib/hotkeys/type-to-focus";
+import { dayStarts } from "@/lib/message-time";
 import { recordResultAction } from "@/lib/product-telemetry";
 import { cn } from "@/lib/utils";
 import { ChatReportAction } from "./chat-report-action";
@@ -208,6 +209,104 @@ export function OwnMessageTools({ text }: { text: string }) {
     </Tool>
   );
 }
+
+/*
+ * THE ROWS EVERY TRANSCRIPT DRAWS: a Bot's chat and its subthreads (chat-transcript.tsx), a shared
+ * conversation and a group (group-chat.tsx). One row under a reply and one beside the person's own
+ * message, with the same tools and the same show and hide, so no kind of conversation drifts from
+ * the rest. Each sits inside the message's `group/message`, whose hover and tap bring it out.
+ */
+
+/**
+ * Under a finished reply: its tools (`ReplyTools`), then anything said beside them (its time).
+ * Until `settled`, its room is kept, unseen and out of reach, so the reply doesn't move when it ends.
+ */
+export function ReplyToolsRow({
+  copy: words,
+  messageId,
+  threadId,
+  settled = true,
+  children,
+}: {
+  copy: string;
+  messageId: string;
+  /** The thread the reply is in, where there is one: its copy is counted and its menu reports it. */
+  threadId: string | undefined;
+  settled?: boolean;
+  children?: ReactNode;
+}) {
+  return (
+    <div
+      aria-hidden={settled ? undefined : true}
+      className={cn(
+        "mt-2 -ms-[5px] flex items-center gap-px",
+        !settled && "invisible",
+        REPLY_TOOLS_SHOWN,
+      )}
+      data-reply-actions=""
+      inert={!settled}
+    >
+      <ReplyTools copy={words} messageId={messageId} threadId={threadId} />
+      {children}
+    </div>
+  );
+}
+
+/** Beside the person's own message, at its right edge: anything said first (its time), then Copy. */
+export function OwnToolsRow({
+  text,
+  children,
+}: {
+  text: string;
+  children?: ReactNode;
+}) {
+  return (
+    <div
+      className={cn(
+        "mt-1 ml-auto -me-px flex w-fit items-center gap-2",
+        OWN_TOOLS_SHOWN,
+      )}
+      data-slot="own-message-copy"
+    >
+      {children}
+      <OwnMessageTools text={text} />
+    </div>
+  );
+}
+
+/**
+ * A group's or shared conversation's Bot line that is a finished answer the reader can read: words,
+ * and no longer queued, running, waiting or failed. A status this app doesn't know is drawn as a
+ * plain reply, so it counts as one. Not an answer held private to someone, nor an ask to connect.
+ */
+export function answered(line: {
+  text: string;
+  status: string;
+  consent?: unknown;
+  declined?: boolean;
+  private?: { state: string };
+}): boolean {
+  return (
+    line.text.trim() !== "" &&
+    !["queued", "running", "waiting", "failed"].includes(line.status) &&
+    !line.consent &&
+    !line.declined &&
+    (line.private === undefined || line.private.state === "shared")
+  );
+}
+
+/**
+ * The day labels of a transcript's rows (`dayStarts`): the label each row that starts a day draws
+ * above itself (`DayLabel`), "Today", "Yesterday" or the date, as the design's `.dayLabel` and Slack
+ * draw them. None while `on` is false, so the old design draws none.
+ */
+export function dayLabelsFor(
+  rows: readonly { id: string; createdAt?: string }[],
+  on: boolean,
+): ReadonlyMap<string, string> {
+  return on ? dayStarts(rows) : NO_DAYS;
+}
+const NO_DAYS: ReadonlyMap<string, string> = new Map();
 
 /**
  * A message a Bot sent for the person, as the design draws the request that opens a subthread a Bot

@@ -27,6 +27,7 @@
   --soft: var(--muted-foreground);
   --rail: var(--sidebar);
   --enabled: var(--primary);
+  --hero: var(--primary);
   --alert: var(--destructive);
   --page-danger: var(--destructive);
   --composer-face: var(--card);
@@ -35,6 +36,7 @@
   --glass-base: var(--popover);
   --glass-light: transparent;
   --glass-edge: var(--border);
+  --maker-face: var(--popover);
   --draft-edge: var(--border);
   --float-tint: var(--card);
   --float-rim: transparent;
@@ -43,6 +45,8 @@
   --page-line: var(--border);
   --page-field: var(--input);
   --switch-thumb: var(--background);
+  --switch-off: color-mix(in srgb, var(--muted-foreground) 64%, var(--background));
+  --initials: color-mix(in srgb, var(--ring) 18%, var(--background));
   --sweep: var(--muted);
   --chosen: var(--sidebar-accent);
   --chosen-named: var(--sidebar-accent);
@@ -91,6 +95,7 @@
   --glass-base: #FFFFFF;
   --glass-light: #FFFFFFDE;
   --glass-edge: #2022370B;
+  --maker-face: #FFFFFFF6;
   --draft-edge: #25273726;
   --float-tint: color-mix(in srgb, #101116 1.75%, #FFFFFF);
   --float-rim: #FFFFFFD9;
@@ -99,6 +104,8 @@
   --page-line: color-mix(in srgb, #101116 8.5%, transparent);
   --page-field: color-mix(in srgb, #101116 18%, transparent);
   --switch-thumb: #FFFFFF;
+  --switch-off: color-mix(in srgb, #56585D 64%, #FFFFFF);
+  --initials: color-mix(in srgb, #5E6AD2 18%, #FFFFFF);
   --sweep: color-mix(in srgb, #101116 9%, #FFFFFF);
   --chosen: color-mix(in srgb, #5E6AD2 10%, #EFF0F3);
   --chosen-named: color-mix(in srgb, #5E6AD2 16%, #EFF0F3);
@@ -151,6 +158,7 @@
   --glass-base: #242428;
   --glass-light: #FFFFFF19;
   --glass-edge: #FFFFFF08;
+  --maker-face: #1D1D1FF5;
   --draft-edge: #FFFFFF19;
   --float-tint: color-mix(in srgb, white 3.1%, #171719);
   --float-rim: #FFFFFF08;
@@ -159,6 +167,8 @@
   --page-line: color-mix(in srgb, #F2F2F4 8.5%, transparent);
   --page-field: color-mix(in srgb, #F2F2F4 18%, transparent);
   --switch-thumb: #171719;
+  --switch-off: color-mix(in srgb, #B7B7BC 64%, #171719);
+  --initials: color-mix(in srgb, #9DA5F9 18%, #171719);
   --sweep: color-mix(in srgb, #F2F2F4 9%, #171719);
   --chosen: color-mix(in srgb, #9DA5F9 10%, #0B0B0E);
   --chosen-named: color-mix(in srgb, #9DA5F9 16%, #0B0B0E);
@@ -878,6 +888,7 @@
   --color-glass-base: var(--glass-base);
   --color-glass-light: var(--glass-light);
   --color-glass-edge: var(--glass-edge);
+  --color-maker-face: var(--maker-face);
   --color-draft-edge: var(--draft-edge);
   --color-float-tint: var(--float-tint);
   --color-float-rim: var(--float-rim);
@@ -886,6 +897,8 @@
   --color-page-line: var(--page-line);
   --color-page-field: var(--page-field);
   --color-switch-thumb: var(--switch-thumb);
+  --color-switch-off: var(--switch-off);
+  --color-initials: var(--initials);
   --color-sweep: var(--sweep);
   --color-chosen: var(--chosen);
   --color-chosen-named: var(--chosen-named);
