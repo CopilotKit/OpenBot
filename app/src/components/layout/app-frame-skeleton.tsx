@@ -12,6 +12,7 @@ import {
 } from "@/components/ui/sidebar";
 import { Skeleton } from "@/components/ui/skeleton";
 import { wasSignedIn } from "@/lib/auth/was-signed-in";
+import { useRedesign } from "@/lib/deployment/queries";
 import {
   beforeCapabilities,
   navigationFor,
@@ -116,7 +117,8 @@ function ConversationRow({ index }: { index: number }) {
  * frame takes its place nothing moves.
  *
  * Nothing for somebody who may not be signed in (they may be on their way to the sign-in screen),
- * under a skin that draws its own frame, or on a page `_app` doesn't frame.
+ * under a skin that draws its own frame, for somebody the server has offered the new design, or on
+ * a page `_app` doesn't frame.
  *
  * `line` is the connection line (`ConnectionBanner`), drawn where `AppFrame` draws it, at the top of
  * the page's panel, while the checks wait for OpenBot. With no frame to draw it is drawn alone.
@@ -130,7 +132,13 @@ export function AppFrameSkeleton({
   const pathname = useRouterState({
     select: (state) => state.location.pathname,
   });
-  if (!wasSignedIn() || ownFrame || outsideTheFrame(pathname)) return line;
+  /*
+   * Nor for somebody in the new design: this is today's frame, and drawn while a page's first reads
+   * land it was replaced by the new design's a moment later, everything moving.
+   */
+  const newDesign = useRedesign();
+  if (!wasSignedIn() || ownFrame || newDesign || outsideTheFrame(pathname))
+    return line;
 
   // A page no section owns opens on Conversations, as `SectionProvider` does on a first page.
   const section = sectionForPath(pathname, SECTION_ROUTES) ?? CONVERSATIONS;

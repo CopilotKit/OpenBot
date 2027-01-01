@@ -10,6 +10,7 @@ import {
   ORGANIZATION_PATH,
   seedArtifacts,
 } from "./artifacts-api";
+import { budgetArtifact } from "./stand-in-agent-words";
 
 /**
  * The whole app, as main.tsx mounts it, on the real route tree, for nav-errors-browser.test.tsx:
@@ -22,14 +23,22 @@ import {
  * `window.refused`: those are the server refusing the app, as the 409 on staging was.
  *
  * `?design=old` draws today's design, outside the new design's frame. Artifacts are the spec-checked
- * artifacts server's (artifacts-api.ts), its seeded ones.
+ * artifacts server's (artifacts-api.ts), its seeded ones and the one the stand-in agent makes.
+ *
+ * A BOT CONNECTED OVER PLAIN AG-UI RUNS AS THE SERVER RUNS ONE: a run the app asks of the runtime is
+ * sent, as it came, to the address the Bot was made with, and its stream of events is the answer.
+ * The seeded Bot runs on `?agent=<address>`; a Bot made with an address runs on that one, and the
+ * connection test sends the server's own probe there first. What is at the address is the test's
+ * (stand-in-agent.ts, a stock AG-UI agent). The page can't reach another origin, so the request goes
+ * to `/stand-in-agent` with the address in `x-agent-address`, and the test carries it there.
  */
 const params = new URLSearchParams(location.search);
 const slow = Number(params.get("slow") ?? "0");
 const newDesign = params.get("design") !== "old";
+const agentAddress = params.get("agent");
 const artifacts = createArtifactsServer({
   me: DANA,
-  artifacts: seedArtifacts(),
+  artifacts: [...seedArtifacts(), budgetArtifact("main-ledger")],
 });
 const ORG = { id: "org_acme", slug: "acme", name: "Acme" };
 const O = `/api/v2/organizations/${ORG.id}`;
@@ -47,6 +56,74 @@ const bot = (id: string, name: string) => ({
   visibility: "private" as const,
 });
 const BOTS = [bot("ledger", "Ledger")];
+/** Where each Bot connected over AG-UI runs: the address it was made with. */
+const ENDPOINTS = new Map<string, string>(
+  agentAddress ? [["ledger", agentAddress]] : [],
+);
+
+/** A request to the agent at `address`, carried there by the test (`/stand-in-agent`). */
+function toAgent(address: string, body: string): Promise<Response> {
+  return realFetch("/stand-in-agent", {
+    method: "POST",
+    headers: {
+      "content-type": "application/json",
+      accept: "text/event-stream",
+      "x-agent-address": address,
+    },
+    body,
+  });
+}
+
+/**
+ * A fresh id. Not `crypto.randomUUID`: the page is served from http://openbot.test, which is not a
+ * secure context, and there the browser has no randomUUID.
+ */
+function freshId(): string {
+  return Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte) =>
+    byte.toString(16).padStart(2, "0"),
+  ).join("");
+}
+
+/**
+ * The server's connection test (testBotConnection), as the server makes it: its own short run sent
+ * to the address (the backend's `agentProbe`), and the AG-UI event types that came back.
+ */
+async function testConnection(address: string): Promise<Response> {
+  const probe = {
+    threadId: `openbot-connection-test-${freshId()}`,
+    runId: `openbot-connection-test-${freshId()}`,
+    messages: [
+      {
+        id: freshId(),
+        role: "user",
+        content:
+          "This is an automated connection test from OpenBot. Reply with one short word.",
+      },
+    ],
+    tools: [],
+    context: [],
+    state: {},
+    forwardedProps: {},
+  };
+  const failed = (reason: string) =>
+    Response.json({ ok: false, events: [], reason });
+  const answered = await toAgent(address, JSON.stringify(probe)).catch(
+    () => null,
+  );
+  if (!answered) return failed("This server could not reach that address.");
+  if (!answered.ok)
+    return failed(
+      `The agent answered ${answered.status}. An AG-UI endpoint answers a POST with a stream of events.`,
+    );
+  const events = (await answered.text())
+    .split("\n")
+    .filter((line) => line.startsWith("data:"))
+    .map((line) => (JSON.parse(line.slice(5)) as { type?: string }).type)
+    .filter((type): type is string => typeof type === "string");
+  if (events.length === 0)
+    return failed("The address answered, but not with AG-UI events.");
+  return Response.json({ ok: true, events, reason: null });
+}
 type Chat = {
   id: string;
   name: string;
@@ -207,9 +284,28 @@ async function answer(
     });
   if (method === "GET" && path === `${O}/bots`)
     return Response.json({ bots: BOTS, nextCursor: null });
+  if (method === "POST" && path === `${O}/bots/test-connection`) {
+    const asked = JSON.parse(String(init?.body ?? "{}")) as {
+      endpoint?: string;
+    };
+    return testConnection(asked.endpoint ?? "");
+  }
   if (method === "POST" && path === `${O}/bots`) {
-    const asked = JSON.parse(String(init?.body ?? "{}")) as { name?: string };
-    const made = bot(`bot-${BOTS.length + 1}`, asked.name ?? "New Bot");
+    const asked = JSON.parse(String(init?.body ?? "{}")) as {
+      name?: string;
+      endpoint?: string;
+      harness?: string;
+    };
+    const connected = Boolean(asked.endpoint);
+    const made = {
+      ...bot(`bot-${BOTS.length + 1}`, asked.name ?? "New Bot"),
+      // Made with an address: an agent connected over AG-UI, which runs there and not on a model.
+      endpoint: connected ? (asked.endpoint ?? null) : null,
+      builtIn: !connected,
+      runsOnOpenBotModel: !connected,
+      ...(asked.harness ? { framework: asked.harness } : {}),
+    };
+    if (asked.endpoint) ENDPOINTS.set(made.id, asked.endpoint);
     BOTS.push(made);
     return Response.json({ bot: made }, { status: 201 });
   }
@@ -286,6 +382,11 @@ async function answer(
       { headers: { "content-type": "text/event-stream" } },
     );
   }
+  // A run of a Bot connected over AG-UI: its input, as it came, to the Bot's address.
+  const runOf = path.match(/^\/api\/copilotkit\/agent\/([^/]+)\/run$/);
+  const endpoint = runOf ? ENDPOINTS.get(decodeURIComponent(runOf[1])) : null;
+  if (method === "POST" && endpoint)
+    return toAgent(endpoint, String(init?.body ?? "{}"));
   seen.unanswered.push(`${method} ${path}`);
   const unserved = problem(404, "NOT_FOUND");
   unserved.headers.set("x-unserved", "1");
