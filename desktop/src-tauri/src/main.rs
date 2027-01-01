@@ -4842,7 +4842,9 @@ Nothing here decides whether the download is genuine: the updater refuses an arc
 minisign signature does not match the public key compiled into this build.
 
 `regular`: the regular app's feeds, for Use the earlier version (`desktop_scv1_move::earlier_version`).
-That app is installed the same way, whatever its version.
+That app is installed the same way, when it is this version or a newer one (`app_updater`) and once
+this OpenBot is seen down (`desktop_scv1_move::earlier_version::this_one_down`): the app it starts
+knows nothing of this one's server.
 */
 async fn install_app_update_now<R: tauri::Runtime>(
     app: tauri::AppHandle<R>,
@@ -4863,6 +4865,14 @@ async fn install_app_update_now<R: tauri::Runtime>(
 /// Said when the regular app couldn't be downloaded, or wasn't the one that was signed.
 const EARLIER_NOT_DOWNLOADED: &str = "OpenBot couldn't download the earlier version. Nothing was \
      changed. Check your internet connection, then try again.";
+
+/// Said when the regular app its feed names is older than this one.
+const EARLIER_TOO_OLD: &str =
+    "The earlier version offered for download is older than this OpenBot, \
+     so it wasn't installed. Nothing was changed. Try again later.";
+
+/// Said when the feed names nothing to install.
+const UP_TO_DATE: &str = "OpenBot is already up to date.";
 
 async fn install_app_update_steps<R: tauri::Runtime>(
     app: tauri::AppHandle<R>,
@@ -4909,6 +4919,9 @@ async fn install_app_update_steps<R: tauri::Runtime>(
             if !earlier {
                 return problem;
             }
+            if problem.said == UP_TO_DATE {
+                return Problem::plain(EARLIER_TOO_OLD);
+            }
             Problem::with(
                 EARLIER_NOT_DOWNLOADED,
                 problem.detail.unwrap_or(problem.said),
@@ -4923,6 +4936,18 @@ async fn install_app_update_steps<R: tauri::Runtime>(
             return Err(Problem::plain(
                 "OpenBot was stopped before the update was installed.",
             ));
+        }
+        if earlier {
+            let here = app.clone();
+            let down = tauri::async_runtime::spawn_blocking(move || {
+                desktop_scv1_move::earlier_version::this_one_down(&here)
+            })
+            .await
+            .unwrap_or_else(|error| Err(Problem::from(error.to_string())));
+            if let Err(problem) = down {
+                attempt.failed(&app, telemetry::UpdateFailureClass::Unknown);
+                return Err(problem);
+            }
         }
         app.state::<Shell>().app_update.restarting();
         match tauri::async_runtime::spawn_blocking(move || update.install(bytes)).await {
@@ -4987,13 +5012,13 @@ fn install_feeds<R: tauri::Runtime>(
 }
 
 /// The updater an install checks and downloads with: reading `feeds` alone when there are any, and
-/// otherwise the feeds in its configuration. `any_version`: what they name is taken whatever its
-/// version, not only when it is newer. The signature is checked against the key compiled into this
-/// build either way.
+/// otherwise the feeds in its configuration. `same_version_too`: what they name is taken when it is
+/// this version as well, not only when it is newer; never an older one. The signature is checked
+/// against the key compiled into this build either way.
 fn app_updater<R: tauri::Runtime>(
     app: &tauri::AppHandle<R>,
     feeds: Vec<reqwest::Url>,
-    any_version: bool,
+    same_version_too: bool,
     on_before_exit: impl Fn() + Send + Sync + 'static,
 ) -> tauri_plugin_updater::Result<tauri_plugin_updater::Updater> {
     use tauri_plugin_updater::UpdaterExt;
@@ -5001,8 +5026,10 @@ fn app_updater<R: tauri::Runtime>(
     if !feeds.is_empty() {
         builder = builder.endpoints(feeds)?;
     }
-    if any_version {
-        builder = builder.version_comparator(|_, _| true);
+    if same_version_too {
+        builder = builder.version_comparator(|current, release| {
+            release.version.cmp_precedence(&current).is_ge()
+        });
     }
     builder.build()
 }
@@ -5041,7 +5068,7 @@ async fn download_app_update(
                 .await
                 .map_err(failed)?
                 .ok_or_else(|| DownloadFailed {
-                    problem: Problem::plain("OpenBot is already up to date."),
+                    problem: Problem::plain(UP_TO_DATE),
                     class: telemetry::UpdateFailureClass::Unknown,
                 })
         }

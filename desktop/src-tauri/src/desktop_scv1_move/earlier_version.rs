@@ -49,6 +49,61 @@ pub(super) fn ready(
     Ok(guard)
 }
 
+/// Said when this OpenBot isn't seen down after its stop.
+const MAY_STILL_RUN: &str = "Parts of this OpenBot may still be running, so the earlier version \
+     wasn't installed. Try again. If that doesn't help, restart your computer, then try again.";
+
+/**
+This OpenBot's own server, database and Computer, stopped and then seen down, before the earlier
+version is installed over it: that one knows nothing of them, and would run beside them. What runs
+now decides, never what the stop said, and what can't be told counts as running. On a Mac they can
+outlive the app that started them; on Windows they end with it, and are looked for all the same. A
+build that doesn't run them has nothing to look for.
+*/
+pub(crate) fn this_one_down<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> Result<(), Problem> {
+    if crate::legacy_engine_profile(&app.state::<Shell>()) {
+        return Ok(());
+    }
+    if let Err(detail) = crate::stop_for_update(app, &stack::default_root()) {
+        log::warn!("[scv1 move] stopping this OpenBot before the earlier version: {detail}");
+    }
+    seen_down(app).map_err(|detail| {
+        log::warn!("[scv1 move] the earlier version isn't installed: {detail}");
+        Problem::with(MAY_STILL_RUN, detail)
+    })
+}
+
+/// Ok when nothing of this OpenBot runs; Err says what does, or what couldn't be told.
+#[cfg(any(
+    all(target_os = "macos", target_arch = "aarch64"),
+    all(target_os = "windows", target_arch = "x86_64")
+))]
+fn seen_down<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> Result<(), String> {
+    if app
+        .state::<Shell>()
+        .native_intelligence
+        .lock()
+        .unwrap()
+        .is_some()
+    {
+        return Err("this app still holds its server after the stop".to_owned());
+    }
+    let (root, _) = native_places(app).map_err(crate::problem_detail)?;
+    let parts = native_host(app)
+        .and_then(|host| host.map(|host| host.parts_root()).transpose())
+        .map_err(crate::problem_detail)?
+        .ok_or("this build's own OpenBot can't be told")?;
+    crate::native_intelligence::none_running(&root, &parts)
+}
+
+#[cfg(not(any(
+    all(target_os = "macos", target_arch = "aarch64"),
+    all(target_os = "windows", target_arch = "x86_64")
+)))]
+fn seen_down<R: tauri::Runtime>(_: &tauri::AppHandle<R>) -> Result<(), String> {
+    Ok(())
+}
+
 /// Whether the window offers the way back (`EarlierVersion.tsx`).
 #[tauri::command]
 pub(crate) async fn scv1_can_go_back(app: tauri::AppHandle) -> bool {
