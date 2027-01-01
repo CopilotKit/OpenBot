@@ -47,6 +47,21 @@ function subscribe(listener: () => void) {
   };
 }
 
+/**
+ * What a request's drawn card is offered under: the tool call it is about, or, for a Bot's own
+ * interrupt that names no call, the interrupt's id (`bot-approval-notice.tsx` offers it so).
+ */
+export function liveCardKey(request: {
+  toolCallId?: string | null;
+  interruptId?: string | null;
+  source: { kind: string };
+}): string | null {
+  return (
+    request.toolCallId ??
+    (request.source.kind === "interrupt" ? (request.interruptId ?? null) : null)
+  );
+}
+
 /** The card drawn for this tool call that waits now, or undefined. */
 export function useLiveCard(
   toolCallId: string | null | undefined,
