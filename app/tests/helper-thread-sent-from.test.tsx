@@ -1,7 +1,13 @@
-import { afterAll, beforeAll, describe, expect } from "bun:test";
+import {
+  afterAll,
+  beforeAll,
+  describe,
+  expect,
+  setDefaultTimeout,
+} from "bun:test";
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import type { Browser, Page } from "playwright-core";
+import type { Browser } from "playwright-core";
 import { compile } from "tailwindcss";
 import { getGetBotResponseMock } from "@/lib/api/generated/bots/bots.msw";
 import { browserBuild } from "./browser-bundle";
@@ -17,6 +23,9 @@ import {
 import { still } from "./page-still";
 import { addStyle } from "./page-style";
 import { test } from "./renderer-crash";
+
+// It launches a browser: at least Playwright's 30 s (scripts/test-timeouts.test.ts).
+setDefaultTimeout(30_000);
 
 /**
  * A HELPER'S THREAD NAMES THE BOT THAT SENT IT, NEVER ITS AGENT AS THE ONE IT WENT TO.
