@@ -37,6 +37,9 @@
  * - ai-providers.ts and ai-provider-brands.ts: shared/ai-providers.ts and shared/ai-provider-brands.ts, word for
  *   word under a header. Both import nothing, so they are copied rather than bundled, and the phone lists the
  *   same rows first, presets, AWS Regions, names and marks as the web app and OpenBot Desktop.
+ * - affirmation-words.ts: shared/affirmation-words.ts, word for word: the one list of what only agrees ("yes",
+ *   "ok", "go ahead"), which the server holds a send by while a request waits on the person, so no app keeps a
+ *   second list of its own.
  * - app-note.ts: shared/app-note.ts, word for word, so a message OpenBot made for a Bot's model is never drawn
  *   on the phone as the person's own, as the web app never draws it.
  * - person-answer.ts: shared/person-answer.ts, word for word, so a person's answer to a Bot's question shows on the
@@ -129,6 +132,7 @@ const TOOL_NAME_HEADER = `/**
 /** The files copied word for word from shared/, by the name each has in both places. */
 export const COPIED = [
   "account-places.ts",
+  "affirmation-words.ts",
   "app-note.ts",
   "person-answer.ts",
   "ai-providers.ts",

@@ -22,7 +22,7 @@ info:
 
     OpenBot's own apps name themselves on every request in the header `OpenBot-Client`: `<kind>/<version>`, where kind is web, desktop, mobile or recorder, such as `OpenBot-Client: desktop/1.1.0`. A header may name more than one, separated by spaces: OpenBot Desktop adds its own to the one its window's page sent. getDeployment says which API versions this OpenBot serves and the oldest release of each app it serves (minimumClients). Every other operation under /api/v2 refuses an app older than that with 400 and the code CLIENT_UPDATE_REQUIRED, whose problem names the app (client) and its minimum (minimumVersion) and whose detail tells the person to update OpenBot. When that minimum was raised because of a security problem in older releases, the problem also says security: true, and getDeployment lists it under securityMinimumClients. A program of your own need not send the header; without it nothing is refused for a version.
 
-    An app says which newer answers it understands in the header `OpenBot-Capabilities`: lowercase tokens separated by spaces, such as `OpenBot-Capabilities: computer-step-taken`. The server sends a newer shape of an answer only to a request naming its token, and the shape before it to every other request, so an app never gets an answer it can't read, whatever its version. A token the server doesn't know is ignored. The conversation events socket takes the same list in its `capabilities` query parameter, since a browser can't set a header on a WebSocket. The tokens: `computer-step-taken`, a computer step the server already ran or is running is answered as such, `taken` from runComputerStep and the problems COMPUTER_STEP_RUNNING and COMPUTER_STEP_OUTCOME_UNKNOWN from a direct computer call that names its step by threadId and toolCallId; `conversation-work-turn`, a conversation's work can name the person's own turn that the server is carrying on (kind turn); and, on the conversation events socket only, `data-changed`, the socket is sent dataChanged, and `artifact-activity`, the socket is sent artifactActivity (api/asyncapi.yaml); and `shared-conversations`, shared conversations are sent: listed, read by their id, and told about on the conversation events socket. Without it one with two or more Bots is answered as the group conversation it would be, and one with a single Bot is not listed and not found; and `browser-ticket`, OpenBot Mobile can open an address with a request header, so connectApp and authorizeConnectionAction may answer it browserTicket. A request without a token is answered as before its shape existed. A program of your own need not send the header.
+    An app says which newer answers it understands in the header `OpenBot-Capabilities`: lowercase tokens separated by spaces, such as `OpenBot-Capabilities: computer-step-taken`. The server sends a newer shape of an answer only to a request naming its token, and the shape before it to every other request, so an app never gets an answer it can't read, whatever its version. A token the server doesn't know is ignored. The conversation events socket takes the same list in its `capabilities` query parameter, since a browser can't set a header on a WebSocket. The tokens: `computer-step-taken`, a computer step the server already ran or is running is answered as such, `taken` from runComputerStep and the problems COMPUTER_STEP_RUNNING and COMPUTER_STEP_OUTCOME_UNKNOWN from a direct computer call that names its step by threadId and toolCallId; `conversation-work-turn`, a conversation's work can name the person's own turn that the server is carrying on (kind turn); and, on the conversation events socket only, `data-changed`, the socket is sent dataChanged, and `artifact-activity`, the socket is sent artifactActivity (api/asyncapi.yaml); and `shared-conversations`, shared conversations are sent: listed, read by their id, and told about on the conversation events socket. Without it one with two or more Bots is answered as the group conversation it would be, and one with a single Bot is not listed and not found; and `browser-ticket`, OpenBot Mobile can open an address with a request header, so connectApp and authorizeConnectionAction may answer it browserTicket; and `request-held`, a message that only agrees (such as "yes", "ok" or "go ahead", alone or with "please" or "thanks") sent into a conversation where a request waits on the caller is held: it is not posted, no run starts and no request is answered or closed, and the send is answered with that request's id (sendConversationMessage's heldFor; a run through the chat runtime, with the problem REQUEST_WAITING and its heldFor). A request without a token is answered as before its shape existed. A program of your own need not send the header.
 
     An app names the IANA time zone its device is set to in the header `OpenBot-Time-Zone`, on every request, such as `OpenBot-Time-Zone: America/Los_Angeles`. While the signed-in person has no time zone of their own yet, OpenBot keeps it as theirs: the one their morning brief and every run no app starts are read in. A zone kept is never changed from here, by this device or another; the person changes it with updateMorningBriefSettings. A device's UTC, and a name that is no IANA zone, are never kept. Optional: a request without it keeps nothing, and nothing is refused for it.
 
@@ -5960,7 +5960,7 @@ paths:
         - Conversations
       operationId: sendConversationMessage
       summary: Send a message for the server to answer
-      description: 'Send the caller''s message and have the server run the Bots that answer it, with no window left open. In a group conversation every Bot answers in turn, or only the ones the message names, or the one given as botId. A group conversation keeps this whether or not shared conversations are offered. In a shared conversation only the Bots the message names answer, in botIds or with @ in its text, each when it is free, side by side. A message that names none is for the people in it, and no Bot answers it, unless the caller is the only person in the conversation and it has one Bot: then that Bot answers. In any other conversation botId says which of its Bots answers. A Bot is tagged in the text by its id as [@Name](openbot://bot/id), which names that Bot whatever it is called now, and a name typed as @Name alone tags the one Bot the message can reach by that name, or none where two or more of them share it. The message''s id is the caller''s own, so the same id sent again is the same message, not a second one. Where getDeployment says attachmentsSentWithMessage, the files the caller holds for their next message in the conversation (uploadConversationAttachment, or an upload in parts, sent with no uploadGroup) go with this message to every Bot that answers it, up to 8, in the order they were uploaded. A file sent with an uploadGroup belongs to the message that group names and stays held. Where getDeployment says sharedConversationAttachments, a message in a shared conversation carries files too, the ones attachmentIds names, or without it the files held for the next message as above. They are kept on the message for everyone in the conversation to read (its files, and listConversationFiles), and go to every Bot the message names as the sender''s files. Whoever is no longer in the conversation can''t read them, at any address.'
+      description: 'Send the caller''s message and have the server run the Bots that answer it, with no window left open. In a group conversation every Bot answers in turn, or only the ones the message names, or the one given as botId. A group conversation keeps this whether or not shared conversations are offered. In a shared conversation only the Bots the message names answer, in botIds or with @ in its text, each when it is free, side by side. A message that names none is for the people in it, and no Bot answers it, unless the caller is the only person in the conversation and it has one Bot: then that Bot answers. In any other conversation botId says which of its Bots answers. A Bot is tagged in the text by its id as [@Name](openbot://bot/id), which names that Bot whatever it is called now, and a name typed as @Name alone tags the one Bot the message can reach by that name, or none where two or more of them share it. The message''s id is the caller''s own, so the same id sent again is the same message, not a second one. Where getDeployment says attachmentsSentWithMessage, the files the caller holds for their next message in the conversation (uploadConversationAttachment, or an upload in parts, sent with no uploadGroup) go with this message to every Bot that answers it, up to 8, in the order they were uploaded. A file sent with an uploadGroup belongs to the message that group names and stays held. Where getDeployment says sharedConversationAttachments, a message in a shared conversation carries files too, the ones attachmentIds names, or without it the files held for the next message as above. They are kept on the message for everyone in the conversation to read (its files, and listConversationFiles), and go to every Bot the message names as the sender''s files. Whoever is no longer in the conversation can''t read them, at any address. For a caller whose OpenBot-Capabilities header names request-held, a message that only agrees, sent while a request waits on them in the conversation, is not posted and starts no run, and the answer names that request in heldFor.'
       security:
         - webSession: []
         - appOAuth:
@@ -47842,6 +47842,9 @@ components:
           format: uri-reference
           maxLength: 2048
           description: On SEAT_REQUIRED, where an owner or an admin goes in the browser to add one more seat to the organization's plan. It comes back to OpenBot once the seat is added, and the invitation can be sent then. Null for anyone who can't add a seat.
+        heldFor:
+          $ref: '#/components/schemas/SendHeldFor'
+          description: On REQUEST_WAITING, the request a message that only agrees was held for, as sendConversationMessage's heldFor names it. Not requestId, which is this request's own.
     ConversationJoinToken:
       type: object
       description: 'What a client needs to watch a conversation live: a token, and the socket and topic to use it on (the threadStream channel of api/asyncapi.yaml).'
@@ -48242,6 +48245,25 @@ components:
                 minLength: 1
                 maxLength: 320
                 pattern: \S
+    BotRequestKind:
+      type: string
+      description: 'What the request asks. question: the Bot asks something the person answers in words, or by picking one of its options, or by filling in what its responseSchema describes. approval: the Bot asks before it does something, and the person allows it or denies it. run_limit: a run nobody was watching reached its step or spending limit and asks whether to keep going. A client reads a kind it doesn''t know as other, shows its subject, and offers to open its conversation.'
+      x-extensible-enum:
+        - question
+        - approval
+        - run_limit
+    SendHeldFor:
+      type: object
+      description: 'The message only agreed ("yes", "ok", "go ahead", alone or with "please" or "thanks") while a request waits on the caller in this conversation, so it was held: not posted, no run started, and no request answered or closed. Only the request''s own controls answer it: the app brings its card forward and keeps the words in the box. queued is false and there is no id. Sent only to a request whose OpenBot-Capabilities header names request-held; any other is sent as before.'
+      required:
+        - requestId
+        - kind
+      properties:
+        requestId:
+          type: string
+          description: 'The request the message was held for, as listRequests and getRequest name it: the caller''s newest in this conversation they didn''t save for later, else their newest.'
+        kind:
+          $ref: '#/components/schemas/BotRequestKind'
     BotFinish:
       type: string
       description: 'The finish the Bot is drawn in, by its name, as somebody who may change the Bot chose it: one of BotFinishName''s names, or a name a newer release added. Absent when nobody chose one, and from a server older than this field: the Bot is then drawn from its avatarSeed, as before. A client draws a name it doesn''t know as if none were chosen, and never sends it back or writes another over it unless a person picks one. Never part of avatarSeed, which stays the same.'
@@ -50915,6 +50937,8 @@ components:
         queued:
           type: boolean
           description: 'True when the message is waiting for its answer. False in a shared conversation when no Bot answers it: it named no Bot, and the conversation is not one person''s alone with one Bot. The same message sent again is answered exactly as its first send was, id and queued alike.'
+        heldFor:
+          $ref: '#/components/schemas/SendHeldFor'
     RefusedTurnMessage:
       type: object
       description: The message a refused turn was for.
@@ -59758,13 +59782,6 @@ components:
       enum:
         - open
         - closed
-    BotRequestKind:
-      type: string
-      description: 'What the request asks. question: the Bot asks something the person answers in words, or by picking one of its options, or by filling in what its responseSchema describes. approval: the Bot asks before it does something, and the person allows it or denies it. run_limit: a run nobody was watching reached its step or spending limit and asks whether to keep going. A client reads a kind it doesn''t know as other, shows its subject, and offers to open its conversation.'
-      x-extensible-enum:
-        - question
-        - approval
-        - run_limit
     BotRequestState:
       type: string
       description: 'Where the request stands. open: it waits on the person. answered: it was answered, here or elsewhere; the receipt says how and by whom. expired: its time ran out (expiresAt) before anyone answered. withdrawn: it no longer waits and was never answered: its work was stopped, the conversation went on without it, or it was deleted (receipt.reason says which). A client reads a state it doesn''t know as closed.'

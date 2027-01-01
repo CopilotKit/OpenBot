@@ -3,6 +3,7 @@
  */
 import type { ProblemCategory } from "./problemCategory";
 import type { ProblemProblemsItem } from "./problemProblemsItem";
+import type { SendHeldFor } from "./sendHeldFor";
 
 /**
  * RFC 9457 problem details, in the shape CopilotKit Intelligence's v2 API uses. status equals the HTTP status; code and type name the same stable error. detail is the sentence a person reads.
@@ -53,4 +54,6 @@ export interface Problem {
    * @nullable
    */
   addSeatUrl?: string | null;
+  /** On REQUEST_WAITING, the request a message that only agrees was held for, as sendConversationMessage's heldFor names it. Not requestId, which is this request's own. */
+  heldFor?: SendHeldFor;
 }
