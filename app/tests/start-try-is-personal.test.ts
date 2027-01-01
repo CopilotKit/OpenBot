@@ -3,7 +3,10 @@ import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { MutationObserver } from "@tanstack/react-query";
 import { signOutMutationOptions } from "@/lib/auth/mutations";
 import { authKeys } from "@/lib/auth/queries";
-import { stashFailedStart, takeFailedStart } from "@/lib/channels/pending-start";
+import {
+  stashFailedStart,
+  takeFailedStart,
+} from "@/lib/channels/pending-start";
 import { startTry } from "@/lib/channels/start-try";
 import { setCurrentOrganization } from "@/lib/organizations/current";
 import { queryClient } from "@/query-client";
