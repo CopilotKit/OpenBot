@@ -53,6 +53,11 @@
   & .inbox-heading-space {
     flex: 1;
   }
+  /* Search OpenBot at the bar's end (the design's `panelSearch`), with no spacer to catch a press
+     meant for the heading under the phone's bar. */
+  & .inbox-bar .head-search {
+    margin-left: auto;
+  }
 
   & .inbox-glyph {
     display: inline-flex;
@@ -358,6 +363,10 @@
     line-height: 1.5;
     white-space: pre-wrap;
     overflow-wrap: anywhere;
+  }
+  & .inbox-answer-file {
+    display: flex;
+    margin: 0 0 10px;
   }
   & .inbox-answer-summary {
     margin: 0 0 10px;

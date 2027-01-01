@@ -133,6 +133,14 @@ export function closedRequestOf(
 }
 
 /**
+ * The person's requests that closed most recently: the same one read as
+ * {@link closedRequestsQueryOptions}. A card drawn again for a call that asked (a Bot's request for
+ * a file, after a reload) finds how it closed here: given, answered in words, or withdrawn.
+ */
+export const recentlyClosedRequestsQueryOptions = () =>
+  closedRequestsQueryOptions();
+
+/**
  * One request as it stands now. A read changes nothing: it is how the dock checks whether an answer
  * whose connection dropped arrived, before it offers another.
  */

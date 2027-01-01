@@ -29,7 +29,7 @@ import {
 import { billingNoticeClosedMutationOptions } from "@/lib/licence/mutations";
 import { useBilling } from "@/lib/licence/use-billing";
 import { useCurrentOrganizationId } from "@/lib/organizations/current";
-import { useCurrentOrganizationName } from "@/lib/organizations/queries";
+import { useCurrentOrganizationInWords } from "@/lib/organizations/queries";
 import { planKeys, usePlan } from "@/lib/plan/queries";
 import { cn } from "@/lib/utils";
 import { queryClient } from "@/query-client";
@@ -57,7 +57,7 @@ export const BillingBanner = bar.InFrame;
 export function BillingLayer({ children }: { children: ReactNode }) {
   const { billing, status, cloud } = useBilling();
   const check = useBillingCheck();
-  const name = useCurrentOrganizationName();
+  const name = useCurrentOrganizationInWords();
   const organization = cloud ? name : undefined;
   useReadTogether(status);
   useAskAsItOpens(status === "locked" && billing?.canPay === true, check);

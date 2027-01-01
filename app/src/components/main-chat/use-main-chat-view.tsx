@@ -322,6 +322,7 @@ export function useMainChatView(input: MainChatViewInput): MainChatView {
         {canHandBack(chat) ? (
           <HandBackDialog
             botName={lead.name}
+            work={title}
             computerStep={input.computerStep === true}
             blocked={handBack.blocked}
             conversationId={input.channel.id}
@@ -342,7 +343,13 @@ export function useMainChatView(input: MainChatViewInput): MainChatView {
           composerHeader: <SendScopeLine bots={input.bots} scope={scope} />,
         }
       : {}),
-    ...(composerLocked(chat)
+    /*
+     * Locked while its Bot drives, except for a reply to one of its requests (R58): until the server
+     * accepts Take over the Bot directs the subthread, but the person can still answer what it asks,
+     * in their own words too. The box is then that reply's alone (its own draft, sent by the request's
+     * id); closing the reply brings the bar back. Nothing else gets round the lock.
+     */
+    ...(composerLocked(chat) && input.replying !== true
       ? {
           inPlaceOfComposer: (
             <DriverBar
