@@ -4,7 +4,20 @@ import { Button } from "@/components/ui/button";
 import { setBotPausedMutationOptions } from "@/lib/bot-lifecycle/mutations";
 import { botLifecycleQueryOptions } from "@/lib/bot-lifecycle/queries";
 import { failureSaid } from "@/lib/load-failure";
+import { useUsableBot } from "@/lib/agents/usable";
 import { queryClient } from "@/query-client";
+
+/**
+ * A Bot's state, read only for a Bot the person can use (lib/agents/usable.ts). In a group or a
+ * shared conversation a colleague's Bot is not theirs to pause or resume, and the server refuses its
+ * state to them, so nothing is read and nothing is drawn.
+ */
+function useLifecycleIfUsable(agentId: string) {
+  return useQuery({
+    ...botLifecycleQueryOptions(agentId),
+    enabled: useUsableBot(agentId),
+  });
+}
 
 /**
  * THE NEW DESIGN'S PAUSED LINE, in the message box's notice zone (prototype `#noticeZone`): "Bot
@@ -14,7 +27,7 @@ import { queryClient } from "@/query-client";
  * Resume shows the Bot running from the press; a refusal says the server's sentence under it.
  */
 export function BotPausedNotice({ agentId }: { agentId: string }) {
-  const lifecycle = useQuery(botLifecycleQueryOptions(agentId));
+  const lifecycle = useLifecycleIfUsable(agentId);
   const resume = useMutation(setBotPausedMutationOptions(queryClient));
   if (!lifecycle.data?.paused) return null;
   return (
@@ -55,7 +68,7 @@ export function BotPausedNotice({ agentId }: { agentId: string }) {
  * back with the server's sentence under it.
  */
 export function BotPausedBanner({ agentId }: { agentId: string }) {
-  const lifecycle = useQuery(botLifecycleQueryOptions(agentId));
+  const lifecycle = useLifecycleIfUsable(agentId);
   const resume = useMutation(setBotPausedMutationOptions(queryClient));
   if (!lifecycle.data?.paused) return null;
   return (
