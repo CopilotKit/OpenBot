@@ -9,6 +9,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { InboxOrigin } from "@/components/planning/inbox-origin";
 import type { TaskListEntry } from "@/lib/api/generated/model";
 import {
   dismissable,
@@ -273,7 +274,9 @@ export function InboxPage({
       <a className="inbox-skip" href="#inbox-title">
         Skip to Inbox
       </a>
-      <div className="inbox-bar" />
+      <div className="inbox-bar">
+        <InboxOrigin />
+      </div>
       <header className="inbox-heading">
         <h1 id="inbox-title" tabIndex={-1}>
           Inbox
