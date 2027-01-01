@@ -2,6 +2,8 @@ import {
   DisconnectGithubEventsApproval,
   DisconnectGithubEventsCard,
   ListGithubEventSourcesCard,
+  RunTriggerSampleApproval,
+  RunTriggerSampleCard,
   UpdateTriggerApproval,
   UpdateTriggerCard,
 } from "./goal-trigger-tool-cards";
@@ -29,6 +31,7 @@ export const routinesToolCards: SettingsToolCards = {
   update_check_in: (props) => <UpdateCheckInCard {...props} />,
   delete_check_in: (props) => <DeleteCheckInCard {...props} />,
   update_trigger: (props) => <UpdateTriggerCard {...props} />,
+  run_trigger_sample: (props) => <RunTriggerSampleCard {...props} />,
   list_github_event_sources: (props) => (
     <ListGithubEventSourcesCard {...props} />
   ),
@@ -47,5 +50,6 @@ export const routinesApprovalBodies: SettingsApprovalBodies = {
   delete_goal: DeleteGoalApproval,
   delete_check_in: DeleteCheckInApproval,
   update_trigger: UpdateTriggerApproval,
+  run_trigger_sample: RunTriggerSampleApproval,
   disconnect_github_events: DisconnectGithubEventsApproval,
 };

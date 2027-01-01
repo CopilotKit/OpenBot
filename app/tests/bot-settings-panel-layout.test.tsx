@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Browser, Page } from "playwright-core";
 import { compile } from "tailwindcss";
+import { expectSettled } from "../../tests/support/settled-read";
 import geometry from "./bot-settings-geometry.json";
 import { browserBuild } from "./browser-bundle";
 import { ownBrowsersAsked } from "./browser-engines";
@@ -421,8 +422,8 @@ describe.skipIf(!asked)("Bot settings in the side panel", () => {
               );
             expect(ticks).toEqual(["visible", "hidden"]);
             // Today's Published and Publish sections are not on the design's page.
-            expect(
-              await page
+            await expectSettled(() =>
+              page
                 .locator('.bot-settings[data-page="sharing"]')
                 .getByRole("heading", { name: "Published" })
                 .count(),
@@ -439,7 +440,9 @@ describe.skipIf(!asked)("Bot settings in the side panel", () => {
               .getByRole("combobox", { name: "Level for everyone with access" })
               .waitFor();
             await style(page);
-            expect(await shareSwitch.getAttribute("aria-checked")).toBe("true");
+            await expectSettled(() =>
+              shareSwitch.getAttribute("aria-checked"),
+            ).toBe("true");
             const shareRow = await measure(
               page,
               '.bot-settings[data-page="sharing"] .bot-settings-row[role="switch"]',
@@ -487,8 +490,8 @@ describe.skipIf(!asked)("Bot settings in the side panel", () => {
             near(to.w, form.w);
             // The organization's teams load, offered to tick; nothing on the page failed.
             await page.getByRole("checkbox", { name: /Sales/ }).waitFor();
-            expect(
-              await page
+            await expectSettled(() =>
+              page
                 .locator('.bot-settings[data-page="grants"] [role="alert"]')
                 .count(),
             ).toBe(0);
@@ -519,14 +522,15 @@ describe.skipIf(!asked)("Bot settings in the side panel", () => {
             await save(page, `bot-activity-${device}-${theme}-${engine}`);
 
             // Changes, from the audit log: each a row of two lines, padded and cornered as every
-            // row, under its subhead.
-            const change = page.locator("[data-changes] li.bot-settings-row");
-            await change.first().scrollIntoViewIfNeeded();
+            // row, under its subhead. Each entry is found by what carries it (`data-entry`, the
+            // entry's event), and its row inside it however the entry nests it.
+            const entries = page.locator("[data-changes] [data-entry]");
+            await entries.first().scrollIntoViewIfNeeded();
             await style(page);
-            expect(await change.count()).toBe(2);
+            await expectSettled(() => entries.count()).toBe(2);
             const changeRow = await measure(
               page,
-              "[data-changes] li.bot-settings-row",
+              "[data-changes] [data-entry] .bot-settings-row",
             );
             near(changeRow.h, want.twoLine.h);
             near(changeRow.padTop, want.row.padTop);
@@ -551,8 +555,8 @@ describe.skipIf(!asked)("Bot settings in the side panel", () => {
             const usage = page.getByText("Monday signups digest");
             await usage.scrollIntoViewIfNeeded();
             await style(page);
-            expect(
-              await page
+            await expectSettled(() =>
+              page
                 .locator('.bot-settings[data-page="activity"] [role="alert"]')
                 .count(),
             ).toBe(0);
@@ -567,7 +571,7 @@ describe.skipIf(!asked)("Bot settings in the side panel", () => {
             await style(page);
             const fact = await measure(
               page,
-              '.bot-settings[data-page="memory"] > a.bot-settings-row',
+              '.bot-settings[data-page="memory"] .bot-settings-row:has-text("Weekly reports compare equal periods.")',
             );
             near(fact.h, want.row.h);
             near(fact.padLeft, want.row.padLeft);
@@ -587,11 +591,13 @@ describe.skipIf(!asked)("Bot settings in the side panel", () => {
             await page.getByRole("button", { name: /^Artifacts/ }).click();
             await page.getByText("Weekly funnel brief").waitFor();
             await style(page);
+            // The artifacts panel's own list (artifacts-panel-layout.test.tsx holds it to the design):
+            // a list entry is 63px on a computer (the artifacts scene's `.wRow`), the phone's two lines.
             const made = await measure(
               page,
-              '.bot-settings[data-page="library"] > a.bot-settings-row',
+              '.bot-settings[data-page="library"] .artifact-entry > .artifact-row',
             );
-            near(made.h, want.twoLine.h);
+            near(made.h, device === "desktop" ? 63 : want.twoLine.h);
             near(made.padTop, want.row.padTop);
             await save(page, `bot-library-${device}-${theme}-${engine}`);
 
@@ -656,7 +662,7 @@ describe.skipIf(!asked)("Bot settings in the side panel", () => {
             expect(computerTitle.weight).toBe(computerWant.title.weight);
             const openRow = await measure(
               page,
-              '.bot-settings[data-page="computer"] > .bot-settings-row',
+              '.bot-settings[data-page="computer"] .bot-settings-row:has-text("Open computer")',
             );
             near(openRow.h, computerWant.row.h);
             near(openRow.padTop, want.row.padTop);
@@ -716,7 +722,7 @@ describe.skipIf(!asked)("Bot settings in the side panel", () => {
             near(hint.padLeft, 10);
             for (const row of [
               await measure(page, '.bot-settings-row[role="switch"]'),
-              await measure(page, 'a.bot-settings-row[href^="/admin/"]'),
+              await measure(page, '.bot-settings-row[href^="/admin/"]'),
             ]) {
               near(row.padTop, want.row.padTop);
               near(row.padLeft, want.row.padLeft);

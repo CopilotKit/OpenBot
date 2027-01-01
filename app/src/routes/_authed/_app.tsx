@@ -61,8 +61,11 @@ function RouteComponent() {
   });
   const role = useQuery(currentUserQueryOptions()).data?.role;
   const redesign = useRedesign();
-  // The organization-admin view supplies its own settings frame.
-  if (botAdmin && isOrganizationAdmin(role)) return <Outlet />;
+  /*
+   * Bot admin draws its own frame: Admin's settings frame for an organization admin, and in the new
+   * design its folder tree in the second column for anyone else (bot-admin/layout.tsx).
+   */
+  if (botAdmin && (isOrganizationAdmin(role) || redesign)) return <Outlet />;
 
   // The new design, only where the server offers it; today's frame everywhere else.
   if (redesign) return <RedesignFrame />;

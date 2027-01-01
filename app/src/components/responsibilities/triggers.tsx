@@ -83,7 +83,7 @@ export const KIND_ICON: Record<TriggerKind, typeof IconWebhook> = {
   email: IconMail,
   slack: IconBrandSlack,
 };
-const KIND_HELP: Record<TriggerKind, string> = {
+export const KIND_HELP: Record<TriggerKind, string> = {
   webhook:
     "POST JSON to this URL with the Authorization header, or with Standard Webhooks signature headers. A 200 means it was received, not that the run finished.",
   github:
@@ -98,23 +98,118 @@ const KIND_HELP: Record<TriggerKind, string> = {
   slack:
     "Starts on Slack events this Bot receives. Messages sent before you added the trigger are ignored.",
 };
-const VENDOR_SECRET: ReadonlySet<TriggerKind> = new Set([
+export const VENDOR_SECRET: ReadonlySet<TriggerKind> = new Set([
   "linear",
   "sentry",
   "pagerduty",
 ]);
-const SLACK_MODE = {
+export const SLACK_MODE = {
   mention: "The Bot is mentioned",
   phrase: "A message contains a phrase",
   reaction: "A reaction is added",
   message: "Any message",
 } as const;
-type SlackMode = keyof typeof SLACK_MODE;
+export type SlackMode = keyof typeof SLACK_MODE;
 const list = (value: string) =>
   value
     .split(",")
     .map((item) => item.trim())
     .filter(Boolean);
+
+/** What a person types into a trigger's form, each list as one comma-separated line. */
+export type TriggerFields = {
+  kind: TriggerKind;
+  eventTypes: string;
+  fieldPath: string;
+  fieldEquals: string;
+  repository: string;
+  senders: string;
+  teamId: string;
+  mode: SlackMode;
+  phrases: string;
+  reactions: string;
+  channels: string;
+};
+
+export const EMPTY_TRIGGER_FIELDS: TriggerFields = {
+  kind: "webhook",
+  eventTypes: "",
+  fieldPath: "",
+  fieldEquals: "",
+  repository: "",
+  senders: "",
+  teamId: "",
+  mode: "mention",
+  phrases: "",
+  reactions: "",
+  channels: "",
+};
+
+/**
+ * A trigger's configuration from its form: Slack is a workspace, a mode and channels; every other
+ * kind is an event filter, plus a repository for GitHub and senders for email. One rule for the goal
+ * page's Add trigger and the plan panel's Add and Edit trigger.
+ */
+export function triggerConfigOf(fields: TriggerFields): TriggerConfig {
+  const { kind } = fields;
+  if (kind === "slack")
+    return {
+      kind,
+      teamId: fields.teamId.trim(),
+      mode: fields.mode,
+      phrases: list(fields.phrases),
+      reactions: list(fields.reactions).map((reaction) =>
+        reaction.replace(/:/g, ""),
+      ),
+      channels: list(fields.channels),
+    };
+  const filter = {
+    eventTypes: list(fields.eventTypes),
+    ...(fields.fieldPath.trim() && fields.fieldEquals.trim()
+      ? {
+          field: {
+            path: fields.fieldPath.trim(),
+            equals: fields.fieldEquals.trim(),
+          },
+        }
+      : {}),
+  };
+  if (kind === "github")
+    return {
+      kind,
+      filter,
+      ...(fields.repository.trim()
+        ? { repository: fields.repository.trim() }
+        : {}),
+    };
+  if (kind === "email")
+    return { kind, filter, allowedSenders: list(fields.senders) };
+  return { kind, filter };
+}
+
+/** A saved trigger's configuration, back in its form's fields, for Edit trigger. */
+export function triggerFieldsOf(config: TriggerConfig): TriggerFields {
+  if (config.kind === "slack")
+    return {
+      ...EMPTY_TRIGGER_FIELDS,
+      kind: "slack",
+      teamId: config.teamId,
+      mode: config.mode as SlackMode,
+      phrases: (config.phrases ?? []).join(", "),
+      reactions: (config.reactions ?? []).join(", "),
+      channels: (config.channels ?? []).join(", "),
+    };
+  return {
+    ...EMPTY_TRIGGER_FIELDS,
+    kind: config.kind,
+    eventTypes: (config.filter?.eventTypes ?? []).join(", "),
+    fieldPath: config.filter?.field?.path ?? "",
+    fieldEquals: config.filter?.field?.equals ?? "",
+    repository: config.kind === "github" ? (config.repository ?? "") : "",
+    senders:
+      config.kind === "email" ? (config.allowedSenders ?? []).join(", ") : "",
+  };
+}
 
 function CopyButton({ value, label }: { value: string; label: string }) {
   const [copied, setCopied] = useState(false);
@@ -540,34 +635,20 @@ export function NewTriggerDialog({
   const [phrases, setPhrases] = useState("");
   const [reactions, setReactions] = useState("");
   const [channels, setChannels] = useState("");
-  const config = (): TriggerConfig => {
-    if (kind === "slack")
-      return {
-        kind,
-        teamId: teamId.trim(),
-        mode,
-        phrases: list(phrases),
-        reactions: list(reactions).map((reaction) =>
-          reaction.replace(/:/g, ""),
-        ),
-        channels: list(channels),
-      };
-    const filter = {
-      eventTypes: list(eventTypes),
-      ...(fieldPath.trim() && fieldEquals.trim()
-        ? { field: { path: fieldPath.trim(), equals: fieldEquals.trim() } }
-        : {}),
-    };
-    if (kind === "github")
-      return {
-        kind,
-        filter,
-        ...(repository.trim() ? { repository: repository.trim() } : {}),
-      };
-    if (kind === "email")
-      return { kind, filter, allowedSenders: list(senders) };
-    return { kind, filter };
-  };
+  const config = (): TriggerConfig =>
+    triggerConfigOf({
+      kind,
+      eventTypes,
+      fieldPath,
+      fieldEquals,
+      repository,
+      senders,
+      teamId,
+      mode,
+      phrases,
+      reactions,
+      channels,
+    });
   // The triggers list and the shared-app requests both refetch from the write itself.
   const create = useMutation(createTriggerMutationOptions(queryClient));
   const placeholder: Record<TriggerKind, string> = {

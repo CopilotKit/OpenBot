@@ -253,14 +253,34 @@ address and key, and never changes kind. Its key or signing secret never goes th
 the person replaces it on the goal's page. The person sees the trigger before and after, and a change
 nobody asked for in a conversation asks them every time.
 
+**Trying a trigger.** A Bot can run a sample of one of the person's goal triggers with
+`run_trigger_sample`, as **Run sample** does: the goal starts now, as if the trigger had received an
+event it listens for. OpenBot makes that event itself (the first event the trigger names, or its
+kind's usual one, with the field it must match) and marks it as a sample; nothing is sent to or from
+the outside. The run is real work, so the person sees what it does and says yes first, and a routine,
+a goal or a check-in can't start one, so one piece of work never starts another. A paused goal, a
+completed one or a paused trigger runs no sample.
+
 **A goal's starts, in the new design.** Open a goal from the plan panel (its chat's **Goals**). Under
 **Starts** are the app events it is subscribed to, each with its exact name, and its triggers. An
 event that nothing on this OpenBot sends says it never starts the goal, and what to do instead. Each
 trigger has its switch, and **Trigger options** beside it opens what it takes to wire it up: the URL
 to copy (**Copy URL**), an email trigger's address (**Copy address**), its key (**Show key**, **Copy
 key**, **Copy header** for a webhook, **Replace key**), and a vendor's signing secret to paste or
-replace (**Save secret**). **Remove trigger** asks first; its past runs stay. **Trigger** beside
-Starts adds one, as **Add trigger** on the goal's page does, and its options open at once with its
+replace (**Save secret**). Under them:
+
+- **Run sample** starts the goal now with a sample of an event the trigger listens for, and its reply
+  appears in the goal's conversation. It says why when it can't: the goal or the trigger is paused,
+  the goal is already running, or the goal is complete. An older server doesn't offer it.
+- **Edit trigger** changes what it listens for, in the same form as adding one, and **Save** keeps its
+  address and key. A completed goal's trigger can't be edited.
+- **Remove trigger** asks first; its past runs stay.
+
+**Trigger** beside Starts opens **Add trigger**: **Source**, then for Slack **When** (the Bot is
+mentioned, a phrase, a reaction, any message), its phrases or reactions and its channels, and for the
+others a GitHub repository (owner/name) or an email trigger's allowed senders, the events it listens
+for, and **Match a field** (one field an event must equal). Slack also asks its team ID, and Linear,
+Sentry and PagerDuty a signing secret, which can wait. The new trigger's options open at once with its
 new key.
 
 A Bot can also list the GitHub repositories whose events reach the person's goals (Repositories on
