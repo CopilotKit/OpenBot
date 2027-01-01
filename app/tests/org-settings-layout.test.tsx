@@ -303,7 +303,9 @@ describe.skipIf(!asked)("The organization group in the new design", () => {
                 // `.setForm`: 485 at most.
                 const form = await box(page, ".org-form");
                 expect(form.width).toBeLessThanOrEqual(485);
-                expect(await page.getByLabel("Email").count()).toBe(1);
+                await expectSettled(() =>
+                  page.getByLabel("Email").count(),
+                ).toBe(1);
               }
               if (scene === "billing") {
                 const hero = await box(page, ".org-bill-hero");
@@ -318,13 +320,11 @@ describe.skipIf(!asked)("The organization group in the new design", () => {
                   expect(gauge.width).toBe(121);
                   expect(metric.fontSize).toBe("40px");
                 }
-                expect(
-                  await page
-                    .locator('.org-gauge path[data-lit="true"]')
-                    .count(),
+                await expectSettled(() =>
+                  page.locator('.org-gauge path[data-lit="true"]').count(),
                 ).toBe(34);
-                expect(
-                  await page
+                await expectSettled(() =>
+                  page
                     .getByRole("meter", { name: "Trial runs used" })
                     .getAttribute("aria-valuenow"),
                 ).toBe("212");
@@ -336,10 +336,8 @@ describe.skipIf(!asked)("The organization group in the new design", () => {
                   "[data-slot=price-breakdown] > [data-total]",
                 );
                 expect(total.fontSize).toBe("14px");
-                expect(
-                  await page
-                    .locator("[data-slot=price-breakdown] > div")
-                    .count(),
+                await expectSettled(() =>
+                  page.locator("[data-slot=price-breakdown] > div").count(),
                 ).toBe(3);
               }
               if (scene === "usage" || scene === "tokens") {
@@ -369,7 +367,9 @@ describe.skipIf(!asked)("The organization group in the new design", () => {
                     .getByRole("button", { name: "Everyone in Northstar" })
                     .getAttribute("aria-pressed"),
                 ).toBe("true");
-                expect(await page.locator(".org-day").count()).toBe(7);
+                await expectSettled(() =>
+                  page.locator(".org-day").count(),
+                ).toBe(7);
               }
               if (scene === "spend") {
                 await expectSettled(() =>
