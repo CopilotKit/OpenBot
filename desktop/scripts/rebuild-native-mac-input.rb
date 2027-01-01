@@ -9,7 +9,7 @@
 # --backend-commit is the backend commit the input's server (openbot/bin/openbot) was built from.
 # Before it writes anything, the script refuses it unless it contains every
 # NativeInputSources::BACKEND commit (git ancestry in --backend-repo); computer-vm/provenance.json
-# records it as "backend" (its commit and the commits it was found to contain).
+# records it as "backend" (the commits it was found to contain).
 #
 # The input is the bundled resource tree build-native-runtime.rb takes. Homebrew may build nothing
 # that ships (its bottles are built for the newest macOS only, and the rule is upstream only), so:
@@ -125,8 +125,8 @@ COMPUTER = "computer-vm"
 QEMU_PROGRAMS = %w[qemu-system-aarch64 qemu-img].freeze
 # Kept as it is: the guest image. It never ships in the runtime (build-native-runtime.rb takes it
 # out); the guest that ships is built from this repository by guest-image.yml on main, approved by a
-# second person, and published only when its receipt matches desktop/native-vnext/guest-image/
-# pinned.json (native-part-publish.yml). The guest policy (the network protection inside the guest)
+# reviewer named in its environment, and published only when its receipt matches
+# desktop/native-vnext/guest-image/pinned.json (native-part-publish.yml). The guest policy (the network protection inside the guest)
 # is built into that image from desktop/native-vnext/qemu-guest. Nothing else is kept: qemu-egress is
 # built here (native_egress_build.rb), and the markers are written from native_runtime_shipping.rb.
 COMPUTER_KEPT = %w[base.qcow2].freeze
@@ -493,7 +493,7 @@ abort "Unexpected arguments: #{ARGV.join(' ')}\n#{usage}" unless ARGV.empty?
 abort "--manifest-sha256 must be a lowercase SHA-256" unless SHA256.match?(options[:pin])
 abort "Run this on an Apple Silicon Mac" unless RUBY_PLATFORM.include?("arm64-darwin")
 backend = NativeInputSources.check_backend(options[:backend_repo], options[:backend_commit])
-puts "backend #{backend.fetch('commit')} contains every required commit (#{backend.fetch('contains').size})"
+puts "The backend commit contains every required commit (#{backend.fetch('contains').size})"
 
 source = File.realpath(options[:input])
 output = File.expand_path(options[:out])
@@ -523,6 +523,9 @@ bun_programs.each do |relative|
     abort "#{relative} carries Bun #{version}; its module graph moves only onto the same version, #{BUN_VERSION}" unless
         version == BUN_VERSION
 end
+
+# The one npm package the licence verifier imports; --intelligence can be a checkout with none installed.
+NativeBuildPins.locked_npm_package(intelligence, "zod", File.join(cache, "downloads"))
 
 prefix, sources_dir = build_computer(cache, minimum)
 

@@ -170,6 +170,11 @@ beforeEach(() => {
             hostToken === undefined
               ? (standing?.hostTokenScope ?? null)
               : (hostToken?.scope ?? null),
+          // As putAtAddress: who it is for is written with the add; absent, everyone's or as it was.
+          visibility:
+            (body.visibility as TodayServer["visibility"]) ??
+            standing?.visibility ??
+            "public",
         };
         servers = [...servers.filter((server) => server.id !== id), app];
         return Response.json(appBody(app));
@@ -199,13 +204,14 @@ afterEach(() => {
   global.fetch = originalFetch;
 });
 
-function capabilities(hostTokenApps: boolean) {
+function capabilities(hostTokenApps: boolean, replaceAppVisibility = true) {
   return {
     generativeUi: true,
     selfHostBanner: false,
     localEvaluation: false,
     edition: "team" as const,
     hostTokenApps,
+    replaceAppVisibility,
   };
 }
 
@@ -261,11 +267,11 @@ function drawAdmin(hostTokenApps: boolean, start = "/admin/plugins/wiki") {
   return { view, history, user: userEvent.setup({ document }) };
 }
 
-function drawAddServer(hostTokenApps: boolean) {
+function drawAddServer(hostTokenApps: boolean, replaceAppVisibility = true) {
   queryClient.clear();
   queryClient.setQueryData(
     deploymentKeys.capabilities(),
-    capabilities(hostTokenApps),
+    capabilities(hostTokenApps, replaceAppVisibility),
   );
   queryClient.setQueryData(authKeys.currentUser(), ADMIN);
   const root = createRootRoute({ component: Outlet });
@@ -391,9 +397,9 @@ describe("an app's page: reach a server added by its address as the person askin
 });
 
 describe("Add custom MCP: a server reached as the person asking", () => {
-  test("a token endpoint adds it with replaceApp at an id no app has, and asks for no key", async () => {
-    servers = [{ ...wiki, id: "orders", title: "Orders" }];
-    const { view, history, user } = drawAddServer(true);
+  /** Fills the form for Orders with a token endpoint, Just me left chosen, and adds it. */
+  async function addOrders(view: ReturnType<typeof drawAddServer>["view"]) {
+    const user = userEvent.setup({ document });
     const name = await view.findByLabelText("Name");
     await settleReactWork();
     await user.type(name, "Orders");
@@ -408,6 +414,16 @@ describe("Add custom MCP: a server reached as the person asking", () => {
     await user.click(
       view.getByRole("button", { name: "Add custom MCP connector" }),
     );
+  }
+
+  /*
+   * Just me used to be made with a second request after the add, and when that request failed
+   * the server stayed everyone's. Where the server takes it, who it is for goes in the add itself.
+   */
+  test("a token endpoint adds it with replaceApp at an id no app has, just the admin's from that one request", async () => {
+    servers = [{ ...wiki, id: "orders", title: "Orders" }];
+    const { view, history } = drawAddServer(true);
+    await addOrders(view);
     await waitFor(() =>
       expect(replaced).toEqual([
         {
@@ -416,18 +432,33 @@ describe("Add custom MCP: a server reached as the person asking", () => {
             title: "Orders",
             url: "https://orders.example.com/mcp",
             hostToken: { tokenEndpoint: ENDPOINT },
+            visibility: "private",
           },
         },
       ]),
     );
     expect(ReplaceAppBody.safeParse(replaced[0]?.body).success).toBe(true);
     expect(created).toEqual([]);
-    // replaceApp takes no visibility: Just me, left chosen, is made next.
+    await waitFor(() =>
+      expect(history.location.pathname).toBe("/admin/plugins"),
+    );
+    // No second request: nothing could leave it everyone's.
+    expect(patched).toEqual([]);
+    expect(servers.find((server) => server.id === "orders-2")).toMatchObject({
+      visibility: "private",
+    });
+  });
+
+  test("a server older than that is sent no visibility, and Just me is made next, as before", async () => {
+    servers = [{ ...wiki, id: "orders", title: "Orders" }];
+    const { view, history } = drawAddServer(true, false);
+    await addOrders(view);
     await waitFor(() =>
       expect(patched).toEqual([
         { id: "orders-2", body: { visibility: "private" } },
       ]),
     );
+    expect(replaced[0]?.body).not.toHaveProperty("visibility");
     await waitFor(() =>
       expect(history.location.pathname).toBe("/admin/plugins"),
     );

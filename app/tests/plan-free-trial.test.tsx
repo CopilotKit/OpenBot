@@ -261,23 +261,6 @@ const usedUp = (admin: boolean): OrganizationPlan => ({
   addCardUrl: admin ? ADD_CARD : null,
 });
 
-/** A CopilotKit employee past the free allowance, as the server answers: still free, never a card. */
-const employeeUsedUp = (): OrganizationPlan => ({
-  required: true,
-  status: "free",
-  freeRunsUsedPercent: 100,
-  freeRunsAllowance: 500,
-  copilotKitEmployee: true,
-  trialEndsAt: null,
-  renewsAt: null,
-  addCardUrl: null,
-});
-
-const EMPLOYEE_LINE =
-  "Free because you're a CopilotKit employee. Thanks, Uncle Atai!";
-const SENTRY_ALT =
-  "Sentry, a white golden retriever, sitting on a rock above a mountain meadow";
-
 const routine: RoutineRecord = {
   id: "routine-1",
   botId: "bot-1",
@@ -469,10 +452,7 @@ test("once the trial is used up, the dialog says so once, and then opens in plac
   expect(card).toContain("Your Bots run again as soon as the card is added");
   expect(card).toContain("Covers everyone in this organization");
   expect(card).not.toMatch(/members|\$15/);
-  const said = dialog()?.textContent ?? "";
-  expect(said).not.toContain(EMPLOYEE_LINE);
-  expect(said).not.toContain("Ask an admin");
-  expect(view.queryByAltText(SENTRY_ALT)).toBeNull();
+  expect(dialog()?.textContent).not.toContain("Ask an admin");
   const pay = view.getByRole("link", { name: "Add a card" });
   expect(pay.getAttribute("href")).toBe(ADD_CARD);
   // Not now closes it, as the × does.
@@ -565,8 +545,6 @@ test("a member is told which admins to ask, as rows, and Got it closes it", asyn
     expect(dialog()?.textContent).toContain("so your Bot is paused."),
   );
   expect(dialog()?.querySelector("[data-plan-card]")).toBeNull();
-  expect(dialog()?.textContent).not.toContain(EMPLOYEE_LINE);
-  expect(view.queryByAltText(SENTRY_ALT)).toBeNull();
   // Nothing to pay with: the only links start an email to an admin.
   expect(
     view.queryAllByRole("link").map((link) => link.getAttribute("href")),
@@ -758,17 +736,32 @@ test("opened by a refusal before the plan is read again, an admin is told to add
 });
 
 /*
- * A CopilotKit employee never pays. Their trial is counted like everyone's, and once it is used up
- * the same dialog opens by itself once, in the same words, with a thank-you in place of the way to
- * pay. Their runs are never refused, so nothing stops an AI action and the dialog never opens on one,
- * and there is no blocked notice over the page.
+ * Everybody is billed alike, whoever they work for. An older server marked a CopilotKit employee
+ * (`copilotKitEmployee`) and the app let their runs go on and thanked them in place of a way to pay.
+ * The flag is deprecated and changes nothing now: past the cap, the same dialog opens with the same
+ * way to pay, every AI action is stopped, and the Plan row offers the card like anyone's.
  */
-test("a CopilotKit employee past the cap is told once, with thanks and no way to pay, and their AI actions go through", async () => {
-  plan = employeeUsedUp();
+test("a plan that still carries the old staff flag is billed like everyone's", async () => {
+  plan = { ...usedUp(true), copilotKitEmployee: true };
+  queryClient.setQueryData(organizationKeys.mine(), {
+    organizations: [
+      {
+        id: ORG,
+        slug: "ana",
+        name: "Ana's organization",
+        role: "owner",
+        active: true,
+        personal: true,
+      },
+    ],
+    canCreate: true,
+    currentId: ORG,
+  });
   const sent: string[] = [];
   const view = open(
     <>
       <PlanBanner />
+      <OrganizationSettingsPage />
       <Composer
         compact
         initialValue="Summarize this week's signups"
@@ -781,199 +774,40 @@ test("a CopilotKit employee past the cap is told once, with thanks and no way to
   );
 
   await opened();
-  const said = dialog()?.textContent ?? "";
-  expect(said).toContain("You've used your free trial");
-  expect(said).toContain(
-    "Your free trial was 500 Bot runs, and they're all used.",
+  await waitFor(() =>
+    expect(dialog()?.querySelector("[data-plan-card]")).not.toBeNull(),
   );
-  expect(said).toContain(
-    "From now on, OpenBot is $5 a month for each member of this organization.",
+  const pay = [...(dialog()?.querySelectorAll("a") ?? [])].find(
+    (link) => link.textContent === "Add a card",
   );
-  expect(said).toContain(EMPLOYEE_LINE);
-  expect(said).toContain("Sentry loves you too.");
-  const photo = view.getByAltText(SENTRY_ALT);
-  expect(photo.getAttribute("loading")).toBe("lazy");
-  expect(said).not.toContain("Ask an admin");
-  expect(said).not.toContain("Add a card");
-  // Only a way to close.
-  expect(dialog()?.querySelectorAll("a")).toHaveLength(0);
-  expect(document.querySelector('aside[aria-label="Plan"]')).toBeNull();
+  expect(pay?.getAttribute("href")).toBe(ADD_CARD);
+  expect(dialog()?.querySelector("img")).toBeNull();
   await dismiss();
 
-  // Sending a message goes through, and Run now reaches the server; neither opens the dialog.
-  await act(async () => {
-    fireEvent.click(view.getByLabelText("Send message"));
-  });
-  await settled();
-  expect(dialog()).toBeNull();
-  await waitFor(() => expect(sent).toEqual(["Summarize this week's signups"]));
-  await act(async () => {
-    fireEvent.click(
+  // The Plan row offers the card too.
+  expect(
+    view
+      .getAllByRole("link", { name: "Add a card" })
+      .map((link) => link.getAttribute("href")),
+  ).toContain(ADD_CARD);
+
+  // Sending and Run now are both stopped, and the dialog opens in their place.
+  for (const control of [
+    () => view.getByLabelText("Send message"),
+    () =>
       view.getByRole("button", {
         name: "Run the routine scheduled Weekdays at 09:00 now",
       }),
-    );
-  });
-  await waitFor(() =>
-    expect(writes).toEqual([
-      `POST /api/v2/organizations/${ORG}/routines/routine-1/run`,
-    ]),
-  );
-  await settled();
-  expect(dialog()).toBeNull();
-  cleanup();
-
-  // The page loaded again: it doesn't open by itself a second time.
-  forgetTrialUsedUpAnnounced("page");
-  queryClient.clear();
-  signedIn();
-  open(null);
-  for (let tries = 0; tries < 5; tries++) await settled();
-  expect(dialog()).toBeNull();
-});
-
-/*
- * An organization behind on its payment keeps that status for a CopilotKit employee in it: their
- * own runs still go on, with no dialog and no banner, but the Plan row shows the failed payment and
- * gives an admin Update card, since the bill is the organization's and everyone else in it is
- * stopped.
- */
-test("a CopilotKit employee in an organization whose payment failed can still send, and the Plan row shows the failed payment", async () => {
-  plan = {
-    required: true,
-    status: "past_due",
-    freeRunsUsedPercent: 100,
-    freeRunsAllowance: 500,
-    copilotKitEmployee: true,
-    trialEndsAt: null,
-    renewsAt: null,
-    addCardUrl: ADD_CARD,
-  };
-  queryClient.setQueryData(organizationKeys.mine(), {
-    organizations: [
-      {
-        id: ORG,
-        slug: "ana",
-        name: "Ana's organization",
-        role: "owner",
-        active: true,
-        personal: true,
-      },
-    ],
-    canCreate: true,
-    currentId: ORG,
-  });
-  const sent: string[] = [];
-  const view = open(
-    <>
-      <PlanBanner />
-      <OrganizationSettingsPage />
-      <Composer
-        compact
-        initialValue="Summarize this week's signups"
-        onSubmit={(draft) => {
-          sent.push(draft.text);
-        }}
-      />
-    </>,
-  );
-
-  await view.findByText("Last payment failed");
-  expect(
-    view.getByRole("link", { name: "Update card" }).getAttribute("href"),
-  ).toBe(ADD_CARD);
-  for (let tries = 0; tries < 5; tries++) await settled();
-  expect(dialog()).toBeNull();
-  expect(document.querySelector('aside[aria-label="Plan"]')).toBeNull();
-
-  await act(async () => {
-    fireEvent.click(view.getByLabelText("Send message"));
-  });
-  await settled();
-  expect(dialog()).toBeNull();
-  await waitFor(() => expect(sent).toEqual(["Summarize this week's signups"]));
-});
-
-/*
- * Found on the end-to-end run: an employee who is an admin couldn't pay for coworkers who aren't
- * employees. The server sends them the payment page while their own plan stays free; the Plan row
- * offers Add a card, and nothing stops their own AI actions.
- */
-test("a CopilotKit employee admin can add a card for the others from the Plan row, and still sends", async () => {
-  plan = { ...employeeUsedUp(), addCardUrl: ADD_CARD };
-  queryClient.setQueryData(organizationKeys.mine(), {
-    organizations: [
-      {
-        id: ORG,
-        slug: "acme",
-        name: "Acme Research",
-        role: "owner",
-        active: true,
-        personal: false,
-      },
-    ],
-    canCreate: true,
-    currentId: ORG,
-  });
-  // Told once already, so only the page is on screen.
-  rememberTrialUsedUpAnnounced("ana", ORG);
-  const sent: string[] = [];
-  const view = open(
-    <>
-      <PlanBanner />
-      <OrganizationSettingsPage />
-      <Composer
-        compact
-        initialValue="Summarize this week's signups"
-        onSubmit={(draft) => {
-          sent.push(draft.text);
-        }}
-      />
-    </>,
-  );
-
-  const pay = await view.findByRole("link", { name: "Add a card" });
-  expect(pay.getAttribute("href")).toBe(ADD_CARD);
-  expect(view.container.textContent).toContain(
-    "Everyone else in this organization needs a card added to keep their Bots running.",
-  );
-  expect(view.container.textContent).toContain(EMPLOYEE_LINE);
-  expect(document.querySelector('aside[aria-label="Plan"]')).toBeNull();
-
-  await act(async () => {
-    fireEvent.click(view.getByLabelText("Send message"));
-  });
-  await settled();
-  expect(dialog()).toBeNull();
-  await waitFor(() => expect(sent).toEqual(["Summarize this week's signups"]));
-});
-
-test("the Plan row tells a CopilotKit employee past the cap their runs are free", async () => {
-  plan = employeeUsedUp();
-  queryClient.setQueryData(organizationKeys.mine(), {
-    organizations: [
-      {
-        id: ORG,
-        slug: "ana",
-        name: "Ana's organization",
-        role: "owner",
-        active: true,
-        personal: true,
-      },
-    ],
-    canCreate: true,
-    currentId: ORG,
-  });
-  // Told once already, so only the row is on screen.
-  rememberTrialUsedUpAnnounced("ana", ORG);
-  const view = open(<OrganizationSettingsPage />);
-
-  const bar = await view.findByRole("progressbar");
-  expect(bar.getAttribute("aria-valuenow")).toBe("100");
-  expect(bar.textContent).toContain("100% used");
-  await view.findByText(EMPLOYEE_LINE);
-  expect(view.queryByRole("link", { name: "Add a card" })).toBeNull();
-  expect(dialog()).toBeNull();
+  ]) {
+    await act(async () => {
+      fireEvent.click(control());
+    });
+    await settled();
+    expect(dialog()).not.toBeNull();
+    await dismiss();
+  }
+  expect(writes).toEqual([]);
+  expect(sent).toEqual([]);
 });
 
 /** Runs still left on the free trial, `percent` of it used, as an admin or a member reads it. */
@@ -1044,11 +878,10 @@ test("an admin the server sent no way to add a card yet is told what happens at 
   );
 });
 
-test("no note under 80%, past the trial, or for a CopilotKit employee", async () => {
+test("no note under 80%, or past the trial", async () => {
   for (const [what, next] of [
     ["79% used", runningLow(79, ADD_CARD)],
     ["used up", usedUp(true)],
-    ["employee", { ...runningLow(95, null), copilotKitEmployee: true }],
   ] as const) {
     plan = next;
     queryClient.removeQueries({ queryKey: planKeys.all });
@@ -1189,6 +1022,41 @@ test("an admin whose organization is too big to buy the plan is sent to sales, w
   await waitFor(() => expect(linkTo(bar)).toBe(sales));
   const inBar = within(bar.getByRole("complementary", { name: "Plan" }));
   expect(inBar.queryByRole("link", { name: "Add a card" })).toBeNull();
+});
+
+test("a payment page that will never open by trying again says what to do instead, wherever they come back to", async () => {
+  for (const [reason, says, writesTo] of [
+    ["refused", "payment page", "mailto:sales@copilotkit.ai"],
+    ["admins-only", "owner or an admin", null],
+  ] as const) {
+    const mail = (scope: ReturnType<typeof within>) =>
+      scope.queryByRole("link", { name: /@/ })?.getAttribute("href") ?? null;
+    queryClient.removeQueries({ queryKey: planKeys.all });
+    const settings = await ownersPage(
+      { status: "active", cardOnFile: true, billingUrl: BILLING },
+      `?planCheckout=${reason}`,
+    );
+    const alert = settings.getByRole("alert");
+    expect(alert.textContent).toContain(says);
+    expect(alert.textContent).not.toMatch(/try again/i);
+    expect(mail(within(alert)), reason).toBe(writesTo);
+    cleanup();
+
+    // From the bar they come back to OpenBot's front page, where pressing the same again won't help.
+    queryClient.removeQueries({ queryKey: planKeys.all });
+    plan = { ...usedUp(true), cardOnFile: false, billingUrl: BILLING };
+    await planRead();
+    const bar = open(<PlanBanner />);
+    await opened();
+    await dismiss();
+    const inBar = within(bar.getByRole("complementary", { name: "Plan" }));
+    expect(inBar.getByRole("status").textContent).toContain(says);
+    expect(mail(inBar), reason).toBe(writesTo);
+    expect(inBar.queryByRole("link", { name: "Add a card" })).toBeNull();
+    cleanup();
+    hideCardNeeded();
+    forgetTrialUsedUpAnnounced();
+  }
 });
 
 test("an organization that buys each seat first sees no card row, and one button while a card is needed", async () => {

@@ -13,6 +13,7 @@ require "fileutils"
 require "net/http"
 require "open3"
 require "uri"
+require "yaml"
 
 module NativeBuildPins
     BUILD_TOOL_WHEELS = {
@@ -68,6 +69,35 @@ module NativeBuildPins
         actual = Digest::SHA256.file(path).hexdigest
         abort "#{File.basename(path)} has SHA-256 #{actual}, not the pinned #{sha256}" unless actual == sha256
         path
+    end
+
+    # Downloads an npm package to `path`, and refuses it unless it has the lockfile's `integrity` (sha512).
+    def fetch_locked(url, integrity, path)
+        FileUtils.mkdir_p(File.dirname(path))
+        download(URI(url), path)
+        actual = "sha512-#{Digest::SHA512.file(path).base64digest}"
+        abort "#{File.basename(path)} is #{actual}, not the locked #{integrity}" unless actual == integrity
+    end
+
+    # Puts the npm package `name` into `checkout`/node_modules, at the version the checkout's own
+    # pnpm-lock.yaml gives its root package, verified against the integrity there. No package manager
+    # runs, so no package's install script does. A checkout that has the package keeps it.
+    def locked_npm_package(checkout, name, directory, registry: "https://registry.npmjs.org")
+        destination = File.join(checkout, "node_modules", name)
+        return destination if File.exist?(destination)
+
+        lock = YAML.safe_load_file(File.join(checkout, "pnpm-lock.yaml"))
+        version = lock.dig("importers", ".", "dependencies", name, "version").to_s
+        integrity = lock.dig("packages", "#{name}@#{version}", "resolution", "integrity").to_s
+        abort "pnpm-lock.yaml pins no #{name} with a sha512" unless
+            version.match?(/\A\d+\.\d+\.\d+\z/) && integrity.start_with?("sha512-")
+
+        archive = File.join(directory, "#{name}-#{version}.tgz")
+        fetch_locked("#{registry}/#{name}/-/#{name}-#{version}.tgz", integrity, archive)
+        FileUtils.mkdir_p(destination)
+        output, status = Open3.capture2e("tar", "-xzf", archive, "-C", destination, "--strip-components", "1")
+        abort "Unpacking #{File.basename(archive)} failed: #{output}" unless status.success?
+        destination
     end
 
     # The pinned Windows Bun, downloaded into `directory` and verified, unpacked. Returns bun.exe.

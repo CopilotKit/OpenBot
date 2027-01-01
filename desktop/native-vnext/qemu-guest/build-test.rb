@@ -88,4 +88,16 @@ class GuestOverlayEngineTest < Minitest::Test
         assert_includes last, "ip -4 route show table 121 default"
         assert_includes last, "exit 1"
     end
+
+    # The guest asked its Computer for about 10 s only, so a slow one never got to report ready
+    # (30 Dec 2026, Windows). It asks for as long as Desktop waits for a boot, at an even pace.
+    def test_the_ready_report_waits_for_the_computer_as_long_as_desktop_does
+        source = File.read(File.join(HERE, "../../src-tauri/src/native_vnext_process_windows.rs"))
+        limit = Integer(source[/^pub const FIRST_BOOT_LIMIT: Duration = Duration::from_secs\((\d+)\);$/, 1])
+        unit = File.read(File.join(HERE, "guest-ready.service"))
+        waits = Integer(unit[/ --retry-max-time (\d+) /, 1])
+        assert_operator waits, :>=, limit
+        assert_operator Integer(unit[/ --retry (\d+) /, 1]) * Integer(unit[/ --retry-delay (\d+) /, 1]), :>=, waits
+        assert_operator Integer(unit[/^TimeoutStartSec=(\d+)s$/, 1]), :>, waits
+    end
 end

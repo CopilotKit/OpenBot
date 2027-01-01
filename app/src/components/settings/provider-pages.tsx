@@ -11,6 +11,7 @@ import {
   IconPlugOff,
   IconSparkles,
 } from "@/components/icons";
+import { WorkButton } from "@/components/licence/work-button";
 import { ConfirmDialog } from "@/components/layout/confirm-dialog";
 import {
   PageEmpty,
@@ -32,6 +33,7 @@ import {
   useCanConnectProviders,
   useConnectAiFix,
 } from "@/lib/ai-connection/can-connect";
+import { CHECKED_AGAIN } from "@/lib/ai-connection/checked-again";
 import {
   type AiConnectionOwner,
   connectionName,
@@ -39,6 +41,7 @@ import {
 } from "@/lib/ai-connection/describe";
 import {
   type Connected,
+  checkAiConnectionMutationOptions,
   makeDefaultAiConnectionMutationOptions,
   removeAiConnectionMutationOptions,
 } from "@/lib/ai-connection/mutations";
@@ -47,6 +50,11 @@ import {
   type JustConnected,
   useProviderPaths,
 } from "@/lib/ai-connection/paths";
+import {
+  CHOOSE_ANOTHER_MODEL,
+  needsAnotherModel,
+  problemTitle,
+} from "@/lib/ai-connection/problem-words";
 import {
   AI_PROVIDERS,
   GOOGLE_SIGN_IN_ENDED,
@@ -316,13 +324,16 @@ function ProviderDetails({
   // The way to fix a connection that can't run, as the Change row names it.
   // A plan that runs only for the person who signed in: its fix is an API key, never signing in again.
   const onePersons = personalPlan(entry);
+  const anotherModel = needsAnotherModel(entry.problem?.code);
   const fixLabel = retired
     ? GOOGLE_SIGN_IN_ENDED.action
     : onePersons
       ? PERSONAL_PLAN.connect
-      : isSignIn(entry.login)
-        ? "Sign in again"
-        : "Replace key";
+      : anotherModel
+        ? CHOOSE_ANOTHER_MODEL
+        : isSignIn(entry.login)
+          ? "Sign in again"
+          : "Replace key";
   // What disconnecting does, said beside the button and again in the dialog that asks first.
   const disconnectSays = !entry.isDefault
     ? "Its models are no longer offered in conversations. The default stays as it is."
@@ -460,10 +471,12 @@ function ProviderDetails({
             </ItemActions>
           </Item>
         </PageRows>
-      ) : entry.ready ? null : (
-        <p className="text-destructive text-sm" role="alert">
-          {entry.problem?.detail}
-        </p>
+      ) : (
+        <StoppedConnection
+          entry={entry}
+          checks={!waitsForDefault}
+          scope={scope}
+        />
       )}
       <PageSection title="Connection">
         <PageRows>
@@ -501,17 +514,15 @@ function ProviderDetails({
                 size="sm"
               >
                 <ItemContent>
-                  <ItemTitle>
-                    {entry.ready
-                      ? "Change"
-                      : isSignIn(entry.login)
-                        ? "Sign in again"
-                        : "Replace key"}
-                  </ItemTitle>
+                  <ItemTitle>{entry.ready ? "Change" : fixLabel}</ItemTitle>
                   <ItemDescription>
                     {changesInPlace
-                      ? "Switch to another provider, plan or key. Runs that start after that use it."
-                      : "Sign in again, or use another key."}
+                      ? anotherModel
+                        ? "Or switch provider, plan or key. Runs that start after that use it."
+                        : "Switch to another provider, plan or key. Runs that start after that use it."
+                      : anotherModel
+                        ? "Change the model, or use another key."
+                        : "Sign in again, or use another key."}
                   </ItemDescription>
                 </ItemContent>
                 <ItemActions>
@@ -657,6 +668,62 @@ function ProviderDetails({
         </PageSection>
       ) : null}
     </PageShell>
+  );
+}
+
+/**
+ * Why this connection can't run: the title a conversation's card gives it, the server's sentence, and
+ * Check again where a check can clear it (`CHECKED_AGAIN`). Once it works, it says so.
+ */
+function StoppedConnection({
+  entry,
+  checks,
+  scope,
+}: {
+  entry: AiConnectionEntry;
+  /** Off for a plan whose fix is making it the default: asking it again changes nothing. */
+  checks: boolean;
+  scope: ConnectionScope;
+}) {
+  const check = useMutation(checkAiConnectionMutationOptions(queryClient));
+  if (entry.ready || !entry.problem)
+    return check.data?.ready ? (
+      <p className="text-muted-foreground text-sm" role="status">
+        Working again. Your next message runs on it.
+      </p>
+    ) : null;
+  return (
+    <PageRows>
+      <Item aria-busy={check.isPending || undefined} role="alert" size="sm">
+        <ItemContent>
+          <ItemTitle>{problemTitle(entry.problem.code)}</ItemTitle>
+          <ItemDescription className="line-clamp-none">
+            {entry.problem.detail}
+          </ItemDescription>
+          {check.isError ? (
+            <p className="text-destructive text-sm">
+              {failureSaid(check.error)}
+            </p>
+          ) : check.data && !check.isPending ? (
+            <p className="text-muted-foreground text-xs">
+              Checked again just now. Still not working.
+            </p>
+          ) : null}
+        </ItemContent>
+        {checks && CHECKED_AGAIN.has(entry.problem.code) ? (
+          <ItemActions>
+            <WorkButton
+              disabled={check.isPending}
+              onClick={() => check.mutate({ connectionId: entry.id, scope })}
+              size="sm"
+              variant="outline"
+            >
+              {check.isPending ? "Checking…" : "Check again"}
+            </WorkButton>
+          </ItemActions>
+        ) : null}
+      </Item>
+    </PageRows>
   );
 }
 

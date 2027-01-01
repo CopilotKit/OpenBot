@@ -2682,6 +2682,12 @@ export const GetImportVerificationHeader = zod.object({
     .describe(
       "Optional. Says why the client reads the notes. Two values are known: before-remove, the client reads them to show the person before it removes the OpenBot the move came from; and confirmed, the person has confirmed the notes, and the client removes that OpenBot next. Any other value is treated as absent, never refused. Sent on each call of a move: createImport, uploadImportPart, applyImport, getImport and getImportVerification. Without this header, getImportVerification answers matches: false for a second try of a move from a computer, and for a first try while any note names something not carried over, different, not compared or needing action. A note of a kind not known here counts as naming something. A first try with nothing changed and no notes still matches. For every move from a computer, a match with before-remove leaves the moved routines off until getImportVerification is called again with confirmed and matches. That call is safe to repeat. Without that second call the routines stay off. Moves between organizations are not affected.",
     ),
+  "OpenBot-Move-Matched": zod
+    .string()
+    .optional()
+    .describe(
+      "Optional. 1 says that this client has already received an answer with matches true for this import, and shows the person what noLongerHere counts before it removes the OpenBot the move came from. Then Bots, skills, conversations, memories, routines, goals and check-ins that were deleted here since don't keep matches from being true. Without it, or with any other value, they do.",
+    ),
 });
 
 export const getImportVerificationResponseImportIdMin = 1;
@@ -2695,6 +2701,8 @@ export const getImportVerificationResponseKindsItemLeftOutMin = 0;
 export const getImportVerificationResponseKindsItemExpectedBytesMin = 0;
 
 export const getImportVerificationResponseKindsItemFoundBytesMin = 0;
+
+export const getImportVerificationResponseKindsItemNoLongerHereMin = 1;
 
 export const getImportVerificationResponseNotesItemCountMin = 1;
 
@@ -2716,12 +2724,40 @@ export const getImportVerificationResponseCarriedItemAppNameMin = 1;
 
 export const getImportVerificationResponseNotMatchingItemNameMin = 1;
 
+export const getImportVerificationResponseAccountedItemKindMin = 1;
+
+export const getImportVerificationResponseAccountedItemLabelMin = 1;
+
+export const getImportVerificationResponseAccountedItemInPackageMin = 0;
+
+export const getImportVerificationResponseAccountedItemImportedMin = 0;
+
+export const getImportVerificationResponseAccountedItemAlreadyThereMin = 0;
+
+export const getImportVerificationResponseAccountedItemLeftOutMin = 0;
+
+export const getImportVerificationResponseAccountedItemLeftOutReasonsItemReasonMin = 1;
+
+export const getImportVerificationResponseAccountedItemLeftOutReasonsItemCountMin = 0;
+
+export const getImportVerificationResponseAccountedItemKeptFirstCopyMin = 0;
+
+export const getImportVerificationResponseAccountedItemKeptFirstCopyNamesItemMin = 1;
+
+export const getImportVerificationResponseAccountedItemDeletedThereKeptHereMin = 0;
+
+export const getImportVerificationResponseAccountedItemNoLongerHereMin = 0;
+
+export const getImportVerificationResponseLearnedSkillsLeftOutOthersMin = 0;
+
+export const getImportVerificationResponseLearnedSkillsLeftOutItemNameMin = 1;
+
 export const GetImportVerificationResponse = zod.object({
   importId: zod.string().min(getImportVerificationResponseImportIdMin),
   matches: zod
     .boolean()
     .describe(
-      "True when, for every kind, found plus leftOut is expected, and for files foundBytes is expectedBytes.",
+      "True when, for every kind, found plus leftOut is expected, and for files foundBytes is expectedBytes. With OpenBot-Move-Matched, noLongerHere is added to found.",
     ),
   kinds: zod.array(
     zod.object({
@@ -2755,6 +2791,13 @@ export const GetImportVerificationResponse = zod.object({
         .optional()
         .describe(
           "For files, how many bytes are in this organization's file store now, read from the store itself.",
+        ),
+      noLongerHere: zod
+        .int()
+        .min(getImportVerificationResponseKindsItemNoLongerHereMin)
+        .optional()
+        .describe(
+          "How many were here when the import ended and aren't now. Absent when there are none, or for a kind it isn't counted for.",
         ),
     }),
   ),
@@ -2940,5 +2983,143 @@ export const GetImportVerificationResponse = zod.object({
     .optional()
     .describe(
       "What doesn't match, item by item: empty when matches. name is left out when the caller may not see the item; then only its kind is shown.",
+    ),
+  accounted: zod
+    .array(
+      zod
+        .object({
+          kind: zod
+            .string()
+            .min(getImportVerificationResponseAccountedItemKindMin)
+            .describe(
+              "Which kind, for telling the entries apart. New ones come; show label, never this.",
+            ),
+          label: zod
+            .string()
+            .min(getImportVerificationResponseAccountedItemLabelMin)
+            .describe("The kind in words, to show beside a number."),
+          inPackage: zod
+            .int()
+            .min(getImportVerificationResponseAccountedItemInPackageMin)
+            .describe(
+              "How many the bundle held. 0 for a kind that is listed only for deletedThereKeptHere.",
+            ),
+          imported: zod
+            .int()
+            .min(getImportVerificationResponseAccountedItemImportedMin)
+            .describe("How many this import wrote here."),
+          alreadyThere: zod
+            .int()
+            .min(getImportVerificationResponseAccountedItemAlreadyThereMin)
+            .describe(
+              "How many an earlier import had brought, or were here already, and are up to date.",
+            ),
+          leftOut: zod
+            .int()
+            .min(getImportVerificationResponseAccountedItemLeftOutMin)
+            .describe("How many were not brought. leftOutReasons says why."),
+          leftOutReasons: zod
+            .array(
+              zod.object({
+                reason: zod
+                  .string()
+                  .min(
+                    getImportVerificationResponseAccountedItemLeftOutReasonsItemReasonMin,
+                  )
+                  .describe(
+                    "Why. not-needed is a technical record that is of no use to the person. A client shows the count of any other reason, one it doesn't know included.",
+                  ),
+                count: zod
+                  .int()
+                  .min(
+                    getImportVerificationResponseAccountedItemLeftOutReasonsItemCountMin,
+                  ),
+              }),
+            )
+            .describe("Why, with counts that add up to leftOut."),
+          keptFirstCopy: zod
+            .int()
+            .min(getImportVerificationResponseAccountedItemKeptFirstCopyMin)
+            .describe(
+              "How many an earlier import had brought, and have changed since, or may have, in the OpenBot the bundle came from. This organization keeps the earlier version; the change is only in that OpenBot.",
+            ),
+          keptFirstCopyNames: zod
+            .array(
+              zod
+                .string()
+                .min(
+                  getImportVerificationResponseAccountedItemKeptFirstCopyNamesItemMin,
+                ),
+            )
+            .describe(
+              "The names of those that belong to the caller. One that belongs to someone else, whose owner isn't known or that has no name is only in keptFirstCopy, so there can be fewer names than that.",
+            ),
+          deletedThereKeptHere: zod
+            .int()
+            .min(
+              getImportVerificationResponseAccountedItemDeletedThereKeptHereMin,
+            )
+            .describe(
+              "How many an earlier import had brought, and were deleted since in the OpenBot the bundle came from. They are still here.",
+            ),
+          noLongerHere: zod
+            .int()
+            .min(getImportVerificationResponseAccountedItemNoLongerHereMin)
+            .describe(
+              "How many were here when the import ended and aren't now, counted for this answer. Only for kinds whose items have an id of their own. For any other kind it is 0, which doesn't say that they are all still here.",
+            ),
+        })
+        .describe(
+          "What became of one kind of the bundle's items. inPackage is imported plus alreadyThere plus leftOut plus keptFirstCopy.",
+        ),
+    )
+    .optional()
+    .describe(
+      "For every kind in the bundle, what became of each of its items, so that a client can tell that none is missing without a word. Absent when that can't be said of every kind, or from a server that doesn't know this field. A client that removes the OpenBot the move came from doesn't remove it without this list.",
+    ),
+  learnedSkills: zod
+    .object({
+      renamed: zod
+        .array(
+          zod.object({
+            from: zod
+              .string()
+              .describe("Its name in the OpenBot the bundle came from."),
+            to: zod.string().describe("Its name here."),
+          }),
+        )
+        .describe("The caller's own that came under a new name."),
+      leftOutNames: zod
+        .array(zod.string())
+        .describe("The names of the caller's own that were not brought."),
+      leftOutOthers: zod
+        .int()
+        .min(getImportVerificationResponseLearnedSkillsLeftOutOthersMin)
+        .describe(
+          "How many others were not brought: someone else's, or shared with everyone.",
+        ),
+      leftOut: zod
+        .array(
+          zod.object({
+            name: zod
+              .string()
+              .min(getImportVerificationResponseLearnedSkillsLeftOutItemNameMin)
+              .optional()
+              .describe("Its name. Absent when it is someone else's."),
+            reason: zod
+              .string()
+              .describe(
+                "Why. shared-space-not-allowed: this account can't have a space shared with everyone. name-taken: there is a skill with this name here already. too-large: it is larger than a skill can be here, or there is no room left for it. not-valid: it can't be read as a skill here. not-confirmed: anything else, so it isn't known whether it can come. While any skill is not-confirmed, matches is false. A client reads a reason it doesn't know as not-confirmed.",
+              ),
+          }),
+        )
+        .optional()
+        .describe(
+          "One entry for each learned skill that was not brought, with why. Those with any reason but not-confirmed are counted in leftOutNames or leftOutOthers too. Absent from a server that doesn't know this field; then no reason is known.",
+        ),
+    })
+    .optional()
+    .describe(
+      "What became of the learned skills in the bundle. Only the caller's own and those shared with everyone are named. Present whenever accounted is; absent from a server that doesn't know this field.",
     ),
 });

@@ -7,13 +7,13 @@
 # the one provenance.json records for rebuild-native-mac-input.rb's build of it, and its source at the
 # recorded commit the release commit's (native_input_sources.rb). The policy markers
 # (guest-policy-runtime, recorder-runtime) must be the release commit's bytes. provenance.json must
-# record the server's backend commit as containing every NativeInputSources::BACKEND commit.
+# record that the server's backend commit contains every NativeInputSources::BACKEND commit.
 #
 # Not checked here: base.qcow2. build-native-runtime.rb takes it out of the runtime; the guest that
 # ships is built by guest-image.yml on main and published only when its receipt matches
 # desktop/native-vnext/guest-image/pinned.json (native-part-publish.yml). The Intelligence-built
-# programs are pinned by the approved input's manifest sha256 (native-runtime-inputs.json), and the
-# Intelligence commit that manifest records must be the pinned one.
+# programs are pinned by the approved input's manifest sha256 (native-runtime-inputs.json).
+# build-native-mac-input.rb takes them and the licence helper's verifier from one Intelligence commit.
 #
 #   ruby check-mac-input-carrier.rb --repo DIR --input DIR --release-commit SHA
 require "digest"
@@ -75,36 +75,30 @@ unless Digest::SHA256.file(shipped).hexdigest == helper["sha256"]
 end
 NativeInputSources.check(repo, helper["commit"], release, NativeInputSources::MAC, "Mac input")
 
-# The Intelligence-built programs manifest.json records (intelligence-api, the gateway, the
-# migrations, the web files): recorded at the pinned Intelligence commit, the release commit's
-# NativeInputSources::INTELLIGENCE, never another commit and never unrecorded.
+# manifest.json names no Intelligence commit: the build that writes it so refuses an Intelligence
+# part and a licence verifier of different commits. An input that names one is from an older build.
 manifest = begin
     JSON.parse(File.read(File.join(input, "manifest.json")))
 rescue Errno::ENOENT, JSON::ParserError
     nil
 end
-built_from = manifest.is_a?(Hash) ? manifest["intelligence_commit"] : nil
-pin = NativeInputSources::INTELLIGENCE
-unless built_from == pin
-    abort "The Mac input's manifest.json intelligence_commit is #{built_from.nil? ? 'missing' : built_from.to_s[0, 12]}, " \
-          "not the pinned Intelligence commit #{pin[0, 12]}: build the Mac input again from #{pin[0, 12]}"
+unless manifest.is_a?(Hash) && manifest["intelligence_commit"] == NativeInputSources::UNRECORDED
+    abort "The Mac input's manifest.json is not one build-native-mac-input.rb writes now: build the Mac input again"
 end
-puts "The Mac input's Intelligence programs are at the pinned Intelligence commit (#{pin[0, 12]})"
 
-# The server (openbot/bin/openbot): provenance.json records the backend commit
-# rebuild-native-mac-input.rb was given and the required commits it found in that commit's history.
+# The server (openbot/bin/openbot): provenance.json records the required commits
+# rebuild-native-mac-input.rb found in the history of the backend commit it was given.
 # This checkout has no backend history, so the recorded list is what is checked: it must name every
 # commit in the release commit's NativeInputSources::BACKEND.
 backend = JSON.parse(File.read(record))["backend"]
-unless backend.is_a?(Hash) && backend["commit"].is_a?(String) && /\A[0-9a-f]{40}\z/.match?(backend["commit"])
-    abort "The Mac input's #{RECORD} records no backend commit: rebuild it with rebuild-native-mac-input.rb"
+unless backend.is_a?(Hash) && backend["contains"].is_a?(Array)
+    abort "The Mac input's #{RECORD} has no backend record: rebuild it with rebuild-native-mac-input.rb"
 end
-contains = backend["contains"].is_a?(Array) ? backend["contains"] : []
 NativeInputSources::BACKEND.each do |commit, why|
-    abort "The Mac input's backend #{backend['commit'][0, 12]} is not recorded as containing #{commit[0, 12]} (#{why}): " \
-          "rebuild it with rebuild-native-mac-input.rb" unless contains.include?(commit)
+    abort "The Mac input's backend is not recorded as containing #{commit[0, 12]} (#{why}): " \
+          "rebuild it with rebuild-native-mac-input.rb" unless backend["contains"].include?(commit)
 end
-puts "The Mac input's server's backend commit #{backend['commit'][0, 12]} contains every required commit " \
+puts "The Mac input's server's backend commit contains every required commit " \
      "(#{NativeInputSources::BACKEND.size})"
 
 # The policy markers Desktop starts the governed Computer and the Recorder by: exactly the release

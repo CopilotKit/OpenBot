@@ -121,6 +121,21 @@ pub fn read(root: &Path, cli_sha256: Option<&str>) -> Option<State> {
     })
 }
 
+/**
+The stack OpenBot created, as its removal needs it: none when there is no record, or when the stack
+isn't OpenBot's alone. A record that is there but can't be read is an error, never none: nothing
+then says which stack is OpenBot's.
+*/
+pub fn created_stack(root: &Path) -> Result<Option<StackId>, String> {
+    match std::fs::symlink_metadata(root.join(FILE)) {
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(error) => return Err(format!("{FILE} can't be read: {error}")),
+        Ok(_) => {}
+    }
+    let state = read(root, None).ok_or_else(|| format!("{FILE} can't be read"))?;
+    Ok(state.tied_to_openbot().then(|| state.stack_id()))
+}
+
 fn problem(detail: String) -> Problem {
     Problem::with(
         "OpenBot could not save its local evaluation progress. Check that the installation folder \

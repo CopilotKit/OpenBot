@@ -4,7 +4,7 @@
 import * as zod from "zod";
 
 /**
- * Return the person's Chief of Staff in this organization, or null before they have one, and whether Proactivity is off for them, and who turned it off. While it is off, the Chief of Staff does not run. A person allowed Proactivity has one without setting it up: the first read makes it, covering every Bot they use and every app they connected, and its first look runs live when they set it up or open its page (`setUpChiefOfStaff`). A server that predates this answers null until the person sets one up.
+ * Return the person's Chief of Staff in this organization, or null before they have one, and whether Proactivity is off for them, and who turned it off. While it is off, the Chief of Staff does not run. Reading it makes nothing: a person with none is answered null, and no Chief of Staff, Bot, conversation or check-in is made. A person allowed Proactivity who uses a Bot has one without setting it up: OpenBot makes it on its own, covering every Bot they use and every app they connected, and its first look runs on its schedule or when they ask for a look. Setting one up (`setUpChiefOfStaff`) makes it at once and runs its first look live.
  * @summary Read a person's Chief of Staff
  */
 export const getChiefOfStaffPathOrganizationIdMin = 1;
@@ -416,7 +416,7 @@ export const UpdateChiefOfStaffResponse = zod
   );
 
 /**
- * Make the person's Chief of Staff: a Bot of their own, never shared, on its default instructions, covering every Bot they use (the Bots they own, and shared Bots they used in the last 30 days), each reporting to it, except what `coverage` says otherwise. It runs every `intervalMinutes`, every 4 hours unless sent, and the Bots that report to it look on that schedule. Its first run asks every covered Bot to look. Setting up a person who has one already answers the one they have, with `coverage` and any `intervalMinutes` applied, and, when it has never looked yet (one made by a read), runs that first look now, live, as a new one's does: a page opening it calls this. Refused while Proactivity is off for them.
+ * Make the person's Chief of Staff: a Bot of their own, never shared, on its default instructions, covering every Bot they use (the Bots they own, and shared Bots they used in the last 30 days), each reporting to it, except what `coverage` says otherwise. It runs every `intervalMinutes`, every 4 hours unless sent, and the Bots that report to it look on that schedule. Its first run asks every covered Bot to look. Setting up a person who has one already answers the one they have, with `coverage` and any `intervalMinutes` applied, and, when it has never looked yet (one OpenBot made for them on its own), runs that first look now, live, as a new one's does. That first look, a new one's included, is asked of the organization's plan first, as runCheckIn is: while the plan can't start a run (no card once the free runs are used, or OpenBot read-only for a payment), no look starts, it still answers 200 with the Chief of Staff, and `hasLooked` stays false until the first look runs. Refused while Proactivity is off for them.
  * @summary Set up a Chief of Staff
  */
 export const setUpChiefOfStaffPathOrganizationIdMin = 1;

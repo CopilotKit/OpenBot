@@ -1618,6 +1618,31 @@ With SMS on, point the Twilio number's incoming-message webhook at
 `<DELIVERY_PUBLIC_URL>/api/delivery/webhooks/sms/status` to Twilio as the status callback on each
 message it sends.
 
+### OpenBot Mobile with your own OpenBot
+
+People can sign in to your OpenBot from OpenBot Mobile as it is in the App Store and on Google Play. It is
+off until you set `EXPO_PROJECT_ID` to that app's project id, which is public and the same for everyone:
+
+```sh
+EXPO_PROJECT_ID=a3eaf66f-8f47-4b70-834e-bbcc2b1a8c69
+```
+
+In the Helm chart it is `config.push.projectId`. Restart OpenBot after you set it. People then press
+**Use your company's OpenBot** on the app's sign-in screen and enter your OpenBot's web address
+([On your phone](using-openbot.md#on-your-phone)).
+
+- The address must be `https`, with a certificate the phone trusts. Use one from a public certificate
+  authority: Android apps don't accept an authority somebody added to their phone.
+- The phone must be able to reach the address, over your VPN if it is private.
+- The same setting switches on notifications to the phone. OpenBot sends them through Expo's push
+  service, which hands them to Apple or Google, so your OpenBot needs to reach `https://exp.host`.
+  Each one carries up to the first 200 characters of the reply, question or approval it is about, and
+  goes only to people who turned notifications on in the app.
+- With another project id, people can sign in from the app in the stores, but it gets no
+  notifications: that id is for an app you build yourself.
+
+To build the app yourself, for your own OpenBot only:
+
 OpenBot Mobile in `mobile/` reads two variables of its own when it is built, from `mobile/.env`:
 `EXPO_PUBLIC_SERVER_URL`, the deployment's public URL (required, `https` outside development, no
 credentials or query string), and `EXPO_PUBLIC_EAS_PROJECT_ID`, the same project id as
@@ -1694,9 +1719,9 @@ The chart values:
 
 | Value (`openbot.` prefix on the bundle) | Default | Meaning |
 | --- | --- | --- |
-| `management.enabled` | `true` | Installs the management agent, and the server connects the install by itself with its license. `false` opts out: no agent, no network policy peer for it, and the server never connects on its own. A [trial license](managed-upgrades.md#on-a-trial-license) needs `true`. |
+| `management.enabled` | `true` | Installs the management agent, and the server connects the install by itself with its license. `false` opts out: no agent, no network policy peer for it, and the server never connects on its own. A [trial license](managed-upgrades.md#on-a-trial-license) needs `true`, and so does the [monthly plan](using-openbot.md#when-your-company-pays-for-openbot-by-the-month). |
 | `management.agent.enabled` | unset (follows `management.enabled`) | `false` keeps management on with the agent left out of this release, for the `openbot-agent` release, which runs upgrades, to take over. |
-| `server.managementEnrollment.enabled` | `true` | Shows Admin → Managed updates to admins of `default` and turns on the server's internal port, where the agent collects its one-time token. `management.enabled` needs it. `false` (with `management.enabled=false`) hides the screen. A trial license needs `true`. |
+| `server.managementEnrollment.enabled` | `true` | Shows Admin → Managed updates to admins of `default` and turns on the server's internal port, where the agent collects its one-time token. `management.enabled` needs it. `false` (with `management.enabled=false`) hides the screen. A trial license needs `true`, and so does the monthly plan. |
 | `server.managementEnrollment.tokenReview` | `false` | Checks the agent's service account token with the TokenReview API, for a cluster that removed the default service account issuer discovery binding. Grants the server's service account `system:auth-delegator`. |
 
 The chart sets the server's environment from them. You don't set these by hand:

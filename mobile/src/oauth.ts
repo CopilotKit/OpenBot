@@ -40,7 +40,10 @@ export type Metadata = {
   revocationEndpoint?: string;
   /** A hosted OpenBot's sign-out page, which signs the browser out of OpenBot by CopilotKit too. */
   endSessionEndpoint?: string;
+  /** The name the server gives itself, in its answers too ({@link readCallback}). */
   issuer?: string;
+  /** Whether the server says it names itself in every answer. */
+  namesItself?: true;
   /** Every scope the server lists. */
   scopes: string[];
 };
@@ -93,6 +96,7 @@ export function readMetadata(body: unknown, development = false): Metadata {
     revocation_endpoint: revocation,
     end_session_endpoint: endSession,
     issuer,
+    authorization_response_iss_parameter_supported: namesItself,
     scopes_supported: scopes,
     code_challenge_methods_supported: methods,
   } = document;
@@ -114,18 +118,21 @@ export function readMetadata(body: unknown, development = false): Metadata {
       ? { endSessionEndpoint: endSession }
       : {}),
     ...(typeof issuer === "string" ? { issuer } : {}),
+    ...(namesItself === true ? { namesItself } : {}),
     scopes: listed,
   };
 }
 
-/** Bytes as base64url without padding (RFC 7636's encoding of the verifier and the challenge). */
-export function base64Url(bytes: Uint8Array): string {
+/** Bytes as standard base64. */
+export function base64(bytes: Uint8Array): string {
   let binary = "";
   for (const byte of bytes) binary += String.fromCharCode(byte);
-  return btoa(binary)
-    .replace(/\+/g, "-")
-    .replace(/\//g, "_")
-    .replace(/=+$/, "");
+  return btoa(binary);
+}
+
+/** Bytes as base64url without padding (RFC 7636's encoding of the verifier and the challenge). */
+export function base64Url(bytes: Uint8Array): string {
+  return base64ToBase64Url(base64(bytes));
 }
 
 /** Standard base64 (what expo-crypto's digest answers) as base64url without padding. */
@@ -210,12 +217,17 @@ function refusedSentence(code: string): string {
 }
 
 /**
- * The code in the address the browser came back to. Anything that is not this sign-in's answer is refused: another
- * address, another `state`, or another issuer where the server names one (RFC 9207).
+ * The code in the address the browser came back to. Anything that is not this sign-in's answer is refused, a code and an
+ * error alike: another address, another `state`, or a server that names itself (`iss`, RFC 9207) as anything but exactly
+ * the `issuer` in its metadata. One whose metadata says it always names itself (`namesItself`) has to.
  */
 export function readCallback(
   returned: string,
-  { state, issuer }: { state: string; issuer?: string },
+  {
+    state,
+    issuer,
+    namesItself,
+  }: { state: string } & Pick<Metadata, "issuer" | "namesItself">,
 ): string {
   let url: URL;
   try {
@@ -234,7 +246,7 @@ export function readCallback(
   if (params.get("state") !== state)
     throw new SignInError("Sign-in didn't finish. Try again.");
   const iss = params.get("iss");
-  if (issuer && iss && iss !== issuer)
+  if (iss === null ? namesItself : iss !== issuer)
     throw new SignInError("Sign-in didn't finish. Try again.");
   const error = params.get("error");
   if (error) throw new SignInError(refusedSentence(error), error);

@@ -292,6 +292,46 @@ impl ComputerGuest {
     }
 }
 
+/// How long the guest may take to end the Computer and write its data disk through.
+const SETTLE_WAIT: Duration = Duration::from_secs(150);
+/// The ids of `settle` requests: never an operation's (`SHARE_ID_PREFIX`) or a `sync`'s.
+const SETTLE_PREFIX: &str = "openbot-desktop-settle-";
+static NEXT_SETTLE: AtomicU64 = AtomicU64::new(1);
+
+/**
+The guest's Computer ended, and the Bots' programs with it, then everything written to the data
+disk flushed to it and its journal committed, in the guest (the agent's `settle`). Ok only when the
+agent says so: an agent without `settle`, an error, or no answer in time is an Err.
+*/
+pub(crate) fn settle_data_disk(ports: Arc<dyn GuestPorts>) -> Result<(), String> {
+    let guest = ComputerGuest::new(Some(ports));
+    let control = guest.agent().map_err(|error| error.to_string())?;
+    let id = format!(
+        "{SETTLE_PREFIX}{}",
+        NEXT_SETTLE.fetch_add(1, Ordering::SeqCst)
+    );
+    control.begin(&id);
+    if let Err(error) = control.send(&json!({"type": "settle", "id": id})) {
+        control.end(&id);
+        return Err(format!(
+            "the guest couldn't be asked to settle its disk: {error}"
+        ));
+    }
+    let answer = control.answer(&id, SETTLE_WAIT);
+    control.end(&id);
+    match answer {
+        Some(answer) if answer["type"] == "result" && answer["settled"] == true => Ok(()),
+        Some(answer) => Err(format!(
+            "the guest didn't settle its disk ({})",
+            answer["code"].as_str().unwrap_or("no reason")
+        )),
+        None => Err(format!(
+            "the guest didn't settle its disk within {} s",
+            SETTLE_WAIT.as_secs()
+        )),
+    }
+}
+
 /// Whether the guest still has the device `id`.
 fn plugged(ports: &dyn GuestPorts, id: &str) -> io::Result<bool> {
     let devices = ports.qmp("qom-list", json!({"path": "/machine/peripheral"}))?;

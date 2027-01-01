@@ -8,6 +8,7 @@ import { readdirSync } from "node:fs";
  * mark here exactly when a file for it is vendored, and a row that should draw none is caught
  * drawing one. Register it with `mock.module("@/lib/marks", ...)` before importing what renders.
  */
+// ci-reads: shared/marks/**
 const vendored = new Set(
   readdirSync(new URL("../../shared/marks/", import.meta.url))
     .filter((file) => file.endsWith(".svg"))

@@ -2470,6 +2470,39 @@ main > .sheet:has(.journey.handing-off) .self-contained-why {
   font-family: var(--mono);
 }
 
+/* The screen before the earlier OpenBot is removed says a lot above its buttons. When the window is
+   too short for all of it, the whole page scrolls, so Save a copy and Remove can always be reached,
+   and the notes keep room of their own instead of being squeezed out under the foot. */
+main > .sheet.standalone-layout.move-confirm-layout {
+  overflow-y: auto;
+}
+
+.standalone-layout.move-confirm-layout > .setup-body {
+  min-height: 10rem;
+}
+
+/* A box beside what the removal goes without: apart from the lines above it, and its label's lines
+   under each other. */
+.remove-without label {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  column-gap: 8px;
+  align-items: start;
+  margin: 16px 0 0;
+  font-size: var(--text-sm);
+  line-height: 20px;
+  color: var(--text-primary);
+  cursor: pointer;
+}
+
+.remove-without input[type="checkbox"] {
+  width: 15px;
+  height: 15px;
+  margin: 2px 0 0;
+  accent-color: var(--primary);
+  cursor: pointer;
+}
+
 /* An item the move asks the person to look at, or one the removal goes without: a long name with no
    spaces wraps inside the list. */
 .move-note-items li,

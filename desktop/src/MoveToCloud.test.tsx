@@ -54,9 +54,9 @@ mock.module("./Mark", () => ({
 
 const { App } = await import("./App");
 const { forgetBusinessOpened } = await import("./BusinessBooker");
-const { countLines, formatSpace, reconnectPage } = await import(
-  "./MoveToCloud"
-);
+const { countLines, formatSpace, KEPT_AFTER_MOVE, reconnectPage } =
+  await import("./MoveToCloud");
+const { NO_MOVE_WAITING } = await import("./MoveConfirm");
 
 /*
  * OpenBot for Business's booking calendar is never fetched from Calendly: its frame gets an empty
@@ -604,6 +604,99 @@ test("before the move, what stays on this computer is named with how many, above
   ).toBe(null);
 });
 
+const SKILLS_NOT_MOVED =
+  "Your Bots' own skills move; skills they learned don't, nor suggestions waiting for review or the record they were learned from.";
+const SKILLS_DELETED = "They're deleted when your earlier OpenBot is removed.";
+const SKILLS_STAY = "They stay in your earlier OpenBot.";
+const SKILL_FILES_STAY =
+  "Files kept with skills that don't belong to a Bot stay behind; the skills themselves move.";
+const NEVER_REACHED =
+  "Parts of your recent conversations or recordings never reached your earlier OpenBot's database, so they won't move. Removing it deletes them. You can keep your earlier OpenBot for now, and copy what you need from it.";
+
+/** Whether `line` is on screen above `button`. */
+function above(view: ReturnType<typeof render>, line: string, button: string) {
+  const said = view.getByText(line);
+  const pressed = view.getByRole("button", { name: button });
+  return Boolean(
+    said.compareDocumentPosition(pressed) & Node.DOCUMENT_POSITION_FOLLOWING,
+  );
+}
+
+test("before anything is sent, what of skills doesn't move is said above the Move button, with what happens to it and the files line only when it applies", async () => {
+  selfContainedRunning({ due: false, fromSettings: true });
+  answers.move_preview = {
+    ...PREVIEW,
+    skillsLeft: { sourceRemoved: true, filesStay: false },
+  };
+  const removed = await launch();
+  await removed.findByText(SKILLS_NOT_MOVED);
+  for (const line of [SKILLS_NOT_MOVED, SKILLS_DELETED])
+    expect(above(removed, line, "Move to OpenBot Cloud")).toBe(true);
+  expect(removed.queryByText(SKILLS_STAY)).toBe(null);
+  expect(removed.queryByText(SKILL_FILES_STAY)).toBe(null);
+  expect(called("move_to_cloud")).toEqual([]);
+  removed.unmount();
+
+  // The backend stays, and files are kept with skills that belong to no Bot.
+  answers.move_preview = {
+    ...PREVIEW,
+    skillsLeft: { sourceRemoved: false, filesStay: true },
+  };
+  const kept = await launch();
+  await kept.findByText(SKILLS_NOT_MOVED);
+  for (const line of [SKILLS_NOT_MOVED, SKILLS_STAY, SKILL_FILES_STAY])
+    expect(above(kept, line, "Move to OpenBot Cloud")).toBe(true);
+  expect(kept.queryByText(SKILLS_DELETED)).toBe(null);
+  expect(called("move_to_cloud")).toEqual([]);
+});
+
+test("a move whose removal waits says what of skills doesn't move above Remove, and what never reached the database when some didn't", async () => {
+  const waits = (toConfirm: Record<string, unknown>) => ({
+    ...MOVED,
+    toConfirm: {
+      notes: [],
+      key: "k1",
+      released: false,
+      checked: true,
+      confirmNeeded: true,
+      ...toConfirm,
+    },
+  });
+  const some = await atConfirm();
+  answers.move_to_cloud = waits({
+    quarantine: "some",
+    skillsLeft: { sourceRemoved: true, filesStay: true },
+  });
+  await userEvent.click(
+    some.getByRole("button", { name: "Move to OpenBot Cloud" }),
+  );
+  await some.findByRole("button", { name: "Remove earlier OpenBot" });
+  for (const line of [
+    NEVER_REACHED,
+    SKILLS_NOT_MOVED,
+    SKILLS_DELETED,
+    SKILL_FILES_STAY,
+  ])
+    expect(above(some, line, "Remove earlier OpenBot")).toBe(true);
+  expect(some.queryByText(SKILLS_STAY)).toBe(null);
+  some.unmount();
+
+  const nothing = await atConfirm();
+  answers.move_to_cloud = waits({
+    quarantine: "nothing",
+    skillsLeft: { sourceRemoved: false, filesStay: false },
+  });
+  await userEvent.click(
+    nothing.getByRole("button", { name: "Move to OpenBot Cloud" }),
+  );
+  await nothing.findByRole("button", { name: "Remove earlier OpenBot" });
+  for (const line of [SKILLS_NOT_MOVED, SKILLS_STAY])
+    expect(above(nothing, line, "Remove earlier OpenBot")).toBe(true);
+  expect(nothing.queryByText(NEVER_REACHED)).toBe(null);
+  expect(nothing.queryByText(SKILLS_DELETED)).toBe(null);
+  expect(nothing.queryByText(SKILL_FILES_STAY)).toBe(null);
+});
+
 const FIREFLIES = {
   appId: "fireflies",
   appName: "Fireflies",
@@ -734,8 +827,9 @@ test("a finished move says which apps came across connected, and one it couldn't
   await userEvent.click(
     view.getByRole("button", { name: "Reconnect Team wiki" }),
   );
+  // Said as a press: OpenBot Cloud's page goes on with the reconnect, never asks for a second one.
   expect(called("open_moved_cloud").map((call) => call.args)).toEqual([
-    { path: "/reconnect/team-wiki" },
+    { path: "/reconnect/team-wiki", pressed: true },
   ]);
 });
 
@@ -845,6 +939,40 @@ test("a move cut off at its last check says it waits to finish, and Finish finis
   expect(called("move_to_cloud")).toHaveLength(1);
 });
 
+test("a move that waits to finish and keeps the earlier OpenBot says it finished, why it stayed and how to remove it", async () => {
+  const view = await atConfirm();
+  answers.move_to_cloud = () => {
+    throw {
+      said: "OpenBot couldn't reach OpenBot Cloud. Check your internet connection and try again.",
+      kind: "move-failed",
+    };
+  };
+  answers.move_waiting_now = (args: unknown) =>
+    (args as { cloud?: boolean } | undefined)?.cloud
+      ? { notes: [], key: "k1", checked: false, confirmNeeded: false }
+      : null;
+  // Kept after the routines went (`Finished::Kept`): nothing removed, why first.
+  const why =
+    "OpenBot stays on this computer: this version keeps the earlier OpenBot and doesn't remove it. Your routines now run in OpenBot Cloud.";
+  answers.move_finish = {
+    notes: [why],
+    leftBehind: [],
+    removed: false,
+    toConfirm: null,
+  };
+  await userEvent.click(
+    view.getByRole("button", { name: "Move to OpenBot Cloud" }),
+  );
+  await userEvent.click(
+    await view.findByRole("button", { name: "Finish the move" }),
+  );
+  await view.findByRole("heading", { name: "Your move is finished" });
+  expect(view.getByText(why)).toBeTruthy();
+  for (const line of KEPT_AFTER_MOVE) expect(view.getByText(line)).toBeTruthy();
+  expect(view.queryByText(NO_MOVE_WAITING)).toBeNull();
+  expect(called("move_finish")).toHaveLength(1);
+});
+
 test("a move that waits to finish and ends with nothing sent says so, with no Finish and a way back to OpenBot here", async () => {
   const view = await atConfirm();
   answers.move_to_cloud = () => {
@@ -885,6 +1013,69 @@ test("a move that waits to finish and ends with nothing sent says so, with no Fi
   await waitFor(() => expect(called("keep_self_contained")).toHaveLength(1));
   expect(called("move_finish")).toHaveLength(1);
   expect(called("open_moved_cloud")).toEqual([]);
+});
+
+test("a finish OpenBot Cloud refuses offers OpenBot on this computer again on the same screen", async () => {
+  const view = await atConfirm();
+  answers.move_to_cloud = () => {
+    throw {
+      said: "OpenBot couldn't reach OpenBot Cloud.",
+      kind: "move-failed",
+    };
+  };
+  const waiting = {
+    notes: [],
+    key: "k1",
+    checked: true,
+    confirmNeeded: false,
+    wayBack: false,
+  };
+  answers.move_waiting_now = waiting;
+  const said = "OpenBot Cloud can't finish this move.";
+  answers.move_finish = () => {
+    answers.move_waiting_now = { ...waiting, checked: false, wayBack: true };
+    throw { said, kind: "move-waiting" };
+  };
+  await userEvent.click(
+    view.getByRole("button", { name: "Move to OpenBot Cloud" }),
+  );
+  const finish = await view.findByRole("button", { name: "Finish the move" });
+  const back = { name: "Use OpenBot on this computer again" };
+  expect(view.queryByRole("button", back)).toBeNull();
+  await userEvent.click(finish);
+  await view.findByText(said);
+  expect(view.getByRole("button", back)).toBeTruthy();
+});
+
+test("a move whose last check got no answer can be given up at once, and OpenBot here starts again", async () => {
+  const view = await atConfirm();
+  answers.move_to_cloud = () => {
+    throw {
+      said: "OpenBot couldn't reach OpenBot Cloud.",
+      kind: "move-failed",
+    };
+  };
+  answers.move_waiting_now = {
+    notes: [],
+    key: "k1",
+    checked: false,
+    confirmNeeded: false,
+    wayBack: true,
+  };
+  // Given up, the shell loads setup again and starts OpenBot here (`move_give_up`).
+  answers.move_give_up = null;
+  await userEvent.click(
+    view.getByRole("button", { name: "Move to OpenBot Cloud" }),
+  );
+  await view.findByRole("button", { name: "Finish the move" });
+  calls = [];
+  await userEvent.click(
+    view.getByRole("button", { name: "Use OpenBot on this computer again" }),
+  );
+  // Nothing else is asked: OpenBot Cloud isn't, and no window is opened on a stopped OpenBot.
+  await waitFor(() =>
+    expect(calls).toEqual([{ command: "move_give_up", args: { key: "k1" } }]),
+  );
 });
 
 test("a move OpenBot Cloud stopped for a reason says that reason, with no try again of its own", async () => {
@@ -975,7 +1166,7 @@ test("a finished move names each account in its Reconnect action and opens its e
   // Slack's own reconnect, which connects it and comes back to the list of the rest.
   await userEvent.click(reconnect[1] as HTMLElement);
   expect(called("open_moved_cloud").map((call) => call.args)).toEqual([
-    { path: "/reconnect/slack" },
+    { path: "/reconnect/slack", pressed: true },
   ]);
   await userEvent.click(view.getByRole("button", { name: "Open OpenBot" }));
   // Opening already: the window is on its way to OpenBot Cloud.
@@ -1043,7 +1234,7 @@ test("Open OpenBot after a move that left apps to reconnect opens the list of th
   expect(view.getAllByRole("button", { name: /^Reconnect / })).toHaveLength(3);
   await userEvent.click(view.getByRole("button", { name: "Open OpenBot" }));
   expect(called("open_moved_cloud").map((call) => call.args)).toEqual([
-    { path: "/reconnect" },
+    { path: "/reconnect", pressed: false },
   ]);
 });
 
@@ -1110,7 +1301,7 @@ test("a finished move that still needs the person's AI leads with Connect your A
   // OpenBot Cloud runs Connect your AI first, then lands on the list of apps to reconnect.
   await userEvent.click(view.getByRole("button", { name: "Connect your AI" }));
   expect(called("open_moved_cloud").map((call) => call.args)).toEqual([
-    { path: "/reconnect" },
+    { path: "/reconnect", pressed: false },
   ]);
 });
 
@@ -1136,7 +1327,7 @@ test("Open OpenBot opens OpenBot Cloud's home, and what couldn't be removed is s
   expect(view.queryByRole("button", { name: /^Reconnect / })).toBe(null);
   await userEvent.click(view.getByRole("button", { name: "Open OpenBot" }));
   expect(called("open_moved_cloud").map((call) => call.args)).toEqual([
-    { path: "/" },
+    { path: "/", pressed: false },
   ]);
 });
 

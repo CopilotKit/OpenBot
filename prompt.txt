@@ -214,7 +214,7 @@ What the cluster needs first:
   CopilotKit, Step 3 of https://open.bot/resources/enterprise-agent-guide.md gets the key in a
   browser. Before they sign in, show them that page's "What a trial shares with CopilotKit": a
   trial always reports its health and usage counts, never conversations, files, prompts or
-  secrets, and only a paid license can turn that off.
+  secrets, and only an annual license can turn that off.
 
   For `openbot` on managed Intelligence, the runtime key instead, which they print themselves with
   `npx --yes copilotkit@latest project select` after the login. The license is then optional.

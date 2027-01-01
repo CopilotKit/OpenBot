@@ -753,6 +753,30 @@ test("an action on something named by its id shows what the server says it is, b
   ]);
 });
 
+test("a card that draws the screenshots it sends never lists the Bot's handle for them", () => {
+  const pictures = [
+    { id: "screenshot-3fa94c1e07b2" },
+    { id: "screenshot-9b1d20c4a6f8" },
+  ];
+  const card = approvalCard({
+    botId: "scout",
+    toolRef: "composio-slack/SLACK_UPLOAD_OR_CREATE_A_FILE_IN_SLACK",
+    scope: "composio-slack",
+    args: {
+      channels: "#ops",
+      file: pictures[0]?.id,
+      attachments: pictures.map(({ id }) => id),
+      initial_comment: `Two of the status page (${pictures[1]?.id}).`,
+    },
+    target: {},
+    pictures,
+  });
+  expect(card.lines.map((line) => line.value)).toEqual([
+    "#ops",
+    `Two of the status page (${pictures[1]?.id}).`,
+  ]);
+});
+
 /*
  * FOUND IN DOGFOODING (18 Dec 2026, OpenBot Mobile, Notifications): a Chief of Staff's share with a
  * colleague's Bot read "Chief of Staff wants to share private information on

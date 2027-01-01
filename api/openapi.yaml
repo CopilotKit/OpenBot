@@ -2653,7 +2653,7 @@ paths:
         - Organization settings
       operationId: updateAppsSetting
       summary: Open the organization's apps, or lock them down
-      description: Open the organization's apps or lock them down (AppsSetting). Locking down takes nothing back unless takeBackWhatOpenGave is sent too. The change, and anything taken back, is recorded on the audit trail. Only an administrator of the organization may change it.
+      description: Open the organization's apps or lock them down (AppsSetting). Locking down takes an app off every Bot whose owner gave it and, locked down, may no longer give it, in the same change; a Bot an administrator owns keeps it. previewAppsLockDown says which before. The answer to a lock says what it took back (takenBack), counted from what the change removed. takeBackWhatOpenGave also takes back what OpenBot gave by itself. Opening gives nothing back. The change, and anything taken back, is recorded on the audit trail. Only an administrator of the organization may change it.
       security:
         - webSession: []
         - appOAuth:
@@ -2691,6 +2691,12 @@ paths:
                 lockedDown:
                   value:
                     lockedDown: true
+                    takenBack:
+                      bots: 2
+                      apps:
+                        - id: github
+                          name: GitHub
+                          bots: 2
         '400':
           $ref: '#/components/responses/InvalidRequest'
         '401':
@@ -2701,6 +2707,162 @@ paths:
           $ref: '#/components/responses/OrganizationNotFound'
         '409':
           $ref: '#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/settings/apps/lock-down-preview:
+    parameters:
+      - $ref: '#/components/parameters/OrganizationId'
+    get:
+      tags:
+        - Organization settings
+      operationId: previewAppsLockDown
+      summary: Preview what locking the organization's apps down takes back
+      description: 'Say what locking the organization''s apps down would take back, without changing anything (AppsLockDownPreview): how many Bots would lose an app, and which apps, each with how many Bots. These are the apps a Bot''s owner gave it that, locked down, they may no longer give; a Bot an administrator owns keeps them. Nothing comes back when apps are opened again. Already locked down, it answers none. Only an administrator may ask.'
+      x-openbot-singleton: true
+      security:
+        - webSession: []
+        - appOAuth:
+            - settings:read
+        - apiKey: []
+      responses:
+        '200':
+          description: What locking down would take back.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AppsLockDownPreview'
+              examples:
+                twoApps:
+                  value:
+                    bots: 3
+                    apps:
+                      - id: github
+                        name: GitHub
+                        bots: 2
+                      - id: notion
+                        name: Notion
+                        bots: 1
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/AdminOnly'
+        '404':
+          $ref: '#/components/responses/OrganizationNotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/settings/apps/narrowing-preview:
+    parameters:
+      - $ref: '#/components/parameters/OrganizationId'
+    post:
+      tags:
+        - Organization settings
+      operationId: previewAppsNarrowing
+      summary: Preview which Bots lose an app when who may give it narrows
+      description: 'Say what one narrowing of who may give an app, named in the body (AppsNarrowing), would take back, without changing anything, the same way previewAppsLockDown says it for locking down (AppsLockDownPreview): one app kept to administrators (app with ownerGrants, as updateApp sets it), teams taken off one app (app with removeTeams, as updateAppTeamGrants takes them, the last one included, and with addTeams where the same change grants it to others), or a team deleted (deleteTeam, as deleteTeam drops its grants). A Bot loses the app when its owner may no longer give it once the change is made, or, where the app stays granted to teams, when its owner is in a team that has it now and in none that will; a Bot an administrator owns keeps it. Where getDeployment says appsNarrowingPreviewAllChanges, it also says it for the other narrowings updateApp makes: an app put back to the default for who may give it (app with ownerGrants null, which takes it only where the default keeps it to administrators), an app no longer given to every Bot (app with everyBot false), and a server added by its address made just the caller''s (app with visibility private). Those last two take back what no owner gave, so every Bot that loses it counts, an administrator''s included: what giving it to every Bot gave, and the server from every Bot the caller doesn''t own. Where getDeployment says skillsNarrowingPreview, it also says it for teams taken off a skill (skill with removeTeams, and any addTeams, as updateSkillTeamGrants takes them), and a team deleted also counts the skills granted to it, each in skills: a Bot loses a skill when its owner put it there under a team they are in now and in none that will have it; a Bot an administrator owns keeps it. An app, a skill or a team that isn''t there takes nothing back, so it answers none, and so does a change updateApp would refuse or that changes nothing. Any other mix is refused. The narrowing travels in the body, so a change of any size is asked about whole. It is safe: it writes nothing and keeps no answer, and sending it again, with the same Idempotency-Key or another, reads it afresh. Only an administrator may ask, apart from app with visibility private, which whoever updateApp lets make that server just theirs may ask too. Where appsNarrowingPreview in getDeployment is absent or false, as from an older OpenBot, this is not served.'
+      x-openbot-singleton: true
+      security:
+        - webSession: []
+        - appOAuth:
+            - settings:read
+        - apiKey: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AppsNarrowing'
+            examples:
+              keptToAdmins:
+                summary: GitHub kept to administrators.
+                value:
+                  app: github
+                  ownerGrants: admin
+              teamTakenOff:
+                summary: One team taken off GitHub, another given it.
+                value:
+                  app: github
+                  removeTeams:
+                    - k3J9mQ2xR7vT1nB5cW8zYp4d
+                  addTeams:
+                    - a8Fq2LmN5pR1sT7vW3xZ9bC6
+              teamDeleted:
+                summary: A team deleted.
+                value:
+                  deleteTeam: k3J9mQ2xR7vT1nB5cW8zYp4d
+              backToDefault:
+                summary: GitHub put back to the default for who may give it.
+                value:
+                  app: github
+                  ownerGrants: null
+              everyBotOff:
+                summary: GitHub no longer given to every Bot.
+                value:
+                  app: github
+                  everyBot: false
+              justMe:
+                summary: A server added by its address made just the caller's.
+                value:
+                  app: build-status
+                  visibility: private
+              skillTeamTakenOff:
+                summary: One team taken off the standup skill.
+                value:
+                  skill: standup
+                  removeTeams:
+                    - k3J9mQ2xR7vT1nB5cW8zYp4d
+      responses:
+        '200':
+          description: What the narrowing would take back.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AppsLockDownPreview'
+              examples:
+                oneApp:
+                  summary: One team taken off GitHub.
+                  value:
+                    bots: 2
+                    apps:
+                      - id: github
+                        name: GitHub
+                        bots: 2
+                oneSkill:
+                  summary: One team taken off the standup skill.
+                  value:
+                    bots: 1
+                    apps: []
+                    skills:
+                      - id: standup
+                        name: Standup
+                        bots: 1
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/AdminOnly'
+        '404':
+          $ref: '#/components/responses/OrganizationNotFound'
         '429':
           $ref: '#/components/responses/TooManyRequests'
         '500':
@@ -4211,6 +4373,67 @@ paths:
           $ref: '#/components/responses/LiveChannelsUnavailable'
         default:
           $ref: '#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/conversations/{conversationId}/run-status:
+    parameters:
+      - $ref: '#/components/parameters/OrganizationId'
+      - $ref: '#/components/parameters/ConversationId'
+    get:
+      tags:
+        - Conversations
+      operationId: getConversationRunStatus
+      x-openbot-singleton: true
+      summary: See whether a Bot is working in a conversation
+      description: Say whether a Bot's run is going in the conversation now, and how its last run ended, as createConversationJoinToken says them, without making a join token. A conversation no Bot has run in yet answers runId null and lastRun null. In a shared conversation, botId names the Bot whose thread to look at; without it a shared conversation answers CONVERSATION_NOT_JOINABLE, as a group does. Only a person in the conversation may ask, about the thread they see there.
+      security:
+        - webSession: []
+        - appOAuth:
+            - conversations:read
+        - apiKey: []
+      parameters:
+        - name: botId
+          in: query
+          required: false
+          description: In a shared conversation, the Bot whose thread to look at.
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 200
+            pattern: \S
+      responses:
+        '200':
+          description: Whether a run is going, and the last run.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConversationRunStatus'
+              examples:
+                working:
+                  $ref: '#/components/examples/ConversationRunStatusExample'
+                notStarted:
+                  $ref: '#/components/examples/ConversationRunStatusNotStartedExample'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/ConversationNotFound'
+        '409':
+          $ref: '#/components/responses/ConversationThreadNotSingle'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        '502':
+          $ref: '#/components/responses/LiveChannelsUnavailable'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
   /api/v2/organizations/{organizationId}/conversations:
     parameters:
       - $ref: '#/components/parameters/OrganizationId'
@@ -5374,7 +5597,7 @@ paths:
         - Conversations
       operationId: sendConversationMessage
       summary: Send a message for the server to answer
-      description: Send the caller's message and have the server run the Bots that answer it, with no window left open. In a group conversation every Bot answers in turn, or only the ones the message names, or the one given as botId. A group conversation keeps this whether or not shared conversations are offered. In a shared conversation only the Bots the message names answer, in botIds or with @ in its text, each when it is free, side by side; a message that names none is for the people in it, and no Bot answers it. In any other conversation botId says which of its Bots answers. The message's id is the caller's own, so the same id sent again is the same message, not a second one. Where getDeployment says attachmentsSentWithMessage, the files the caller holds for their next message in the conversation (uploadConversationAttachment, or an upload in parts, sent with no uploadGroup) go with this message to every Bot that answers it, up to 8, in the order they were uploaded. A file sent with an uploadGroup belongs to the message that group names and stays held.
+      description: 'Send the caller''s message and have the server run the Bots that answer it, with no window left open. In a group conversation every Bot answers in turn, or only the ones the message names, or the one given as botId. A group conversation keeps this whether or not shared conversations are offered. In a shared conversation only the Bots the message names answer, in botIds or with @ in its text, each when it is free, side by side. A message that names none is for the people in it, and no Bot answers it, unless the caller is the only person in the conversation and it has one Bot: then that Bot answers. In any other conversation botId says which of its Bots answers. The message''s id is the caller''s own, so the same id sent again is the same message, not a second one. Where getDeployment says attachmentsSentWithMessage, the files the caller holds for their next message in the conversation (uploadConversationAttachment, or an upload in parts, sent with no uploadGroup) go with this message to every Bot that answers it, up to 8, in the order they were uploaded. A file sent with an uploadGroup belongs to the message that group names and stays held.'
       security:
         - webSession: []
         - appOAuth:
@@ -7509,7 +7732,7 @@ paths:
         - Models
       operationId: checkAiConnection
       summary: Check one of the organization's AI connections again
-      description: 'Ask the provider again whether this AI connection works, with one small model call on its own key and model, and answer the connection as it stands after. A connection the provider''s answers marked (problem key-refused, out-of-credit or model-not-found) that now works is cleared, and the next run on it starts (a refused message is sent again by the person, never by the server): what a person does once they have added credit, raised a limit or fixed the model with the provider. One that still doesn''t keeps its problem, which may now say something else. A connection with no such problem is answered as it is, with no call. OpenBot also asks by itself a while after a mark, so a fixed connection runs again with nobody checking. Any member of the organization may check one, and reads it as listAiConnections answers a member.'
+      description: 'Ask the provider again whether this AI connection works, with one small model call on its own key and model, and answer the connection as it stands after. A connection the provider''s answers marked (problem key-refused, out-of-credit, model-not-found, refuses-runs, limit-too-small, or unreachable where its address stopped answering) that now works is cleared, and the next run on it starts (a refused message is sent again by the person, never by the server): what a person does once they have added credit, raised a limit or fixed the model with the provider. One that still doesn''t keeps its problem, which may now say something else. A connection with no such problem is answered as it is, with no call. OpenBot also asks by itself a while after a mark, so a fixed connection runs again with nobody checking. Any member of the organization may check one, and reads it as listAiConnections answers a member.'
       security:
         - webSession: []
         - appOAuth:
@@ -8135,7 +8358,7 @@ paths:
         - Apps
       operationId: replaceApp
       summary: Add or replace a server at a chosen id
-      description: Add a server by its address at an id an administrator chooses, or replace the server at that id. It is for pointing OpenBot at a server of the organization's own, such as one reached as the signed-in person through Microsoft Entra ID (entraScope), or one reached as the signed-in person through the host app that signs them in (hostToken). Unlike createApp, it doesn't ask the server how it is reached and doesn't check the MCP allowlist. The id is 2 to 40 lower-case letters, numbers and hyphens, and can't be a catalogue entry's, a screen's, or one kept for apps from the directory. credentialId names a vault credential (createCredential) the server is reached with. An absent entraScope or hostToken keeps the one the server has, and null takes it away. On a server already at the id, an absent title or url keeps the one it has too, so a change sends only what changes (where the deployment says partialAppChanges); adding one needs both. Recorded on the audit trail. Answers the server, whether it was added or replaced. Only an administrator may.
+      description: Add a server by its address at an id an administrator chooses, or replace the server at that id. It is for pointing OpenBot at a server of the organization's own, such as one reached as the signed-in person through Microsoft Entra ID (entraScope), or one reached as the signed-in person through the host app that signs them in (hostToken). Unlike createApp, it doesn't ask the server how it is reached and doesn't check the MCP allowlist. The id is 2 to 40 lower-case letters, numbers and hyphens, and can't be a catalogue entry's, a screen's, or one kept for apps from the directory. credentialId names a vault credential (createCredential) the server is reached with. An absent entraScope or hostToken keeps the one the server has, and null takes it away. On a server already at the id, an absent title or url keeps the one it has too, so a change sends only what changes (where the deployment says partialAppChanges); adding one needs both. A server added at a new id is for whoever `visibility` names from the same write that adds it, so it is never for anybody wider in between (where the deployment says replaceAppVisibility). Recorded on the audit trail. Answers the server, whether it was added or replaced. Only an administrator may.
       security:
         - webSession: []
         - appOAuth:
@@ -8164,6 +8387,14 @@ paths:
                   hostToken:
                     tokenEndpoint: https://auth.example.com/oauth/token
                     scope: orders:read
+              hostAppJustMe:
+                summary: A server reached as the person the host app signed in, added just for the administrator adding it.
+                value:
+                  title: Orders
+                  url: https://orders.example.com/mcp
+                  hostToken:
+                    tokenEndpoint: https://auth.example.com/oauth/token
+                  visibility: private
               key:
                 summary: A server reached with a vault credential.
                 value:
@@ -8212,7 +8443,7 @@ paths:
         - Apps
       operationId: updateApp
       summary: Change who may give an app to a Bot, give it to every Bot, or change who it's for
-      description: 'visibility changes who a server added by its address is for. private makes it just the caller''s: every other person''s connection to it is ended, and it is taken from every Bot the caller doesn''t own. The person who added it may, and an administrator may for a server added for everyone; while the organization''s apps are locked down, only an administrator. public adds it for everyone in the organization, and only an administrator may. Changing who it''s for never removes it. Refused for any other app. Recorded on the audit trail. Change who may give the app to a Bot: any Bot''s owner, for their own Bot (any), only an administrator (admin), or null for the default (AppOwnerGrants). Recorded on the audit trail. When owners stop deciding, the approvals to use the app''s shared account that their gifts made are withdrawn. What they gave stays, for an administrator to keep or take back. everyBot gives the app to every Bot in the organization, Bots made later included, or takes back what giving it to every Bot gave, with one row on the audit trail for the change. Only an administrator may change ownerGrants or everyBot.'
+      description: 'visibility changes who a server added by its address is for. private makes it just the caller''s: every other person''s connection to it is ended, and it is taken from every Bot the caller doesn''t own. The person who added it may, and an administrator may for a server added for everyone; while the organization''s apps are locked down, only an administrator. public adds it for everyone in the organization, and only an administrator may. Changing who it''s for never removes it. Refused for any other app. Recorded on the audit trail. Change who may give the app to a Bot: any Bot''s owner, for their own Bot (any), only an administrator (admin), or null for the default (AppOwnerGrants). Recorded on the audit trail. When owners stop deciding, the approvals to use the app''s shared account that their gifts made are withdrawn, and the app comes off each Bot whose owner may no longer give it; a Bot an administrator owns keeps both. everyBot gives the app to every Bot in the organization, Bots made later included, or takes back what giving it to every Bot gave, with one row on the audit trail for the change. Only an administrator may change ownerGrants or everyBot. Where getDeployment says appsNarrowingPreviewAllChanges, previewAppsNarrowing says first how many Bots lose the app when ownerGrants becomes admin or null, everyBot false or visibility private.'
       security:
         - webSession: []
         - appOAuth:
@@ -10561,7 +10792,7 @@ paths:
         - Bot grants
       operationId: updateAppTeamGrants
       summary: Grant an app to some teams, or take it from some
-      description: Grant the app to the teams named in addTeams and take it from the ones named in removeTeams, and leave every other team as it is, so a team another admin granted or took it from since the caller read the list stays as they left it. A team already granted it, or one taken from that wasn't, changes nothing. A team added that is not one of this organization is not found. Only an admin of the organization may do this. Recorded on the audit trail. getDeployment says listEntryChanges where this is served.
+      description: Grant the app to the teams named in addTeams and take it from the ones named in removeTeams, and leave every other team as it is, so a team another admin granted or took it from since the caller read the list stays as they left it. A team already granted it, or one taken from that wasn't, changes nothing. A team added that is not one of this organization is not found. Only an admin of the organization may do this. Recorded on the audit trail. getDeployment says listEntryChanges where this is served. Where getDeployment says appsNarrowingPreview, previewAppsNarrowing with app and removeTeams says first how many Bots lose the app.
       security:
         - webSession: []
         - appOAuth:
@@ -12489,7 +12720,7 @@ paths:
         - Skills
       operationId: replaceSkillTeamGrants
       summary: Grant a skill to teams
-      description: Grant the skill to exactly these teams of the organization, taking it from any team left out. An empty list takes it from every team. A person in one of those teams, or in a team beneath one, may put the skill on a Bot they own, and the Bot is offered it only while they stay in such a team. A team of another organization is not found. Only an admin of the organization may do this. Recorded on the audit trail.
+      description: Grant the skill to exactly these teams of the organization, taking it from any team left out. An empty list takes it from every team. A person in one of those teams, or in a team beneath one, may put the skill on a Bot they own, and the Bot is offered it only while they stay in such a team. A team of another organization is not found. Only an admin of the organization may do this. Recorded on the audit trail. Where getDeployment says skillsNarrowingPreview, a team left out takes the skill off Bots as updateSkillTeamGrants does, and previewAppsNarrowing says first how many.
       security:
         - webSession: []
         - appOAuth:
@@ -12544,7 +12775,7 @@ paths:
         - Skills
       operationId: updateSkillTeamGrants
       summary: Grant a skill to some teams, or take it from some
-      description: Grant the skill to the teams named in addTeams and take it from the ones named in removeTeams, and leave every other team as it is, so a team another admin granted or took it from since the caller read the list stays as they left it. A team already granted it, or one taken from that wasn't, changes nothing. A team added that is not one of this organization is not found. Only an admin of the organization may do this. Recorded on the audit trail. getDeployment says listEntryChanges where this is served.
+      description: Grant the skill to the teams named in addTeams and take it from the ones named in removeTeams, and leave every other team as it is, so a team another admin granted or took it from since the caller read the list stays as they left it. A team already granted it, or one taken from that wasn't, changes nothing. A team added that is not one of this organization is not found. Only an admin of the organization may do this. Recorded on the audit trail. getDeployment says listEntryChanges where this is served. Where getDeployment says skillsNarrowingPreview, taking teams off takes the skill at once off each Bot whose owner put it there under a team they are in and in none left with it, apart from a Bot an admin owns, and granting it again gives none of it back; previewAppsNarrowing with skill and removeTeams says first how many Bots lose it.
       security:
         - webSession: []
         - appOAuth:
@@ -16358,8 +16589,6 @@ paths:
                   $ref: '#/components/examples/OrganizationPlanCardDeclined'
                 freeRunsUsedUpMember:
                   $ref: '#/components/examples/OrganizationPlanFreeRunsUsedUpMember'
-                copilotKitEmployee:
-                  $ref: '#/components/examples/OrganizationPlanCopilotKitEmployee'
                 active:
                   $ref: '#/components/examples/OrganizationPlanActive'
                 notRequired:
@@ -17061,7 +17290,7 @@ paths:
         - Product events
       operationId: recordTrackingChoice
       summary: Record a tracking choice made on OpenBot's website
-      description: 'Tell OpenBot Cloud that a person accepted tracking on OpenBot''s website, or withdrew it, after they already signed up. The website sends it when the choice is made. A withdrawal applies to every account and OpenBot Desktop installation recorded with `choiceId`, and, when the request carries a signed-in OpenBot session, to that account. An acceptance applies only to the signed-in account, only when that account had withdrawn, and only when the request carries the website''s own cookie for the acceptance. Send choices one at a time, in the order they were made, and send one again with the same body until it is answered 204: a choice sent twice changes nothing more. The answer is 204 whether or not anything matched, and never says which. Only the website''s own origin may send it: any other request, one with no Origin included, is refused with 403, and the answer carries CORS headers, with credentials allowed, for the website alone. OpenBot Cloud only: anywhere else a valid choice is accepted and dropped. A body over 1 KiB (1,024 bytes) is refused with 413. OpenBot limits how many it takes from one address and in all, per server, and answers 429 past either.'
+      description: 'Tell OpenBot Cloud that a person accepted tracking on OpenBot''s website, or withdrew it, after they already signed up. The website sends it when the choice is made. A withdrawal applies to every account and OpenBot Desktop installation recorded with `choiceId`, and, when the request carries a signed-in OpenBot session, to that account. An acceptance applies only to the signed-in account, only when that account had withdrawn, and only when the request carries the website''s own cookie for the acceptance. Send choices one at a time, in the order they were made. Send a withdrawal again with the same body until it is answered 204: one sent twice changes nothing more. Send an acceptance once, when the person makes it, with the new `choiceId` made for it, and never again: one with no `choiceId` does nothing. The answer is 204 whether or not anything matched, and never says which. Only the website''s own origin may send it: any other request, one with no Origin included, is refused with 403, and the answer carries CORS headers, with credentials allowed, for the website alone. OpenBot Cloud only: anywhere else a valid choice is accepted and dropped. A body over 1 KiB (1,024 bytes) is refused with 413. OpenBot limits how many it takes from one address and in all, per server, and answers 429 past either.'
       security: []
       parameters:
         - name: Idempotency-Key
@@ -17096,7 +17325,7 @@ paths:
         '413':
           $ref: '#/components/responses/PayloadTooLarge'
         '429':
-          description: 'More choices than this server takes: ten a minute from one address, or 300 a minute from every address together. Try again after the seconds Retry-After gives.'
+          description: 'More choices than this server takes: ten a minute from one address, or 300 a minute from every address together. Send a withdrawal again after the seconds Retry-After gives, and never an acceptance.'
           headers:
             Retry-After:
               description: Whole seconds to wait before trying again.
@@ -17329,7 +17558,7 @@ paths:
         - Teams
       operationId: deleteTeam
       summary: Delete a team
-      description: Delete a team. Its members stay in the organization and lose what was granted to the team, at once. Teams under it move up to its own parent. Only an owner or an admin of the organization can. A team that comes from the company's directory is removed there, not here. Deleting a team that is not there changes nothing.
+      description: Delete a team. Its members stay in the organization and lose what was granted to the team, at once. Teams under it move up to its own parent. Only an owner or an admin of the organization can. A team that comes from the company's directory is removed there, not here. Deleting a team that is not there changes nothing. Where getDeployment says appsNarrowingPreview, previewAppsNarrowing with deleteTeam says first how many Bots lose which apps, and, where it says skillsNarrowingPreview, which skills.
       security:
         - webSession: []
         - appOAuth:
@@ -17801,6 +18030,54 @@ paths:
           $ref: '#/components/responses/ApprovalNotFound'
         '409':
           $ref: '#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/people/{personId}/approvals/{approvalId}/pictures/{pictureId}:
+    parameters:
+      - $ref: '#/components/parameters/OrganizationId'
+      - $ref: '#/components/parameters/PersonId'
+      - $ref: '#/components/parameters/ApprovalId'
+      - $ref: '#/components/parameters/ApprovalPictureId'
+    get:
+      tags:
+        - Approvals
+      operationId: getApprovalPicture
+      summary: See a picture an approval would send
+      description: 'Return one picture the action would send, as the picture''s own bytes: exactly what goes out if the person allows it. An approval lists its pictures in action.pictures. A picture is kept only until the approval is over (sent, denied or closed), and is not found after that. Only the person the approval waits on may see it: an administrator can''t, nor can another member of a shared conversation.'
+      security:
+        - webSession: []
+        - appOAuth:
+            - approvals:read
+        - apiKey: []
+      responses:
+        '200':
+          description: The picture.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            image/jpeg:
+              schema:
+                type: string
+                format: binary
+            image/png:
+              schema:
+                type: string
+                format: binary
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/ApprovalsOwnOnly'
+        '404':
+          $ref: '#/components/responses/ApprovalNotFound'
         '429':
           $ref: '#/components/responses/TooManyRequests'
         '500':
@@ -21379,7 +21656,7 @@ paths:
         - Bots
       operationId: duplicateBot
       summary: Duplicate a Bot
-      description: Make a private copy of a Bot the caller can see, owned by the caller, with its address and its key. The copy keeps a computer of its own only when the caller may give it one. Needs the caller's Bots switch.
+      description: 'Make a private copy of a Bot the caller can see, owned by the caller, with its address. The copy never carries the original''s key or its credential for calling OpenBot back: on the copy, hasAuth and hasCallbackToken are false. Its runs send no key until the caller sets one with updateBot''s auth. The copy keeps a computer of its own only when the caller may give it one. Needs the caller''s Bots switch.'
       security:
         - webSession: []
         - appOAuth:
@@ -23123,7 +23400,7 @@ paths:
         - Computers
       operationId: resetComputer
       summary: Reset a computer
-      description: Delete one computer's browser profile, and every sign-in with it, and record it on the audit trail. The computer is named by whose it is, person:<id> or bot:<id>; botId names one Bot's seat on a shared computer. A computer that is not one of the organization's is not found. Only an administrator of the organization may do this.
+      description: Delete one computer's browser profile, and every sign-in with it, and record it on the audit trail. Its files stay. The computer is named by whose it is, person:<id> or bot:<id>; botId names one Bot's seat on a shared computer. A computer that is not one of the organization's is not found. Only an administrator of the organization may do this.
       security:
         - webSession: []
         - appOAuth:
@@ -23396,7 +23673,7 @@ paths:
       operationId: getComputerRetention
       x-openbot-singleton: true
       summary: Read when an unused computer is removed
-      description: Return when OpenBot removes the computer this Bot runs on for the caller because no Bot has used it. Where removeUnusedAfterDays is set, a computer that is off and that no Bot has used for that many days has its files, browser sign-ins and saved copies removed, and the next Bot that needs it starts on a fresh computer. A running computer is never removed. removeUnusedAfterDays null means this OpenBot never removes unused computers. computer names another person's computer the Bot runs on (person:<id> or bot:<id>), which only an administrator of the organization may read. Reading it never starts the computer.
+      description: 'Return when OpenBot removes the computer this Bot runs on for the caller because no Bot has used it. Where removeUnusedAfterDays is set, a computer that is off and that no Bot has used for that many days has its files, browser sign-ins and saved copies removed, and the next Bot that needs it starts on a fresh computer. A running computer is never removed. removeUnusedAfterDays null means this OpenBot never removes unused computers. Saved copies left without a computer, as after a reset, are covered too: see removesSavedCopiesAt. computer names another person''s computer the Bot runs on (person:<id> or bot:<id>), which only an administrator of the organization may read. Reading it never starts the computer.'
       security:
         - webSession: []
         - appOAuth:
@@ -32211,6 +32488,7 @@ paths:
         - apiKey: []
       parameters:
         - $ref: '#/components/parameters/MoveNotes'
+        - $ref: '#/components/parameters/MoveMatched'
       responses:
         '200':
           description: The counts.
@@ -36705,7 +36983,7 @@ paths:
         - Chief of Staff
       operationId: getChiefOfStaff
       summary: Read a person's Chief of Staff
-      description: 'Return the person''s Chief of Staff in this organization, or null before they have one, and whether Proactivity is off for them, and who turned it off. While it is off, the Chief of Staff does not run. A person allowed Proactivity has one without setting it up: the first read makes it, covering every Bot they use and every app they connected, and its first look runs live when they set it up or open its page (`setUpChiefOfStaff`). A server that predates this answers null until the person sets one up.'
+      description: 'Return the person''s Chief of Staff in this organization, or null before they have one, and whether Proactivity is off for them, and who turned it off. While it is off, the Chief of Staff does not run. Reading it makes nothing: a person with none is answered null, and no Chief of Staff, Bot, conversation or check-in is made. A person allowed Proactivity who uses a Bot has one without setting it up: OpenBot makes it on its own, covering every Bot they use and every app they connected, and its first look runs on its schedule or when they ask for a look. Setting one up (`setUpChiefOfStaff`) makes it at once and runs its first look live.'
       x-openbot-singleton: true
       security:
         - webSession: []
@@ -36806,7 +37084,7 @@ paths:
         - Chief of Staff
       operationId: setUpChiefOfStaff
       summary: Set up a Chief of Staff
-      description: 'Make the person''s Chief of Staff: a Bot of their own, never shared, on its default instructions, covering every Bot they use (the Bots they own, and shared Bots they used in the last 30 days), each reporting to it, except what `coverage` says otherwise. It runs every `intervalMinutes`, every 4 hours unless sent, and the Bots that report to it look on that schedule. Its first run asks every covered Bot to look. Setting up a person who has one already answers the one they have, with `coverage` and any `intervalMinutes` applied, and, when it has never looked yet (one made by a read), runs that first look now, live, as a new one''s does: a page opening it calls this. Refused while Proactivity is off for them.'
+      description: 'Make the person''s Chief of Staff: a Bot of their own, never shared, on its default instructions, covering every Bot they use (the Bots they own, and shared Bots they used in the last 30 days), each reporting to it, except what `coverage` says otherwise. It runs every `intervalMinutes`, every 4 hours unless sent, and the Bots that report to it look on that schedule. Its first run asks every covered Bot to look. Setting up a person who has one already answers the one they have, with `coverage` and any `intervalMinutes` applied, and, when it has never looked yet (one OpenBot made for them on its own), runs that first look now, live, as a new one''s does. That first look, a new one''s included, is asked of the organization''s plan first, as runCheckIn is: while the plan can''t start a run (no card once the free runs are used, or OpenBot read-only for a payment), no look starts, it still answers 200 with the Chief of Staff, and `hasLooked` stays false until the first look runs. Refused while Proactivity is off for them.'
       security:
         - webSession: []
         - appOAuth:
@@ -41619,6 +41897,17 @@ components:
         maxLength: 200
         pattern: ^[A-Za-z0-9_-]+$
       example: 2fn8w1c6y4tq7h0mbe3s
+    ApprovalPictureId:
+      name: pictureId
+      in: path
+      required: true
+      description: The picture's id, from the approval's action.pictures.
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 200
+        pattern: \S
+      example: screenshot-3fa94c1e07b2
     ApprovalRuleId:
       name: approvalRuleId
       in: path
@@ -42069,6 +42358,14 @@ components:
         maxLength: 64
         pattern: ^[A-Za-z0-9_-]+$
       example: imp_0e1f2a3b4c5d6f1d
+    MoveMatched:
+      name: OpenBot-Move-Matched
+      in: header
+      required: false
+      description: Optional. 1 says that this client has already received an answer with matches true for this import, and shows the person what noLongerHere counts before it removes the OpenBot the move came from. Then Bots, skills, conversations, memories, routines, goals and check-ins that were deleted here since don't keep matches from being true. Without it, or with any other value, they do.
+      schema:
+        type: string
+      example: '1'
     ConversationRunId:
       name: runId
       in: path
@@ -44156,6 +44453,9 @@ components:
         partialAppChanges:
           type: boolean
           description: 'Whether replaceApp takes only the fields that change on a server already at the id, keeping its title and url when they are absent, so an app sends just what the person changed. Absent from a server older than it, which needs title and url on every replaceApp: an app there sends them as it last read them.'
+        replaceAppVisibility:
+          type: boolean
+          description: 'Whether replaceApp takes visibility, so a server added at a new id is for whoever it names from the one write that adds it. Absent from a server older than it, which refuses visibility on replaceApp: an app there adds the server, then says who it is for with updateApp.'
         partialNetworkPolicyChanges:
           type: boolean
           description: Whether updateNetworkPolicy is served, changing only the parts of a network policy that are sent, so an app sends just what the person changed. Absent from a server older than it, where an app sets the whole policy with replaceNetworkPolicy, as it last read it.
@@ -44298,6 +44598,18 @@ components:
         organizationInstructions:
           type: boolean
           description: 'Whether the organization has instructions every Bot in it gets (getOrganizationInstructions, updateOrganizationInstructions): an administrator writes them, and every member can read them. Absent or false, as from an older OpenBot, those operations answer 404 and an app shows no such screen.'
+        appsLockDownPreview:
+          type: boolean
+          description: Whether previewAppsLockDown answers, and locking apps down takes each app off the Bots whose owners may no longer give it. Absent or false, as from an older OpenBot, it answers 404, locking down takes back only what takeBackWhatOpenGave names, and an app says no count before an administrator locks apps down.
+        appsNarrowingPreview:
+          type: boolean
+          description: 'Whether previewAppsNarrowing answers: what each other narrowing of who may give an app would take back, one app kept to administrators, teams taken off an app, and a team deleted. Absent or false, as from an older OpenBot, it isn''t served, and an app says no count before those changes.'
+        appsNarrowingPreviewAllChanges:
+          type: boolean
+          description: 'Whether previewAppsNarrowing also takes the other narrowings updateApp makes: an app put back to the default for who may give it (ownerGrants null), an app no longer given to every Bot (everyBot false), and a server added by its address made just the caller''s (visibility private). Absent or false, as from an older OpenBot, it refuses those, and an app says no count before them.'
+        skillsNarrowingPreview:
+          type: boolean
+          description: 'Whether previewAppsNarrowing also says which Bots lose a skill: for teams taken off a skill (skill with removeTeams), and, for a team deleted, for each skill granted to it, in its answer''s skills. Taking teams off a skill, or deleting a team it is granted to, then takes it off those Bots at once, and granting it again gives none of it back. Absent or false, as from an older OpenBot, it refuses skill, its answer has no skills, and an app says no count before taking teams off a skill.'
         api:
           type: array
           description: 'The API versions this OpenBot serves, by major, such as v2. An app that speaks none of them can''t use it: when they are all newer than the app''s, the app needs an update; when they are all older, this OpenBot does. Absent from a release before it was published, which serves v2.'
@@ -44540,7 +44852,10 @@ components:
       properties:
         lockedDown:
           type: boolean
-          description: 'Whether the organization''s apps are locked down. False, the default, is open: an app a person connects is on for every Bot they own, one press gives a Bot every action of an app, apps are open to Bot owners, the apps that need no sign-in are on for every Bot, any member adds an app the organization hasn''t added in the press that connects it, and a connected shared account is on for every Bot for anybody who can use that Bot. True is locked down: an administrator adds apps and approves access requests and who may use a shared account through a Bot, one press gives an app''s read-only actions, and an app is open to Bot owners only once an administrator opens it. Either way each person''s own account stays theirs, and an administrator connects a shared account. Switching changes what giving does from then on. It doesn''t take anything back unless takeBackWhatOpenGave is sent too. Restrictions an administrator sets on one app or one Bot hold either way.'
+          description: 'Whether the organization''s apps are locked down. False, the default, is open: an app a person connects is on for every Bot they own, one press gives a Bot every action of an app, apps are open to Bot owners, the apps that need no sign-in are on for every Bot, any member adds an app the organization hasn''t added in the press that connects it, and a connected shared account is on for every Bot for anybody who can use that Bot. True is locked down: an administrator adds apps and approves access requests and who may use a shared account through a Bot, one press gives an app''s read-only actions, and an app is open to Bot owners only once an administrator opens it. Either way each person''s own account stays theirs, and an administrator connects a shared account. Switching changes what giving does from then on. Locking down also takes an app off every Bot whose owner gave it and may no longer give it (previewAppsLockDown); anything else stays unless takeBackWhatOpenGave is sent too, and opening gives nothing back. Restrictions an administrator sets on one app or one Bot hold either way.'
+        takenBack:
+          $ref: '#/components/schemas/AppsTakenBack'
+          description: 'Only in the answer to updateAppsSetting, and only when that request locked down apps that were open: what the change took back from Bots whose owners may no longer give an app (AppsTakenBack). Absent otherwise.'
     UpdateAppsSettingRequest:
       type: object
       additionalProperties: false
@@ -44552,7 +44867,7 @@ components:
           description: True locks the organization's apps down, false opens them (AppsSetting).
         takeBackWhatOpenGave:
           type: boolean
-          description: 'Sent with lockedDown true: also take back what OpenBot gave Bots by itself while the organization was open, which is a person''s connected apps on their own Bots and the apps that need no sign-in on every Bot. What an administrator or a Bot''s owner gave by hand stays, and so does every action left on a Bot whose actions on an app they changed by hand, such as through batchUpdateBotGrants. Recorded on the audit trail. Ignored with lockedDown false: open apps would give it all again.'
+          description: 'Sent with lockedDown true: also take back what OpenBot gave Bots by itself while the organization was open, which is a person''s connected apps on their own Bots and the apps that need no sign-in on every Bot. What an administrator gave by hand stays, and so does what a Bot''s owner gave by hand and may still give, and every action left on a Bot whose actions on an app they changed by hand, such as through batchUpdateBotGrants. Recorded on the audit trail. Ignored with lockedDown false: open apps would give it all again.'
     InactiveComputersStopped:
       type: object
       required:
@@ -46478,6 +46793,164 @@ components:
           x-extensible-enum:
             - admin
             - openbot
+    AppsTakenBackApp:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - name
+        - bots
+      properties:
+        id:
+          type: string
+          description: The app's id, as listApps names it.
+        name:
+          type: string
+          description: The app's name, as the app shows it.
+        bots:
+          type: integer
+          minimum: 1
+          description: How many Bots lost this app.
+    AppsTakenBack:
+      type: object
+      description: 'What locking the organization''s apps down took back, counted from what the change itself removed: the apps Bots'' owners gave them that, locked down, the owners may no longer give. It can differ from previewAppsLockDown, which is read before the change, when a Bot was given an app in between. Opening the apps again gives none of it back.'
+      additionalProperties: false
+      required:
+        - bots
+        - apps
+      properties:
+        bots:
+          type: integer
+          minimum: 0
+          description: How many Bots lost at least one app.
+        apps:
+          type: array
+          maxItems: 1000
+          description: Each app taken off at least one Bot, by name.
+          items:
+            $ref: '#/components/schemas/AppsTakenBackApp'
+    AppsLockDownPreviewApp:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - name
+        - bots
+      properties:
+        id:
+          type: string
+          description: The app's id, as listApps names it.
+        name:
+          type: string
+          description: The app's name, as the app shows it.
+        bots:
+          type: integer
+          minimum: 1
+          description: How many Bots would lose this app.
+    NarrowingPreviewSkill:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - name
+        - bots
+      properties:
+        id:
+          type: string
+          description: The skill's slug, as listSkills names it.
+        name:
+          type: string
+          description: The skill's title, as its page shows it.
+        bots:
+          type: integer
+          minimum: 1
+          description: How many Bots would lose this skill.
+    AppsLockDownPreview:
+      type: object
+      description: 'What locking the organization''s apps down would take back: the apps Bots'' owners gave them that, locked down, the owners may no longer give. Opening the apps again gives none of it back. previewAppsNarrowing answers the same way for another narrowing.'
+      additionalProperties: false
+      required:
+        - bots
+        - apps
+      properties:
+        bots:
+          type: integer
+          minimum: 0
+          description: 'How many Bots would lose at least one app, or, where skills is answered, at least one app or skill: each Bot once.'
+        apps:
+          type: array
+          maxItems: 1000
+          description: Each app that would be taken off at least one Bot, by name.
+          items:
+            $ref: '#/components/schemas/AppsLockDownPreviewApp'
+        skills:
+          type: array
+          maxItems: 1000
+          description: 'From previewAppsNarrowing, where getDeployment says skillsNarrowingPreview and the narrowing takes a skill off at least one Bot (skill with removeTeams, or deleteTeam): each such skill, by name. Absent where it takes none.'
+          items:
+            $ref: '#/components/schemas/NarrowingPreviewSkill'
+    AppsNarrowing:
+      type: object
+      description: 'One narrowing of who may give an app, as previewAppsNarrowing reads it: app with ownerGrants, app with removeTeams (and any addTeams), deleteTeam alone, or, where getDeployment says appsNarrowingPreviewAllChanges, app with everyBot or app with visibility, or, where getDeployment says skillsNarrowingPreview, skill with removeTeams (and any addTeams). Any other mix is refused.'
+      additionalProperties: false
+      properties:
+        app:
+          type: string
+          minLength: 1
+          maxLength: 200
+          pattern: \S
+          description: The app whose audience narrows, as listApps names it. Sent with ownerGrants, removeTeams, everyBot or visibility.
+        ownerGrants:
+          oneOf:
+            - type: string
+              enum:
+                - admin
+            - type: 'null'
+          description: 'With app: that app kept to administrators, so only an administrator gives it to a Bot (updateApp with ownerGrants admin), or, where getDeployment says appsNarrowingPreviewAllChanges, null for that app put back to the default for who may give it (updateApp with ownerGrants null).'
+        everyBot:
+          type: boolean
+          enum:
+            - false
+          description: 'With app, where getDeployment says appsNarrowingPreviewAllChanges: that app no longer given to every Bot (updateApp with everyBot false), which takes back what giving it to every Bot gave.'
+        visibility:
+          type: string
+          enum:
+            - private
+          description: 'With app, where getDeployment says appsNarrowingPreviewAllChanges: that server, added by its address, made just the caller''s (updateApp with visibility private), which takes it from every Bot the caller doesn''t own.'
+        skill:
+          type: string
+          minLength: 1
+          maxLength: 200
+          pattern: \S
+          description: 'Where getDeployment says skillsNarrowingPreview: the skill whose teams narrow, by its slug, as listSkills names it. Sent with removeTeams, and any addTeams, never with app.'
+        removeTeams:
+          type: array
+          minItems: 1
+          maxItems: 100
+          uniqueItems: true
+          description: 'With app: these teams taken off that app (updateAppTeamGrants with removeTeams), each team''s id once, as many as that change takes. With skill: these teams taken off that skill (updateSkillTeamGrants with removeTeams).'
+          items:
+            type: string
+            minLength: 1
+            maxLength: 200
+            pattern: ^[A-Za-z0-9_-]+$
+        addTeams:
+          type: array
+          minItems: 1
+          maxItems: 100
+          uniqueItems: true
+          description: 'With app and removeTeams: teams granted that app in the same change (updateAppTeamGrants with addTeams), so a Bot whose owner is in one of them keeps it; with skill and removeTeams, the same for that skill (updateSkillTeamGrants with addTeams). Never a team also in removeTeams.'
+          items:
+            type: string
+            minLength: 1
+            maxLength: 200
+            pattern: ^[A-Za-z0-9_-]+$
+        deleteTeam:
+          type: string
+          minLength: 1
+          maxLength: 200
+          pattern: ^[A-Za-z0-9_-]+$
+          description: 'This team deleted (deleteTeam): every app granted to it taken from it, and, where getDeployment says skillsNarrowingPreview, every skill too. Sent alone.'
     OrganizationInstructions:
       type: object
       description: What the organization's administrators tell every Bot in the organization, in every conversation, in their own words. They come before a Bot's role and a person's own instructions, and win where those conflict. Empty means they wrote none.
@@ -46731,6 +47204,22 @@ components:
           description: When the run ended, or null while outcome is null.
         failure:
           $ref: '#/components/schemas/ConversationRunFailure'
+    ConversationRunStatus:
+      type: object
+      description: Whether a Bot's run is going in the conversation's thread, and its last run.
+      required:
+        - runId
+      properties:
+        runId:
+          type:
+            - string
+            - 'null'
+          description: The run in progress in the thread, or null when the Bot is not working.
+        lastRun:
+          oneOf:
+            - $ref: '#/components/schemas/ConversationRun'
+            - type: 'null'
+          description: 'The Bot''s most recent run in the thread, and how it ended: the run in progress, while one is (its outcome null), and otherwise the last one. Null when this server keeps no record of a run in the thread. Absent when that record can''t be read.'
     ConversationWork:
       type: object
       description: 'Something still owed an answer in a conversation: another Bot that was asked and has not answered (handoff), a routine running into it (routine), or the person''s own turn, which the server is carrying on with no page open (turn).'
@@ -47351,6 +47840,39 @@ components:
           type: string
         kind:
           $ref: '#/components/schemas/ApprovalLeftKind'
+    ApprovalPicture:
+      type: object
+      description: A screenshot a Bot took that an action would send. Read with getApprovalPicture while the approval waits.
+      required:
+        - id
+        - name
+        - mimeType
+        - sizeBytes
+        - width
+        - height
+      properties:
+        id:
+          type: string
+          minLength: 1
+        name:
+          type: string
+          minLength: 1
+          description: The file name it is sent under.
+        mimeType:
+          type: string
+          minLength: 1
+          description: image/jpeg or image/png.
+        sizeBytes:
+          type: integer
+          minimum: 1
+        width:
+          type: integer
+          minimum: 1
+          description: In pixels.
+        height:
+          type: integer
+          minimum: 1
+          description: In pixels.
     ApprovalActionKind:
       type: string
       description: A kind of action OpenBot recognises by name and asks about whatever a person's own switch says.
@@ -47427,6 +47949,12 @@ components:
         account:
           type: string
           description: Which of the person's accounts at the app, where they hold several.
+        pictures:
+          type: array
+          maxItems: 10
+          items:
+            $ref: '#/components/schemas/ApprovalPicture'
+          description: The screenshots the action would send, in the order it names them. Still listed once the approval is over, when the pictures themselves are gone. Absent when it sends none.
         policy:
           $ref: '#/components/schemas/ApprovalPolicyOutcome'
     ApprovalDecisionAnswer:
@@ -48039,7 +48567,7 @@ components:
           description: The one Bot to answer. Needed in a conversation that is not a group; in a group, leave it out for every Bot or the ones the message names. In a shared conversation, send botIds instead.
         botIds:
           type: array
-          description: In a shared conversation, the Bots the message names. They answer, together with any Bot its text names with @. A message that names no Bot either way is for the people in it, and no Bot answers it. Not read in any other conversation.
+          description: 'In a shared conversation, the Bots the message names. They answer, together with any Bot its text names with @. A message that names no Bot either way is for the people in it, and no Bot answers it, unless its sender is the only person in the conversation and it has one Bot: then that Bot answers. Not read in any other conversation.'
           minItems: 1
           maxItems: 20
           uniqueItems: true
@@ -48068,7 +48596,7 @@ components:
           description: The message's id.
         queued:
           type: boolean
-          description: True when the message is waiting for its answer. False when the same message was already accepted, and in a shared conversation when the message named no Bot, so no Bot answers it.
+          description: 'True when the message is waiting for its answer. False when the same message was already accepted, and in a shared conversation when no Bot answers it: it named no Bot, and the conversation is not one person''s alone with one Bot.'
     RefusedTurnMessage:
       type: object
       description: The message a refused turn was for.
@@ -48947,7 +49475,9 @@ components:
             - model-not-found
             - not-connected
             - personal-plan
-          description: 'sign-in-ended: the provider stopped renewing the sign-in, so it has to be signed in to again. key-refused: the provider refuses its key (a 401, or its code for a wrong key). out-of-credit: the provider says the account is out of credit, over a spending limit or at a daily quota; adding credit or raising the limit with the provider fixes it. model-not-found: the provider can''t find the model the connection names, or there is nothing at the address it calls. key-refused, out-of-credit and model-not-found come from what the provider answered a run, and the next call that works clears them (checkAiConnection asks at once). not-connected: no AI is connected at all, so a run has nothing to use until one is connected. A run of a Bot that runs on OpenBot, on a connection with any problem but unreachable, is refused before it starts as AI_CONNECTION_STOPPED, and a model call through OpenBot on it is refused in the same words. unreachable: its address doesn''t answer. no-key: its key is no longer kept. no-default: several connections are connected and none is the default, so a run with no pick has nothing to use until one is made default. sign-in-retired: OpenBot no longer offers this provider''s sign-in (a Google sign-in for Gemini), so it can''t run, and signing in again isn''t offered. Saving a key on the same connection fixes it: its id stays, so every Bot that used it runs on the key with nothing else to change. provider-retired: OpenBot no longer offers the connection''s provider at all, so it can''t run and nothing on it fixes it. It is removed, and another AI connected in its place. personal-plan: the organization''s connection is a sign-in (a Claude or ChatGPT plan, or an xAI (Grok) account), which is one person''s, and OpenBot is for more than one person. It runs only the runs of the person whose sign-in it is (the administrator who shared it or signed in to it). Everybody else''s runs, and runs with nobody in them, use the organization''s next connection that is no sign-in and can run; with none they don''t run. Read for anybody else, and in an administrator''s list, it is not ready with this problem; detail says whether another connection covers everybody else or an administrator has to connect an API key.'
+            - refuses-runs
+            - limit-too-small
+          description: 'sign-in-ended: the provider stopped renewing the sign-in, so it has to be signed in to again. key-refused: the provider refuses its key (a 401, or its code for a wrong key). out-of-credit: the provider says the account is out of credit, over a spending limit or at a daily quota; adding credit or raising the limit with the provider fixes it. model-not-found: the provider can''t find the model the connection names, or there is nothing at the address it calls. key-refused, out-of-credit and model-not-found come from what the provider answered a run, and the next call that works clears them (checkAiConnection asks at once). refuses-runs: the address answers, and turns down every request a Bot sends, for a reason OpenBot doesn''t know (its model can''t use tools, say). Another model or a change at the server fixes it, and the next run it takes clears it. A server from before this code says model-not-found for it, with the same detail. limit-too-small: the model or the account takes less than any Bot sends, so another model or a bigger plan with the provider fixes it. not-connected: no AI is connected at all, so a run has nothing to use until one is connected. A run of a Bot that runs on OpenBot, on a connection with any problem but unreachable and refuses-runs, is refused before it starts as AI_CONNECTION_STOPPED; on those two only work OpenBot starts by itself waits, and a person''s own message is sent. A model call through OpenBot on a connection that refuses its runs is refused in the same words. unreachable: its address doesn''t answer. no-key: its key is no longer kept. no-default: several connections are connected and none is the default, so a run with no pick has nothing to use until one is made default. sign-in-retired: OpenBot no longer offers this provider''s sign-in (a Google sign-in for Gemini), so it can''t run, and signing in again isn''t offered. Saving a key on the same connection fixes it: its id stays, so every Bot that used it runs on the key with nothing else to change. provider-retired: OpenBot no longer offers the connection''s provider at all, so it can''t run and nothing on it fixes it. It is removed, and another AI connected in its place. personal-plan: the organization''s connection is a sign-in (a Claude or ChatGPT plan, or an xAI (Grok) account), which is one person''s, and OpenBot is for more than one person. It runs only the runs of the person whose sign-in it is (the administrator who shared it or signed in to it). Everybody else''s runs, and runs with nobody in them, use the organization''s next connection that is no sign-in and can run; with none they don''t run. Read for anybody else, and in an administrator''s list, it is not ready with this problem; detail says whether another connection covers everybody else or an administrator has to connect an API key.'
         detail:
           type: string
           description: One sentence a person reads, saying what to do.
@@ -49846,7 +50376,7 @@ components:
     ReplaceAppRequest:
       type: object
       additionalProperties: false
-      description: 'Every field is optional on a server that is already at the id: an absent one keeps what the server has, so a change sends only what changes. Adding a server at a new id needs title and url. Where the deployment doesn''t say partialAppChanges, the server needs title and url every time.'
+      description: 'Every field is optional on a server that is already at the id: an absent one keeps what the server has, so a change sends only what changes. Adding a server at a new id needs title and url, and takes who it is for (visibility) in the same write. Where the deployment doesn''t say partialAppChanges, the server needs title and url every time.'
       properties:
         title:
           type: string
@@ -49887,6 +50417,10 @@ components:
           maxLength: 100
           pattern: ^[!#$%&'*+.^_`|~0-9A-Za-z-]+$
           description: 'The header the key is sent in, for a server that reads its key from a header of its own, such as x-api-key, rather than Authorization. The key is sent in it as given, with no Bearer in front. A header HTTP itself uses (Host, Content-Length, Cookie, Connection, Transfer-Encoding and the like) is refused. Null sends the key as Authorization: Bearer again; absent keeps what the server has.'
+        visibility:
+          allOf:
+            - $ref: '#/components/schemas/AppVisibility'
+          description: 'Who the server is for: just the administrator sending it and their Bots (private), or everyone in the organization (public). Adding a server at a new id, it is written in the same write that adds it, so the server is never for anybody wider in between; absent there, public, as before. On a server already at the id it changes who the server is for as updateApp''s visibility does, and absent keeps who it is for. In the personal edition, whose one person is everyone, the server is everyone''s whatever it says, as createApp''s is. Taken where the deployment says replaceAppVisibility; a server older than that refuses it.'
     UpdateAppRequest:
       type: object
       additionalProperties: false
@@ -55707,7 +56241,7 @@ components:
             - past_due
             - none
             - unknown
-          description: 'not_required when this OpenBot needs no plan. free when the organization isn''t on the plan and the person reading has free runs left (or, from an older OpenBot, copilotKitEmployee is true and they would otherwise read none). active on the plan. past_due when a payment failed and the card needs updating. none when a card is needed: the person''s free runs are used up, or there are none, or the plan ended. trialing during a free trial that ends on a date (trialEndsAt); OpenBot Cloud''s free allowance is counted in runs and doesn''t use it. unknown when the plan couldn''t be read just now; Bots keep running meanwhile.'
+          description: 'not_required when this OpenBot needs no plan. free when the organization isn''t on the plan and the person reading has free runs left. active on the plan. past_due when a payment failed and the card needs updating. none when a card is needed: the person''s free runs are used up, or there are none, or the plan ended. trialing during a free trial that ends on a date (trialEndsAt); OpenBot Cloud''s free allowance is counted in runs and doesn''t use it. unknown when the plan couldn''t be read just now; Bots keep running meanwhile.'
         freeRunsUsedPercent:
           type: integer
           minimum: 0
@@ -55724,10 +56258,13 @@ components:
         freeRunsAllowance:
           type: integer
           minimum: 1
-          description: How many free runs each person gets. Present only once the reading person has used them all (freeRunsUsedPercent is 100, and status is none, or free for copilotKitEmployee), so the number is never shown while runs are left; absent otherwise.
+          description: How many free runs each person gets. Present only once the reading person has used them all (freeRunsUsedPercent is 100 and status is none), so the number is never shown while runs are left; absent otherwise.
         copilotKitEmployee:
           type: boolean
-          description: 'Sent only by an older OpenBot. One that leaves it out treats everybody alike, whoever they work for, so read it as false when it is absent. From an older OpenBot: true when the reading person works for the company that makes OpenBot: their verified email address is on the copilotkit.ai domain exactly. An employee''s own runs are never refused for want of a plan, in any organization, whatever status says. status is still the organization''s own (active, past_due and the rest), with one exception: where it would be none, an employee reads free, so once their free allowance is used they get freeRunsUsedPercent 100 and freeRunsAllowance. Their addCardUrl is null, unless they are an owner or an admin and the organization needs a card for members who aren''t employees: then it is set, so they can pay for the others. past_due keeps its addCardUrl for an owner or an admin, since the organization''s payment still needs updating for everyone else in it. Present only while required is true and the reader is an employee; absent otherwise. It is about the reader alone: other members of the same organization are unaffected, and the organization''s plan is unchanged.'
+          deprecated: true
+          x-deprecation-date: '2026-12-31'
+          x-sunset: '2028-01-31'
+          description: Deprecated, with nothing in its place. Everybody's runs are billed alike, whoever they work for, so read status and addCardUrl alone. This OpenBot never sends it. An older OpenBot sent it as true when the reading person's verified email address was on the copilotkit.ai domain, and then let their runs go ahead without a plan.
         trialEndsAt:
           type:
             - string
@@ -56277,7 +56814,7 @@ components:
           type: string
           format: uuid
           pattern: ^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$
-          description: 'The random (version 4) UUID the website made for the acceptance this choice is about: the new acceptance, or the one withdrawn. Left out when the website has none. Any other UUID version is refused.'
+          description: 'The random (version 4) UUID the website made for the acceptance this choice is about: the new acceptance, or the one withdrawn. A withdrawal leaves it out when the website has none; an acceptance without it does nothing. Any other UUID version is refused.'
     TeamSource:
       type: string
       description: 'Where a team comes from. openbot is a team made here. directory is a group of the company''s directory, kept in step with it: its name and its people are the directory''s and can''t be changed here.'
@@ -60953,6 +61490,12 @@ components:
             - 'null'
           format: date-time
           description: When OpenBot last removed this computer because no Bot had used it, if that was in the last 30 days. Null otherwise.
+        removesSavedCopiesAt:
+          type:
+            - string
+            - 'null'
+          format: date-time
+          description: 'When there is no computer but saved copies of an earlier one are left, as after a reset: the day those copies are deleted if nothing uses the computer first, named once that day is near. Null before then, when there is a computer, whose copies go with it at removesAt, and when no day is set. Null does not say that the copies stay. Absent from a server that doesn''t say.'
     ComputerRestoreRequest:
       type: object
       additionalProperties: false
@@ -66603,6 +67146,10 @@ components:
           type: integer
           minimum: 0
           description: For files, how many bytes are in this organization's file store now, read from the store itself.
+        noLongerHere:
+          type: integer
+          minimum: 1
+          description: How many were here when the import ended and aren't now. Absent when there are none, or for a kind it isn't counted for.
     ImportVerificationItem:
       type: object
       required:
@@ -66614,6 +67161,139 @@ components:
           type: string
           minLength: 1
           description: The item's name, when the caller may see it.
+    ImportLeftOutReason:
+      type: object
+      required:
+        - reason
+        - count
+      properties:
+        reason:
+          type: string
+          minLength: 1
+          description: Why. not-needed is a technical record that is of no use to the person. A client shows the count of any other reason, one it doesn't know included.
+        count:
+          type: integer
+          minimum: 0
+    ImportAccountedKind:
+      type: object
+      description: What became of one kind of the bundle's items. inPackage is imported plus alreadyThere plus leftOut plus keptFirstCopy.
+      required:
+        - kind
+        - label
+        - inPackage
+        - imported
+        - alreadyThere
+        - leftOut
+        - leftOutReasons
+        - keptFirstCopy
+        - keptFirstCopyNames
+        - deletedThereKeptHere
+        - noLongerHere
+      properties:
+        kind:
+          type: string
+          minLength: 1
+          description: Which kind, for telling the entries apart. New ones come; show label, never this.
+        label:
+          type: string
+          minLength: 1
+          description: The kind in words, to show beside a number.
+        inPackage:
+          type: integer
+          minimum: 0
+          description: How many the bundle held. 0 for a kind that is listed only for deletedThereKeptHere.
+        imported:
+          type: integer
+          minimum: 0
+          description: How many this import wrote here.
+        alreadyThere:
+          type: integer
+          minimum: 0
+          description: How many an earlier import had brought, or were here already, and are up to date.
+        leftOut:
+          type: integer
+          minimum: 0
+          description: How many were not brought. leftOutReasons says why.
+        leftOutReasons:
+          type: array
+          description: Why, with counts that add up to leftOut.
+          items:
+            $ref: '#/components/schemas/ImportLeftOutReason'
+        keptFirstCopy:
+          type: integer
+          minimum: 0
+          description: How many an earlier import had brought, and have changed since, or may have, in the OpenBot the bundle came from. This organization keeps the earlier version; the change is only in that OpenBot.
+        keptFirstCopyNames:
+          type: array
+          description: The names of those that belong to the caller. One that belongs to someone else, whose owner isn't known or that has no name is only in keptFirstCopy, so there can be fewer names than that.
+          items:
+            type: string
+            minLength: 1
+        deletedThereKeptHere:
+          type: integer
+          minimum: 0
+          description: How many an earlier import had brought, and were deleted since in the OpenBot the bundle came from. They are still here.
+        noLongerHere:
+          type: integer
+          minimum: 0
+          description: How many were here when the import ended and aren't now, counted for this answer. Only for kinds whose items have an id of their own. For any other kind it is 0, which doesn't say that they are all still here.
+    ImportRenamedSkill:
+      type: object
+      required:
+        - from
+        - to
+      properties:
+        from:
+          type: string
+          description: Its name in the OpenBot the bundle came from.
+        to:
+          type: string
+          description: Its name here.
+    ImportSkillLeftOut:
+      type: object
+      required:
+        - reason
+      properties:
+        name:
+          type: string
+          minLength: 1
+          description: Its name. Absent when it is someone else's.
+        reason:
+          type: string
+          x-extensible-enum:
+            - shared-space-not-allowed
+            - name-taken
+            - too-large
+            - not-valid
+            - not-confirmed
+          description: 'Why. shared-space-not-allowed: this account can''t have a space shared with everyone. name-taken: there is a skill with this name here already. too-large: it is larger than a skill can be here, or there is no room left for it. not-valid: it can''t be read as a skill here. not-confirmed: anything else, so it isn''t known whether it can come. While any skill is not-confirmed, matches is false. A client reads a reason it doesn''t know as not-confirmed.'
+    ImportLearnedSkills:
+      type: object
+      description: What became of the learned skills in the bundle. Only the caller's own and those shared with everyone are named. Present whenever accounted is; absent from a server that doesn't know this field.
+      required:
+        - renamed
+        - leftOutNames
+        - leftOutOthers
+      properties:
+        renamed:
+          type: array
+          description: The caller's own that came under a new name.
+          items:
+            $ref: '#/components/schemas/ImportRenamedSkill'
+        leftOutNames:
+          type: array
+          description: The names of the caller's own that were not brought.
+          items:
+            type: string
+        leftOutOthers:
+          type: integer
+          minimum: 0
+          description: 'How many others were not brought: someone else''s, or shared with everyone.'
+        leftOut:
+          type: array
+          description: One entry for each learned skill that was not brought, with why. Those with any reason but not-confirmed are counted in leftOutNames or leftOutOthers too. Absent from a server that doesn't know this field; then no reason is known.
+          items:
+            $ref: '#/components/schemas/ImportSkillLeftOut'
     ImportVerification:
       type: object
       required:
@@ -66628,7 +67308,7 @@ components:
           minLength: 1
         matches:
           type: boolean
-          description: True when, for every kind, found plus leftOut is expected, and for files foundBytes is expectedBytes.
+          description: True when, for every kind, found plus leftOut is expected, and for files foundBytes is expectedBytes. With OpenBot-Move-Matched, noLongerHere is added to found.
         kinds:
           type: array
           items:
@@ -66651,6 +67331,13 @@ components:
           description: 'What doesn''t match, item by item: empty when matches. name is left out when the caller may not see the item; then only its kind is shown.'
           items:
             $ref: '#/components/schemas/ImportVerificationItem'
+        accounted:
+          type: array
+          description: For every kind in the bundle, what became of each of its items, so that a client can tell that none is missing without a word. Absent when that can't be said of every kind, or from a server that doesn't know this field. A client that removes the OpenBot the move came from doesn't remove it without this list.
+          items:
+            $ref: '#/components/schemas/ImportAccountedKind'
+        learnedSkills:
+          $ref: '#/components/schemas/ImportLearnedSkills'
     ConversationRunResponse:
       type: object
       required:
@@ -75713,6 +76400,27 @@ components:
                 detail: This OpenBot doesn't check for newer releases.
                 code: UPDATE_CHECK_UNAVAILABLE
                 category: not_found
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+    ConversationThreadNotSingle:
+      description: 'The conversation has no single thread of the caller''s to look at: it is a group conversation, or a shared one asked without botId.'
+      headers:
+        X-Request-Id:
+          $ref: '#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          examples:
+            group:
+              value:
+                type: https://open.bot/errors/conversation-not-joinable
+                title: This conversation can't be joined.
+                status: 409
+                detail: A group conversation has no single thread to join.
+                code: CONVERSATION_NOT_JOINABLE
+                category: conflict
                 retryable: false
                 requestId: req_example
                 traceId: trace_example
@@ -86405,6 +87113,19 @@ components:
         security: false
         releaseNotesUrl: https://open.bot/changelog
         checkedAt: '2026-12-11T09:00:00Z'
+    ConversationRunStatusExample:
+      summary: A conversation whose Bot is working
+      value:
+        runId: 0b1c6f0e-7f0e-4c1e-9d55-2f4a8c1b6e21
+        lastRun:
+          id: 0b1c6f0e-7f0e-4c1e-9d55-2f4a8c1b6e21
+          outcome: null
+          endedAt: null
+    ConversationRunStatusNotStartedExample:
+      summary: A conversation no Bot has run in yet
+      value:
+        runId: null
+        lastRun: null
     ConversationPageExample:
       summary: One page of conversations, and the last.
       value:
@@ -89111,19 +89832,6 @@ components:
             name: Dana Reyes
             image: null
             role: owner
-    OrganizationPlanCopilotKitEmployee:
-      summary: From an older OpenBot, an employee of the company that makes it, past the free allowance, whose runs still go ahead.
-      value:
-        required: true
-        status: free
-        freeRunsUsedPercent: 100
-        freeRunsUsed: 500
-        freeRunsLimit: 500
-        freeRunsAllowance: 500
-        copilotKitEmployee: true
-        trialEndsAt: null
-        renewsAt: null
-        addCardUrl: null
     OrganizationPlanActive:
       summary: An organization on the plan with a card saved, read by an admin. Inviting somebody adds a seat.
       value:
@@ -92058,6 +92766,28 @@ components:
             expectedBytes: 152043520
             foundBytes: 152043520
         notes: []
+        accounted:
+          - kind: rows:schedules
+            label: routines, check-ins and goals
+            inPackage: 12
+            imported: 8
+            alreadyThere: 2
+            leftOut: 1
+            leftOutReasons:
+              - reason: belongs-to-missing
+                count: 1
+            keptFirstCopy: 1
+            keptFirstCopyNames:
+              - Routine Monday report
+            deletedThereKeptHere: 3
+            noLongerHere: 0
+        learnedSkills:
+          renamed:
+            - from: Weekly report
+              to: Weekly report 2
+          leftOutNames:
+            - Trip plans
+          leftOutOthers: 1
         reconnect:
           - appId: gmail
             appName: Gmail

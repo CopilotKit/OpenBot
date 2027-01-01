@@ -1738,7 +1738,7 @@ fn platform_protect(path: &Path, inherit: bool) -> std::io::Result<()> {
 /// Replace a credential or its intent record only after an owner-only temporary file is durable.
 /// A failed write leaves the previous copy available for an explicit retry. On Windows it gets
 /// the owner-only ACL where the drive keeps one, and the folder's own where it keeps none.
-pub(crate) fn write_private_file(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+pub fn write_private_file(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     write_private_file_with(path, bytes, platform_protect, false)
 }
 

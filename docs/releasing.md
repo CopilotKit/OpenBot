@@ -583,6 +583,9 @@ The desktop installer bundles the Intelligence CLI and the Node runtime that run
   `https://pkg.pr.new/CopilotKit/Intelligence/<package>@<commit>`, where `<package>` is
   `copilotkit`, `copilotkit-pr` or `copilotkit-push` and `<commit>` is 7 to 40 lowercase hex
   characters, such as `https://pkg.pr.new/CopilotKit/Intelligence/copilotkit-pr@4dd2119`
+- `file:` and the name of a package kept beside `intelligence-cli.json`, such as
+  `file:copilotkit-cli.tgz`, with the package's SHA-256 in `cliSha256`. The build checks the file
+  before it unpacks it, and a wrong or missing SHA-256 stops the build
 
 pkg.pr.new also serves a preview by PR number (`copilotkit-pr@123`) or by branch
 (`copilotkit-pr@main`), and the bot comment on a PR links the PR-number form. Those move with every
@@ -614,10 +617,10 @@ same `lockfileSha256` carry the same dependency tree.
 
 Cutting a release candidate or beta pins `cli` to an exact version when it names an npm dist-tag,
 whether `latest`, `next` or another. The tag is replaced with the version it resolves to at that
-moment. An exact version and a pkg.pr.new URL are left as they are: a version cannot move, and the
-only pkg.pr.new URL a build accepts names a commit. So the candidate and the release built from it
-carry the same CLI. A final release cannot change the file. The pin stays on the release branch: the
-merge-back PR keeps main's own choice, as described under
+moment. An exact version, a pkg.pr.new URL and a file are left as they are: a version cannot move,
+the only pkg.pr.new URL a build accepts names a commit, and a file has its SHA-256. So the candidate
+and the release built from it carry the same CLI. A final release cannot change the file. The pin
+stays on the release branch: the merge-back PR keeps main's own choice, as described under
 [Finishing a candidate](#finishing-a-candidate).
 
 To assemble the bundle locally, from the repository root:
@@ -1384,7 +1387,7 @@ A job added to `ci.yml` is covered by it without anybody updating a list.
 | `native types` | a type error in the `mobile` app, which installs from its own npm lockfile |
 | `app (real browser)`, `app (real browser, Chromium) (shard N of 6)`, `app (real browser, WebKit) (shard N of 6)`, `app (real browser, desktop setup window)` | the app and desktop setup window behavior only a real browser shows, such as layout, and following the system's light or dark, in Chromium and in WebKit, the engine the Mac window draws with: the cross-browser list runs in six shards for each engine, and all twelve must pass |
 | `tests`, `tests (shard N of 5)` | a decision made wrongly, in isolation: the suite runs in five shards, and `tests` passes only when every shard did and their counts reach the floor |
-| `tests (changed files)` | the same, for a pull request that changes only tests: the changed test files and every test that names one, run on their own; and for a pull request whose own changes reach few tests by the module graph (scripts/ci-affected.ts), those tests in place of the suite's shards, the real-browser jobs and `startup`. A pull request changing a file on `.github/ci-run-everything.json` or the test harness, a release or pin pull request (labelled `release`), one labelled `full-ci`, and every push to `main` run everything; a red `main` is reverted (`main-red-revert.yml`) |
+| `tests (changed files)` | the same, for a pull request that changes only tests: the changed test files and every test that names one, run on their own; and for a pull request whose own changes reach few tests by the module graph (scripts/ci-affected.ts), those tests in place of the suite's shards, the real-browser jobs and `startup`. Either way, a test that lists a folder runs too, unless a `ci-reads` comment beside the listing says which files it reads and none of them changed. A pull request changing a file on `.github/ci-run-everything.json` or the test harness, a release or pin pull request (labelled `release`), one labelled `full-ci`, and every push to `main` run everything; a red `main` is reverted (`main-red-revert.yml`) |
 | `typescript langgraph engine` | a type error or a failing test in the TypeScript LangGraph engine, the default Bot engine |
 | `python harnesses` | a provider-boundary regression in a Python Bot harness; every harness is tested to the end and each failing one is named in its own error |
 | `compose config` | a Compose file an older Compose cannot read |

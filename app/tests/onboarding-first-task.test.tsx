@@ -23,6 +23,8 @@ import {
   firstTaskSuggestions,
   useFirstTaskHandOff,
 } from "@/lib/onboarding/first-task";
+import { cardNeededShown, hideCardNeeded } from "@/lib/plan/card-needed";
+import { planKeys } from "@/lib/plan/queries";
 import { queryClient } from "@/query-client";
 import { serveOnboarding } from "./onboarding-api";
 import { type OnboardingView, openOnboarding } from "./onboarding-open";
@@ -278,6 +280,32 @@ test("Start task finishes onboarding once and hands the picked task's words to h
   expect(server.completions).toBe(1);
   expect(handedTo(view)).toBe(second.getAttribute("aria-label") ?? "");
   expect(view.router.state.location.searchStr).toBe("");
+});
+
+/*
+ * Home runs the task as it opens, so Start task is where the card is checked, as Look now and the
+ * message box check it: with the free trial used up and no card, the dialog says why, onboarding
+ * stays where it is and nothing is handed home.
+ */
+test("Start task with no card stops at the card check, and hands nothing home", async () => {
+  const server = serveOnboarding("cloud-member");
+  const view = openOnboarding("/onboarding?step=task");
+  const button = await startTask(view);
+  queryClient.setQueryData(planKeys.current(), {
+    required: true,
+    status: "none",
+    trialEndsAt: null,
+    renewsAt: null,
+    addCardUrl: null,
+    freeRunsAllowance: 50,
+  });
+  fireEvent.click(button);
+  expect(cardNeededShown()).toBeTrue();
+  hideCardNeeded();
+  await settleReactWork();
+  expect(view.router.state.location.pathname).toBe("/onboarding");
+  expect(server.completions).toBe(0);
+  expect(handedTo(view)).toBeUndefined();
 });
 
 test("what was typed in the box goes the same way", async () => {

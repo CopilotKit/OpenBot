@@ -381,6 +381,11 @@ impl OpenBot {
         if let Some(token) = learning.token {
             environment.push(pair("OPENBOT_LEARNING_MODEL_TOKEN", token));
         }
+        // Last, over anything above: kept after its move to OpenBot Cloud, its routines stay off
+        // however it starts (`desktop_move::held_settings_in`).
+        for (name, value) in crate::desktop_move::held_settings_now() {
+            environment.push(pair(name, value));
+        }
         let server = launch_server(
             &program,
             root,
@@ -445,6 +450,15 @@ impl OpenBot {
                 .map_err(openbot_problem)?;
         }
         Ok(())
+    }
+
+    /// The value of `name` in the settings this server runs with, None when it is absent or empty.
+    pub(super) fn setting(&self, name: &str) -> Option<String> {
+        self.base
+            .iter()
+            .find(|(each, _)| each == name)
+            .map(|(_, value)| value.to_string_lossy().into_owned())
+            .filter(|value| !value.trim().is_empty())
     }
 
     /// The installation this server runs from.
@@ -515,6 +529,24 @@ impl OpenBot {
     */
     pub(super) fn restart(&mut self) -> Result<(), Problem> {
         self.start_server_again(self.connection.clone())
+    }
+
+    /**
+    The server started again with its clock off (`off`: no routine, goal or check-in starts on its
+    own) or on again. Kept only in this handle, never written anywhere: any later start of native,
+    after a quit or a crash, has its clock on. Nothing is started again when it already is so.
+    */
+    pub(super) fn run_with_clock(&mut self, off: bool) -> Result<(), Problem> {
+        let (name, value) = openbot_desktop_lib::move_look::CLOCK_SWITCH;
+        let was_off = self.base.iter().any(|(n, _)| n == name);
+        if was_off == off {
+            return Ok(());
+        }
+        self.base.retain(|(n, _)| n != name);
+        if off {
+            self.base.push(pair(name, value));
+        }
+        self.restart()
     }
 
     /**
@@ -606,6 +638,51 @@ impl OpenBot {
         self.computer.stop()?;
         self.files.stop().map_err(openbot_problem)?;
         Ok(())
+    }
+
+    /// The process id of the QEMU that runs the Computer (`ManagedComputer::qemu_pid`); Ok(None)
+    /// when no QEMU runs it.
+    pub(super) fn computer_pid(&self) -> Result<Option<u32>, String> {
+        match &self.computer.service {
+            ComputerService::Managed(computer) => computer.qemu_pid().map(Some),
+            #[cfg(test)]
+            ComputerService::Transport(_) => Ok(None),
+        }
+    }
+
+    /// The Computer counts what is written to its data disk from now on
+    /// (`ManagedComputer::count_data_writes`).
+    pub(super) fn count_computer_writes(&self) -> Result<(), String> {
+        match &self.computer.service {
+            ComputerService::Managed(computer) => computer.count_data_writes(),
+            #[cfg(test)]
+            ComputerService::Transport(_) => Err("this Computer's disk can't be counted".into()),
+        }
+    }
+
+    /**
+    Stopped as `stop` stops it, with the Computer's writes since `count_computer_writes` read just
+    before it ends (`ManagedComputer::end_counting_data_writes`). The outer Err is a part that
+    didn't stop; the inner one a count that couldn't be read.
+    */
+    pub(super) fn stop_counting_writes(&mut self) -> Result<Result<u64, String>, Problem> {
+        self.front.detach();
+        self.server
+            .lock()
+            .unwrap()
+            .stop()
+            .map_err(openbot_problem)?;
+        self.engine.stop().map_err(openbot_problem)?;
+        self.files.stop().map_err(openbot_problem)?;
+        let counted = match &mut self.computer.service {
+            ComputerService::Managed(computer) => computer.end_counting_data_writes(),
+            #[cfg(test)]
+            ComputerService::Transport(child) => {
+                child.stop().map_err(openbot_problem)?;
+                Err("this Computer's disk can't be counted".into())
+            }
+        };
+        Ok(counted)
     }
 }
 

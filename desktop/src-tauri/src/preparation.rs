@@ -10,7 +10,7 @@ use crate::{
     harness::HarnessChoice,
     paths,
     problem::Problem,
-    stack,
+    stack, upgrade,
 };
 
 pub const REQUIRED: &str = "Finish installing OpenBot's local software before signing in or starting. Return to Install and try again.";
@@ -61,16 +61,41 @@ pub fn record_launch(root: &Path, harness: Option<&HarnessChoice>) -> Result<(),
 }
 
 /// Whether an app finished installing in `root`, or started OpenBot from it, at some point: its
-/// completed-installation or launch record is there, valid or not. Proof that the folder is an
-/// installation's own, which a source checkout never has (see `stack::project`).
+/// completed-installation or launch record is there, valid or not, or where an update cut part way
+/// left it (`upgrade::PREVIOUS`). Proof that the folder is an installation's own, which a source
+/// checkout never has (see `stack::project`).
 pub fn installed_before(root: &Path) -> bool {
-    root.join(FILE).is_file() || root.join(LAUNCH).is_file()
+    root.join(FILE).is_file()
+        || root.join(upgrade::PREVIOUS).join(FILE).is_file()
+        || upgrade::opened_before(root).is_some()
+}
+
+/// As `installed_before`, for a removal that must not count an installation gone unless it is:
+/// a record that can't be looked at (its folder unreadable, say) counts as still there. Only a
+/// record that isn't there, or a folder that isn't, counts as gone.
+pub fn installed_or_unknown(root: &Path) -> bool {
+    [FILE, LAUNCH]
+        .iter()
+        .any(|record| match std::fs::metadata(root.join(record)) {
+            Ok(found) => found.is_file(),
+            Err(error) => !matches!(
+                error.kind(),
+                std::io::ErrorKind::NotFound | std::io::ErrorKind::NotADirectory
+            ),
+        })
 }
 
 /// Passive resume intent. Runtime and credential validity are checked by the normal Start path.
 pub fn launch(root: &Path) -> Option<Launch> {
     let record: Launched = serde_json::from_slice(&std::fs::read(root.join(LAUNCH)).ok()?).ok()?;
     (prepared_digest(root).as_deref() == Some(&record.preparation)).then_some(record.launch)
+}
+
+/// The launch record in `folder` as it was written, whatever install it was made for.
+pub fn launched(folder: &Path) -> Option<Launch> {
+    let record: Launched =
+        serde_json::from_slice(&std::fs::read(folder.join(LAUNCH)).ok()?).ok()?;
+    Some(record.launch)
 }
 
 /// Completed installation is independent of sign-in and runtime state. This passive checkpoint
@@ -590,6 +615,96 @@ mod tests {
             None,
             "an unreadable record is no record"
         );
+    }
+
+    /// An update on this folder's own files, with the app gone (a panic) once the previous version
+    /// is set aside and before the new one is laid out.
+    struct CutOff;
+
+    impl crate::upgrade::Steps for CutOff {
+        fn stop(&mut self) -> Result<(), Problem> {
+            Ok(())
+        }
+        fn back_up(&mut self, to: &Path) -> Result<(), Problem> {
+            std::fs::write(to, "the whole database").unwrap();
+            Ok(())
+        }
+        fn lay_out(&mut self) -> Result<(), Problem> {
+            panic!("the app stopped");
+        }
+        fn install(&mut self) -> Result<(), Problem> {
+            unreachable!("cut off before")
+        }
+        fn start(&mut self) -> Result<(), Problem> {
+            unreachable!("cut off before")
+        }
+        fn restore(&mut self, from: &Path) -> Result<(), Problem> {
+            assert_eq!(std::fs::read_to_string(from).unwrap(), "the whole database");
+            Ok(())
+        }
+    }
+
+    /// Every folder and file under `folder`, with each file's bytes.
+    fn contents(folder: &Path) -> std::collections::BTreeMap<PathBuf, Option<Vec<u8>>> {
+        let mut all = std::collections::BTreeMap::new();
+        for entry in std::fs::read_dir(folder).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                all.extend(contents(&path));
+                all.insert(path, None);
+            } else {
+                let bytes = std::fs::read(&path).unwrap();
+                all.insert(path, Some(bytes));
+            }
+        }
+        all
+    }
+
+    /// An update of the earlier OpenBot cut off once its records were set aside left nothing in the
+    /// folder that said it was installed: no move was offered, and setup looked like a first run.
+    #[test]
+    fn an_earlier_openbot_whose_update_was_cut_off_is_still_found_to_move() {
+        let journal = crate::test_support::temp_root("preparation-cut-journal");
+        let mut missed = Vec::new();
+        // Opened, and installed by a release that kept no launch record.
+        for records in [&[FILE, LAUNCH][..], &[FILE][..]] {
+            let root = crate::test_support::temp_root("preparation-cut-update");
+            std::fs::create_dir_all(&root).unwrap();
+            std::fs::write(root.join("docker-compose.yml"), COMPOSE).unwrap();
+            for record in records {
+                std::fs::write(root.join(record), "{}").unwrap();
+            }
+            let cut = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                crate::upgrade::run(&root, &mut CutOff)
+            }));
+            assert!(cut.is_err(), "the app was to stop there");
+            for record in records {
+                assert!(!root.join(record).exists(), "{record} is set aside");
+            }
+
+            let candidates = [root.clone()];
+            let found = || crate::scv1_move::pending(&candidates, &journal).map(|found| found.root);
+            let left = contents(&root);
+            if found().as_ref() != Some(&root) {
+                missed.push(records);
+            }
+            assert_eq!(contents(&root), left, "looking for it changes nothing");
+            // The move puts the previous version back first, and it is still the one to move.
+            assert!(crate::upgrade::recover(&root, &mut CutOff).unwrap());
+            assert_eq!(found().as_ref(), Some(&root));
+            std::fs::remove_dir_all(root).unwrap();
+        }
+        assert!(missed.is_empty(), "no move offered: {missed:?}");
+
+        // A fresh computer, with no folder or an empty one, and a set-aside folder with no record.
+        let fresh = crate::test_support::temp_root("preparation-cut-fresh");
+        let pending = || crate::scv1_move::pending(std::slice::from_ref(&fresh), &journal);
+        assert_eq!(pending(), None);
+        std::fs::create_dir_all(&fresh).unwrap();
+        assert_eq!(pending(), None);
+        std::fs::create_dir_all(fresh.join(crate::upgrade::PREVIOUS)).unwrap();
+        assert_eq!(pending(), None);
+        std::fs::remove_dir_all(fresh).unwrap();
     }
 
     struct Fixture {

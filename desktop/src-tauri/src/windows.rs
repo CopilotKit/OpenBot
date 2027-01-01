@@ -1079,6 +1079,24 @@ pub(crate) fn system_dir() -> std::io::Result<PathBuf> {
     Ok(std::ffi::OsString::from_wide(&buffer[..length]).into())
 }
 
+/// The folder programs are installed in for everybody (`FOLDERID_ProgramFiles`, normally
+/// `C:\Program Files`), as Windows reports it. Not `%ProgramFiles%`, which can be set to anything.
+#[cfg(target_os = "windows")]
+pub(crate) fn program_files() -> std::io::Result<PathBuf> {
+    use ::windows::Win32::System::Com::CoTaskMemFree;
+    use ::windows::Win32::UI::Shell::{
+        FOLDERID_ProgramFiles, SHGetKnownFolderPath, KF_FLAG_DEFAULT,
+    };
+    // SAFETY: Windows allocates the string, which is read once and then freed as it asks.
+    unsafe {
+        let path = SHGetKnownFolderPath(&FOLDERID_ProgramFiles, KF_FLAG_DEFAULT, None)
+            .map_err(std::io::Error::other)?;
+        let value = path.to_string().map_err(std::io::Error::other);
+        CoTaskMemFree(Some(path.0 as *const std::ffi::c_void));
+        value.map(PathBuf::from)
+    }
+}
+
 /// Windows' own `program` (`powershell`, `dism`, `wsl`) under `system`, by full path.
 #[cfg_attr(not(target_os = "windows"), allow(dead_code))]
 pub(crate) fn system_program_in(system: &Path, program: &str) -> PathBuf {
@@ -1292,6 +1310,16 @@ fn encoded(script: &str) -> String {
     base64::engine::general_purpose::STANDARD.encode(bytes)
 }
 
+/// `text` as a PowerShell expression, whatever is in it: PowerShell also ends a single-quoted
+/// string at the curly quotes a folder's name can have.
+#[cfg_attr(not(target_os = "windows"), allow(dead_code))]
+pub(crate) fn expression(text: &str) -> String {
+    format!(
+        "[System.Text.Encoding]::Unicode.GetString([System.Convert]::FromBase64String('{}'))",
+        encoded(text)
+    )
+}
+
 /// `path` as a PowerShell single-quoted string.
 #[cfg_attr(not(target_os = "windows"), allow(dead_code))]
 fn quoted_path(path: &Path) -> String {
@@ -1309,13 +1337,13 @@ fn with_system(script: &str, system: &Path) -> String {
 /// comes back as its exit code alone (`FIX_STEPS`), because an elevated process cannot write to our
 /// pipes. The program started is Windows PowerShell from `system`, by full path.
 #[cfg_attr(not(target_os = "windows"), allow(dead_code))]
-fn elevated_launcher(script: &str, system: &Path) -> String {
+pub(crate) fn elevated_launcher(script: &str, system: &Path) -> String {
     elevated_launcher_starting(script, system, PROCESS_START)
 }
 
 /// `elevated_launcher`, with `starting` raising the prompt (`runas_script`).
 #[cfg_attr(not(target_os = "windows"), allow(dead_code))]
-fn elevated_launcher_starting(script: &str, system: &Path, starting: &str) -> String {
+pub(crate) fn elevated_launcher_starting(script: &str, system: &Path, starting: &str) -> String {
     let inner = format!("try {{\n{script}\n}} catch {{ exit 1 }}");
     let powershell = crate::quiet::system_program_in(system, "powershell".as_ref())
         .expect("powershell is one of Windows' own programs");

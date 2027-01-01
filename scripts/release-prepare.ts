@@ -211,9 +211,9 @@ export function prepareRelease(
 
   // The final release must bundle the CLI its candidate bundled. A candidate or beta whose
   // CLI names an npm dist-tag ("latest", "next", "alpha") would let the final pick up a newer
-  // one, so they fix the tag to the exact version now. An exact version, and a pkg.pr.new URL
-  // (cli-bundle.ts builds only the form that names a commit), already cannot move. Stable and
-  // final never touch the file.
+  // one, so they fix the tag to the exact version now. An exact version, a pkg.pr.new URL
+  // (cli-bundle.ts builds only the form that names a commit) and a file with its SHA-256 already
+  // cannot move. Stable and final never touch the file.
   if (kind === "rc" || kind === "beta") {
     const cliPath = join(root, "desktop/intelligence-cli.json");
     if (existsSync(cliPath)) {
@@ -222,7 +222,8 @@ export function prepareRelease(
       const immutable =
         typeof current !== "string" ||
         exactVersion.test(current) ||
-        current.startsWith("https://pkg.pr.new/");
+        current.startsWith("https://pkg.pr.new/") ||
+        current.startsWith("file:");
       if (!immutable) {
         const view = options.npmView ?? npmViewVersion;
         const cli = view(`copilotkit@${current}`);

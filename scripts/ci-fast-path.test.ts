@@ -114,7 +114,7 @@ function pullRequest(
     deleted?: string[];
     passed?: boolean;
     labels?: string[];
-    graph?: ReturnType<typeof buildTestGraph>;
+    graph?: ReturnType<typeof buildTestGraph> | "unreadable";
     /**
      * What main took on between `m0`, where every job last passed, and `b1`, the pull request's
      * base, without those jobs passing on it. Unset, the pull request branches from `m0` itself.
@@ -136,7 +136,10 @@ function pullRequest(
     mentions,
     read,
     releaseViolations: () => [],
-    graph: () => options.graph ?? realGraph(),
+    graph: () => {
+      if (options.graph === "unreadable") throw new Error("no graph");
+      return options.graph ?? realGraph();
+    },
     harness: () => (harness ??= testHarness(ROOT, BUNFIGS, CI_TEST_ENTRIES)),
   };
   const pr: PullRequest = {
@@ -214,7 +217,7 @@ describe("a pull request's fast path, on real pull requests' files", () => {
       "shared/tests/context-window.test.ts",
       "mobile/tests/turn-origin-line.test.ts",
       "tests/compose.test.ts",
-      "scripts/python-locks.test.ts",
+      "tests/release-policy.test.ts",
     ]) {
       expect(decision.tests).not.toContain(unrelated);
     }
@@ -407,6 +410,7 @@ describe("what runs each job whole", () => {
     const unreached = ["app/src/components", "new-screen.tsx"].join("/");
     const decision = pullRequest([unreached, "docker-compose.yml"], {
       graph: {
+        folderReaders: realGraph().folderReaders,
         testsReaching: (path) =>
           path === unreached ? [] : realGraph().testsReaching(path),
         testsReachingByImports: (path) =>
@@ -528,6 +532,118 @@ describe("what a test reads, declared where no static reading can tell", () => {
         `Bun.file(\`\${import.meta.dir}/marks/mastra.svg\`);\n`,
       ),
     ).toEqual([]);
+  });
+});
+
+describe("a test that lists a folder runs for a change in it", () => {
+  // FOUND ON #4732 (1 January 2027): green on its pull request, red on main. It changed a
+  // real-browser test, and app/tests/no-fixed-settle-waits.test.ts reads every one of them.
+  const MOVED = [
+    "api/client-boundary.allow.ts",
+    "app/tests/moved-apps-reconnect.test.tsx",
+    "desktop/src-tauri/src/connected/fake_openbot_tests.rs",
+    "desktop/src-tauri/src/connected/relay.rs",
+    "desktop/src-tauri/src/connected/window_e2e_tests.rs",
+    "desktop/src-tauri/src/desktop_connected.rs",
+    "desktop/src-tauri/src/desktop_move.rs",
+    "desktop/src/MoveToCloud.test.tsx",
+    "desktop/src/MoveToCloud.tsx",
+    "docs/using-openbot.md",
+  ];
+  const GUARD = "app/tests/no-fixed-settle-waits.test.ts";
+
+  test("#4732's own files pick the guard that turned main red, and still narrow the suite", () => {
+    const decision = pullRequest(MOVED);
+    expect(decision.run.suite).toBe(false);
+    expect(decision.tests).toContain(GUARD);
+  });
+
+  test("so does a real-browser test alone, one the guard does not name, and one removed or renamed", () => {
+    expect(
+      pullRequest(["app/tests/moved-apps-reconnect.test.tsx"]).tests,
+    ).toContain(GUARD);
+    // Built, so that nothing names it: a file added next year.
+    const added = ["app/tests", "added-next-year.fixture.tsx"].join("/");
+    const gone = ["app/tests", "gone-next-year.fixture.tsx"].join("/");
+    expect(pullRequest([added]).tests).toContain(GUARD);
+    expect(pullRequest([gone], { deleted: [gone] }).tests).toContain(GUARD);
+    expect(pullRequest([gone, added], { deleted: [gone] }).tests).toContain(
+      GUARD,
+    );
+  });
+
+  // Tests written next year, in a tree of their own: each lists notes/, in one of the ways to.
+  const PLANTED: Record<string, string> = {
+    "guards/by-readdir.test.ts": "for (const n of readdirSync(at)) check(n);",
+    "guards/by-variable.test.ts":
+      "const entries = await readdir(folder, { recursive: true });",
+    "guards/by-glob.test.ts":
+      "for (const f of new Glob(pattern).scanSync(at));",
+    "guards/by-git.test.ts": 'Bun.spawnSync(["git", "ls-files", "-z"]);',
+    "guards/by-helper.test.ts": 'import { all } from "./support/walk";\nall();',
+    "guards/support/walk.ts": 'export { all } from "./list";',
+    "guards/support/list.ts": "export const all = () => readdirSync(where());",
+    "guards/declared.test.ts":
+      "// ci-reads: notes/** (each note)\nreaddirSync(where());",
+    "guards/declared-in-a-block.test.ts":
+      "/**\n * ci-reads: notes/** other/**\n */\nreaddirSync(where());",
+    "guards/its-own-output.test.ts":
+      "// ci-reads: none (what it wrote)\nreaddirSync(out);",
+    "guards/lists-nothing.test.ts": "check(1);",
+    // The code under test lists a folder as it runs; that is not the test reading the repository.
+    "app/src/files.ts": "export const files = () => readdirSync(where());",
+    "guards/of-the-app.test.ts": 'import { files } from "../app/src/files";',
+    "notes/one.md": "One.\n",
+  };
+  const ANY = ["by-git", "by-glob", "by-helper", "by-readdir", "by-variable"];
+  const DECLARED = ["declared", "declared-in-a-block"];
+
+  test("one written next year is picked, unless it says what it reads and that did not change", () => {
+    const directory = mkdtempSync(join(tmpdir(), "openbot-ci-folders-"));
+    try {
+      for (const [path, text] of Object.entries(PLANTED)) {
+        mkdirSync(dirname(join(directory, path)), { recursive: true });
+        writeFileSync(join(directory, path), text);
+      }
+      const planted = buildTestGraph(
+        directory,
+        Object.keys(PLANTED).filter((path) => path.endsWith(".test.ts")),
+        (path) => PLANTED[path],
+        [],
+      );
+      const picked = (files: string[], deleted: string[] = []) =>
+        pullRequest(files, { deleted, graph: planted })
+          .tests.filter((file) => file.startsWith("guards/"))
+          .map((file) => file.slice("guards/".length, -".test.ts".length))
+          .sort();
+      const all = [...ANY, ...DECLARED].sort();
+      // Code, a doc and data; there already, added and removed.
+      for (const path of ["notes/one.md", "notes/new.ts", "notes/new.json"]) {
+        expect({ path, picked: picked([path]) }).toEqual({ path, picked: all });
+        expect({ path, picked: picked([path], [path]) }).toEqual({
+          path,
+          picked: all,
+        });
+      }
+      // Renamed out of the folder.
+      expect(picked(["notes/one.md", "x/one.md"], ["notes/one.md"])).toEqual(
+        all,
+      );
+      // Elsewhere: those that declare nothing may read it, those that declare notes/ do not.
+      expect(picked(["x/one.ts"])).toEqual(ANY);
+      // CHANGELOG.md still runs nothing.
+      expect(picked(["CHANGELOG.md"])).toEqual([]);
+    } finally {
+      rmSync(directory, { recursive: true, force: true });
+    }
+  });
+
+  test("where the graph cannot be read, a pull request of tests or docs runs the suite whole", () => {
+    for (const path of [
+      "docs/using-openbot.md",
+      "app/tests/moved-apps-reconnect.test.tsx",
+    ])
+      expect(pullRequest([path], { graph: "unreadable" }).run.suite).toBe(true);
   });
 });
 
