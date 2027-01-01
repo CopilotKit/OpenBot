@@ -236,8 +236,9 @@ describe("the Chief of Staff's schedule", () => {
     ).toContain("CHIEF_OF_STAFF_DEFAULT_WORDS");
     const page = web("src", "components", "chief-of-staff", "page-frame.tsx");
     expect(page).toContain(`"${today.whatItDoes}"`);
-    expect(web("src", "lib", "routines", "merged.ts")).toContain(
-      today.onSchedule,
+    // The web app keeps today's design's words in one place now (its Routines rows read them from there).
+    expect(web("src", "lib", "inbox", "old-design-words.ts")).toContain(
+      `"${today.onSchedule}"`,
     );
   });
 
