@@ -4532,6 +4532,8 @@ export function ChannelChat({
      */
     // The run this page last heard start, live: a run newer than it carried a turn cut off in it on.
     let lastStarted: string | null = null;
+    // Whether the run this page last started began (RUN_STARTED heard): see `onRunFailed`.
+    let begun = false;
     const fail = (
       message: string,
       laterRun = false,
@@ -4607,11 +4609,15 @@ export function ChannelChat({
       // both is not told two different things about the same silence.
       onRunInitialized: () => {
         runErrorSaid.current = false;
+        begun = false;
       },
       // A run the replay brought after a failure supersedes it, whatever comes of it.
       onRunStartedEvent: ({ event }) => {
         if (quietReplay.current) replayedFailure.current = null;
-        else lastStarted = startedRunId(event) ?? lastStarted;
+        else {
+          lastStarted = startedRunId(event) ?? lastStarted;
+          begun = true;
+        }
       },
       onRunErrorEvent: ({ event }) => {
         // Brought by the replay that judges a turn this browser stopped hearing: kept, not said.
@@ -4690,6 +4696,20 @@ export function ChannelChat({
                 : undefined,
               refusedForPerson(error),
             );
+          return;
+        }
+        /*
+         * A RUN THAT BEGAN AND WAS THEN CUT IN THIS BROWSER (its stream broke part way, on one
+         * computer, where the run streams on its own request) is a turn cut off, not a message that
+         * wasn't sent: said as a later run's failure is (`laterRunFailure`), never in the fetch's words.
+         */
+        if (begun) {
+          fail(
+            laterRunFailure(error) ?? stoppedReason(error),
+            false,
+            undefined,
+            refusedForPerson(error),
+          );
           return;
         }
         /*

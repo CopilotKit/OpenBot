@@ -6,6 +6,7 @@ import { failedStart, startGroupWith } from "@/lib/channels/start";
 import {
   addGroupBotMutationOptions,
   groupQueryOptions,
+  holdsMessage,
   sendGroupMessageMutationOptions,
 } from "@/lib/groups";
 import { failureToastType, loadFailureText } from "@/lib/load-failure";
@@ -108,7 +109,22 @@ export function useMainChatSend() {
         ).mutate(botId);
         added.add(botId);
       }
-      await send(conversationId);
+      try {
+        await send(conversationId);
+      } catch (error) {
+        /*
+         * THE REQUEST CARRYING THE MESSAGE WENT, SO ITS FAILURE IS SETTLED BY THE MESSAGE'S ID, as a
+         * lost first send's is (`failedStart`) and the next page's put-back is (`takeBackDelivered`).
+         * The server may have taken it and the answer been lost on the way back: said as not sent, its
+         * Try again sent it a second time. The conversation holds it: it was sent, nothing is said and
+         * the words stay out of the box. It doesn't, or can't be read: not sent, with Try again under
+         * this id, the words kept.
+         */
+        const held = await holdsMessage(conversationId, messageId).catch(
+          () => false,
+        );
+        if (!held) throw error;
+      }
       addedFor.delete(messageId);
       await open(conversationId).catch((error: unknown) => {
         // Sent: the words are not handed back. Said, so the person knows to open it themselves.
