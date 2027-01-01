@@ -30,20 +30,20 @@ import {
   savedDraftKey,
 } from "@/components/channels/composer/saved-draft";
 import { DeleteConversationDialog } from "@/components/channels/delete-conversation-dialog";
-import { MoveConversationDialog } from "@/components/channels/move-conversation-dialog";
 import { DeleteForEveryoneDialog } from "@/components/channels/delete-for-everyone-dialog";
-import { LeaveConversationDialog } from "@/components/channels/leave-conversation-dialog";
+import { MoveConversationDialog } from "@/components/channels/move-conversation-dialog";
 import { RenameConversationDialog } from "@/components/channels/rename-conversation-dialog";
 import { askForOptions } from "@/components/main-chat/conversation-options-request";
 import { useStartSubthread } from "@/components/main-chat/use-start-subthread";
+import { LeaveConversationDialog } from "@/components/shared-conversation/leave-conversation";
 import { toast } from "@/components/ui/toast";
 import { useFocusBand } from "@/hooks/use-focus-band";
 import { type AgentProfile, agentListQueryOptions } from "@/lib/agents/queries";
 import { mayDeleteConversation } from "@/lib/channels/delete";
 import { opensAsGroup } from "@/lib/channels/kind";
 import { maySubthreadMove } from "@/lib/channels/move";
-import { channelQueryOptions } from "@/lib/channels/queries";
 import { setChannelPinnedMutationOptions } from "@/lib/channels/mutations";
+import { channelQueryOptions } from "@/lib/channels/queries";
 import { isUnread, mentionCount } from "@/lib/channels/unread";
 import { useChangesConversationBots } from "@/lib/deployment/queries";
 import {
