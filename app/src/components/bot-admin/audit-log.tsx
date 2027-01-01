@@ -30,9 +30,8 @@ import {
 } from "@/components/ui/item";
 import { Separator } from "@/components/ui/separator";
 import type { BotAuditEntry } from "@/lib/api/generated/model";
-import { currentUserQueryOptions } from "@/lib/auth/queries";
-import { isOrganizationAdmin } from "@/lib/auth/roles";
-import { useBotAdmin } from "@/lib/bot-admin/use-bot-admin";
+import { agentQueryOptions } from "@/lib/agents/queries";
+import { useSeesAudit } from "@/lib/bot-admin/access";
 import {
   type BotAuditKind,
   botAuditLogQueryOptions,
@@ -70,11 +69,9 @@ export function BotAuditLog({
   botId: string;
   onOpenTrace: (runId: string) => void;
 }) {
-  const offered = useBotAdmin();
-  const admin = isOrganizationAdmin(
-    useQuery(currentUserQueryOptions()).data?.role,
-  );
-  if (!offered || !admin) return null;
+  // Who may read it is seesAudit's to say (lib/bot-admin/access.ts), from the Bot as the app has it.
+  const seen = useSeesAudit(useQuery(agentQueryOptions(botId)).data);
+  if (!seen) return null;
   return <AuditLogSection botId={botId} onOpenTrace={onOpenTrace} />;
 }
 

@@ -1,3 +1,9 @@
+import {
+  MOVE_CONVERSATION_TITLE,
+  MOVING_CONVERSATION,
+  moveConversationBusy,
+  moveConversationDescription,
+} from "@openbot/shared/conversation-actions";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect } from "react";
 import { BotTypeahead } from "@/components/agents/bot-typeahead";
@@ -82,20 +88,16 @@ export function MoveConversationDialog({
     >
       <DialogContent data-slot="move-conversation">
         <DialogHeader>
-          <DialogTitle>Move conversation</DialogTitle>
+          <DialogTitle>{MOVE_CONVERSATION_TITLE}</DialogTitle>
           <DialogDescription>
-            The Bot you choose gets everything said so far. It answers from now
-            on with its own instructions, connectors and memory. Routines set in
-            this conversation go with it. {bot?.name ?? "The Bot it has now"}{" "}
-            keeps its own memory, proactive checks and goals.
+            {moveConversationDescription(bot?.name)}
           </DialogDescription>
         </DialogHeader>
         {/* 4px less margin and 4px of padding: the body scrolls, and the search box's focus ring would be cut. */}
         <DialogBody className="mt-3 flex flex-col gap-3 py-1">
           {busy ? (
             <p className="text-muted-foreground text-sm" role="status">
-              {name} is still working here. Move the conversation once it's
-              done, or stop it first.
+              {moveConversationBusy(name)}
             </p>
           ) : (
             <BotTypeahead
@@ -130,7 +132,7 @@ export function MoveConversationDialog({
           )}
           {move.isPending ? (
             <p className="text-muted-foreground text-sm" role="status">
-              Moving the conversation…
+              {MOVING_CONVERSATION}
             </p>
           ) : null}
           {move.error ? (

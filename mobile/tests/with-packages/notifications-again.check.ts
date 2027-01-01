@@ -184,6 +184,9 @@ mock.module("../../src/header", () => ({
 }));
 // The new design's list, which this test never shows: the switch is off here, as on a server that doesn't offer it.
 mock.module("../../src/subthreads/list", () => ({ SubthreadList: nothing }));
+mock.module("../../src/subthreads/scope-sheet", () => ({
+  ScopeSheet: nothing,
+}));
 mock.module("../../src/hiding-header", () => ({ useTopRoom: () => 0 }));
 mock.module("../../src/icons", () => iconFakes(nothing));
 mock.module("../../src/components", () => ({

@@ -44,6 +44,13 @@
  *   one sentence, which went stale the day the sentence changed.
  * - approval-settings-words.ts: shared/approval-settings-words.ts, word for word, so Skip approvals means and still
  *   asks about the same things on the phone as it does in the web app.
+ * - bot-list-words.ts: shared/bot-list-words.ts, word for word, so the Bots list's folded Hidden section and its
+ *   Show button read on the phone as on the web app's phone Bots list.
+ * - bot-text.ts: shared/bot-text.ts, word for word, so a Bot's name, title, what it does and instructions are held
+ *   on the phone to the server's limits, counted as the server counts them, in the web app's words. The phone kept
+ *   its own limits, which held What it does to 1000 characters after the web and the server took 5000.
+ * - conversation-actions.ts: shared/conversation-actions.ts, word for word, so a subthread's Rename, Move to… and
+ *   Delete on the phone ask what the web app's dialogs ask, and Move to… is offered where the web app offers it.
  * - feature-gates.ts: shared/feature-gates.ts, word for word, so a feature this OpenBot doesn't have set up
  *   reads on the phone as it does in the web app ("Slack isn't available on this OpenBot yet."), never sending
  *   anybody to an admin who can't turn it on. The phone kept its own sentence, which did.
@@ -56,6 +63,10 @@
  *   ("You added Grace and Lin", "Lin left", "Ada made Grace the owner", "Ada took over this conversation") read on
  *   the phone as they do in the web app.
  *   Each app kept its own copy of these words, and the two drifted.
+ * - new-bot.ts: shared/new-bot.ts, word for word, so a Bot made on the phone is made as one made on the web: the
+ *   subtitle "Powered by OpenBot", OpenBot's own engine, the default instructions when none are written, and the
+ *   Name field's words. The phone's New Bot copied What it does into the subtitle and sent its Instructions where the
+ *   server keeps them only for the starter Bot.
  * - new-conversation-words.ts: shared/new-conversation-words.ts, word for word, so New chat's note on a shared
  *   conversation and its started-from line read on the phone as in the web app. The phone kept its own copy of the
  *   note, which went stale the day the web's changed.
@@ -96,9 +107,14 @@ export const COPIED = [
   "approval-choices.ts",
   "approval-outcomes.ts",
   "approval-settings-words.ts",
+  "bot-list-words.ts",
+  "bot-text.ts",
+  "conversation-actions.ts",
+  "coordinator.ts",
   "feature-gates.ts",
   "inbox-words.ts",
   "membership-words.ts",
+  "new-bot.ts",
   "new-conversation-words.ts",
   "old-design-words.ts",
   "outside-steps.ts",

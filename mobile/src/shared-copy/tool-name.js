@@ -7708,6 +7708,8 @@ function manageBotAsk(action, name, template = "") {
       return `stop ${name ? `${name}'s` : "a Bot's"} delegated task`;
     case "restore_computer":
       return `restore ${name ? `${name}'s` : "a Bot's"} computer from a saved copy`;
+    case "turn_on_computer":
+      return `turn on ${name ? `${name}'s` : "a Bot's"} computer`;
     default:
       return `change ${bot}`;
   }

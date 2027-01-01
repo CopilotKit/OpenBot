@@ -1,0 +1,757 @@
+import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
+import { GlobalRegistrator } from "@happy-dom/global-registrator";
+import { QueryClientProvider } from "@tanstack/react-query";
+import {
+  createMemoryHistory,
+  createRootRoute,
+  createRouter,
+  RouterProvider,
+} from "@tanstack/react-router";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  waitFor,
+  within,
+} from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { openBotSettings } from "@/components/bot-settings/bot-settings-panel";
+import { ShellProvider } from "@/components/redesign-shell/shell-state";
+import {
+  SidePanelHost,
+  SidePanelProvider,
+  useSidePanel,
+} from "@/components/redesign-shell/side-panel/side-panel";
+import type { AgentProfile } from "@/lib/agents/queries";
+import { seesAudit } from "@/lib/bot-admin/access";
+import type { TeamBot } from "@/lib/api/generated/model";
+import { queryClient } from "@/query-client";
+import {
+  BOTS_PATH,
+  botOperationPath,
+  botPath,
+  botResponse,
+  lifecycleOf,
+  lifecycleResponse,
+  noContent,
+  type SentRequest,
+  sentRequest,
+  TEAM_BOTS_PATH,
+  teamBotOf,
+  teamBotPath,
+} from "./bots-api";
+import { settleReactWork } from "./settle-react-work";
+
+/**
+ * The new design's own pages of Bot settings, through the real side panel and the real API calls:
+ * Sharing's three choices and People and teams, Activity's conversations, Memory's facts and Add
+ * fact, and the Bot's artifacts. Each asserts what reached the server and where a row leads.
+ */
+
+beforeAll(() => {
+  GlobalRegistrator.register({
+    url: "http://localhost/",
+    width: 1440,
+    height: 900,
+  });
+});
+
+const originalFetch = globalThis.fetch;
+afterEach(() => {
+  cleanup();
+  queryClient.clear();
+  globalThis.fetch = originalFetch;
+});
+
+afterAll(async () => {
+  await settleReactWork();
+  GlobalRegistrator.unregister();
+});
+
+const ORG = "/api/v2/organizations/default";
+
+const BOT: AgentProfile = {
+  assignedToMe: false,
+  runsOnOpenBotModel: true,
+  keyFromOpenBot: true,
+  id: "growth",
+  name: "Growth Analyst",
+  title: "",
+  roleDescription: "Signups, activation and retention",
+  instructions: "Compare equal periods.",
+  avatarSeed: "g",
+  visibility: "private",
+  endpoint: null,
+  builtIn: true,
+  hasAuth: false,
+  hasCallbackToken: false,
+  isolated: false,
+  isolationActive: false,
+  isolationOffReason: null,
+  hidden: false,
+  pinned: false,
+  systemOwned: false,
+  canManage: true,
+  mine: true,
+};
+
+function conversation(id: string, summary: string, lastMessageAt: string) {
+  return {
+    id,
+    name: BOT.name,
+    botIds: [BOT.id],
+    threadId: `thread-${id}`,
+    active: true,
+    lastMessageAt,
+    summary,
+    opening: null,
+    lastMessage: "Done.",
+    lastMessageBotId: BOT.id,
+    createdAt: "2026-12-01T09:00:00Z",
+    pinned: false,
+    lastReadAt: lastMessageAt,
+    canRename: true,
+    task: false,
+    work: [],
+  };
+}
+
+function memory(id: string, content: string, formedByBotId: string | null) {
+  return {
+    id,
+    content,
+    provenance: formedByBotId ? BOT.name : "You",
+    sourceId: null,
+    enabled: true,
+    reviewState: "reviewed",
+    formedBy: formedByBotId ? "bot" : "person",
+    formedByBotId,
+    sourceApp: null,
+    sourceLink: null,
+    observedAt: null,
+    createdAt: "2026-12-01T09:00:00Z",
+    updatedAt: "2026-12-01T09:00:00Z",
+  };
+}
+
+/** The server, for one Bot: what it reads, and each write it took. */
+function serving(
+  bot: AgentProfile,
+  writes: SentRequest[],
+  {
+    published = [],
+    listFilters = true,
+    reads = [],
+    instructionsFile,
+    botAdmin = false,
+    role = "member",
+  }: {
+    /** The person's role in the organization: only an admin reads a Bot's audit log. */
+    role?: "admin" | "member";
+    /** Whether Bot Admin is offered, which Share conversations is part of. */
+    botAdmin?: boolean;
+    published?: TeamBot[];
+    listFilters?: boolean;
+    /** Its INSTRUCTIONS.md, where the Bot keeps one (Bot Admin's determined/ folder). */
+    instructionsFile?: string;
+    /** Every read, to see what was asked of the server. */
+    reads?: string[];
+  } = {},
+) {
+  let current = { ...bot };
+  let teamBots = [...published];
+  let sharing = {
+    botId: bot.id,
+    shareConversations: false,
+    shareLearning: false,
+    conversationAudience: "everyone",
+    defaultConversationLevel: "read",
+    defaultLearning: { teaches: true, benefits: true },
+    principals: [],
+  };
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const sent = sentRequest(input, init);
+    const path = sent.path.split("?")[0];
+    if (sent.method === "GET") reads.push(sent.path);
+    if (path === `${ORG}/deployment`)
+      return Response.json({
+        generativeUi: true,
+        selfHostBanner: false,
+        localEvaluation: false,
+        edition: "team",
+        partialBotChanges: true,
+        redesign: true,
+        listFilters,
+        botAdmin,
+      });
+    if (path === `${ORG}/people/me`)
+      return Response.json({
+        person: {
+          id: "dana",
+          email: "dana@example.com",
+          name: "Dana Fresh",
+          needsName: false,
+          image: null,
+          role,
+          onboarding: null,
+        },
+        openbotVersion: "main-20261231-1",
+      });
+    // Bot Admin's audit log: the server refuses anybody but an admin.
+    if (path === `${botPath(bot.id)}/audit-log`) {
+      if (role !== "admin")
+        return Response.json(
+          { status: 403, code: "PERMISSION_DENIED", title: "Forbidden" },
+          { status: 403 },
+        );
+      return Response.json({
+        entries: [
+          ["c2", "team_bot.published", "2026-12-30T10:00:00Z", "Ana Ruiz"],
+          ["c1", "bot.updated", "2026-12-29T09:00:00Z", "Omar Haddad"],
+        ].map(([id, eventType, at, name]) => ({
+          id,
+          kind: "change",
+          eventType,
+          at,
+          actor: { type: "person", id: `user_${id}`, name },
+          runId: null,
+          conversation: null,
+          details: {},
+        })),
+        nextCursor: null,
+        total: 2,
+        totalIsAtLeast: false,
+        retention: { auditDays: 365, conversationDays: 90 },
+      });
+    }
+    if (path === `${botPath(bot.id)}/sharing` && sent.method === "GET")
+      return Response.json(sharing);
+    if (path === `${botPath(bot.id)}/sharing` && sent.method === "PATCH") {
+      writes.push(sent);
+      sharing = { ...sharing, ...(sent.body as Partial<typeof sharing>) };
+      return Response.json(sharing);
+    }
+    if (path === botPath(bot.id) && sent.method === "GET")
+      return botResponse(current);
+    if (path === botPath(bot.id) && sent.method === "PATCH") {
+      writes.push(sent);
+      current = { ...current, ...(sent.body as Partial<AgentProfile>) };
+      return botResponse(current);
+    }
+    if (path === BOTS_PATH && sent.method === "GET")
+      return Response.json({ bots: [current], nextCursor: null });
+    if (path === `${botPath(bot.id)}/determined` && instructionsFile)
+      return Response.json({
+        botId: bot.id,
+        instructions: {
+          path: "INSTRUCTIONS.md",
+          supported: true,
+          text: instructionsFile,
+          edited: false,
+          editedBy: null,
+          editedAt: null,
+          maxLength: 20000,
+        },
+        skills: [],
+      });
+    if (path === botOperationPath(bot.id, "lifecycle"))
+      return lifecycleResponse(lifecycleOf(bot.id));
+    if (path === TEAM_BOTS_PATH && sent.method === "GET")
+      return Response.json({ teamBots, nextCursor: null });
+    if (path === teamBotPath(bot.id) && sent.method === "DELETE") {
+      writes.push(sent);
+      teamBots = teamBots.filter((one) => one.botId !== bot.id);
+      return noContent();
+    }
+    if (path === `${ORG}/conversations` && sent.method === "GET")
+      return Response.json({
+        conversations: [
+          conversation("older", "Weekly funnel report", "2026-12-30T10:35:00Z"),
+          conversation(
+            "newer",
+            "Enterprise pipeline impact",
+            "2026-12-30T10:48:00Z",
+          ),
+        ],
+        nextCursor: null,
+      });
+    if (path === `${ORG}/people/me/memories` && sent.method === "GET")
+      return Response.json({
+        memories: [
+          memory("m1", "The week starts on Monday.", bot.id),
+          memory("m2", "Prefers short answers.", null),
+          memory("m3", "Reports go out on Friday.", "sales"),
+        ],
+        nextCursor: null,
+      });
+    if (path === `${ORG}/people/me/memories` && sent.method === "POST") {
+      writes.push(sent);
+      const { content } = sent.body as { content: string };
+      return Response.json(memory("m4", content, null), { status: 201 });
+    }
+    if (path === `${ORG}/artifacts` && sent.method === "GET")
+      return Response.json({
+        artifacts: [
+          {
+            id: "a1",
+            title: "Activation by channel",
+            kind: "page",
+            visibility: "private",
+            owner: { id: "dana", name: "Dana" },
+            source: { conversationId: "newer" },
+            pinned: false,
+            canEdit: true,
+            canDelete: true,
+            canShare: true,
+            createdAt: "2026-12-30T10:00:00Z",
+            updatedAt: "2026-12-30T10:00:00Z",
+          },
+        ],
+        nextCursor: null,
+      });
+    if (sent.method !== "GET") writes.push(sent);
+    return new Response(null, { status: 404 });
+  }) as unknown as typeof fetch;
+}
+
+function Opener() {
+  const panel = useSidePanel();
+  return (
+    <button
+      onClick={() =>
+        openBotSettings(panel, { botId: BOT.id, chatId: "chat-1" })
+      }
+      type="button"
+    >
+      Open Bot settings
+    </button>
+  );
+}
+
+let shownRouter: { state: { location: { pathname: string } } } | null = null;
+
+function draw() {
+  const root = createRootRoute({
+    component: () => (
+      <ShellProvider>
+        <SidePanelProvider>
+          <Opener />
+          <SidePanelHost />
+        </SidePanelProvider>
+      </ShellProvider>
+    ),
+  });
+  const router = createRouter({
+    history: createMemoryHistory({ initialEntries: ["/"] }),
+    routeTree: root,
+  });
+  shownRouter = router;
+  return render(
+    <QueryClientProvider client={queryClient}>
+      <RouterProvider router={router as never} />
+    </QueryClientProvider>,
+  );
+}
+
+/** Open Bot settings, then the page its row `row` opens, titled `title`. */
+async function openPage(
+  view: ReturnType<typeof render>,
+  row: string,
+  title: string,
+) {
+  fireEvent.click(
+    await view.findByRole("button", { name: "Open Bot settings" }),
+  );
+  const panel = await view.findByRole("complementary", {
+    name: "Bot settings",
+  });
+  await within(panel).findByText("Growth Analyst");
+  fireEvent.click(
+    within(panel).getByRole("button", { name: new RegExp(`^${row}`) }),
+  );
+  return view.findByRole("complementary", { name: title });
+}
+
+test("Setup shows what the Bot is told in Bot Admin's order: INSTRUCTIONS.md, then its instructions, then What it does", async () => {
+  const told = async () => {
+    const setup = await openPage(draw(), "Setup", "Setup");
+    return setup.querySelector("[data-instructions]");
+  };
+
+  serving(BOT, [], { instructionsFile: "Read the funnel weekly." });
+  let shown = await told();
+  await waitFor(() =>
+    expect(shown?.textContent).toBe("Read the funnel weekly."),
+  );
+  cleanup();
+  queryClient.clear();
+
+  serving(BOT, []);
+  shown = await told();
+  expect(shown?.textContent).toBe("Compare equal periods.");
+  cleanup();
+  queryClient.clear();
+
+  // A Bot that keeps no instructions of its own: What it does stands in, as in Bot Admin.
+  const without: AgentProfile = { ...BOT };
+  delete without.instructions;
+  serving(without, []);
+  shown = await told();
+  expect(shown?.textContent).toBe("Signups, activation and retention");
+});
+
+test("Sharing's choices: Everyone makes the Bot public, Only you makes it private and takes back its publication", async () => {
+  const writes: SentRequest[] = [];
+  serving(BOT, writes, {
+    published: [
+      teamBotOf(BOT.id, BOT.name, {
+        audience: "people",
+        people: ["ana@example.com"],
+      }),
+    ],
+  });
+  const view = draw();
+  const page = await openPage(view, "Sharing", "Sharing");
+  const choices = await within(page).findByRole("group", {
+    name: "Who can use this Bot",
+  });
+  const onlyYou = within(choices).getByRole("button", { name: /^Only you/ });
+  const everyone = within(choices).getByRole("button", {
+    name: /^Everyone in/,
+  });
+  // Published to people: neither "Only you" nor "Everyone" is the one chosen.
+  await waitFor(() => expect(onlyYou.hasAttribute("disabled")).toBe(false));
+  expect(onlyYou.getAttribute("aria-pressed")).toBe("false");
+  expect(everyone.getAttribute("aria-pressed")).toBe("false");
+  expect(
+    within(choices).getByRole("button", { name: /^People and teams/ })
+      .textContent,
+  ).toContain("1 person");
+
+  fireEvent.click(everyone);
+  await waitFor(() =>
+    expect(writes[0]).toMatchObject({
+      method: "PATCH",
+      path: botPath(BOT.id),
+      body: { visibility: "public" },
+    }),
+  );
+  await waitFor(() =>
+    expect(everyone.getAttribute("aria-pressed")).toBe("true"),
+  );
+
+  fireEvent.click(onlyYou);
+  await waitFor(() =>
+    expect(writes.map((write) => [write.method, write.path])).toEqual([
+      ["PATCH", botPath(BOT.id)],
+      ["PATCH", botPath(BOT.id)],
+      ["DELETE", teamBotPath(BOT.id)],
+    ]),
+  );
+  expect(writes[1]?.body).toMatchObject({ visibility: "private" });
+  await waitFor(() =>
+    expect(onlyYou.getAttribute("aria-pressed")).toBe("true"),
+  );
+});
+
+test("Sharing keeps Share conversations: the switch, then Read or Read & reply for everyone with access, as Bot Admin's card sets them", async () => {
+  const writes: SentRequest[] = [];
+  serving(BOT, writes, { botAdmin: true });
+  const view = draw();
+  const page = await openPage(view, "Sharing", "Sharing");
+  const share = await within(page).findByRole("switch", {
+    name: "Share conversations",
+  });
+  expect(share.getAttribute("aria-checked")).toBe("false");
+  // What the Bot learns is not shared from here.
+  expect(within(page).queryByRole("switch", { name: /learning/i })).toBeNull();
+
+  fireEvent.click(share);
+  await waitFor(() =>
+    expect(writes[0]).toMatchObject({
+      method: "PATCH",
+      path: `${botPath(BOT.id)}/sharing`,
+      body: { shareConversations: true },
+    }),
+  );
+  const level = (await within(page).findByRole("combobox", {
+    name: "Level for everyone with access",
+  })) as HTMLSelectElement;
+  expect(level.value).toBe("read");
+  expect([...level.options].map((option) => option.value)).toEqual([
+    "read",
+    "read_reply",
+  ]);
+  await waitFor(() => expect(level.disabled).toBe(false));
+  fireEvent.change(level, { target: { value: "read_reply" } });
+  await waitFor(() =>
+    expect(writes[1]).toMatchObject({
+      method: "PATCH",
+      body: { defaultConversationLevel: "read_reply" },
+    }),
+  );
+  await waitFor(() => expect(level.value).toBe("read_reply"));
+  expect(share.getAttribute("aria-checked")).toBe("true");
+});
+
+test("Bot settings' Sharing row counts who the Bot is published to", async () => {
+  serving(BOT, [], {
+    published: [
+      teamBotOf(BOT.id, BOT.name, {
+        audience: "people",
+        people: ["ana@example.com"],
+        teams: ["team-sales", "team-ops"],
+      }),
+    ],
+  });
+  const view = draw();
+  fireEvent.click(
+    await view.findByRole("button", { name: "Open Bot settings" }),
+  );
+  const panel = await view.findByRole("complementary", {
+    name: "Bot settings",
+  });
+  await waitFor(() =>
+    expect(
+      within(panel).getByRole("button", { name: /^Sharing/ }).textContent,
+    ).toContain("1 person, 2 teams"),
+  );
+});
+
+test("without Bot Admin, Sharing offers no Share conversations, as today's Bot page doesn't", async () => {
+  serving(BOT, []);
+  const page = await openPage(draw(), "Sharing", "Sharing");
+  await within(page).findByRole("group", { name: "Who can use this Bot" });
+  expect(
+    within(page).queryByRole("switch", { name: "Share conversations" }),
+  ).toBeNull();
+});
+
+test("People and teams: with nobody left chosen, Save takes back the publication and returns to Sharing", async () => {
+  const writes: SentRequest[] = [];
+  serving(BOT, writes, {
+    published: [
+      teamBotOf(BOT.id, BOT.name, {
+        audience: "people",
+        people: ["ana@example.com"],
+      }),
+    ],
+  });
+  const view = draw();
+  const sharing = await openPage(view, "Sharing", "Sharing");
+  fireEvent.click(
+    await within(sharing).findByRole("button", { name: /^People and teams/ }),
+  );
+  const grants = await view.findByRole("complementary", {
+    name: "People and teams",
+  });
+  fireEvent.click(
+    await within(grants).findByRole("button", {
+      name: "Remove ana@example.com",
+    }),
+  );
+  fireEvent.click(within(grants).getByRole("button", { name: "Save" }));
+  await waitFor(() =>
+    expect(writes.map((write) => [write.method, write.path])).toEqual([
+      ["DELETE", teamBotPath(BOT.id)],
+    ]),
+  );
+  await view.findByRole("complementary", { name: "Sharing" });
+  expect(shownRouter?.state.location.pathname).toBe("/");
+});
+
+test("an isolated Bot's Sharing says its users share its computer; somebody who can't change it is told who can", async () => {
+  serving({ ...BOT, isolated: true, isolationActive: true }, []);
+  const view = draw();
+  const page = await openPage(view, "Sharing", "Sharing");
+  expect(
+    await within(page).findByText(/share its computer, including files/),
+  ).toBeTruthy();
+  cleanup();
+  queryClient.clear();
+
+  serving({ ...BOT, canManage: false, mine: false }, []);
+  const theirs = await openPage(draw(), "Sharing", "Sharing");
+  await within(theirs).findByText(/Its owner manages access/);
+  expect(
+    within(theirs).queryByRole("group", { name: "Who can use this Bot" }),
+  ).toBeNull();
+});
+
+test("Activity lists the Bot's conversations, the most recent first, each opening its conversation", async () => {
+  const reads: string[] = [];
+  serving(BOT, [], { reads });
+  const view = draw();
+  const page = await openPage(view, "Activity", "Activity");
+  const section = await within(page).findByRole("region", {
+    name: "Conversations",
+  });
+  const links = await within(section).findAllByRole("link");
+  expect(links.map((link) => link.getAttribute("href"))).toEqual([
+    "/channel/newer",
+    "/channel/older",
+  ]);
+  // Read from the server for this Bot, not picked out of the list already loaded.
+  expect(
+    reads.some(
+      (read) =>
+        read.startsWith(`${ORG}/conversations?`) &&
+        read.includes("botId=growth"),
+    ),
+  ).toBe(true);
+});
+
+/** What the server says this person may do with the Bot (`viewerAccess`), as it answers getBot. */
+function viewing(
+  role: "owner" | "bot_admin" | null,
+  canSeeAudit: boolean,
+): AgentProfile["viewerAccess"] {
+  return {
+    role,
+    canEdit: role !== null,
+    canDelete: role === "owner",
+    canShare: role !== null,
+    canManageAccess: role !== null,
+    canTransferOwnership: role === "owner",
+    canSeeAudit,
+  };
+}
+
+test("Activity's Changes: an org admin reads the changes made to the Bot from its audit log; its owner and a member get no Changes section and no read", async () => {
+  const reads: string[] = [];
+  // An organization admin who doesn't own the Bot: the server lets them read the log.
+  serving({ ...BOT, mine: false, viewerAccess: viewing(null, true) }, [], {
+    botAdmin: true,
+    role: "admin",
+    reads,
+  });
+  const page = await openPage(draw(), "Activity", "Activity");
+  const changes = await within(page).findByRole("region", { name: "Changes" });
+  const rows = await within(changes).findAllByRole("listitem");
+  expect(rows.map((row) => row.getAttribute("data-entry"))).toEqual([
+    "team_bot.published",
+    "bot.updated",
+  ]);
+  expect(rows[0]?.textContent).toContain("Ana Ruiz");
+  expect(
+    reads.some(
+      (read) =>
+        read.startsWith(`${botPath(BOT.id)}/audit-log?`) &&
+        read.includes("kind=changes"),
+    ),
+  ).toBe(true);
+  cleanup();
+  queryClient.clear();
+
+  for (const [who, bot] of [
+    // Its owner, a member of the organization: not the server's to show the log to.
+    ["owner", { ...BOT, viewerAccess: viewing("owner", false) }],
+    // A member it is shared with, on an older server that sends no viewerAccess.
+    ["member", { ...BOT, mine: false, canManage: false }],
+  ] as const) {
+    const theirReads: string[] = [];
+    serving(bot, [], { botAdmin: true, role: "member", reads: theirReads });
+    const theirs = await openPage(draw(), "Activity", "Activity");
+    await within(theirs).findByRole("region", { name: "Conversations" });
+    expect([
+      who,
+      within(theirs).queryByRole("region", { name: "Changes" }),
+    ]).toEqual([who, null]);
+    expect(theirReads.some((read) => read.includes("/audit-log"))).toBe(false);
+    cleanup();
+    queryClient.clear();
+  }
+});
+
+test("seesAudit follows the server's canSeeAudit, and without it only an org admin where Bot Admin is offered", () => {
+  // The server's verdict wins, whatever the role in the app says.
+  expect(
+    seesAudit({ viewerAccess: viewing("owner", false) }, true, "admin"),
+  ).toBe(false);
+  expect(seesAudit({ viewerAccess: viewing(null, true) }, true, "member")).toBe(
+    true,
+  );
+  // An older server: an org admin where Bot Admin is offered, and nobody where it isn't.
+  expect(seesAudit({}, true, "admin")).toBe(true);
+  expect(seesAudit({}, true, "owner")).toBe(true);
+  expect(seesAudit({}, false, "admin")).toBe(false);
+  expect(seesAudit({}, true, "member")).toBe(false);
+});
+
+test("Memory lists what this Bot formed; Add fact says what's wrong on the field, then saves one fact for every Bot", async () => {
+  const writes: SentRequest[] = [];
+  serving(BOT, writes);
+  const view = draw();
+  const page = await openPage(view, "Memory", "Memory");
+  await within(page).findByText("The week starts on Monday.");
+  // Another Bot's fact, and one every Bot shares, are not this Bot's own.
+  expect(within(page).queryByText("Reports go out on Friday.")).toBeNull();
+  expect(within(page).queryByText("Prefers short answers.")).toBeNull();
+  expect(
+    within(page)
+      .getByRole("link", { name: /Manage shared facts/ })
+      .getAttribute("href"),
+  ).toBe("/settings/memory");
+
+  fireEvent.click(within(page).getByRole("button", { name: /^Add fact/ }));
+  const form = await view.findByRole("complementary", { name: "Add fact" });
+  const field = within(form).getByRole("textbox");
+  const submit = within(form).getByRole("button", { name: "Add fact" });
+
+  fireEvent.click(submit);
+  const empty = await within(form).findByRole("alert");
+  expect(field.getAttribute("aria-invalid")).toBe("true");
+  expect(field.getAttribute("aria-describedby")).toBe(empty.id);
+
+  const user = userEvent.setup({ document });
+  await user.type(field, "the week starts on monday.");
+  // Typing clears what was wrong.
+  expect(field.getAttribute("aria-invalid")).toBeNull();
+  await user.click(submit);
+  await within(form).findByRole("alert");
+  expect(writes).toEqual([]);
+
+  await user.clear(field);
+  await user.type(field, "Quarters start in February.");
+  await user.click(submit);
+  await waitFor(() =>
+    expect(writes[0]).toMatchObject({
+      method: "POST",
+      path: `${ORG}/people/me/memories`,
+      body: { content: "Quarters start in February." },
+    }),
+  );
+  await view.findByRole("complementary", { name: "Memory" });
+});
+
+test("Artifacts lists what was made with this Bot where the server narrows by Bot, and only All artifacts where it can't", async () => {
+  const reads: string[] = [];
+  serving(BOT, [], { reads });
+  const view = draw();
+  const page = await openPage(view, "Artifacts", "Artifacts");
+  const made = await within(page).findByRole("link", {
+    name: /^Activation by channel/,
+  });
+  expect(made.getAttribute("href")).toBe("/artifacts/a1");
+  expect(
+    reads.some(
+      (read) =>
+        read.startsWith(`${ORG}/artifacts?`) && read.includes("botId=growth"),
+    ),
+  ).toBe(true);
+  expect(
+    within(page)
+      .getByRole("link", { name: /All artifacts/ })
+      .getAttribute("href"),
+  ).toBe("/artifacts");
+  cleanup();
+  queryClient.clear();
+
+  // An older server would list every artifact as this Bot's: none is listed.
+  const older: string[] = [];
+  serving(BOT, [], { reads: older, listFilters: false });
+  const before = await openPage(draw(), "Artifacts", "Artifacts");
+  await within(before).findByRole("link", { name: /All artifacts/ });
+  expect(within(before).getAllByRole("link")).toHaveLength(1);
+  expect(older.some((read) => read.startsWith(`${ORG}/artifacts`))).toBe(false);
+});

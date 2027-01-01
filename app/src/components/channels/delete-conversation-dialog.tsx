@@ -1,3 +1,7 @@
+import {
+  deleteConversationOutcome,
+  deleteConversationQuestion,
+} from "@openbot/shared/conversation-actions";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useEffect } from "react";
 import { useEdition } from "@/components/edition/for-a-team";
@@ -11,30 +15,13 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { deleteChannelMutationOptions } from "@/lib/channels/mutations";
-import { deleteQuestion } from "@/lib/delete-question";
 import { failureSaid } from "@/lib/load-failure";
 
 /**
- * The question, naming the conversation by what the sidebar calls it (`conversationTitle`). A
- * conversation nobody has used yet has no name to quote.
+ * The question, naming the conversation by what the sidebar calls it (`conversationTitle`), and what
+ * deleting it does: said once in shared/conversation-actions.ts, so OpenBot Mobile asks the same.
  */
-export function deleteConversationQuestion(title: string): string {
-  return deleteQuestion(title, "Delete this conversation?");
-}
-
-/**
- * What deleting it does: the conversation and its messages go, the Bot stays, and it can't be
- * undone. Only a team has other people in a conversation, and there deleting takes only the person
- * out, as leaving does: the others keep it (deleteConversation). The personal edition has one
- * person, and an edition not known yet is told nothing that could be wrong for either.
- */
-export function deleteConversationOutcome(
-  edition: "team" | "personal" | undefined,
-): string {
-  return edition === "team"
-    ? "This deletes the conversation and all its messages. If other people are in it, only you leave, and they keep it. The Bot stays. You can't undo this."
-    : "This deletes the conversation and all its messages. The Bot stays. You can't undo this.";
-}
+export { deleteConversationOutcome, deleteConversationQuestion };
 
 /**
  * Confirms deleting a conversation, naming it, and deletes it.

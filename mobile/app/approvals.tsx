@@ -86,8 +86,8 @@ function Heading({
  * Tasks, the tab: everything that waits on the person and everything their Bots are doing for them, as the web app's
  * Tasks tab lists it and Claude Duet's Tasks does (src/task-list.ts): Needs you (Now first), Being handled, and Done
  * (today's, folded). Needs you holds what Bots asked to approve, each with only the answers the server takes; the
- * questions they asked; what proactivity raised, each a card that swipes right to Work on it and left to hide it (with
- * Undo), and keeps Useful and Not useful; and the tasks that wait on the person. Each is a row like a chat's, under its
+ * questions they asked; what proactivity raised, each a card with Work on it as its button that swipes left to hide it
+ * (with Undo), and keeps Useful and Not useful; and the tasks that wait on the person. Each is a row like a chat's, under its
  * Bot's orb.
  *
  * The switch that has this phone told is the first row while it isn't, and goes once it is. A notification opens this

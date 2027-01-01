@@ -71,7 +71,7 @@ function SharingSection({ agent }: { agent: AgentProfile }) {
  * Who the Bot is shared with, as far as this page can say: its owner, the teams it is published to,
  * and everyone with sharing of their own. Bot Admin's Access page lists its whole audience.
  */
-function useSharingAudience(
+export function useSharingAudience(
   agent: AgentProfile,
   sharing: BotSharingState,
 ): SharingAudienceMember[] {

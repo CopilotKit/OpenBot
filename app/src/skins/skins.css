@@ -17,6 +17,14 @@
 @import "./openfuse/variant.css";
 
 /*
+ * A skin that hides the rails (OpenDuet, OpenFuse) has no rails to toggle, so the toggle a page's
+ * head draws in its row (`SidebarToggle`) is not shown either. The frame's own toggle it leaves out.
+ */
+.redesign-shell[data-rails-hidden] .shell-rails-toggle {
+  display: none;
+}
+
+/*
  * OpenBot's own composer column pads `px-4`, the transcript's inset, so a narrow pane keeps it off
  * the edges. A skin keeps the column it was drawn with, which had no padding unless the skin gave it
  * some, so the padding goes back to none here. `:where` holds this to the specificity of a single

@@ -148,7 +148,15 @@ export function noContent(): Response {
 
 /** A group conversation in the names the app's screens use, as a test writes one. */
 export type GroupFixture = {
-  bots: readonly { id: string; name: string }[];
+  /** With what each orb is drawn from, as listConversationMembers says it for everyone in it. */
+  bots: readonly {
+    id: string;
+    name: string;
+    avatarSeed?: string;
+    finish?: string;
+  }[];
+  /** Who the lines name that is no longer in it, as a page's `formerMembers` says it. */
+  formerMembers?: readonly Record<string, unknown>[];
   people: readonly {
     userId: string;
     email: string;
@@ -181,7 +189,13 @@ export type GroupFixture = {
 /** A group's members as the API lists them: its Bots and its people in one list, by `kind`. */
 export function membersOf(group: Pick<GroupFixture, "bots" | "people">) {
   return [
-    ...group.bots.map((bot) => ({ kind: "bot", id: bot.id, name: bot.name })),
+    ...group.bots.map((bot) => ({
+      kind: "bot",
+      id: bot.id,
+      name: bot.name,
+      ...(bot.avatarSeed ? { avatarSeed: bot.avatarSeed } : {}),
+      ...(bot.finish ? { finish: bot.finish } : {}),
+    })),
     ...group.people.map((person) => ({
       kind: "person",
       id: person.userId,
@@ -199,7 +213,14 @@ export function messagesOf(group: Pick<GroupFixture, "messages">) {
   return group.messages
     .map((message) => ({
       id: message.id,
-      role: message.agentId === null ? "person" : "bot",
+      // A membership line is the server's system line carrying its event.
+      role:
+        message.event !== undefined
+          ? "system"
+          : message.agentId === null
+            ? "person"
+            : "bot",
+      ...(message.event === undefined ? {} : { event: message.event }),
       personId: message.ownerUserId || null,
       botId: message.agentId,
       text: message.text,
@@ -243,6 +264,9 @@ export function answerGroupRead(
     const limit = Number(url.searchParams.get("limit") ?? "50");
     return NativeResponse.json({
       messages: messagesOf(group).slice(0, limit),
+      ...(group.formerMembers?.length
+        ? { formerMembers: group.formerMembers }
+        : {}),
       nextCursor: null,
     });
   }

@@ -31,6 +31,16 @@ import {
 import { failureSaid } from "@/lib/load-failure";
 import { queryClient } from "@/query-client";
 import { BotPluginsSections } from "./bot-plugins";
+import {
+  AddFactPage,
+  BotChanges,
+  BotConversations,
+  BotFacts,
+  BotLibrary,
+  ConversationSharing,
+  GrantsPage,
+  SharingChoices,
+} from "./bot-page-lists";
 import { ButtonRow, LinkRow, useFollow } from "./rows";
 
 /*
@@ -54,6 +64,9 @@ export const BOT_PAGE_TITLES = {
   agent: "Connected agent",
   bots: "Explore Bots",
   computer: "Computer settings",
+  grants: "People and teams",
+  fact: "Add fact",
+  library: "Artifacts",
 } as const;
 
 export type BotPageScreen = keyof typeof BOT_PAGE_TITLES;
@@ -143,27 +156,34 @@ function PageContent({
         </>
       );
     case "memory":
+      // The design's facts, Add fact and Every Bot; then where the Bot reads facts in from.
       return (
         <>
-          <Section>
-            <MemorySources agentId={bot.id} />
-          </Section>
+          <BotFacts bot={bot} open={open} />
           <After>
-            <LinkRow
-              icon={IconBrain}
-              link={{ to: "/settings/memory" }}
-              onFollow={follow}
-              title="Manage shared facts"
-            />
+            <Section>
+              <MemorySources agentId={bot.id} />
+            </Section>
           </After>
         </>
       );
+    case "fact":
+      return <AddFactPage back={back} />;
     case "activity":
+      // The Bot's conversations, as the design lists them; then its work, as today's page does.
       return (
-        <Section>
-          <BotActivitySections agentId={bot.id} />
-        </Section>
+        <>
+          <BotConversations bot={bot} />
+          <BotChanges bot={bot} />
+          <After>
+            <Section>
+              <BotActivitySections agentId={bot.id} />
+            </Section>
+          </After>
+        </>
       );
+    case "library":
+      return <BotLibrary bot={bot} />;
     case "approvals":
       return (
         <>
@@ -188,11 +208,20 @@ function PageContent({
         </>
       );
     case "sharing":
+      // The design's three choices; then today's page, for its link, its assignments and Bot Admin.
       return (
-        <Section>
-          <SharingSections agent={bot} />
-        </Section>
+        <>
+          <SharingChoices bot={bot} open={open} />
+          <ConversationSharing bot={bot} />
+          <After>
+            <Section>
+              <SharingSections agent={bot} />
+            </Section>
+          </After>
+        </>
       );
+    case "grants":
+      return <GrantsPage back={back} bot={bot} />;
     case "reach":
       return (
         <>

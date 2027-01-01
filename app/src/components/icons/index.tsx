@@ -79,6 +79,7 @@ import {
   CheckmarkSquare02Icon,
   ChipIcon,
   CircleDashedIcon,
+  CircleIcon,
   ClipboardIcon,
   Clock01Icon,
   Clock03Icon,
@@ -259,10 +260,10 @@ import {
   Settings01Icon,
   ShapesIcon,
   Share08Icon,
-  ShieldCheckIcon,
-  ShoppingCart01Icon,
   Shield01Icon,
+  ShieldCheckIcon,
   ShieldKeyIcon,
+  ShoppingCart01Icon,
   SidebarLeftIcon,
   SlackIcon,
   SlidersHorizontalIcon,
@@ -480,6 +481,7 @@ export const IconCircleCheckFilled = defineIcon(
   "circle-check-filled",
   CheckmarkCircle02Icon,
 );
+export const IconCircle = defineIcon("circle", CircleIcon);
 export const IconCircleDashed = defineIcon("circle-dashed", CircleDashedIcon);
 export const IconCircleMinus = defineIcon("circle-minus", MinusSignCircleIcon);
 export const IconCirclePlus = defineIcon("circle-plus", PlusSignCircleIcon);

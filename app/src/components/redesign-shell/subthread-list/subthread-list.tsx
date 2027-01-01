@@ -33,13 +33,14 @@ import { RenameConversationDialog } from "@/components/channels/rename-conversat
 import { toast } from "@/components/ui/toast";
 import { useFocusBand } from "@/hooks/use-focus-band";
 import { type AgentProfile, agentListQueryOptions } from "@/lib/agents/queries";
+import { mayDeleteConversation } from "@/lib/channels/delete";
 import { opensAsGroup } from "@/lib/channels/kind";
-import { INBOX_WORDS } from "@/lib/inbox/words";
 import {
   setChannelArchivedMutationOptions,
   setChannelPinnedMutationOptions,
 } from "@/lib/channels/mutations";
 import { isUnread, mentionCount } from "@/lib/channels/unread";
+import { INBOX_WORDS } from "@/lib/inbox/words";
 import {
   failureToastType,
   loadFailure,
@@ -615,7 +616,7 @@ export function ScopedList({
           title={renaming.channel.summary ?? ""}
         />
       ) : null}
-      {deleting ? (
+      {deleting && mayDeleteConversation(deleting.channel) ? (
         <DeleteConversationDialog
           channelId={deleting.id}
           leave={

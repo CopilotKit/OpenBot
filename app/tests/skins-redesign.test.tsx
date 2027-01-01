@@ -233,7 +233,9 @@ describe.skipIf(!asked)("skins in the new design", () => {
                 await expectSettled(() =>
                   page.locator(".bot-rail").count(),
                 ).toBe(variant?.rails === "hidden" ? 0 : 1);
-                expect(await page.locator("#shell-rails-toggle").count()).toBe(
+                expect(
+                  await page.locator(".shell-rails-toggle:visible").count(),
+                ).toBe(
                   variant?.rails === "hidden" ? 0 : 1,
                 );
               }
