@@ -48,7 +48,7 @@ import {
   dockReducer,
   EMPTY_DOCK,
 } from "@/lib/requests/dock-order";
-import { useLiveCard } from "@/lib/requests/live-cards";
+import { liveCardKey, useLiveCard } from "@/lib/requests/live-cards";
 import {
   answerRequestMutationOptions,
   bringBackRequestMutationOptions,
@@ -374,7 +374,7 @@ export function useRequestDock(options: RequestDockOptions): RequestDock {
   const replying = state.replyId ? byId.get(state.replyId) : undefined;
   // A card drawn on this screen that the reply answers, in the person's own words (`live-cards.ts`).
   const replyCard = useLiveCard(
-    replying && replying.answeredIn !== "here" ? replying.toolCallId : null,
+    replying && replying.answeredIn !== "here" ? liveCardKey(replying) : null,
   );
   const navigate = useNavigate();
   /*
