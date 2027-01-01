@@ -762,6 +762,7 @@ function Picker({
                 <IconCpu aria-hidden className="size-4 shrink-0" />
               )}
               <span
+                data-slot="composer-model-name"
                 className={cn(
                   "min-w-0 truncate text-left",
                   // In the composer the row also holds send and dictation: a name past 12rem is cut,
