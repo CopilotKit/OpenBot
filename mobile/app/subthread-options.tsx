@@ -1,0 +1,68 @@
+import { router, useLocalSearchParams } from "expo-router";
+import { authClient } from "../src/auth";
+import { Notice, ScrollScreen, SheetTitle } from "../src/components";
+import { chatMenuLabel, chatMenuRows } from "../src/main-chat/chat-menu";
+import { chatPlaceOf } from "../src/main-chat/place";
+import { backToBot, runChatRow } from "../src/main-chat/run-chat-row";
+import { queries } from "../src/queries";
+import { opensAs, useSharedOffered } from "../src/shared-conversation/offered";
+import { OptionsList } from "../src/subthreads/options-list";
+import { useSubthreadMenu } from "../src/subthreads/use-subthread-menu";
+import { useLoad } from "../src/use-load";
+
+/**
+ * All subthread options, from a row's menu in Subthreads: the design opens the subthread and shows its whole menu, the
+ * same one its bar's more (...) menu has (src/main-chat/chat-menu.ts), so the row's menu opens the subthread and this
+ * sheet over it. A system menu can't be opened from code on iOS, so the menu is this sheet: the same rows, in the same
+ * order and groups, each doing what it does on the bar (src/main-chat/run-chat-row.ts). A press closes the sheet first.
+ */
+export default function SubthreadOptions() {
+  const { channelId = "" } = useLocalSearchParams<{ channelId: string }>();
+  const { data: session } = authClient.useSession();
+  const signedIn = Boolean(session && channelId);
+  const read = useLoad(queries.conversation(channelId), signedIn);
+  const bots = useLoad(queries.bots(), Boolean(session));
+  const deployment = useLoad(queries.deployment(), Boolean(session)).data;
+  const offered = useSharedOffered(Boolean(session));
+  const conversation = read.data?.conversation;
+  const place = conversation ? chatPlaceOf(conversation) : null;
+  const leadId = place?.lead ?? conversation?.botIds[0];
+  const own = useSubthreadMenu({
+    conversation,
+    leadId,
+    enabled: place?.kind === "subthread",
+    leave: () => {
+      if (conversation && leadId) backToBot(conversation, leadId);
+    },
+  });
+  const label = chatMenuLabel("subthread");
+  if (!conversation || !leadId)
+    return (
+      <ScrollScreen>
+        <SheetTitle title={label} />
+        <Notice message={read.error || bots.error} />
+      </ScrollScreen>
+    );
+  const group = opensAs(conversation, false) === "group";
+  const rows = chatMenuRows({
+    kind: "subthread",
+    botName: bots.data?.find((bot) => bot.id === leadId)?.name ?? "the Bot",
+    addPeople: offered && !group && own.input?.task !== true,
+    files: deployment?.conversationFiles === true,
+    group,
+    ...(own.input ? { subthread: own.input } : {}),
+  });
+  return (
+    <ScrollScreen className="gap-3">
+      <SheetTitle title={label} />
+      <OptionsList
+        label={label}
+        rows={rows}
+        onPress={(row) => {
+          router.back();
+          runChatRow(row, { conversation, leadId, runOwn: own.run });
+        }}
+      />
+    </ScrollScreen>
+  );
+}

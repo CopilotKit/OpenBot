@@ -2391,8 +2391,9 @@ without sending, nothing is left behind. From the **Subthreads** tab, pick the B
   Both are in red and ask first. Deleting takes it and its messages off your phone at once, and can't be undone; if
   other people are in it, only you leave, and they keep it. The Bot stays.
 
-Hold a row in **Subthreads** for the same **Rename** and **Delete** on a subthread you started; open the subthread for
-the rest.
+Hold a row in **Subthreads** for the same **Rename** and **Delete** on a subthread you started; **All subthread
+options** opens the subthread with its whole menu over it. In a group, **People in this group** on that menu opens
+the group's details: its Bots, and starting a shared conversation with them.
 
 ## Suspend a member, or sign them out of their devices
 
