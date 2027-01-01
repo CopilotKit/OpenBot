@@ -108,6 +108,8 @@ let asked: Asked[];
 let unanswered: string[];
 /** Held, the Bot's main chat is never answered, so the app stays on the address it was sent to. */
 let holdMainChat: boolean;
+/** Whether the deployment offers Bot Admin. Off but in the test of its own pages. */
+let botAdminOn: boolean;
 const held: ((answer: Response) => void)[] = [];
 
 /** Answers every held opening of the main chat, as a server that has gone away. */
@@ -151,9 +153,10 @@ async function answer(
     return Response.json({ conversation: CONVERSATION });
   }
   const served = await answerServer(world, input, init, { asked, unanswered });
-  // Bot Admin is its own carve-out (lib/bot-admin/redirect.ts), off here so every page is a Bot's.
+  // Bot Admin is its own carve-out (lib/bot-admin/redirect.ts), off but in the test of its pages, so
+  // every other page is a Bot's.
   if (url.pathname === `${ORGANIZATION}/deployment`)
-    return Response.json({ ...(await served.json()), botAdmin: false });
+    return Response.json({ ...(await served.json()), botAdmin: botAdminOn });
   return served;
 }
 
@@ -169,6 +172,7 @@ beforeEach(() => {
   asked = [];
   unanswered = [];
   holdMainChat = false;
+  botAdminOn = false;
   queryClient.clear();
   setCurrentOrganization("default");
   globalThis.fetch = Object.assign(answer, {
@@ -222,6 +226,8 @@ test("a page's address opens the Bot's chat with Bot settings on that page, Back
     ["memory", "Memory", ["Bot settings"]],
     ["identity", "Edit setup", ["Setup", "Bot settings"]],
     ["computer", "Computer settings", ["Bot settings"]],
+    ["grants", "People and teams", ["Sharing", "Bot settings"]],
+    ["reset", "Reset Bot?", ["Setup", "Bot settings"]],
     ["profile", "Bot settings", []],
   ] as const) {
     asked = [];
@@ -310,7 +316,7 @@ const OLD_ADDRESSES: [string, BotSettingsPage][] = [
     ([rest, page]): [string, BotSettingsPage] => [`/bots/${BOT}${rest}`, page],
   ),
   [`/bots/${BOT}/setup/name`, "identity"],
-  [`/bots/${BOT}/setup/agent-url`, "agent"],
+  [`/bots/${BOT}/setup/agent-url`, "agentUrl"],
 ];
 
 test("with the new design, every old address of a Bot's page lands on its page's address", async () => {
@@ -354,4 +360,47 @@ test("without the new design, old addresses open today's pages, and a page's add
     queryClient.clear();
   }
   expect(writesIn(asked)).toEqual([]);
+}, 120_000);
+
+/**
+ * Bot Admin's pages of one Bot whose content Bot settings holds, and its page there. Its Overview,
+ * Skills, Activity and Routines hold what Bot settings doesn't (INSTRUCTIONS.md, the spend limit,
+ * usage, routine triggers) and stay.
+ */
+const BOT_ADMIN_MOVED: [string, BotSettingsPage][] = [
+  [`/bot-admin/${BOT}/connectors`, "connectors"],
+  [`/bot-admin/${BOT}/connectors/new`, "connectors"],
+  [`/bot-admin/${BOT}/sharing`, "sharing"],
+  [`/bots/${BOT}/connectors/new`, "connectors"],
+];
+
+test("Bot Admin's pages that Bot settings holds land on its page's address with the new design, and open as before without it", async () => {
+  botAdminOn = true;
+  holdMainChat = true;
+  for (const [from, page] of BOT_ADMIN_MOVED) {
+    const { router } = openApp(from);
+    await waitFor(() => {
+      expect(`${from} ${where(router).path}`).toBe(`${from} /bots/${BOT}`);
+      expect(where(router).search.settings).toBe(page);
+    }, LONG);
+    cleanup();
+    letHeldGo();
+    queryClient.clear();
+  }
+  const stays = `/bot-admin/${BOT}/skills`;
+  const { router: admin } = openApp(stays);
+  await settleReactWork();
+  await waitFor(() => expect(where(admin).path).toBe(stays), LONG);
+  cleanup();
+  queryClient.clear();
+
+  world.redesign = false;
+  for (const [from] of BOT_ADMIN_MOVED) {
+    const { router } = openApp(from);
+    await settleReactWork();
+    await waitFor(() => expect(where(router).path).toBe(from), LONG);
+    expect(where(router).search.settings).toBeUndefined();
+    cleanup();
+    queryClient.clear();
+  }
 }, 120_000);
