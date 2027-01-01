@@ -18,12 +18,13 @@ import { queryClient } from "@/query-client";
 import { settleReactWork } from "./settle-react-work";
 
 /**
- * A TAG IN A MAIN CHAT STARTS A SUBTHREAD; A TAG IN A SUBTHREAD ADDS THE BOT.
+ * A TAG IN A MAIN CHAT IS A HAND-OFF; A TAG IN A SUBTHREAD ADDS THE BOT.
  *
  * What the line above the box said Send would do is what Send does: in a Bot's main chat a message
- * that tags another Bot starts a subthread with it and goes there, so the main chat stays the
- * person's with its own Bot; in a subthread it adds the Bot not there yet, then goes to it. An
- * untagged message is left to the screen's own send.
+ * that tags another Bot is still the main chat's, left to the screen's own send, and its Bot works
+ * with the tagged one; New Subthread, asked for on purpose, starts a subthread with the tagged Bots
+ * and goes there; in a subthread it adds the Bot not there yet, then goes to it. An untagged message
+ * is left to the screen's own send.
  *
  * Everything below `fetch` is real: the start sequence, the generated client, the router. The server
  * here records each write, and answers a subthread as the API does: the main chat's Bot and those
@@ -132,9 +133,31 @@ async function sender() {
   return send;
 }
 
-test("in a main chat, a message tagging another Bot starts a subthread with it and opens there", async () => {
+/*
+ * FOUND IN THE END-TO-END RUN: "Work with @Knowledge to check ..." in General Assistant's main chat
+ * started a group with Knowledge and took the person there; only Knowledge answered, the main chat
+ * heard nothing, and the group was named with the raw message. The message is the main chat's Bot's,
+ * which hands the work to Knowledge and reports back there.
+ */
+test("in a main chat, a message tagging another Bot is the main chat's own, sent by the screen: no subthread, nowhere else", async () => {
   const router = drawAt(`/channel/${MAIN}`);
   const scope = sendScope({ kind: "main", lead: "ledger" }, ["scout"]);
+  expect(scope?.action).toBe("hand-off");
+  const handled = await (await sender())({
+    scope,
+    conversationId: MAIN,
+    members: ["ledger"],
+    text: "Work with @Scout to find three venues",
+  });
+  expect(handled).toBe(false);
+  expect(writes).toEqual([]);
+  await settleReactWork();
+  expect(router.state.location.pathname).toBe(`/channel/${MAIN}`);
+});
+
+test("New Subthread, on purpose, with a Bot tagged starts a subthread with it and opens there", async () => {
+  const router = drawAt(`/channel/${MAIN}`);
+  const scope = { action: "new-subthread" as const, botIds: ["scout"] };
   const handled = await (await sender())({
     scope,
     conversationId: MAIN,

@@ -126,7 +126,7 @@ export const GetDeploymentResponse = zod
       .boolean()
       .optional()
       .describe(
-        "Whether listConversations takes subthreads with q: a search of everything the new design's sidebar lists, its list of subthreads and the caller's main chats above them, matched by what the sidebar calls each one. Absent from a server older than it, which refuses subthreads with q.",
+        "Whether listConversations takes subthreads with q: a search of everything the new design's sidebar lists, its list of subthreads and the caller's main chats above them, matched by what the sidebar calls each one, and takes mainChats: the same set listed, a Bot's Activity with botId. Absent from a server older than it, which refuses subthreads with q.",
       ),
     inbox: zod
       .boolean()

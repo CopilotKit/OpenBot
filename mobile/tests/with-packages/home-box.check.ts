@@ -244,11 +244,15 @@ test("a file sent from Home goes with the message to the Bot's main chat", async
   ]);
 });
 
-test("Bots tagged on Home start a subthread from the Bot's main chat with them, and the message and its file go there", async () => {
+/*
+ * FOUND IN THE END-TO-END RUN: a tag started a subthread with the tagged Bot and took the person there, where only
+ * that Bot answered. A tag is a Bot the main chat's own Bot works with: the message goes to the main chat, to its Bot.
+ */
+test("Bots tagged on Home go with the message into the Bot's main chat, to that Bot, and start no subthread", async () => {
   const id = crypto.randomUUID();
   const went = await sendFromHome({
     botId: "growth",
-    text: "Plan the launch together",
+    text: "Work with @Sales to plan the launch",
     id,
     mainConversations: true,
     // The picked Bot is never a tag; the main chat's rule drops it.
@@ -256,24 +260,20 @@ test("Bots tagged on Home start a subthread from the Bot's main chat with them, 
     files: [picked("brief.png", true)],
     startKey: "start-1",
   });
-  const subthread = conversations.find((one) => one.id === went);
-  expect(subthread?.originConversationId).toBe("main-growth");
-  expect(subthread?.botIds).toEqual(["growth", "sales"]);
-  // One Bot tagged answers alone, as in the main chat.
+  expect(went).toBe("main-growth");
+  expect(conversations.some((one) => one.originConversationId)).toBe(false);
+  // The main chat's Bot answers, not the tagged one.
   expect(sent).toEqual([
     {
-      conversationId: went,
+      conversationId: "main-growth",
       id,
-      text: "Plan the launch together",
-      botId: "sales",
+      text: "Work with @Sales to plan the launch",
       files: ["brief.png"],
     },
   ]);
-  // Nothing was left held in the main chat, to ride on its next message.
-  expect(held.get("main-growth") ?? []).toEqual([]);
 });
 
-test("a try again after a dropped send is the same message, in the same subthread, with its file uploaded once", async () => {
+test("a try again after a dropped send is the same message, in the same chat, with its file uploaded once", async () => {
   const id = crypto.randomUUID();
   let files = [picked("notes.txt")];
   const send = () =>
@@ -294,11 +294,12 @@ test("a try again after a dropped send is the same message, in the same subthrea
   const first = files[0]?.held;
   expect(first).toBeDefined();
   const went = await send();
+  expect(went).toBe("main-growth");
   expect(conversations.filter((one) => one.originConversationId)).toHaveLength(
-    1,
+    0,
   );
   expect(files[0]?.held).toEqual(first);
-  // Several Bots tagged answer in turn: the message names none of them.
+  // The main chat's Bot answers: the message names none of the tagged Bots.
   expect(sent).toEqual([
     {
       conversationId: went,

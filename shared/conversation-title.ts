@@ -19,30 +19,33 @@ export function untitledLine(channel: {
 export const UNTITLED_SUBTHREAD = "New subthread";
 
 /**
- * What the new design's sidebar calls a conversation, and so what its search matches and shows: ONE
- * TITLE FOR THE SIDEBAR AND SEARCH. A main chat is "Chat with {its Bot}", never a summary it once
- * had; any other is what it is called (`summary`), else its {@link untitledLine}, else
- * {@link UNTITLED_SUBTHREAD}.
+ * What the new design calls a conversation wherever it lists one: its sidebar (Home's list, a Bot's,
+ * For review), its search and a Bot's Activity. ONE TITLE FOR EVERY LIST. A main chat is "Chat with
+ * {its Bot}", as the sidebar draws its row, never a summary it once had. Any other is its name
+ * (`summary`: the server fills it with the name given, the naming sweep's, else its task's or
+ * finding's title), else the person's own first words while it is being named (`opening`, or
+ * `started`: the words this page started it with before the server has them), else
+ * {@link UNTITLED_SUBTHREAD}. Never a message: a row the Bot waited in was titled with its question.
  *
  * FOUND ON STAGING (1.5): search listed a main chat under an old summary and called a subthread the
- * sidebar named "New subthread" "New conversation". The server matches a search by the same rule
- * (its `sidebarTitle`), and its tests read a row through this.
- *
- * `untitled` is where the words before a name come from: the app passes its own, which also knows
- * the words this page started a conversation with before the server has them.
+ * sidebar named "New subthread" "New conversation", and a Bot's Activity left every subthread out.
+ * The server matches and puts first by the same rule (its `sidebarTitle`, on its one name
+ * `conversationCalled`), and its tests read a row through this.
  */
 export function shownTitle(
   channel: {
     main?: boolean | null;
     summary?: string | null;
     opening?: string | null;
-    lastMessage?: string | null;
   },
   botName: string,
-  untitled: (line: typeof channel) => string | undefined = untitledLine,
+  started?: string | null,
 ): string {
   if (channel.main === true) return `Chat with ${botName}`;
   return (
-    channel.summary?.trim() || untitled(channel)?.trim() || UNTITLED_SUBTHREAD
+    channel.summary?.trim() ||
+    channel.opening?.trim() ||
+    started?.trim() ||
+    UNTITLED_SUBTHREAD
   );
 }

@@ -37,7 +37,7 @@ export interface Deployment {
   personalOrder?: boolean;
   /** Whether listConversations takes subthreads, the new design's list of subthreads for Home or one Bot (every Bot's subthreads with the work they handed out, less main chats), with its first page's driverCounts. Absent from a server older than it, which ignores subthreads and lists those subthreads nowhere but under their main chat (subthreadsOf). */
   subthreadList?: boolean;
-  /** Whether listConversations takes subthreads with q: a search of everything the new design's sidebar lists, its list of subthreads and the caller's main chats above them, matched by what the sidebar calls each one. Absent from a server older than it, which refuses subthreads with q. */
+  /** Whether listConversations takes subthreads with q: a search of everything the new design's sidebar lists, its list of subthreads and the caller's main chats above them, matched by what the sidebar calls each one, and takes mainChats: the same set listed, a Bot's Activity with botId. Absent from a server older than it, which refuses subthreads with q. */
   subthreadSearch?: boolean;
   /** Whether the server serves Inbox, the person's work list across their Bots: dismissing an entry from review (dismissTaskListEntry), what they finished or dismissed a page at a time however long ago (listTaskListHistory), and on the Tasks list the person's business day (`day`), what they saved for Later (`later`, counts.later) and each closed entry's day. Reading any of it never starts a run. Absent from a server older than it, which serves none of them. */
   inbox?: boolean;
