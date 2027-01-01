@@ -48,6 +48,7 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useId,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -84,6 +85,7 @@ import {
   IconRadar,
   IconShieldExclamation,
   IconX,
+  MessageToolIcon,
 } from "@/components/icons";
 import { ItemMessage } from "@/components/items/item-page";
 import { UnreadDivider } from "@/components/main-chat/unread-divider";
@@ -98,6 +100,7 @@ import {
   MessageReactions,
   SentFromBot,
   TaskReport,
+  TaskSentByBot,
   TaskSentFrom,
 } from "@/components/tasks/task-thread";
 import {
@@ -182,7 +185,10 @@ import {
 import type { TurnEnding } from "@/lib/copilot/stopped-turn";
 import { ToolPlaceContext } from "@/lib/copilot/tool-place";
 import { useComponentTest } from "@/lib/copilot/tool-steps";
-import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
+import {
+  deploymentCapabilitiesQueryOptions,
+  useRedesign,
+} from "@/lib/deployment/queries";
 import {
   type FolderNames,
   FolderNamesContext,
@@ -203,7 +209,7 @@ import {
   replyRemarkPluginsFor,
   SentFilesContext,
 } from "@/lib/markdown";
-import { messageTime, messageTimeInFull } from "@/lib/message-time";
+import { dayStarts, messageTime, messageTimeInFull } from "@/lib/message-time";
 import { EASE_OUT, ENTRANCE_SECONDS } from "@/lib/motion";
 import { TranscriptScrollerReport } from "@/lib/phone/conversation-reading";
 import { ownStepBody } from "@/lib/plugins/own-step-words";
@@ -267,6 +273,7 @@ import { FollowScroll, RESUME_PX, useFollowIntent } from "./follow-intent";
 import { useLandingMessage } from "./landing-message";
 import { LateRenderersContext, LateRenderersWatch } from "./late-renderers";
 import { mendedSends } from "./mended-sends";
+import { DayLabel, OwnMessageTools, ReplyTools } from "./message-tools";
 import {
   firstUnreadAfter,
   newestAnswerStart,
@@ -585,6 +592,15 @@ function NewerMessagesRow({ newer }: { newer: NewerMessages }) {
 const EMPTY_QUEUE: readonly QueuedMessage[] = [];
 const NO_REFUSALS: ReadonlyMap<string, string> = new Map();
 const NO_ARTIFACT_ASKS: ReadonlyMap<string, string> = new Map();
+const NO_DAY_LABELS: ReadonlyMap<string, string> = new Map();
+
+/**
+ * The design's `#newUpdate`: a 44px target, transparent, with a 34px disc of the message box's glass
+ * inside it (its edge, face, top light and shadow), a 17px arrow, and the inset face under the
+ * pointer or the keyboard. In forced colours the disc keeps an edge.
+ */
+const JUMP_TO_LATEST =
+  "size-11 rounded-full border-0 bg-transparent p-0 text-foreground outline-none hover:bg-transparent before:absolute before:inset-[5px] before:rounded-full before:border before:border-draft-edge before:bg-glass-base before:shadow-[inset_0_1px_var(--glass-light),var(--elevation-draft)] before:content-[''] hover:before:bg-card focus-visible:before:bg-card focus-visible:ring-2 focus-visible:ring-ring forced-colors:before:border-[ButtonText] [&_svg]:relative [&_svg]:size-[17px]";
 
 /*
  * HELD, NOT INERT, AND PER ROW. A read-only row has to stop every press in it, including ones no
@@ -1669,6 +1685,23 @@ function ItemReplyOrigin({
  * reads as the item and never as a message. In the narrow column it goes under the label.
  */
 function TurnOriginLine({ origin }: { origin: TurnOrigin }) {
+  /*
+   * In the new design, the request a Bot sent to start a task, or passed on, is the design's message
+   * "sent by {Bot}" (`SentByBot`): on the person's side in the sent tint, the Bot's orb and name
+   * under it, so it reads as the Bot's and never as the person's. Only where the task names its Bot.
+   */
+  const redesign = useRedesign();
+  if (
+    redesign &&
+    (origin.kind === "task" || origin.kind === "passed-on") &&
+    origin.taskId
+  )
+    return (
+      <TaskSentByBot
+        taskId={origin.taskId}
+        text={origin.kind === "task" ? origin.title : origin.message}
+      />
+    );
   switch (origin.kind) {
     case "routine":
       return <RoutineFiring instruction={origin.instruction} />;
@@ -1945,19 +1978,29 @@ function ReplyActions({
   /** When the reply was written (`useWrittenAt`), beside its Copy. */
   writtenAt?: Date;
 }) {
+  // The new design's reply tools (`message-tools.tsx`): Copy reply, Quote reply, More reply options.
+  const redesign = useRedesign();
   return (
     <div
       aria-hidden={settled ? undefined : true}
       className={cn(
-        "mt-3 flex items-center gap-2.5",
+        redesign
+          ? "mt-2 -ms-[5px] flex items-center gap-px"
+          : "mt-3 flex items-center gap-2.5",
         !settled && "invisible",
         !newestReply && ON_HOVER,
       )}
       data-reply-actions=""
       inert={!settled}
     >
-      <ReplyToolbar messageId={messageId} text={copy} threadId={threadId} />
-      {writtenAt ? <WrittenAt at={writtenAt} /> : null}
+      {redesign ? (
+        <ReplyTools copy={copy} messageId={messageId} threadId={threadId} />
+      ) : (
+        <ReplyToolbar messageId={messageId} text={copy} threadId={threadId} />
+      )}
+      {writtenAt ? (
+        <WrittenAt at={writtenAt} className={redesign ? "ms-2" : undefined} />
+      ) : null}
     </div>
   );
 }
@@ -1978,12 +2021,13 @@ function useWrittenAt(createdAt: string | undefined, live: boolean) {
  * too before that, the whole date in its tooltip. On hover of its own even under the newest reply,
  * whose Copy always shows, so a conversation is not a column of times.
  */
-function WrittenAt({ at }: { at: Date }) {
+function WrittenAt({ at, className }: { at: Date; className?: string }) {
   return (
     <time
       className={cn(
         "whitespace-nowrap text-muted-foreground text-xs",
         ON_HOVER,
+        className,
       )}
       dateTime={at.toISOString()}
       title={messageTimeInFull(at)}
@@ -2036,6 +2080,7 @@ const TranscriptMessage = memo(function TranscriptMessage({
   text: string;
 }) {
   const isUser = role === "user";
+  const redesign = useRedesign();
   const live = useArrivedLive();
   const [mode] = useState(() => messageMode(live, streaming));
   const writtenAt = useWrittenAt(createdAt, live);
@@ -2230,13 +2275,18 @@ const TranscriptMessage = memo(function TranscriptMessage({
             <div
               // As wide as its button and pushed right: the SDK's toolbar fills what it is given.
               className={cn(
-                "mt-1 ml-auto flex w-fit items-center gap-2.5",
+                "mt-1 ml-auto flex w-fit items-center",
+                redesign ? "-me-px gap-2" : "gap-2.5",
                 ON_HOVER,
               )}
               data-slot="own-message-copy"
             >
               {writtenAt ? <WrittenAt at={writtenAt} /> : null}
-              <ReplyToolbar messageId={messageId} text={said} />
+              {redesign ? (
+                <OwnMessageTools text={said} />
+              ) : (
+                <ReplyToolbar messageId={messageId} text={said} />
+              )}
             </div>
           ) : null}
           {/*
@@ -3879,6 +3929,7 @@ export function ChatTranscript({
 }: ChatTranscriptProps) {
   // Drawn again when a step's result cut short here has been read back whole (`live-window.ts`).
   useSyncExternalStore(onReadBack, readBackCount);
+  const redesign = useRedesign();
   // A main chat leaves out what a newer word on the same job replaced, with its steps.
   const messages = withoutHidden(allMessages, hiddenMessages);
   const isDrawn = useDrawnTool();
@@ -4195,6 +4246,19 @@ export function ChatTranscript({
   useEffect(() => {
     onFollowing?.(follow.following);
   }, [follow.following, onFollowing]);
+  /*
+   * NEW UPDATE: a row has landed below since the person stopped following (moved up the page, or
+   * selected some of it). The last row they had when they stopped is kept until they follow again;
+   * a row after it is the new update the jump to the latest message names. Set while drawing, as
+   * React's own pattern for state that follows a prop has it, so the name is right on the same frame.
+   */
+  const transcriptId = useId();
+  const lastRowId = items.at(-1)?.id ?? null;
+  const [readToRow, setReadToRow] = useState<string | null>(null);
+  const keptReadTo = follow.following ? null : (readToRow ?? lastRowId);
+  if (keptReadTo !== readToRow) setReadToRow(keptReadTo);
+  const newUpdate =
+    !follow.following && keptReadTo !== null && lastRowId !== keptReadTo;
   /*
    * Where this opening put the view (`openPlace` below), kept from here so a send can see it: an
    * opening on a row the person hasn't moved from yet.
@@ -4809,6 +4873,24 @@ export function ChatTranscript({
    * inside that row.
    */
   const rowGuard = readOnly ? READ_ONLY_ROW : LIVE_ROW;
+  /*
+   * DAY LABELS, in the new design: "Today", "Yesterday" or the date, over the first message written
+   * on each day (`dayStarts`), as the design's `.dayLabel` and Slack draw them. Counted over every
+   * message drawn as a row of its own, older pages included, so a day starts where it truly starts.
+   */
+  const dayLabels = redesign
+    ? dayStarts(
+        items.flatMap((item) =>
+          item.kind === "text" &&
+          !taskWork.folds.inside.has(item.id) &&
+          !taskWork.folds.at.has(item.id) &&
+          !inSubtaskList.has(item.id)
+            ? [{ id: item.id, createdAt: item.createdAt }]
+            : [],
+        ),
+      )
+    : NO_DAY_LABELS;
+  const firstDay = dayLabels.keys().next().value;
   const renderRow = (item: TranscriptItem, index: number) => {
     const work = taskWork.folds.at.get(item.id);
     // The reply this line ends, when its turn ends on it: its actions go under the line.
@@ -4927,6 +5009,12 @@ export function ChatTranscript({
         {...rowGuard}
       >
         {/* In the row it stands above, not a row of its own: the scroller counts rows by position. */}
+        {dayLabels.has(item.id) ? (
+          <DayLabel
+            first={item.id === firstDay && index === 0}
+            label={dayLabels.get(item.id) ?? ""}
+          />
+        ) : null}
         {divider?.at === item.id ? (
           <UnreadDivider label={divider.label} />
         ) : null}
@@ -5007,6 +5095,7 @@ export function ChatTranscript({
                   <TranscriptViewport
                     {...follow.viewportHandlers}
                     {...(label ? { "aria-label": label } : {})}
+                    id={transcriptId}
                     data-following={follow.following}
                     onScroll={(event) => {
                       follow.viewportHandlers.onScroll?.(event);
@@ -5175,13 +5264,43 @@ export function ChatTranscript({
                         )}
                     </MessageScrollerContent>
                   </TranscriptViewport>
-                  <MessageScrollerButton
-                    onClick={(event) => {
-                      // Ours, not the scroller's: it would scroll before it had been told to follow again.
-                      event.preventDefault();
-                      dispatchFollow({ type: "button" });
-                    }}
-                  />
+                  {redesign ? (
+                    /*
+                     * THE NEW DESIGN'S JUMP TO THE LATEST MESSAGE (the design's `#newUpdate`): the
+                     * same button, drawn as a 44px glass disc over the message box, named "New
+                     * update. Jump to the latest message" once something new has landed below while
+                     * the person read further up. Pressed, it follows again and hands the focus to
+                     * the transcript, so the keyboard carries on from the latest message rather than
+                     * from a button that has gone.
+                     */
+                    <MessageScrollerButton
+                      aria-controls={transcriptId}
+                      aria-label={
+                        newUpdate
+                          ? "New update. Jump to the latest message"
+                          : "Jump to the latest message"
+                      }
+                      className={JUMP_TO_LATEST}
+                      data-new={newUpdate ? "" : undefined}
+                      onClick={(event) => {
+                        event.preventDefault();
+                        dispatchFollow({ type: "button" });
+                        viewportRef.current?.focus({ preventScroll: true });
+                      }}
+                      render={<button type="button" />}
+                      title="Jump to the latest message"
+                    >
+                      <MessageToolIcon.latest aria-hidden="true" />
+                    </MessageScrollerButton>
+                  ) : (
+                    <MessageScrollerButton
+                      onClick={(event) => {
+                        // Ours, not the scroller's: it would scroll before it had been told to follow again.
+                        event.preventDefault();
+                        dispatchFollow({ type: "button" });
+                      }}
+                    />
+                  )}
                   <ScrollNewestQueuedIntoView
                     newest={queued.at(-1)?.id ?? null}
                     onQueued={followOnQueued}

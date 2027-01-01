@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useSyncExternalStore } from "react";
 import { pressedKey } from "./hotkeys";
 
 /**
@@ -39,11 +39,28 @@ import { pressedKey } from "./hotkeys";
 type Take = (character: string) => boolean;
 
 /**
+ * What a box does with words quoted from the conversation (Quote reply): puts them at the end of
+ * what is written, as a quote, with the caret after them. False when it can't take them now.
+ */
+type Quote = (text: string) => boolean;
+
+type Box = { take: Take; quote?: Quote };
+
+/**
  * The boxes that take the page's typing, the newest last. One takes it: the newest, which is the box
  * of the screen the person opened last. A screen has one, but a box that goes and the one that takes
  * its place are both there for a moment.
+ *
+ * A box is only here while the person can write in it: a locked box (a subthread a Bot drives, a
+ * conversation they can only read, a box behind a recording) is not, so a reply offers no Quote reply
+ * there.
  */
-const boxes: Take[] = [];
+const boxes: Box[] = [];
+const listeners = new Set<() => void>();
+
+function changed() {
+  for (const listener of listeners) listener();
+}
 
 /** Elements a keystroke belongs to: editable, or one that finds its own items by typing. */
 const OWNS_KEYS =
@@ -101,7 +118,7 @@ function somethingOpenOverPage(): boolean {
 }
 
 function onKeyDown(event: KeyboardEvent) {
-  const take = boxes.at(-1);
+  const take = boxes.at(-1)?.take;
   if (!take) return;
   const character = typedCharacter(event);
   if (character === null) return;
@@ -114,20 +131,30 @@ function onKeyDown(event: KeyboardEvent) {
  * character in at its caret, and says whether it did; it is called inside the keydown, so the box is
  * focused before the key is let go.
  */
-export function useTypeToFocus(enabled: boolean, take: Take) {
+export function useTypeToFocus(enabled: boolean, take: Take, quote?: Quote) {
   const takeRef = useRef(take);
   takeRef.current = take;
+  const quoteRef = useRef(quote);
+  quoteRef.current = quote;
+  const quotes = quote !== undefined;
   useEffect(() => {
     if (!enabled) return;
-    const box: Take = (character) => takeRef.current(character);
+    const box: Box = {
+      take: (character) => takeRef.current(character),
+      ...(quotes
+        ? { quote: (text: string) => quoteRef.current?.(text) ?? false }
+        : {}),
+    };
     boxes.push(box);
+    changed();
     // Bubbling, on the window: whatever had the key first, the page's own controls, has had it.
     if (boxes.length === 1) window.addEventListener("keydown", onKeyDown);
     return () => {
       boxes.splice(boxes.indexOf(box), 1);
+      changed();
       if (boxes.length === 0) window.removeEventListener("keydown", onKeyDown);
     };
-  }, [enabled]);
+  }, [enabled, quotes]);
 }
 
 /**
@@ -136,7 +163,45 @@ export function useTypeToFocus(enabled: boolean, take: Take) {
  * with another Bot" starts an `@`. False when there is no box, or it can't take it now.
  */
 export function writeInMessageBox(character: string): boolean {
-  return boxes.at(-1)?.(character) ?? false;
+  return boxes.at(-1)?.take(character) ?? false;
+}
+
+/**
+ * Words from the conversation as a quote to put in a message box: each line marked `> `, as
+ * Markdown quotes it, then a blank line for the person's answer. Every line, not only the first: a
+ * reply of two paragraphs is one quote, not a quote and a paragraph of the person's own.
+ */
+export function quoted(text: string): string {
+  const lines = text.trim().split(/\r?\n/);
+  return `${lines.map((line) => (line === "" ? ">" : `> ${line}`)).join("\n")}\n\n`;
+}
+
+/**
+ * Quote reply: hands `text` to the message box the page's typing goes to, which puts it at the end
+ * of the draft as a quote (`quoted`) with the caret after it. False when there is no box the person
+ * can write in.
+ */
+export function quoteInMessageBox(text: string): boolean {
+  return boxes.at(-1)?.quote?.(quoted(text)) ?? false;
+}
+
+function subscribe(listener: () => void) {
+  listeners.add(listener);
+  return () => {
+    listeners.delete(listener);
+  };
+}
+
+function canQuote() {
+  return boxes.at(-1)?.quote !== undefined;
+}
+
+/**
+ * Whether there is a message box the person can write in to quote into: what shows Quote reply. No
+ * box, or a locked one (see `boxes`), and it isn't offered.
+ */
+export function useMessageBoxTakesQuotes(): boolean {
+  return useSyncExternalStore(subscribe, canQuote, () => false);
 }
 
 /**
