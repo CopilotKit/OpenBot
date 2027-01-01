@@ -16,12 +16,13 @@ import cf from "cloudfront";
 
 const kvs = cf.kvs();
 
-// The fixed download names (scripts/release-download-names.sh) and the update feed.
+// The fixed download names (scripts/release-download-names.sh) and the update feeds.
 const FILES = [
   "OpenBot-mac-arm64.dmg",
   "OpenBot-mac-x64.dmg",
   "OpenBot-windows-x64-setup.exe",
   "latest.json",
+  "regular.json",
 ];
 // latest/, and the test path a test cache behavior serves before latest/ is switched over.
 const PREFIXES = ["/latest/", "/rollout-test/latest/"];

@@ -11,7 +11,15 @@
 # Env:
 #   RELEASE_TAG        the release, such as v0.3.0
 #   VERSION            the version those files are, such as 0.3.0
+#   FEED               the feed to write: latest.json (default) or regular.json
 #   GITHUB_REPOSITORY  and GH_TOKEN, for `gh`
+#
+# regular.json is the same feed for the regular app, on a release that carries the native app for
+# Apple silicon and Windows (scripts/release-app.sh): what an installed native app reads to put the
+# regular app back. There these two platforms name the regular builds, under names of their own
+# (OpenBot-regular...), and darwin-x86_64 the one Intel archive. latest.json never names a regular
+# build of these two, and regular.json never a native one. The native app takes only a signature
+# that carries the version, so a file without one is not listed there.
 #
 # latest.json is the whole updater. It names a version and, for each platform, the URL of the file
 # the updater installs there and that file's minisign signature, which is the content of the
@@ -42,6 +50,14 @@ if [ "$#" -eq 0 ]; then
   echo "usage: release-update-feed.sh <platform>=<file> ..." >&2
   exit 1
 fi
+feed_name="${FEED:-latest.json}"
+case "$feed_name" in
+  latest.json | regular.json) ;;
+  *)
+    echo "::error::$feed_name is not an update feed: latest.json or regular.json."
+    exit 1
+    ;;
+esac
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 work="$(mktemp -d "${RUNNER_TEMP:-${TMPDIR:-/tmp}}/update-feed.XXXXXX")"
 base="https://github.com/$GITHUB_REPOSITORY/releases/download/$RELEASE_TAG"
@@ -63,6 +79,20 @@ for entry in "$@"; do
     echo "::error::$file and its signature $file.sig must both be there to be listed for $platform."
     exit 1
   fi
+  # Each feed names its own app's builds. Intel has one build, which both name.
+  named=latest.json
+  if [[ "$(basename "$file")" == OpenBot-regular* ]]; then named=regular.json; fi
+  if [ "$platform" != darwin-x86_64 ] && [ "$named" != "$feed_name" ]; then
+    echo "::error::$(basename "$file") is a file for $named, so $feed_name does not name it for $platform."
+    exit 1
+  fi
+  if [ "$feed_name" = regular.json ]; then
+    fields="$(base64 -d < "$file.sig" 2> /dev/null | sed -n 's/^trusted comment: //p' | tr '\t' '\n' || true)"
+    if ! grep -qxF "version:$VERSION" <<<"$fields"; then
+      echo "::error::$(basename "$file").sig does not carry version $VERSION, so the native app would refuse it. Sign it with desktop/scripts/sign-update-archive.sh."
+      exit 1
+    fi
+  fi
   ours="$(jq -n \
     --argjson ours "$ours" \
     --arg platform "$platform" \
@@ -81,28 +111,28 @@ assets="$(bash "$(dirname "${BASH_SOURCE[0]}")/gh.sh" release view "$RELEASE_TAG
 # (the callers upload them first; scripts/release-draft.test.ts holds them to that order).
 for name in "${listed[@]}"; do
   if ! grep -qxF "$name" <<<"$assets"; then
-    echo "::error::$name is not on $RELEASE_TAG yet, so latest.json, which would name it, was not written. Attach it first."
+    echo "::error::$name is not on $RELEASE_TAG yet, so $feed_name, which would name it, was not written. Attach it first."
     exit 1
   fi
 done
 theirs='{}'
-if grep -qxF latest.json <<<"$assets"; then
-  bash "$(dirname "${BASH_SOURCE[0]}")/retry.sh" gh release download "$RELEASE_TAG" -R "$GITHUB_REPOSITORY" --pattern latest.json --dir "$work" --clobber
-  if ! jq -e '(.platforms // {}) | type == "object"' "$work/latest.json" > /dev/null 2>&1; then
-    echo "::error::The latest.json on $RELEASE_TAG is not an update feed. Remove it from the release and sign again."
+if grep -qxF "$feed_name" <<<"$assets"; then
+  bash "$(dirname "${BASH_SOURCE[0]}")/retry.sh" gh release download "$RELEASE_TAG" -R "$GITHUB_REPOSITORY" --pattern "$feed_name" --dir "$work" --clobber
+  if ! jq -e '(.platforms // {}) | type == "object"' "$work/$feed_name" > /dev/null 2>&1; then
+    echo "::error::The $feed_name on $RELEASE_TAG is not an update feed. Remove it from the release and sign again."
     exit 1
   fi
-  if [ "$(jq -r '.version' "$work/latest.json")" = "$VERSION" ]; then
-    theirs="$(jq '.platforms // {}' "$work/latest.json")"
+  if [ "$(jq -r '.version' "$work/$feed_name")" = "$VERSION" ]; then
+    theirs="$(jq '.platforms // {}' "$work/$feed_name")"
     # The other run's downloads on this release must still be there too.
     while IFS= read -r url; do
       if [[ "$url" == "$base/"* ]] && ! grep -qxF "${url#"$base/"}" <<<"$assets"; then
-        echo "::error::latest.json on $RELEASE_TAG names ${url#"$base/"}, which is not on the release. Sign that platform again."
+        echo "::error::$feed_name on $RELEASE_TAG names ${url#"$base/"}, which is not on the release. Sign that platform again."
         exit 1
       fi
     done < <(jq -r '.[] | .url // empty' <<<"$theirs")
   else
-    echo "The latest.json on $RELEASE_TAG describes version $(jq -r '.version' "$work/latest.json"), not $VERSION, so none of its platforms are kept."
+    echo "The $feed_name on $RELEASE_TAG describes version $(jq -r '.version' "$work/$feed_name"), not $VERSION, so none of its platforms are kept."
   fi
 fi
 
@@ -114,18 +144,18 @@ jq -n \
   --arg pub_date "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
   --argjson platforms "$(jq -n --argjson theirs "$theirs" --argjson ours "$ours" '$theirs + $ours')" \
   '{ version: $version, notes: $notes, pub_date: $pub_date, platforms: $platforms }' \
-  > latest.json
-cat latest.json
+  > "$feed_name"
+cat "$feed_name"
 
-bash "$(dirname "${BASH_SOURCE[0]}")/gh.sh" release upload "$RELEASE_TAG" -R "$GITHUB_REPOSITORY" latest.json --clobber
+bash "$(dirname "${BASH_SOURCE[0]}")/gh.sh" release upload "$RELEASE_TAG" -R "$GITHUB_REPOSITORY" "$feed_name" --clobber
 missing=()
 while IFS= read -r platform; do
-  if ! jq -e --arg platform "$platform" '.platforms | has($platform)' latest.json > /dev/null; then
+  if ! jq -e --arg platform "$platform" '.platforms | has($platform)' "$feed_name" > /dev/null; then
     missing+=("$platform")
   fi
 done < <(platforms)
 if [ "${#missing[@]}" -gt 0 ]; then
-  echo "latest.json on $RELEASE_TAG lists $(jq -r '.platforms | keys | join(", ")' latest.json). The other signing run adds ${missing[*]}."
+  echo "$feed_name on $RELEASE_TAG lists $(jq -r '.platforms | keys | join(", ")' "$feed_name"). The other signing run adds ${missing[*]}."
 else
-  echo "latest.json on $RELEASE_TAG lists every platform."
+  echo "$feed_name on $RELEASE_TAG lists every platform."
 fi

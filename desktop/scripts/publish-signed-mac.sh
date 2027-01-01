@@ -17,9 +17,10 @@
 # and it never becomes Latest.
 #
 # A stable release that carries the native app (scripts/release-app.sh) takes Apple silicon from the
-# native build and Intel from the regular one, in the same latest.json. Of the regular build only
-# the Intel files are attached, and the native build only once it is this release's own
-# (scripts/release-native-build.sh), so neither ever stands in for the other.
+# native build and Intel from the regular one, in the same latest.json. Of the regular build the
+# Intel files are attached, and the Apple silicon archive under a name of its own, for regular.json
+# alone (scripts/release-update-feed.sh). The native build is attached only once it is this
+# release's own (scripts/release-native-build.sh). So neither ever stands in for the other.
 #
 # A stable release is created as a draft. It is published and becomes Latest, in one edit, once
 # both signing runs have attached their installers, here or in Desktop Windows signing, whichever
@@ -51,6 +52,7 @@ bash "$root/scripts/gh.sh" release view "$RELEASE_TAG" -R "$GITHUB_REPOSITORY" >
 # The platforms this build is attached for, and the disk image of it that is left out.
 platforms=(darwin-aarch64 darwin-x86_64)
 left_out=""
+regular=""
 if [ -z "$pinned" ]; then
   app="$(bash "$root/scripts/release-app.sh" "$RELEASE_TAG")"
   if [ -n "$(jq -r '.pinnedImages // empty' "$artifacts/build-version.json")" ]; then
@@ -58,7 +60,8 @@ if [ -z "$pinned" ]; then
     platforms=(darwin-aarch64)
     left_out="_x64.dmg"
   elif [ "$app" = native ]; then
-    echo "$RELEASE_TAG carries the native app for Apple silicon, so only the Intel files of the regular build are attached."
+    echo "$RELEASE_TAG carries the native app for Apple silicon, so the regular build gives it the Intel files, and the Apple silicon archive for regular.json alone."
+    regular=OpenBot-regular-darwin-aarch64.app.tar.gz
     platforms=(darwin-x86_64)
     left_out="_aarch64.dmg"
   fi
@@ -103,12 +106,21 @@ for platform in "${platforms[@]}"; do
   archives+=("$archive" "$archive.sig")
   feed+=("$platform=$archive")
 done
+if [ -n "$regular" ]; then
+  cp "$artifacts/OpenBot-darwin-aarch64.app.tar.gz" "$fixed_dir/$regular"
+  cp "$artifacts/OpenBot-darwin-aarch64.app.tar.gz.sig" "$fixed_dir/$regular.sig"
+  archives+=("$fixed_dir/$regular" "$fixed_dir/$regular.sig")
+fi
 bash "$root/scripts/gh.sh" release upload "$RELEASE_TAG" -R "$GITHUB_REPOSITORY" "${archives[@]}" --clobber
 bash "$root/scripts/gh.sh" release upload "$RELEASE_TAG" -R "$GITHUB_REPOSITORY" "${uploads[@]}" --clobber
 
 # Each archive into latest.json, written from its real `.sig` file, beside the platforms another
 # attach listed there, whether it ran first or runs next.
 VERSION="$version" "$root/scripts/release-update-feed.sh" "${feed[@]}"
+if [ -n "$regular" ]; then
+  FEED=regular.json VERSION="$version" "$root/scripts/release-update-feed.sh" \
+    "darwin-aarch64=$fixed_dir/$regular" "${feed[@]}"
+fi
 
 # Latest once Windows signing has attached its installer and listed it too, and the feed check when
 # it is.

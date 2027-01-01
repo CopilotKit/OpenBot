@@ -521,10 +521,17 @@ the next regular one. [`desktop/release-app.json`](../desktop/release-app.json) 
 release's own commit ([`scripts/release-app.sh`](../scripts/release-app.sh)). A candidate or beta
 carries the regular app.
 
-1. **At the cut** Release signing signs the regular builds, as above. Only the Intel one ships.
+The release also carries the regular app for these two, for an installed native app to go back to:
+`OpenBot-regular-darwin-aarch64.app.tar.gz` and `OpenBot-regular_<version>_x64-setup.exe`, each with
+its `.sig`, and `regular.json`, a feed like `latest.json` that names them and the one Intel archive.
+The app reads it at `https://downloads.copilotkit.ai/latest/regular.json`, then on GitHub's Latest
+release. No download link and no `latest.json` names these builds, and the release is not complete
+without them.
+
+1. **At the cut** Release signing signs the regular builds, as above.
 2. **Publish release** builds the images and creates the draft. `signed installers` starts
    [Release signing](../.github/workflows/release-signing.yml) on the tag with `native`, and attaches
-   the Intel files. A native build compiles in the release's `container-images.json`, which names the
+   the Intel files, and the other regular builds for `regular.json`. A native build compiles in the release's `container-images.json`, which names the
    image digests and the release commit, so it cannot be signed earlier.
 3. **The guest test** runs the pinned guest against this release's server. When it passed, the native
    Mac and Windows builds ask for their approvals together: the second review of the release, in the
@@ -926,6 +933,7 @@ signed installers:
 | Mac, Intel | `https://downloads.copilotkit.ai/latest/OpenBot-mac-x64.dmg` |
 | Windows, x64 | `https://downloads.copilotkit.ai/latest/OpenBot-windows-x64-setup.exe` |
 | Update feed | `https://downloads.copilotkit.ai/latest/latest.json` |
+| The regular app, for an installed native one ([The native app](#the-native-app)) | `https://downloads.copilotkit.ai/latest/regular.json` |
 
 Each stable release's installers also stay under their versioned names, for example
 `https://downloads.copilotkit.ai/releases/v0.3.0/OpenBot_0.3.0_aarch64.dmg`. Those never change, so
@@ -1181,8 +1189,8 @@ It has three parts:
   `gh workflow run downloads-sync.yml --ref main -f tag=v1.1.0 -f rollout=true`.
 - **Edge split.** The CloudFront Function `openbot-downloads-rollout`
   ([`scripts/downloads-rollout.js`](../scripts/downloads-rollout.js), cloudfront-js-2.0) runs on
-  the viewer request of the distribution's default behavior. For the four files under `latest/`
-  (the three fixed names and `latest.json`) it hashes the release tag and the viewer's address, its
+  the viewer request of the distribution's default behavior. For the files under `latest/`
+  (the three fixed names, `latest.json` and `regular.json`) it hashes the release tag and the viewer's address, its
   /64 for IPv6, to a number from 0 to 99. Below the percent, it rewrites the request to
   `rollout/<tag>/<same file>`; otherwise the request stays on `latest/`. Every other path, `v2/`,
   `releases/` and `tools/` included, passes through. The function runs before the cache, so each
@@ -1363,8 +1371,8 @@ Then, in order:
   Windows installer and its updater signature, then the Mac `.dmg` files and archives, lists them
   all in `latest.json`, and publishes the release as Latest when `verify` decided it becomes Latest. The
   steps below are for every other release
-- a stable release that carries the native app takes only its Intel Mac files from there. Its Apple
-  silicon and Windows builds are signed from the tag, and a person publishes it once they are tested
+- a stable release that carries the native app takes its Intel Mac files from there, and the other
+  regular builds for `regular.json`. Its native builds are signed from the tag, and a person publishes it once they are tested
   ([The native app](#the-native-app))
 - [Desktop macOS signing](#signed-mac-builds-and-the-updater) is dispatched on the tag straight
   away. It waits for a `macos-signing` reviewer, then builds both Macs and attaches the signed `.dmg`
