@@ -4,7 +4,7 @@ import { Link } from "@tanstack/react-router";
 import { IconEye } from "@/components/icons";
 import { chiefOfStaffQueryOptions } from "@/lib/chief-of-staff/queries";
 import { ProactivityOffNotice } from "./off-notice";
-import { useChiefOfStaff, useLookNow } from "./page-frame";
+import { useChiefOfStaffRead, useLookNow } from "./page-frame";
 
 /**
  * THE CHIEF OF STAFF IS A CONVERSATION. Its page is its conversation's own page (`/channel/$id`), as
@@ -95,11 +95,11 @@ export function ChiefOfStaffIntro() {
 
 /**
  * Over the conversation: that proactivity is off, when it is, and nothing else; what needs the person
- * is in its own panel (`NeedsYouPanel`), never in this conversation. Mounting it also runs a Chief of
- * Staff's first look, live in this conversation, the first time it is opened (`useChiefOfStaff`).
+ * is in its own panel (`NeedsYouPanel`), never in this conversation. Opening it only reads: its first
+ * look runs on its schedule or on Look now, never because the conversation opened.
  */
 export function ChiefOfStaffOverConversation() {
-  const { off } = useChiefOfStaff();
+  const { off } = useChiefOfStaffRead();
   if (!off) return null;
   return (
     <div className="mx-auto w-full max-w-3xl px-4 pt-3">
