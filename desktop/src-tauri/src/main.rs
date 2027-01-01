@@ -21397,6 +21397,177 @@ mod update_download_fallback_tests {
         }
     }
 
+    /// The app Use the earlier version runs in at `version`, whose feed at `address` is the regular
+    /// app's own, and that feed.
+    fn with_earlier_version(
+        version: semver::Version,
+        address: &str,
+        shell: Shell,
+    ) -> (tauri::App<tauri::test::MockRuntime>, Vec<reqwest::Url>) {
+        let mut context = tauri::test::mock_context(tauri::test::noop_assets());
+        context.package_info_mut().version = version;
+        context.config_mut().plugins.0.insert(
+            "updater".into(),
+            serde_json::json!({
+                "pubkey": PUBKEY,
+                "endpoints": [format!("{address}/latest/latest.json")],
+                "dangerousInsecureTransportProtocol": true,
+            }),
+        );
+        use tauri_plugin_updater as updater_plugin;
+        let app = tauri::test::mock_builder()
+            .plugin(updater_plugin::Builder::new().build())
+            .manage(shell)
+            .build(context)
+            .unwrap();
+        let regular = vec![reqwest::Url::parse(&format!("{address}/latest/regular.json")).unwrap()];
+        (app, regular)
+    }
+
+    /// The regular app's feed, naming 99.0.0, and its app as it was signed.
+    fn serve_regular() -> (String, Arc<Mutex<Vec<String>>>) {
+        let base = Arc::new(Mutex::new(String::new()));
+        let at = base.clone();
+        let (address, asked) = serve(move |path| match path {
+            "/latest/regular.json" => Some(feed(&format!(
+                "{}/latest/OpenBot.app.tar.gz",
+                at.lock().unwrap()
+            ))),
+            "/latest/OpenBot.app.tar.gz" => Some(PACKAGE.to_vec()),
+            _ => None,
+        });
+        *base.lock().unwrap() = address.clone();
+        (address, asked)
+    }
+
+    /**
+    Use the earlier version takes the regular app of this version or a newer one. One that is
+    older, though signed, isn't downloaded, and nothing is installed or stopped: the next try, or
+    an update, can begin at once.
+    */
+    #[test]
+    fn an_older_regular_app_is_refused_and_changes_nothing() {
+        let (address, asked) = serve_regular();
+        let (app, regular) =
+            with_earlier_version(semver::Version::new(99, 0, 1), &address, Shell::default());
+        let refused = tauri::async_runtime::block_on(install_app_update_steps(
+            app.handle().clone(),
+            Some(regular),
+        ))
+        .unwrap_err();
+        assert_eq!(*asked.lock().unwrap(), ["/latest/regular.json"]);
+        assert!(refused.said.contains("is older than"), "{refused:?}");
+        assert!(!app.state::<Shell>().app_update.installing());
+        assert!(RuntimeUpdateGuard::begin(app.handle()).is_ok());
+    }
+
+    /**
+    Use the earlier version with a part of this OpenBot still running after the stop, which knows
+    nothing of it and says all is stopped: nothing is installed, and the button can be pressed
+    again. Once that part is gone, the next press gets as far as the install, which refuses this
+    test's archive.
+    */
+    #[cfg(any(
+        all(target_os = "macos", target_arch = "aarch64"),
+        all(target_os = "windows", target_arch = "x86_64")
+    ))]
+    #[test]
+    fn the_earlier_version_waits_until_this_openbot_is_down() {
+        if test_support::isolated_process(
+            "update_download_fallback_tests::the_earlier_version_waits_until_this_openbot_is_down",
+        ) {
+            return;
+        }
+        let home = test_support::temp_root("earlier-version-down");
+        std::fs::create_dir_all(&home).unwrap();
+        let home = openbot_desktop_lib::paths::plain(home.canonicalize().unwrap());
+        std::env::set_var("HOME", &home);
+        std::env::set_var("USERPROFILE", &home);
+        std::env::set_var("LOCALAPPDATA", home.join("AppData/Local"));
+        for folder in [
+            "AppData/Local/OpenBot",
+            "AppData/Roaming",
+            "Library/Application Support/OpenBot",
+        ] {
+            std::fs::create_dir_all(home.join(folder)).unwrap();
+        }
+        let host = native_vnext::testing::host("embedded-postgres");
+        let root = host.root(None).unwrap();
+        // A prepared installation, as Prepare leaves it.
+        native_lifecycle::create_private(root.parent().unwrap(), true).unwrap();
+        native_lifecycle::create_private(&root, true).unwrap();
+        native_lifecycle::create_private(&root.join("postgres"), true).unwrap();
+        serde_json::to_writer(
+            native_lifecycle::private_record(&root.join(".openbot-native-vnext.json")).unwrap(),
+            &serde_json::json!({
+                "version": 1, "provider": "embedded-postgres",
+                "manifest_sha256": "a".repeat(64),
+                "installation_id": uuid::Uuid::new_v4().to_string()
+            }),
+        )
+        .unwrap();
+        assert_eq!(host.root(None).unwrap(), root);
+
+        // A program of this OpenBot's own, run from its parts, that no handle here holds.
+        #[cfg(windows)]
+        let mut left = {
+            let program = host.parts_root().unwrap().join("server.exe");
+            std::fs::create_dir_all(program.parent().unwrap()).unwrap();
+            std::fs::copy(std::env::var_os("ComSpec").unwrap(), &program).unwrap();
+            // Waits for its input, which this test holds open.
+            std::process::Command::new(&program)
+                .args(["/d", "/q", "/k"])
+                .stdin(std::process::Stdio::piped())
+                .stdout(std::process::Stdio::null())
+                .spawn()
+                .unwrap()
+        };
+        // One on record as an app that was killed left it.
+        #[cfg(target_os = "macos")]
+        let mut left = {
+            let left = std::process::Command::new("/bin/sleep")
+                .arg("120")
+                .spawn()
+                .unwrap();
+            std::fs::create_dir(root.join("run")).unwrap();
+            std::fs::write(
+                root.join("run/children.json"),
+                serde_json::json!({ "children": [{
+                    "pid": left.id(), "executable": "/bin/sleep",
+                    "owner": { "pid": 1, "started": 0 }
+                }] })
+                .to_string(),
+            )
+            .unwrap();
+            left
+        };
+
+        let shell = Shell::default();
+        assert!(shell.native_host.set(Ok(Some(host))).is_ok());
+        let (address, asked) = serve_regular();
+        let (app, regular) = with_earlier_version(semver::Version::new(99, 0, 0), &address, shell);
+        let press = || {
+            tauri::async_runtime::block_on(install_app_update_steps(
+                app.handle().clone(),
+                Some(regular.clone()),
+            ))
+            .unwrap_err()
+        };
+        let held = press();
+        let still = left.try_wait();
+        let _ = left.kill();
+        let _ = left.wait();
+        assert!(matches!(still, Ok(None)), "nothing was running: {still:?}");
+        assert!(held.said.contains("may still be running"), "{held:?}");
+        assert!(held.detail.is_some_and(|detail| !detail.is_empty()));
+        assert!(!app.state::<Shell>().app_update.installing());
+
+        let next = press();
+        assert!(!next.said.contains("may still be running"), "{next:?}");
+        assert_eq!(asked.lock().unwrap().len(), 4, "downloaded at each press");
+        let _ = std::fs::remove_dir_all(&home);
+    }
+
     /**
     OpenBot updating itself, through the real updater, as `install_app_update_steps` downloads it:
     `update_started`, with this version and the one the feed names, as the download begins. An
