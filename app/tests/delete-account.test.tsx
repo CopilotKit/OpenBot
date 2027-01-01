@@ -39,7 +39,6 @@ import { deletionUnfinished } from "@/lib/account-deletion/queries";
 import { reauthenticationDeps } from "@/lib/account-deletion/reauthenticate";
 import type { AccountDeletionBlocker } from "@/lib/api/generated/model";
 import { getDeployment } from "@/lib/api/generated/organization-settings/organization-settings";
-import { ListOrganizationsResponse } from "@/lib/api/generated/organizations/organizations.zod";
 import {
   GetAccountDeletionResponse,
   RequestAccountDeletionBody,
@@ -54,6 +53,10 @@ import {
   setCurrentOrganization,
 } from "@/lib/organizations/current";
 import { queryClient } from "@/query-client";
+import {
+  MY_ORGANIZATIONS_PATH,
+  OrganizationsServed,
+} from "./organizations-served";
 import { settleReactWork } from "./settle-react-work";
 
 /**
@@ -209,6 +212,21 @@ function problem(
   );
 }
 
+/**
+ * Dana's organizations, as the server lists them (organizations-served.ts). The personal edition
+ * keeps one, `default`, and the app works there without asking (ownOrganizations).
+ */
+const MINE = new OrganizationsServed(
+  () =>
+    server.edition === "personal"
+      ? [{ id: "default", role: "owner" }]
+      : ORGANIZATIONS.map((one) => ({
+          ...one,
+          role: server.roles[one.id] ?? "owner",
+        })),
+  { canCreate: true, active: () => server.active },
+);
+
 function checked(schema: { parse(value: unknown): unknown }, body: unknown) {
   return Response.json(schema.parse(body));
 }
@@ -221,6 +239,7 @@ async function answer(
   const method = (init?.method ?? "GET").toUpperCase();
   const path = url.pathname;
   requests.push(`${method} ${path}`);
+  const listed = MINE.answer(url, { method });
   const headers = new Headers(init?.headers);
   const body = init?.body ? (JSON.parse(String(init.body)) as unknown) : null;
 
@@ -350,7 +369,7 @@ async function answer(
     server.deleting &&
     // Asked as nobody (no cookies), a request is nobody's to refuse.
     init?.credentials !== "omit" &&
-    path !== "/api/v2/people/me/organizations" &&
+    path !== MY_ORGANIZATIONS_PATH &&
     !/^\/api\/v2\/organizations\/[^/]+\/people\/me$/.test(path)
   )
     return problem(
@@ -369,16 +388,7 @@ async function answer(
       ssoConfigured: false,
       ssoRequired: false,
     });
-  if (path === "/api/v2/people/me/organizations" && method === "GET")
-    return checked(ListOrganizationsResponse, {
-      organizations: ORGANIZATIONS.map((one) => ({
-        ...one,
-        role: server.roles[one.id] ?? "owner",
-        active: one.id === server.active,
-      })),
-      canCreate: true,
-      nextCursor: null,
-    });
+  if (listed) return Response.json(listed);
   if (path === "/api/auth/organization/set-active" && method === "POST") {
     server.active = (body as { organizationId: string }).organizationId;
     return Response.json({ id: server.active });

@@ -13,6 +13,7 @@ import { useOpenPhoneList } from "@/components/redesign-shell/side-panel/phone-l
 import type { WrapRow } from "@/components/redesign-shell/subthread-list/row";
 import { queryClient } from "@/query-client";
 import { router } from "@/router";
+import { OrganizationsServed } from "./organizations-served";
 
 /**
  * The whole app as main.tsx mounts it, on the real route tree, for redesign-list.test.tsx to bundle
@@ -221,6 +222,17 @@ function place(
 }
 
 const realFetch = globalThis.fetch;
+const ORGANIZATIONS = new OrganizationsServed(
+  [
+    {
+      ...ACME,
+      name: longNames ? "Personal workspace" : ACME.name,
+      role: "owner",
+    },
+  ],
+  { canCreate: true },
+);
+
 globalThis.fetch = Object.assign(answer, { preconnect: realFetch.preconnect });
 
 async function answer(
@@ -235,6 +247,8 @@ async function answer(
     init?.method ?? (input instanceof Request ? input.method : "GET")
   ).toUpperCase();
   const path = url.pathname;
+  const listed = ORGANIZATIONS.answer(input, init);
+  if (listed) return Response.json(listed);
   const text =
     typeof init?.body === "string"
       ? init.body
@@ -252,19 +266,6 @@ async function answer(
       personalOrder: true,
       ...(reviewScene ? { inbox: true } : {}),
       ...(servedScene ? { subthreadList: true } : {}),
-    });
-  if (path === "/api/v2/people/me/organizations")
-    return Response.json({
-      organizations: [
-        {
-          ...ACME,
-          name: longNames ? "Personal workspace" : ACME.name,
-          role: "owner",
-          active: true,
-        },
-      ],
-      canCreate: true,
-      nextCursor: null,
     });
   if (path === "/api/v2/people/me/invitations")
     return Response.json({ invitations: [], nextCursor: null });

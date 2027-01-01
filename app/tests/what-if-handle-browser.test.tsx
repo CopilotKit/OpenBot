@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect } from "bun:test";
 import type { Page, Request } from "playwright-core";
+import { expectSettled } from "../../tests/support/settled-read";
 import {
   asked,
   engines,
@@ -10,9 +11,9 @@ import {
   stop,
   style,
 } from "./organization-notices-browser";
+import type { ServedOrganization } from "./organizations-served";
 import { test } from "./renderer-crash";
 import answers from "./what-if.fixture.json";
-import { expectSettled } from "../../tests/support/settled-read";
 
 /**
  * "Try a change" on an Audit row's "Why?" hands the row's action to What would happen by a short
@@ -38,6 +39,13 @@ const KEY = "openbot-what-if-handover";
 /** OpenBot's what-if answers, as the server gave them for the same OpenBot (what-if.fixture.json). */
 class WhatIfServer extends FakeServer {
   checked: unknown[] = [];
+  /** The admin's organization, the one the fixture works in ("default"), as the server lists it. */
+  override active = "default";
+  override organizations(): ServedOrganization[] {
+    return [
+      { id: "default", slug: "default", name: "Northwind", role: "admin" },
+    ];
+  }
 
   override answer(request: Request) {
     const path = new URL(request.url()).pathname;

@@ -17,6 +17,7 @@ import { queryClient } from "@/query-client";
 import { Route as PeopleRoute } from "@/routes/_authed/admin/people";
 import { Route as SignRoute } from "@/routes/sign";
 import { ME_PATH, meResponse, PEOPLE_PATH, personBody } from "./accounts-api";
+import { OrganizationsServed } from "./organizations-served";
 
 /**
  * The sign-in screen and Admin's People page, as a page of its own for
@@ -50,22 +51,20 @@ queryClient.setQueryData(authKeys.providers(), {
   ssoRequired,
 });
 
-const MINE = {
-  organizations: [
+const ORGANIZATIONS = new OrganizationsServed(
+  [
     {
       id: "default",
       slug: "acme",
       name: "Acme Freight",
       role: "admin",
       personal: false,
-      active: true,
     },
   ],
-  canCreate: true,
-  nextCursor: null,
-};
+  { canCreate: true },
+);
 queryClient.setQueryData(organizationKeys.mine(), {
-  ...MINE,
+  ...ORGANIZATIONS.page(),
   currentId: "default",
 });
 
@@ -92,10 +91,11 @@ const people = [
   },
 ];
 
-window.fetch = (async (input: RequestInfo | URL) => {
+window.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
   const path = new URL(String(input), location.origin).pathname;
+  const listed = ORGANIZATIONS.answer(input, init);
+  if (listed) return Response.json(listed);
   if (path === ME_PATH) return meResponse({ user: dana });
-  if (path === "/api/v2/people/me/organizations") return Response.json(MINE);
   if (path === PEOPLE_PATH)
     return Response.json({
       people: people.map(({ providers, ...one }) => ({
