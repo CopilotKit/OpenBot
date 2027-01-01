@@ -40,7 +40,11 @@ import {
 import { currentOrganizationId } from "@/lib/organizations/current";
 import { VoiceSession } from "@/lib/voice/session";
 import { queryClient } from "@/query-client";
-import { CONVERSATIONS_PATH, problem } from "./conversations-api";
+import {
+  CONVERSATIONS_PATH,
+  conversationPage,
+  problem,
+} from "./conversations-api";
 import { settleReactWork } from "./settle-react-work";
 
 /**
@@ -105,7 +109,7 @@ function listed(
 /** What each change to a conversation asked for, in order. */
 const changes: unknown[] = [];
 
-function serve() {
+function serve(roster: ChannelSummary[] = []) {
   changes.length = 0;
   globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
     const method = init?.method ?? "GET";
@@ -120,12 +124,12 @@ function serve() {
     if (method === "GET" && path.endsWith("/routines"))
       return Response.json({ routines: [] });
     if (method === "GET" && path === CONVERSATIONS_PATH)
-      return Response.json({ conversations: [] });
+      return Response.json(conversationPage(roster));
     return problem(404, "Not found.");
   }) as unknown as typeof fetch;
 }
 
-function draw(channel: AgentChannel, summary: ChannelSummary) {
+function draw(channel: AgentChannel, summary?: ChannelSummary) {
   queryClient.setQueryData(
     deploymentKeys.redesign(currentOrganizationId()),
     true,
@@ -140,7 +144,7 @@ function draw(channel: AgentChannel, summary: ChannelSummary) {
   } satisfies DeploymentCapabilities);
   // The Bot's subthreads, as the list has them: where the options read its pin and archive.
   queryClient.setQueryData(channelKeys.byBot(LEDGER.id), {
-    pages: [{ channels: [summary], nextCursor: null }],
+    pages: [{ channels: summary ? [summary] : [], nextCursor: null }],
     pageParams: [""],
   });
   const root = createRootRoute({
@@ -186,6 +190,7 @@ test("a main chat's Chat options open its Bot's work, and never Delete or Move t
   const menu = await openMenu(view, "Chat options");
   expect(items(menu)).toEqual([
     "new",
+    "pin",
     "tasks",
     "routines",
     "goals",
@@ -195,6 +200,34 @@ test("a main chat's Chat options open its Bot's work, and never Delete or Move t
   ]);
   expect(within(menu).queryByRole("menuitem", { name: /Delete/ })).toBeNull();
   expect(within(menu).queryByRole("menuitem", { name: /Move to/ })).toBeNull();
+  fireEvent.click(
+    within(menu).getByRole("menuitem", { name: "Pin conversation" }),
+  );
+  await waitFor(() => expect(changes).toEqual([{ id: main.id, pinned: true }]));
+  const reopened = await openMenu(view, "Chat options");
+  fireEvent.click(
+    within(reopened).getByRole("menuitem", { name: "Unpin conversation" }),
+  );
+  await waitFor(() =>
+    expect(changes).toEqual([
+      { id: main.id, pinned: true },
+      { id: main.id, pinned: false },
+    ]),
+  );
+});
+
+test("a main chat outside the subthread list reads its existing pin before offering a change", async () => {
+  const main = conversation({ id: "main-ledger", main: true });
+  serve([listed(main, { pinned: true })]);
+  const view = draw(main);
+  const menu = await openMenu(view, "Chat options");
+  const unpin = await within(menu).findByRole("menuitem", {
+    name: "Unpin conversation",
+  });
+  fireEvent.click(unpin);
+  await waitFor(() =>
+    expect(changes).toEqual([{ id: main.id, pinned: false }]),
+  );
 });
 
 test("a subthread's options lead back to its Bot, and offer Move to… and Delete", async () => {
@@ -252,7 +285,7 @@ test("Archive from a subthread's options offers Undo, which brings it back", asy
   );
 });
 
-test("the gear's This conversation offers no Delete and no Move to… on a main chat", async () => {
+test("the classic gear's This conversation offers no Delete and no Move to… on a main chat", async () => {
   serve();
   const main = conversation({ id: "main-ledger", main: true });
   queryClient.setQueryData(deploymentKeys.capabilities(), {

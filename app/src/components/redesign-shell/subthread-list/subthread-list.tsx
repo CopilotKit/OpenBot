@@ -37,6 +37,7 @@ import { askForOptions } from "@/components/main-chat/conversation-options-reque
 import { useStartSubthread } from "@/components/main-chat/use-start-subthread";
 import { LeaveConversationDialog } from "@/components/shared-conversation/leave-conversation";
 import { Button } from "@/components/ui/button";
+import { Empty, EmptyMedia } from "@/components/ui/empty";
 import { toast } from "@/components/ui/toast";
 import { useFocusBand } from "@/hooks/use-focus-band";
 import {
@@ -657,12 +658,7 @@ export function ScopedList({
     );
   };
 
-  /*
-   * Nothing drawn (the same rule on a phone and a computer, `listEmptyState`). Nothing in this list
-   * at all, whoever drives it (known once the counts are): the design's empty list, in the scope's
-   * words, and on a phone centred, with New Subthread under it at All Bots. Otherwise the filter left
-   * nothing: its own words, and a way to the subthreads it hides where they are counted.
-   */
+  // The filter in the section heading is the one place to choose whose subthreads to see.
   const emptyState =
     subthreads.pending || subthreads.error
       ? ({ kind: "none" } as const)
@@ -670,19 +666,21 @@ export function ScopedList({
           shown,
           filter: shownFilter,
           counts: subthreads.countsKnown ? subthreads.counts() : null,
-          home: scope.kind === "home",
         });
   const noneAtAll = emptyState.kind === "empty";
-  let nothing: ReactNode = null;
-  if (emptyState.kind === "empty" && phone)
-    nothing = (
-      <div
-        className="phoneEmpty"
-        data-empty-list=""
+  const nothing =
+    emptyState.kind === "none" ? null : (
+      <Empty
+        className="subthreadEmpty gap-2 px-3 py-4"
+        data-empty-list={noneAtAll ? "" : undefined}
+        data-filter-empty={noneAtAll ? undefined : shownFilter}
         data-scoped={scope.kind === "bot" ? "" : undefined}
       >
+        <EmptyMedia className="mb-0">
+          <ListIcon.chat aria-hidden="true" className="size-6" />
+        </EmptyMedia>
         <p>{emptyState.words}</p>
-        {scope.kind === "home" ? (
+        {noneAtAll && phone && scope.kind === "home" ? (
           <Button
             data-empty-new-subthread=""
             onClick={() => startSubthread()}
@@ -692,33 +690,8 @@ export function ScopedList({
             New Subthread
           </Button>
         ) : null}
-      </div>
+      </Empty>
     );
-  else if (emptyState.kind === "empty")
-    nothing = (
-      <p className="noHits" data-empty-list="">
-        {emptyState.words}
-      </p>
-    );
-  else if (emptyState.kind === "filtered") {
-    const show = emptyState.show;
-    nothing = (
-      <div className="filterEmpty" data-filter-empty={shownFilter}>
-        <p className="noHits">{emptyState.words}</p>
-        {show ? (
-          <Button
-            className="filterEmptyShow"
-            data-show-driver={show.filter}
-            onClick={() => choose(show.filter, lastPressWasKey())}
-            size="sm"
-            variant="outline"
-          >
-            {show.label}
-          </Button>
-        ) : null}
-      </div>
-    );
-  }
 
   const bucket = phone ? "phoneBucket" : "railBucket";
   const botTools =

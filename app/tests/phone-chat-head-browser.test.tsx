@@ -153,6 +153,7 @@ async function open(
   theme: "light" | "dark",
   width: number,
   conversation: string,
+  previousSettingsLink = false,
 ): Promise<Page> {
   const browser = browsers.find(([name]) => name === engine)?.[1];
   if (!browser) throw new Error(`no ${engine}`);
@@ -165,7 +166,10 @@ async function open(
   });
   atTestEnd(() => page.close());
   page.on("pageerror", (error) => console.error(error));
-  await page.goto(`${server.origin}/channel/${conversation}?theme=${theme}`);
+  const address = new URL(`/channel/${conversation}`, server.origin);
+  address.searchParams.set("theme", theme);
+  if (previousSettingsLink) address.searchParams.set("settings", "true");
+  await page.goto(address.href);
   await page.evaluate(() =>
     document.documentElement.setAttribute("data-redesign", ""),
   );
@@ -227,6 +231,22 @@ const SUBTHREAD_TITLE = "#pageHeading > span";
 /** The Bot's name in a subthread's Back to {Bot}: the box that holds it. */
 const BACK_NAME = 'a[aria-label^="Back to"] span:has(> bdi)';
 
+async function checkBotSettings(page: Page) {
+  await page
+    .locator("#side-panel .bot-settings-intro")
+    .getByText(NORMAL, { exact: true })
+    .waitFor({ timeout: 10_000 });
+  const search = new URL(page.url()).searchParams;
+  expect(search.get("panel")).toBe("bot-settings");
+  expect(search.get("panelBot")).toBe(BOT_ID);
+  expect(search.has("settings")).toBe(false);
+  expect(
+    await page
+      .getByRole("button", { name: /^(Unpin|Pin) conversation$/ })
+      .count(),
+  ).toBe(0);
+}
+
 describe.skipIf(!asked)("a chat's head on a phone", () => {
   for (const engine of engines)
     for (const width of [375, 390])
@@ -253,11 +273,20 @@ describe.skipIf(!asked)("a chat's head on a phone", () => {
             .getByRole("button", { name: "Conversation options" })
             .click();
           const menu = main.getByRole("menu", { name: "Chat options" });
-          for (const row of ["This conversation's Bot", "Start a group"])
+          for (const row of ["Bot settings", "Start a group"])
             await menu
               .getByRole("menuitem", { name: row })
               .waitFor({ timeout: 20_000 });
           await shoot(main, shots, `main-options-${width}-${theme}-${engine}`);
+          expect(
+            await menu
+              .getByRole("menuitem", { name: "This conversation's Bot" })
+              .count(),
+          ).toBe(0);
+          await menu
+            .getByRole("menuitem", { name: "Bot settings", exact: true })
+            .click();
+          await checkBotSettings(main);
           await main.close();
 
           // A subthread: its title, on up to two lines, in full.
@@ -307,7 +336,60 @@ describe.skipIf(!asked)("a chat's head on a phone", () => {
       botName = NORMAL;
     });
 
-  // At a computer the head is unchanged: the name in full, clear of every control.
+  for (const engine of engines) {
+    test(`the sidebar toggle stays flat while expanded, in ${engine}`, async () => {
+      const page = await open(engine, "dark", 1280, CONVERSATION);
+      await styleConversation(page);
+      const button = page.locator("#shell-rails-toggle");
+      await expectSettled(() => button.getAttribute("aria-expanded")).toBe(
+        "true",
+      );
+      expect(
+        await button.evaluate((el) => getComputedStyle(el).backgroundColor),
+      ).toMatch(/^(transparent|rgba\(0, 0, 0, 0\))$/);
+      await button.press("Enter");
+      await expectSettled(() => button.getAttribute("aria-expanded")).toBe(
+        "false",
+      );
+      await button.press("Enter");
+      await expectSettled(() => button.getAttribute("aria-expanded")).toBe(
+        "true",
+      );
+    });
+
+    test(`the chat gear and old links open the current Bot's settings, in ${engine}`, async () => {
+      botName = NORMAL;
+      for (const id of [CONVERSATION, SUBTHREAD]) {
+        const page = await open(engine, "light", 1280, id);
+        await page
+          .getByRole("heading", {
+            name: id === CONVERSATION ? `Chat with ${NORMAL}` : TITLE,
+          })
+          .waitFor();
+        // Let the composer take its initial focus before sending keys to the header.
+        await styleConversation(page);
+        const gear = page
+          .locator('[data-slot="conversation-header"]')
+          .getByRole("button", { name: "Bot settings", exact: true });
+        expect(await gear.count()).toBe(1);
+        await gear.press("Enter");
+        await checkBotSettings(page);
+        expect(await gear.getAttribute("aria-expanded")).toBe("true");
+        await page.keyboard.press("Escape");
+        await expectSettled(() => gear.getAttribute("aria-expanded")).toBe(
+          "false",
+        );
+        await expectSettled(() =>
+          gear.evaluate((el) => document.activeElement === el),
+        ).toBe(true);
+        await page.close();
+      }
+      const old = await open(engine, "dark", 1280, CONVERSATION, true);
+      await checkBotSettings(old);
+    });
+  }
+
+  // At a computer the name stays in full, clear of every control.
   for (const engine of engines)
     test(`at a computer the head starts at its inset, the Bot's name in full, in ${engine}`, async () => {
       botName = NORMAL;

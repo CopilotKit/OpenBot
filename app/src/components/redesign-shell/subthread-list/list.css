@@ -361,6 +361,11 @@
   height: 32px;
   margin-inline-end: 3px;
   color: var(--list-muted);
+  @variant tap {
+    width: 44px;
+    height: 44px;
+    margin-inline-end: 0;
+  }
 }
 
 :is(#chatListRail, #phoneSubthreads) .listTitle .chatFilter > .icon {
@@ -375,10 +380,11 @@
   color: var(--foreground);
 }
 
-/* The filter keeps its place without showing until the heading is pointed at. Touch has no hover. */
+/* Keep the filter in sight when it hides every row, on touch or after a different choice. */
 :is(#chatListRail, #phoneSubthreads)
+  .chatSection:not(:has([data-filter-empty]))
   .listTitle:not(:hover, :has(:focus-visible))
-  .chatFilter[aria-expanded="false"] {
+  .chatFilter[data-driver-filter="you"][aria-expanded="false"] {
   opacity: 0;
   @variant touch {
     opacity: 1;
@@ -415,24 +421,16 @@
   font-size: var(--text-13);
 }
 
-/*
- * The filter left nothing of subthreads that are there: its words, then the way to the ones it hides
- * ("Show 5 driven by Bots"), as the design's small action (`.act`) under them.
- */
-:is(#chatListRail, #phoneSubthreads) .filterEmpty .filterEmptyShow {
-  height: auto;
-  margin: 0 12px 8px;
-  padding: 5px 9px;
-  border: 1px solid var(--border);
-  box-shadow: none;
-  color: var(--muted-foreground);
+/* The narrow rail and the phone sheet share the same short introduction. */
+:is(#chatListRail, #phoneSubthreads) .subthreadEmpty {
+  color: var(--list-soft);
   font-size: var(--text-13);
-  font-weight: 510;
+  line-height: 1.5;
 }
 
-#phoneSubthreads .filterEmpty .filterEmptyShow {
-  min-height: 36px;
-  padding: 7px 11px;
+:is(#chatListRail, #phoneSubthreads) .subthreadEmpty p {
+  max-width: 32ch;
+  margin: 0;
 }
 
 /* One steady reading line per subthread. */
@@ -1145,28 +1143,15 @@
   visibility: hidden;
 }
 
-/*
- * The phone's empty list (prototype `.phoneEmpty`): its words centred a sixth of the screen down
- * (just under a Bot's tools), then what starts one.
- */
-#phoneSubthreads .phoneEmpty {
-  margin: 15vh auto 0;
-  color: var(--muted-foreground);
-  text-align: center;
-}
-
-#phoneSubthreads .phoneEmpty[data-scoped] {
-  margin-top: 16px;
-}
-
-#phoneSubthreads .phoneEmpty p {
-  margin: 0;
+/* All Bots has no tools above the introduction on a phone. */
+#phoneSubthreads .subthreadEmpty[data-empty-list]:not([data-scoped]) {
+  margin-top: 15vh;
 }
 
 /* The design's action button (prototype `.act`, 547): bordered, muted, 13px. */
-#phoneSubthreads .phoneEmpty button {
-  height: auto;
-  margin-top: 12px;
+#phoneSubthreads .subthreadEmpty button {
+  min-height: 44px;
+  margin-top: 4px;
   padding: 7px 11px;
   border: 1px solid var(--border);
   box-shadow: none;

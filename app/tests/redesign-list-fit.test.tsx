@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe } from "bun:test";
+import { afterAll, beforeAll, describe, expect } from "bun:test";
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import type { Browser, Page } from "playwright-core";
@@ -529,7 +529,9 @@ describe.skipIf(!asked)(
                             shown.width / 2 -
                             (within.left + within.width / 2),
                         ) < 2,
-                      words: box.querySelector("p")?.textContent,
+                      explainsSubthreads: !!box
+                        .querySelector("p")
+                        ?.textContent?.trim(),
                       startsOne:
                         box.querySelector("[data-empty-new-subthread]") !==
                         null,
@@ -541,7 +543,7 @@ describe.skipIf(!asked)(
                   });
                 await expectSettled(empty).toEqual({
                   centred: true,
-                  words: "No subthreads yet.",
+                  explainsSubthreads: true,
                   startsOne: true,
                   filter: false,
                 });
@@ -559,11 +561,7 @@ describe.skipIf(!asked)(
               }
             }, 120_000);
 
-        /*
-         * Bots drive every subthread, so You're driving leaves nothing: the same words and the same
-         * way to them on a phone and a computer (listEmptyState), and choosing it lists them.
-         */
-        test(`a filter that leaves nothing shows the way to what it hides, ${theme}, ${width}px`, async () => {
+        test(`a filter that leaves nothing stays visible and is the only filter control, ${theme}, ${width}px`, async () => {
           const page = phone
             ? await open(
                 "/?frame=phone&served=1&botsonly=1",
@@ -580,53 +578,33 @@ describe.skipIf(!asked)(
           const list = phone ? "#phoneTopics" : "#topicList";
           try {
             if (phone) await page.locator("#open-phone-tab").click();
-            const state = () =>
-              page.evaluate((selector) => {
-                const root = document.querySelector(selector);
-                const show = root?.querySelector<HTMLElement>(
-                  "[data-filter-empty] [data-show-driver]",
-                );
-                const box = show?.getBoundingClientRect();
-                return {
-                  filtered:
-                    root
-                      ?.querySelector("[data-filter-empty]")
-                      ?.getAttribute("data-filter-empty") ?? null,
-                  show: show?.getAttribute("data-show-driver") ?? null,
-                  // One line, inside the list.
-                  oneLine: show
-                    ? show.scrollHeight <= show.clientHeight + 1
-                    : null,
-                  within:
-                    !!box &&
-                    !!root &&
-                    box.right <= root.getBoundingClientRect().right + 0.5,
-                  rows: root?.querySelectorAll(
-                    '[data-section="recent"] [data-chat-key]',
-                  ).length,
-                  // The filter stays, to choose again.
-                  filter: root?.querySelector("[data-driver-filter]") != null,
-                };
-              }, list);
-            await expectSettled(state).toMatchObject({
-              filtered: "you",
-              show: "bot",
-              oneLine: true,
-              within: true,
-              rows: 0,
-              filter: true,
-            });
+            const empty = page.locator(`${list} [data-filter-empty]`);
+            const filter = page
+              .locator(list)
+              .getByRole("button", { name: "Filter subthreads" });
+            const rows = page.locator(`${list} [data-chat-key]`);
+            await empty.waitFor();
             await style(page);
+            expect(await rows.count()).toBe(0);
+            expect(await empty.getByRole("button").count()).toBe(0);
+            expect(await filter.getAttribute("data-driver-filter")).toBe("you");
+            expect(
+              await filter.evaluate((el) => getComputedStyle(el).opacity),
+            ).toBe("1");
             if (shots) {
               mkdirSync(shots, { recursive: true });
               await page.screenshot({
                 path: join(shots, `fit-filter-empty-${theme}-${width}.png`),
               });
             }
-            await page.locator(`${list} [data-show-driver]`).click();
-            await expectSettled(
-              async () => (await state()).rows,
-            ).toBeGreaterThan(0);
+            await filter.click();
+            await (phone
+              ? page.locator('[data-select-driver="bot"]')
+              : page.getByRole("menuitemradio", { name: /Bots are driving/ })
+            ).click();
+            await rows.first().waitFor();
+            expect(await empty.count()).toBe(0);
+            expect(await filter.getAttribute("data-driver-filter")).toBe("bot");
           } finally {
             await page.close();
           }

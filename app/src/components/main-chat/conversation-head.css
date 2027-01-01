@@ -295,7 +295,7 @@
  * still does not fit wraps to a second line below 440px and only then ends in "…" (the design's
  * `#botDetails span` at 439px); a subthread's title does the same on any phone (`#topicName`).
  * Below 440px the Work button gives way: Tasks, Routines and Goals are rows in Chat options. Below
- * 380px the name is 15px. Add people and This conversation's Bot move into Chat options on a phone
+ * 380px the name is 15px. Add people and Bot settings move into Chat options on a phone
  * ($channelId.tsx), as the design's phone head has neither.
  */
 @media (max-width: 820px), (max-width: 950px) and (max-height: 500px) {
