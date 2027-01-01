@@ -482,7 +482,7 @@ describe.skipIf(!asked)("the dock's control", () => {
       // The words stay in the box, which keeps the keyboard, and nothing says it failed.
       await expectSettled(async () => (await typed(page)).trim()).toBe("yes");
       expect(await keyboardIn(page)).toBe("box");
-      expect(await page.getByText("wasn't sent").count()).toBe(0);
+      await expectSettled(() => page.getByText("wasn't sent").count()).toBe(0);
       // A screen reader hears that it still waits, in the dock's polite live region.
       await expectSettled(
         async () =>
