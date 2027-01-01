@@ -1323,6 +1323,35 @@ export function ConversationView({
 }
 
 /**
+ * A PRESS THAT SPEAKS FOR THE PERSON (a button a Bot drew) WHILE THE BOT STILL HAS THE TURN WAITS AS
+ * QUEUED, exactly as a message typed then does: drawn as Queued, with Send now and Remove, and sent
+ * once the turn is over. Claude Code queues what is sent while it works ("Queue messages while Claude
+ * works", code.claude.com/docs/en/interactive-mode), and ChatGPT's Work and Codex queue while a run
+ * goes. It used to go in the box with "Your message wasn't sent", which was false: nothing failed.
+ * Pressed again while the same words wait, it changes nothing. `key` is the conversation's queue
+ * (`conversationQueueKey`), kept where a reload finds it, as a typed message's is.
+ */
+export function queueBehindTurn(key: string, text: string): void {
+  if (queuedIn(key).some((message) => message.text === text)) return;
+  applyToQueue(
+    key,
+    {
+      type: "submit",
+      id: newId(),
+      draft: {
+        agentId: null,
+        attachments: [],
+        commandIds: [],
+        isEmpty: false,
+        text,
+      },
+      busy: true,
+    },
+    true,
+  );
+}
+
+/**
  * One change to a conversation's queue: the store written, and whatever it let go of released.
  * `keep` writes the queue where a reload finds it (`queue-store.ts`).
  */

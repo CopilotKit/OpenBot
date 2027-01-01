@@ -69,7 +69,10 @@ import { StillWorkingError } from "@/components/channels/composer/queue";
 import { conversationQueueKey } from "@/components/channels/composer/queue-store";
 import { conversationDraftKey } from "@/components/channels/composer/saved-draft";
 import { ConversationIntro } from "@/components/channels/conversation-intro";
-import { ConversationView } from "@/components/channels/conversation-view";
+import {
+  ConversationView,
+  queueBehindTurn,
+} from "@/components/channels/conversation-view";
 import { LostBotNotice } from "@/components/channels/lost-bot-notice";
 import { ProgressRow } from "@/components/channels/progress-row";
 import { useRequestDock } from "@/components/channels/requests/request-dock";
@@ -4974,16 +4977,31 @@ export function ChannelChat({
    * `turnFailure`), and a voided promise with nothing on the end of it is an unhandled rejection. It
    * is said, never dropped (`sayUnsaid`): the words came from a button inside a rendered card, not
    * from a box, so they go in the conversation's box, and Try again sends them from there.
+   *
+   * PRESSED WHILE THE BOT STILL HAS THE TURN HERE, it waits as queued (`queueBehindTurn`), as a
+   * message typed then does, and goes once the turn is over: nothing failed. Only while this screen
+   * has the turn going (its agent running, a turn in flight or going away, or one the server carries
+   * on); a refusal for a turn elsewhere is said as any failed send is.
    */
-  const askFromComponent = useCallback((text: string) => {
-    // A button a Bot drew: Bots can't run until a card is added, and the dialog says why.
-    if (stopIfNeedsCard()) return;
-    void sayRef
-      .current(text)
-      .catch((error: unknown) =>
-        sayUnsaidRef.current(error, { noBox: { text } }),
-      );
-  }, []);
+  const askFromComponent = useCallback(
+    (text: string) => {
+      // A button a Bot drew: Bots can't run until a card is added, and the dialog says why.
+      if (stopIfNeedsCard()) return;
+      void sayRef.current(text).catch((error: unknown) => {
+        const turnHere =
+          turnsRef.current > 0 ||
+          (agentRef.current.isRunning && !replayingRef.current) ||
+          turnsGoingAway(channel.id) > 0 ||
+          carriedByServerRef.current;
+        if (error instanceof StillWorkingError && turnHere) {
+          queueBehindTurn(conversationQueueKey(channel.id), text);
+          return;
+        }
+        sayUnsaidRef.current(error, { noBox: { text } });
+      });
+    },
+    [channel.id],
+  );
 
   /**
    * The Bot carried on by the server once the apps its cards asked for are ready, with nothing said

@@ -880,7 +880,8 @@ again, **Record again** starts a new one, and the cross closes it with your draf
 ## Write to a Bot while it works
 
 You don't have to wait for a Bot to finish. Type your message and send it while it works. It shows
-under the conversation as **Queued**.
+under the conversation as **Queued**. A button a Bot drew that you press while it works is queued the
+same way, once, however often you press it.
 
 - A message of words alone reaches the Bot at its next step, where your OpenBot offers it, so it can
   change course mid-task, as Claude Code and Codex do. Once the Bot reads it, it moves into the

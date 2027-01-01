@@ -268,7 +268,7 @@ async function starter(page: Page) {
 /** Have the Bot draw its button, and wait until its turn is over: the button, and the words it sends. */
 async function offered(page: Page) {
   await send(page, OFFER_ASK);
-  const button = page.getByRole("button", { name: OFFERED });
+  const button = page.getByRole("button", { name: OFFERED, exact: true });
   await button.waitFor({ timeout: 30_000 });
   await expectSettled(() => server.scene().current?.over).toBe(true);
   await expectSettled(() =>
@@ -474,30 +474,50 @@ describe.skipIf(!asked)("a send with no box of its own that fails", () => {
       });
 
   /*
-   * A BOT'S BUTTON PRESSED WHILE THE BOT IS STILL WORKING. Drawn here as it is, light and dark, on a
-   * laptop and a phone, to look at: the Bot answers a second message and holds its turn open.
+   * A BOT'S BUTTON PRESSED WHILE THE BOT IS STILL WORKING WAITS AS QUEUED, as a message typed then
+   * does, and goes once the turn is over: nothing failed, so nothing is said as failed and nothing is
+   * put in the box. It used to go in the box with "Your message wasn't sent. Try again." Claude Code
+   * queues what is sent while it works (code.claude.com/docs/en/interactive-mode); ChatGPT's Work and
+   * Codex queue while a run goes. Pressed twice, it waits once. Light and dark, laptop and phone.
    */
   for (const engine of engines)
     for (const [size, window] of [
       ["laptop", LAPTOP],
       ["phone", PHONE],
     ] as const)
-      test(`a Bot's button pressed while the Bot is working, on a ${size} in ${engine}`, async () => {
+      test(`from a button a Bot drew, pressed while the Bot is still working, waits as queued and goes once the turn is over, on a ${size} in ${engine}`, async () => {
         for (const theme of ["light", "dark"] as const) {
           server.reset();
-          server.holdsRuns(false);
+          failedIds = [];
           const page = await open(engine, { window, theme });
           const { button } = await offered(page);
+          // The Bot is working: a second message, its answer held open.
           server.holdsRuns(true);
           await send(page, "Carry on with the plan.");
           await page
             .locator('[data-slot="composer-stop"]')
             .waitFor({ timeout: 30_000 });
           await button.click();
-          await expectSettled(async () =>
-            (await typed(page)).includes(OFFERED),
-          ).toBe(true);
+          const queued = page.getByRole("button", {
+            name: `Remove queued message: ${OFFERED}`,
+          });
+          await queued.waitFor({ timeout: 30_000 });
+          // Pressed again while its words wait: still waiting once.
+          await button.click();
           await shoot(page, shots, `busy-press-${size}-${theme}-${engine}`);
+          await expectSettled(() => queued.count()).toBe(1);
+          // at once: the press is queued and drawn, and nothing says it failed.
+          expect(await notice(page).count()).toBe(0);
+          // at once: and the box holds nothing of it.
+          expect(await typed(page)).not.toContain(OFFERED);
+          expect(runsWith(OFFERED)).toHaveLength(0);
+
+          server.holdsRuns(false);
+          server.finishRun();
+          await expectSettled(() => runsWith(OFFERED).length).toBe(1);
+          await expectSettled(() => queued.count()).toBe(0);
+          expect(failedIds).toEqual([]);
+          expect(runsWith(OFFERED)).toHaveLength(1);
           await page.close();
         }
       });
