@@ -140,8 +140,9 @@ A package built for the native profile, for Apple silicon (`aarch64-apple-darwin
 released yet. Once native releases start, a stable release is to sign both from its tag after it
 is published (`release-signing.yml` with `native`). Each build compiles
 in its target's committed stable parts policy and its release's container-images.json, and keeps
-its updater, which reads the native feed (`native/desktop/<target>/latest/latest.json`). So an
-update brings the next release's app and its images together. Windows needs Windows Hypervisor
+its updater. It has the same identifier (`ai.copilotkit.openbot.desktop`) and reads the same feeds
+as every other signed OpenBot: `https://downloads.copilotkit.ai/latest/latest.json`, then GitHub's.
+So an update brings the next release's app and its images together. Windows needs Windows Hypervisor
 Platform (`win::native_blocker`). The
 person-facing steps are in [Set up OpenBot Desktop with no container
 engine](using-openbot.md#set-up-openbot-desktop-with-no-container-engine).
