@@ -6,6 +6,7 @@ import { openCommandMenu } from "@/components/navigation/command-menu";
 import {
   inSettings,
   sectionOf,
+  settingsOwnParent,
   settingsParent,
 } from "@/components/settings-frame/places";
 import { useConversationBackLabel } from "@/lib/channels/conversation-name";
@@ -24,8 +25,10 @@ import { type BackButton, PageBackLink } from "./page-shell";
  * in components/layout/redesign-page.css; this file only lays the parts out and decides where Back
  * goes.
  *
- * WHERE BACK GOES. The page's own `backButton` first. Else, in Settings and Admin, the page it sits
- * under (`settingsParent`: an Admin page goes back to Admin settings). Else a section's own page
+ * WHERE BACK GOES. In Settings and Admin, the parent Settings names for the page itself first
+ * (`settingsOwnParent`: Invoices goes back to Billing, whatever today's design gives it). Else the
+ * page's own `backButton`. Else, in Settings and Admin, the page it sits under (`settingsParent`: an
+ * Admin page goes back to Admin settings). Else a section's own page
  * leaves Settings, back to where the person was ("‹ Home"); on a phone, where Settings is one list,
  * it goes back to that list instead. A page that closes (`closes`, its X in the action) has no Back.
  */
@@ -62,9 +65,15 @@ export function RedesignPage({
   const settings = inSettings(pathname);
   const exists = (path: string) => routeExists(router, path);
   // A page that closes (a Bot's page in Bot admin) has its X as its one way out: no Back as well.
+  const listed = settings ? settingsParent(pathname) : undefined;
   const parent = closes
     ? undefined
-    : (backButton ?? (settings ? settingsParent(pathname) : undefined));
+    : ((settings ? settingsOwnParent(pathname) : undefined) ??
+      // A Back of the page's own to the page Settings lists above it says that page's name, as listed.
+      (backButton && listed && backButton.linkProps.to === listed.linkProps.to
+        ? { ...backButton, label: listed.label }
+        : backButton) ??
+      listed);
   const leave = useLeaveSettings(settings && !parent && !closes);
   const isGeneral = pathname === "/settings" || pathname === "/settings/";
   const sectionPage =

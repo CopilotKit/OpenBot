@@ -12,6 +12,7 @@ import {
   ItemTitle,
 } from "@/components/ui/item";
 import { Separator } from "@/components/ui/separator";
+import { useRedesignAnswer } from "@/lib/deployment/queries";
 import { failureSaid } from "@/lib/load-failure";
 import {
   paysByCard,
@@ -28,16 +29,24 @@ import { TO_ORGANIZATION } from "./to-organization";
  * card pays for the plan there is no such screen, and its address leads to the Organization page.
  */
 export function PlanInvoicesPage() {
+  const redesign = useRedesignAnswer();
   const plan = useQuery(planQueryOptions());
-  const allowed = Boolean(plan.data?.billingUrl);
+  const byCard = plan.data !== undefined && paysByCard(plan.data);
+  const allowed = byCard && Boolean(plan.data?.billingUrl);
   const invoices = useInfiniteQuery({
     ...planInvoicePagesQueryOptions(),
     enabled: allowed,
   });
   const rows = invoices.data?.pages.flatMap((page) => page.invoices) ?? [];
   const error = plan.error ?? invoices.error;
-  if (plan.isPending) return null;
-  if (plan.data && !paysByCard(plan.data))
+  // Decided on the server's answer, never before it is in (`useRedesignAnswer`).
+  if (plan.isPending || redesign === undefined) return null;
+  /*
+   * No card pays for the plan (no plan yet, or one paid another way): today's design has no such
+   * screen and goes to the Organization page. The new design keeps Invoices under Billing, as its
+   * design has it, with nothing billed here yet.
+   */
+  if (plan.data && !byCard && !redesign)
     return <Navigate replace {...TO_ORGANIZATION.linkProps} />;
   return (
     <PageShell
@@ -49,6 +58,10 @@ export function PlanInvoicesPage() {
         <p className="text-destructive text-sm" role="alert">
           {failureSaid(error)}
         </p>
+      ) : !byCard ? (
+        <PageEmpty icon={IconReceipt} title="No invoices yet">
+          Your first one shows here when your paid plan starts.
+        </PageEmpty>
       ) : !allowed ? (
         <PageEmpty icon={IconReceipt} title="There are no invoices to see here">
           An owner or an admin can see them where OpenBot bills the
