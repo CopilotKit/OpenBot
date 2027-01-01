@@ -1380,12 +1380,15 @@ export type SharedWait = {
 export function sharedWaitsQueryOptions(channelId: string, live = false) {
   return queryOptions({
     queryKey: groupKeys.waits(channelId),
-    queryFn: async (): Promise<SharedWait[]> => {
+    queryFn: async ({ signal }): Promise<SharedWait[]> => {
       const page = await listConversationWaits(
         organizationId(),
         channelId,
         { limit: 100 },
-        { fallback: "What this conversation waits for could not be loaded." },
+        {
+          signal,
+          fallback: "What this conversation waits for could not be loaded.",
+        },
       );
       return page.waits as SharedWait[];
     },

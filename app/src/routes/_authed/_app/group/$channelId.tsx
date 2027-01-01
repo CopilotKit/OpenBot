@@ -37,6 +37,7 @@ import {
   BackFace,
   SubthreadHeading,
 } from "@/components/main-chat/main-chat-heading";
+import { useInNewFrame } from "@/components/redesign-shell/side-panel/side-panel";
 import { PeopleLineOpener } from "@/components/shared-conversation/people-line-opener";
 import { agentListQueryOptions } from "@/lib/agents/queries";
 import type { ConversationAudience } from "@/lib/api/generated/model";
@@ -237,6 +238,7 @@ function GroupBody({
   threadId: string | undefined;
 }) {
   const redesign = useRedesign();
+  const inNewFrame = useInNewFrame();
   return (
     // Every Bot in it drawn in its own colours, a colleague's included (group-known-bots.tsx).
     <GroupKnownBots channelId={channelId} shared={shared}>
@@ -311,7 +313,8 @@ function GroupBody({
           <GroupChat
             channelId={channelId}
             contextLine={
-              redesign ? (
+              // The people line opens in the frame's side panel: drawn only inside the frame.
+              inNewFrame ? (
                 <PeopleLineOpener channelId={channelId} shared={shared} />
               ) : undefined
             }

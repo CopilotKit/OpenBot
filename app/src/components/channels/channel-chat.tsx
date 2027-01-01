@@ -3005,10 +3005,13 @@ export function ChannelChat({
   );
   /*
    * Whether the Bot is working on a turn now, as of now: the canvas asks it the moment a surface
-   * changes, which CopilotKit reads off the agent before the next render (see `CanvasHost`).
+   * changes, which CopilotKit reads off the agent before the next render (see `CanvasHost`). A turn
+   * sent from here counts for all of it (`turnsRef`), the gaps between its runs and the read back of a
+   * stream that went quiet included, not only while a run is on the wire.
    */
   const liveNow = useCallback(
     () =>
+      turnsRef.current > 0 ||
       (agentRef.current.isRunning && !replayingRef.current) ||
       carriedByServerRef.current,
     [],

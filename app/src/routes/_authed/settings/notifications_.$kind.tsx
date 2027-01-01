@@ -9,7 +9,7 @@ import {
   UpdateKindChannels,
 } from "@/components/settings/update-routing";
 import type { UpdateKind } from "@/lib/bot-lifecycle/queries";
-import { useRedesignDrawn } from "@/lib/redesign-drawn";
+import { useRedesignAnswer } from "@/lib/deployment/queries";
 
 export const Route = createFileRoute("/_authed/settings/notifications_/$kind")({
   component: UpdateKindPage,
@@ -22,8 +22,10 @@ export const Route = createFileRoute("/_authed/settings/notifications_/$kind")({
  */
 function UpdateKindPage() {
   const { kind } = Route.useParams();
-  const drawn = useRedesignDrawn();
-  if (!drawn) return <Navigate replace to="/settings/notifications" />;
+  const redesign = useRedesignAnswer();
+  // Decided on the server's answer, never before it is in (`useRedesignAnswer`).
+  if (redesign === undefined) return null;
+  if (!redesign) return <Navigate replace to="/settings/notifications" />;
   if (kind === CONNECTOR_REQUESTS)
     return (
       <PageShell

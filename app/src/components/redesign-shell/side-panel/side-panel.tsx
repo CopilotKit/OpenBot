@@ -110,16 +110,44 @@ export type PanelAddresses = Record<PanelName, PanelRestorer>;
 
 const SidePanelContext = createContext<SidePanel | null>(null);
 
+/**
+ * The side panel. Outside the new design's frame there is none: the handle then opens nothing, and
+ * says no panel is shown.
+ *
+ * NEVER A THROW. Found on staging, in WebKit: parts drawn in both designs (a main chat's options,
+ * the artifacts pages) asked for the panel while the page was drawn outside the frame, and the throw
+ * ("useSidePanel is used inside the new design's frame only.") took the page down. A part that only
+ * makes sense in the frame checks `useInNewFrame` and isn't drawn outside it; no part can bring the
+ * page down by asking.
+ */
 export function useSidePanel(): SidePanel {
-  const panel = useContext(SidePanelContext);
-  if (!panel)
-    throw new Error("useSidePanel is used inside the new design's frame only.");
-  return panel;
+  return useContext(SidePanelContext) ?? NO_SIDE_PANEL;
 }
+
+const NO_SIDE_PANEL: SidePanel = {
+  open: () => {},
+  back: () => {},
+  close: () => {},
+  setTab: () => {},
+  current: null,
+};
 
 /** The side panel where there is one (the new design's frame), else null: for parts drawn in both designs. */
 export function useSidePanelIfAny(): SidePanel | null {
   return useContext(SidePanelContext);
+}
+
+/**
+ * Whether this is drawn inside the new design's frame, for a page drawn in both designs to decide
+ * whether to draw a part that works only there (one that reads the side panel or the shell).
+ *
+ * FOUND ON STAGING, in WebKit: a main chat drew its options, which need the frame, from a flag that
+ * said main chats are on, while the page was drawn outside the frame; the options threw "useSidePanel
+ * is used inside the new design's frame only." The flag and the `data-redesign` mark can each disagree
+ * with the tree for a moment; the frame's own context cannot.
+ */
+export function useInNewFrame(): boolean {
+  return useContext(SidePanelContext) !== null;
 }
 
 export type PanelOptions = {

@@ -157,6 +157,7 @@ export * from "./approvalModeAnswer";
 export * from "./approvalModeChoice";
 export * from "./approvalNotFoundResponse";
 export * from "./approvalPage";
+export * from "./approvalPicture";
 export * from "./approvalPolicyOutcome";
 export * from "./approvalPolicyOutcomeBehaviour";
 export * from "./approvalPreferences";

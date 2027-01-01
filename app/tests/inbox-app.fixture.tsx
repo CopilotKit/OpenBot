@@ -16,7 +16,8 @@ const world: World = (window as unknown as { inboxWorld?: World })
   .inboxWorld ?? { scene: "inbox", usedUp: false, redesign: true };
 const asked: Asked[] = [];
 const unanswered: string[] = [];
-Object.assign(window, { inboxAsked: asked, unanswered });
+// The router too, for a test that moves within the app as a link in it does (`appRouter.navigate`).
+Object.assign(window, { inboxAsked: asked, unanswered, appRouter: router });
 
 const realFetch = globalThis.fetch;
 globalThis.fetch = Object.assign(

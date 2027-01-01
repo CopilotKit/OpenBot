@@ -6,8 +6,10 @@ import {
   useSearch,
 } from "@tanstack/react-router";
 import { UsagePage } from "@/components/usage/usage-report";
-import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
-import { useRedesignDrawn } from "@/lib/redesign-drawn";
+import {
+  deploymentCapabilitiesQueryOptions,
+  useRedesignAnswer,
+} from "@/lib/deployment/queries";
 import { type UsageSearch, usageSearch } from "@/lib/token-usage/view";
 
 /**
@@ -32,10 +34,13 @@ export const Route = createFileRoute("/_authed/settings/usage_/tokens")({
 
 /** Search is read without `strict`, as on Usage, so a test can mount the page elsewhere. */
 function MyTokensPage() {
-  const drawn = useRedesignDrawn();
+  const redesign = useRedesignAnswer();
   const search = usageSearch(useSearch({ strict: false }));
   const navigate = useNavigate();
-  if (!drawn) return <Navigate replace search={search} to="/settings/usage" />;
+  // Decided on the server's answer, never before it is in (`useRedesignAnswer`).
+  if (redesign === undefined) return null;
+  if (!redesign)
+    return <Navigate replace search={search} to="/settings/usage" />;
   return (
     <UsagePage
       onSearch={(next) =>

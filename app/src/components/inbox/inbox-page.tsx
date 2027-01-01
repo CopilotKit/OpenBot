@@ -283,8 +283,9 @@ export function InboxPage({
     !(tab === "review" && laterRows.length > 0);
   const actionError = dismiss.error ?? restore.error ?? bringBack.error;
 
+  // A region of the frame's one main landmark (redesign-shell/frame.tsx), never a main of its own.
   return (
-    <main
+    <section
       aria-labelledby="inbox-title"
       className="inbox-page"
       data-inbox-page=""
@@ -481,7 +482,7 @@ export function InboxPage({
           title={undo.shown.value.title}
         />
       ) : null}
-    </main>
+    </section>
   );
 }
 

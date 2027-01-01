@@ -34,6 +34,7 @@ import {
   reachWords,
   useRosterGlance,
 } from "@/components/manage/paged-bots";
+import { KeepAppToAdminsDialog } from "@/components/manage/keep-app-to-admins-dialog";
 import { TurnAppOffDialog } from "@/components/manage/turn-app-off-dialog";
 import { AccessRequestsSection } from "@/components/plugins/access-requests";
 import { AccountModeDialog } from "@/components/plugins/account-mode-dialog";
@@ -104,7 +105,10 @@ import {
 import { disconnectedHere } from "@/lib/connections/disconnected-here";
 import { ALWAYS_ON_APP, failing } from "@/lib/connections/rows";
 import { storeMcpToken } from "@/lib/credentials/mutations";
-import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
+import {
+  deploymentCapabilitiesQueryOptions,
+  useOffersAppsNarrowingPreview,
+} from "@/lib/deployment/queries";
 import {
   type Failure,
   failureOf,
@@ -480,6 +484,9 @@ export function PluginPage({
   const [error, setError] = useState<Failure | null>(null);
   // The switch's off, asked first (`TurnAppOffDialog`).
   const [turningOff, setTurningOff] = useState(false);
+  // "Bot owners can give it to their Bots" turned off, asked first (`KeepAppToAdminsDialog`).
+  const [keepingToAdmins, setKeepingToAdmins] = useState(false);
+  const offersNarrowingPreview = useOffersAppsNarrowingPreview() === true;
   const [dialog, setDialog] = useState<OpenDialog>(startAdd ?? null);
   /** Which way the mode-switch confirmation is asking, or null while it is closed. */
   const [modeTarget, setModeTarget] = useState<"personal" | "shared" | null>(
@@ -1237,6 +1244,11 @@ export function PluginPage({
                     disabled={ownerGrants.isPending}
                     onCheckedChange={(next) => {
                       setError(null);
+                      // Off asks first where the server says who loses it (`KeepAppToAdminsDialog`).
+                      if (!next && offersNarrowingPreview) {
+                        setKeepingToAdmins(true);
+                        return;
+                      }
                       ownerGrants.mutate({
                         serverId: key,
                         ownerGrants: next ? "any" : "admin",
@@ -1244,6 +1256,20 @@ export function PluginPage({
                     }}
                   />
                 </ItemActions>
+                {keepingToAdmins ? (
+                  <KeepAppToAdminsDialog
+                    appId={key}
+                    onCancel={() => setKeepingToAdmins(false)}
+                    onConfirm={() => {
+                      setKeepingToAdmins(false);
+                      ownerGrants.mutate({
+                        serverId: key,
+                        ownerGrants: "admin",
+                      });
+                    }}
+                    title={title}
+                  />
+                ) : null}
               </Item>
               {/*
                * Every Bot in the organization, Bots made later too. Binary and immediate, so a
