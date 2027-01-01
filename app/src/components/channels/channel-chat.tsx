@@ -17,6 +17,7 @@ import {
   useSyncExternalStore,
 } from "react";
 import { BotOrb } from "@/components/agents/bot-orb";
+import { RedirectBand } from "@/components/tasks/redirect-band";
 import { BotApprovalNotice } from "@/components/approvals/bot-approval-notice";
 import { ConversationAllowances } from "@/components/approvals/conversation-allowances";
 import { FiledApprovals } from "@/components/approvals/filed-approvals";
@@ -302,6 +303,7 @@ import { stopIfNeedsCard } from "@/lib/plan/queries";
 import { useSkillCommands } from "@/lib/plugins/skill-commands";
 import { useRedesignDrawn } from "@/lib/redesign-drawn";
 import { useWorkDockValue } from "@/lib/requests/drawn-once";
+import { redirectDraftKey, useRedirectScope } from "@/lib/tasks/redirect";
 import {
   askChannelAgent,
   messageText,
@@ -4784,8 +4786,14 @@ export function ChannelChat({
     onStop: () => stopTask(),
   });
   const dockReply = requestDock.reply;
+  // Redirect on a work item: the box tells that work more, once (lib/tasks/redirect.ts).
+  const redirecting = useRedirectScope();
+  const redirectTo = redirecting.target;
   // What the transcript reads of the dock: a waiting question draws there only (`drawn-once.ts`).
-  const workDock = useWorkDockValue(requestDock);
+  const workDock = useWorkDockValue({
+    ...requestDock,
+    redirect: channel.active ? redirecting.start : undefined,
+  });
   const cardsElsewhere = useContext(PendingCardsElsewhere);
   const inlineQuestion =
     !requestDock.on && question && questionUsesComposer(question);
@@ -5242,7 +5250,11 @@ export function ChannelChat({
               // What waits as queued goes once the conversation is free (`askFreeFirst`).
               freeToSend={freeToSend}
               // An unsent reply stays with this conversation when somebody looks at another one.
-              draftKey={dockReply?.draftKey ?? conversationDraftKey(channel.id)}
+              draftKey={
+                redirectTo
+                  ? redirectDraftKey(redirectTo.taskId)
+                  : (dockReply?.draftKey ?? conversationDraftKey(channel.id))
+              }
               composerOpening={composerOpenings}
               attachmentLimits={attachmentLimits}
               starterSuggestions={starters}
@@ -5341,7 +5353,7 @@ export function ChannelChat({
               disabled={
                 !channel.active ||
                 Boolean(channel.unavailableBot) ||
-                dockReply?.sendable === false
+                (!redirectTo && dockReply?.sendable === false)
               }
               messages={withVoiceChats(
                 transcript.map(shownAnswer),
@@ -5354,7 +5366,14 @@ export function ChannelChat({
               }
               attached={inlineQuestion ? undefined : questionNotice}
               // While it waits, what is sent next answers it (`onSubmit`), and the box says so.
-              {...(dockReply
+              {...(redirectTo
+                ? {
+                    composerPrompt: {
+                      placeholder: `Tell ${redirectTo.title} more…`,
+                      label: `Redirect ${redirectTo.title}`,
+                    },
+                  }
+                : dockReply
                 ? {
                     composerPrompt: {
                       placeholder: dockReply.placeholder,
@@ -5369,7 +5388,18 @@ export function ChannelChat({
                     : {})}
               // The @ beside +, where a tag brings in another Bot: a main chat or a subthread.
               {...(boxPlace ? { mention: mentionLabel(boxPlace) } : {})}
-              {...(requestDock.dock ? { dock: requestDock.dock } : {})}
+              {...(redirectTo
+                ? {
+                    dock: (
+                      <RedirectBand
+                        onClose={redirecting.close}
+                        target={redirectTo}
+                      />
+                    ),
+                  }
+                : requestDock.dock
+                  ? { dock: requestDock.dock }
+                  : {})}
               notice={
                 /*
                  * Two things can be worth saying at once — a deleted coworker and a history with holes in
@@ -5483,6 +5513,11 @@ export function ChannelChat({
                 // An answer is words only: a draft carrying files or a `/` skill is sent as a turn. The
                 // skill stays at the start of the words as `/<command>`, where the server finds it and
                 // gives the Bot its instructions (the server).
+                // A Redirect goes to that work alone, as the person's words (`redirectTask`).
+                if (redirectTo) {
+                  await redirecting.send(draft.text);
+                  return;
+                }
                 // A reply to one request goes to that request alone, by its id.
                 if (dockReply) {
                   if (dockReply.sendable) await dockReply.send(draft.text);
