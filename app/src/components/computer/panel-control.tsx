@@ -8,10 +8,12 @@ import {
   waitingReason,
 } from "@/lib/computers/control";
 import { watchComputer } from "@/lib/computers/panel-view";
+import { computerStatusQueryOptions } from "@/lib/computers/queries";
 import {
-  activityState,
-  computerStatusQueryOptions,
-} from "@/lib/computers/queries";
+  COMPUTER_STATE_WORDS,
+  computerStanding,
+  offersTakeControl,
+} from "@/lib/computers/state-words";
 import { useComputerControl } from "@/lib/computers/use-control";
 import { useSignInAtWheel } from "@/lib/passwords/at-wheel";
 import { passwordKeys } from "@/lib/passwords/queries";
@@ -24,6 +26,9 @@ export function useWho(botId: string, name?: string): string {
   return named && named !== GONE_BOT ? named : "The Bot";
 }
 
+/** The name of the panel's status line, which says how the computer stands. */
+export const COMPUTER_STATE_NAME = "Computer state";
+
 /** The id of the control the panel's block focuses when the conversation's card points at it. */
 export const PANEL_PRIMARY_ID = "computer-panel-primary";
 
@@ -33,7 +38,8 @@ export const PANEL_PRIMARY_ID = "computer-panel-primary";
  * - The person holds it: "You have control", why, Open computer (watch it full size) and Hand back (or "I've signed
  *   in" for a sign-in they took over).
  * - The Bot asks for them: what it needs, Take control and Cancel request.
- * - Otherwise: the Bot has control (or someone else does, and nothing here is theirs to press), with Take control.
+ * - Otherwise: how the computer stands, in the shared words (lib/computers/state-words.ts), with Take control only on
+ *   a running computer, ready or in a Bot's use (or someone else has control, and nothing here is theirs to press).
  *
  * Every button sends the id of the request it was drawn for, so a press after that request ended is ignored. Taking
  * opens the screen full size, as the request card's Control computer does; nothing else here takes.
@@ -51,8 +57,9 @@ export function ComputerPanelControl({
   const holding =
     control?.holder === "human" && !control.transitioning && !someoneElse;
   const signIn = useSignInAtWheel(control, holding);
-  const activity = useQuery(computerStatusQueryOptions(botId)).data?.activity;
+  const computer = useQuery(computerStatusQueryOptions(botId)).data;
   if (!control) return null;
+  const standing = computerStanding(computer, control);
   const requestId = control.request?.id;
   const failed = problem ? (
     <p className="computer-control-problem" role="alert">
@@ -65,9 +72,9 @@ export function ComputerPanelControl({
     return (
       <div className="computer-help" data-held="">
         <div>
-          <b>
+          <b aria-label={COMPUTER_STATE_NAME} role="status">
             <IconPointer aria-hidden />
-            You have control
+            {COMPUTER_STATE_WORDS.held}
           </b>
           <p>{why ?? `${who} will wait until you hand the computer back.`}</p>
           {failed}
@@ -141,22 +148,21 @@ export function ComputerPanelControl({
   }
 
   /*
-   * In use or ready, where the server says (`activity`, read with the screen's own status, which never wakes the
-   * computer). An older server doesn't say: then only who has the wheel, as the control read gives it.
+   * How the computer stands, in the one word list every place uses (lib/computers/state-words.ts), from the status the
+   * screen reads too (which never wakes the computer). Take control only where the design offers it: on a running
+   * computer, ready or in a Bot's use. Off, paused, starting or unable to start, there is no screen to drive.
    */
-  const state = activity ? activityState(activity) : null;
   const status = control.transitioning
     ? "Finishing the current action…"
     : someoneElse
       ? "Someone else has control"
-      : state === "working"
-        ? `${who} is using the computer`
-        : state === "idle"
-          ? "Ready"
-          : `${who} has control`;
+      : standing
+        ? COMPUTER_STATE_WORDS[standing]
+        : null;
+  if (status === null) return null;
   return (
-    <div className="computer-status">
-      <span>
+    <div className="computer-status" data-standing={standing}>
+      <span aria-label={COMPUTER_STATE_NAME} role="status">
         {someoneElse ? (
           <IconEye aria-hidden />
         ) : (
@@ -164,7 +170,7 @@ export function ComputerPanelControl({
         )}
         {status}
       </span>
-      {someoneElse ? null : (
+      {someoneElse || !offersTakeControl(standing) ? null : (
         <Button
           className="computer-button"
           disabled={busy || control.transitioning}
