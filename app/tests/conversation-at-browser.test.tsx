@@ -216,6 +216,35 @@ describe.skipIf(!asked)("a conversation opened at a message", () => {
       }
     }, 60_000);
 
+  test("Jump to latest stays at the end after the window measures short replies", async () => {
+    const page = await open("light", 1440, "m301");
+    try {
+      await expectSettled(() => markedId(page)).toBe("m301");
+      const view = page.locator(VIEWPORT);
+      await view.focus();
+      await page.keyboard.press("Shift");
+      await expectSettled(() => markedId(page)).toBe(null);
+      await still(page);
+      await page
+        .locator("[data-slot=message-scroller-button][data-active=true]")
+        .click();
+      await expectSettled(() => view.getAttribute("data-following")).toBe(
+        "true",
+      );
+      const gaps: number[] = [];
+      for (const id of ["m599", "new0", "new1", "new2"]) {
+        if (id !== "m599") await page.evaluate(() => window.addReply());
+        await page.locator(`[data-message-id="${id}"]`).waitFor();
+        await still(page);
+        gaps.push((await placeOf(page, id))?.fromEnd ?? Infinity);
+      }
+      await shoot(page, "jump-short-replies");
+      expect(Math.max(...gaps)).toBeLessThanOrEqual(2);
+    } finally {
+      await page.close();
+    }
+  }, 60_000);
+
   test("the long rail keeps keyboard focus, previews turns and jumps to an unmounted message", async () => {
     const page = await open("light", 1440, "m121", "&main");
     try {

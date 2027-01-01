@@ -1,5 +1,6 @@
 import {
   defaultRangeExtractor,
+  elementScroll,
   type Range,
   useVirtualizer,
 } from "@tanstack/react-virtual";
@@ -364,6 +365,20 @@ export function TranscriptWindow<T extends { id: string }>({
     overscan: OVERSCAN,
     initialRect: { width: 800, height: 900 },
     anchorTo: "end",
+    // Rows at the live edge are in flow. The scroller has already accounted for
+    // their real heights at the end. Applying estimate corrections again can
+    // pull the last line back below the viewport after a jump or a short reply.
+    scrollToFn: (offset, options, instance) => {
+      const view = instance.scrollElement;
+      if (
+        view &&
+        options.adjustments &&
+        view.dataset.following === "true" &&
+        view.scrollHeight - view.clientHeight - view.scrollTop <= 1
+      )
+        return;
+      elementScroll(offset, options, instance);
+    },
     // Applying row sizes changes the spacers the message scroller observes. Apply them
     // on the next frame so WebKit never has to measure that spacer twice in one layout.
     useAnimationFrameWithResizeObserver: true,
