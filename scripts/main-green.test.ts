@@ -396,6 +396,7 @@ describe("every job that waits for main-green has time for the whole wait", () =
     "desktop-signing.yml publish": "a release tag's dispatch only",
     "publish-release.yml signed-installers":
       "Publish release's release commit, after its own call of CI passed there",
+    "release-signing.yml attach-native": "a release tag's dispatch only",
     "desktop-macos-signing.yml publish":
       "a pushed release tag or a release tag's dispatch only",
   };

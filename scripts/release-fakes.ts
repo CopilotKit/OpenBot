@@ -13,6 +13,9 @@
  * also keeps the file itself, and `gh release download <tag> --pattern <name> --dir <dir>` gives it
  * back, failing as gh does when no asset has that name.
  *
+ * The release carries the regular app on every platform, whatever desktop/release-app.json says,
+ * until `app("native")` (scripts/release-app.sh).
+ *
  * Every release in the repository, each with its asset names, lives in a third:
  * `gh api --paginate repos/<repo>/releases?per_page=100` serves it in the REST API's shape and
  * applies `--jq`, and `gh release delete-asset <tag> <name>` removes one, failing when that release
@@ -174,7 +177,14 @@ if [ "$1 $2" = "release download" ]; then
   cp "$FAKE_STATE/files/$pattern" "$dir/$pattern"
 fi
 if [ "$1 $2" = "release view" ] && [[ " $* " == *" --json assets "* ]]; then
-  sort -u "$FAKE_STATE/assets"
+  if [[ "$*" == *".digest"* ]]; then
+    # scripts/release-sums.sh's own --jq: each asset's SHA-256, as GitHub reports it, and its name.
+    sort -u "$FAKE_STATE/assets" | while IFS= read -r name; do
+      echo "$(shasum -a 256 "$FAKE_STATE/files/$name" | cut -d ' ' -f 1)  $name"
+    done
+  else
+    sort -u "$FAKE_STATE/assets"
+  fi
 fi
 if [ "$1 $2" = "release view" ] && [[ " $* " == *" --json isDraft "* ]]; then
   cat "$FAKE_STATE/draft"
@@ -238,6 +248,8 @@ export type FakeRepo = {
   deleteBranch(name: string): void;
   /** Every `git/matching-refs` read fails, as a server error would fail it. */
   failRefs(): void;
+  /** Which app the release carries for Apple silicon and Windows (desktop/release-app.json). */
+  app(kind: string): void;
   /** Makes the release a draft, as publish-release.yml creates a stable one. */
   draft(): void;
   isDraft(): boolean;
@@ -268,6 +280,10 @@ export function fakeRepo(latest: string): FakeRepo {
   writeFileSync(join(state, "draft"), "false");
   writeFileSync(join(state, "publishes"), "");
   writeFileSync(join(state, "feed-uploads"), "");
+  const appFile = join(state, "release-app.json");
+  const app = (kind: string) =>
+    writeFileSync(appFile, JSON.stringify({ appleSiliconAndWindows: kind }));
+  app("regular");
   const log = join(dir, "calls.log");
   writeFileSync(log, "");
   return {
@@ -278,6 +294,7 @@ export function fakeRepo(latest: string): FakeRepo {
       FAKE_STATE: state,
       GITHUB_REPOSITORY: "CopilotKit/OpenBot",
       GH_TOKEN: "fake",
+      RELEASE_APP_FILE: appFile,
       // A fake answers the same every time, so scripts/retry.sh tries once here; its retries are
       // held to scripts/ci-downloads.test.ts. The same holds for scripts/gh.sh.
       RETRY_ATTEMPTS: "1",
@@ -332,6 +349,7 @@ export function fakeRepo(latest: string): FakeRepo {
           .join(""),
       ),
     failRefs: () => writeFileSync(join(state, "fail-refs"), ""),
+    app,
     draft: () => writeFileSync(join(state, "draft"), "true"),
     isDraft: () => readFileSync(join(state, "draft"), "utf8") === "true",
     publishes: () =>
