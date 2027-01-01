@@ -473,6 +473,10 @@
     "_authed/admin/skills_.new.tsx": {
       "screen": "admin_new_skill"
     },
+    "_authed/admin/spend.tsx": {
+      "partOf": "bot_admin_bot",
+      "why": "Monthly spend in the new design's Admin settings: every Bot's spend this month against its limit, each row opening the Bot in Bot admin, where its limit is set."
+    },
     "_authed/admin/support-access.tsx": {
       "screen": "admin_support_access"
     },
@@ -521,6 +525,14 @@
     },
     "_authed/settings/approvals.tsx": {
       "screen": "approvals"
+    },
+    "_authed/settings/billing.tsx": {
+      "partOf": "organization",
+      "why": "Billing in the new design: the organization's plan, its card, billing address and invoices, on a page of its own in Settings. The plan jobs on the Organization page walk through it."
+    },
+    "_authed/settings/billing_.estimate.tsx": {
+      "partOf": "organization",
+      "why": "Estimate your bill in the new design: what the plan costs a month as the server prices it, its seats and what one more adds, opened from Billing."
     },
     "_authed/settings/browsers.tsx": {
       "oldAddress": true
@@ -626,9 +638,17 @@
       "partOf": "organization",
       "why": "Canceling the plan, opened from the Organization page's Cancel plan row, and its job there."
     },
+    "_authed/settings/organization_.invite.tsx": {
+      "partOf": "organization",
+      "why": "Invite a member in the new design, opened from the Invite button on the Organization page: the invite job's form as a page of its own."
+    },
     "_authed/settings/organization_.invoices.tsx": {
       "partOf": "organization",
       "why": "The plan's invoices, opened from the Organization page's Invoices row, and its job there."
+    },
+    "_authed/settings/organization_.members.$personId.tsx": {
+      "partOf": "organization",
+      "why": "One member's page in the new design, opened from their row on the Organization page: their role, and removing them, the jobs there."
     },
     "_authed/settings/passwords.tsx": {
       "oldAddress": true
@@ -678,6 +698,10 @@
     },
     "_authed/settings/usage.tsx": {
       "screen": "settings_usage"
+    },
+    "_authed/settings/usage_.tokens.tsx": {
+      "partOf": "settings_usage",
+      "why": "Usage's tokens in the new design: the tokens your Bots used, by Bot or model, with Export CSV, opened from Usage, whose runs come first there."
     },
     "_authed/settings/vault.tsx": {
       "screen": ["passwords", "vault"]

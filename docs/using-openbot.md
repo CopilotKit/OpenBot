@@ -1061,6 +1061,28 @@ settings; the conversation shows only to people who are in it.
 You can also ask a Bot: "Is your computer busy?" Any Bot answers, a connected one too, from the same
 status.
 
+## Pause a Bot's computer
+
+To stop a Bot using its computer for you, open the Bot's page, and on its **Settings** tab open
+**Computer**, then press **Pause computer**. The Bot's browser there closes, and the Bot does nothing
+on the computer for you until you press **Resume computer**: a routine or a task that needs it stops
+and says the computer is paused. Its files and sign-ins stay, and your other Bots, and other people,
+carry on. Pause shows only while nothing is using the computer.
+
+An isolated Bot's computer is shared by everyone who uses the Bot, so nobody can pause it for
+themselves; an admin can stop it under **Computers** in Admin settings.
+
+You can also ask a Bot: "Pause your computer" or "Resume your computer." It shows you what changes
+and waits for you to allow it.
+
+## See a Bot's saved login
+
+When you sign a Bot in to a site and tick **Save to Vault**, the Bot's **Computer** page lists that
+login, by site and username, never its password. Press **Forget** beside it to remove it from your
+Vault: the Bot's browser stays signed in, and the next time it needs to sign in there, it asks you.
+Your Vault
+under **Account access** lists every login you've saved, for all your Bots.
+
 ## Clear a Bot's browser (admins)
 
 An admin can sign one Bot out of every site at once by clearing its browser: open **Computers** in
@@ -1333,6 +1355,12 @@ On OpenBot Cloud, while you're on your free runs, the plan entry at the foot of 
 ring that fills as you use them. Point at it to see how many you've used, such as "212 / 500 runs".
 It turns red when 50 or fewer are left. Choose it to open Billing.
 
+**Usage** shows how many runs your Bots started over the last **7 days** or **30 days**: the total,
+a bar for each day (choose a bar, or move between days with the arrow keys, to read its count), and
+**Runs by Bot**, most first. A new request or a scheduled task starts a run; an approval inside a
+run doesn't count again. Days are in UTC. You see your own runs; an admin can also read the
+organization's, everybody's together.
+
 General starts with your own row: your name and email. Choose it to open **Your profile**, where you
 change your name and the standing instructions every Bot follows. **Help**, under Preferences, has
 **Report a bug**, **Get troubleshooting logs**, the **Components gallery** (what a Bot can show you
@@ -1372,6 +1400,43 @@ shows what it found as Add connector's rows: what each one can do that matched, 
 it's already on your OpenBot. Press a row to open that connector's page, or Add connector for one
 that isn't added yet. Finding a connector adds nothing; your Bot offers the one you want with
 **Connect**.
+
+**Organization** starts with your organization's row: its name, how many members it has and, for an
+owner or an admin, **Invite**, which opens **Invite a member** as a page of its own: their email, the
+role they join with, what the seat costs where there is a plan, then **Invite**. **Your
+invitations** lists the invitations waiting for your answer. **People** lists everyone in it with
+their role. An owner or an admin chooses a person to open their page, where they change the person's
+role with **Save role** or remove them with **Remove from organization**. Your own row opens your
+page too, with **Leave organization**. **Teams** and, for an admin, **Admin settings** come after.
+
+**Billing** shows where the organization stands on its plan. On the free trial it shows how many of
+your free Bot runs you've used, how many are left, and **View usage**. An owner or an admin then has
+the plan's one action (**Add a card** while Bots wait for one, **Keep plan** for a canceled plan, or
+**Cancel plan**), **Estimate your bill** (**Price breakdown** once the plan has started), and
+**Payment**: the card, the billing address while it's missing, and **Invoices**. Adding or changing
+the card happens on the payment company's own page. A member sees who manages the plan, and **Ask an
+admin** while their runs wait for a card.
+
+**Estimate your bill** shows what your plan costs each month as OpenBot prices it today: your seats
+(every member and every open invitation is one), what they cost a month, and what one more seat
+adds, in US dollars before tax. Looking at it changes nothing. Where there's no price to show, Billing
+offers **See pricing** instead.
+
+**Usage** shows how many runs were started over the last 7 or 30 days, one bar a day. A run is a new
+request or a scheduled task; approvals inside a run don't count again, and days start at midnight
+UTC. Point at a bar, or Tab to the chart and use the arrow keys, Home and End, to read that day's
+count above it. **Runs by Bot** lists each Bot's runs, most first. An owner or an admin sees the
+whole organization's runs, and their own with **Just me**; everyone else sees their own. **Tokens**,
+under the chart, opens how many tokens your Bots used over the last 7, 30 or 90 days or 12 months,
+by Bot or by model, with **Export CSV**.
+
+In **Admin settings**, **Monthly spend** (under Controls, where Bot admin is on) lists every Bot with
+its estimated spend this month against its limit, and **At limit** on a Bot that can't start anything
+new until the month turns. Choose a Bot to open it in Bot admin, where you set its limit.
+
+A run that stops at its limit asks **Keep going?** in the conversation: how many steps it took, what
+it has done so far, and two answers, **Keep going** and **Stop here**, each saying what it does. Pick
+one and press the button, which is named for the answer you picked.
 
 Press Esc to clear a search, then to go up a level (from an Admin page to Admin settings), then to
 leave Settings and go back to where you were. When you leave Settings, the button or box you opened

@@ -49,7 +49,7 @@ const GROUPS: readonly { title: string | null; keys: readonly string[] }[] = [
   { title: "Access", keys: ["permissions", "boundaries", "what-if"] },
   {
     title: "Controls",
-    keys: ["computers", "setup", "learning", "support-access"],
+    keys: ["computers", "setup", "spend", "learning", "support-access"],
   },
   {
     title: "Organization",
