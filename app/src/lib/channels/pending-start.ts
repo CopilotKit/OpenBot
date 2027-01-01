@@ -1,6 +1,8 @@
 import type { ComposerDraft } from "@/components/channels/composer";
+import { personalKey } from "@/components/channels/composer/saved-draft";
 import type { Failure } from "@/lib/load-failure";
 import type { FirstTaskRun } from "@/lib/onboarding/first-task";
+import { keptByThePage } from "@/lib/page-memory";
 
 /**
  * A conversation that has been asked for and does not exist yet.
@@ -133,7 +135,15 @@ export type FailedStart = {
   };
 };
 
-let failedStart: FailedStart | null = null;
+/**
+ * The start that failed, with whose it is (`personalKey`): the person's words and files, taken back
+ * only by a Home page of the same person in the same organization, never by anybody else signed in
+ * on this tab after them.
+ */
+let failedStart: { failed: FailedStart; owner: string | undefined } | null =
+  null;
+
+const FAILED_START = "openbot:failed-start:";
 
 /**
  * Home pages that are open while a start fails behind them.
@@ -145,7 +155,7 @@ let failedStart: FailedStart | null = null;
 const failedStartListeners = new Set<() => void>();
 
 export function stashFailedStart(failed: FailedStart): void {
-  failedStart = failed;
+  failedStart = { failed, owner: personalKey(FAILED_START, "") };
   for (const listener of failedStartListeners) listener();
 }
 
@@ -157,8 +167,24 @@ export function onFailedStart(listener: () => void): () => void {
   };
 }
 
+/** The start that failed, for the person signed in now, once; anybody else's stays where it is. */
 export function takeFailedStart(): FailedStart | null {
-  const taken = failedStart;
+  const kept = failedStart;
+  if (!kept) return null;
+  if (personalKey(FAILED_START, "") !== kept.owner) return null;
   failedStart = null;
-  return taken;
+  return kept.failed;
 }
+
+/*
+ * WHAT A START LEFT IN THIS PAGE IS THE PERSON'S, AND GOES WITH THEM. The message a placeholder
+ * shows, the Bot picked for it, the conversation it became and a start that failed all hold their
+ * words or where they went: forgotten with everything else the page keeps (`keptByThePage`), as a
+ * sign-out forgets it, so the next person on this tab never opens them from the browser's history.
+ */
+keptByThePage(() => {
+  pendingStarts.clear();
+  pickedBots.clear();
+  startedChannels.clear();
+  failedStart = null;
+});
