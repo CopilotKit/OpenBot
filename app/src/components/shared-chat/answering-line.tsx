@@ -1,6 +1,7 @@
 import { useId } from "react";
 import { BotOrb } from "@/components/agents/bot-orb";
 import { type Failure, failureSaid } from "@/lib/load-failure";
+import { isTaskThread } from "@/lib/main-chat/driver";
 import { PersonFace } from "./person-face";
 
 /**
@@ -163,14 +164,23 @@ export function DrivingLine({
 }
 
 /**
- * Who drives a shared conversation, as the reader should see it: the member the server names, or,
- * from a server that predates it (`driverPersonId` absent), nobody, so no line is drawn. Undefined
- * while the reader drives.
+ * Who drives a shared conversation, as the reader should see it: the member the server names, only
+ * in a task thread (`isTaskThread`, the one rule the dock's Take over keeps too). A chat between
+ * people has nobody driving it, whoever the server names; from a server that predates it
+ * (`driverPersonId` absent) nobody either, so no line is drawn. Undefined while the reader drives.
  */
 export function otherDriver(
-  driverPersonId: string | undefined,
+  conversation:
+    | {
+        main?: boolean;
+        originConversationId?: string | null;
+        driverPersonId?: string;
+      }
+    | undefined,
   me: string | undefined,
 ): string | undefined {
+  const driverPersonId = conversation?.driverPersonId;
+  if (!conversation || !isTaskThread(conversation)) return undefined;
   if (driverPersonId === undefined || me === undefined) return undefined;
   return driverPersonId === me ? undefined : driverPersonId;
 }

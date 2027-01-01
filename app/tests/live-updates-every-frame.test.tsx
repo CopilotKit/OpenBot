@@ -213,7 +213,7 @@ beforeEach(() => {
           ],
           nextCursor: null,
         });
-      // The shared conversation Mira has open, driven by her, as the server names it.
+      // The shared task thread Mira has open, driven by her, as the server names it.
       if (url.pathname === conversationPath(CHANNEL) && method === "GET")
         return Response.json({
           conversation: {
@@ -224,6 +224,7 @@ beforeEach(() => {
             active: true,
             lastMessageAt: "2026-12-31T09:00:00Z",
             shared: true,
+            originConversationId: "main-chat",
             driver: "person",
             driverPersonId: MIRA.userId,
             run: 3,

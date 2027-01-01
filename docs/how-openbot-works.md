@@ -279,8 +279,10 @@ none.
   handed back: whoever wants it next takes it over in turn. If two people take it over at once, the
   first one wins and the other is told somebody else just did. Everyone in it sees a line in the
   conversation saying who took it over. Somebody who can only read the conversation can't take it
-  over. In the new design, while somebody else drives it, the line above the message box says
-  **Ines is driving** (with their name); press **Take over** beside it to drive it yourself.
+  over. In the new design, a chat between people has nobody driving it and shows no driving line.
+  Only in a subthread carrying a Bot's work, while somebody else drives it, the line above the
+  message box says **Ines is driving** (with their name); press **Take over** beside it to drive it
+  yourself.
 - **Your own connectors.** A Bot in a shared conversation can use your own connectors for you, such as your own inbox: ask "@Atlas check my inbox". It uses only
   your own account, never the account of whoever started the conversation or owns the Bot, and
   whoever asks next gets their own. The answer shows to you first, with a lock and **only you can see

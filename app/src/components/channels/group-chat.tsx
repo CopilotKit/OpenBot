@@ -445,9 +445,7 @@ export function GroupChat({
     ...channelQueryOptions(channelId),
     enabled: newLook,
   }).data;
-  const driverId = newLook
-    ? otherDriver(conversation?.driverPersonId, me?.id)
-    : undefined;
+  const driverId = newLook ? otherDriver(conversation, me?.id) : undefined;
   const takeOver = useTakeOver(channelId);
   // Someone besides the reader is in it: the box is a message to the group.
   const othersHere = otherPeople.length > 0;
