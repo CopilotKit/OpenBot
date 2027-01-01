@@ -755,6 +755,9 @@ started that has nothing in it yet opens as its draft does (see **Start a subthr
   there. A Bot or person you tag shows in your sent message as it did in the box, with its picture
   and name, in your chats, subthreads and groups, on a computer and on a phone. A Bot you can't use
   shows as plain words, and nothing is handed to it: your Bot says so and does the work itself.
+  A Bot you pick from the `@` list is the one reached, even when two of your Bots have the same
+  name or it is renamed later. If you type a name two of your Bots share instead of picking it,
+  your Bot asks which one you meant. Click a Bot's name in a message to open your chat with it.
   From anywhere, ⌘N or Ctrl+N in OpenBot Desktop (**File → New Subthread** in a Mac's menu bar), or
   ⌘K or Ctrl+K and **New Subthread** in a browser, starts one where you choose the Bot.
 - **Work the Bot does for you.** When a Bot works on something you asked, it says so in your chat and
