@@ -15,6 +15,40 @@
   -webkit-backdrop-filter: blur(15px);
 }
 
+/*
+ * What the tint blurs (first-visit.tsx `Behind`): a still picture of the app's frame in its own
+ * colours and widths (shell.css): the Bot rail with the person's Bots as its 28px orbs, 53 apart
+ * from 116 down, the subthread list, and the page. Nothing of the app itself, nothing to press.
+ */
+.fv-behind {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  background: var(--background);
+  pointer-events: none;
+}
+.fv-behind-rail {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  align-items: center;
+  gap: 25px;
+  width: var(--shell-rail);
+  padding-top: 116px;
+  background: var(--sidebar);
+  border-right: 1px solid var(--border);
+  overflow: hidden;
+}
+.fv-behind-list {
+  flex: none;
+  width: var(--shell-list);
+  background: var(--rail);
+  border-right: 1px solid var(--border);
+}
+.fv-behind-page {
+  flex: 1 1 auto;
+}
+
 .fv-card {
   position: fixed;
   inset: 0;
@@ -443,7 +477,8 @@
     }
   }
 }
-.fv-backdrop {
+.fv-backdrop,
+.fv-behind {
   @variant phone {
     display: none;
   }

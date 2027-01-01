@@ -233,6 +233,59 @@ async function measured(page: Page) {
         display: backdrop.display,
         background: backdrop.backgroundColor,
       },
+      // The design's blur over the app, and what it blurs.
+      blur: backdrop?.backdropFilter ?? null,
+      behind: (() => {
+        const found = document.querySelector("[data-first-visit-behind]");
+        if (!found || getComputedStyle(found).display === "none") return null;
+        const { width, height } = found.getBoundingClientRect();
+        return {
+          width,
+          height,
+          hidden: found.getAttribute("aria-hidden"),
+          inert: found.hasAttribute("inert"),
+          orbs: found.querySelectorAll(".bot-orb").length,
+          // Nothing to press or read: no link, button, field or words.
+          pressable: found.querySelectorAll("a, button, input, textarea")
+            .length,
+          words: (found.textContent ?? "").trim(),
+        };
+      })(),
+      // A gate never draws the app's rails, nor anything standing for the app while it loads.
+      rails: document.querySelectorAll(
+        '[data-slot="sidebar"], .redesign-shell, .bot-rail, #chatListRail',
+      ).length,
+      placeholders: document.querySelectorAll(
+        '[data-slot="skeleton"], .animate-pulse',
+      ).length,
+      // Setup's dashes: how many, which are reached, which is the step on screen, and what is said.
+      steps: (() => {
+        const bar = document.querySelector("[data-first-visit-steps]");
+        if (!bar) return null;
+        const dashes = [...bar.querySelectorAll("i")];
+        const first = dashes[0]?.getBoundingClientRect();
+        const second = dashes[1]?.getBoundingClientRect();
+        return {
+          role: bar.getAttribute("role"),
+          now: bar.getAttribute("aria-valuenow"),
+          max: bar.getAttribute("aria-valuemax"),
+          text: bar.getAttribute("aria-valuetext"),
+          count: dashes.length,
+          reached: dashes.filter((dash) => dash.hasAttribute("data-reached"))
+            .length,
+          current: dashes.findIndex((dash) =>
+            dash.hasAttribute("data-current"),
+          ),
+          width: first?.width,
+          height: first?.height,
+          gap: first && second ? second.x - first.right : undefined,
+          ink: dashes[0] && getComputedStyle(dashes[0]).backgroundColor,
+          rule:
+            dashes.at(-1) &&
+            getComputedStyle(dashes.at(-1) as Element).backgroundColor,
+          radius: dashes[0] && getComputedStyle(dashes[0]).borderTopLeftRadius,
+        };
+      })(),
       heading: box("#first-visit-heading"),
       headingStyle: heading && {
         size: heading.fontSize,
@@ -323,6 +376,59 @@ const near = (actual: number | undefined, wanted: number) =>
   expect(Math.abs((actual ?? Number.NaN) - wanted)).toBeLessThanOrEqual(1);
 
 const PAPER = { light: "rgb(255, 255, 255)", dark: "rgb(23, 23, 25)" };
+/** The design's ink and rule (`--ink`, `--rule`): a reached dash, and one still to come. */
+const INK = { light: "rgb(16, 17, 22)", dark: "rgb(242, 242, 244)" };
+const RULE = {
+  light: "rgba(16, 17, 22, 0.1)",
+  dark: "rgba(242, 242, 244, 0.13)",
+};
+
+type Measured = Awaited<ReturnType<typeof measured>>;
+
+/**
+ * Setup's dashes as the design draws them (`obSteps`) on the first step: one 3px dash per step, 5
+ * apart across 114, the first, the step on screen, in ink and the rest in the rule's colour, read as
+ * a progress bar at step 1.
+ */
+function dashesAreTheDesigns(at: Measured, theme: Theme) {
+  const steps = at.steps;
+  expect(steps).not.toBeNull();
+  if (!steps) return;
+  const count = Number(steps.max);
+  expect(count).toBeGreaterThan(2);
+  expect(steps.role).toBe("progressbar");
+  expect(steps.now).toBe("1");
+  expect(steps.text).toBe(`Step 1 of ${count}`);
+  expect(steps.count).toBe(count);
+  expect(steps.reached).toBe(1);
+  expect(steps.current).toBe(0);
+  near(steps.width, (114 - 5 * (count - 1)) / count);
+  near(steps.height, 3);
+  near(steps.gap, 5);
+  expect(steps.radius).toBe("3px");
+  expect(steps.ink).toBe(INK[theme]);
+  expect(steps.rule).toBe(RULE[theme]);
+}
+
+/**
+ * What the card sits over at a computer (`#firstVisit::backdrop`): a still picture of the app's
+ * frame, the whole window, blurred 15px under the tint; the person's Bots as orbs on its rail, and
+ * nothing to press or read. Never the app's rails, nor anything standing for the app while it loads.
+ */
+function behindIsTheFrame(at: Measured, bots = 4) {
+  expect(at.blur).toBe("blur(15px)");
+  expect(at.behind).toEqual({
+    width: DESKTOP.width,
+    height: DESKTOP.height,
+    hidden: "true",
+    inert: true,
+    orbs: bots,
+    pressable: 0,
+    words: "",
+  });
+  expect(at.rails).toBe(0);
+  expect(at.placeholders).toBe(0);
+}
 
 describe.skipIf(!asked)("the first visit in the new design", () => {
   for (const engine of (process.env.OPENBOT_APP_ENGINES ?? "chromium")
@@ -350,6 +456,8 @@ describe.skipIf(!asked)("the first visit in the new design", () => {
           display: "block",
           background: "rgba(16, 16, 24, 0.29)",
         });
+        behindIsTheFrame(at);
+        dashesAreTheDesigns(at, theme);
         // The OpenBot side, 38% of the card.
         near(at.preview?.x, 278);
         near(at.preview?.width, 336);
@@ -402,6 +510,11 @@ describe.skipIf(!asked)("the first visit in the new design", () => {
         expect(at.cardStyle?.radius).toBe("3px");
         expect(at.preview).toBeNull();
         expect(at.backdrop?.display).toBe("none");
+        // The card is the screen: nothing drawn behind it, the app's rails least of all.
+        expect(at.behind).toBeNull();
+        expect(at.rails).toBe(0);
+        expect(at.placeholders).toBe(0);
+        dashesAreTheDesigns(at, theme);
         // The orb above the heading, 22 in, 62 across.
         near(at.mini?.x, 22);
         near(at.mini?.width, 62);
@@ -635,39 +748,85 @@ describe.skipIf(!asked)("the first visit in the new design", () => {
       expect(api.completions).toBe(0);
     });
 
-    test(`${engine}: the terms on OpenBot Cloud are Welcome and the agreement, in the card`, async () => {
-      serve("cloud-owner", {
-        terms: { version: "2026-11-01", accepted: null },
+    for (const theme of ["light", "dark"] as const) {
+      test(`${engine} ${theme}: the terms on OpenBot Cloud are Welcome and the agreement, in the card, setup's first dash, over the blurred frame`, async () => {
+        const api = serve("cloud-owner", {
+          terms: { version: "2026-11-01", accepted: null },
+        });
+        const page = await open(engine, "/connections/gmail", { theme });
+        await page.locator("[data-terms-screen] [data-first-visit]").waitFor();
+        expect(new URL(page.url()).pathname).toBe("/terms");
+        await page.locator("#first-visit-heading").waitFor();
+        await page.locator("[data-first-visit-steps]").waitFor();
+        await page.locator("[data-first-visit-bots]").waitFor();
+        let at = await measured(page);
+        near(at.card?.x, 278);
+        expect(at.nextText).toBe("Get started");
+        near(at.next?.right, 1117);
+        // The terms must be agreed to: no close, and Sign out is the way out, at the card's foot.
+        expect(at.close).toBeNull();
+        near(at.signOut?.x, 294);
+        near(at.signOut?.bottom, 732);
+        // The first of setup's dashes, where onboarding's Welcome puts them, over the frame blurred.
+        dashesAreTheDesigns(at, theme);
+        near(at.bars?.x, 647);
+        near(at.bars?.width, 114);
+        behindIsTheFrame(at);
+        const total = at.steps?.max;
+        await shoot(
+          page,
+          shots,
+          `first-visit-terms-welcome-${engine}-${theme}-1440`,
+        );
+        await page.setViewportSize(PHONE);
+        at = await measured(page);
+        dashesAreTheDesigns(at, theme);
+        expect(at.behind).toBeNull();
+        await shoot(
+          page,
+          shots,
+          `first-visit-terms-welcome-${engine}-${theme}-390`,
+        );
+        await page.setViewportSize(DESKTOP);
+        await page.locator("[data-first-next]").click();
+        // Attached: its classes are only styled once the page is measured.
+        await page.locator("[data-terms-agree]").waitFor({ state: "attached" });
+        await page.locator("[data-first-visit-back]").waitFor();
+        at = await measured(page);
+        expect(at.nextText).toBe("Agree and continue");
+        near(at.next?.right, 1117);
+        near(at.next?.bottom, 732);
+        // The agreement is the same step: the same dash, of the same count.
+        dashesAreTheDesigns(at, theme);
+        expect(at.steps?.max).toBe(total);
+        behindIsTheFrame(at);
+        await shoot(
+          page,
+          shots,
+          `first-visit-terms-agree-${engine}-${theme}-1440`,
+        );
+        await page.setViewportSize(PHONE);
+        await shoot(
+          page,
+          shots,
+          `first-visit-terms-agree-${engine}-${theme}-390`,
+        );
+        await page.setViewportSize(DESKTOP);
+        // Agreed, onboarding's next step counts the same steps, and stands at the second.
+        await page.locator("[data-terms-agree]").click();
+        await page.locator("[data-first-next]").click();
+        await page.locator("[data-onboarding-step]").waitFor();
+        await expectSettled(() =>
+          page
+            .locator("[data-first-visit-steps]")
+            .evaluate((bar) => [
+              bar.getAttribute("aria-valuenow"),
+              bar.getAttribute("aria-valuemax"),
+            ]),
+        ).toEqual(["2", total ?? ""]);
+        expect(api.completions).toBe(0);
       });
-      const page = await open(engine, "/connections/gmail");
-      await page.locator("[data-terms-screen] [data-first-visit]").waitFor();
-      expect(new URL(page.url()).pathname).toBe("/terms");
-      await page.locator("#first-visit-heading").waitFor();
-      let at = await measured(page);
-      near(at.card?.x, 278);
-      expect(at.nextText).toBe("Get started");
-      near(at.next?.right, 1117);
-      // The terms must be agreed to: no close, and Sign out is the way out, at the card's foot.
-      expect(at.close).toBeNull();
-      near(at.signOut?.x, 294);
-      near(at.signOut?.bottom, 732);
-      await shoot(
-        page,
-        shots,
-        `first-visit-terms-welcome-${engine}-light-1440`,
-      );
-      await page.locator("[data-first-next]").click();
-      // Attached: its classes are only styled once the page is measured.
-      await page.locator("[data-terms-agree]").waitFor({ state: "attached" });
-      await page.locator("[data-first-visit-back]").waitFor();
-      at = await measured(page);
-      expect(at.nextText).toBe("Agree and continue");
-      near(at.next?.right, 1117);
-      near(at.next?.bottom, 732);
-      await shoot(page, shots, `first-visit-terms-agree-${engine}-light-1440`);
-      await page.setViewportSize(PHONE);
-      await shoot(page, shots, `first-visit-terms-agree-${engine}-light-390`);
-    });
+    }
 
     test(`${engine}: a deep link while signed out goes to sign-in, keeping the link, and draws no card`, async () => {
       serve("company-member");
