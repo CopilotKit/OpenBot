@@ -36,6 +36,7 @@ import {
   SkipApprovalsLine,
 } from "@/components/approvals/skip-approvals";
 import { BotPausedNotice } from "@/components/bot-profile/pause-banner";
+import { openBotPage } from "@/components/bot-settings/bot-settings-panel";
 import { FirstGreeting } from "@/components/bots/first-greeting";
 import { BotKeyRefusedNotice } from "@/components/channels/bot-key-refused-notice";
 import { CanvasContext, CanvasHost } from "@/components/channels/canvas";
@@ -79,6 +80,7 @@ import {
 } from "@/components/channels/voice-call-slot";
 import { VoiceCallWidget } from "@/components/channels/voice-call-widget";
 import { HandoffResumeNotice } from "@/components/computer/handoff-resume-notice";
+import { SubthreadFirstView } from "@/components/main-chat/subthread-first-view";
 import { useDockTakeOver } from "@/components/main-chat/use-dock-take-over";
 import { useMainChatSend } from "@/components/main-chat/use-main-chat-send";
 import {
@@ -87,6 +89,7 @@ import {
   scopeBots,
   useMainChatView,
 } from "@/components/main-chat/use-main-chat-view";
+import { useSidePanelIfAny } from "@/components/redesign-shell/side-panel/side-panel";
 import { StarterSuggestions } from "@/components/starter-tour/starter-suggestions";
 import { RedirectBand } from "@/components/tasks/redirect-band";
 import { BOT_KEY_REFUSED } from "@/lib/agents/key-link";
@@ -5125,11 +5128,22 @@ export function ChannelChat({
     chatPlace === null ? null : chatPlace.kind === "main" ? "main" : "other";
   const noComputers = useNoBotComputers() === true;
   /*
+   * What heads the transcript, by the one rule every app keeps (`transcriptHead`): the Bot introduces
+   * itself in its main chat and in today's conversations, never in a subthread. A subthread opens on
+   * its heading (its subject, with Back to its Bot) and its messages; one the person started with
+   * nothing in it yet opens on a new subthread's first view, as its draft did.
+   */
+  const head = mainChat.head ?? "bot-intro";
+  const introduces = head === "bot-intro" || head === "bot-first-view";
+  // A new subthread's first view opens the Bot's pages in the side panel, where the new design has one.
+  const panel = useSidePanelIfAny();
+  /*
    * The Bot's starter tasks, over the box in a one-Bot conversation with nothing said yet. In the new
-   * design they are in the empty main chat's first view instead (Home's were moved there).
+   * design they are in the empty main chat's first view instead (Home's were moved there), and never
+   * in a subthread.
    */
   const starters =
-    channel.agentIds.length === 1 ? (
+    channel.agentIds.length === 1 && introduces ? (
       <StarterSuggestions
         bot={botProfile}
         channelId={channel.id}
@@ -5262,7 +5276,46 @@ export function ChannelChat({
                * A Bot's empty main chat starts with its first view: its orb (where New Bot's orb
                * lands), what it does, and what to do first. Not while the history is still read.
                */
-              {...(mainChat.greets && !historyLoading && botProfile
+              {...(head === "subthread-first-view" &&
+              !historyLoading &&
+              botProfile &&
+              panel
+                ? {
+                    firstView: (
+                      <SubthreadFirstView
+                        bot={{
+                          id: botProfile.id,
+                          name: botProfile.name,
+                          avatarSeed: botProfile.avatarSeed,
+                          finish: botProfile.finish ?? null,
+                          roleDescription: botProfile.roleDescription ?? "",
+                        }}
+                        onExplore={() =>
+                          openBotPage(
+                            panel,
+                            { botId: botProfile.id, chatId: channel.id },
+                            "bots",
+                          )
+                        }
+                        onSkills={() =>
+                          openBotPage(
+                            panel,
+                            { botId: botProfile.id, chatId: channel.id },
+                            "skills",
+                          )
+                        }
+                        onStart={(text) => {
+                          void runModel
+                            .beforeSend()
+                            .then(() => sayRef.current(text))
+                            // The transcript already reports a failed turn through runError.
+                            .catch(() => undefined);
+                        }}
+                      />
+                    ),
+                  }
+                : {})}
+              {...(head === "bot-first-view" && !historyLoading && botProfile
                 ? {
                     firstView: (
                       <FirstGreeting
@@ -5292,11 +5345,16 @@ export function ChannelChat({
                   }
                 : {})}
               intro={
-                /* From the roster this screen already reads; nothing while it loads. */
-                intro ??
-                (botProfile ? (
-                  <ConversationIntro agent={botProfile} />
-                ) : undefined)
+                /*
+                 * From the roster this screen already reads; nothing while it loads, and never in a
+                 * subthread (`transcriptHead`).
+                 */
+                introduces
+                  ? (intro ??
+                    (botProfile ? (
+                      <ConversationIntro agent={botProfile} />
+                    ) : undefined))
+                  : undefined
               }
               /*
                * THE TURN, not the run. `say` waits for the runtime agent and the join before a run starts,

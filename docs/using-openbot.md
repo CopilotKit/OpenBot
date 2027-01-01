@@ -14,7 +14,9 @@ set them up. The dashes show your progress through the screens that apply to you
    agree to the Terms of Service and Acceptable Use Policy to continue. When the terms change, you
    see the updated agreement on its own.
 2. **What should we call you?** Choose your name and, if you're setting it up, your organization's
-   name. If you were invited, you'll see the organization you're joining.
+   name. If you were invited, you'll see the organization you're joining. Your own organization is
+   **Personal**: leave its name empty to keep it that way, or type one to show it beside the word,
+   as in **Personal · Acme**. You can rename it later under Settings, Organization.
 3. **Choose your AI.** If your Bots need AI, choose a provider and connect it with an available sign-in
    method or an API key. If you can set up a connection for the organization, choose **Just me** or
    **Everyone at [organization name]**. After connecting, choose **Continue** or **Add more** where
@@ -24,7 +26,8 @@ set them up. The dashes show your progress through the screens that apply to you
    tab when possible. On OpenBot Cloud, setup offers up to ten popular connectors available here. If you
    can add connectors to your organization, you can add a connector and sign in with one press. In an
    organization with locked-down connectors, members can connect accounts for connectors an admin has already
-   added. You can also connect accounts later in Connectors in the sidebar.
+   added. You can also connect accounts later on the Connectors page. In the new design it is in
+   Settings (the gear at the foot of the rail); in today's design, Connectors is in the sidebar.
 5. **When should I ask?** Set **Ask before** to **Every change** to approve every change a Bot makes to
    your connectors, websites and files, routine edits included. Turn on notifications to hear when a Bot finishes or needs
    your approval. The controls OpenBot can offer are also in Settings.
@@ -555,6 +558,17 @@ name, each with the account it uses. Under **Add connector** are the rest, each 
 gives it to this Bot: **Allow access**, **Connect account**, **Request access**, or **Requested**
 while an admin decides. Press one to open that connector. **All connectors** opens every connector.
 
+**Continue a conversation outside OpenBot.** Open **Notifications** in Bot settings. Under
+**Continue a conversation** is a row for each way: **Slack**, **Microsoft Teams** and **SMS**.
+
+- A way you haven't connected says **Connect a conversation**. Press it, choose the **Conversation**,
+  then link Slack or Teams by sending the message it shows to the OpenBot app, or type your **Phone
+  number** and the **Verification code** you're texted.
+- A connected way says the conversation it continues, or your phone number. Press it to disconnect:
+  it asks first, and the conversation stays in OpenBot.
+- A way your OpenBot doesn't offer still has its row, which says why and can't be pressed (see
+  [When a feature isn't available](#when-a-feature-isnt-available)).
+
 **A connector's page.** Once your account is connected, a connector's page shows **Your account**,
 then **Bot access** and **Tools**:
 
@@ -647,6 +661,10 @@ in it.
 Before anything is said in it, the chat opens on the Bot: its name, what it does, and three ways to
 start. Choose the first to send it as your first message, **Work with another Bot** to tag one with
 `@`, or **Open computer** to watch the Bot's computer.
+
+A subthread opens on its name at the top, with **Back to** the Bot beside it, and then its messages.
+It never opens on the Bot's introduction, a subthread a Bot started for you included. One you
+started that has nothing in it yet opens as its draft does (see **Start a subthread** below).
 
 - **Send from Home.** Home's message box shows who your message goes to, in the box, with the Bot's
   orb and name. Press it to choose another Bot: **Send to** lists your Bots in your own order, and
@@ -989,7 +1007,7 @@ it may not follow your instructions or use a connector it normally would.
   itself. To get this answer with it, send your message again.
 - A part you never set up is not a problem. A Bot with no skills, or a person with no memory yet,
   gets no note.
-- The note's buttons open the screen that sets each part up: **Connectors** in the sidebar, **Skills**,
+- The note's buttons open the screen that sets each part up: the **Connectors** page, **Skills**,
   **Memory**, **Computer** in Settings, or **Settings** for your instructions and what the Bot
   knows about you. If the same part keeps not loading, check it's set up there, or ask an admin.
 - Every Bot gets the note, built in or connected. A Bot you connected can say the same of its own
@@ -999,8 +1017,8 @@ A connector can also stop answering while the Bot is working. A Bot only reaches
 it, so a connector that is down shows up then: "The Bot couldn't reach Notion, so it went on without
 it. It tries again with your next message. If this keeps happening, check the connection in
 Connectors." The note sits above what the Bot says next and names each connector once. Usually the connector is down
-for a while, or its sign-in needs renewing. If it keeps happening, open **Connectors** in the sidebar
-to check its connection and reconnect it, then ask again.
+for a while, or its sign-in needs renewing. If it keeps happening, open the **Connectors** page to
+check its connection and reconnect it, then ask again.
 
 You can also ask any Bot what the note means.
 

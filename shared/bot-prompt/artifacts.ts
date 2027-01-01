@@ -297,7 +297,9 @@ const SEND_CONTENTS_LINES = [
  *
  * EVERY BOT THAT HOLDS THEM, WHATEVER RUNS IT, keyed on the run's tools as `delegatingGuidance` is: a
  * built-in Bot and a connected AG-UI Bot are offered the same tools and told the same words, and a run
- * that holds neither (an orchestrator's own turn, a subagent, a check-in) is told nothing.
+ * that holds neither (a subagent, a check-in) is told nothing. An orchestrator's own turn holds the
+ * artifact tools, as every person's turn does (the backend's agents/agent-resolver.ts
+ * `ORCHESTRATOR_RUN_TOOLS`).
  */
 export function artifactsGuidance(
   tools: readonly { name: string }[],
