@@ -464,6 +464,27 @@ describe.skipIf(!asked)("the message box's pickers on a phone", () => {
     return page.getByRole("dialog").getByRole("switch");
   }
 
+  /** What the switch says to a screen reader, and whether it can take the focus. */
+  function said(control: ReturnType<Page["getByRole"]>) {
+    return control.evaluate((el) => {
+      (el as HTMLElement).focus();
+      return {
+        name: el.getAttribute("aria-label"),
+        checked: el.getAttribute("aria-checked"),
+        unavailable: el.getAttribute("aria-disabled"),
+        // Not natively disabled: it keeps its focus, so a screen reader reaches it.
+        focusable:
+          !el.hasAttribute("disabled") && document.activeElement === el,
+      };
+    });
+  }
+  const HELD_SAYS = {
+    name: HELD,
+    checked: "true",
+    unavailable: "true",
+    focusable: true,
+  };
+
   for (const engine of engines)
     test(`the main chat, a subthread and Home each draw the model control, Auto held on and named with one model, in ${engine}`, async () => {
       oneModelAsServed = true;
@@ -475,26 +496,16 @@ describe.skipIf(!asked)("the message box's pickers on a phone", () => {
         kind = place === "home" ? "plain" : place;
         const page = await open(engine, DESKTOP, "light", path, null);
         const held = await autoSwitch(page);
-        expect(await held.getAttribute("aria-label")).toBe(HELD);
+        await expectSettled(() => said(held)).toEqual(HELD_SAYS);
+        // The role and name a screen reader finds it by.
         await expectSettled(() =>
           page.getByRole("switch", { name: HELD, exact: true }).count(),
         ).toBe(1);
-        expect(await held.getAttribute("aria-disabled")).toBe("true");
-        expect(await held.getAttribute("aria-checked")).toBe("true");
-        // Not natively disabled: it keeps its focus, so a screen reader reaches it.
-        expect(
-          await held.evaluate((el) => {
-            (el as HTMLElement).focus();
-            return (
-              !el.hasAttribute("disabled") && document.activeElement === el
-            );
-          }),
-        ).toBe(true);
-        // Nothing turns it off: a press, or Space with it focused.
-        await held.click({ force: true });
+        // Nothing turns it off: a press, or Space (a switch's key) with it focused.
+        await held.dispatchEvent("click");
         await held.focus();
         await page.keyboard.press("Space");
-        expect(await held.getAttribute("aria-checked")).toBe("true");
+        await expectSettled(() => said(held)).toEqual(HELD_SAYS);
         if (shots && engine === "chromium" && place !== "home")
           await shoot(page, shots, `auto-held-${place}-1280-light`);
         await page.close();
@@ -513,10 +524,14 @@ describe.skipIf(!asked)("the message box's pickers on a phone", () => {
           `/channel/${CONVERSATION}`,
           null,
         );
+        // The picker: Auto on, and free to turn off for a model of the person's own.
         const auto = await autoSwitch(page);
-        expect(await auto.getAttribute("aria-label")).toBeNull();
-        expect(await auto.getAttribute("aria-disabled")).toBeNull();
-        expect(await auto.isDisabled()).toBe(false);
+        await expectSettled(() => said(auto)).toEqual({
+          name: null,
+          checked: "true",
+          unavailable: null,
+          focusable: true,
+        });
         await page.close();
       }
       // The General Assistant nobody set hands work out: no pick is used, so Auto is held.
@@ -530,8 +545,7 @@ describe.skipIf(!asked)("the message box's pickers on a phone", () => {
         null,
       );
       const held = await autoSwitch(page);
-      expect(await held.getAttribute("aria-label")).toBe(HELD);
-      expect(await held.getAttribute("aria-disabled")).toBe("true");
+      await expectSettled(() => said(held)).toEqual(HELD_SAYS);
       await page.close();
     }, 120_000);
 
