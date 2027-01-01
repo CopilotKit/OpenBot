@@ -164,6 +164,8 @@ import { suggestedItemOf } from "../src/proactivity";
 import { KINDS, queries } from "../src/queries";
 import { queryClient, readAgain } from "../src/query-client";
 import { unlessRefused, withRefusedTurns } from "../src/refused-turns";
+import { ReplyMenu, ReplyModelLines } from "../src/reply-menu";
+import { useReplyModels } from "../src/reply-models";
 import {
   CONTINUE_STOPPED,
   continueOn,
@@ -1111,6 +1113,12 @@ function PlainConversation({
   useEffect(() => {
     if (read.length) void refreshRefused();
   }, [read.length, refreshRefused]);
+  // Which model wrote each reply, in a Bot's chat: said when a reply is held (../src/reply-models.ts).
+  const replyModelLines = useReplyModels(
+    channelId,
+    read,
+    !isGroup && Boolean(person),
+  );
   // What a run records for itself (system messages) is never drawn (../src/shown-messages.ts).
   const refusedIn = useMemo(
     () => withRefusedTurns(shownMessages(read), refusedTurns.data ?? []),
@@ -1642,39 +1650,41 @@ function PlainConversation({
           <View className="flex-1">
             <SentLook.Provider value={sentLook}>
               <MentionableContext.Provider value={mentionable}>
-                <Transcript
-                  store={store}
-                  list={list}
-                  newest={shownNewest}
-                  readRows={readRowsNow}
-                  mineItems={mineItems}
-                  approvalItems={approvalItems}
-                  readAnswers={readAnswers}
-                  readReport={readReport}
-                  botName={botName}
-                  botIds={botIds ?? NO_BOTS}
-                  computerWaits={computerWaits}
-                  signedIn={Boolean(session)}
-                  renderItem={renderItem}
-                  header={header}
-                  footer={footer}
-                  onLoadOlder={loadOlder}
-                  sending={Boolean(sending)}
-                  calls={calls}
-                  carryOn={carryOn}
-                  botId={agentId}
-                  me={person}
-                  people={people}
-                  refusals={refusedIn.refusals}
-                  speaker={
-                    speakers.get(agentId) ??
-                    speakers.get(botsHere[0]?.id ?? "") ??
-                    NO_SPEAKER
-                  }
-                  scroll={scroll}
-                  side={side}
-                  stopped={stopped}
-                />
+                <ReplyModelLines.Provider value={replyModelLines}>
+                  <Transcript
+                    store={store}
+                    list={list}
+                    newest={shownNewest}
+                    readRows={readRowsNow}
+                    mineItems={mineItems}
+                    approvalItems={approvalItems}
+                    readAnswers={readAnswers}
+                    readReport={readReport}
+                    botName={botName}
+                    botIds={botIds ?? NO_BOTS}
+                    computerWaits={computerWaits}
+                    signedIn={Boolean(session)}
+                    renderItem={renderItem}
+                    header={header}
+                    footer={footer}
+                    onLoadOlder={loadOlder}
+                    sending={Boolean(sending)}
+                    calls={calls}
+                    carryOn={carryOn}
+                    botId={agentId}
+                    me={person}
+                    people={people}
+                    refusals={refusedIn.refusals}
+                    speaker={
+                      speakers.get(agentId) ??
+                      speakers.get(botsHere[0]?.id ?? "") ??
+                      NO_SPEAKER
+                    }
+                    scroll={scroll}
+                    side={side}
+                    stopped={stopped}
+                  />
+                </ReplyModelLines.Provider>
               </MentionableContext.Provider>
             </SentLook.Provider>
             {/* An empty conversation opens on the Bot: its orb, its name and what it does, in the middle of the page. */}
@@ -2429,6 +2439,13 @@ const MessageLine = memo(function MessageLine({
           <MessageEvent text={message.text} />
           <ConnectAi reasons={[message.text, message.reason]} />
         </View>
+      );
+    // A finished reply in a Bot's chat: a long press says which model wrote it (../src/reply-menu.tsx).
+    if (said && !named && !unfinished && message.text)
+      return (
+        <ReplyMenu id={message.id} text={message.text}>
+          {said}
+        </ReplyMenu>
       );
     return said ?? <ToolLine count={0} />;
   }

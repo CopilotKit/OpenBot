@@ -6,13 +6,20 @@ import {
   type PendingHandoff,
 } from "@/lib/computers/handoff";
 import { newId } from "@/lib/new-id";
+import { answeringRunInput } from "./answered-interrupts";
+import type { HeldInterrupt, InterruptAnswer } from "./bot-raised-interrupts";
 import { repairUnansweredToolCalls } from "./repair-history";
 
 export type HandoffAgent = {
   messages: Message[];
   isRunning: boolean;
   setMessages: (messages: Message[]) => void;
+  /** The waits the agent holds from the run that stopped on the person (AG-UI interrupts). */
+  pendingInterrupts?: HeldInterrupt[];
 };
+
+/** What the run that carries a resumed task on is started with: its `resume`, when it answers a wait. */
+export type HandoffRunInput = { resume?: InterruptAnswer[] };
 
 /**
  * A tool result as text. AG-UI 1.0 lets a tool message carry content parts as well as a string;
@@ -75,12 +82,21 @@ export function findPendingTool(
   return accepted ? null : call;
 }
 
-/** Resume the restored call on its original channel agent; never add a new user task. */
+/**
+ * Resume the restored call on its original channel agent; never add a new user task.
+ *
+ * The run that carries it on names the wait the agent holds for the call in its `resume`
+ * (`answeringRunInput`): without it the agent refuses the run before it leaves the browser.
+ *
+ * ALREADY ANSWERED IS NOT A FAILURE. The server answers a take-over that ends without a hand-back
+ * itself and carries the turn on. A call the conversation already answers has nothing left to
+ * resume, and its card says how it ended: this returns quietly and forgets the request.
+ */
 export async function resumeHandoffTask(
   botId: string,
   pending: PendingHandoff,
   agent: HandoffAgent,
-  run: () => Promise<unknown>,
+  run: (input: HandoffRunInput) => Promise<unknown>,
   signal?: AbortSignal,
 ) {
   const hasCall = agent.messages.some(
@@ -90,8 +106,10 @@ export async function resumeHandoffTask(
   );
   if (!hasCall)
     throw new Error("The handoff's tool call is not in this conversation.");
-  if (!findPendingTool(agent.messages, pending))
-    throw new Error("This tool call is already answered.");
+  if (!findPendingTool(agent.messages, pending)) {
+    forgetHandoff(botId, pending.requestId);
+    return;
+  }
   if (agent.isRunning || hasActiveHandoff(botId, pending.requestId))
     throw new Error("This task is already running.");
   const result = await awaitHandoff(botId, pending.requestId, signal);
@@ -125,5 +143,6 @@ export async function resumeHandoffTask(
   });
   agent.setMessages([...repairUnansweredToolCalls(messages)]);
   forgetHandoff(botId, pending.requestId);
-  await run();
+  const { resume } = answeringRunInput(agent);
+  await run(resume.length > 0 ? { resume } : {});
 }

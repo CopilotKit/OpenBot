@@ -127,7 +127,8 @@ export function RedesignPage({
         )}
         <div data-slot="page-heading">
           {media}
-          <h1 data-slot="page-title" tabIndex={-1}>
+          {/* `data-title`: the page's name for the window's title (settings-frame/behaviour.tsx). */}
+          <h1 data-slot="page-title" data-title={title} tabIndex={-1}>
             {phoneTitle ? (
               <>
                 <span className="phone:hidden">{title}</span>
