@@ -7403,6 +7403,8 @@ pub(crate) mod settled_order_tests {
 mod tests {
     use super::*;
 
+    mod earlier_version;
+
     /// One of Regular's containers, stopped, last started at `started`, made at 100.
     fn seen(id: &str, started: i64, restarts: bool) -> Seen {
         Seen {
