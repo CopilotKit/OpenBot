@@ -30,7 +30,7 @@ setDefaultTimeout(15_000);
  *
  * A Bot's Activity tab, talking to the API as the spec serves it: the audit log names the run that
  * started a conversation, and its trace names the runs after it (conversationRun). Each model call's
- * card shows its cache read, cache write, input and output, the share read as a meter, and where its
+ * card shows its cache read, cache write, input and output, the share read as a bar, and where its
  * prompt changed against the previous call (prefixChange). Next opens the conversation's next run.
  */
 
@@ -40,7 +40,12 @@ const requests: string[] = [];
 
 function modelStep(
   id: string,
-  tokens: { input: number; cacheRead: number; cacheWrite: number; output: number },
+  tokens: {
+    input: number;
+    cacheRead: number;
+    cacheWrite: number;
+    output: number;
+  },
   prefixChange: string | null,
 ): BotRunTraceStep {
   return {
@@ -163,7 +168,7 @@ function cacheCard(trace: HTMLElement) {
   const figures = within(card)
     .getAllByRole("definition")
     .map((each) => each.textContent);
-  const meter = within(card).queryByRole("meter");
+  const meter = within(card).queryByRole("progressbar");
   return {
     figures,
     readPercent: meter?.getAttribute("aria-valuenow") ?? null,
@@ -191,7 +196,9 @@ test("a trace shows each model call's cache, and Next and Previous reach every r
     await view.findByRole("button", { name: /View trace: Omar Haddad/ }),
   );
   const trace = await view.findByRole("region", { name: "Agent trace" });
-  await waitFor(() => expect(trace.querySelector('[data-slot="trace-cache"]')).toBeTruthy());
+  await waitFor(() =>
+    expect(trace.querySelector('[data-slot="trace-cache"]')).toBeTruthy(),
+  );
 
   // Run 1: its cache written, nothing earlier to compare with.
   expect(cacheCard(trace)).toEqual({
@@ -218,10 +225,10 @@ test("a trace shows each model call's cache, and Next and Previous reach every r
   );
 
   // Run 3: the tools changed, so its cache started over; it is the conversation's last.
-  await userEvent.click(within(trace).getByRole("button", { name: "Next run" }));
-  await waitFor(() =>
-    expect(cacheCard(trace).prefixChange).toBe("tools"),
+  await userEvent.click(
+    within(trace).getByRole("button", { name: "Next run" }),
   );
+  await waitFor(() => expect(cacheCard(trace).prefixChange).toBe("tools"));
   expect(cacheCard(trace).figures).toEqual(["0", "9,000", "12", "80"]);
   expect(
     within(trace)

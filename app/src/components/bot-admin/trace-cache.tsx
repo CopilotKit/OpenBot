@@ -1,6 +1,7 @@
 import { IconChevronLeft, IconChevronRight } from "@/components/icons";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Progress } from "@/components/ui/progress";
 import type {
   BotRunTraceConversationRun,
   BotRunTraceStep,
@@ -48,19 +49,11 @@ export function TraceCache({ step }: { step: BotRunTraceStep }) {
       </dl>
       {share === null ? null : (
         <div className="flex items-center gap-2">
-          <span
+          <Progress
             aria-label={cacheShareWords(tokens)}
-            aria-valuemax={100}
-            aria-valuemin={0}
-            aria-valuenow={Math.round(share * 100)}
-            className="relative block h-1.5 flex-1 rounded-full bg-muted"
-            role="meter"
-          >
-            <span
-              className="absolute top-0 left-0 h-1.5 rounded-full bg-chart-1"
-              style={{ width: `${share * 100}%` }}
-            />
-          </span>
+            className="min-w-0 flex-1"
+            value={Math.round(share * 100)}
+          />
           <span className="text-muted-foreground text-xs tabular-nums">
             {cacheShareWords(tokens)}
           </span>

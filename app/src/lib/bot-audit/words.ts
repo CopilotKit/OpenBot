@@ -189,7 +189,9 @@ export function prefixChangeWords(change: string | null | undefined): string {
 
 /** A model call's whole input: what was read from the cache, written to it, and neither. */
 function wholeInput(tokens: BotRunTraceTokens): number {
-  return (tokens.input ?? 0) + (tokens.cacheRead ?? 0) + (tokens.cacheWrite ?? 0);
+  return (
+    (tokens.input ?? 0) + (tokens.cacheRead ?? 0) + (tokens.cacheWrite ?? 0)
+  );
 }
 
 /**
@@ -211,7 +213,8 @@ export function cacheShareWords(tokens: BotRunTraceTokens): string {
 export function cacheFigures(
   tokens: BotRunTraceTokens,
 ): { label: string; value: string }[] {
-  const figure = (value: number | null) => (value === null ? "—" : count(value));
+  const figure = (value: number | null) =>
+    value === null ? "—" : count(value);
   return [
     { label: "Cache read", value: figure(tokens.cacheRead) },
     { label: "Cache write", value: figure(tokens.cacheWrite) },
