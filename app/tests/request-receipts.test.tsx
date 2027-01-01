@@ -24,6 +24,7 @@ import type { ReactNode } from "react";
 import { useRequestDock } from "@/components/channels/requests/request-dock";
 import { InboxRow } from "@/components/inbox/row";
 import { type AgentProfile, agentKeys } from "@/lib/agents/queries";
+import { chiefOfStaffQueryOptions } from "@/lib/chief-of-staff/queries";
 import type {
   BotRequest,
   BotRequestReceipt,
@@ -470,6 +471,10 @@ test("a helper's request names the Bot asking and the Bot it came through, in th
     bot(HELPER, "Designer"),
   ]);
   queryClient.setQueryData(agentKeys.list(true), []);
+  // No Chief of Staff: every row names its own Bot.
+  queryClient.setQueryData(chiefOfStaffQueryOptions().queryKey, {
+    chiefOfStaff: null,
+  } as never);
   const asked = request({
     id: "r-helper",
     kind: "approval",

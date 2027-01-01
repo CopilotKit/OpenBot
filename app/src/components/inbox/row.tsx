@@ -122,7 +122,7 @@ export function InboxRow({
   const asked = request ?? closed;
   const handed = asked && handedOn(asked) ? asked : undefined;
   const rosterName = useRosterNames(Boolean(handed) && Boolean(said));
-  const through = handed ? rosterName(handed.botId) : undefined;
+  const through = handed && said ? rosterName(handed.botId) : undefined;
   const from = said && through ? `${said} via ${through}` : said;
   const orbSize = usePhone() ? 22 : 28;
   const answerId = useId();

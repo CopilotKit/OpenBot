@@ -855,7 +855,8 @@ export function useRequestDock(options: RequestDockOptions): RequestDock {
     const asker = askerWords(request, nameFor);
     const title = request.job?.title;
     if (!handedOn(request)) return title ?? asker ?? options.botName;
-    const who = asker ?? `A Bot via ${nameFor(request.botId) ?? options.botName}`;
+    const who =
+      asker ?? `A Bot via ${nameFor(request.botId) ?? options.botName}`;
     return title ? `${title} · ${who}` : who;
   };
   const subjects = state.order.map((id) => byId.get(id)?.subject);
