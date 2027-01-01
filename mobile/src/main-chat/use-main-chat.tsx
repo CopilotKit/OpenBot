@@ -28,6 +28,7 @@ import type {
   ComposerMenuRow,
   ComposerTags,
 } from "../components/composer";
+import { useSubthreadMenu } from "../subthreads/use-subthread-menu";
 import { readThroughOf, refusalSaid, takeOver } from "./api";
 import type { ChatMenuRowId } from "./chat-menu";
 import { canHandBack, composerLocked, type Waiting } from "./driver";
@@ -147,6 +148,21 @@ export function useMainChat(input: MainChatInput): MainChat {
     setDivider(null);
   }
   const on = place !== null;
+  // A subthread's own rows of its bar menu: Rename, Pin, Move to…, Schedule a routine, Archive, Delete or Leave.
+  const ownMenu = useSubthreadMenu({
+    conversation,
+    leadId: place?.lead,
+    enabled: place?.kind === "subthread",
+    // Deleted or left, it is gone from under the person: back to its Bot's main chat first, as Back to {Bot} goes.
+    leave: () =>
+      router.dismissTo({
+        pathname: "/conversation",
+        params: {
+          channelId: conversation?.originConversationId ?? "",
+          agentId: place?.lead ?? "",
+        },
+      }),
+  });
 
   // Oldest first, as the rules read them: the people's and the Bots' messages, each with its work tag.
   const read = useMemo(
@@ -284,7 +300,17 @@ export function useMainChat(input: MainChatInput): MainChat {
       },
     });
   const menuPressed = (row: ChatMenuRowId) => {
-    if (row === "bot-settings") openBotSettings();
+    if (
+      row === "rename" ||
+      row === "pin" ||
+      row === "move" ||
+      row === "schedule" ||
+      row === "archive" ||
+      row === "leave" ||
+      row === "remove"
+    )
+      ownMenu.run(row);
+    else if (row === "bot-settings") openBotSettings();
     else if (row === "back-to-bot") backToBot();
     else if (row === "add-people")
       // A new shared conversation with this Bot and the people picked, as ChatGPT and Teams start a group chat from a
@@ -379,6 +405,7 @@ export function useMainChat(input: MainChatInput): MainChat {
               kind={kind}
               botName={lead.name}
               addPeople={Boolean(input.addPeople)}
+              {...(ownMenu.input ? { subthread: ownMenu.input } : {})}
               onPress={menuPressed}
             />
           ),

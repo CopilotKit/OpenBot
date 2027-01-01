@@ -2519,12 +2519,29 @@ it always has. Checks across Bots, which was the Chief of Staff, is under **Noti
 **The bar at the top of a chat.** In a Bot's main chat, the bar shows the way back, then the Bot's name (tap it for
 the Bot's settings), then **...**: **New subthread**, **Add people** (where your OpenBot offers shared conversations)
 and **Bot settings**. In a subthread it shows the way back to the Bot, the subthread's name on up to two lines, then
-**...**: **Back to** the Bot, **Add people** and **Bot settings**. On a decision waiting on you, **...** at the end of
+**...**: **Back to** the Bot, **Add people**, then the subthread's own choices (below) and **Bot settings**. On a decision waiting on you, **...** at the end of
 its row has more choices; a question has a pencil after its answers, to write your own reply in the message box; and
 **Take over**, under the card beside **Later**, appears when the request comes from a subthread its Bot is running.
 
 **New subthread** opens a blank subthread with the Bot. It starts when you send your first message, so if you go back
 without sending, nothing is left behind. From the **Subthreads** tab, pick the Bot first.
+
+**Rename, move, schedule, delete or leave a subthread.** A subthread's **...** at the top has, where they apply:
+
+- **Rename**, for a subthread you started: type the new name, up to 60 characters, and tap **Save**. Leave it empty to
+  go back to the name OpenBot chose.
+- **Pin** or **Unpin**.
+- **Move to…**, for a subthread you started with one Bot, not a task's, and not while a Bot is driving it (where your
+  OpenBot moves conversations): pick another Bot and it gets the subthread, with everything said so far, and answers
+  from there. It can't move while a Bot is still answering; it says so, and you try again when it's done.
+- **Schedule a routine**, which opens a new routine for the subthread's Bot that reports in this subthread; where one
+  already does, **Edit routine** opens it.
+- **Archive**, below a line, and then **Delete subthread** if you started it, or **Leave group** if someone else did.
+  Both are in red and ask first. Deleting takes it and its messages off your phone at once, and can't be undone; if
+  other people are in it, only you leave, and they keep it. The Bot stays.
+
+Hold a row in **Subthreads** for the same **Rename** and **Delete** on a subthread you started; open the subthread for
+the rest.
 
 ## Suspend a member, or sign them out of their devices
 

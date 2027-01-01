@@ -38,6 +38,7 @@ import { useLoadPages } from "../use-load-pages";
 import { useNewestPages } from "../use-newest-pages";
 import { usePull } from "../use-pull";
 import { BotSubthreadsHeader } from "./bot-header";
+import { confirmDelete, openRename } from "./actions";
 import { rowPaint } from "./paint";
 import {
   NoHits,
@@ -344,6 +345,12 @@ export function SubthreadList({
     shift: (row: ListRow, delta: -1 | 1) => {
       const from = pinIds.indexOf(row.id);
       if (from >= 0) place(row.id, from + delta);
+    },
+    rename: (row: ListRow) =>
+      openRename(row.id, row.conversation.summary?.trim() ?? ""),
+    remove: (row: ListRow) => {
+      setError("");
+      confirmDelete({ id: row.id, title: row.title, failed: setError });
     },
   };
 

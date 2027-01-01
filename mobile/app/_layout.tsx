@@ -241,6 +241,23 @@ function Layout() {
                 sheetAllowedDetents: [0.6, SHEET_FULL],
               }}
             />
+            {/* Rename and Move to… of a subthread, from its row menu and its bar's more menu (src/subthreads/menu.ts). */}
+            <Stack.Screen
+              name="rename-subthread"
+              options={{
+                title: "Rename",
+                ...SHEET,
+                sheetAllowedDetents: [0.5, SHEET_FULL],
+              }}
+            />
+            <Stack.Screen
+              name="move-subthread"
+              options={{
+                title: "Move to",
+                ...SHEET,
+                sheetAllowedDetents: [SHEET_FULL],
+              }}
+            />
             {/* A shared conversation's people and Bots, from its header, as the web app's dialog from its top bar. */}
             <Stack.Screen
               name="conversation-people"
