@@ -17173,6 +17173,187 @@ paths:
           $ref: '#/components/responses/ServerError'
         default:
           $ref: '#/components/responses/UnexpectedError'
+  /api/v2/people/me/join-requests:
+    post:
+      tags:
+        - Organizations
+      operationId: requestToJoinOrganization
+      summary: Ask to join an organization
+      description: Ask the admins of an organization to let the caller in, with an optional message, from a link to it that the caller can't open. The answer is the same 202 whether the organization exists or not, and whether or not the caller is already in it or already asked, so it tells the caller nothing about the organization, not even its name. Asking again while a request waits keeps that one request and tells nobody again; its message becomes the new one. The organization's admins are told of a new request the ways each chose to hear of requests (appAccessRequest in their notification settings), and answer it with approveOrganizationJoinRequest or declineOrganizationJoinRequest. A person can ask at most 10 times an hour, over every organization; past that the answer is 429 with Retry-After.
+      security:
+        - webSession: []
+        - appOAuth:
+            - organizations:write
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RequestToJoinOrganizationRequest'
+            examples:
+              withMessage:
+                value:
+                  organizationId: Jq3xT9mLw2Vb8RnC5sYd0fKe
+                  message: I'm on the design team and Sam sent me this link.
+      responses:
+        '202':
+          description: The request is with the organization's admins, if it exists.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/join-requests:
+    parameters:
+      - $ref: '#/components/parameters/OrganizationId'
+    get:
+      tags:
+        - Organizations
+      operationId: listOrganizationJoinRequests
+      summary: List the requests to join an organization
+      description: Return one page of the requests to join the organization that wait for an answer, the newest first. Only an owner or an admin of this organization can read it. A missing cursor starts at the first page and nextCursor null ends the list.
+      security:
+        - webSession: []
+        - appOAuth:
+            - organizations:read
+        - apiKey: []
+      parameters:
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: One page of requests.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OrganizationJoinRequestPage'
+              examples:
+                lastPage:
+                  $ref: '#/components/examples/OrganizationJoinRequestPageLast'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/AdminOnly'
+        '404':
+          $ref: '#/components/responses/OrganizationNotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/join-requests/{joinRequestId}/approve:
+    parameters:
+      - $ref: '#/components/parameters/OrganizationId'
+      - $ref: '#/components/parameters/JoinRequestId'
+    post:
+      tags:
+        - Organizations
+      operationId: approveOrganizationJoinRequest
+      summary: Let somebody in who asked to join
+      description: 'Make the person who asked a member of the organization, with the member role, and tell them they''re in. Only an owner or an admin of this organization can. An organization that pays for each member needs a free seat for them, as an invitation does: without one the answer is SEAT_REQUIRED and nobody is added. A request already answered is refused with 409. A repeated request with the same Idempotency-Key returns the first result.'
+      security:
+        - webSession: []
+        - appOAuth:
+            - organizations:write
+        - apiKey: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      responses:
+        '200':
+          description: The new member.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OrganizationMemberResponse'
+              examples:
+                joined:
+                  $ref: '#/components/examples/ApprovedJoinRequestMember'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '402':
+          $ref: '#/components/responses/SeatRequired'
+        '403':
+          $ref: '#/components/responses/AdminOnly'
+        '404':
+          $ref: '#/components/responses/OrganizationOrJoinRequestNotFound'
+        '409':
+          $ref: '#/components/responses/JoinRequestNotWaiting'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/join-requests/{joinRequestId}/decline:
+    parameters:
+      - $ref: '#/components/parameters/OrganizationId'
+      - $ref: '#/components/parameters/JoinRequestId'
+    post:
+      tags:
+        - Organizations
+      operationId: declineOrganizationJoinRequest
+      summary: Turn down a request to join
+      description: Turn the request down. It leaves the list, and the person who asked is told it was declined, without the organization's name. They can ask again later. Only an owner or an admin of this organization can. A request already answered is refused with 409. A repeated request with the same Idempotency-Key returns the first result.
+      security:
+        - webSession: []
+        - appOAuth:
+            - organizations:write
+        - apiKey: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      responses:
+        '204':
+          description: The request is declined.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/AdminOnly'
+        '404':
+          $ref: '#/components/responses/OrganizationOrJoinRequestNotFound'
+        '409':
+          $ref: '#/components/responses/JoinRequestNotWaiting'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
   /api/v2/people/me/account-deletion:
     get:
       tags:
@@ -42921,6 +43102,16 @@ components:
         minLength: 1
         maxLength: 128
         pattern: ^[A-Za-z0-9_-]+$
+    JoinRequestId:
+      name: joinRequestId
+      in: path
+      required: true
+      description: The request's id. Opaque.
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 128
+        pattern: ^[A-Za-z0-9_-]+$
     TeamId:
       name: teamId
       in: path
@@ -57727,6 +57918,89 @@ components:
       properties:
         invitation:
           $ref: '#/components/schemas/Invitation'
+    RequestToJoinOrganizationRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - organizationId
+      properties:
+        organizationId:
+          type: string
+          minLength: 1
+          maxLength: 128
+          pattern: ^[A-Za-z0-9_-]+$
+          description: The organization the caller's link names, by its id or its slug.
+        message:
+          type: string
+          maxLength: 500
+          pattern: ^[^\x00]*$
+          description: What the caller wants the admins to know. Leading and trailing spaces are ignored; empty or absent sends none.
+    JoinRequestPerson:
+      type: object
+      description: The person who asked to join.
+      required:
+        - id
+        - email
+        - name
+        - image
+      properties:
+        id:
+          type: string
+          description: The person's id.
+        email:
+          type: string
+          description: Their address.
+        name:
+          type:
+            - string
+            - 'null'
+          description: What OpenBot calls them. Null until they choose.
+        image:
+          type:
+            - string
+            - 'null'
+          description: Their picture's address, when they have one.
+    OrganizationJoinRequest:
+      type: object
+      description: A request to join an organization, as its admins see it.
+      required:
+        - id
+        - person
+        - message
+        - requestedAt
+      properties:
+        id:
+          type: string
+          description: The request's id. Opaque.
+        person:
+          $ref: '#/components/schemas/JoinRequestPerson'
+        message:
+          type:
+            - string
+            - 'null'
+          description: What they wrote when they asked. Null when they wrote nothing.
+        requestedAt:
+          type: string
+          format: date-time
+          description: When they asked, or last asked again.
+    OrganizationJoinRequestPage:
+      type: object
+      required:
+        - joinRequests
+        - nextCursor
+      properties:
+        joinRequests:
+          type: array
+          description: The newest first.
+          items:
+            $ref: '#/components/schemas/OrganizationJoinRequest'
+        nextCursor:
+          type:
+            - string
+            - 'null'
+          maxLength: 4096
+          pattern: ^[A-Za-z0-9_-]+$
+          description: Pass as cursor for the next page. Null ends the list. Written in URL-safe base64, the only form the cursor parameter accepts.
     AccountDeletionStatus:
       type: string
       x-extensible-enum:
@@ -81532,6 +81806,70 @@ components:
                 retryable: false
                 requestId: req_example
                 traceId: trace_example
+    OrganizationOrJoinRequestNotFound:
+      description: The organization does not exist or is not visible to the caller, or it has no such request to join.
+      headers:
+        X-Request-Id:
+          $ref: '#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          examples:
+            organization:
+              value:
+                type: https://open.bot/errors/organization-not-found
+                title: Organization not found.
+                status: 404
+                detail: Couldn't find that organization.
+                code: ORGANIZATION_NOT_FOUND
+                category: not_found
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+            joinRequest:
+              value:
+                type: https://open.bot/errors/join-request-not-found
+                title: Request not found.
+                status: 404
+                detail: Couldn't find that request to join.
+                code: JOIN_REQUEST_NOT_FOUND
+                category: not_found
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+    JoinRequestNotWaiting:
+      description: The request was already approved or declined. Or the Idempotency-Key was used for a different request.
+      headers:
+        X-Request-Id:
+          $ref: '#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          examples:
+            answered:
+              value:
+                type: https://open.bot/errors/conflict
+                title: The request conflicts with the current state.
+                status: 409
+                detail: This request was already answered.
+                code: CONFLICT
+                category: conflict
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+            reused:
+              value:
+                type: https://open.bot/errors/idempotency-key-conflict
+                title: That Idempotency-Key was used for a different request.
+                status: 409
+                detail: That Idempotency-Key was used for a different request.
+                code: IDEMPOTENCY_KEY_CONFLICT
+                category: conflict
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
     AccountDeletionSignInOnly:
       description: The request was signed with an API key rather than by the person signed in to OpenBot or its app.
       headers:
@@ -92487,6 +92825,32 @@ components:
           role: member
           active: false
           personal: false
+    OrganizationJoinRequestPageLast:
+      summary: One person waiting to be let in.
+      value:
+        joinRequests:
+          - id: 7d1c4e2a-9b3f-4a6e-8c05-2f7b1d9e6a30
+            person:
+              id: 6tq1v8n3k5wz0c2mj7rb
+              email: lee.park@acme.com
+              name: Lee Park
+              image: null
+            message: I'm on the design team and Sam sent me this link.
+            requestedAt: '2026-11-15T10:02:11.000Z'
+        nextCursor: null
+    ApprovedJoinRequestMember:
+      summary: The person an admin let in.
+      value:
+        member:
+          id: 6tq1v8n3k5wz0c2mj7rb
+          email: lee.park@acme.com
+          name: Lee Park
+          image: null
+          role: member
+          joinedAt: '2026-11-15T10:30:00.000Z'
+          removable: true
+          assignableRoles:
+            - admin
     AccountDeletionBlockedExample:
       summary: Two organizations to deal with first
       value:

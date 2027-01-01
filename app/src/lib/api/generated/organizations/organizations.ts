@@ -20,6 +20,7 @@ import type {
 import type {
   AcceptInvitationHeaders,
   AdminOnlyResponse,
+  ApproveOrganizationJoinRequestHeaders,
   BillingUnavailableResponse,
   CancelOrganizationInvitationHeaders,
   CancelOrganizationPlanHeaders,
@@ -28,6 +29,7 @@ import type {
   CreateOrganizationInvitationRequest,
   CreateOrganizationRequest,
   DeclineInvitationHeaders,
+  DeclineOrganizationJoinRequestHeaders,
   DeleteOrganizationHeaders,
   ForbiddenResponse,
   IdempotencyConflictResponse,
@@ -38,9 +40,11 @@ import type {
   InvitationNotWaitingResponse,
   InvitationPage,
   InvitationResponse,
+  JoinRequestNotWaitingResponse,
   KeepOrganizationPlanHeaders,
   ListInvitationsParams,
   ListOrganizationInvitationsParams,
+  ListOrganizationJoinRequestsParams,
   ListOrganizationMembersParams,
   ListOrganizationPlanInvoicesParams,
   ListOrganizationsHeaders,
@@ -50,6 +54,7 @@ import type {
   OrganizationInvitationConflictResponse,
   OrganizationInvitationPage,
   OrganizationInvitationResponse,
+  OrganizationJoinRequestPage,
   OrganizationMemberPage,
   OrganizationMemberResponse,
   OrganizationMembers,
@@ -59,6 +64,7 @@ import type {
   OrganizationNotDeletedResponse,
   OrganizationNotFoundResponse,
   OrganizationOrInvitationNotFoundResponse,
+  OrganizationOrJoinRequestNotFoundResponse,
   OrganizationPage,
   OrganizationPlan,
   OrganizationPlanInvoicePage,
@@ -71,6 +77,8 @@ import type {
   PlanNotRunningResponse,
   ReadOrganizationMembersHeaders,
   RemoveOrganizationMemberHeaders,
+  RequestToJoinOrganizationHeaders,
+  RequestToJoinOrganizationRequest,
   SeatRequiredResponse,
   ServerErrorResponse,
   TooManyRequestsResponse,
@@ -3986,4 +3994,707 @@ export const useDeclineInvitation = <
   TContext
 > => {
   return useMutation(getDeclineInvitationMutationOptions(options), queryClient);
+};
+export const getRequestToJoinOrganizationUrl = () => {
+  return `/api/v2/people/me/join-requests`;
+};
+
+/**
+ * Ask the admins of an organization to let the caller in, with an optional message, from a link to it that the caller can't open. The answer is the same 202 whether the organization exists or not, and whether or not the caller is already in it or already asked, so it tells the caller nothing about the organization, not even its name. Asking again while a request waits keeps that one request and tells nobody again; its message becomes the new one. The organization's admins are told of a new request the ways each chose to hear of requests (appAccessRequest in their notification settings), and answer it with approveOrganizationJoinRequest or declineOrganizationJoinRequest. A person can ask at most 10 times an hour, over every organization; past that the answer is 429 with Retry-After.
+ * @summary Ask to join an organization
+ */
+export const requestToJoinOrganization = async (
+  requestToJoinOrganizationRequest: RequestToJoinOrganizationRequest,
+  headers: RequestToJoinOrganizationHeaders,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<void> => {
+  return apiRequest<void>(getRequestToJoinOrganizationUrl(), {
+    ...options,
+    method: "POST",
+    headers: getHeaders(
+      { "Content-Type": "application/json" },
+      headers,
+      options?.headers,
+    ),
+    body: JSON.stringify(requestToJoinOrganizationRequest),
+  });
+};
+
+export const getRequestToJoinOrganizationMutationKey = () =>
+  ["requestToJoinOrganization"] as const;
+
+export const getRequestToJoinOrganizationMutationOptions = <
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ForbiddenResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof requestToJoinOrganization>>,
+    TError,
+    RequestToJoinOrganizationMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiRequest>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof requestToJoinOrganization>>,
+  TError,
+  RequestToJoinOrganizationMutationVariables,
+  TContext
+> => {
+  const mutationKey = getRequestToJoinOrganizationMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof requestToJoinOrganization>>,
+    RequestToJoinOrganizationMutationVariables
+  > = (props) => {
+    const { data, headers } = props ?? {};
+
+    return requestToJoinOrganization(data, headers, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type RequestToJoinOrganizationMutationResult = NonNullable<
+  Awaited<ReturnType<typeof requestToJoinOrganization>>
+>;
+export type RequestToJoinOrganizationMutationBody =
+  RequestToJoinOrganizationRequest;
+export type RequestToJoinOrganizationMutationError =
+  | InvalidRequestResponse
+  | UnauthenticatedResponse
+  | ForbiddenResponse
+  | TooManyRequestsResponse
+  | ServerErrorResponse
+  | UnexpectedErrorResponse;
+export type RequestToJoinOrganizationMutationVariables = {
+  data: RequestToJoinOrganizationRequest;
+  headers: RequestToJoinOrganizationHeaders;
+};
+
+/**
+ * Ask the admins of an organization to let the caller in, with an optional message, from a link to it that the caller can't open. The answer is the same 202 whether the organization exists or not, and whether or not the caller is already in it or already asked, so it tells the caller nothing about the organization, not even its name. Asking again while a request waits keeps that one request and tells nobody again; its message becomes the new one. The organization's admins are told of a new request the ways each chose to hear of requests (appAccessRequest in their notification settings), and answer it with approveOrganizationJoinRequest or declineOrganizationJoinRequest. A person can ask at most 10 times an hour, over every organization; past that the answer is 429 with Retry-After.
+ * @summary Ask to join an organization
+ */
+export const useRequestToJoinOrganization = <
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ForbiddenResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof requestToJoinOrganization>>,
+      TError,
+      RequestToJoinOrganizationMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof requestToJoinOrganization>>,
+  TError,
+  RequestToJoinOrganizationMutationVariables,
+  TContext
+> => {
+  return useMutation(
+    getRequestToJoinOrganizationMutationOptions(options),
+    queryClient,
+  );
+};
+export const getListOrganizationJoinRequestsUrl = (
+  organizationId: string,
+  params?: ListOrganizationJoinRequestsParams,
+) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? "null" : String(value));
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0
+    ? `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/join-requests?${stringifiedParams}`
+    : `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/join-requests`;
+};
+
+/**
+ * Return one page of the requests to join the organization that wait for an answer, the newest first. Only an owner or an admin of this organization can read it. A missing cursor starts at the first page and nextCursor null ends the list.
+ * @summary List the requests to join an organization
+ */
+export const listOrganizationJoinRequests = async (
+  organizationId: string,
+  params?: ListOrganizationJoinRequestsParams,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<OrganizationJoinRequestPage> => {
+  return apiRequest<OrganizationJoinRequestPage>(
+    getListOrganizationJoinRequestsUrl(organizationId, params),
+    {
+      ...options,
+      method: "GET",
+    },
+  );
+};
+
+export const getListOrganizationJoinRequestsQueryKey = (
+  organizationId: string,
+  params?: ListOrganizationJoinRequestsParams,
+) => {
+  const queryKey = [
+    `/api/v2/organizations/${organizationId}/join-requests`,
+    ...(params ? [params] : []),
+  ] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof listOrganizationJoinRequests>>,
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | AdminOnlyResponse
+    | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse
+  >;
+};
+
+export const getListOrganizationJoinRequestsQueryOptions = <
+  TData = Awaited<ReturnType<typeof listOrganizationJoinRequests>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | AdminOnlyResponse
+    | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  params?: ListOrganizationJoinRequestsParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof listOrganizationJoinRequests>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey =
+    queryOptions?.queryKey ??
+    getListOrganizationJoinRequestsQueryKey(organizationId, params);
+
+  const queryFn: QueryFunction<
+    Awaited<ReturnType<typeof listOrganizationJoinRequests>>
+  > = ({ signal }) =>
+    listOrganizationJoinRequests(organizationId, params, {
+      signal,
+      ...requestOptions,
+    });
+
+  return {
+    queryKey,
+    queryFn,
+    enabled: organizationId !== null && organizationId !== undefined,
+    ...queryOptions,
+  } as UseQueryOptions<
+    Awaited<ReturnType<typeof listOrganizationJoinRequests>>,
+    TError,
+    TData
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof listOrganizationJoinRequests>>,
+      TError
+    >;
+  };
+};
+
+export type ListOrganizationJoinRequestsQueryResult = NonNullable<
+  Awaited<ReturnType<typeof listOrganizationJoinRequests>>
+>;
+export type ListOrganizationJoinRequestsQueryError =
+  | InvalidRequestResponse
+  | UnauthenticatedResponse
+  | AdminOnlyResponse
+  | OrganizationNotFoundResponse
+  | TooManyRequestsResponse
+  | ServerErrorResponse
+  | UnexpectedErrorResponse;
+
+/**
+ * Return one page of the requests to join the organization that wait for an answer, the newest first. Only an owner or an admin of this organization can read it. A missing cursor starts at the first page and nextCursor null ends the list.
+ * @summary List the requests to join an organization
+ */
+export function useListOrganizationJoinRequests<
+  TData = Awaited<ReturnType<typeof listOrganizationJoinRequests>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | AdminOnlyResponse
+    | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  params: undefined | ListOrganizationJoinRequestsParams,
+  options: {
+    query: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof listOrganizationJoinRequests>>,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listOrganizationJoinRequests>>,
+          TError,
+          Awaited<ReturnType<typeof listOrganizationJoinRequests>>
+        >,
+        "initialData"
+      >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): DefinedUseQueryResult<TData, TError> & {
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listOrganizationJoinRequests>>,
+    TError
+  >;
+};
+/**
+ * Return one page of the requests to join the organization that wait for an answer, the newest first. Only an owner or an admin of this organization can read it. A missing cursor starts at the first page and nextCursor null ends the list.
+ * @summary List the requests to join an organization
+ */
+export function useListOrganizationJoinRequests<
+  TData = Awaited<ReturnType<typeof listOrganizationJoinRequests>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | AdminOnlyResponse
+    | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  params?: ListOrganizationJoinRequestsParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof listOrganizationJoinRequests>>,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listOrganizationJoinRequests>>,
+          TError,
+          Awaited<ReturnType<typeof listOrganizationJoinRequests>>
+        >,
+        "initialData"
+      >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listOrganizationJoinRequests>>,
+    TError
+  >;
+};
+/**
+ * Return one page of the requests to join the organization that wait for an answer, the newest first. Only an owner or an admin of this organization can read it. A missing cursor starts at the first page and nextCursor null ends the list.
+ * @summary List the requests to join an organization
+ */
+export function useListOrganizationJoinRequests<
+  TData = Awaited<ReturnType<typeof listOrganizationJoinRequests>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | AdminOnlyResponse
+    | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  params?: ListOrganizationJoinRequestsParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof listOrganizationJoinRequests>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listOrganizationJoinRequests>>,
+    TError
+  >;
+};
+/**
+ * Return one page of the requests to join the organization that wait for an answer, the newest first. Only an owner or an admin of this organization can read it. A missing cursor starts at the first page and nextCursor null ends the list.
+ * @summary List the requests to join an organization
+ */
+export function useListOrganizationJoinRequests<
+  TData = Awaited<ReturnType<typeof listOrganizationJoinRequests>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | AdminOnlyResponse
+    | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  params?: ListOrganizationJoinRequestsParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof listOrganizationJoinRequests>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listOrganizationJoinRequests>>,
+    TError
+  >;
+} {
+  const queryOptions = getListOrganizationJoinRequestsQueryOptions(
+    organizationId,
+    params,
+    options,
+  );
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<
+    TData,
+    TError
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof listOrganizationJoinRequests>>,
+      TError
+    >;
+  };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+export const getApproveOrganizationJoinRequestUrl = (
+  organizationId: string,
+  joinRequestId: string,
+) => {
+  return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/join-requests/${encodeURIComponent(String(joinRequestId))}/approve`;
+};
+
+/**
+ * Make the person who asked a member of the organization, with the member role, and tell them they're in. Only an owner or an admin of this organization can. An organization that pays for each member needs a free seat for them, as an invitation does: without one the answer is SEAT_REQUIRED and nobody is added. A request already answered is refused with 409. A repeated request with the same Idempotency-Key returns the first result.
+ * @summary Let somebody in who asked to join
+ */
+export const approveOrganizationJoinRequest = async (
+  organizationId: string,
+  joinRequestId: string,
+  headers: ApproveOrganizationJoinRequestHeaders,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<OrganizationMemberResponse> => {
+  return apiRequest<OrganizationMemberResponse>(
+    getApproveOrganizationJoinRequestUrl(organizationId, joinRequestId),
+    {
+      ...options,
+      method: "POST",
+      headers: getHeaders(headers, options?.headers),
+    },
+  );
+};
+
+export const getApproveOrganizationJoinRequestMutationKey = () =>
+  ["approveOrganizationJoinRequest"] as const;
+
+export const getApproveOrganizationJoinRequestMutationOptions = <
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | SeatRequiredResponse
+    | AdminOnlyResponse
+    | OrganizationOrJoinRequestNotFoundResponse
+    | JoinRequestNotWaitingResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof approveOrganizationJoinRequest>>,
+    TError,
+    ApproveOrganizationJoinRequestMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiRequest>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof approveOrganizationJoinRequest>>,
+  TError,
+  ApproveOrganizationJoinRequestMutationVariables,
+  TContext
+> => {
+  const mutationKey = getApproveOrganizationJoinRequestMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof approveOrganizationJoinRequest>>,
+    ApproveOrganizationJoinRequestMutationVariables
+  > = (props) => {
+    const { organizationId, joinRequestId, headers } = props ?? {};
+
+    return approveOrganizationJoinRequest(
+      organizationId,
+      joinRequestId,
+      headers,
+      requestOptions,
+    );
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type ApproveOrganizationJoinRequestMutationResult = NonNullable<
+  Awaited<ReturnType<typeof approveOrganizationJoinRequest>>
+>;
+
+export type ApproveOrganizationJoinRequestMutationError =
+  | InvalidRequestResponse
+  | UnauthenticatedResponse
+  | SeatRequiredResponse
+  | AdminOnlyResponse
+  | OrganizationOrJoinRequestNotFoundResponse
+  | JoinRequestNotWaitingResponse
+  | TooManyRequestsResponse
+  | ServerErrorResponse
+  | UnexpectedErrorResponse;
+export type ApproveOrganizationJoinRequestMutationVariables = {
+  organizationId: string;
+  joinRequestId: string;
+  headers: ApproveOrganizationJoinRequestHeaders;
+};
+
+/**
+ * Make the person who asked a member of the organization, with the member role, and tell them they're in. Only an owner or an admin of this organization can. An organization that pays for each member needs a free seat for them, as an invitation does: without one the answer is SEAT_REQUIRED and nobody is added. A request already answered is refused with 409. A repeated request with the same Idempotency-Key returns the first result.
+ * @summary Let somebody in who asked to join
+ */
+export const useApproveOrganizationJoinRequest = <
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | SeatRequiredResponse
+    | AdminOnlyResponse
+    | OrganizationOrJoinRequestNotFoundResponse
+    | JoinRequestNotWaitingResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof approveOrganizationJoinRequest>>,
+      TError,
+      ApproveOrganizationJoinRequestMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof approveOrganizationJoinRequest>>,
+  TError,
+  ApproveOrganizationJoinRequestMutationVariables,
+  TContext
+> => {
+  return useMutation(
+    getApproveOrganizationJoinRequestMutationOptions(options),
+    queryClient,
+  );
+};
+export const getDeclineOrganizationJoinRequestUrl = (
+  organizationId: string,
+  joinRequestId: string,
+) => {
+  return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/join-requests/${encodeURIComponent(String(joinRequestId))}/decline`;
+};
+
+/**
+ * Turn the request down. It leaves the list, and the person who asked is told it was declined, without the organization's name. They can ask again later. Only an owner or an admin of this organization can. A request already answered is refused with 409. A repeated request with the same Idempotency-Key returns the first result.
+ * @summary Turn down a request to join
+ */
+export const declineOrganizationJoinRequest = async (
+  organizationId: string,
+  joinRequestId: string,
+  headers: DeclineOrganizationJoinRequestHeaders,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<void> => {
+  return apiRequest<void>(
+    getDeclineOrganizationJoinRequestUrl(organizationId, joinRequestId),
+    {
+      ...options,
+      method: "POST",
+      headers: getHeaders(headers, options?.headers),
+    },
+  );
+};
+
+export const getDeclineOrganizationJoinRequestMutationKey = () =>
+  ["declineOrganizationJoinRequest"] as const;
+
+export const getDeclineOrganizationJoinRequestMutationOptions = <
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | AdminOnlyResponse
+    | OrganizationOrJoinRequestNotFoundResponse
+    | JoinRequestNotWaitingResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof declineOrganizationJoinRequest>>,
+    TError,
+    DeclineOrganizationJoinRequestMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiRequest>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof declineOrganizationJoinRequest>>,
+  TError,
+  DeclineOrganizationJoinRequestMutationVariables,
+  TContext
+> => {
+  const mutationKey = getDeclineOrganizationJoinRequestMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof declineOrganizationJoinRequest>>,
+    DeclineOrganizationJoinRequestMutationVariables
+  > = (props) => {
+    const { organizationId, joinRequestId, headers } = props ?? {};
+
+    return declineOrganizationJoinRequest(
+      organizationId,
+      joinRequestId,
+      headers,
+      requestOptions,
+    );
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type DeclineOrganizationJoinRequestMutationResult = NonNullable<
+  Awaited<ReturnType<typeof declineOrganizationJoinRequest>>
+>;
+
+export type DeclineOrganizationJoinRequestMutationError =
+  | InvalidRequestResponse
+  | UnauthenticatedResponse
+  | AdminOnlyResponse
+  | OrganizationOrJoinRequestNotFoundResponse
+  | JoinRequestNotWaitingResponse
+  | TooManyRequestsResponse
+  | ServerErrorResponse
+  | UnexpectedErrorResponse;
+export type DeclineOrganizationJoinRequestMutationVariables = {
+  organizationId: string;
+  joinRequestId: string;
+  headers: DeclineOrganizationJoinRequestHeaders;
+};
+
+/**
+ * Turn the request down. It leaves the list, and the person who asked is told it was declined, without the organization's name. They can ask again later. Only an owner or an admin of this organization can. A request already answered is refused with 409. A repeated request with the same Idempotency-Key returns the first result.
+ * @summary Turn down a request to join
+ */
+export const useDeclineOrganizationJoinRequest = <
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | AdminOnlyResponse
+    | OrganizationOrJoinRequestNotFoundResponse
+    | JoinRequestNotWaitingResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof declineOrganizationJoinRequest>>,
+      TError,
+      DeclineOrganizationJoinRequestMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof declineOrganizationJoinRequest>>,
+  TError,
+  DeclineOrganizationJoinRequestMutationVariables,
+  TContext
+> => {
+  return useMutation(
+    getDeclineOrganizationJoinRequestMutationOptions(options),
+    queryClient,
+  );
 };

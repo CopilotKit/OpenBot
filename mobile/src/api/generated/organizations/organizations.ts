@@ -8,11 +8,13 @@ import type {
   InvitationResponse,
   ListInvitationsParams,
   ListOrganizationInvitationsParams,
+  ListOrganizationJoinRequestsParams,
   ListOrganizationMembersParams,
   ListOrganizationPlanInvoicesParams,
   ListOrganizationsParams,
   OrganizationInvitationPage,
   OrganizationInvitationResponse,
+  OrganizationJoinRequestPage,
   OrganizationMemberPage,
   OrganizationMemberResponse,
   OrganizationMembers,
@@ -22,6 +24,7 @@ import type {
   OrganizationPlanInvoicePage,
   OrganizationPlanPrice,
   OrganizationResponse,
+  RequestToJoinOrganizationRequest,
   UpdateOrganizationMemberRequest,
   UpdateOrganizationRequest,
 } from "../model";
@@ -580,4 +583,113 @@ export const declineInvitation = async (
     ...options,
     method: "POST",
   });
+};
+
+export const getRequestToJoinOrganizationUrl = () => {
+  return `/api/v2/people/me/join-requests`;
+};
+
+/**
+ * Ask the admins of an organization to let the caller in, with an optional message, from a link to it that the caller can't open. The answer is the same 202 whether the organization exists or not, and whether or not the caller is already in it or already asked, so it tells the caller nothing about the organization, not even its name. Asking again while a request waits keeps that one request and tells nobody again; its message becomes the new one. The organization's admins are told of a new request the ways each chose to hear of requests (appAccessRequest in their notification settings), and answer it with approveOrganizationJoinRequest or declineOrganizationJoinRequest. A person can ask at most 10 times an hour, over every organization; past that the answer is 429 with Retry-After.
+ * @summary Ask to join an organization
+ */
+export const requestToJoinOrganization = async (
+  requestToJoinOrganizationRequest: RequestToJoinOrganizationRequest,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<void> => {
+  return apiRequest<void>(getRequestToJoinOrganizationUrl(), {
+    ...options,
+    ...jsonRequestOptions(
+      "POST",
+      requestToJoinOrganizationRequest,
+      options?.headers,
+    ),
+  });
+};
+
+export const getListOrganizationJoinRequestsUrl = (
+  organizationId: string,
+  params?: ListOrganizationJoinRequestsParams,
+) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? "null" : String(value));
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0
+    ? `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/join-requests?${stringifiedParams}`
+    : `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/join-requests`;
+};
+
+/**
+ * Return one page of the requests to join the organization that wait for an answer, the newest first. Only an owner or an admin of this organization can read it. A missing cursor starts at the first page and nextCursor null ends the list.
+ * @summary List the requests to join an organization
+ */
+export const listOrganizationJoinRequests = async (
+  organizationId: string,
+  params?: ListOrganizationJoinRequestsParams,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<OrganizationJoinRequestPage> => {
+  return apiRequest<OrganizationJoinRequestPage>(
+    getListOrganizationJoinRequestsUrl(organizationId, params),
+    {
+      ...options,
+      method: "GET",
+    },
+  );
+};
+
+export const getApproveOrganizationJoinRequestUrl = (
+  organizationId: string,
+  joinRequestId: string,
+) => {
+  return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/join-requests/${encodeURIComponent(String(joinRequestId))}/approve`;
+};
+
+/**
+ * Make the person who asked a member of the organization, with the member role, and tell them they're in. Only an owner or an admin of this organization can. An organization that pays for each member needs a free seat for them, as an invitation does: without one the answer is SEAT_REQUIRED and nobody is added. A request already answered is refused with 409. A repeated request with the same Idempotency-Key returns the first result.
+ * @summary Let somebody in who asked to join
+ */
+export const approveOrganizationJoinRequest = async (
+  organizationId: string,
+  joinRequestId: string,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<OrganizationMemberResponse> => {
+  return apiRequest<OrganizationMemberResponse>(
+    getApproveOrganizationJoinRequestUrl(organizationId, joinRequestId),
+    {
+      ...options,
+      method: "POST",
+    },
+  );
+};
+
+export const getDeclineOrganizationJoinRequestUrl = (
+  organizationId: string,
+  joinRequestId: string,
+) => {
+  return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/join-requests/${encodeURIComponent(String(joinRequestId))}/decline`;
+};
+
+/**
+ * Turn the request down. It leaves the list, and the person who asked is told it was declined, without the organization's name. They can ask again later. Only an owner or an admin of this organization can. A request already answered is refused with 409. A repeated request with the same Idempotency-Key returns the first result.
+ * @summary Turn down a request to join
+ */
+export const declineOrganizationJoinRequest = async (
+  organizationId: string,
+  joinRequestId: string,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<void> => {
+  return apiRequest<void>(
+    getDeclineOrganizationJoinRequestUrl(organizationId, joinRequestId),
+    {
+      ...options,
+      method: "POST",
+    },
+  );
 };

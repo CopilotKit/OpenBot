@@ -516,6 +516,10 @@ paths:
   /api/v2/people/me/invitations/{invitationId}: { $ref: './organizations.yaml#/paths/~1api~1v2~1people~1me~1invitations~1{invitationId}' }
   /api/v2/people/me/invitations/{invitationId}/accept: { $ref: './organizations.yaml#/paths/~1api~1v2~1people~1me~1invitations~1{invitationId}~1accept' }
   /api/v2/people/me/invitations/{invitationId}/decline: { $ref: './organizations.yaml#/paths/~1api~1v2~1people~1me~1invitations~1{invitationId}~1decline' }
+  /api/v2/people/me/join-requests: { $ref: './organizations.yaml#/paths/~1api~1v2~1people~1me~1join-requests' }
+  /api/v2/organizations/{organizationId}/join-requests: { $ref: './organizations.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1join-requests' }
+  /api/v2/organizations/{organizationId}/join-requests/{joinRequestId}/approve: { $ref: './organizations.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1join-requests~1{joinRequestId}~1approve' }
+  /api/v2/organizations/{organizationId}/join-requests/{joinRequestId}/decline: { $ref: './organizations.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1join-requests~1{joinRequestId}~1decline' }
   /api/v2/people/me/account-deletion: { $ref: './accounts.yaml#/paths/~1api~1v2~1people~1me~1account-deletion' }
   /api/v2/people/me/account-deletion/cancel: { $ref: './accounts.yaml#/paths/~1api~1v2~1people~1me~1account-deletion~1cancel' }
   /api/v2/account-deletion-receipts/{receiptId}: { $ref: './accounts.yaml#/paths/~1api~1v2~1account-deletion-receipts~1{receiptId}' }
