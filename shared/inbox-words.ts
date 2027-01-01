@@ -1,11 +1,11 @@
 /**
  * THE INBOX'S WORDS, in one place for the web app and OpenBot Mobile (the phone reads them through
  * mobile/src/shared-copy/, written by scripts/generate-mobile-shared.ts). Every screen, list, rail and card of the
- * new design that names where something stands reads them from here (handoff: "Map needs_you to For review,
+ * new design that names where something stands reads them from here (the design: "Map needs_you to For review,
  * being_handled to In progress and done to Done today"), and so does every line that says a Bot looks on the
  * schedule of the checks across Bots, or reports to them. In OpenBot 1.5 the Chief of Staff became the Inbox, and
  * what it did across the Bots is Checks across Bots (docs/proactivity.md, "Where the Chief of Staff went"); the
- * server says the same (server/src/words/inbox-words.ts).
+ * server's screen guide and tools say the same.
  *
  * The API keeps its names (`needs_you`, `being_handled`, `followsChiefOfStaff`, `route: "reports"`); only what a
  * person reads changes. The old design's words are in ./old-design-words.ts, behind the redesign switch
