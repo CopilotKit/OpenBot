@@ -3,16 +3,20 @@ import { Link, useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
 import { TEACH_A_BOT } from "@/components/browser/browser-nav-item";
 import {
+  IconAiMagic,
   IconChalkboardTeacher,
   IconChevronRight,
+  IconCloudUpload,
   IconDots,
   IconPlayerRecord,
+  IconPlus,
 } from "@/components/icons";
 import { DetailPanel } from "@/components/layout/detail-panel";
 import { PageRows, PageSection } from "@/components/layout/page-shell";
 import { StaggerItem } from "@/components/layout/stagger";
 import { PluginsPage } from "@/components/plugins/plugins-page";
 import { ByBotSection } from "@/components/settings/by-bot-section";
+import { CommandRow } from "@/components/settings/command-row";
 import { SettingsLinkRow } from "@/components/settings/settings-link-row";
 import { LearningReview } from "@/components/settings/learning-review";
 import {
@@ -133,8 +137,16 @@ export function SkillsSettingsPage({ creating }: { creating: boolean }) {
   const mine = skills.filter((skill) => skill.ownerUserId === me.data?.id);
   const everyBot = skills.filter((skill) => skill.ownerUserId === null);
 
+  // The new design marks each skill with its glyph.
+  const glyph = drawn ? (
+    <ItemMedia variant="icon">
+      <IconAiMagic />
+    </ItemMedia>
+  ) : null;
+
   const writtenRow = (skill: Skill) => (
-    <Item size="sm">
+    <Item data-row="skill" size="sm">
+      {glyph}
       {/*
        * The name and summary open the skill's screen. The menu sits beside that link, not inside
        * it, so the row can't be one link through `render`, and has no chevron: a chevron outside
@@ -209,7 +221,12 @@ export function SkillsSettingsPage({ creating }: { creating: boolean }) {
     const held = bots.filter((bot) => skill.grantedTo.includes(bot.id)).length;
     return (
       // A real link with no children: children passed to `render` replace the row's own.
-      <Item render={<Link {...paths.skill(skill.slug)} />} size="sm">
+      <Item
+        data-row="skill"
+        render={<Link {...paths.skill(skill.slug)} />}
+        size="sm"
+      >
+        {glyph}
         <ItemContent>
           <ItemTitle>
             {skill.title}
@@ -248,11 +265,13 @@ export function SkillsSettingsPage({ creating }: { creating: boolean }) {
           {everyBot.map((skill, index) => (
             <StaggerItem index={index} key={skill.id}>
               <Item
+                data-row="skill"
                 render={
                   <Link params={{ slug: skill.slug }} to="/skills/$slug" />
                 }
                 size="sm"
               >
+                {glyph}
                 <ItemContent>
                   <ItemTitle>{skill.title}</ItemTitle>
                   {skill.summary ? (
@@ -289,6 +308,33 @@ export function SkillsSettingsPage({ creating }: { creating: boolean }) {
         </PageRows>
       </PageSection>
     ) : null;
+
+  /*
+   * The new design's adding, as rows under the skills rather than the toolbar's Add skill menu: the
+   * same two choices, New skill (today's form) and Upload skill (today's file picker).
+   */
+  const commands = drawn ? (
+    <PageRows>
+      <CommandRow
+        icon={IconPlus}
+        link={
+          personal ? paths.newSkill() : { to: "/skills", search: { new: true } }
+        }
+        row="new-skill"
+      >
+        New skill
+      </CommandRow>
+      <Separator />
+      <CommandRow
+        disabled={upload.pending}
+        icon={IconCloudUpload}
+        onClick={upload.pick}
+        row="upload-skill"
+      >
+        {upload.pending ? "Uploading…" : "Upload skill"}
+      </CommandRow>
+    </PageRows>
+  ) : null;
 
   return (
     <DetailPanel
@@ -387,8 +433,11 @@ export function SkillsSettingsPage({ creating }: { creating: boolean }) {
               ) : null}
             </>
           }
+          // The new design's "Every Bot": the skills the person's Bots can use, then adding one.
+          commands={commands}
           heldAbove={heldAbove}
           search={query}
+          title={drawn ? "Every Bot" : "Your skills"}
           written={written}
           writtenKnown={writtenKnown}
         />

@@ -9,12 +9,14 @@ import {
 } from "@/components/settings/settings-link-row";
 import { Separator } from "@/components/ui/separator";
 import { type AgentProfile, agentListQueryOptions } from "@/lib/agents/queries";
+import { useListedBots } from "@/lib/chief-of-staff/coordinator";
 
 /**
  * BY BOT, in the new design's Memory and Skills: every one of the person's Bots, with its orb, its
  * name and how many of its own it holds ("0 facts" too, as the design lists them), opening that Bot's
  * own page for them. A count still being read is left blank rather than drawn as none. With no Bots,
- * no section.
+ * no section. Which Bots is the one rule every Bot list of the new design reads (`useListedBots`), so
+ * the Chief of Staff, whose work is in the Inbox, isn't one of them.
  */
 export function ByBotSection({
   count,
@@ -27,7 +29,8 @@ export function ByBotSection({
   /** "fact": the rows say "3 facts". Without one, the bare count. */
   noun?: string;
 }) {
-  const bots = useQuery(agentListQueryOptions()).data ?? [];
+  // The Bots every list of the new design shows: not the Chief of Staff, whose work is in the Inbox.
+  const bots = useListedBots(useQuery(agentListQueryOptions()).data) ?? [];
   if (bots.length === 0) return null;
   return (
     <PageSection id="by-bot" title="By Bot">

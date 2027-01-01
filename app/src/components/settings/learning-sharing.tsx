@@ -163,8 +163,17 @@ export function LearningSharing({
   heldAbove = false,
   action,
   afterSkills = null,
+  commands = null,
   search = "",
+  title = "Your skills",
 }: {
+  /**
+   * Rows under the skills that add to them (the new design's New skill and Upload skill), read as
+   * the same list, there whether or not there are skills.
+   */
+  commands?: React.ReactNode;
+  /** The section's title: "Your skills", or the new design's "Every Bot". */
+  title?: string;
   /**
    * The page above has already said OpenBot is holding off (a move, or the database out of reach):
    * a hold here too is not said a second time.
@@ -219,6 +228,18 @@ export function LearningSharing({
   ));
   // Which edition decides the layout, so nothing draws until it is known. A failed read counts as the team edition.
   if (capabilities.isPending) return afterSkills;
+  /*
+   * The skills aren't known (still reading, or the read failed), but adding one still works, as the
+   * toolbar's Add skill always has: the commands are drawn on their own.
+   */
+  const unknown = commands ? (
+    <>
+      <PageSection title={title}>{commands}</PageSection>
+      {afterSkills}
+    </>
+  ) : (
+    afterSkills
+  );
   const personal = capabilities.data?.edition === "personal";
   const noMatches = search ? (
     <PageEmpty icon={IconSearch} title="No matches">
@@ -230,12 +251,12 @@ export function LearningSharing({
    * never been, and nothing follows about who else's Bots use them.
    */
   if (!learning) {
-    if (!writtenKnown) return afterSkills;
+    if (!writtenKnown) return unknown;
     return (
       <>
         <PageSection
           action={action}
-          title="Your skills"
+          title={title}
           description={
             written.length === 0
               ? undefined
@@ -249,13 +270,14 @@ export function LearningSharing({
           ) : (
             <PageRows>{writtenRows}</PageRows>
           )}
+          {commands}
         </PageSection>
         {afterSkills}
       </>
     );
   }
   // Nothing to list yet from either read.
-  if (sharing.isPending && !writtenKnown) return afterSkills;
+  if (sharing.isPending && !writtenKnown) return unknown;
   /*
    * The skills a person wrote don't come from Learning, so they and New skill are drawn whether or
    * not it answered. Its failure is said inside the section, above what is still known.
@@ -263,13 +285,14 @@ export function LearningSharing({
   if (sharing.isPending || sharing.error) {
     return (
       <>
-        <PageSection action={action} title="Your skills">
+        <PageSection action={action} title={title}>
           {sharing.error && !(heldAbove && isHeld(sharing.error)) ? (
             <p className="text-destructive text-sm" role="alert">
               {failureSaid(sharing.error)}
             </p>
           ) : null}
           {written.length > 0 ? <PageRows>{writtenRows}</PageRows> : null}
+          {commands}
         </PageSection>
         {afterSkills}
       </>
@@ -297,7 +320,7 @@ export function LearningSharing({
       <>
         <PageSection
           action={action}
-          title="Your skills"
+          title={title}
           // Said only over skills to open: above the empty state it would point at nothing.
           description={
             none
@@ -339,6 +362,7 @@ export function LearningSharing({
               ))}
             </PageRows>
           )}
+          {commands}
           <LearnedSkillDialog
             name={reading}
             title={readingTitle}
@@ -402,7 +426,7 @@ export function LearningSharing({
     <>
       <PageSection
         action={action}
-        title="Your skills"
+        title={title}
         description={
           learned.length > 0
             ? written.length > 0
@@ -544,6 +568,7 @@ export function LearningSharing({
             })}
           </PageRows>
         )}
+        {commands}
         <LearnedSkillDialog
           name={reading}
           title={readingTitle}
