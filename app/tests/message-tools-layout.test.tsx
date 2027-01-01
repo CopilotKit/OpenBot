@@ -15,10 +15,10 @@ import { test } from "./renderer-crash";
  * stylesheet as the app builds it): the Bot's request that opened it, "sent by Ledger"; messages
  * over three days under their day labels; the message box under it all.
  *
- * - The person's own message is the design's sent bubble, in the Bot's saved finish.
+ * - A task's subthread shows the request and both speakers directly on the page.
  * - Every reply's tools, the newest's too, are hidden until wanted: they come out under the pointer
  *   on a laptop and after a tap on a touch screen, without moving a word: Copy reply, Quote reply,
- *   More reply options, on the bubble's line: beside it on a laptop, 27 by 29 with a 15px glyph;
+ *   More reply options, on the reply's line: beside it on a laptop, 27 by 29 with a 15px glyph;
  *   over its top edge at a phone's width (under its foot near the transcript's top), 44px, the
  *   glyph 17px to a finger. A tap on the
  *   person's own message shows its Copy and hides the reply's.
@@ -166,43 +166,21 @@ describe.skipIf(!asked)("the new design's message tools", () => {
             await shoot(page, `message-tools-end-${at}`);
             const touch = window.width < 600;
 
-            // The person's own message: the sent bubble, in the Bot's finish, as the design draws it.
-            await page.waitForFunction(() => {
-              const content = document.querySelector(
-                '[data-message-id="u2"] [data-slot="bubble-content"]',
+            const fills = await page
+              .locator("[data-slot=sent-text], [data-slot=bubble-content]")
+              .evaluateAll((messages) =>
+                messages.map((message) => {
+                  const style = getComputedStyle(message);
+                  return [
+                    style.backgroundColor,
+                    style.borderRadius,
+                    style.padding,
+                  ];
+                }),
               );
-              return (
-                content !== null &&
-                getComputedStyle(content).borderTopLeftRadius === "24px"
-              );
-            });
-            const bubble = await page
-              .locator('[data-message-id="u2"] [data-slot="bubble-content"]')
-              .evaluate((content) => {
-                const probe = (colour: string) => {
-                  const swatch = document.createElement("div");
-                  swatch.style.background = colour;
-                  content.append(swatch);
-                  const drawn = getComputedStyle(swatch).backgroundColor;
-                  swatch.remove();
-                  return drawn;
-                };
-                const style = getComputedStyle(content);
-                return {
-                  background: style.backgroundColor,
-                  finish: probe("var(--bot-message)"),
-                  grey: probe("var(--muted)"),
-                  radius: style.borderTopLeftRadius,
-                  padding: style.padding,
-                  border: style.borderTopWidth,
-                };
-              });
-            expect(bubble.background).toBe(bubble.finish);
-            expect(bubble.background).not.toBe(bubble.grey);
-            expect(bubble.radius).toBe("24px");
-            expect(bubble.padding).toBe(touch ? "11px 16px" : "11px 18px");
-            expect(bubble.border).toBe("0px");
-
+            expect(fills.length).toBe(6);
+            for (const fill of fills)
+              expect(fill).toEqual(["rgba(0, 0, 0, 0)", "0px", "0px"]);
             /*
              * Every reply's tools are hidden until wanted, the newest's too: under the pointer on a
              * laptop, after a tap on a touch screen.
@@ -311,12 +289,12 @@ describe.skipIf(!asked)("the new design's message tools", () => {
               expect(tool.inside).toBe(true);
             }
             /*
-             * On the bubble's line, as the design's conversation has them: beside the bubble with a
+             * On the reply's line, as the design's conversation has them: beside the words with a
              * mouse, over its top edge in a narrow column or to a finger. Never under the words.
              */
             const line = await firstReply.evaluate((reply) => {
               const bubble = reply
-                .querySelector("[data-reply-bubble]")
+                .querySelector("[data-slot=bubble-content]")
                 ?.getBoundingClientRect();
               const row = reply
                 .querySelector("[data-reply-actions]")
@@ -384,6 +362,31 @@ describe.skipIf(!asked)("the new design's message tools", () => {
             await still(page);
             await shoot(page, `message-tools-new-update-${at}`);
 
+            // The arrow must be on the centre of the disc inside the larger touch target.
+            const centre = await jump.evaluate((button) => {
+              const target = button.getBoundingClientRect();
+              const arrow = button
+                .querySelector("svg")
+                ?.getBoundingClientRect();
+              if (!arrow?.width || !arrow.height)
+                throw new Error("No jump arrow");
+              return {
+                size: [target.width, target.height],
+                motion: getComputedStyle(button).transitionProperty,
+                dx:
+                  arrow.left +
+                  arrow.width / 2 -
+                  (target.left + target.width / 2),
+                dy:
+                  arrow.top +
+                  arrow.height / 2 -
+                  (target.top + target.height / 2),
+              };
+            });
+            expect(centre.size).toEqual([44, 44]);
+            expect(centre.motion).toBe("none");
+            expect(Math.abs(centre.dx)).toBeLessThanOrEqual(0.5);
+            expect(Math.abs(centre.dy)).toBeLessThanOrEqual(0.5);
             // Pressed: at the latest message, the keyboard in the transcript.
             await jump.click();
             await page.waitForFunction(

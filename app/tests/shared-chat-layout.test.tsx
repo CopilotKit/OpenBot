@@ -377,13 +377,12 @@ describe.skipIf(!asked)("a shared conversation in the new design", () => {
                 expect(fill).not.toBe("rgba(0, 0, 0, 0)");
               }
 
-              // .replyBubble: 24px corners, 11px by 17px, 15.5px on 24.49px; 22px, 10px by 15px,
-              // 16px on 23.84px on a phone.
-              const bubble = await look(page, "[data-slot=sent-message] > div");
-              expect(bubble.radius).toBe(phone ? 22 : 24);
-              expect(bubble.padding).toBe(phone ? "10px 15px" : "11px 17px");
-              expect(bubble.size).toBe(phone ? "16px" : "15.5px");
-              expect(bubble.line).toBeCloseTo(phone ? 23.84 : 24.49, 1);
+              // Our own message still sits on the right. Only main chats have bubbles.
+              const sent = await look(page, "[data-slot=sent-message] > div");
+              expect(sent.radius).toBe(0);
+              expect(sent.padding).toBe("0px 0px");
+              expect(sent.size).toBe(phone ? "16px" : "15.5px");
+              expect(sent.line).toBeCloseTo(phone ? 23.84 : 24.49, 1);
 
               // .messageFile: at most 315px wide, 3px corners.
               const file = await look(page, "[data-slot=message-file]");

@@ -101,6 +101,7 @@ export function stillWorkingWaitMs(
 }
 
 export function ConversationView({
+  mainChat = false,
   messages,
   threadId,
   busy = false,
@@ -168,6 +169,8 @@ export function ConversationView({
   finish,
   transcriptLabel,
 }: {
+  /** Only an orchestrating Bot's main chat frames messages in bubbles in the new design. */
+  mainChat?: boolean;
   /**
    * The message box's @ beside +, named for where it is (`mentionLabel`): in a main chat or a
    * subthread, where a tag brings in another Bot. Absent: no @ button. Redesign only.
@@ -1147,6 +1150,7 @@ export function ConversationView({
         <SendAsPersonContext.Provider value={sendAsPerson}>
           <BotMentionable>
             <ChatTranscript
+              mainChat={mainChat}
               {...(hiddenMessages ? { hiddenMessages } : {})}
               {...(divider ? { divider } : {})}
               {...(onFollowing ? { onFollowing } : {})}

@@ -312,8 +312,8 @@ export function GroupChat({
   };
   /*
    * THE NEW DESIGN, for a shared conversation only: its people's messages headed with their faces,
-   * the reader's own in the sent bubble, the design's columns, Mention someone, and which Bot is
-   * answering whom. A plain group, and everything with the switch off, stays as it is.
+   * the reader's own on the right, the design's columns, Mention someone, and which Bot is
+   * answering whom. A plain group keeps its simpler headers.
    */
   const redesign = useRedesign();
   const newLook = redesign && shared;
@@ -354,18 +354,15 @@ export function GroupChat({
   const seedOf = (botId: string) => looks.get(botId)?.avatarSeed ?? null;
   // The finish the Bot saved; null where it saved none, drawn in the finish named like its seed.
   const finishOf = (botId: string) => looks.get(botId)?.finish ?? null;
-  /*
-   * THE CONVERSATION'S COLOUR, in the new design: its first Bot's finish, the one that Bot saved, as a
-   * group subthread takes its lead Bot's. Your own messages and everything else that takes a Bot's
-   * colour (`bot-message` and the rest) read it from here. A Bot the person can't list has no record,
-   * so the conversation takes no Bot's colour: never one worked out from its id.
-   */
-  const lead = bots[0];
-  const leadSeed = lead ? seedOf(lead.id) : null;
-  const conversationFinish =
-    redesign && lead && leadSeed !== null
-      ? finishAttributes(leadSeed, finishOf(lead.id))
+  // The lead Bot colours the conversation. Scope each Bot's drawings to their own finish,
+  // including a Bot that has since left. A missing profile never gets a colour from its id.
+  const finishFor = (id: string | null) => {
+    const seed = id ? seedOf(id) : null;
+    return redesign && id && seed !== null
+      ? finishAttributes(seed, finishOf(id))
       : undefined;
+  };
+  const conversationFinish = finishFor(bots[0]?.id ?? null);
   /*
    * READ ONLY, from its Bot's sharing (Bot Admin): this person reads along live but may not post,
    * reply, add anyone or answer a Bot, so a plain line takes the box's place.
@@ -996,7 +993,7 @@ export function GroupChat({
                       message.ownerUserId !== me?.id
                     ) ? (
                       /*
-                       * A person's message in the new design: the reader's own in the sent bubble,
+                       * A person's message in the new design: the reader's own on the right,
                        * anyone else's under their face and name, once per run of their messages. An
                        * answer kept private to someone else stays the line saying so, below.
                        */
@@ -1060,6 +1057,7 @@ export function GroupChat({
                       <MessageScrollerItem
                         key={message.id}
                         messageId={message.id}
+                        {...finishFor(message.agentId)}
                       >
                         {dayLabel(message.id)}
                         {shared && message.agentId ? (
@@ -1098,6 +1096,7 @@ export function GroupChat({
                           />
                         ) : (
                           <GroupLine
+                            redesign={redesign}
                             message={message}
                             tools={
                               message.agentId ? (
@@ -1577,7 +1576,7 @@ function SharedBotLine({
   mine: boolean;
   /** The dock draws what it waits on: its line says only that it waits (`drawn-once.ts`). */
   dockOwnsQuestions?: boolean;
-  /** Its answer's tools, once it is finished, on the reply bubble's line (message-tools.tsx). */
+  /** Its answer's tools, once it is finished, on the reply's line (message-tools.tsx). */
   tools?: ReactNode;
   /** Its run as it streams, while it is followed live (useSharedTurnStreams). */
   live?: RunReply;
@@ -1631,7 +1630,7 @@ function SharedBotLine({
       : message.status === "running" || message.status === "waiting"
         ? "Stop"
         : null;
-  // Its words are drawn (`SharedReply`, below): the reply's bubble, whose line takes its tools.
+  // Its words are drawn (`SharedReply`, below): its line takes its tools.
   const worded =
     message.status !== "queued" &&
     !(running && !text && steps.length === 0) &&
@@ -1890,7 +1889,7 @@ function SharedReply({
  * line still thinking, waiting, asking or failed has no bubble either, only words, so its name sat
  * 12px to the right of them and of every other Bot's name (seen on a line waiting for an approval in
  * the shared conversations end-to-end run). Its name starts where its line starts, the new design's
- * reply bubble included (`ReplyBubble`), so it is never inset: one header for every Bot's line,
+ * replies included (`ReplyBubble`), so it is never inset: one header for every Bot's line,
  * whatever it shows below.
  */
 function BotLineHeader({
@@ -1908,8 +1907,9 @@ function BotLineHeader({
   );
 }
 
-/** One attributed line: a person's bubble, and a Bot's named reply on the left. */
+/** One attributed line: a person's message, and a Bot's named reply on the left. */
 function GroupLine({
+  redesign,
   message,
   name,
   answeredBy,
@@ -1917,13 +1917,14 @@ function GroupLine({
   mentionable,
   tools,
 }: {
+  redesign: boolean;
   message: GroupMessage;
   name: string;
   answeredBy?: string;
   mine: boolean;
   /**
    * The tools every transcript draws (message-tools.tsx), where it has them: a Bot's on its reply
-   * bubble's line (`ReplyBubble`), the person's own under their bubble.
+   * line (`ReplyBubble`), the person's own under their words.
    */
   tools?: ReactNode;
   /** In the new design, whom the words can mention: each mention drawn as the design's chip. */
@@ -1955,8 +1956,17 @@ function GroupLine({
               {name}
             </MessageHeader>
           )}
-          <Bubble align={mine ? "end" : "start"} variant="muted">
-            <BubbleContent>
+          <Bubble
+            align={mine ? "end" : "start"}
+            variant={redesign ? "ghost" : "muted"}
+          >
+            <BubbleContent
+              className={
+                redesign
+                  ? "border-0 text-conversation wrap-anywhere phone:text-16 phone:leading-[1.55]"
+                  : undefined
+              }
+            >
               <span className="whitespace-pre-wrap">
                 <MentionText mentionable={mentionable} text={message.text} />
               </span>
@@ -1984,7 +1994,7 @@ function GroupLine({
       steps={steps}
     />
   ) : null;
-  // Its words are drawn (below): the reply's bubble, whose line takes its tools (`ReplyBubble`).
+  // Its words are drawn (below): its line takes its tools (`ReplyBubble`).
   const worded =
     !(
       (message.status === "running" || message.status === "queued") &&

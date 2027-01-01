@@ -46,7 +46,7 @@ import { SENT_BUBBLE, SentByBot } from "./message-tools";
  * - the finding's words, as its Bot's message;
  * - what the Bot was asked: Work on it is the Bot's own ask, the design's message "sent by {Bot}"
  *   (`SentByBot`), in the item's words (its title, as the server sends the Bot the item); a reply the
- *   person wrote on the finding's page is their own message, in the person's sent bubble.
+ *   person wrote on the finding's page is their own message on the right.
  *
  * The Bot's answer follows as the transcript's next row, its own message in the thread. The finding is
  * read again by its id; until it arrives, its title stands in, and nothing is guessed.
@@ -103,7 +103,7 @@ export function FindingOrigin({
           <p
             className={cn(
               SENT_BUBBLE.wrap,
-              SENT_BUBBLE.content,
+              SENT_BUBBLE.plain,
               "text-(length:--text-conversation)/(--text-conversation--line-height) whitespace-pre-wrap",
             )}
             data-slot="turn-origin-reply"

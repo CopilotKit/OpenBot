@@ -133,6 +133,7 @@ import {
   mentionLabel,
   messagePrompt,
 } from "@/lib/channels/message-box-words";
+import { serverHasMessage } from "@/lib/channels/message-held";
 import {
   carryOnInConversation,
   recordChannelActivityMutationOptions,
@@ -146,7 +147,6 @@ import {
   conversationWorkNow,
   refusedTurnsQueryOptions,
 } from "@/lib/channels/queries";
-import { serverHasMessage } from "@/lib/channels/message-held";
 import {
   keepRefusedMessage,
   refusedMessageKept,
@@ -5686,6 +5686,7 @@ export function ChannelChat({
             value={requestDock.on || cardsElsewhere}
           >
             <ConversationView
+              mainChat={channel.main === true}
               // The Bot's colour for the new design's Send, quick replies and caret (lib/finish.ts);
               // a main chat or subthread names its own below.
               finish={

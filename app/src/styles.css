@@ -716,6 +716,45 @@
 }
 
 /*
+ * A Bot's generated charts follow its finish as it changes. Use the legible ink (including
+ * black in dark and white in light). When another series is close to that finish, give it
+ * the blue the first series freed. Resolve the palette afresh at each finish, so in a group
+ * a chart takes its author's colours even when the conversation takes another Bot's.
+ */
+:root:where([data-redesign]) [data-finish] {
+  --plot-2: var(--chart-2);
+  --plot-3: var(--chart-3);
+  --plot-4: var(--chart-4);
+  --plot-5: var(--chart-5);
+
+  &:is(
+    [data-finish="orange"],
+    [data-finish="yellow"],
+    [data-finish="gold"],
+    [data-finish="bronze"]
+  ) {
+    --plot-2: var(--chart-1);
+  }
+  &:is([data-finish="mint"], [data-finish="teal"]) {
+    --plot-3: var(--chart-1);
+  }
+  &:is([data-finish="ruby"], [data-finish="red"]) {
+    --plot-4: var(--chart-1);
+  }
+  &[data-finish="lilac"] {
+    --plot-5: var(--chart-1);
+  }
+
+  & :is([data-slot="gallery-frame"]:not([data-unboxed]), .a2ui-surface) {
+    --chart-1: var(--bot);
+    --chart-2: var(--plot-2);
+    --chart-3: var(--plot-3);
+    --chart-4: var(--plot-4);
+    --chart-5: var(--plot-5);
+  }
+}
+
+/*
  * An interface a Bot draws inside a Card has one frame, not two. CopilotKit draws a frame of its own
  * around every interface in a chat (a border and 12px of padding), and the catalog's Card draws a
  * border as well, so a Card on top, the shape most interfaces take, came out as a box inside a box.

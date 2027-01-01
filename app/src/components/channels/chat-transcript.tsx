@@ -94,6 +94,10 @@ import { AddCardButton } from "@/components/plan/add-card-button";
 import { useSkipTarget } from "@/components/redesign-shell/skip-links";
 import { hasSettingsToolCard } from "@/components/settings-tools/carded-names";
 import { LazySettingsToolCall } from "@/components/settings-tools/lazy-cards";
+import {
+  MentionableContext,
+  MentionText,
+} from "@/components/shared-chat/mention-text";
 import { HandOffReport } from "@/components/tasks/hand-row";
 import { reportsUnderTheirCards } from "@/components/tasks/report-under-card";
 import { SteerLanded } from "@/components/tasks/task-steer";
@@ -145,10 +149,6 @@ import {
   useMessageScrollerScrollable,
 } from "@/components/ui/message-scroller";
 import { Skeleton } from "@/components/ui/skeleton";
-import {
-  MentionableContext,
-  MentionText,
-} from "@/components/shared-chat/mention-text";
 import { agentListQueryOptions } from "@/lib/agents/queries";
 import { useArtifactFromDrawing } from "@/lib/artifacts/from-drawing";
 import {
@@ -361,6 +361,8 @@ import { useBrowserWait } from "./use-browser-wait";
 import { VoiceChatCard } from "./voice-chat-card";
 
 type ChatTranscriptProps = {
+  /** Only a main chat draws bubbles in the new design. */
+  mainChat?: boolean;
   /**
    * In a Bot's main chat and its subthreads (the redesign): the messages left out because a newer
    * word on the same job replaced them (`shownWork`). Absent everywhere else, where nothing is left out.
@@ -634,7 +636,7 @@ const NO_SURFACES: ReadonlyMap<string, string> = new Map();
  * 3.2% over the page, tokens/src/redesign.ts), kept apart as what the disc turns to when pressed.
  */
 const JUMP_DISC =
-  "size-11 rounded-full border-0 bg-transparent p-0 text-foreground outline-none hover:bg-transparent before:absolute before:inset-[5px] before:rounded-full before:border before:border-draft-edge before:bg-glass-base before:shadow-draft before:inset-shadow-2xs before:inset-shadow-glass-light before:content-[''] focus-visible:ring-2 focus-visible:ring-ring forced-colors:before:border-[ButtonText] [&_svg]:relative [&_svg]:size-[17px]";
+  "grid size-11 place-items-center rounded-full border-0 bg-transparent p-0 text-foreground outline-none motion-reduce:transition-none hover:bg-transparent before:absolute before:inset-[5px] before:rounded-full before:border before:border-draft-edge before:bg-glass-base before:shadow-draft before:inset-shadow-2xs before:inset-shadow-glass-light before:content-[''] focus-visible:ring-2 focus-visible:ring-ring forced-colors:before:border-[ButtonText] [&_svg]:relative [&_svg]:size-[17px]";
 const JUMP_DISC_PRESSED = "hover:before:bg-card focus-visible:before:bg-card";
 const JUMP_TO_LATEST = `${JUMP_DISC} ${JUMP_DISC_PRESSED}`;
 
@@ -1245,13 +1247,44 @@ function describeParked(
   return named.length > 0 ? named.join(", ") : "attachment";
 }
 
+/** Queued and sent words keep the same alignment and wrapping as a turn starts. */
+function PersonWords({
+  redesign,
+  mainChat,
+  queued = false,
+  children,
+}: {
+  redesign: boolean;
+  mainChat: boolean;
+  queued?: boolean;
+  children: ReactNode;
+}) {
+  return (
+    <Bubble
+      align="end"
+      className={cn(queued && "opacity-60", redesign && SENT_BUBBLE.wrap)}
+      variant={redesign ? null : "muted"}
+    >
+      <BubbleContent
+        className={cn(
+          (!queued || redesign) &&
+            "text-(length:--text-conversation)/(--text-conversation--line-height)",
+          redesign && (mainChat ? SENT_BUBBLE.content : SENT_BUBBLE.plain),
+        )}
+      >
+        {children}
+      </BubbleContent>
+    </Bubble>
+  );
+}
+
 /**
  * Something the person said while the Bot was working, waiting its turn.
  *
  * IT IS DRAWN AS THEIR MESSAGE, NOT AS A NOTICE ABOUT ONE. The whole point of letting somebody type
  * mid-turn is that they can see their words landed, and a status line saying "1 message queued"
  * does not do that — they would still be wondering whether the sentence they typed is the sentence
- * that will run. So it is the same bubble, in the same column, with the same wrapping, and only two
+ * that will run. So it is the same message, in the same column, with the same wrapping, and only two
  * things say it has not run yet: it is faded, and it says so underneath.
  *
  * The footer carries the taking-back too, because that is where the reader's eye already is once
@@ -1259,12 +1292,14 @@ function describeParked(
  * hover over the words it is offering to delete.
  */
 function Queued({
+  mainChat,
   attachments,
   next,
   text,
   onRemove,
   onSendNow,
 }: {
+  mainChat: boolean;
   attachments: readonly Attachment[];
   /** Send now was pressed: the turn is stopping, and this goes the moment it ends. */
   next: boolean;
@@ -1294,26 +1329,9 @@ function Queued({
          * message sent by mistake rather than as a file waiting its turn.
          */}
         {text ? (
-          // The new design's sent bubble, as a sent message is drawn, faded until it goes.
-          <Bubble
-            align="end"
-            className={cn("opacity-60", redesign && SENT_BUBBLE.wrap)}
-            variant={redesign ? null : "muted"}
-          >
-            <BubbleContent
-              className={
-                redesign
-                  ? cn(
-                      "text-(length:--text-conversation)/(--text-conversation--line-height)",
-                      SENT_BUBBLE.content,
-                    )
-                  : undefined
-              }
-            >
-              {/* Shown exactly as typed, for the same reason a sent message is. */}
-              <span className="whitespace-pre-wrap">{text}</span>
-            </BubbleContent>
-          </Bubble>
+          <PersonWords redesign={redesign} mainChat={mainChat} queued>
+            <span className="whitespace-pre-wrap">{text}</span>
+          </PersonWords>
         ) : null}
         <MessageFooter>
           {/*
@@ -2132,6 +2150,7 @@ function WrittenAt({ at, className }: { at: Date; className?: string }) {
 }
 
 const TranscriptMessage = memo(function TranscriptMessage({
+  mainChat,
   commandLabels = "",
   copy,
   createdAt,
@@ -2146,6 +2165,7 @@ const TranscriptMessage = memo(function TranscriptMessage({
   underItsCard = false,
   refused = false,
 }: {
+  mainChat: boolean;
   commandLabels?: string;
   /**
    * The words of the finished reply this message ends, when it ends one: the toolbar under it copies
@@ -2267,69 +2287,53 @@ const TranscriptMessage = memo(function TranscriptMessage({
       <MessageContent>
         <Arriving>
           {answerer ? <AnswererName botId={answerer} /> : null}
-          {/*
-            A person's bubble fits what they said. A Bot's words: today, across the whole column, so
-            block content inside them (a fenced code block, a table) spans the transcript rather
-            than shrinking to its own text; in the new design, the incoming bubble (`ReplyBubble`).
-          */}
           {isUser ? (
-            <Bubble
-              align={align}
-              // The new design's sent bubble draws its own surface, in the Bot's finish (SENT_BUBBLE).
-              variant={redesign ? null : "muted"}
-              className={redesign ? SENT_BUBBLE.wrap : undefined}
-            >
-              <BubbleContent
-                className={cn(
-                  "text-(length:--text-conversation)/(--text-conversation--line-height)",
-                  redesign && SENT_BUBBLE.content,
-                )}
-              >
-                {
-                  // A person's own message is shown exactly as they typed it. Rendering it as markdown
-                  // would silently reformat what they said, and an asterisk in a sentence is not
-                  // emphasis. The chip is the one exception, and it is not reformatting: it is drawing
-                  // the thing that was already a chip in the composer as a chip here too, so the
-                  // transcript shows a skill was used rather than a slash that was typed.
-                  <span className="whitespace-pre-wrap">
-                    {origin && (
-                      <span className="mr-1.5 inline-flex items-center rounded bg-foreground/10 px-1.5 py-0.5 align-middle text-foreground/70 text-xs">
-                        via {origin.via}
+            <PersonWords redesign={redesign} mainChat={mainChat}>
+              {
+                // A person's own message is shown exactly as they typed it. Rendering it as markdown
+                // would silently reformat what they said, and an asterisk in a sentence is not
+                // emphasis. The chip is the one exception, and it is not reformatting: it is drawing
+                // the thing that was already a chip in the composer as a chip here too, so the
+                // transcript shows a skill was used rather than a slash that was typed.
+                <span className="whitespace-pre-wrap">
+                  {origin && (
+                    <span className="mr-1.5 inline-flex items-center rounded bg-foreground/10 px-1.5 py-0.5 align-middle text-foreground/70 text-xs">
+                      via {origin.via}
+                    </span>
+                  )}
+                  {invoked ? (
+                    <>
+                      {/*
+                       * The same icon the sidebar uses for Skills, so the badge says WHAT KIND of
+                       * thing was invoked before it says which one. `inline-flex` with
+                       * `align-middle` rather than a block: this sits mid-sentence, and a badge that
+                       * breaks the line it is in reads as a separate message.
+                       */}
+                      <span className="mr-1 inline-flex items-center gap-1 rounded bg-foreground/10 px-1.5 py-0.5 align-middle text-foreground/80 text-xs">
+                        <IconBox className="size-3 shrink-0" />
+                        {invoked.chip}
                       </span>
-                    )}
-                    {invoked ? (
-                      <>
-                        {/*
-                         * The same icon the sidebar uses for Skills, so the badge says WHAT KIND of
-                         * thing was invoked before it says which one. `inline-flex` with
-                         * `align-middle` rather than a block: this sits mid-sentence, and a badge that
-                         * breaks the line it is in reads as a separate message.
-                         */}
-                        <span className="mr-1 inline-flex items-center gap-1 rounded bg-foreground/10 px-1.5 py-0.5 align-middle text-foreground/80 text-xs">
-                          <IconBox className="size-3 shrink-0" />
-                          {invoked.chip}
-                        </span>
-                        {redesign ? (
-                          <MentionText
-                            mentionable={mentionable}
-                            text={invoked.rest}
-                          />
-                        ) : (
-                          invoked.rest
-                        )}
-                      </>
-                    ) : redesign ? (
-                      // A tag drawn as the chip it was in the box, as a group draws it.
-                      <MentionText mentionable={mentionable} text={said} />
-                    ) : (
-                      said
-                    )}
-                  </span>
-                }
-              </BubbleContent>
-            </Bubble>
+                      {redesign ? (
+                        <MentionText
+                          mentionable={mentionable}
+                          text={invoked.rest}
+                        />
+                      ) : (
+                        invoked.rest
+                      )}
+                    </>
+                  ) : redesign ? (
+                    // A tag drawn as the chip it was in the box, as a group draws it.
+                    <MentionText mentionable={mentionable} text={said} />
+                  ) : (
+                    said
+                  )}
+                </span>
+              }
+            </PersonWords>
           ) : (
             <ReplyBubble
+              mainChat={mainChat}
               // A task's report keeps its own card's frame; a reply not yet begun, no empty pill.
               bare={report !== null || revealed.trim() === ""}
               contentClassName="text-(length:--text-conversation)/(--text-conversation--line-height)"
@@ -4038,6 +4042,7 @@ function stepsShape(item: TranscriptItem): "list" | "line" {
 const NO_CALLS_CARRIED: readonly string[] = [];
 
 export function ChatTranscript({
+  mainChat = false,
   hiddenMessages,
   divider,
   onFollowing,
@@ -4902,6 +4907,7 @@ export function ChatTranscript({
            */}
           {queued.map((message) => (
             <Queued
+              mainChat={mainChat}
               attachments={message.attachments}
               key={message.id}
               next={message.next === true}
@@ -5058,6 +5064,7 @@ export function ChatTranscript({
       />
     ) : item.kind === "text" ? (
       <TranscriptMessage
+        mainChat={mainChat}
         threadId={threadId}
         messageId={item.id}
         copy={actionsMoved.has(item.id) ? undefined : replies.get(item.id)}
@@ -5448,6 +5455,7 @@ export function ChatTranscript({
                         {working}
                         {queued.map((message) => (
                           <Queued
+                            mainChat={mainChat}
                             attachments={message.attachments}
                             key={message.id}
                             next={message.next === true}

@@ -58,13 +58,16 @@ export const REPLY_TOOLS_SHOWN = `${HIDDEN} ${SHOWN_WHEN} has-focus-visible:poin
 export const OWN_TOOLS_SHOWN = `${HIDDEN} ${SHOWN_WHEN} focus-within:pointer-events-auto focus-within:opacity-100`;
 
 /**
- * The person's own message in a Bot's chat, as the design's sent bubble (`.outgoing`): the Bot's
+ * The person's own message in a Bot's main chat, as the design's sent bubble (`.outgoing`): the Bot's
  * message colour from the conversation's finish (`data-finish`, from the Bot's saved finish), its
  * edge where the finish has one, 24px corners, 11px by 18px inside, at most 82% of the column; on a
  * phone 11px by 16px, 92%, in 16px type. Its wrapper's classes (`wrap`) and its words' (`content`).
  */
 export const SENT_BUBBLE = {
   wrap: "max-w-[82%] phone:max-w-[92%]",
+  /** Keep the person's side and typesetting in a subthread, without a bubble. */
+  plain:
+    "rounded-none border-0 p-0 text-foreground text-pretty wrap-anywhere phone:text-16 phone:leading-[1.55]",
   content:
     "rounded-bubble border-0 bg-bot-message px-[18px] py-[11px] text-foreground text-pretty inset-ring inset-ring-bot-edge wrap-anywhere phone:px-4 phone:text-16 phone:leading-[1.55]",
 };
@@ -82,19 +85,12 @@ export const REPLY_BUBBLE = {
 };
 
 /**
- * A BOT'S WORDS, IN EVERY TRANSCRIPT (a Bot's chat, a subthread, a group, a shared conversation): in
- * the new design, the incoming bubble on the left (`REPLY_BUBBLE`), with what belongs to the reply
- * and not to its words (its tools, steps, cards, files) drawn outside it by the caller, as the design
- * places them. Today's design draws the words bare across the column, as before. Words not yet
- * arrived draw no bubble, so a reply about to stream is never an empty pill, and words framed by a
- * card of their own (a task's report) keep that card's layout.
- *
- * THE REPLY'S TOOLS (`tools`, its `ReplyToolsRow`), where the design puts them in a conversation: on
- * the bubble's line (the design's `.replyLine`), beside it with a mouse, floating over it on a touch
- * screen (the design's `.replyContext`, reply-line.css). Under it, as before, where there is no
- * bubble to sit beside.
+ * In the new design a reply gets its own line for its tools (beside the words with a mouse,
+ * floating on touch, reply-line.css). Only the main chat also gives it a bubble. A task's
+ * report keeps its card, and a reply that has yet to arrive never draws an empty pill.
  */
 export function ReplyBubble({
+  mainChat = false,
   children,
   bare = false,
   contentClassName,
@@ -103,24 +99,28 @@ export function ReplyBubble({
 }: Omit<ComponentProps<typeof Bubble>, "align" | "variant" | "className"> & {
   /** Draw the words without the bubble: nothing in them yet, or a frame of their own. */
   bare?: boolean;
+  mainChat?: boolean;
   /** The words' own classes (size, leading), under the bubble's. */
   contentClassName?: string;
-  /** The reply's tools: beside the bubble, or under the words where they have none. */
+  /** The reply's tools, beside the words in the new design. */
   tools?: ReactNode;
 }) {
-  const surface = useRedesign() && !bare;
+  const line = useRedesign() && !bare;
+  const surface = line && mainChat;
   const bubble = (
     <Bubble
       align="start"
-      // The bubble draws its own surface; today's ghost draws none, across the column.
       variant={surface ? null : "ghost"}
-      className={surface ? cn(REPLY_BUBBLE.wrap, "shrink") : "w-full"}
+      className={cn(line ? "shrink" : "w-full", surface && REPLY_BUBBLE.wrap)}
       {...props}
     >
       <BubbleContent
         className={cn(
           contentClassName,
           surface ? REPLY_BUBBLE.content : "w-full",
+          line &&
+            !surface &&
+            "border-0 text-conversation phone:text-16 phone:leading-[1.55]",
         )}
         data-reply-bubble={surface ? "" : undefined}
       >
@@ -129,7 +129,7 @@ export function ReplyBubble({
     </Bubble>
   );
   if (!tools) return bubble;
-  if (!surface)
+  if (!line)
     return (
       <>
         {bubble}
@@ -459,7 +459,7 @@ const NO_DAYS: ReadonlyMap<string, string> = new Map();
 
 /**
  * A message a Bot sent for the person, as the design draws the request that opens a subthread a Bot
- * started: on the person's side, in the sent tint with the Bot's edge, and under it the Bot's small
+ * started: on the person's side, and under it the Bot's small
  * orb in its saved finish and "sent by {Bot}". Never on anything the person typed themselves.
  *
  * `by` is what names the Bot, a link back to where it was asked when there is one.
@@ -483,14 +483,14 @@ export function SentByBot({
       {...(bot.seed ? finishAttributes(bot.seed, bot.finish) : {})}
     >
       <div
-        className="max-w-[80%] whitespace-pre-wrap rounded-bubble bg-bot-message px-[18px] py-[11px] text-bubble text-pretty inset-ring inset-ring-bot-edge wrap-anywhere phone:max-w-[92%] phone:rounded-bubble-phone phone:px-[15px] phone:py-[10px] phone:text-16 phone:leading-[1.49]"
+        className="max-w-[80%] whitespace-pre-wrap text-bubble text-pretty wrap-anywhere phone:max-w-[92%] phone:text-16 phone:leading-[1.49]"
         data-slot="sent-text"
       >
         {children}
       </div>
       <div
         // The design's `.sentBy`: 12px, as the prototype draws it (the app's text-xs is 11.25px).
-        className="flex max-w-full items-center gap-1.5 px-2.5 font-[490] text-12 text-muted-foreground leading-[17px] tracking-[-0.01em]"
+        className="flex max-w-full items-center gap-1.5 font-[490] text-12 text-muted-foreground leading-[17px] tracking-[-0.01em]"
         data-slot="sent-by"
       >
         <span aria-hidden="true" className="flex shrink-0">
