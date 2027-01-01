@@ -3,16 +3,24 @@
  * request, and the dock of that conversation alone hears it, every time, so it brings the request forward and says so.
  */
 import { expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import {
   bringHeldForward,
   type HeldFor,
   heldForSent,
   onHeldHere,
 } from "../src/dock/held-for";
-import { CAPABILITIES } from "../src/release";
+
+// src/release.ts reads the built app's config, which needs a phone: its source is read.
+const release = readFileSync(
+  join(import.meta.dir, "..", "src", "release.ts"),
+  "utf8",
+);
 
 test("the phone names request-held, so the server holds a bare yes for it", () => {
-  expect(CAPABILITIES).toContain("request-held");
+  const list = /export const CAPABILITIES[^=]*=\s*\[([^\]]*)\]/.exec(release);
+  expect(list?.[1]).toContain('"request-held"');
 });
 
 test("an answer is held only when it names the request it was held for", () => {
