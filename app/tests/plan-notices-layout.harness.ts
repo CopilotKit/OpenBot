@@ -199,10 +199,15 @@ export type PlanBrowser = {
  * the scenes: launched when `asked`, at the file's top level (awaited there), and closed after its
  * tests. Not in `beforeAll`: a test's timeout stops every process a hook started
  * (scripts/test-timeouts.ts says why).
+ *
+ * The fixture makes its times off the page's clock (a trial ending in 12 days), so each calling file
+ * pins every page's clock to a stated moment with `pinClock`, run before the page loads
+ * (browser-clock-pinned.test.ts says why, and reads it in the calling file).
  */
 export async function withPlanBrowser(
   asked: boolean,
   fixture: string,
+  pinClock: (page: Page) => Promise<void>,
 ): Promise<PlanBrowser> {
   let browser: Browser | undefined;
   let script = "";
@@ -275,7 +280,9 @@ export async function withPlanBrowser(
       deviceScaleFactor: 2,
       colorScheme: theme,
       reducedMotion: "reduce",
+      timezoneId: "UTC",
     });
+    await pinClock(page);
     page.on("pageerror", (error) => console.error(error));
     const inter = join(packageDir("@fontsource-variable/inter"), "files");
     await page.route(`${ORIGIN}/**`, (route) => {

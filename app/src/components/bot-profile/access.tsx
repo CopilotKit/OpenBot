@@ -2,6 +2,7 @@ import { appName } from "@openbot/shared/app-name";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { Fragment, useState } from "react";
+import { ConnectorsPageLink } from "@/components/connections/connectors-page-link";
 import {
   IconApps,
   IconBox,
@@ -626,12 +627,11 @@ function Granted({
         <PageEmpty icon={IconApps} title="No connectors yet">
           {/*
            * The personal edition has no Your connectors and no admin: every Bot gets every app you
-           * connect, so the one way in is Apps in the sidebar.
+           * connect, so the one way in is the Connectors page.
            */}
           {edition === "personal" ? (
             <>
-              Connect an account under <Link to="/connections">Connectors</Link>{" "}
-              in the sidebar.
+              Connect an account on <ConnectorsPageLink />.
             </>
           ) : ownerless ? (
             /*

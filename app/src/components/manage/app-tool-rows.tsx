@@ -1,3 +1,4 @@
+import { CONNECTORS_PAGE } from "@openbot/shared/connectors-page";
 import { useInfiniteQuery, useMutation, useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import * as React from "react";
@@ -487,7 +488,7 @@ function ToolLevelsNotice() {
     <>
       <p className="mt-2 text-muted-foreground text-sm">
         {levels.levelsFor === "everybody"
-          ? "Each action's setting is for everybody's Bots. Members choose leaves it to each person, Always ask asks every time, and Blocked stops every Bot using it. Each person sets their own on the connector’s page under Connectors in the sidebar."
+          ? `Each action's setting is for everybody's Bots. Members choose leaves it to each person, Always ask asks every time, and Blocked stops every Bot using it. Each person sets their own on the connector’s page, opened from ${CONNECTORS_PAGE}.`
           : levels.locked
             ? "An admin has turned off personal rules, so you can't change these here."
             : "Each action's setting is yours, for every one of your Bots. Needs approval follows your approval mode, Always ask asks every time, and Blocked stops your Bots using it."}

@@ -1,3 +1,4 @@
+import { CONNECTORS_PAGE } from "@openbot/shared/connectors-page";
 import { createFileRoute } from "@tanstack/react-router";
 import { AppsSections } from "@/components/bot-profile/access";
 import { BotSubpage } from "@/components/bot-profile/bot-subpage";
@@ -22,7 +23,7 @@ function AppsPage() {
   return (
     <BotSubpage
       agentId={agentId}
-      description="Manage the connectors this Bot can use. Connect your accounts under Connectors in the sidebar."
+      description={`Manage the connectors this Bot can use. Connect your accounts on ${CONNECTORS_PAGE}.`}
       title="Connectors"
     >
       {(agent) => <AppsSections agent={agent} />}

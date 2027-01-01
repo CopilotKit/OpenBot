@@ -41,6 +41,16 @@ const BOT = {
   keyFromOpenBot: true,
   isolationActive: false,
   isolationOffReason: null,
+  // Bot Admin is offered, so the server says what its owner may do with it (BotViewerAccess).
+  viewerAccess: {
+    role: "owner",
+    canEdit: true,
+    canDelete: true,
+    canShare: true,
+    canManageAccess: true,
+    canTransferOwnership: true,
+    canSeeAudit: true,
+  },
 };
 
 const LISTED = [
@@ -485,14 +495,15 @@ async function answer(
     });
   /*
    * Bot Admin, which the deployment offers: who it is shared with (nobody; its owner, Dana), and
-   * its Share conversations, on, everyone with access at Read (getBotAccess, getBotSharing).
+   * its Share conversations, on, everyone with access at Read (getBotAccess, getBotSharing). Her
+   * full name is a long one, as a real directory's often is, so the owner's row must give it room.
    */
   if (method === "GET" && path === `${org}/bots/${BOT.id}/access`)
     return Response.json({
       botId: BOT.id,
       owner: {
         id: "dana",
-        name: "Dana Fresh",
+        name: "Dana Fresh Whitfield-Okonkwo",
         email: "dana@example.com",
         image: null,
       },
