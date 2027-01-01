@@ -8,6 +8,7 @@ import { SKIN_IDS, type SkinId } from "../src/skins/types";
 import { browserBuild } from "./browser-bundle";
 import { ownBrowsersAsked } from "./browser-engines";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
+import { controlsTwice } from "./controls-twice";
 import { still } from "./page-still";
 import { drawnBox, styler } from "./page-style";
 // A WebKit renderer crash under CI's load runs the test again (renderer-crash.ts).
@@ -621,6 +622,22 @@ describe.skipIf(!asked)("skins in the new design", () => {
                         palette: element.getAttribute("data-palette"),
                         inBar: top ? top.contains(element) : false,
                       }));
+                    // How far OpenFuse's Bot sits from the centre of the page under it.
+                    const fuseBot = document.querySelector(
+                      '[data-openfuse-chrome="top"] header button[aria-label$="Switch Bot"]',
+                    );
+                    const offCentre =
+                      fuseBot && lane
+                        ? (() => {
+                            const bot = fuseBot.getBoundingClientRect();
+                            const page = lane.getBoundingClientRect();
+                            return Math.abs(
+                              bot.left +
+                                bot.width / 2 -
+                                (page.left + page.width / 2),
+                            );
+                          })()
+                        : null;
                     // What OpenDots' breadcrumb reads, as shown (a phone's leaves out the first crumb).
                     const crumb = document
                       .querySelector<HTMLElement>(
@@ -640,6 +657,7 @@ describe.skipIf(!asked)("skins in the new design", () => {
                         : null,
                       lastClear,
                       pictures,
+                      offCentre,
                       crumb,
                     };
                   },
@@ -677,6 +695,28 @@ describe.skipIf(!asked)("skins in the new design", () => {
                 );
                 // One search on the screen, never the bar's and the page's side by side.
                 expect(found.searches).toBeLessThanOrEqual(1);
+                // Nothing offered twice between the skin's bars and the page's head: a bar's own
+                // button beside the page's for the same thing (OpenDots' two computer buttons).
+                expect(
+                  `${where}: ${(
+                    await controlsTwice(
+                      page.locator(
+                        '.shell-main > :not(.shell-lane), [data-slot="conversation-header"]',
+                      ),
+                    )
+                  ).join(", ")}`,
+                ).toBe(`${where}: `);
+                // OpenFuse's Bot is at the centre of its bar, over the page: the page's tools sit
+                // at the side and never push it over.
+                if (id === "openfuse") {
+                  expect(found.offCentre).not.toBeNull();
+                  const off = found.offCentre ?? Number.POSITIVE_INFINITY;
+                  expect(
+                    `${where}: Bot ${Math.round(off)}px off centre, within 1px ${off <= 1}`,
+                  ).toBe(
+                    `${where}: Bot ${Math.round(off)}px off centre, within 1px true`,
+                  );
+                }
 
                 // NOTHING COVERED. The message box and a settings page's last words, scrolled to
                 // its end, clear whatever the skin draws at the foot.
@@ -733,6 +773,45 @@ describe.skipIf(!asked)("skins in the new design", () => {
                   page,
                   `screens-${id}-${screen.name}-${theme}-${size}`,
                 );
+
+                // A skin's own list of Bots draws each as its orb too (OpenFuse's Bots sheet,
+                // opened from the Bot at the centre), in the finish it saved: the new design's one
+                // Bot look, whatever look the skin had for its own parts before.
+                if (id === "openfuse" && screen.name === "home") {
+                  await page
+                    .getByRole("button", { name: /Switch Bot$/ })
+                    .click();
+                  const sheet = page.getByRole("dialog");
+                  await sheet
+                    .getByRole("img", { name: "Juno" })
+                    .first()
+                    .waitFor();
+                  await style(page);
+                  const listed = await sheet.evaluate((element) =>
+                    [...element.querySelectorAll('[role="img"][aria-label]')]
+                      .filter((picture) =>
+                        ["Atlas", "Juno"].includes(
+                          picture.getAttribute("aria-label") ?? "",
+                        ),
+                      )
+                      .map((picture) => ({
+                        name: picture.getAttribute("aria-label") ?? "",
+                        orb: picture.classList.contains("bot-orb"),
+                        palette: picture.getAttribute("data-palette"),
+                      })),
+                  );
+                  expect(
+                    [...new Set(listed.map((picture) => picture.name))].sort(),
+                  ).toEqual(["Atlas", "Juno"]);
+                  for (const picture of listed)
+                    expect(
+                      `${where} Bots: ${picture.name} orb ${picture.orb}`,
+                    ).toBe(`${where} Bots: ${picture.name} orb true`);
+                  expect(
+                    listed.find((picture) => picture.name === "Atlas")?.palette,
+                  ).toBe("cobalt");
+                  await save(page, `screens-${id}-bots-${theme}-${size}`);
+                }
               } finally {
                 await page.close();
               }

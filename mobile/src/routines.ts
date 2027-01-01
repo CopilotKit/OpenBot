@@ -100,17 +100,58 @@ export function startsLine(routine: {
     ? routine.schedule
     : `${routine.schedule}, ${zoneName(routine.timezone)}`;
 }
+/** What the API says of a run of a routine that waits on its person (`RoutineWaiting`). */
+type Waiting = { conversationId: string; skippedRuns: number };
+
+/**
+ * Whether a run of it waits on the person, and where they answer it: the API's `waiting`, which a
+ * later skipped or Run now run doesn't hide, else (a server from before it) a last run that waits,
+ * answered in the routine's own chat. Null when nothing waits.
+ */
+export function routineWaiting(routine: {
+  waiting?: Waiting;
+  lastRun?: { status: string | null } | null;
+  conversation?: { id: string; gone: boolean };
+}): { conversationId: string | null; skippedRuns: number } | null {
+  if (routine.waiting)
+    return {
+      conversationId: routine.waiting.conversationId,
+      skippedRuns: routine.waiting.skippedRuns,
+    };
+  if (routine.lastRun?.status !== "waiting") return null;
+  const chat = routine.conversation;
+  return {
+    conversationId: chat && !chat.gone ? chat.id : null,
+    skippedRuns: 0,
+  };
+}
+
+/** "Waiting for your decision", and how many of its times were skipped meanwhile: the web's words. */
+export function waitingLine(waiting: { skippedRuns: number }): string {
+  const skipped = waiting.skippedRuns;
+  if (skipped <= 0) return "Waiting for your decision";
+  return `Waiting for your decision · ${skipped} ${skipped === 1 ? "run" : "runs"} skipped`;
+}
+
 /**
  * What a routine's row says under its name: when it runs next (or that it is paused), and its last
  * run only when that wasn't the usual success. A failed last run is the row's alert, in the color
  * of what failed, so it doesn't read as one more gray line. One OpenBot stopped says so and why, in
- * the line, never as a failure.
+ * the line, never as a failure. A run waiting on the person comes first: its times are skipped until
+ * they answer, so the list never goes quiet about it.
  */
 export function routineLines(
   routine: RoutineClock & {
     lastRun?: { status: string | null; stopReason?: string | null } | null;
+    waiting?: Waiting;
   },
 ): { description: string; alert?: string } {
+  const waiting = routineWaiting(routine);
+  // Said first, never as a failure's alert: it waits on the person, nothing went wrong.
+  if (waiting)
+    return {
+      description: `${waitingLine(waiting)} · ${nextRunLine(routine)}`,
+    };
   const status = routine.lastRun?.status;
   const unusual =
     status && status !== "succeeded" && status !== "failed"

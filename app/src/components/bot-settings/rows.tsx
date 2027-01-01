@@ -6,6 +6,13 @@ import {
   COMPACT_PANEL,
   useSidePanel,
 } from "@/components/redesign-shell/side-panel/side-panel";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 
 /*
  * The rows of Bot settings and its pages, as the design draws them: a glyph, a title, a line under it
@@ -144,6 +151,71 @@ export function SwitchRow({
       </span>
       <i aria-hidden className="bot-settings-track" data-on={on} />
     </button>
+  );
+}
+
+/** One choice of a `SelectRow`: what it saves, and its words. */
+export type RowChoice<Value extends string> = {
+  value: Value;
+  label: string;
+};
+
+/**
+ * A choice in a row: its label at the start (over it, on a page that stacks them) and the app's
+ * menu at the end, 44px tall as the design's. Always the app's `Select`, never a native select:
+ * Safari draws a native one about 22px tall whatever its height and padding, and opens the system's
+ * list, not the design's (app/tests/no-native-select.test.ts).
+ */
+export function SelectRow<Value extends string>({
+  label,
+  name,
+  choices,
+  value,
+  onChange,
+  disabled,
+  placeholder,
+}: {
+  /** The words at the row's start, which name the menu unless `name` does. */
+  label: ReactNode;
+  /** The menu's name when the words at the start are not all of it ("Role for Ana Ruiz"). */
+  name?: string;
+  choices: readonly RowChoice<Value>[];
+  /** The choice made, or null while none is (`placeholder` says what to choose). */
+  value: Value | null;
+  onChange: (value: Value) => void;
+  disabled?: boolean;
+  placeholder?: string;
+}) {
+  const id = useId();
+  return (
+    <div className="bot-settings-select">
+      <span id={`${id}-label`}>{label}</span>
+      <Select
+        disabled={disabled}
+        items={choices}
+        onValueChange={(next) => {
+          const chosen = choices.find((choice) => choice.value === next);
+          if (chosen) onChange(chosen.value);
+        }}
+        value={value}
+      >
+        <SelectTrigger
+          aria-label={name}
+          aria-labelledby={name ? undefined : `${id}-label`}
+          className="bot-settings-menu"
+          size="row"
+        >
+          <SelectValue placeholder={placeholder} />
+        </SelectTrigger>
+        <SelectContent>
+          {choices.map((choice) => (
+            <SelectItem key={choice.value} value={choice.value}>
+              {choice.label}
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
+    </div>
   );
 }
 

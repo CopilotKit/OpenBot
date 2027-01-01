@@ -355,6 +355,13 @@ export type DeploymentCapabilities = {
    */
   conversationSearchWords?: boolean;
   /**
+   * Whether this OpenBot keeps which message a conversation's line is (`messageId` on
+   * recordConversationActivity) and names it on a search's results (`matchedMessage`), so a found
+   * conversation opens at that message and quotes it. False from a server that doesn't say: there the
+   * app sends no id (an older server refuses one) and guesses the quoted line itself.
+   */
+  conversationActivityMessageId?: boolean;
+  /**
    * Whether the server lists the new design's subthreads itself (`subthreads` on listConversations),
    * the list the sidebar reads. False from a server that doesn't say.
    */
@@ -1112,6 +1119,8 @@ export function deploymentCapabilitiesQueryOptions() {
         partialComponentDraftChanges:
           body.partialComponentDraftChanges === true,
         conversationSearchWords: body.conversationSearchWords === true,
+        conversationActivityMessageId:
+          body.conversationActivityMessageId === true,
         subthreadList: body.subthreadList === true,
         subthreadSearch: body.subthreadSearch === true,
         conversationFiles: body.conversationFiles === true,

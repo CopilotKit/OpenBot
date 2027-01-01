@@ -6,7 +6,10 @@ import { usageResultOf } from "@/components/settings-tools/usage-tool-results";
 import { browserBuild } from "./browser-bundle";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { style } from "./page-style";
-import { test } from "./renderer-crash";
+import { setDefaultTimeout, test } from "./renderer-crash";
+
+// It reads a directory tree: 5x its slowest test, at least 15 s, not bun's default 5 s (scripts/test-timeouts.ts).
+setDefaultTimeout(15_000);
 
 /**
  * The card `get_usage` draws in a conversation, in a real browser: a person's own token usage and

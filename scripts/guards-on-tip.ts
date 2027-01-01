@@ -28,7 +28,7 @@
  *
  * Usage:
  *   bun scripts/guards-on-tip.ts list                     the guard test files, one per line
- *   bun scripts/guards-on-tip.ts run                      runs them, PARALLEL (default 4) at a time
+ *   bun scripts/guards-on-tip.ts run                      runs them, PARALLEL at a time (4 in CI, else 1)
  *   bun scripts/guards-on-tip.ts run <guard> -t <pattern> one test of one guard, as the flaky-test
  *                                                         wrapper's retry asks (scripts/flaky-tests.ts)
  *   bun scripts/guards-on-tip.ts sweep [--all] [--dry-run] (GITHUB_REPOSITORY, GH_TOKEN, BEFORE, AFTER)
@@ -38,6 +38,7 @@ import { dirname, join, normalize, relative } from "node:path";
 import { ciOfCi } from "./ci-of-ci";
 import { exitWritten } from "./exit-written";
 import { GH } from "./gh";
+import { processesAtOnce } from "./processes-at-once";
 
 /**
  * Source that walks the tree (lists files it does not name) rather than reading its own module or a
@@ -267,7 +268,14 @@ const withoutResults = (text: string) =>
 export const FILES_A_PROCESS = 8;
 
 /**
- * Runs the guards, each from its own package, PARALLEL processes at a time (each FILES_A_PROCESS of
+ * How many guard processes run at once: PARALLEL when given, 4 in CI, one on a machine a run shares
+ * (scripts/processes-at-once.ts).
+ */
+export const guardsAtOnce = (env: Record<string, string | undefined>) =>
+  processesAtOnce(env, ["PARALLEL"], 4);
+
+/**
+ * Runs the guards, each from its own package, guardsAtOnce processes at a time (each FILES_A_PROCESS of
  * one package's files at most), and says which failed. Exit 1 when any did. A process that ends
  * before bun's closing counts (killed, or crashed) runs its files once more; one that does so again
  * fails the run by name, and the run then has no counts, so no test set aside can pass it.
@@ -282,7 +290,7 @@ async function runGuards(
   pattern?: string,
   retry = false,
 ) {
-  const parallel = Math.max(1, Number(process.env.PARALLEL ?? 4));
+  const parallel = guardsAtOnce(process.env);
   const groups = new Map<string, string[]>();
   for (const file of tests) {
     const pkg = packageOf(root, file);
