@@ -127,6 +127,7 @@ import {
 } from "@/lib/markdown";
 import { newId } from "@/lib/new-id";
 import { isReplyDraftKey } from "@/lib/requests/dock-memory";
+import { waitingSaid } from "@/lib/requests/drawn-once";
 import { requestKeys } from "@/lib/requests/queries";
 import { sentFilesOf } from "@/lib/shared-conversations/sent-files";
 import { labelledLines } from "@/lib/shared-conversations/speakers";
@@ -984,6 +985,7 @@ export function GroupChat({
                                   })
                             }
                             mine={askerOf(message) === me?.id}
+                            dockOwnsQuestions={dockOn}
                             live={live.replies.get(message.id)}
                             onStop={() => stop.mutate(message.id)}
                             stopping={
@@ -1424,6 +1426,7 @@ function SharedBotLine({
   askedBy,
   stoppedBy,
   mine,
+  dockOwnsQuestions = false,
   live,
   onStop,
   stopping,
@@ -1436,6 +1439,8 @@ function SharedBotLine({
   askedBy: string;
   stoppedBy?: string;
   mine: boolean;
+  /** The dock draws what it waits on: its line says only that it waits (`drawn-once.ts`). */
+  dockOwnsQuestions?: boolean;
   /** Under its answer, once it is finished: the tools every transcript draws (message-tools.tsx). */
   tools?: ReactNode;
   /** Its run as it streams, while it is followed live (useSharedTurnStreams). */
@@ -1454,6 +1459,7 @@ function SharedBotLine({
         name={name}
         askedBy={askedBy}
         mine={mine}
+        dockOwnsQuestions={dockOwnsQuestions}
         onDecide={onDecide}
         deciding={deciding}
       />
@@ -1536,7 +1542,7 @@ function SharedBotLine({
             {message.status === "waiting" ? (
               <p className="text-sm text-muted-foreground" role="status">
                 {mine
-                  ? (message.reason ?? "Waiting for your answer.")
+                  ? waitingSaid(message.reason, dockOwnsQuestions)
                   : `Waiting on ${askedBy}.`}
               </p>
             ) : message.status === "failed" ? (
@@ -1584,6 +1590,7 @@ function PrivateBotLine({
   name,
   askedBy,
   mine,
+  dockOwnsQuestions,
   onDecide,
   deciding,
 }: {
@@ -1591,6 +1598,7 @@ function PrivateBotLine({
   name: string;
   askedBy: string;
   mine: boolean;
+  dockOwnsQuestions: boolean;
   onDecide: (decision: "share" | "keep") => void;
   deciding: boolean;
 }) {
@@ -1628,7 +1636,7 @@ function PrivateBotLine({
             role="status"
           >
             {message.status === "waiting"
-              ? (message.reason ?? "Waiting for your answer.")
+              ? waitingSaid(message.reason, dockOwnsQuestions)
               : `Checking ${appsSaid(privately?.apps, "your")}`}
           </p>
         ) : (

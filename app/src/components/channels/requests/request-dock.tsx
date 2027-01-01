@@ -156,6 +156,10 @@ export type RequestDock = {
    * focus, and it lights in the Bot's tone for a moment (the design's `spotlight`).
    */
   review: (requestId: string) => void;
+  /** Open the reply to one request, as its Write a reply does (a work item's menu, `drawn-once.ts`). */
+  startReply: (requestId: string) => void;
+  /** Save one request for Later, as its Later does (a work item's menu). */
+  later: (requestId: string) => void;
 };
 
 type Orphan = {
@@ -477,8 +481,28 @@ export function useRequestDock(options: RequestDockOptions): RequestDock {
     setSpotlit((count) => count + 1);
   };
 
+  const startReply = (requestId: string) => {
+    const request = byId.get(requestId);
+    if (request) openReply(request);
+  };
+  const saveForLater = (requestId: string) => {
+    const request = byId.get(requestId);
+    if (!request || request.later !== null) return;
+    defer.mutate({ request });
+    focusNext.current = true;
+    dispatch({ type: "later", id: request.id });
+  };
+
   if (!on || !options.active || (state.order.length === 0 && !orphan))
-    return { on, dock: null, reply, requests, review };
+    return {
+      on,
+      dock: null,
+      reply,
+      requests,
+      review,
+      startReply,
+      later: saveForLater,
+    };
 
   const later = new Set(state.later);
   const paging = dockPaging(state);
@@ -865,5 +889,13 @@ export function useRequestDock(options: RequestDockOptions): RequestDock {
       </span>
     </div>
   );
-  return { on, dock, reply, requests, review };
+  return {
+    on,
+    dock,
+    reply,
+    requests,
+    review,
+    startReply,
+    later: saveForLater,
+  };
 }

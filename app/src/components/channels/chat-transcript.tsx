@@ -238,6 +238,10 @@ import {
 } from "@/lib/plugins/tool-result";
 import { useResultVisibility } from "@/lib/product-telemetry";
 import {
+  useDockOwnsQuestions,
+  withoutDockQuestions,
+} from "@/lib/requests/drawn-once";
+import {
   NO_SLACK_NAMES,
   type SlackNames,
   slackNamesIn,
@@ -4007,7 +4011,12 @@ export function ChatTranscript({
   useSyncExternalStore(onReadBack, readBackCount);
   const redesign = useRedesign();
   // A main chat leaves out what a newer word on the same job replaced, with its steps.
-  const messages = withoutHidden(allMessages, hiddenMessages);
+  // Where the dock draws what a task waits for, its "needs you" line draws nothing (`drawn-once.ts`).
+  const dockOwnsQuestions = useDockOwnsQuestions();
+  const messages = withoutDockQuestions(
+    withoutHidden(allMessages, hiddenMessages),
+    dockOwnsQuestions,
+  );
   const isDrawn = useDrawnTool();
   // Which calls draw a component, so one asked for too early is left out. See `shared/tool-steps.ts`.
   const isComponent = useComponentTest();
