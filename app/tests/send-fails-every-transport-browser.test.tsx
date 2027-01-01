@@ -206,29 +206,15 @@ async function everyTransport(request: Request): Promise<Response | undefined> {
       authProviders: [],
       ssoConfigured: false,
       ssoRequired: false,
-      redesign: true,
-      requests: true,
-      mainConversations: true,
     });
   if (path === `${ORGANIZATION}/bots`)
     return json({ bots: [LEAD, KNOWLEDGE], nextCursor: null });
   if (path === `${ORGANIZATION}/bots/${KNOWLEDGE.id}`)
     return json({ bot: KNOWLEDGE });
-  if (path === `${ORGANIZATION}/people/me/requests`)
-    return json({
-      requests: [],
-      counts: { open: 0, later: 0 },
-      nextCursor: null,
-    });
   if (path === `${ORGANIZATION}/people/me/approvals`)
     return json({ approvals: [], nextCursor: null });
   if (path === `${ORGANIZATION}/people/me/questions`)
     return json({ questions: [], nextCursor: null });
-  if (
-    path === `${ORGANIZATION}/conversations` &&
-    url.searchParams.has("subthreadsOf")
-  )
-    return json({ conversations: [], nextCursor: null });
   if (path.endsWith("/files")) return json({ items: [], nextCursor: null });
   return undefined;
 }
@@ -300,9 +286,6 @@ async function open(
   atTestEnd(() => page.close());
   page.on("pageerror", (error) => console.error(error));
   await page.goto(`${server.origin}${at}?theme=${theme}`);
-  await page.evaluate(() =>
-    document.documentElement.setAttribute("data-redesign", ""),
-  );
   await box(page).waitFor({ timeout: 30_000 });
   return page;
 }
