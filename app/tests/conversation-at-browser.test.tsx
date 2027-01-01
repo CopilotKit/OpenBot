@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe } from "bun:test";
+import { afterAll, beforeAll, describe, expect } from "bun:test";
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Browser, Page } from "playwright-core";
@@ -73,7 +73,10 @@ beforeAll(async () => {
   if (!asked) return;
   script = await bundle();
   const playwright = await import("playwright-core");
-  browser = await playwright.chromium.launch({ channel: "chromium" });
+  browser =
+    process.env.OPENBOT_APP_ENGINES === "webkit"
+      ? await playwright.webkit.launch()
+      : await playwright.chromium.launch({ channel: "chromium" });
 }, 120_000);
 
 afterAll(async () => {
@@ -96,6 +99,8 @@ async function open(
       "src/components/channels/chat-transcript.tsx",
       "src/components/channels/conversation-columns.tsx",
       "src/components/channels/message-tools.tsx",
+      "src/components/channels/transcript-rail.tsx",
+      "src/components/channels/transcript-window.tsx",
       "src/components/ui/message-scroller.tsx",
       "src/components/ui/bubble.tsx",
       "src/components/ui/toast.tsx",
@@ -176,6 +181,146 @@ async function shoot(page: Page, name: string) {
 }
 
 describe.skipIf(!asked)("a conversation opened at a message", () => {
+  test("the long rail keeps keyboard focus, previews turns and jumps to an unmounted message", async () => {
+    const page = await open("light", 1440, "m121", "&main");
+    try {
+      await expectSettled(() => markedId(page)).toBe("m121");
+      const rail = page.getByRole("navigation", { name: "Turns" });
+      const current = rail.locator("[aria-current=true]");
+      await current.waitFor();
+      const marks = rail.getByRole("button");
+      await expectSettled(async () => (await marks.count()) < 100).toBe(true);
+      await expectSettled(() => placeOf(page, "m570")).toBeNull();
+      await current.focus();
+      const first = await current.getAttribute("data-turn");
+      const focused = () =>
+        page.evaluate(() => document.activeElement?.getAttribute("data-turn"));
+      await page.keyboard.press("End");
+      const target = rail.locator("[data-turn=m570]");
+      await target.waitFor();
+      await expectSettled(focused).toBe(first);
+      await target.focus();
+      await page.locator("[data-slot=rail-preview]").waitFor();
+      await page.keyboard.press("Enter");
+      await expectSettled(
+        async () => (await placeOf(page, "m570"))?.inView,
+      ).toBe(true);
+      await expectSettled(focused).toBe("m570");
+      await expectSettled(async () => {
+        const id = await current.getAttribute("data-turn");
+        return id !== null && (await placeOf(page, id))?.inView;
+      }).toBe(true);
+      await expectSettled(async () => (await marks.count()) < 100).toBe(true);
+      await shoot(page, "rail-windowed");
+    } finally {
+      await page.close();
+    }
+  }, 60_000);
+
+  for (const width of WIDTHS)
+    test(`four pages back, the transcript holds a bounded window and keeps focus, selection and the live tail (${width}px)`, async () => {
+      const page = await open(
+        "dark",
+        width,
+        "m121",
+        width === 1440 ? "&main" : "",
+      );
+      try {
+        await expectSettled(() => markedId(page)).toBe("m121");
+        await expectSettled(
+          async () => (await placeOf(page, "m121"))?.inView,
+        ).toBe(true);
+        const rows = page.locator("[data-slot=message-scroller-item]");
+        await expectSettled(async () => (await rows.count()) < 100).toBe(true);
+        await expectSettled(() => page.evaluate(() => window.olderReads)).toBe(
+          4,
+        );
+        const focus = page.locator('[data-message-id="m121"]');
+        await still(page);
+        const before = await placeOf(page, "m121");
+        if (!before) throw new Error("Missing addressed message");
+        await page.evaluate(() => window.addReply());
+        await page
+          .locator('[data-message-id="new0"]')
+          .waitFor({ state: "attached" });
+        const tail = page.locator('[data-message-id="new0"]');
+        const height = await tail.evaluate((row) => row.clientHeight);
+        await page.evaluate(() => window.growReply());
+        await expectSettled(
+          async () => (await tail.evaluate((row) => row.clientHeight)) > height,
+        ).toBe(true);
+        expect(
+          Math.abs(
+            ((await placeOf(page, "m121"))?.top ?? Infinity) - before.top,
+          ),
+        ).toBeLessThanOrEqual(2);
+        // Read further back. The first loaded row before this prepend keeps its position.
+        await page.locator(VIEWPORT).hover();
+        await page.mouse.wheel(0, -9000);
+        await expectSettled(() => page.evaluate(() => window.olderReads)).toBe(
+          5,
+        );
+        await expectSettled(
+          async () => (await placeOf(page, "m100"))?.inView,
+        ).toBe(true);
+        await expectSettled(async () => (await rows.count()) < 100).toBe(true);
+        await expectSettled(() =>
+          focus.evaluate((el) => el.contains(document.activeElement)),
+        ).toBe(true);
+        // A selection remains copyable even when its first line would scroll out of the window.
+        const selected = await page
+          .locator('[data-message-id="m100"]')
+          .evaluate((el) => {
+            const range = document.createRange();
+            range.selectNodeContents(el);
+            const selection = getSelection();
+            if (!selection) throw new Error("No selection");
+            selection.removeAllRanges();
+            selection.addRange(range);
+            return selection.toString();
+          });
+        expect(selected.length).toBeGreaterThan(0);
+        await page.mouse.wheel(0, 12000);
+        await expectSettled(
+          async () => (await placeOf(page, "m100"))?.inView,
+        ).toBe(false);
+        await expectSettled(() =>
+          page.evaluate(() => getSelection()?.toString()),
+        ).toBe(selected);
+        await page.evaluate(() => getSelection()?.removeAllRanges());
+        const jump = page.locator(
+          "[data-slot=message-scroller-button][data-active=true]",
+        );
+        await jump.focus();
+        await page.keyboard.press("Enter");
+        await expectSettled(
+          async () => ((await placeOf(page, "new0"))?.fromEnd ?? Infinity) <= 2,
+        ).toBe(true);
+        const taller = await tail.evaluate((row) => row.clientHeight);
+        await page.evaluate(() => window.growReply());
+        await expectSettled(
+          async () => (await tail.evaluate((row) => row.clientHeight)) > taller,
+        ).toBe(true);
+        await expectSettled(
+          async () => ((await placeOf(page, "new0"))?.fromEnd ?? Infinity) <= 2,
+        ).toBe(true);
+        await expectSettled(() =>
+          page.evaluate(() =>
+            document.activeElement?.getAttribute("data-slot"),
+          ),
+        ).toBe("message-scroller-viewport");
+        await expectSettled(async () => (await rows.count()) < 100).toBe(true);
+        // Native Find can still reach an earlier page that has scrolled out of the window.
+        await page.keyboard.press("Control+f");
+        await page
+          .locator('[data-message-id="m364"]')
+          .waitFor({ state: "attached" });
+        await page.keyboard.press("Escape");
+        await expectSettled(async () => (await rows.count()) < 100).toBe(true);
+      } finally {
+        await page.close();
+      }
+    }, 90_000);
   for (const width of WIDTHS)
     for (const theme of THEMES)
       test(`lands on it, marks it and stays there (${width}px, ${theme})`, async () => {
@@ -225,8 +370,8 @@ describe.skipIf(!asked)("a conversation opened at a message", () => {
         }
       }, 90_000);
 
-  test("a person's own message is marked on its bubble", async () => {
-    const page = await open("light", 1440, "m120");
+  test("a person's own message in the main chat is marked on its bubble", async () => {
+    const page = await open("light", 1440, "m120", "&main");
     try {
       await expectSettled(() => markedId(page)).toBe("m120");
       await expectSettled(() =>

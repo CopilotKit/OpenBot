@@ -113,9 +113,12 @@ function groupAnswer(path: string, url: URL): unknown {
       role: bot ? "bot" : "person",
       personId: "me",
       botId: bot ? "errands" : null,
-      text: bot
-        ? `Line ${index}. The errands are booked for Thursday.`
-        : `Line ${index}: what is left for this week?`,
+      text:
+        index === 851
+          ? "Here is the [errands list](https://example.test/errands)."
+          : bot
+            ? `Line ${index}. The errands are booked for Thursday.`
+            : `Line ${index}: what is left for this week?`,
       status: "completed",
       createdAt: new Date(Date.UTC(2026, 10, 1) + index * 60_000).toISOString(),
     };
@@ -377,6 +380,125 @@ async function toTheTop(page: Page) {
 }
 
 describe.skipIf(!asked)("a long conversation", () => {
+  for (const engine of engines)
+    for (const width of WIDTHS)
+      test(`repeated prepends in the redesign keep the first visible message in place in ${engine}, ${width}px`, async () => {
+        const page = await open(
+          engine,
+          "light",
+          width,
+          "total=500&delay=1400&redesign",
+          { styledFromStart: true },
+        );
+        try {
+          await page.locator('[data-message-id="m499"]').waitFor();
+          await toTheTop(page);
+          await settled(page, VIEWPORT);
+          const before = await firstInView(page);
+          expect(before.id).toBe("m400");
+          await page
+            .locator('[data-message-id="m380"]')
+            .waitFor({ state: "attached" });
+          await still(page);
+          expect(
+            Math.abs((await offsetOf(page, before.id)) - before.offset),
+          ).toBeLessThanOrEqual(4);
+          // The next wheel reaches the preceding page already held in memory.
+          await page.mouse.wheel(0, -30000);
+          await page
+            .locator('[data-message-id="m360"]')
+            .waitFor({ state: "attached" });
+          await still(page);
+          expect(
+            Math.abs((await offsetOf(page, "m380")) - before.offset),
+          ).toBeLessThanOrEqual(4);
+          const rows = page.locator("[data-slot=message-scroller-item]");
+          await expectSettled(async () => (await rows.count()) < 100).toBe(
+            true,
+          );
+          await shoot(page, `windowed-prepend-${engine}-${width}`);
+        } finally {
+          await page.close();
+        }
+      }, 60_000);
+
+  for (const engine of engines)
+    for (const width of WIDTHS)
+      test(`a long redesigned group holds the first unread line and a bounded window as older pages arrive in ${engine}, ${width}px`, async () => {
+        groupReads.length = 0;
+        const page = await open(
+          engine,
+          "dark",
+          width,
+          "screen=group&redesign&readThrough=950",
+        );
+        const viewport = "div:has(> [data-transcript-column])";
+        const top = (id: string) =>
+          page.locator(`[data-message-id="${id}"]`).evaluate((line) => {
+            const view = line.closest("[data-slot=message-scroller-viewport]");
+            if (!view) throw new Error("Missing group viewport");
+            return (
+              line.getBoundingClientRect().top -
+              view.getBoundingClientRect().top
+            );
+          });
+        try {
+          await page.locator('[data-message-id="line-951"]').waitFor();
+          await settled(page, viewport);
+          const first = await top("line-951");
+          expect(first).toBeGreaterThanOrEqual(0);
+          expect(first).toBeLessThanOrEqual(80);
+          const rows = page.locator("[data-slot=message-scroller-item]");
+          await expectSettled(async () => (await rows.count()) < 100).toBe(
+            true,
+          );
+          await page.locator(viewport).hover();
+          await page.mouse.wheel(0, -30000);
+          await page.locator('[data-older-messages="reading"]').waitFor();
+          await settled(page, viewport);
+          const before = await top("line-900");
+          await page.locator('[data-message-id="line-899"]').waitFor();
+          await still(page);
+          expect(
+            Math.abs((await top("line-900")) - before),
+          ).toBeLessThanOrEqual(4);
+          await expectSettled(async () => (await rows.count()) < 100).toBe(
+            true,
+          );
+          expect(
+            groupReads.filter((read) => read.includes("cursor")),
+          ).toHaveLength(1);
+          await shoot(page, `group-windowed-${engine}-${width}`);
+          // Files and links can know a link's address without knowing its line.
+          await expectSettled(() =>
+            page.locator('[data-message-id="line-851"]').count(),
+          ).toBe(0);
+          await page.evaluate(() => window.showGroupLink());
+          const link = page.locator(
+            'a[href="https://example.test/errands"][data-shown-in-chat]',
+          );
+          await expectSettled(() =>
+            link.evaluate(
+              (node) =>
+                node === document.activeElement &&
+                node
+                  .closest("[data-message-id]")
+                  ?.getAttribute("data-message-id"),
+            ),
+          ).toBe("line-851");
+          await settled(page, viewport);
+          await expectSettled(
+            async () => Math.abs((await top("line-851")) - 450) < 100,
+          ).toBe(true);
+          await expectSettled(async () => (await rows.count()) < 100).toBe(
+            true,
+          );
+          await shoot(page, `group-link-${engine}-${width}`);
+        } finally {
+          await page.close();
+        }
+      }, 60_000);
+
   for (const engine of engines)
     for (const theme of THEMES)
       for (const width of WIDTHS)

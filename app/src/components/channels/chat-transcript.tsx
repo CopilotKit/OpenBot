@@ -141,7 +141,6 @@ import {
   conversationFitsInView,
   MessageScroller,
   MessageScrollerButton,
-  MessageScrollerContent,
   MessageScrollerItem,
   MessageScrollerProvider,
   MessageScrollerViewport,
@@ -149,6 +148,7 @@ import {
   useMessageScrollerScrollable,
 } from "@/components/ui/message-scroller";
 import { Skeleton } from "@/components/ui/skeleton";
+import { SCROLL_ROOT } from "@/hooks/use-scroll-parent";
 import { agentListQueryOptions } from "@/lib/agents/queries";
 import { useArtifactFromDrawing } from "@/lib/artifacts/from-drawing";
 import {
@@ -357,6 +357,11 @@ import {
   type Turn,
   turnsOf,
 } from "./transcript-turns";
+import {
+  type RowMeasure,
+  TranscriptWindow,
+  useTranscriptWindow,
+} from "./transcript-window";
 import { useBrowserWait } from "./use-browser-wait";
 import { VoiceChatCard } from "./voice-chat-card";
 
@@ -4510,12 +4515,15 @@ export function ChatTranscript({
     older !== undefined,
   );
   const { drawEarlier, drawTo, from: pagesFrom } = pages;
+  const { windowed, preserveScrollOnPrepend } = useTranscriptWindow(
+    redesign && !restoring,
+    items.length - pagesFrom,
+  );
   /*
-   * EVERY ROW HELD IS DRAWN BEFORE AN OLDER PAGE IS READ. Near the top with rows held and not drawn,
-   * the page before is drawn; near the top with every row held drawn and older messages still to
-   * come, the next older page is read (`older`), and drawn here as it arrives, a page of rows at a
-   * time, the reader held where they were. Not while a page is on its way, nor once one failed: that
-   * waits for the person's Try again. A turn going holds the read back (`loadOlder`), and the check
+   * Use the loaded pages before reading an older one. The redesign only mounts a window of
+   * these pages. Near the top, extend the scroll range by a page, holding the reader where they
+   * were. When the range reaches the first row we hold, read the next older page from the server.
+   * A failed read waits for Try again. A turn going holds the read back (`loadOlder`), and the check
    * runs again when it ends, since `busy` is one of what it hangs on.
    */
   const olderReading = older?.reading ?? false;
@@ -4601,8 +4609,12 @@ export function ChatTranscript({
   }, [turnIds]);
   const readActiveTurn = useCallback(() => {
     if (activeFrameRef.current !== null) return;
-    activeFrameRef.current = window.requestAnimationFrame(readActiveTurnNow);
-  }, [readActiveTurnNow]);
+    activeFrameRef.current = window.requestAnimationFrame(() => {
+      // Let the virtualizer see this scroll position before prepending an older page.
+      if (redesign) drawEarlierNearTop(pagesFrom);
+      readActiveTurnNow();
+    });
+  }, [readActiveTurnNow, redesign, drawEarlierNearTop, pagesFrom]);
   useEffect(
     () => () => {
       if (activeFrameRef.current !== null) {
@@ -4622,7 +4634,7 @@ export function ChatTranscript({
    * a smooth scroll up passes the top margin and draws pages above while it is moving, and the
    * scroller's hold on the reader's place would fight it.
    */
-  const jumpRef = useRef<string | null>(null);
+  const [jumpTo, setJumpTo] = useState<string | null>(null);
   const goToTurn = useCallback((id: string) => {
     const element = viewportRef.current;
     const row = element?.querySelector(`[data-message-id="${CSS.escape(id)}"]`);
@@ -4660,25 +4672,23 @@ export function ChatTranscript({
   const jump = useCallback(
     (turn: Turn) => {
       setActiveTurn(turn.id);
-      if (turn.index < pagesFrom) {
-        jumpRef.current = turn.id;
-        drawTo(turn.index);
+      if (turn.index < pagesFrom || redesign) {
+        setJumpTo(turn.id);
+        if (turn.index < pagesFrom) drawTo(turn.index);
       } else {
         goToTurnStill(turn.id);
       }
     },
-    [drawTo, goToTurnStill, pagesFrom],
+    [drawTo, goToTurnStill, pagesFrom, redesign],
   );
-  // biome-ignore lint/correctness/useExhaustiveDependencies: runs after the commit that drew the pages a jump asked for, which is a change of `pagesFrom`.
   useLayoutEffect(() => {
-    const id = jumpRef.current;
-    if (id === null) return;
+    if (jumpTo === null) return;
     const frame = window.requestAnimationFrame(() => {
-      jumpRef.current = null;
-      goToTurnStill(id);
+      goToTurnStill(jumpTo);
+      setJumpTo(null);
     });
     return () => window.cancelAnimationFrame(frame);
-  }, [pagesFrom, goToTurnStill]);
+  }, [jumpTo, goToTurnStill]);
 
   /*
    * A row the address names (`#message-<id>`, see `landing-message.ts` and `conversationAt`): the
@@ -4726,23 +4736,19 @@ export function ChatTranscript({
 
   /*
    * SHOW IN CHAT, from the conversation's Files and links (`lib/channels/show-in-chat.ts`), and any
-   * address that names a message: every row held is drawn, the item looked for on the page, and
+   * address that names a message: draw its row (all held rows when only a card is known), with
    * older pages read one at a time until it is found or there are none, as Slack's and iMessage's
    * "Show in chat" go back through a long conversation. Found, it is put in the middle of the view,
    * marked and focused, and the view stops following the end, as after a jump from the rail. Not
    * there once every page is read: said plainly, and the view stays at the end.
    */
-  const showingRef = useRef<ChatPlace | null>(null);
-  const [showAsked, setShowAsked] = useState(0);
-  useShowInChat(conversationId, (place) => {
-    showingRef.current = place;
-    setShowAsked((asked) => asked + 1);
-  });
+  const [showing, setShowing] = useState<ChatPlace | null>(null);
+  useShowInChat(conversationId, setShowing);
   const olderLoading = older?.reading ?? false;
   const olderFailedNow = older?.failed ?? false;
   // biome-ignore lint/correctness/useExhaustiveDependencies: looked for again as rows arrive and pages draw.
   useLayoutEffect(() => {
-    const place = showingRef.current;
+    const place = showing;
     if (place === null || restoring) return;
     if (pagesFrom > 0) {
       drawTo(0);
@@ -4750,10 +4756,10 @@ export function ChatTranscript({
     }
     const frame = window.requestAnimationFrame(() => {
       const viewport = viewportRef.current;
-      if (viewport === null || showingRef.current !== place) return;
+      if (viewport === null) return;
       const found = findChatPlace(viewport, drawnPlace(place));
       if (found) {
-        showingRef.current = null;
+        setShowing(null);
         landOn(viewport, found);
         /*
          * Not when the landing left the view at the end: a short last row is clamped there, nothing
@@ -4779,12 +4785,12 @@ export function ChatTranscript({
        */
       if (kept) return;
       // Not in this conversation's transcript any more: said, and the view stays where it is.
-      showingRef.current = null;
+      setShowing(null);
       sayPlaceGone();
     });
     return () => window.cancelAnimationFrame(frame);
   }, [
-    showAsked,
+    showing,
     items.length,
     pagesFrom,
     restoring,
@@ -5102,7 +5108,11 @@ export function ChatTranscript({
    */
   const rowGuard = readOnly ? READ_ONLY_ROW : LIVE_ROW;
   const firstDay = dayLabels.keys().next().value;
-  const renderRow = (item: TranscriptItem, index: number) => {
+  const renderRow = (
+    item: TranscriptItem,
+    index: number,
+    measure: RowMeasure,
+  ) => {
     const work = taskWork.folds.at.get(item.id);
     // The reply this line ends, when its turn ends on it: its actions go under the line.
     const replyEnded = work ? actionsAfter.get(item.id) : undefined;
@@ -5114,6 +5124,7 @@ export function ChatTranscript({
         <MessageScrollerItem
           key={work.id}
           messageId={work.id}
+          {...measure}
           {...opened}
           {...rowGuard}
           // The actions show on hover over the turn's last row, as they do under its words.
@@ -5205,6 +5216,7 @@ export function ChatTranscript({
       <MessageScrollerItem
         key={item.id}
         messageId={item.id}
+        {...measure}
         scrollAnchor={
           item.kind === "text" || item.kind === "attachments"
             ? anchorRows.has(item.id) && sentHere.has(item.id)
@@ -5306,6 +5318,8 @@ export function ChatTranscript({
                   {...(reportScroller ? { "data-phone-transcript": "" } : {})}
                 >
                   <TranscriptViewport
+                    preserveScrollOnPrepend={preserveScrollOnPrepend}
+                    {...SCROLL_ROOT}
                     {...follow.viewportHandlers}
                     {...(label ? { "aria-label": label } : {})}
                     id={transcriptId}
@@ -5320,12 +5334,36 @@ export function ChatTranscript({
                         "data-reading-above",
                         event.currentTarget.scrollTop > 8,
                       );
-                      drawEarlierNearTop(pagesFrom);
+                      if (!redesign) drawEarlierNearTop(pagesFrom);
                       readActiveTurn();
                     }}
                     ref={viewportElement}
                   >
-                    <MessageScrollerContent
+                    <TranscriptWindow
+                      windowed={windowed}
+                      rows={items}
+                      from={pages.from}
+                      split={pages.split}
+                      rowId={(item) =>
+                        taskWork.folds.at.get(item.id)?.id ??
+                        (taskWork.folds.inside.has(item.id) ||
+                        inSubtaskList.has(item.id)
+                          ? null
+                          : item.id)
+                      }
+                      target={
+                        showing
+                          ? drawnPlace(showing).messageId
+                          : (jumpTo ?? openOn ?? undefined)
+                      }
+                      render={renderRow}
+                      history={(rows) => (
+                        <ArrivalsLiveContext.Provider value={AT_REST}>
+                          {rows}
+                        </ArrivalsLiveContext.Provider>
+                      )}
+                      // The intro arrives with the earliest row so it counts as part of that prepend.
+                      intro={pages.from === 0 && !older ? intro : null}
                       aria-busy={busy}
                       className={cn("py-6", column)}
                       {...(reportScroller
@@ -5334,18 +5372,6 @@ export function ChatTranscript({
                       data-transcript-column
                       spacerClassName="order-2"
                     >
-                      {/*
-                       * THE INTRO IS THE FIRST CHILD, AND ONLY ONCE THE EARLIEST PAGE IS DRAWN. The scroller
-                       * reads "the first child moved" as rows prepended and holds the reader's place (see the
-                       * block below). Drawn while older pages are still to come, the intro would stay the
-                       * first child and every page drawn under it would be read as appended rows instead.
-                       * Drawn in the same commit as the earliest page, it is the prepend.
-                       */}
-                      {/*
-                       * A long conversation's intro comes with its first message: not while older
-                       * messages are still to be read (`older`).
-                       */}
-                      {pages.from === 0 && !older ? intro : null}
                       {/*
                        * DRAWN LAST, WRITTEN FIRST, AND THE SCROLLER IS WHY. Three reviewers have now arrived
                        * at this block, worked the mechanism out from the library's bundle, and reached the
@@ -5409,13 +5435,6 @@ export function ChatTranscript({
                        * Paying it properly means the scroller identifying new rows by identity rather than by
                        * position, which is the library's to change and is worth asking for.
                        */}
-                      <ArrivalsLiveContext.Provider value={AT_REST}>
-                        {items
-                          .slice(pages.from, pages.split)
-                          .map((item, offset) =>
-                            renderRow(item, pages.from + offset),
-                          )}
-                      </ArrivalsLiveContext.Provider>
                       <div className="contents [&>*]:order-1">
                         {stopped ? (
                           stoppedDismissed ? null : (
@@ -5473,12 +5492,7 @@ export function ChatTranscript({
                           />
                         ))}
                       </div>
-                      {items
-                        .slice(pages.split)
-                        .map((item, offset) =>
-                          renderRow(item, pages.split + offset),
-                        )}
-                    </MessageScrollerContent>
+                    </TranscriptWindow>
                   </TranscriptViewport>
                   {redesign ? (
                     /*
@@ -5542,6 +5556,7 @@ export function ChatTranscript({
                    */}
                   {allInView ? null : (
                     <TranscriptRail
+                      redesign={redesign}
                       active={activeTurn}
                       onJump={jump}
                       turns={turns}

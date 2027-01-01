@@ -20,10 +20,11 @@ import {
   conversationAt,
   conversationAtPath,
 } from "@/lib/channels/conversation-at";
-import { ARTIFACT_CREATE_TOOL } from "../../shared/artifacts/tools";
 import { readableTurns, withOlderPage } from "@/lib/copilot/thread-messages";
+import { deploymentKeys } from "@/lib/deployment/queries";
 import { setCurrentOrganization } from "@/lib/organizations/current";
 import { queryClient } from "@/query-client";
+import { ARTIFACT_CREATE_TOOL } from "../../shared/artifacts/tools";
 
 /**
  * A long conversation opened at one of its messages, for conversation-at-browser.test.tsx to bundle
@@ -36,6 +37,7 @@ import { queryClient } from "@/query-client";
 setCurrentOrganization("default");
 
 const search = new URLSearchParams(location.search);
+queryClient.setQueryData(deploymentKeys.redesign("default"), true);
 const at = search.get("at");
 const TOTAL = 600;
 const PAGE = 100;
@@ -64,6 +66,7 @@ declare global {
   interface Window {
     olderReads: number;
     addReply: () => void;
+    growReply: () => void;
   }
 }
 window.olderReads = 0;
@@ -74,6 +77,16 @@ function Conversation() {
   const [reading, setReading] = useState(false);
   const [added, setAdded] = useState<Message[]>([]);
   useEffect(() => {
+    window.growReply = () =>
+      setAdded((now) =>
+        now.map(
+          (message) =>
+            ({
+              ...message,
+              content: `${message.content}\n\n${"A new invoice was added to this page. ".repeat(18)}`,
+            }) as Message,
+        ),
+      );
     window.addReply = () =>
       setAdded((now) => [
         ...now,
@@ -103,6 +116,7 @@ function Conversation() {
   return (
     <ChatTranscript
       busy={false}
+      mainChat={search.has("main")}
       conversationId="long"
       messages={[...held, ...added]}
       restoring={false}

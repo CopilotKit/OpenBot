@@ -70,11 +70,11 @@ import {
 } from "@/components/ui/message";
 import {
   MessageScroller,
-  MessageScrollerContent,
   MessageScrollerItem,
   MessageScrollerProvider,
   MessageScrollerViewport,
 } from "@/components/ui/message-scroller";
+import { SCROLL_ROOT } from "@/hooks/use-scroll-parent";
 import { agentListQueryOptions } from "@/lib/agents/queries";
 import {
   type ApprovalQueueData,
@@ -160,6 +160,7 @@ import {
 import { firstUnreadLine, openOnRow, rowIn } from "./opening-place";
 import { SentFileCard } from "./sent-file-card";
 import { TeamBotConsentCard } from "./team-bot-consent";
+import { TranscriptWindow, useTranscriptWindow } from "./transcript-window";
 import { BotTurnSteps, type LineStep, stepFileUrls } from "./turn-steps";
 import { useSharedTurnStreams } from "./use-shared-turn-streams";
 import { typingLine, useSayTyping, useWhoIsTyping } from "./use-typing";
@@ -704,7 +705,8 @@ export function GroupChat({
    * the top, the page before is read and put in above. Also when the first page doesn't fill the
    * view, so a short screen never shows a top with nothing to scroll to.
    *
-   * THE READER STAYS ON THE LINE THEY WERE READING, held by the message scroller, as a conversation
+   * THE READER STAYS ON THE LINE THEY WERE READING. In a windowed list TanStack holds this line
+   * as it measures the new page. Otherwise the message scroller holds it, as a conversation
    * with one Bot is: it notes the first line in view on every scroll, sees lines go in above it as
    * they go into the page (a mutation observer on the lines), and puts that line back where it was
    * before anything is painted. This was our own hold, taken when the read began and let go a frame
@@ -752,7 +754,15 @@ export function GroupChat({
    * message. A group keeps a time on each line, so this is the first unread line itself. Held there
    * until the person moves, and not followed down while they read on.
    */
+  const { windowed, preserveScrollOnPrepend } = useTranscriptWindow(
+    redesign,
+    messages.length,
+  );
   const openedUnread = useOpenedUnread(channelId);
+  const firstRead = !landed.current && redesign ? openedUnread() : null;
+  const unreadTarget = firstRead?.unseen
+    ? firstUnreadLine(messages, firstRead.readAt)
+    : null;
   const messagesRef = useRef(messages);
   messagesRef.current = messages;
   const releaseRef = useRef<(() => void) | null>(null);
@@ -793,22 +803,18 @@ export function GroupChat({
    * for among those read, and older pages read until it is found or there are none, then put in the
    * middle of the view and ringed for a moment.
    */
-  const showingRef = useRef<ChatPlace | null>(null);
-  const [showAsked, setShowAsked] = useState(0);
-  useShowInChat(channelId, (place) => {
-    showingRef.current = place;
-    setShowAsked((asked) => asked + 1);
-  });
+  const [showing, setShowing] = useState<ChatPlace | null>(null);
+  useShowInChat(channelId, setShowing);
   // An address that names a line (`#message-<id>`, `conversationAt`) lands on it by the same path.
   useShowAddressedMessage(channelId);
   // biome-ignore lint/correctness/useExhaustiveDependencies: looked for again as each older page lands.
   useLayoutEffect(() => {
-    const place = showingRef.current;
+    const place = showing;
     const element = viewportRef.current;
     if (place === null || element === null || group.data === undefined) return;
     const found = findChatPlace(element, place);
     if (found) {
-      showingRef.current = null;
+      setShowing(null);
       // Landed here, not on the first unread line the group opened on.
       releaseRef.current?.();
       releaseRef.current = null;
@@ -824,10 +830,10 @@ export function GroupChat({
       return;
     }
     // Not in this conversation any more: said, and the view stays where it is.
-    showingRef.current = null;
+    setShowing(null);
     sayPlaceGone();
   }, [
-    showAsked,
+    showing,
     oldestId,
     olderLines.isPending,
     olderLines.isError,
@@ -908,6 +914,8 @@ export function GroupChat({
           <MessageScrollerProvider autoScroll={false}>
             <MessageScroller className="flex-1">
               <MessageScrollerViewport
+                preserveScrollOnPrepend={preserveScrollOnPrepend}
+                {...SCROLL_ROOT}
                 // The view's own size and scrolling, named here as well as in the scroller: the group
                 // reads older lines when its lines don't fill this view, so it must be one from the
                 // first frame (the tests style a group from the classes its own files name).
@@ -941,7 +949,7 @@ export function GroupChat({
                  * The transcript's column and the composer's below are a conversation with one Bot's
                  * (`conversation-columns.tsx`), so a group keeps its side margin on a phone too.
                  */}
-                <MessageScrollerContent
+                <TranscriptWindow
                   // Under the line over the lines, the lines start a gap below it, as they did when it
                   // was one of them; that line takes the column's top padding (`OlderLinesRow`).
                   className={cn(
@@ -951,39 +959,55 @@ export function GroupChat({
                   )}
                   data-transcript-column
                   ref={linesRef}
-                >
-                  {/*
-                   * Who is in it ("3 people · 2 Bots"), at the top of the transcript in the new design,
-                   * in a shared conversation and a plain group alike: the people part's line, passed in
-                   * by the screen. It is where the People panel opens from.
-                   */}
-                  {redesign && contextLine ? (
-                    <div data-slot="shared-context-line">{contextLine}</div>
-                  ) : null}
-                  {newLook && messages.length === 0 && olderCursor === null ? (
-                    <GroupStart
-                      bots={bots.map((bot) => ({
-                        id: bot.id,
-                        name: bot.name,
-                        seed: seedOf(bot.id),
-                        finish: finishOf(bot.id),
-                      }))}
-                    >
-                      {aloneWithOneBot
-                        ? `Say something to ${bots[0]?.name}. Once someone else is here, start with @ and its name to ask it.`
-                        : "Use @ to ask a Bot in this group."}
-                    </GroupStart>
-                  ) : messages.length === 0 && olderCursor === null ? (
-                    <p className="text-sm text-muted-foreground">
-                      {/* In a shared conversation a Bot answers only when named, as in Slack and Teams. */}
-                      {aloneWithOneBot
-                        ? `Say something to ${bots[0]?.name}. Once someone else is here, start with @ and its name to ask it.`
-                        : shared
-                          ? "Say something to everyone here. To ask a Bot, start with @ and its name."
-                          : `Say something to ${bots.map((bot) => bot.name).join(" and ")}. Every Bot answers in turn; start with @Name to ask just one.`}
-                    </p>
-                  ) : null}
-                  {messages.map((message, index) =>
+                  intro={
+                    <>
+                      {/*
+                       * Who is in it ("3 people · 2 Bots"), at the top of the transcript in the new design,
+                       * in a shared conversation and a plain group alike: the people part's line, passed in
+                       * by the screen. It is where the People panel opens from.
+                       */}
+                      {redesign && contextLine ? (
+                        <div data-slot="shared-context-line">{contextLine}</div>
+                      ) : null}
+                      {newLook &&
+                      messages.length === 0 &&
+                      olderCursor === null ? (
+                        <GroupStart
+                          bots={bots.map((bot) => ({
+                            id: bot.id,
+                            name: bot.name,
+                            seed: seedOf(bot.id),
+                            finish: finishOf(bot.id),
+                          }))}
+                        >
+                          {aloneWithOneBot
+                            ? `Say something to ${bots[0]?.name}. Once someone else is here, start with @ and its name to ask it.`
+                            : "Use @ to ask a Bot in this group."}
+                        </GroupStart>
+                      ) : messages.length === 0 && olderCursor === null ? (
+                        <p className="text-sm text-muted-foreground">
+                          {/* In a shared conversation a Bot answers only when named, as in Slack and Teams. */}
+                          {aloneWithOneBot
+                            ? `Say something to ${bots[0]?.name}. Once someone else is here, start with @ and its name to ask it.`
+                            : shared
+                              ? "Say something to everyone here. To ask a Bot, start with @ and its name."
+                              : `Say something to ${bots.map((bot) => bot.name).join(" and ")}. Every Bot answers in turn; start with @Name to ask just one.`}
+                        </p>
+                      ) : null}
+                    </>
+                  }
+                  windowed={windowed}
+                  rows={messages}
+                  gap={20}
+                  rowId={(message) =>
+                    message.event && (!shared || !membership.has(message.id))
+                      ? null
+                      : message.id
+                  }
+                  target={
+                    showing ? showing.messageId : (unreadTarget ?? undefined)
+                  }
+                  render={(message, index, measure) =>
                     newLook &&
                     !message.event &&
                     message.agentId === null &&
@@ -1002,6 +1026,7 @@ export function GroupChat({
                           // The line is the hover and tap that bring out its Copy (message-tools.tsx).
                           className="group/message"
                           key={message.id}
+                          {...measure}
                           messageId={message.id}
                         >
                           {dayLabel(message.id)}
@@ -1021,6 +1046,7 @@ export function GroupChat({
                             continuesRun(messages, index, speakerLabels),
                           )}
                           key={message.id}
+                          {...measure}
                           messageId={message.id}
                         >
                           {dayLabel(message.id)}
@@ -1037,6 +1063,7 @@ export function GroupChat({
                       shared && membership.has(message.id) ? (
                         <MessageScrollerItem
                           key={message.id}
+                          {...measure}
                           messageId={message.id}
                         >
                           {dayLabel(message.id)}
@@ -1056,6 +1083,7 @@ export function GroupChat({
                     ) : (
                       <MessageScrollerItem
                         key={message.id}
+                        {...measure}
                         messageId={message.id}
                         {...finishFor(message.agentId)}
                       >
@@ -1124,8 +1152,9 @@ export function GroupChat({
                           />
                         )}
                       </MessageScrollerItem>
-                    ),
-                  )}
+                    )
+                  }
+                >
                   {/*
                    * A person's message the server has taken and no Bot has started on yet. Each Bot's
                    * line says "Thinking" once its run starts, but the page only learns that on its next
@@ -1163,7 +1192,7 @@ export function GroupChat({
                       />
                     </div>
                   ) : null}
-                </MessageScrollerContent>
+                </TranscriptWindow>
               </MessageScrollerViewport>
             </MessageScroller>
           </MessageScrollerProvider>
