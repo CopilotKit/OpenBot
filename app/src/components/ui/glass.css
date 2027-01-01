@@ -32,6 +32,20 @@
   }
 }
 
+/*
+ * THE GUARD FOR A DROPPED BLUR, WebKit only (Safari, OpenBot Desktop on a Mac, the iPhone). WebKit
+ * can skip a backdrop filter in some compositing paths (a scroll, a layer change, a snapshot: WebKit
+ * bug 221662), and Share then showed the page's words through its 79% face. So in WebKit the face is
+ * 94%: if the blur is skipped, what is behind is 6% and all but invisible, the message box's own
+ * guard (message-box.css). Chromium and Firefox don't take `-webkit-backdrop-filter`.
+ */
+@supports (-webkit-backdrop-filter: blur(1px)) {
+  :root:where([data-redesign]:not([data-reduce-transparency])),
+  .dark:where([data-redesign]:not([data-reduce-transparency])) {
+    --glass-face: color-mix(in srgb, var(--glass-base) 94%, transparent);
+  }
+}
+
 @media (prefers-reduced-transparency: reduce), (prefers-contrast: more),
   (forced-colors: active) {
   :root:where([data-redesign]),

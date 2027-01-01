@@ -34,7 +34,8 @@ import { test } from "./renderer-crash";
  *
  * Chromium by default. With OPENBOT_APP_SHOTS=<dir> each case is saved as share-<engine>-<case>.png.
  * Playwright's WebKit reports and computes `backdrop-filter` but its screenshots don't draw the blur
- * (WebKit draws it on the GPU, which a snapshot leaves out), so a WebKit shot shows the glass unblurred.
+ * (WebKit bug 221662), which is how the staging shot showed the page through Share. WebKit can skip
+ * the blur on screen too, so there the face is 94% (glass.css), and the shot reads.
  */
 const asked = process.env.OPENBOT_APP_BROWSER === "1";
 const shots = process.env.OPENBOT_APP_SHOTS;
@@ -57,6 +58,8 @@ const WINDOW = { width: 1440, height: 900 };
 const BACKDROP_ALPHA = 0x2b / 255;
 /** Below this, a face with nothing blurred behind it lets the page's words read through. */
 const READABLE = 0.9;
+/** The glass face in WebKit, which can skip the blur: the page behind at 6% (glass.css). */
+const WEBKIT_FACE = 0.94;
 
 /** Every stylesheet under app/src, as a path from there. */
 function stylesheets(dir = SRC): string[] {
@@ -68,8 +71,10 @@ function stylesheets(dir = SRC): string[] {
 }
 
 /**
- * Every see-through mix of `--glass-base` (under READABLE) a stylesheet writes where nothing says
- * the browser blurs: not inside an `@supports` that asks for `backdrop-filter`.
+ * Every see-through mix of `--glass-base` (under READABLE) a stylesheet draws with where nothing
+ * says the browser blurs: not inside an `@supports` that asks for `backdrop-filter`. A custom
+ * property that only names one (OpenDuet's `--openduet-glass`, drawn under its own `@supports`) is
+ * not drawn where it is written.
  */
 function unguardedGlass(css: string): string[] {
   const source = css.replace(/\/\*[\s\S]*?\*\//g, "");
@@ -97,6 +102,8 @@ function unguardedGlass(css: string): string[] {
         } else if (char === ";") prelude = "";
         else prelude += char;
       }
+      // A custom property only names the colour; it is drawn where it is used, guarded there.
+      if (prelude.trim().startsWith("--")) return false;
       return !open.some(
         (block) =>
           block.trim().startsWith("@supports") &&
@@ -114,6 +121,7 @@ describe("the glass face", () => {
         .b { background: var(--glass-face); }
         .c { background: color-mix(in srgb, var(--glass-base) 96%, transparent); }
         .e { background: color-mix(in srgb, var(--glass-base) var(--share), transparent); }
+        .f { --named: color-mix(in srgb, var(--glass-base) 80%, transparent); }
         @supports (backdrop-filter: blur(1px)) {
           .d { background: color-mix(in oklab, var(--glass-base) 80%, transparent); }
         }
@@ -274,6 +282,7 @@ function drawn(page: Page) {
       blurs:
         CSS.supports("backdrop-filter", "blur(1px)") ||
         CSS.supports("-webkit-backdrop-filter", "blur(1px)"),
+      webkit: CSS.supports("-webkit-backdrop-filter", "blur(1px)"),
     };
   });
 }
@@ -316,17 +325,25 @@ describe.skipIf(!asked)("Share over a page, in the new design", () => {
           if (one.contrast === "more" || one.marked) {
             // Asked for more contrast or less transparency: a solid desk.
             expect(seen.face).toBe(1);
-          } else if (seen.face < READABLE) {
+          } else if (seen.face < 1) {
             // See-through only where the browser blurs, and only with a blur on it.
             expect(seen.blurs).toBe(true);
             expect(seen.blur).toContain("blur(");
           }
           // The design's 79% (light) and 80% (dark) where the blur is drawn; solid where it isn't.
-          if (one.contrast === "no-preference" && !one.marked)
-            expect(seen.face).toBeCloseTo(
-              seen.blurs ? (one.theme === "dark" ? 0.8 : 0.79) : 1,
-              2,
-            );
+          // WebKit can skip the blur, so there the face is 94%, the page behind at 6%: it reads.
+          if (one.contrast === "no-preference" && !one.marked) {
+            const expected = !seen.blurs
+              ? 1
+              : seen.webkit
+                ? WEBKIT_FACE
+                : one.theme === "dark"
+                  ? 0.8
+                  : 0.79;
+            expect(seen.face).toBeCloseTo(expected, 2);
+            if (engine === "webkit")
+              expect(seen.face).toBeGreaterThanOrEqual(WEBKIT_FACE);
+          }
         } finally {
           await page.close();
         }
