@@ -193,8 +193,9 @@
   :is(.inbox-body, .redesign-page [data-slot="page-scroll"]) {
   padding-bottom: 18px;
   scroll-padding-bottom: 18px;
-  -webkit-mask-image: linear-gradient(#000 calc(100% - 14px), transparent);
-  mask-image: linear-gradient(#000 calc(100% - 14px), transparent);
+  /* A mask reads only alpha: black is "fully shown", not a colour drawn. */
+  -webkit-mask-image: linear-gradient(black calc(100% - 14px), transparent);
+  mask-image: linear-gradient(black calc(100% - 14px), transparent);
 }
 
 /* Typing, or too short a window: the keyboard and the message box have the foot of the screen. */
