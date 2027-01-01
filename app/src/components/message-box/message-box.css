@@ -245,6 +245,20 @@
 
 /* A phone: the pill as tall as every other control, a little tighter. */
 @media (max-width: 820px), (max-width: 950px) and (max-height: 500px) {
+  :root:where([data-redesign]) .home-recipient-menu [data-slot="search-clear"] {
+    margin: 0;
+    padding: 0;
+  }
+
+  :root:where([data-redesign])
+    .home-recipient-menu
+    [data-slot="search-clear"]
+    button {
+    width: 44px;
+    height: 44px;
+    margin: 0;
+  }
+
   :root:where([data-redesign]) .home-recipient {
     height: 44px;
     min-height: 44px;
@@ -312,6 +326,11 @@
     transition: none;
   }
   :root:where([data-redesign]) .home-recipient-chevron {
+    transition: none;
+  }
+  :root:where([data-redesign]) .home-recipient-menu,
+  :root:where([data-redesign]) .home-recipient-menu [data-slot="input-group"] {
+    animation: none;
     transition: none;
   }
 }

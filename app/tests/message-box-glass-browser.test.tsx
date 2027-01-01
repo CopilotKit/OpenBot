@@ -662,7 +662,7 @@ describe.skipIf(!asked)("the new design's message box", () => {
           box.getByRole("button", { name: "Attach a file" }).click(),
         ]);
         expect(chooser.isMultiple()).toBe(true);
-        expect(await chooser.element().isVisible()).toBe(false);
+        await expectSettled(() => chooser.element().isVisible()).toBe(false);
         await chooser.setFiles([]);
       }
     }, 60_000);

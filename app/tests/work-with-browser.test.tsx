@@ -300,7 +300,7 @@ describe.skipIf(!asked)("working with another Bot from a main chat", () => {
             name: `@${KNOWLEDGE.name}`,
           });
           await styleConversation(page);
-          expect(await picked.locator(".bot-orb").count()).toBe(1);
+          await expectSettled(() => picked.locator(".bot-orb").count()).toBe(1);
           expect(
             await picked.evaluate((chip) => ({
               name: chip.textContent,

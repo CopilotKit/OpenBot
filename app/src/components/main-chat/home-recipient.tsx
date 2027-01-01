@@ -50,6 +50,9 @@ export function HomeRecipient({
 }) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
+  // Move the chosen Bot to the top only on the next open. Re-ranking as it is picked
+  // swaps the rows under the pointer during the popup's exit.
+  const [first, setFirst] = useState(current.id);
   const trigger = useRef<HTMLButtonElement>(null);
   // Moving from an editable to a search input clears the selection in both Blink and WebKit.
   // Remember it on blur, before either a click or Tab transfers focus to the picker.
@@ -84,12 +87,7 @@ export function HomeRecipient({
     );
     return () => animation?.cancel();
   }, [current.id]);
-  const rows = recipientRows(
-    bots,
-    query,
-    current.id,
-    (bot) => bot.roleDescription,
-  );
+  const rows = recipientRows(bots, query, first, (bot) => bot.roleDescription);
   return (
     <Combobox<AgentProfile>
       disabled={disabled}
@@ -102,7 +100,10 @@ export function HomeRecipient({
       onInputValueChange={setQuery}
       onOpenChange={(next) => {
         setOpen(next);
-        if (next) setQuery("");
+        if (next) {
+          setFirst(current.id);
+          setQuery("");
+        }
       }}
       onValueChange={(bot) => {
         if (bot) onChoose(bot.id);
@@ -191,7 +192,7 @@ export function HomeRecipient({
           <ComboboxCollection>
             {(bot: AgentProfile) => (
               <ComboboxItem
-                className="min-h-[39px] gap-2.5 py-1.5 pl-2 font-[450]"
+                className="min-h-[39px] gap-2.5 py-1.5 pl-2 font-[450] phone:min-h-11"
                 key={bot.id}
                 value={bot}
               >

@@ -426,29 +426,28 @@ describe.skipIf(!asked)("the message box's popups", () => {
                   )
                   .click();
               } else continue;
-              // The popup, opened and done moving, where it settled.
-              await expectSettled(async () =>
-                (await outside(page, at, name)).filter((said) =>
+              // Wait through Home's focus handoff, then keep the measurement that settled.
+              // A second read could catch another transition as the search gains focus.
+              if (place.name === "home" && mode === "auto") await still(page);
+              let where: string[] = [];
+              await expectSettled(async () => {
+                where = await outside(page, at, name);
+                return where.filter((said) =>
                   /^no |not open|isn't drawn|still moving/.test(said),
-                ),
-              ).toEqual([]);
+                );
+              }).toEqual([]);
               // Closing Search Bots may finish after the next menu opens. Its return
               // focus must not take the keyboard out of that menu.
               if (place.name === "home" && mode === "auto" && model && shown) {
-                await still(page);
                 expect(
                   await box(page).evaluate(
                     (editor) => editor === document.activeElement,
                   ),
                 ).toBe(false);
-                expect(
-                  await page
-                    .locator(OPENERS)
-                    .nth(at)
-                    .getAttribute("aria-expanded"),
+                await expectSettled(() =>
+                  page.locator(OPENERS).nth(at).getAttribute("aria-expanded"),
                 ).toBe("true");
               }
-              const where = await outside(page, at, name);
               if (!where.includes("sheet"))
                 found.push(...where.map((said) => `${mode}: ${said}`));
               await shoot(

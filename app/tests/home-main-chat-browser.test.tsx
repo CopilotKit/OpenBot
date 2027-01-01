@@ -422,6 +422,93 @@ async function openAndStill(page: Page, slot: string): Promise<void> {
 
 describe.skipIf(!asked)("Home and a Bot's main chat, in the new design", () => {
   for (const engine of engines)
+    test(`Send to stays in order until reopened, with the keyboard or touch in ${engine}`, async () => {
+      freshScene();
+      const page = await open(engine, { width: 320, height: 568 }, "dark", "/");
+      await page.emulateMedia({ reducedMotion: "no-preference" });
+      const pill = page.locator("[data-slot=home-recipient]");
+      const search = page.getByRole("combobox", { name: "Search Bots" });
+      const rows = page.getByRole("option");
+      await pill.waitFor();
+      await styleConversation(page);
+      await box(page).click();
+      await page.keyboard.type("Keep this.");
+      await pill.press("Enter");
+      await search.waitFor();
+      await styleConversation(page);
+      const stayed = await search.evaluateHandle((input) => {
+        const menu = input.closest("[data-slot=combobox-content]");
+        if (!menu) throw new Error("Missing picker");
+        // Check the actual order from selection until the closing menu disappears.
+        const order = () =>
+          Array.from(
+            menu.querySelectorAll("[role=option]"),
+            (row) => row.textContent,
+          ).join("|");
+        const before = order();
+        let stable = true;
+        const observer = new MutationObserver(() => {
+          if (menu.isConnected && order() !== before) stable = false;
+        });
+        observer.observe(menu, {
+          childList: true,
+          subtree: true,
+          characterData: true,
+        });
+        return () => {
+          observer.disconnect();
+          return stable;
+        };
+      });
+      await page.getByRole("option", { name: "Sales" }).tap();
+      const held = await stayed.evaluate((read) => read());
+      // Reopen without waiting out the close. The new recipient now leads and is selected.
+      await pill.press("Enter");
+      await styleConversation(page);
+      expect(
+        await search.evaluate((field) => field === document.activeElement),
+      ).toBe(true);
+      await expectSettled(() =>
+        rows.first().getAttribute("aria-selected"),
+      ).toBe("true");
+      await expectSettled(() => rows.first().innerText()).toBe("Sales");
+      expect(held).toBe(true);
+      // The next key moves from the selected first row to the second, exactly once.
+      await search.press("ArrowDown");
+      await expectSettled(() =>
+        search.getAttribute("aria-activedescendant"),
+      ).toBe(await rows.nth(1).getAttribute("id"));
+      await search.press("Escape");
+      await search.waitFor({ state: "hidden" });
+      await page.emulateMedia({ reducedMotion: "reduce" });
+      await pill.tap();
+      await search.waitFor();
+      await page.setViewportSize({ width: 320, height: 340 });
+      await search.fill("gen");
+      await styleConversation(page);
+      const clear = page.getByRole("button", { name: "Clear search" });
+      const menu = page.locator(".home-recipient-menu");
+      expect(
+        await menu.evaluate((el) => getComputedStyle(el).animationName),
+      ).toBe("none");
+      for (const control of [clear, rows.first()]) {
+        const target = await control.boundingBox();
+        expect(target?.height ?? 0).toBeGreaterThanOrEqual(44);
+        expect(target?.width ?? 0).toBeGreaterThanOrEqual(44);
+      }
+      await clear.tap();
+      expect(
+        await search.evaluate((field) => field === document.activeElement),
+      ).toBe(true);
+      await page.getByRole("option", { name: "General Assistant" }).tap();
+      await expectSettled(() =>
+        box(page).evaluate((editor) => editor === document.activeElement),
+      ).toBe(true);
+      await expectSettled(() => box(page).innerText()).toBe("Keep this.");
+      await page.close();
+    });
+
+  for (const engine of engines)
     test(`the message box travels from Home, grows on wrap and keeps typing in ${engine}`, async () => {
       for (const [size, reduce] of [
         [PHONE, false],
@@ -512,7 +599,9 @@ describe.skipIf(!asked)("Home and a Bot's main chat, in the new design", () => {
             (editor) => document.activeElement === editor,
           ),
         ).toBe(true);
-        expect(await box(page).innerText()).toContain("One line\nAnother line");
+        await expectSettled(() => box(page).innerText()).toContain(
+          "One line\nAnother line",
+        );
         await page.close();
       }
     });
@@ -594,7 +683,9 @@ describe.skipIf(!asked)("Home and a Bot's main chat, in the new design", () => {
             box(page).evaluate((editor) => document.activeElement === editor),
           ).toBe(true);
           await page.keyboard.type("renewal ");
-          expect(await box(page).innerText()).toBe("Draft the renewal note.");
+          await expectSettled(() => box(page).innerText()).toBe(
+            "Draft the renewal note.",
+          );
           // Send, as a phone's Return adds a line.
           await page.getByRole("button", { name: "Send message" }).click();
           await page.waitForURL(/\/channel\/main-sales/);
