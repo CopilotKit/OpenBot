@@ -12,9 +12,9 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
 
 **Before upgrading.**
 
-- `GET /api/v2/organizations/{organizationId}/plan response copilotKitEmployee`: nothing replaces it; read `status` and `addCardUrl` alone. CopilotKit staff are billed like everyone, and OpenBot no longer sends it. Sunset 2027-12-31.
-- `POST /api/v2/organizations/{organizationId}/plan/cancel response copilotKitEmployee`: nothing replaces it; read `status` and `addCardUrl` alone. Sunset 2027-12-31.
-- `POST /api/v2/organizations/{organizationId}/plan/keep response copilotKitEmployee`: nothing replaces it; read `status` and `addCardUrl` alone. Sunset 2027-12-31.
+- `GET /api/v2/organizations/{organizationId}/plan response copilotKitEmployee`: nothing replaces it; read `status` and `addCardUrl` alone. CopilotKit staff are billed like everyone, and OpenBot no longer sends it. Sunset 2028-01-31.
+- `POST /api/v2/organizations/{organizationId}/plan/cancel response copilotKitEmployee`: nothing replaces it; read `status` and `addCardUrl` alone. Sunset 2028-01-31.
+- `POST /api/v2/organizations/{organizationId}/plan/keep response copilotKitEmployee`: nothing replaces it; read `status` and `addCardUrl` alone. Sunset 2028-01-31.
 - **This release changes the database.** Take a backup before you upgrade. To go back to an earlier release afterwards, restore that backup.
 
 **Docs.**
