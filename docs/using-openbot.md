@@ -925,7 +925,8 @@ This includes a suggestion you pressed, a button a Bot drew, a new conversation'
 first message, and a message in a group or a shared conversation.
 
 - If sending it again may work (OpenBot couldn't be reached, or was busy), press **Try again**. It
-  sends the message once, even if the first try got further than it seemed.
+  sends the message once, even if the first try got further than it seemed. When OpenBot gave a
+  reason, the notice says it; when OpenBot is busy, it says so calmly and when to try again.
 - If it can't be sent in this conversation, the notice says why and there is no **Try again**. Where
   it helps, it offers **Start a new conversation with** the Bot, which opens a new conversation with
   your message as its first: when the conversation can't take another Bot, when it's gone, or when
