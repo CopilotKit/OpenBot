@@ -2,6 +2,7 @@ import { useMutation, useQueries, useQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { segmentsToPlainText } from "prompt-area/helpers";
 import {
+  type FocusEvent,
   type KeyboardEvent,
   type ReactNode,
   useEffect,
@@ -177,7 +178,42 @@ export type RequestDock = {
   startReply: (requestId: string) => void;
   /** Save one request for Later, as its Later does (a work item's menu). */
   later: (requestId: string) => void;
+  /**
+   * The person sent an ordinary message here (never a reply to a request). An approval still waiting
+   * comes forward in the dock, open and lit, so a "yes" typed in the box takes them to the decision;
+   * the message is only a message, and only the approval's own control gives permission (R50).
+   */
+  messageSent: () => void;
 };
+
+/**
+ * The approval a message sent in this conversation points the person to: one they can decide now and
+ * didn't save for Later, raised in this conversation first, else the newest (the server lists newest
+ * first). Null when none waits.
+ */
+export function approvalToBringForward(
+  requests: readonly BotRequest[],
+  conversationId: string,
+): BotRequest | null {
+  const waiting = requests.filter(
+    (request) =>
+      request.kind === "approval" &&
+      request.canAnswer &&
+      request.later === null,
+  );
+  return (
+    waiting.find((request) => request.conversationId === conversationId) ??
+    waiting[0] ??
+    null
+  );
+}
+
+/** The dock's words when its list couldn't be read: known requests stay, and some may be missing. */
+export function loadFailedWords(known: boolean): string {
+  return known
+    ? "Couldn't load all requests. Some may be missing."
+    : "Couldn't load all requests.";
+}
 
 /** `botDrivenOf`'s answer while a conversation the dock orders by is still being read. */
 const READING = "\u0000reading";
@@ -231,6 +267,13 @@ export function useRequestDock(options: RequestDockOptions): RequestDock {
     ),
     enabled: on,
   });
+  /*
+   * A READ THAT FAILED IS NEVER AN ALL-CLEAR (R49). The query keeps the list it last read whole, so the
+   * dock keeps the requests it knows and says some may be missing, with Retry; on a first failure, with
+   * nothing known, it still stands, saying it couldn't load them, rather than vanishing as if nothing
+   * waited.
+   */
+  const loadFailed = on && open.isError;
   const requests = useMemo(() => open.data ?? [], [open.data]);
   const byId = useMemo(
     () => new Map(requests.map((request) => [request.id, request])),
@@ -245,6 +288,13 @@ export function useRequestDock(options: RequestDockOptions): RequestDock {
   const sentRef = useRef<string | null>(null);
   const dockRef = useRef<HTMLElement>(null);
   const focusNext = useRef(false);
+  /*
+   * Whether the person's focus is in the dock, and the message box's column it sits in: kept as the
+   * focus comes and goes, so that when a decision takes the request away (its card and the pressed
+   * button with it), the focus moves on rather than falling to the page (R48).
+   */
+  const focusedIn = useRef(false);
+  const columnRef = useRef<HTMLElement | null>(null);
   // What the request being replied to was, for when it has since gone from the list.
   const orphanSource = useRef<BotRequest | null>(null);
   if (state.replyId)
@@ -377,9 +427,63 @@ export function useRequestDock(options: RequestDockOptions): RequestDock {
     focusNext.current = false;
     focusShown();
   });
+  /*
+   * AFTER A DECISION, THE NEXT REQUEST TAKES ITS PLACE, AND THE FOCUS GOES WITH IT (R48, the design's
+   * `bind`: a focused dock whose focused control is gone focuses what it shows now). The order already
+   * puts the next request in the answered one's slot, wraps to the first at the end, prefers one
+   * waiting to one saved for Later, and folds when only Later is left (`dock-order.ts`); here the
+   * person's focus follows: to what the dock shows now, its heading first, never an answer. With none
+   * left the dock closes, and the focus goes to the message box, as the design's `decide` sends it,
+   * except on a touch screen, where that would raise the keyboard unasked.
+   */
+  useEffect(() => {
+    if (!focusedIn.current) return;
+    const lost =
+      document.activeElement === null ||
+      document.activeElement === document.body;
+    if (!lost) return;
+    const dock = dockRef.current;
+    if (dock) {
+      focusShown();
+      return;
+    }
+    focusedIn.current = false;
+    const coarse =
+      typeof window.matchMedia === "function" &&
+      window.matchMedia("(pointer: coarse)").matches;
+    if (coarse) return;
+    columnRef.current
+      ?.querySelector<HTMLElement>('[contenteditable="true"]')
+      ?.focus({ preventScroll: true });
+  });
+  const onFocusIn = () => {
+    focusedIn.current = true;
+    columnRef.current =
+      dockRef.current?.closest<HTMLElement>('[data-slot="composer-column"]') ??
+      columnRef.current;
+  };
+  const onFocusOut = (event: FocusEvent<HTMLElement>) => {
+    const next = event.relatedTarget;
+    if (next instanceof Node) {
+      // Moved somewhere else on the page: theirs to keep.
+      if (!dockRef.current?.contains(next)) focusedIn.current = false;
+      return;
+    }
+    /*
+     * Went nowhere: a control taken away under it (its card answered) or turned off while its answer
+     * goes keeps the dock's claim; anything else (a press on the page, another window) lets it go.
+     */
+    const left = event.target;
+    queueMicrotask(() => {
+      if (left.isConnected && !left.matches(":disabled"))
+        focusedIn.current = false;
+    });
+  };
   useSkipTarget(
     "requests",
-    on && options.active && (state.order.length > 0 || orphan !== null),
+    on &&
+      options.active &&
+      (state.order.length > 0 || orphan !== null || loadFailed),
     () => {
       focusShown();
       // A reply being written has none of those: its first control, then.
@@ -495,6 +599,34 @@ export function useRequestDock(options: RequestDockOptions): RequestDock {
     focusNext.current = true;
     dispatch({ type: "closeReply" });
   };
+  /*
+   * Escape in the message box while it holds a reply closes the reply and keeps its draft, as Close
+   * does (the design's reply: "Escape returns to the card"): the conversation's own draft comes back
+   * to the box, and the reply's stays with its request, at its version. Only an Escape nothing else
+   * took (an open menu in the box closes first), and never a reply to a request that closed, whose
+   * words stay to copy.
+   */
+  const replyOpen = on && state.view === "reply" && orphan === null;
+  useEffect(() => {
+    if (!replyOpen) return;
+    const onKey = (event: globalThis.KeyboardEvent) => {
+      if (event.key !== "Escape" || event.defaultPrevented || event.isComposing)
+        return;
+      const target = event.target;
+      if (
+        !(target instanceof Element) ||
+        !target.closest('[data-slot="composer-column"]') ||
+        dockRef.current?.contains(target)
+      )
+        return;
+      event.preventDefault();
+      replyRef.current = null;
+      focusNext.current = true;
+      dispatch({ type: "closeReply" });
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [replyOpen]);
 
   const reply: RequestReply | null = !on
     ? null
@@ -568,6 +700,24 @@ export function useRequestDock(options: RequestDockOptions): RequestDock {
     setSpotlit((count) => count + 1);
   };
 
+  /*
+   * "YES" IN THE MESSAGE BOX TAKES THE PERSON TO THE DECISION, NEVER MAKES IT (R50; the design: "If the
+   * user says 'yes' while an approval is open, take them to the decision. Never interpret that alone as
+   * a grant"). No reading of the words: whatever was sent, it is a message to the Bot, and an approval
+   * still waiting comes forward, open, selected and lit in the Bot's tone, with its own Allow. The
+   * keyboard stays in the message box, where the person was writing: the box is never taken from
+   * them for a decision (the design's "a decision never disables unrelated communication").
+   */
+  const messageSent = () => {
+    if (!on || state.view === "reply") return;
+    const approval = approvalToBringForward(requests, conversationId);
+    if (!approval || !state.order.includes(approval.id)) return;
+    if (state.view !== "focus" || state.selectedId !== approval.id)
+      dispatch({ type: "select", id: approval.id });
+    setSpotlit((count) => count + 1);
+    setNews(`${approval.subject} still needs your decision.`);
+  };
+
   const startReply = (requestId: string) => {
     const request = byId.get(requestId);
     if (request) openReply(request);
@@ -580,7 +730,11 @@ export function useRequestDock(options: RequestDockOptions): RequestDock {
     dispatch({ type: "later", id: request.id });
   };
 
-  if (!on || !options.active || (state.order.length === 0 && !orphan))
+  if (
+    !on ||
+    !options.active ||
+    (state.order.length === 0 && !orphan && !loadFailed)
+  )
     return {
       on,
       dock: null,
@@ -589,6 +743,7 @@ export function useRequestDock(options: RequestDockOptions): RequestDock {
       review,
       startReply,
       later: saveForLater,
+      messageSent,
     };
 
   const later = new Set(state.later);
@@ -937,6 +1092,22 @@ export function useRequestDock(options: RequestDockOptions): RequestDock {
   ) : null;
 
   const writing = Boolean(orphan || state.view === "reply");
+  // The list couldn't be read: said where the dock's own problems are said, with Retry (R49).
+  const loadProblem = loadFailed ? (
+    <div className="rd-alert rd-load" role="alert">
+      <p>{loadFailedWords(state.order.length > 0)}</p>
+      <div className="rd-choices">
+        <button
+          aria-busy={open.isFetching || undefined}
+          disabled={open.isFetching}
+          onClick={() => void open.refetch()}
+          type="button"
+        >
+          {open.isFetching ? "Retrying…" : "Retry"}
+        </button>
+      </div>
+    </div>
+  ) : null;
   const dock = (
     <div className="rd-slot">
       <section
@@ -949,9 +1120,12 @@ export function useRequestDock(options: RequestDockOptions): RequestDock {
         data-editing={writing || undefined}
         data-folded={(!writing && state.view === "folded") || undefined}
         data-slot="request-dock"
+        onBlur={onFocusOut}
+        onFocus={onFocusIn}
         onKeyDown={onKeyDown}
         ref={dockRef}
       >
+        {loadProblem}
         <div
           className="rd-contents"
           hidden={!writing && state.view === "folded"}
@@ -986,7 +1160,7 @@ export function useRequestDock(options: RequestDockOptions): RequestDock {
             />
           ) : null}
         </div>
-        {writing ? null : <div className="rd-top">{top}</div>}
+        {writing || top === null ? null : <div className="rd-top">{top}</div>}
       </section>
       <span aria-atomic="true" className="sr-only" role="status">
         {news}
@@ -1001,5 +1175,6 @@ export function useRequestDock(options: RequestDockOptions): RequestDock {
     review,
     startReply,
     later: saveForLater,
+    messageSent,
   };
 }
