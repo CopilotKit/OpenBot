@@ -1,4 +1,3 @@
-import { WorkButton } from "@/components/licence/work-button";
 import type { ScheduleClock } from "@openbot/shared/scheduled-time";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Link, useNavigate, useSearch } from "@tanstack/react-router";
@@ -16,6 +15,7 @@ import {
   RequestAnswers,
   useWaitingById,
 } from "@/components/approvals/waiting";
+import { NewBotButton } from "@/components/bots/new-bot-button";
 import { ChannelAvatar } from "@/components/channels/avatar";
 import { stashFirstMessage } from "@/components/channels/transcript-messages";
 import {
@@ -36,6 +36,7 @@ import {
   PageRows,
   PageSection,
 } from "@/components/layout/page-shell";
+import { WorkButton } from "@/components/licence/work-button";
 import { BoardRow, MetaTag } from "@/components/needs-you/board-row";
 import {
   ItemFeedback,
@@ -923,13 +924,9 @@ function TasksEmpty({
     return (
       <PageEmpty
         action={
-          <Button
-            render={<Link search={{ new: true }} to="/bots" />}
-            size="sm"
-            variant="outline"
-          >
+          <NewBotButton size="sm" variant="outline">
             New Bot
-          </Button>
+          </NewBotButton>
         }
         icon={IconUsers}
         title="Your Chief of Staff looks across your Bots"

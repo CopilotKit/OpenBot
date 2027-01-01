@@ -1,4 +1,11 @@
+import {
+  type InfiniteData,
+  type UseInfiniteQueryResult,
+  useInfiniteQuery,
+  useQuery,
+} from "@tanstack/react-query";
 import { BotOrb } from "@/components/agents/bot-orb";
+import { ROSTER_SECTIONS } from "@/components/bots/bot-roster";
 import { IconChevronRight, ListIcon } from "@/components/icons";
 import { usePhone } from "@/components/inbox/use-phone";
 import {
@@ -8,20 +15,28 @@ import {
   PhoneBotListActions,
   specialty,
 } from "@/components/redesign-shell/bot-rail/phone-bot-list";
-import { useRailModel } from "@/components/redesign-shell/bot-rail/rail-model";
 import { useOpenPhoneList } from "@/components/redesign-shell/side-panel/phone-list";
 import { useSidePanel } from "@/components/redesign-shell/side-panel/side-panel";
 import { Button } from "@/components/ui/button";
+import { SearchInput } from "@/components/ui/search-input";
+import {
+  type AgentProfile,
+  type BotPage,
+  botPagesQueryOptions,
+} from "@/lib/agents/queries";
+import { BOT_SEARCH_MAX, useBotSearch } from "@/lib/agents/search";
 import { openBotMaker } from "@/lib/bot-maker";
+import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
 import { finishAttributes } from "@/lib/finish";
+import { loadFailure } from "@/lib/load-failure";
 import { useOpenMainChat } from "@/lib/main-chat/mutations";
-import { arranged, botEntry } from "@/lib/sidebar-layout/rail-order";
 
 /**
- * EXPLORE BOTS, a page of Bot settings (the design's `bots` panel): the person's Bots in their own
- * order, read as the rail reads them (`useRailModel`), each with its orb, its name over what it does,
- * and a pin when pinned, else a chevron; then the Bots they hid, each with Show (`HiddenBots`).
- * Pressing a Bot opens its chat and closes the panel. The head's New Bot opens New Bot here.
+ * EXPLORE BOTS, a page of Bot settings (the design's `bots` panel, "offer assigned, personal and
+ * accessible Bots according to the current roster"): a search, then the Bots in today's sections,
+ * each with its orb, its name over what it does, and a pin when pinned, else a chevron; then the
+ * Bots they hid, each with Show (`HiddenBots`). Pressing a Bot opens its chat and closes the panel.
+ * The head's New Bot opens New Bot here.
  *
  * On a phone the design draws the phone's own Bots list instead (`PhoneBotList`), with its grips,
  * groups and subthreads, as the Bots tab draws it.
@@ -42,76 +57,268 @@ export function ExploreBots() {
   );
 }
 
+/**
+ * The desktop list: a search, then today's sections (Pinned, Yours, Shared with you, Included with
+ * OpenBot), each the server's own read a page at a time with Show more, as the Bots page reads them
+ * (`ROSTER_SECTIONS`), so every Bot the person can reach is offered, whether it is on their rail or
+ * not. The personal edition has nobody to share with, so every Bot that isn't theirs is included.
+ * A search asks the server across every section, hidden Bots too.
+ */
 function ExploreList() {
-  const model = useRailModel();
   const panel = useSidePanel();
   const openMainChat = useOpenMainChat();
+  const personal =
+    useQuery(deploymentCapabilitiesQueryOptions()).data?.edition === "personal";
+  const sections = {
+    pinned: useInfiniteQuery(botPagesQueryOptions(ROSTER_SECTIONS.pinned)),
+    yours: useInfiniteQuery(botPagesQueryOptions(ROSTER_SECTIONS.yours)),
+    shared: useInfiniteQuery(botPagesQueryOptions(ROSTER_SECTIONS.shared)),
+    included: useInfiniteQuery(botPagesQueryOptions(ROSTER_SECTIONS.included)),
+  };
+  const search = useBotSearch();
+  const searching = search.query !== "";
+  const found = useInfiniteQuery({
+    ...botPagesQueryOptions({ search: search.query }),
+    enabled: searching,
+  });
+  const foundHidden = useInfiniteQuery({
+    ...botPagesQueryOptions({ hidden: true, search: search.query }),
+    enabled: searching,
+  });
   const open = (botId: string) => {
     panel.close({ focus: false });
     void openMainChat.open(botId);
   };
+  const all = Object.values(sections);
+  const loading = all.some((section) => section.isPending);
+  const failed = all.find(
+    (section) => !section.isPending && section.data === undefined,
+  );
+  const included = personal
+    ? [...botsOf(sections.included), ...botsOf(sections.shared)]
+    : botsOf(sections.included);
+  const groups: ExploreGroup[] = [
+    {
+      title: "Pinned",
+      bots: botsOf(sections.pinned),
+      pages: [sections.pinned],
+      more: "pinned Bots",
+      pinned: true,
+    },
+    {
+      title: "Yours",
+      bots: botsOf(sections.yours),
+      pages: [sections.yours],
+      more: "your Bots",
+    },
+    {
+      title: "Shared with you",
+      bots: personal ? [] : botsOf(sections.shared),
+      pages: [sections.shared],
+      more: "Bots shared with you",
+    },
+    {
+      title: "Included with OpenBot",
+      bots: included,
+      pages: personal
+        ? [sections.included, sections.shared]
+        : [sections.included],
+      more: "Bots included with OpenBot",
+    },
+  ];
   return (
     <>
-      <div className="flex flex-col" data-explore-bots="">
-        {arranged(model.order).map((botId) => {
-          const profile = model.profiles.get(botId);
-          const name = profile?.name ?? "";
-          const detail = specialty(profile);
-          const pinned =
-            botEntry(model.order, botId)?.pinned ?? profile?.pinned === true;
-          // Its saved seed; a Bot with no record yet is the neutral orb, in no Bot's finish.
-          const seed = profile?.avatarSeed || null;
-          return (
-            <button
-              aria-description={pinned ? "Pinned" : undefined}
-              className="flex min-h-[42px] w-full items-center justify-start gap-3 rounded-md px-2.5 py-[11px] text-left text-13.5 text-foreground leading-[1.42] hover:bg-accent focus-visible:outline-2 focus-visible:outline-ring focus-visible:-outline-offset-2 active:bg-accent"
-              data-bot-row={botId}
-              key={botId}
-              onClick={() => open(botId)}
-              type="button"
-              {...(seed === null
-                ? {}
-                : finishAttributes(seed, profile?.finish))}
-            >
-              <span aria-hidden="true" className="flex-none leading-none">
-                <BotOrb
-                  finish={profile?.finish ?? null}
-                  name={name}
-                  seed={seed}
-                  size={24}
-                />
-              </span>
-              <span className="block min-w-0 flex-1">
-                <b
-                  className="block truncate font-[510] leading-[1.5]"
-                  dir="auto"
-                >
-                  {name}
-                </b>
-                {detail ? (
-                  <em className="mt-0.5 block truncate font-[420] text-12 text-muted-foreground not-italic leading-[1.5]">
-                    {detail}
-                  </em>
-                ) : null}
-              </span>
-              {pinned ? (
-                <ListIcon.pin
-                  aria-hidden
-                  className="size-[15px] flex-none text-muted-foreground"
-                  data-pin-mark=""
-                />
-              ) : (
-                <IconChevronRight
-                  aria-hidden
-                  className="size-[15px] flex-none text-muted-foreground"
-                />
-              )}
-            </button>
-          );
-        })}
+      <div className="px-1 pb-2">
+        <SearchInput
+          aria-label="Search Bots"
+          maxLength={BOT_SEARCH_MAX}
+          onChange={(event) => search.setTyped(event.target.value)}
+          placeholder="Search Bots"
+          value={search.typed}
+        />
       </div>
-      <HiddenBots onOpen={open} />
+      <div className="flex flex-col" data-explore-bots="">
+        {searching ? (
+          <Found found={found} foundHidden={foundHidden} onOpen={open} />
+        ) : loading ? (
+          <p className="px-2.5 py-[11px] text-13 text-muted-foreground">
+            Loading your Bots…
+          </p>
+        ) : failed ? (
+          <p className="px-2.5 py-[11px] text-13 text-destructive" role="alert">
+            {loadFailure(
+              failed.error,
+              "Couldn't load your Bots. Try again in a moment.",
+            )}
+          </p>
+        ) : (
+          groups.map((group) =>
+            group.bots.length ? (
+              <section aria-label={group.title} key={group.title}>
+                <ExploreHeading>{group.title}</ExploreHeading>
+                {group.bots.map((bot) => (
+                  <ExploreRow
+                    bot={bot}
+                    key={bot.id}
+                    onOpen={open}
+                    pinned={group.pinned === true || bot.pinned === true}
+                  />
+                ))}
+                <ShowMore pages={group.pages} section={group.more} />
+              </section>
+            ) : null,
+          )
+        )}
+      </div>
+      {searching ? null : <HiddenBots onOpen={open} />}
     </>
+  );
+}
+
+type BotPages = UseInfiniteQueryResult<InfiniteData<BotPage>>;
+
+type ExploreGroup = {
+  title: string;
+  bots: AgentProfile[];
+  pages: BotPages[];
+  /** What Show more adds to, for a screen reader. */
+  more: string;
+  pinned?: boolean;
+};
+
+function botsOf(pages: BotPages): AgentProfile[] {
+  return pages.data?.pages.flatMap((page) => page.bots) ?? [];
+}
+
+/** A section's name, as the design's lists name theirs (12.5px, muted). */
+function ExploreHeading({ children }: { children: string }) {
+  return (
+    <h3 className="m-0 px-2.5 pt-[15px] pb-1.5 font-[510] text-12.5 text-muted-foreground leading-[1.4] tracking-[-0.01em]">
+      {children}
+    </h3>
+  );
+}
+
+/** What a search found: the Bots on the person's list, then the hidden ones, or No matches. */
+function Found({
+  found,
+  foundHidden,
+  onOpen,
+}: {
+  found: BotPages;
+  foundHidden: BotPages;
+  onOpen: (botId: string) => void;
+}) {
+  if (found.isPending || foundHidden.isPending) return null;
+  if (found.error && found.data === undefined)
+    return (
+      <p className="px-2.5 py-[11px] text-13 text-destructive" role="alert">
+        {loadFailure(found.error, "Couldn't search your Bots. Try again.")}
+      </p>
+    );
+  const shown = botsOf(found);
+  const hidden = botsOf(foundHidden);
+  if (shown.length === 0 && hidden.length === 0)
+    return (
+      <p className="px-2.5 py-[11px] text-13 text-muted-foreground">
+        No Bot matches. Clear the search to see them all.
+      </p>
+    );
+  return (
+    <>
+      {shown.map((bot) => (
+        <ExploreRow
+          bot={bot}
+          key={bot.id}
+          onOpen={onOpen}
+          pinned={bot.pinned === true}
+        />
+      ))}
+      <ShowMore pages={[found]} section="Bots that match" />
+      {hidden.length ? (
+        <section aria-label="Hidden">
+          <ExploreHeading>Hidden</ExploreHeading>
+          {hidden.map((bot) => (
+            <ExploreRow bot={bot} key={bot.id} onOpen={onOpen} pinned={false} />
+          ))}
+          <ShowMore pages={[foundHidden]} section="hidden Bots that match" />
+        </section>
+      ) : null}
+    </>
+  );
+}
+
+/** The next page of a section, offered only when the server says there is one. */
+function ShowMore({ pages, section }: { pages: BotPages[]; section: string }) {
+  const next = pages.find((one) => one.hasNextPage);
+  if (!next) return null;
+  const busy = pages.some((one) => one.isFetchingNextPage);
+  return (
+    <button
+      aria-label={`Show more ${section}`}
+      className="flex min-h-[42px] w-full items-center rounded-md px-2.5 py-[11px] text-left font-[510] text-13.5 text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring focus-visible:-outline-offset-2 disabled:opacity-50"
+      disabled={busy}
+      onClick={() => void next.fetchNextPage()}
+      type="button"
+    >
+      {busy ? "Loading…" : "Show more"}
+    </button>
+  );
+}
+
+/** One Bot: its orb, its name over what it does, and a pin when pinned, else a chevron. */
+function ExploreRow({
+  bot,
+  pinned,
+  onOpen,
+}: {
+  bot: AgentProfile;
+  pinned: boolean;
+  onOpen: (botId: string) => void;
+}) {
+  const detail = specialty(bot);
+  // Its saved seed; a Bot with no record yet is the neutral orb, in no Bot's finish.
+  const seed = bot.avatarSeed || null;
+  return (
+    <button
+      aria-description={pinned ? "Pinned" : undefined}
+      className="flex min-h-[42px] w-full items-center justify-start gap-3 rounded-md px-2.5 py-[11px] text-left text-13.5 text-foreground leading-[1.42] hover:bg-accent focus-visible:outline-2 focus-visible:outline-ring focus-visible:-outline-offset-2 active:bg-accent"
+      data-bot-row={bot.id}
+      onClick={() => onOpen(bot.id)}
+      type="button"
+      {...(seed === null ? {} : finishAttributes(seed, bot.finish))}
+    >
+      <span aria-hidden="true" className="flex-none leading-none">
+        <BotOrb
+          finish={bot.finish ?? null}
+          name={bot.name}
+          seed={seed}
+          size={24}
+        />
+      </span>
+      <span className="block min-w-0 flex-1">
+        <b className="block truncate font-[510] leading-[1.5]" dir="auto">
+          {bot.name}
+        </b>
+        {detail ? (
+          <em className="mt-0.5 block truncate font-[420] text-12 text-muted-foreground not-italic leading-[1.5]">
+            {detail}
+          </em>
+        ) : null}
+      </span>
+      {pinned ? (
+        <ListIcon.pin
+          aria-hidden
+          className="size-[15px] flex-none text-muted-foreground"
+          data-pin-mark=""
+        />
+      ) : (
+        <IconChevronRight
+          aria-hidden
+          className="size-[15px] flex-none text-muted-foreground"
+        />
+      )}
+    </button>
   );
 }
 

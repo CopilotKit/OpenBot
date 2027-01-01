@@ -187,6 +187,26 @@ Home.
 - Drag a Bot to move it, or focus it and press Alt+↑ or Alt+↓. Drop one Bot on another to make a
   group. The order and groups work as in [Arrange your Bots](#arrange-your-bots).
 
+### Make a Bot (New Bot)
+
+Press **+** on the Bot rail, or **New Bot** wherever it shows (Explore Bots, Planning, the Bots list
+on a phone). New Bot opens over the page you're on; close it and you're back where you were.
+
+- **Templates** starts the Bot from one. Under the template's chip, New Bot says what the Bot still
+  needs from you and the skills it comes with. **Browse all** opens the whole library: search it,
+  pick a category, open a template to see what it does, what it needs, what to ask it and the skills
+  it brings, then press **Use template**.
+- **Model** sets the model new conversations with the Bot start on; you can change it later in its
+  Setup. **Connect an agent**, under it, connects an agent you already run: press **Framework** to
+  choose what it's built with, each with a line on what it is, then give its address. For some
+  frameworks New Bot links the docs that let your agent trust OpenBot.
+- **Connectors & computer** chooses the accounts the Bot can use. A connector always uses the
+  account of whoever is asking. **Routines** is always on, and its line opens Routines.
+- If an admin hasn't turned on built-in hosting, New Bot says so, and a Bot can only be an agent you
+  connect.
+- Opened from an agent's link, New Bot shows the address the link gave. Name the Bot, then choose
+  your agent's framework and check its address.
+
 ### Pin, archive and filter subthreads
 
 - Pinned subthreads stay at the top of the list. Drag a pin to change its place among your pins.
@@ -250,10 +270,12 @@ top are the Bot's orb, its name and what it does. Under them:
 - **Approvals** has your rules for this Bot, **Approval mode** for every Bot, and **Connector
   actions**, which opens Plugins.
 - **Hide from my list** takes the Bot off your list of Bots, and **Show in my list** brings it back.
-- **Explore Bots** lists your Bots in your own order, each with what it does, and a pin on the ones
-  you pinned. Press a Bot to open your chat with it. Bots you hid wait under the list, in
-  **Hidden**, each with **Show** to put it back. **New Bot**, at the top of the panel, makes a Bot.
-  On a phone it is the same list as the Bots tab.
+- **Explore Bots** lists every Bot you can use, in sections: **Pinned**, **Yours**, **Shared with
+  you** and **Included with OpenBot**, each with what it does, and a pin on the ones you pinned.
+  **Show more** under a section lists more of it. The search at the top finds a Bot by name across
+  every section, the ones you hid too. Press a Bot to open your chat with it. Bots you hid wait
+  under the list, in **Hidden**, each with **Show** to put it back. **New Bot**, at the top of the
+  panel, makes a Bot. On a phone it is the same list as the Bots tab.
 
 **Pin Bot**, beside **Close panel**, keeps the Bot at the top of your Bots. Only your list changes.
 
