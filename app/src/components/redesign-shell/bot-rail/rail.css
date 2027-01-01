@@ -147,8 +147,11 @@
  * (MDN, "Basic concepts of CSS scroll snap"). Off while a Bot is carried: the drag scrolls the list.
  */
 .bot-rail .rail-list {
-  --rail-list-start: 5px;
+  /* The start padding cannot exceed the row gap. Otherwise a snapped Bot leaves
+     the previous row's last pixels inside the viewport. Keep the rest outside. */
+  --rail-list-start: 2px;
   --rail-list-end: 0px;
+  margin-block-start: 3px;
   position: relative;
   display: flex;
   flex: 0 1 auto;
@@ -912,6 +915,7 @@
 .redesign-shell[data-names-open] .bot-rail .rail-list {
   --rail-list-start: var(--rail-space);
   --rail-list-end: 3px;
+  margin-block-start: 0;
   gap: var(--rail-space);
 }
 
