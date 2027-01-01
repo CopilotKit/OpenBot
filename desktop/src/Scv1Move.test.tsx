@@ -2,12 +2,13 @@
  * The move's own screen (`Scv1Move.tsx`). The shell's commands are the stand-in, answered as
  * `desktop_scv1_move` answers them; the screens are the real ones.
  */
-import { afterAll, afterEach, beforeAll, expect, mock, test } from "bun:test";
+import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { act, cleanup, render, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { mockModuleForThisFile } from "./moduleMock";
 
 beforeAll(() => GlobalRegistrator.register());
 afterAll(() => GlobalRegistrator.unregister());
@@ -15,7 +16,7 @@ afterAll(() => GlobalRegistrator.unregister());
 type Invoke = (command: string, args?: unknown) => Promise<unknown>;
 let invokeHandler: Invoke = async () => null;
 const invokeCalls: string[] = [];
-mock.module("@tauri-apps/api/core", () => ({
+await mockModuleForThisFile("@tauri-apps/api/core", () => ({
   invoke: (command: string, args?: unknown) => {
     invokeCalls.push(command);
     return invokeHandler(command, args);
@@ -23,7 +24,7 @@ mock.module("@tauri-apps/api/core", () => ({
 }));
 // Events the shell sends, delivered to the screens that listen, as Tauri delivers them.
 const listeners = new Map<string, (event: { payload: unknown }) => void>();
-mock.module("@tauri-apps/api/event", () => ({
+await mockModuleForThisFile("@tauri-apps/api/event", () => ({
   listen: async (
     name: string,
     handler: (event: { payload: unknown }) => void,
@@ -34,7 +35,7 @@ mock.module("@tauri-apps/api/event", () => ({
 }));
 
 // The real marks need Vite's glob (`marks.ts`), which a bun test has not.
-mock.module("./Mark", () => ({
+await mockModuleForThisFile("./Mark", () => ({
   Mark: ({ name }: { name: string }) => <span>{name}</span>,
   ButtonMark: () => null,
   MarkImage: ({ name }: { name: string }) => <span>{name}</span>,

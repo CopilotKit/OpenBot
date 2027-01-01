@@ -4,12 +4,12 @@ import {
   beforeAll,
   beforeEach,
   expect,
-  mock,
   test,
 } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { act, cleanup, render, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { mockModuleForThisFile } from "./moduleMock";
 
 /*
  * The move to OpenBot Cloud as the setup window runs it, through the whole window (`App`): the
@@ -22,7 +22,7 @@ let answers: Record<string, Answer> = {};
 let calls: Array<{ command: string; args?: unknown }> = [];
 const listeners = new Map<string, Set<(event: { payload: unknown }) => void>>();
 
-mock.module("@tauri-apps/api/core", () => ({
+await mockModuleForThisFile("@tauri-apps/api/core", () => ({
   invoke: async (command: string, args?: unknown) => {
     calls.push({ command, args });
     if (command in answers) {
@@ -33,7 +33,7 @@ mock.module("@tauri-apps/api/core", () => ({
   },
 }));
 
-mock.module("@tauri-apps/api/event", () => ({
+await mockModuleForThisFile("@tauri-apps/api/event", () => ({
   listen: async (
     name: string,
     listener: (event: { payload: unknown }) => void,
@@ -44,7 +44,7 @@ mock.module("@tauri-apps/api/event", () => ({
   },
 }));
 
-mock.module("./Mark", () => ({
+await mockModuleForThisFile("./Mark", () => ({
   Mark: ({ name }: { name: string }) => <span>{name}</span>,
   ButtonMark: () => null,
   MarkImage: ({ id, name }: { id: string; name: string }) => (
