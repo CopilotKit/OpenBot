@@ -1,16 +1,18 @@
 import { afterAll, beforeAll, describe, expect } from "bun:test";
-import { existsSync, mkdirSync, readFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { mkdirSync } from "node:fs";
+import { join } from "node:path";
 import type { Browser, Page } from "playwright-core";
-import { compile } from "tailwindcss";
 import { expectSettled } from "../../tests/support/settled-read";
 import geometry from "./bot-settings-geometry.json";
 import { browserBuild } from "./browser-bundle";
 import { ownBrowsersAsked } from "./browser-engines";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
+import { measure as measured, styler } from "./page-style";
 // A WebKit renderer crash under CI's load runs the test again (renderer-crash.ts).
 import { test } from "./renderer-crash";
+
+const style = styler({ settle: "still" });
 
 /**
  * Bot settings in the new design's side panel, in a real Chromium and WebKit, light and dark, on a
@@ -23,8 +25,6 @@ import { test } from "./renderer-crash";
  */
 const asked = ownBrowsersAsked();
 const shots = process.env.OPENBOT_APP_SHOTS;
-
-const APP = join(import.meta.dir, "..");
 const ORIGIN = "http://openbot.test";
 
 async function bundle(): Promise<string> {
@@ -60,47 +60,6 @@ async function bundle(): Promise<string> {
   return script.text();
 }
 
-function packageDir(name: string): string {
-  const dir = [
-    join(APP, "node_modules", name),
-    join(APP, "..", "node_modules", name),
-  ].find(existsSync);
-  if (!dir) throw new Error(`no package ${name}`);
-  return dir;
-}
-
-function packageStylesheet(id: string): string {
-  const parts = id.split("/");
-  const name = id.startsWith("@") ? parts.slice(0, 2).join("/") : parts[0];
-  const dir = packageDir(name);
-  const pkg = JSON.parse(readFileSync(join(dir, "package.json"), "utf8"));
-  const subpath = `.${id.slice(name.length)}`;
-  const entry = pkg.exports?.[subpath];
-  const file =
-    typeof entry === "string"
-      ? entry
-      : (entry?.style ?? entry?.default ?? pkg.main ?? "index.css");
-  return join(dir, file);
-}
-
-async function stylesheet(classes: string[]): Promise<string> {
-  const tailwind = dirname(Bun.resolveSync("tailwindcss/package.json", APP));
-  const entry = join(APP, "src", "styles.css");
-  const compiler = await compile(readFileSync(entry, "utf8"), {
-    base: dirname(entry),
-    loadStylesheet: async (id, base) => {
-      const path =
-        id === "tailwindcss"
-          ? join(tailwind, "index.css")
-          : id.startsWith(".")
-            ? join(base, id)
-            : packageStylesheet(id);
-      return { path, base: dirname(path), content: readFileSync(path, "utf8") };
-    },
-  });
-  return compiler.build(classes);
-}
-
 let script: string;
 const browsers: Browser[] = [];
 const launched = new Map<string, Promise<Browser>>();
@@ -113,17 +72,6 @@ beforeAll(async () => {
 afterAll(async () => {
   await Promise.all(browsers.map((browser) => browser.close()));
 }, BROWSER_TEARDOWN_MS);
-
-/** Style the page for every class it has drawn so far. */
-async function style(page: Page) {
-  const classes = await page.evaluate(() =>
-    [...document.querySelectorAll("[class]")].flatMap((element) => [
-      ...element.classList,
-    ]),
-  );
-  await page.addStyleTag({ content: await stylesheet([...new Set(classes)]) });
-  await still(page);
-}
 
 type Engine = "chromium" | "webkit";
 type Theme = "light" | "dark";
@@ -198,40 +146,29 @@ const DESKTOP = { width: 1440, height: 900 };
 const PHONE = { width: 390, height: 844 };
 
 /**
- * An element's box and the computed values the design measures.
- *
- * An empty box is never measured. The page's stylesheet is built from the classes drawn so far
- * (`style`), so a page opened since the last `style` can draw its controls with no size at all: a
- * 16px radio measured 0x0 there, and a test that waits for it to be visible, or compares sizes, then
- * fails or passes on nothing. Measuring one throws, naming it, so the test styles the page first.
+ * An element's box and the computed values the design measures, read through page-style.ts's
+ * `measure`: it styles the page first and throws, naming the element, on an empty box (a 16px radio
+ * once measured 0x0 here, read before its styles).
  */
-async function measure(page: Page, selector: string) {
-  const found = await page
-    .locator(selector)
-    .first()
-    .evaluate((element) => {
-      const box = element.getBoundingClientRect();
-      const css = getComputedStyle(element);
-      return {
-        x: box.x,
-        y: box.y,
-        w: box.width,
-        h: box.height,
-        size: Number.parseFloat(css.fontSize),
-        weight: Number(css.fontWeight),
-        padTop: Number.parseFloat(css.paddingTop),
-        padLeft: Number.parseFloat(css.paddingLeft),
-        padBottom: Number.parseFloat(css.paddingBottom),
-        gap: Number.parseFloat(css.columnGap),
-        radius: Number.parseFloat(css.borderTopLeftRadius),
-        ruleTop: Number.parseFloat(css.borderTopWidth),
-      };
-    });
-  if (found.w === 0 || found.h === 0)
-    throw new Error(
-      `${selector} is ${found.w}x${found.h}: measured before the page's classes were styled, or not drawn at all. Call style(page) after the page changes, then measure.`,
-    );
-  return found;
+function measure(page: Page, selector: string) {
+  return measured(page.locator(selector).first(), (element) => {
+    const box = element.getBoundingClientRect();
+    const css = getComputedStyle(element);
+    return {
+      x: box.x,
+      y: box.y,
+      w: box.width,
+      h: box.height,
+      size: Number.parseFloat(css.fontSize),
+      weight: Number(css.fontWeight),
+      padTop: Number.parseFloat(css.paddingTop),
+      padLeft: Number.parseFloat(css.paddingLeft),
+      padBottom: Number.parseFloat(css.paddingBottom),
+      gap: Number.parseFloat(css.columnGap),
+      radius: Number.parseFloat(css.borderTopLeftRadius),
+      ruleTop: Number.parseFloat(css.borderTopWidth),
+    };
+  });
 }
 
 const near = (actual: number, expected: number) =>
@@ -764,6 +701,80 @@ describe.skipIf(!asked)("Bot settings in the side panel", () => {
                 .count(),
             ).toBe(0);
             await save(page, `bot-activity-usage-${device}-${theme}-${engine}`);
+
+            // Its tasks: each task's words keep a readable width (240px). In the panel a row's
+            // actions go under its words, from where the words start, once there is no room for
+            // both side by side: the waiting task's Open, Stop and Mark done always do here. FOUND
+            // ON STAGING: they stood beside the words and squeezed them to 140px.
+            const waiting = page.locator('[data-task-state]:has-text("doors")');
+            await waiting.scrollIntoViewIfNeeded();
+            await style(page);
+            const taskRows = () =>
+              page
+                .locator(
+                  '.bot-settings[data-page="activity"] [data-task-state]',
+                )
+                .evaluateAll((found) =>
+                  found.map((row) => {
+                    const part = (slot: string) =>
+                      row
+                        .querySelector(`:scope > [data-slot="${slot}"]`)
+                        ?.getBoundingClientRect() ?? null;
+                    const words = part("item-content");
+                    const actions = part("item-actions");
+                    const box = row.getBoundingClientRect();
+                    if (!words || !actions) return null;
+                    return {
+                      title:
+                        row.querySelector('[data-slot="item-title"]')
+                          ?.textContent ?? "",
+                      controls: row.querySelectorAll(
+                        ':scope > [data-slot="item-actions"] > *',
+                      ).length,
+                      words: words.width,
+                      under:
+                        actions.top >= words.bottom - 1 &&
+                        Math.abs(actions.left - words.left) < 1,
+                      beside:
+                        actions.left >= words.right - 1 &&
+                        actions.top < words.bottom,
+                      inside:
+                        words.right <= box.right + 1 &&
+                        actions.right <= box.right + 1,
+                    };
+                  }),
+                );
+            await expectSettled(async () => (await taskRows()).length).toBe(3);
+            const narrow = await taskRows();
+            for (const row of narrow) {
+              expect(row).not.toBeNull();
+              expect(row?.words ?? 0).toBeGreaterThanOrEqual(240);
+              expect(row?.inside).toBe(true);
+              expect(row?.under || row?.beside).toBe(true);
+            }
+            expect(
+              narrow.find((row) => row?.title === "Check tonight's doors time"),
+            ).toMatchObject({ controls: 3, under: true });
+            await save(page, `bot-activity-tasks-${device}-${theme}-${engine}`);
+            // A wide panel (its grip, as a person widens it) has room: the same actions go beside
+            // the words, which still keep their width.
+            if (device === "desktop") {
+              await page
+                .getByRole("button", { name: "Toggle wider panel" })
+                .click();
+              await expectSettled(async () =>
+                (await taskRows()).every((row) => row?.beside),
+              ).toBe(true);
+              for (const row of await taskRows())
+                expect(row?.words ?? 0).toBeGreaterThanOrEqual(240);
+              await save(
+                page,
+                `bot-activity-tasks-wide-${device}-${theme}-${engine}`,
+              );
+              await page
+                .getByRole("button", { name: "Toggle wider panel" })
+                .click();
+            }
 
             // Memory: the Bot's facts, one line each, then Add fact.
             await page.getByRole("button", { name: "Back" }).click();

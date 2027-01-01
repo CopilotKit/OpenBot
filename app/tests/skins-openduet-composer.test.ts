@@ -15,10 +15,13 @@ const read = (path: string) =>
   readFileSync(new URL(path, import.meta.url), "utf8");
 
 test("OpenBot marks a conversation's composer column with its hook", () => {
-  // The column is drawn once, for a conversation with one Bot and for a group.
+  /*
+   * The column is drawn once, for a conversation with one Bot and for a group. It holds the box
+   * itself, or the box on the glass it shares with the decision dock (`MessageBoxDock`).
+   */
   const columns = read("../src/components/channels/conversation-columns.tsx");
   expect(columns).toMatch(
-    /export function ComposerColumn[\s\S]*?<div\s[^>]*data-slot="composer-column"[^>]*>[\s\S]*?\{children\}\s*<\/div>/,
+    /export function ComposerColumn[\s\S]*?<div\s[^>]*data-slot="composer-column"[^>]*>[\s\S]*?\{children\}(?:<\/MessageBoxDock>)?\s*<\/div>/,
   );
   // The column may take a class of its own (the new design's shared conversation gives it one): the
   // hook is the column's, whatever it is given.

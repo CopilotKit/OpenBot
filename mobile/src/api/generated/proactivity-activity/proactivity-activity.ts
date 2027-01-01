@@ -31,7 +31,7 @@ export const getListProactivityActivityUrl = (
 };
 
 /**
- * Return one page of the person's proactive looks, newest first: each look one of their Bots or their Chief of Staff took, and each app event a Bot checked and did not wake for. Each says when, what woke it, what it read, how it ended and what it cost in looks. A Chief of Staff's look lists what it held back, each with whether the person raised it anyway. With botId, only that Bot's looks, which is what a Bot's Proactivity tab shows. With wake, only the looks one kind of wake-up started. The last 30 days. A missing cursor starts at the newest, and nextCursor null ends the list.
+ * Return one page of the person's proactive looks, newest first: each look one of their Bots or their Chief of Staff took, and each app event a Bot checked and did not wake for. Each says when, what woke it, what it read, how it ended and what it cost in looks. A Chief of Staff's look lists what it held back, each with whether the person raised it anyway. With botId, only that Bot's looks and each Chief of Staff look that weighed what it raised, which is what a Bot's Proactivity tab shows. With wake, only the looks one kind of wake-up started. The last 30 days. A missing cursor starts at the newest, and nextCursor null ends the list.
  * @summary List the looks Bots took for a person
  */
 export const listProactivityActivity = async (

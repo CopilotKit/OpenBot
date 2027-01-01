@@ -71,7 +71,7 @@ import {
   appVendorMark,
   PluginLogo,
 } from "@/components/plugins/plugin-logo";
-import { settingsToolCardFor } from "@/components/settings-tools/settings-tool-card";
+import { hasSettingsToolCard } from "@/components/settings-tools/carded-names";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -304,7 +304,7 @@ function foldable(item: ToolItem, isDrawn: (name: string) => boolean): boolean {
    */
   if (name === SHOW_APP_ACCESS_TOOL) return false;
   // An OpenBot settings tool with a card of its own is drawn as that card, never inside a fold.
-  if (settingsToolCardFor(name)) return false;
+  if (hasSettingsToolCard(name)) return false;
   return !asksThePerson(item.result);
 }
 

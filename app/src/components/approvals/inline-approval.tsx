@@ -8,6 +8,7 @@ import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import {
   createContext,
   type ReactNode,
+  Suspense,
   useContext,
   useEffect,
   useRef,
@@ -92,7 +93,23 @@ function useRequestsHere(): ApprovalRequest[] {
   ];
 }
 
-export function InlineApproval({
+/**
+ * The approval card for a call. A settings tool's own body loads with the settings cards
+ * (settings-tools/lazy-cards.tsx): until it is in, the call's own line stands in its place, and the
+ * card is drawn whole, never without its body.
+ */
+export function InlineApproval(props: {
+  toolCallId?: string;
+  fallback: ReactNode;
+}) {
+  return (
+    <Suspense fallback={props.fallback}>
+      <InlineApprovalDrawn {...props} />
+    </Suspense>
+  );
+}
+
+function InlineApprovalDrawn({
   toolCallId,
   fallback,
 }: {
@@ -192,7 +209,7 @@ export function InlineApproval({
     request && !pending && request.decision
       ? doneWords(request.decision)
       : undefined;
-  // The screenshots it sends, above the words: what is under them may be folded, and they never are.
+  // Once answered, the screenshots it sent stay under the answer's card: each says it wasn't kept.
   const pictures = request?.action.pictures?.length ? (
     <ApprovalPictures request={request} />
   ) : null;
@@ -234,15 +251,9 @@ export function InlineApproval({
               submitting={decision.isPending}
               title={heading}
             >
-              {/* The same body the decision dock draws (approval-body.tsx), so neither drops a tool's own. */}
-              {pictures ? (
-                <div className="space-y-2">
-                  {pictures}
-                  <ApprovalBody action={request.action} />
-                </div>
-              ) : (
-                <ApprovalBody action={request.action} />
-              )}
+              {/* The same body the decision dock draws (approval-body.tsx), its screenshots included,
+                  so neither drops a tool's own or a picture it would send. */}
+              <ApprovalBody approval={request} />
             </DecisionCard>
           </motion.section>
         ) : null}

@@ -1,14 +1,15 @@
 import { afterAll, beforeAll, describe, expect } from "bun:test";
-import { existsSync, mkdirSync, readFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { existsSync, mkdirSync } from "node:fs";
+import { join } from "node:path";
 import type { Browser, BrowserContext, Locator, Page } from "playwright-core";
-import { compile } from "tailwindcss";
+import { expectSettled } from "../../tests/support/settled-read";
 import { waitUntil } from "../../tests/support/wait-until";
 import { servedHeaders } from "../serve";
 import { ME_PATH, meResponse } from "./accounts-api";
+import { browserBuild } from "./browser-bundle";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { notificationsResponse } from "./notifications-api";
-import { still } from "./page-still";
+import { drawnBox, styler } from "./page-style";
 import { test } from "./renderer-crash";
 import {
   WEB_PUSH_KEY,
@@ -16,8 +17,8 @@ import {
   type WebPushServer,
   webPushResponse,
 } from "./web-push-api";
-import { expectSettled } from "../../tests/support/settled-read";
-import { browserBuild } from "./browser-bundle";
+
+const style = styler({ settle: "still" });
 
 /**
  * Push notifications in this browser, in a real browser: Settings, Notifications' "Notifications in
@@ -109,52 +110,6 @@ function packageDir(name: string): string {
   ].find(existsSync);
   if (!dir) throw new Error(`no package ${name}`);
   return dir;
-}
-
-/** Where `@import "<package>[/<file>]"` lands, by the package's `style` export as Vite reads it. */
-function packageStylesheet(id: string): string {
-  const parts = id.split("/");
-  const name = id.startsWith("@") ? parts.slice(0, 2).join("/") : parts[0];
-  const dir = packageDir(name);
-  const pkg = JSON.parse(readFileSync(join(dir, "package.json"), "utf8"));
-  const subpath = `.${id.slice(name.length)}`;
-  const entry = pkg.exports?.[subpath];
-  const file =
-    typeof entry === "string"
-      ? entry
-      : (entry?.style ?? entry?.default ?? pkg.main ?? "index.css");
-  return join(dir, file);
-}
-
-/** The app's stylesheet, built by Tailwind for these classes, as the app's build does. */
-async function stylesheet(classes: string[]): Promise<string> {
-  const tailwind = dirname(Bun.resolveSync("tailwindcss/package.json", APP));
-  const entry = join(APP, "src", "styles.css");
-  const compiler = await compile(readFileSync(entry, "utf8"), {
-    base: dirname(entry),
-    loadStylesheet: async (id, base) => {
-      const path =
-        id === "tailwindcss"
-          ? join(tailwind, "index.css")
-          : id.startsWith(".")
-            ? join(base, id)
-            : packageStylesheet(id);
-      return { path, base: dirname(path), content: readFileSync(path, "utf8") };
-    },
-  });
-  return compiler.build(classes);
-}
-
-/** Styles what is on the page now. */
-async function style(page: Page) {
-  const classes = await page.evaluate(() =>
-    [...document.querySelectorAll("[class]")].flatMap((element) => [
-      ...element.classList,
-    ]),
-  );
-  await page.addStyleTag({ content: await stylesheet([...new Set(classes)]) });
-  await page.evaluate(() => document.fonts.ready);
-  await still(page);
 }
 
 /** Every request the API was sent, as the server saw it. */
@@ -829,7 +784,7 @@ describe.skipIf(!asked)("notifications in this browser, on screen", () => {
             const row = page
               .getByText(TITLE, { exact: true })
               .locator("xpath=ancestor::*[@data-slot='item'][1]");
-            const rowBox = await row.boundingBox();
+            const rowBox = await drawnBox(row);
             expect(rowBox).toBeTruthy();
             if (state === "home-screen") {
               // On an iPhone in Safari, what to do first, and no switch that would fail.
@@ -841,7 +796,7 @@ describe.skipIf(!asked)("notifications in this browser, on screen", () => {
                 "iOS 16.4 or later",
               );
             } else {
-              const box = await toggle.boundingBox();
+              const box = await drawnBox(toggle);
               expect(box && rowBox).toBeTruthy();
               if (box && rowBox) {
                 expect(box.x).toBeGreaterThanOrEqual(rowBox.x);
@@ -942,11 +897,11 @@ describe.skipIf(!asked)(
                     : page
                         .getByText(shows, { exact: true })
                         .locator("xpath=ancestor::*[@data-slot='item'][1]");
-                const rowBox = await row.boundingBox();
+                const rowBox = await drawnBox(row);
                 expect(rowBox).toBeTruthy();
                 // Every button inside its row, on a phone too.
                 for (const button of await row.getByRole("button").all()) {
-                  const box = await button.boundingBox();
+                  const box = await drawnBox(button);
                   expect(box && rowBox).toBeTruthy();
                   if (box && rowBox) {
                     expect(box.x).toBeGreaterThanOrEqual(rowBox.x);

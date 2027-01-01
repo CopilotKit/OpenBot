@@ -3,8 +3,9 @@ import { join } from "node:path";
 import type { Browser, Page } from "playwright-core";
 import { atTestEnd, waitUntil } from "../../tests/support/wait-until";
 import { problemResponse } from "./approvals-api";
-import { packageDir, stylesheet } from "./artifacts-screens.harness";
+import { packageDir } from "./artifacts-screens.harness";
 import { still } from "./page-still";
+import { style as styleApp } from "./page-style";
 
 /**
  * What the "a press answers at once" browser tests share (settings-switches-at-once-browser.test.tsx,
@@ -100,29 +101,9 @@ export abstract class HeldServer {
   }
 }
 
-/** Each stylesheet built so far, by the classes it was built for. */
-const css = new Map<string, string>();
-
 /** Styles the page for the classes on it now, as the app's build styles it. */
-export async function style(page: Page) {
-  const classes = await page.evaluate(() =>
-    [...document.querySelectorAll("[class]")].flatMap((element) => [
-      ...element.classList,
-    ]),
-  );
-  const key = [...new Set(classes)].sort().join(" ");
-  let sheet = css.get(key);
-  if (!sheet) {
-    sheet = await stylesheet(key.split(" "));
-    css.set(key, sheet);
-  }
-  await page.evaluate((content) => {
-    const tag =
-      document.getElementById("app-styles") ??
-      document.head.appendChild(document.createElement("style"));
-    tag.id = "app-styles";
-    tag.textContent = content;
-  }, sheet);
+export function style(page: Page) {
+  return styleApp(page);
 }
 
 /** One of the screens, in `browser`, answered by `server`, once its `ready` text is drawn. */

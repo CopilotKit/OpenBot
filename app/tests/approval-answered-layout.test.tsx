@@ -1,9 +1,8 @@
 import { afterAll, beforeAll, describe, expect } from "bun:test";
-import { existsSync, mkdirSync, readFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { existsSync, mkdirSync } from "node:fs";
+import { join } from "node:path";
 import { DECLINED_BY_PERSON } from "@openbot/shared/approval-outcomes";
 import type { Browser, BrowserType, Page, Route } from "playwright-core";
-import { compile } from "tailwindcss";
 import { expectSettled } from "../../tests/support/settled-read";
 import {
   APPROVALS_PATH,
@@ -13,6 +12,7 @@ import {
 } from "./approvals-api";
 import { browserBuild } from "./browser-bundle";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
+import { drawnBox, styler } from "./page-style";
 import { test } from "./renderer-crash";
 
 /**
@@ -67,40 +67,6 @@ function packageDir(name: string): string {
   ].find(existsSync);
   if (!dir) throw new Error(`no package ${name}`);
   return dir;
-}
-
-/** Where `@import "<package>[/<file>]"` lands, by the package's `style` export as Vite reads it. */
-function packageStylesheet(id: string): string {
-  const parts = id.split("/");
-  const name = id.startsWith("@") ? parts.slice(0, 2).join("/") : parts[0];
-  const dir = packageDir(name);
-  const pkg = JSON.parse(readFileSync(join(dir, "package.json"), "utf8"));
-  const subpath = `.${id.slice(name.length)}`;
-  const entry = pkg.exports?.[subpath];
-  const file =
-    typeof entry === "string"
-      ? entry
-      : (entry?.style ?? entry?.default ?? pkg.main ?? "index.css");
-  return join(dir, file);
-}
-
-/** The app's stylesheet, built by Tailwind for these classes, as the app's build does. */
-async function stylesheet(classes: string[]): Promise<string> {
-  const tailwind = dirname(Bun.resolveSync("tailwindcss/package.json", APP));
-  const entry = join(APP, "src", "styles.css");
-  const compiler = await compile(readFileSync(entry, "utf8"), {
-    base: dirname(entry),
-    loadStylesheet: async (id, base) => {
-      const path =
-        id === "tailwindcss"
-          ? join(tailwind, "index.css")
-          : id.startsWith(".")
-            ? join(base, id)
-            : packageStylesheet(id);
-      return { path, base: dirname(path), content: readFileSync(path, "utf8") };
-    },
-  });
-  return compiler.build(classes);
 }
 
 const INVITE_ID = "invite-1";
@@ -409,27 +375,8 @@ async function open(
   return page;
 }
 
-/** The app's stylesheet for what is on the page now, added again as new classes come in. */
-async function styled(page: Page) {
-  const classes = await page.evaluate(() =>
-    [...document.querySelectorAll("[class]")].flatMap((element) => [
-      ...element.classList,
-    ]),
-  );
-  await page.addStyleTag({
-    content: await stylesheet([...new Set(classes)]),
-  });
-  await page.evaluate(() => document.fonts.ready);
-  // The rows' entrances taken to their end, so the picture is of the page at rest.
-  await page.evaluate(() => {
-    for (const animation of document.getAnimations())
-      if (
-        animation.effect?.getComputedTiming().iterations !==
-        Number.POSITIVE_INFINITY
-      )
-        animation.finish();
-  });
-}
+/** The app's stylesheet, the rows' entrances taken to their end, so the picture is of the page at rest. */
+const styled = styler({ settle: "finish" });
 
 async function shoot(page: Page, name: string) {
   if (!shots) return;
@@ -459,7 +406,9 @@ async function scrollsSideways(page: Page) {
 
 /** One line: the answer and what it was about, never wrapped. */
 async function oneLine(page: Page, said: string) {
-  const box = await answerLine(page, said).locator("> summary").boundingBox();
+  const box = await drawnBox(answerLine(page, said).locator("> summary"), {
+    empty: true,
+  });
   return (box?.height ?? 99) <= 28;
 }
 
@@ -577,7 +526,7 @@ describe.skipIf(!asked)("an answered approval in a conversation", () => {
             await expectSettled(() => opened.textContent()).toContain(
               "Paying for something asks you first.",
             );
-            const box = await opened.boundingBox();
+            const box = await drawnBox(opened);
             expect((box?.x ?? -1) >= 0).toBe(true);
             expect((box?.x ?? 0) + (box?.width ?? 0)).toBeLessThanOrEqual(
               window.width + 0.5,
@@ -709,7 +658,7 @@ describe.skipIf(!asked)("an approval that sends a screenshot", () => {
                   (image) => (image as HTMLImageElement).naturalWidth,
                 ),
               ).toBe(1280);
-              const drawn = await picture.boundingBox();
+              const drawn = await drawnBox(picture);
               expect(drawn?.height ?? 0).toBeGreaterThan(150);
               expect((drawn?.x ?? 0) + (drawn?.width ?? 0)).toBeLessThanOrEqual(
                 window.width,
@@ -763,11 +712,8 @@ describe.skipIf(!asked)("an approval that sends a screenshot", () => {
                 await styled(page);
                 await shoot(page, `screenshot-3-${when}-${name}`);
                 // It lines up with the answered card it stands under.
-                const row = await kept.boundingBox();
-                const above = await line
-                  .locator(".bg-card")
-                  .first()
-                  .boundingBox();
+                const row = await drawnBox(kept);
+                const above = await drawnBox(line.locator(".bg-card").first());
                 expect(row?.width).toBe(above?.width as number);
                 expect(row?.x).toBe(above?.x as number);
                 await expectSettled(() => line.getByRole("img").count()).toBe(

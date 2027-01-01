@@ -111,6 +111,76 @@ const SCENARIOS: Record<string, DockAction[]> = {
       remembered: "req_budget_limit",
     },
   ],
+  "in a Bot's main chat, work its Bot drives leads, each group newest first": [
+    {
+      type: "sync",
+      items: [
+        invoice,
+        { ...renewals, botDriven: true },
+        { ...budget, botDriven: true },
+      ],
+    },
+    {
+      type: "sync",
+      items: [
+        invoice,
+        { ...renewals, botDriven: true },
+        { ...budget, botDriven: true },
+        slackPost,
+      ],
+    },
+  ],
+  "what the chat you're in just asked goes to the front and is shown; a reply keeps its own":
+    [
+      {
+        type: "sync",
+        items: [
+          { ...renewals, botDriven: true },
+          { ...budget, botDriven: true },
+        ],
+      },
+      { type: "page", step: 1 },
+      {
+        type: "sync",
+        items: [
+          { ...renewals, botDriven: true },
+          { ...budget, botDriven: true },
+          { ...invoice, here: true },
+        ],
+      },
+      { type: "reply", id: "req_budget_limit" },
+      {
+        type: "sync",
+        items: [
+          { ...renewals, botDriven: true },
+          { ...budget, botDriven: true },
+          { ...invoice, here: true },
+          { ...slackPost, here: true },
+        ],
+      },
+      // The reply is sent: its request leaves, and what the chat asked meanwhile is shown.
+      {
+        type: "sync",
+        items: [
+          { ...renewals, botDriven: true },
+          { ...invoice, here: true },
+          { ...slackPost, here: true },
+        ],
+      },
+    ],
+  "opening a chat shows what it asks before a request remembered from elsewhere":
+    [
+      {
+        type: "sync",
+        items: [
+          { ...renewals, botDriven: true },
+          { ...budget, botDriven: true },
+          { ...slackPost, botDriven: true },
+          { ...invoice, here: true },
+        ],
+        remembered: "req_budget_limit",
+      },
+    ],
   "everything answered empties the dock": [
     { type: "sync", items: [renewals] },
     { type: "sync", items: [] },
@@ -144,6 +214,64 @@ describe("the dock's order", () => {
       total: 3,
       inLater: false,
       others: 0,
+    });
+  });
+
+  test("work a Bot drives leads, with Take over on the first card; what is shown never moves", () => {
+    const [first, next] = run(
+      dockReducer,
+      SCENARIOS[
+        "in a Bot's main chat, work its Bot drives leads, each group newest first"
+      ] ?? [],
+    );
+    expect(first?.order).toEqual([
+      "req_renewals",
+      "req_budget_limit",
+      "req_invoice",
+    ]);
+    expect(first?.selectedId).toBe("req_renewals");
+    expect(next?.order).toEqual([
+      "req_renewals",
+      "req_budget_limit",
+      "req_invoice",
+      "req_slack_post",
+    ]);
+  });
+
+  test("what the chat you're in just asked is shown at once; a reply being written keeps its own", () => {
+    const [, paged, arrived, replying, whileReplying, sent] = run(
+      dockReducer,
+      SCENARIOS[
+        "what the chat you're in just asked goes to the front and is shown; a reply keeps its own"
+      ] ?? [],
+    );
+    expect(paged?.selectedId).toBe("req_budget_limit");
+    expect(arrived?.order).toEqual([
+      "req_invoice",
+      "req_renewals",
+      "req_budget_limit",
+    ]);
+    expect(arrived?.selectedId).toBe("req_invoice");
+    expect(replying?.replyId).toBe("req_budget_limit");
+    expect(whileReplying?.selectedId).toBe("req_budget_limit");
+    expect(whileReplying?.view).toBe("reply");
+    expect(whileReplying?.order[0]).toBe("req_slack_post");
+    expect([sent?.view, sent?.selectedId]).toEqual(["focus", "req_slack_post"]);
+  });
+
+  // Staging build 282: the dock opened on the request remembered from last time, 3 of 9, and the
+  // reply typed for the chat's own question answered that one.
+  test("opening a chat shows what it asks first, 1 of all, over a remembered request", () => {
+    const [opened] = run(
+      dockReducer,
+      SCENARIOS[
+        "opening a chat shows what it asks before a request remembered from elsewhere"
+      ] ?? [],
+    );
+    expect(opened?.selectedId).toBe("req_invoice");
+    expect(opened && dockPaging(opened)).toMatchObject({
+      position: 1,
+      total: 4,
     });
   });
 
